@@ -6,10 +6,11 @@
  *
  *   node scripts/agent-db/with-db.mjs -- pnpm db:clear:stripe
  *
- * Reads DATABASE_URL_UNPOOLED, NEON_API_KEY and NEON_PROJECT_ID. Before it
- * writes, Neon must confirm that the URL's host is the read-write endpoint of
- * an agent or preview branch that is neither default nor protected and whose
- * parent is the project's default branch. There is no override.
+ * Reads DATABASE_URL_UNPOOLED, NEON_API_KEY and NEON_PROJECT_ID (for a
+ * preview, the preview project's id). Before it writes, Neon must confirm that
+ * the URL's host is the read-write endpoint of an agent or preview branch that
+ * is neither default nor protected and whose parent is the project's default
+ * branch. There is no override.
  */
 
 import path from "node:path";
@@ -22,28 +23,7 @@ import {
   neonSql,
   PREVIEW_BRANCH_PREFIX,
   readNeonConfig,
-  renameBranch,
 } from "./neon-api.mjs";
-
-/**
- * A new or reset copy carries this suffix until its ids are cleared, so a run
- * that finds it later clears it before anything uses it.
- */
-const STRIPE_PENDING_SUFFIX = "-stripe-pending";
-
-/** @param {string} name */
-export function stripePendingName(name) {
-  return `${name}${STRIPE_PENDING_SUFFIX}`;
-}
-
-/**
- * A final name must never look pending, or one run's pending copy could be
- * another run's reused branch.
- * @param {string} name
- */
-export function isStripePendingName(name) {
-  return typeof name === "string" && name.endsWith(STRIPE_PENDING_SUFFIX);
-}
 
 // The Network layout keeps these tables in `shared` (PLACED_ENVS in
 // scripts/ci/preview-resources.ts). One statement, so it clears all or nothing.
@@ -73,12 +53,14 @@ function refuse(reason) {
 
 /**
  * Ask Neon which branch owns the URL's host and return it when it is a
- * disposable copy of the project's default branch. `expected` pins the id
- * and current name a caller is about to clear. Throws on anything else,
- * including a Neon error, always before any write.
+ * disposable copy. Throws on anything else, including a Neon error, always
+ * before any write. Automatic callers pass the branch they just created or
+ * reset (`expected`: id, name and the parent they verified); the manual
+ * command, which has no such branch, requires the project's default branch as
+ * parent instead.
  * @param {import("./neon-api.mjs").NeonConfig} config
  * @param {string} databaseUrl direct (unpooled) URL
- * @param {{ id: string, name: string }} [expected]
+ * @param {{ id: string, name: string, parentId: string }} [expected]
  */
 export async function assertStripeClearTarget(config, databaseUrl, expected) {
   const url = parseNeonDatabaseUrl(databaseUrl);
@@ -124,17 +106,19 @@ export async function assertStripeClearTarget(config, databaseUrl, expected) {
   if (!branch.parent_id) {
     refuse(`"${branch.name}" has no parent, so it is not a copy`);
   }
-  // A name another run already finalized is in use: clearing it now would
-  // drop ids written since.
-  if (
-    expected &&
-    (branch.id !== expected.id || branch.name !== expected.name)
-  ) {
-    refuse(
-      `the database URL belongs to "${branch.name}", not to "${expected.name}"`,
-    );
+  if (expected) {
+    if (
+      branch.id !== expected.id ||
+      branch.name !== expected.name ||
+      branch.parent_id !== expected.parentId
+    ) {
+      refuse(
+        `the database URL belongs to "${branch.name}", not to the expected "${expected.name}"`,
+      );
+    }
+    return branch;
   }
-  // Provenance: only a direct copy of the default (production) branch.
+  // Manual use: only a direct copy of the default (production) branch.
   const parent = (
     await neonFetch(
       config,
@@ -152,6 +136,7 @@ export async function assertStripeClearTarget(config, databaseUrl, expected) {
  * customer, subscription and schedule id. Nothing else changes.
  * @param {import("./neon-api.mjs").NeonConfig} config
  * @param {string} databaseUrl direct (unpooled) URL
+ * @param {{ id: string, name: string, parentId: string }} [expected]
  */
 export async function clearStripeIds(config, databaseUrl, expected) {
   const branch = await assertStripeClearTarget(config, databaseUrl, expected);
@@ -168,29 +153,6 @@ export async function clearStripeIds(config, databaseUrl, expected) {
     throw new Error("Clearing Stripe ids returned an unexpected response");
   }
   return { branch, ...counts };
-}
-
-/**
- * Clear a pending copy, then give it its final name. Only a cleared copy
- * carries the final name, so a failure here leaves the copy unused and the
- * next run that finds the pending name clears it.
- * @param {import("./neon-api.mjs").NeonConfig} config
- * @param {{ id: string, name: string }} branch
- * @param {string} databaseUrl direct (unpooled) URL of `branch`
- * @param {string} name final name
- */
-export async function clearPendingBranch(config, branch, databaseUrl, name) {
-  const pendingName = stripePendingName(name);
-  if (branch.name !== pendingName) {
-    refuse(`"${branch.name}" is not the pending copy of "${name}"`);
-  }
-  // Neon must still call it pending with this id when the SQL is sent.
-  const result = await clearStripeIds(config, databaseUrl, {
-    id: branch.id,
-    name: pendingName,
-  });
-  await renameBranch(config, branch.id, name);
-  return result;
 }
 
 export async function main(env = process.env) {

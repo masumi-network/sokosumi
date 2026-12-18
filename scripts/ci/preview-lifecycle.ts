@@ -190,10 +190,7 @@ export async function previewCleanupInventory(
   options: Omit<LifecycleOptions, "pullNumber">,
 ) {
   const numbers = new Set<number>();
-  // A pending copy (`-stripe-pending`) whose clear failed is owned too.
-  const pattern = new RegExp(
-    `^preview/gh-${options.repoId}-pr-([1-9][0-9]*)(?:-stripe-pending)?$`,
-  );
+  const pattern = new RegExp(`^preview/gh-${options.repoId}-pr-([1-9][0-9]*)$`);
   for (const { config } of previewNeonConfigs(options, ["mainnet"])) {
     for (const branch of await listBranches(
       config,

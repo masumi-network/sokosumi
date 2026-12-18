@@ -59,42 +59,26 @@ function jsonResponse(status, body) {
   };
 }
 
-// Each branch has its own direct host, named after its id.
-const hostOf = (branchId) => `ep-${branchId}.us-east-1.aws.neon.tech`;
+const hostOf = (projectId) => `ep-${projectId}.us-east-1.aws.neon.tech`;
 
-/**
- * Fake Neon API with branch state: search, create, delete, rename, endpoints,
- * connection URIs, the Stripe id clear and operation polling. `*Status` and
- * `*Error` options, keyed by project, make one kind of request fail.
- */
+/** Fake Neon API: branch search, restore, and operation polling. */
 function neonStub({
   branches = {},
   listStatus = {},
-  createStatus = {},
-  createError = {},
-  deleteStatus = {},
-  renameStatus = {},
+  restoreStatus = {},
+  restoreError = {},
   operationStatus = {},
   operationHttpStatus = {},
   clearStatus = {},
   beforeOperation,
 } = {}) {
   const calls = [];
-  const projectOf = (branchId) =>
-    Object.keys(branches).find((project) =>
-      branches[project].some((branch) => branch.id === branchId),
-    );
-  const operations = (projectId) => [
-    { id: `op-${projectId}`, status: "running" },
-  ];
   const fetchImpl = async (url, init = {}) => {
     const { pathname, searchParams, hostname } = new URL(url);
     const path = pathname.replace(/^\/api\/v2/, "");
-    const method = init.method ?? "GET";
     calls.push({
-      method,
+      method: init.method ?? "GET",
       path,
-      host: hostname,
       auth: init.headers?.Authorization,
       signal: init.signal,
       search: searchParams.get("search"),
@@ -102,47 +86,32 @@ function neonStub({
     });
     // The Stripe id clear: SQL over the branch's direct host.
     if (path === "/sql") {
-      const branchId = hostname.split(".")[0].slice("ep-".length);
-      const status = clearStatus[projectOf(branchId)] ?? 200;
-      return jsonResponse(status, {
+      const projectId = hostname.split(".")[0].slice("ep-".length);
+      return jsonResponse(clearStatus[projectId] ?? 200, {
         rows: [{ users: 1, organizations: 1, subscriptions: 1 }],
       });
     }
     const [, , projectId, kind, id, action] = path.split("/");
-    const list = (branches[projectId] ??= []);
-    const index = list.findIndex((branch) => branch.id === id);
+    const branch = (branches[projectId] ?? []).find((each) => each.id === id);
     if (kind === "connection_uri") {
-      const host = hostOf(searchParams.get("branch_id")).replace(
+      const host = hostOf(projectId).replace(
         /^([^.]+)\./,
         searchParams.get("pooled") === "true" ? "$1-pooler." : "$1.",
       );
       return jsonResponse(200, { uri: `postgresql://role:secret@${host}/db` });
     }
     if (kind === "endpoints" || action === "endpoints") {
+      const owner = (branches[projectId] ?? []).find(
+        (each) => kind === "endpoints" || each.id === id,
+      );
       return jsonResponse(200, {
-        endpoints: list
-          .filter((branch) => kind === "endpoints" || branch.id === id)
-          .map((branch) => ({
-            branch_id: branch.id,
-            type: "read_write",
-            host: hostOf(branch.id),
-          })),
+        endpoints: [
+          { branch_id: owner?.id, type: "read_write", host: hostOf(projectId) },
+        ],
       });
     }
-    if (kind === "branches" && id === undefined && method === "POST") {
-      if (createError[projectId]) throw createError[projectId];
-      if (createStatus[projectId]) {
-        const status = createStatus[projectId];
-        return jsonResponse(status, { message: `create failed ${status}.` });
-      }
-      const branch = {
-        id: `br-${projectId}-copy`,
-        default: false,
-        protected: false,
-        ...JSON.parse(init.body).branch,
-      };
-      list.push(branch);
-      return jsonResponse(201, { branch, operations: operations(projectId) });
+    if (kind === "branches" && id && !action) {
+      return jsonResponse(200, { branch });
     }
     if (kind === "branches" && id === undefined) {
       if (listStatus[projectId]) {
@@ -150,34 +119,22 @@ function neonStub({
       }
       const search = searchParams.get("search") ?? "";
       return jsonResponse(200, {
-        branches: list.filter((branch) => branch.name.includes(search)),
+        branches: (branches[projectId] ?? []).filter((branch) =>
+          branch.name.includes(search),
+        ),
       });
     }
-    if (kind === "branches" && !action && method === "DELETE") {
-      if (deleteStatus[projectId]) {
-        const status = deleteStatus[projectId];
-        return jsonResponse(status, { message: `delete failed ${status}.` });
+    if (kind === "branches" && action === "restore") {
+      if (restoreError[projectId]) {
+        throw restoreError[projectId];
       }
-      list.splice(index, 1);
-      return jsonResponse(200, { operations: operations(projectId) });
-    }
-    if (kind === "branches" && !action && method === "PATCH") {
-      if (renameStatus[projectId]) {
-        const status = renameStatus[projectId];
-        return jsonResponse(status, { message: `rename failed ${status}.` });
-      }
-      Object.assign(list[index], JSON.parse(init.body).branch);
-      return jsonResponse(200, { branch: list[index] });
-    }
-    if (kind === "branches" && !action) {
-      // Parents are the projects' protected default branches.
-      return jsonResponse(200, {
-        branch:
-          list[index] ??
-          (id.endsWith("-parent")
-            ? { id, name: "main", default: true, protected: true }
-            : undefined),
-      });
+      const status = restoreStatus[projectId] ?? 200;
+      return status === 200
+        ? jsonResponse(200, {
+            branch: { id },
+            operations: [{ id: `op-${projectId}`, status: "running" }],
+          })
+        : jsonResponse(status, { message: `restore failed ${status}.` });
     }
     if (kind === "operations") {
       await beforeOperation?.(projectId);
@@ -190,9 +147,9 @@ function neonStub({
         operation: { id, status: operationStatus[projectId] ?? "finished" },
       });
     }
-    throw new Error(`unexpected Neon call ${method} ${path}`);
+    throw new Error(`unexpected Neon call ${init.method ?? "GET"} ${path}`);
   };
-  return { calls, fetchImpl, branches };
+  return { calls, fetchImpl };
 }
 
 function setup({
@@ -239,21 +196,11 @@ function setup({
     },
     ...overrides,
   };
-  return {
-    options,
-    posted,
-    reactions,
-    created,
-    neonCalls: stub.calls,
-    branches: stub.branches,
-  };
+  return { options, posted, reactions, created, neonCalls: stub.calls };
 }
 
-/** The branch creations, which a reset makes once per network. */
-function createCalls(neonCalls) {
-  return neonCalls.filter(
-    (call) => call.method === "POST" && call.path.endsWith("/branches"),
-  );
+function restoreCalls(neonCalls) {
+  return neonCalls.filter((call) => call.path.endsWith("/restore"));
 }
 
 describe("parseNetworkCommand for /reset-db", () => {
@@ -395,61 +342,37 @@ describe("runPreviewDbResetComment", () => {
       },
     });
     await runPreviewDbResetComment(options);
-    // One poll for the new copy, one for deleting the old branch.
-    assert.deepEqual(slept, [5000, 5000]);
+    assert.deepEqual(slept, [5000]);
   });
 
-  it("swaps in a cleared new copy of the parent, then redeploys Core only", async () => {
+  it("resets each network's exact preview branch, then redeploys Core only", async () => {
     const timeout = vi.spyOn(AbortSignal, "timeout");
-    let prepared = 0;
-    const { options, posted, reactions, created, neonCalls, branches } = setup({
-      prepareResources: async () => {
-        prepared += 1;
-      },
-    });
+    const { options, posted, reactions, created, neonCalls } = setup();
     const result = await runPreviewDbResetComment(options);
 
     assert.equal(result.kind, "reset");
     assert.equal(result.branchName, "preview/gh-99-pr-7");
-    // Every write in order: the copy is created and cleared under its
-    // pending name; only then does the old branch go and the copy take
-    // the name.
     assert.deepEqual(
       neonCalls
-        .filter(({ method, path }) => method !== "GET" || path === "/sql")
-        .map(({ method, path, body }) => [
-          method,
-          path,
-          body?.branch?.name ?? body?.query,
-        ]),
-      [
-        [
-          "POST",
-          "/projects/prj-mainnet/branches",
-          "preview/gh-99-pr-7-stripe-pending",
-        ],
-        ["POST", "/sql", CLEAR_STRIPE_IDS_SQL],
-        ["DELETE", "/projects/prj-mainnet/branches/br-prj-mainnet", undefined],
-        [
-          "PATCH",
-          "/projects/prj-mainnet/branches/br-prj-mainnet-copy",
-          "preview/gh-99-pr-7",
-        ],
-      ],
-    );
-    assert.equal(
-      createCalls(neonCalls)[0].body.branch.parent_id,
-      "br-prj-mainnet-parent",
+        .filter((call) => call.path.endsWith("/branches"))
+        .map((call) => call.search),
+      ["preview/gh-99-pr-7"],
     );
     assert.deepEqual(
-      branches["prj-mainnet"].map(({ id, name }) => [id, name]),
+      restoreCalls(neonCalls).map((call) => [call.path, call.body]),
       [
-        ["br-decoy", "preview/gh-99-pr-7-2"],
-        ["br-prj-mainnet-copy", "preview/gh-99-pr-7"],
+        [
+          "/projects/prj-mainnet/branches/br-prj-mainnet/restore",
+          { source_branch_id: "br-prj-mainnet-parent" },
+        ],
       ],
     );
-    // Checked before the swap, saved again after it for the new URLs.
-    assert.equal(prepared, 2);
+    assert.deepEqual(
+      neonCalls
+        .filter((call) => call.path.includes("/operations/"))
+        .map((call) => call.path),
+      ["/projects/prj-mainnet/operations/op-prj-mainnet"],
+    );
     // The Stripe id clear authenticates its SQL with the connection string.
     for (const call of neonCalls.filter(({ path }) => path !== "/sql")) {
       assert.equal(call.auth, "Bearer neon-key", call.path);
@@ -459,6 +382,16 @@ describe("runPreviewDbResetComment", () => {
     assert.ok(timeout.mock.calls.every(([ms]) => ms === 30_000));
     const signals = new Set(timeout.mock.results.map(({ value }) => value));
     assert.ok(neonCalls.every(({ signal }) => signals.has(signal)));
+    // The clear runs on the restored branch, after the restore.
+    const paths = neonCalls.map(({ path }) => path);
+    assert.ok(
+      paths.indexOf("/sql") >
+        paths.indexOf("/projects/prj-mainnet/branches/br-prj-mainnet/restore"),
+    );
+    assert.equal(
+      neonCalls.find(({ path }) => path === "/sql").body.query,
+      CLEAR_STRIPE_IDS_SQL,
+    );
     assert.deepEqual(
       created.map((input) => [input.target.name, input.ref, input.sha]),
       [["sokosumi-core-mainnet", "feat/x", "deadbeef"]],
@@ -537,7 +470,7 @@ describe("runPreviewDbResetComment", () => {
       () => runPreviewDbResetComment(options),
       /Neon answered 401/,
     );
-    assert.deepEqual(createCalls(neonCalls), []);
+    assert.deepEqual(restoreCalls(neonCalls), []);
     // The reply is public, so it leaves out the request path with its ids.
     assert.deepEqual(posted, [
       "`/reset-db` failed: mainnet: the branch lookup failed: Neon answered 401: bad key. Nothing was reset.",
@@ -558,14 +491,14 @@ describe("runPreviewDbResetComment", () => {
       () => runPreviewDbResetComment(options),
       /mainnet: No Neon branch `preview\/gh-99-pr-7` in the preview project/,
     );
-    assert.deepEqual(createCalls(neonCalls), []);
+    assert.deepEqual(restoreCalls(neonCalls), []);
     assert.deepEqual(created, []);
     assert.deepEqual(posted, [
       "`/reset-db` failed: mainnet: No Neon branch `preview/gh-99-pr-7` in the preview project. Comment /deploy to create it. Nothing was reset.",
     ]);
   });
 
-  it("refuses a protected branch before it replaces it", async () => {
+  it("refuses a protected branch before it restores it", async () => {
     const { options, posted, neonCalls } = setup({
       neon: {
         branches: {
@@ -577,42 +510,45 @@ describe("runPreviewDbResetComment", () => {
       () => runPreviewDbResetComment(options),
       /Refusing to reset protected\/default branch "preview\/gh-99-pr-7"/,
     );
-    assert.deepEqual(createCalls(neonCalls), []);
+    assert.deepEqual(restoreCalls(neonCalls), []);
     assert.deepEqual(posted, [
       '`/reset-db` failed: mainnet: Refusing to reset protected/default branch "preview/gh-99-pr-7". Nothing was reset.',
     ]);
   });
 
-  it("says nothing was reset when Neon refuses the new copy", async () => {
+  it("says nothing was reset when Neon refuses the first restore", async () => {
     // A lock, a rate limit, or a 503 also means that Neon did not act, but it
     // clears by itself, so the reply says to try again.
-    const refused = "`preview/gh-99-pr-7` on mainnet keeps its data.";
-    const busy =
-      "Neon was busy, and `preview/gh-99-pr-7` on mainnet keeps its data.";
-    for (const [commentBody, status, creates, reason, advice] of [
+    const refused = "Neon refused the reset on mainnet.";
+    const busy = "Neon was busy and did not reset mainnet.";
+    for (const [commentBody, status, restores, reason, advice] of [
       ["/reset-db", 409, 1, refused, "once the cause is fixed"],
       ["/reset-db", 429, 1, busy, "to try again"],
       ["/reset-db mainnet", 423, 5, busy, "to try again"],
       ["/reset-db all", 503, 1, busy, "to try again"],
     ]) {
-      const { options, posted, neonCalls, branches } = setup({
+      const { options, posted, neonCalls } = setup({
         commentBody,
-        neon: { createStatus: { "prj-mainnet": status } },
+        neon: { restoreStatus: { "prj-mainnet": status } },
       });
       await assert.rejects(
         () => runPreviewDbResetComment(options),
         new RegExp(`Neon answered ${status}`),
       );
-      assert.equal(createCalls(neonCalls).length, creates);
-      assert.equal(branches["prj-mainnet"][0].name, "preview/gh-99-pr-7");
+      assert.deepEqual(
+        restoreCalls(neonCalls).map((call) => call.path),
+        Array(restores).fill(
+          "/projects/prj-mainnet/branches/br-prj-mainnet/restore",
+        ),
+      );
       assert.deepEqual(posted, [
-        `\`/reset-db\` failed: mainnet: creating the new copy failed: Neon answered ${status}: create failed ${status}. ${reason} Nothing was reset. Comment \`/reset-db\` ${advice}.`,
+        `\`/reset-db\` failed: mainnet: the restore failed: Neon answered ${status}: restore failed ${status}. ${reason} Nothing was reset. Comment \`/reset-db\` ${advice}.`,
       ]);
     }
   });
 
-  it("asks for another reset when the new copy's operation failed", async () => {
-    const { options, posted, created, branches } = setup({
+  it("asks for another reset when the Neon operation failed", async () => {
+    const { options, posted, created } = setup({
       neon: { operationStatus: { "prj-mainnet": "failed" } },
     });
     await assert.rejects(
@@ -620,23 +556,43 @@ describe("runPreviewDbResetComment", () => {
       /op-prj-mainnet ended failed/,
     );
     assert.deepEqual(created, []);
-    assert.ok(
-      branches["prj-mainnet"].some(({ id }) => id === "br-prj-mainnet"),
-    );
     assert.deepEqual(posted, [
-      "`/reset-db` failed: mainnet: creating the new copy failed: Neon operation op-prj-mainnet ended failed. `preview/gh-99-pr-7` on mainnet keeps its data. Nothing was reset. Comment `/reset-db` to try again.",
+      "`/reset-db` failed: mainnet: waiting for the restore failed: Neon operation op-prj-mainnet ended failed. The reset on mainnet may not have finished. Comment `/reset-db` to try again.",
     ]);
   });
 
-  it("asks for another reset when a create request may have reached Neon", async () => {
+  it("asks for another reset when a poll fails after Neon accepted the restore", async () => {
+    const { options, posted, created } = setup({
+      commentBody: "/reset-db mainnet",
+      neon: { operationHttpStatus: { "prj-mainnet": 404 } },
+    });
+    await assert.rejects(() => runPreviewDbResetComment(options), /404/);
+    assert.deepEqual(created, []);
+    assert.deepEqual(posted, [
+      "`/reset-db` failed: mainnet: waiting for the restore failed: Neon answered 404: no such operation. The reset on mainnet may not have finished. Comment `/reset-db` to try again.",
+    ]);
+  });
+
+  it("fails loudly and does not redeploy when the clear after a reset fails", async () => {
+    const { options, posted, created } = setup({
+      neon: { clearStatus: { "prj-mainnet": 500 } },
+    });
+    await assert.rejects(() => runPreviewDbResetComment(options));
+    assert.deepEqual(created, []);
+    assert.deepEqual(posted, [
+      "`/reset-db` failed: mainnet: clearing the Stripe ids failed: Clearing Stripe ids failed (HTTP 500). `preview/gh-99-pr-7` was reset and may hold live Stripe ids, so Core was not redeployed. Run `pnpm db:clear:stripe` against it or comment `/reset-db` again.",
+    ]);
+  });
+
+  it("asks for another reset when a restore request may have reached Neon", async () => {
     for (const [neon, reason] of [
       [
-        { createError: { "prj-mainnet": new TypeError("fetch failed") } },
-        "creating the new copy failed: fetch failed.",
+        { restoreError: { "prj-mainnet": new TypeError("fetch failed") } },
+        "the restore failed: fetch failed.",
       ],
       [
-        { createStatus: { "prj-mainnet": 502 } },
-        "creating the new copy failed: Neon answered 502: create failed 502.",
+        { restoreStatus: { "prj-mainnet": 502 } },
+        "the restore failed: Neon answered 502: restore failed 502.",
       ],
     ]) {
       const { options, posted, created } = setup({
@@ -646,100 +602,9 @@ describe("runPreviewDbResetComment", () => {
       await assert.rejects(() => runPreviewDbResetComment(options));
       assert.deepEqual(created, []);
       assert.deepEqual(posted, [
-        `\`/reset-db\` failed: mainnet: ${reason} \`preview/gh-99-pr-7\` on mainnet keeps its data. Nothing was reset. Comment \`/reset-db\` to try again.`,
+        `\`/reset-db\` failed: mainnet: ${reason} The reset on mainnet may not have finished. Comment \`/reset-db\` to try again.`,
       ]);
     }
-  });
-
-  it("never lets the branch in use hold uncleared data: a failed clear leaves it untouched", async () => {
-    const { options, posted, created, neonCalls, branches } = setup({
-      neon: { clearStatus: { "prj-mainnet": 500 } },
-    });
-    await assert.rejects(() => runPreviewDbResetComment(options));
-    assert.deepEqual(created, []);
-    // The branch deployments use was neither restored, renamed nor deleted.
-    assert.ok(
-      !neonCalls.some(
-        ({ method, path }) =>
-          method !== "GET" &&
-          path.startsWith("/projects/prj-mainnet/branches/br-prj-mainnet") &&
-          !path.includes("-copy"),
-      ),
-    );
-    assert.deepEqual(
-      branches["prj-mainnet"].map(({ id, name }) => [id, name]),
-      [
-        ["br-prj-mainnet", "preview/gh-99-pr-7"],
-        ["br-decoy", "preview/gh-99-pr-7-2"],
-        ["br-prj-mainnet-copy", "preview/gh-99-pr-7-stripe-pending"],
-      ],
-    );
-    assert.deepEqual(posted, [
-      "`/reset-db` failed: mainnet: clearing the Stripe ids failed: Clearing Stripe ids failed (HTTP 500). `preview/gh-99-pr-7` on mainnet keeps its data. Nothing was reset. Comment `/reset-db` to try again.",
-    ]);
-  });
-
-  it("says the swap may be unfinished when the old branch cannot be removed", async () => {
-    const { options, posted, created, branches } = setup({
-      neon: { deleteStatus: { "prj-mainnet": 500 } },
-    });
-    await assert.rejects(() => runPreviewDbResetComment(options));
-    assert.deepEqual(created, []);
-    assert.equal(
-      branches["prj-mainnet"].at(-1).name,
-      "preview/gh-99-pr-7-stripe-pending",
-    );
-    assert.deepEqual(posted, [
-      "`/reset-db` failed: mainnet: removing the old branch failed: Neon answered 500: delete failed 500. The new copy on mainnet is cleared, but `preview/gh-99-pr-7` may have no database until the swap finishes. Comment `/reset-db` to try again.",
-    ]);
-  });
-
-  it("replaces a pending copy an earlier reset left with a fresh one", async () => {
-    // The earlier reset removed the old branch, then failed to rename.
-    const { options, created, neonCalls, branches } = setup({
-      neon: {
-        branches: {
-          "prj-mainnet": [
-            previewBranch("prj-mainnet", {
-              id: "br-stale",
-              name: "preview/gh-99-pr-7-stripe-pending",
-            }),
-          ],
-        },
-      },
-    });
-    await runPreviewDbResetComment(options);
-    assert.deepEqual(
-      neonCalls
-        .filter(({ method, path }) => method !== "GET" || path === "/sql")
-        .map(({ method, path }) => `${method} ${path}`),
-      [
-        "DELETE /projects/prj-mainnet/branches/br-stale",
-        "POST /projects/prj-mainnet/branches",
-        "POST /sql",
-        "PATCH /projects/prj-mainnet/branches/br-prj-mainnet-copy",
-      ],
-    );
-    assert.deepEqual(
-      branches["prj-mainnet"].map(({ id, name }) => [id, name]),
-      [["br-prj-mainnet-copy", "preview/gh-99-pr-7"]],
-    );
-    assert.equal(created.length, 1);
-  });
-
-  it("says the reset happened when saving the new URLs fails", async () => {
-    let calls = 0;
-    const { options, posted, created } = setup({
-      prepareResources: async () => {
-        calls += 1;
-        if (calls === 2) throw new Error("Vercel is down");
-      },
-    });
-    await assert.rejects(() => runPreviewDbResetComment(options));
-    assert.deepEqual(created, []);
-    assert.deepEqual(posted, [
-      "`/reset-db` failed: `preview/gh-99-pr-7` was reset on mainnet, but saving its preview database variables failed: Vercel is down. Comment `/deploy` to save them and deploy.",
-    ]);
   });
 
   it("keeps the success reply when the rocket reaction fails", async () => {
@@ -853,8 +718,8 @@ describe("the frozen Preprod", () => {
       assert.match(posted[0], /old Preprod is frozen/);
       assert.match(posted[1], /on mainnet and redeployed Core/);
       assert.deepEqual(
-        createCalls(neonCalls).map((call) => call.path),
-        ["/projects/prj-mainnet/branches"],
+        restoreCalls(neonCalls).map((call) => call.path),
+        ["/projects/prj-mainnet/branches/br-prj-mainnet/restore"],
       );
       assert.deepEqual(
         created.map((input) => input.target.name),
@@ -870,7 +735,7 @@ describe("the frozen Preprod", () => {
     const result = await runResetDbJobComment(options);
     assert.equal(result.kind, "reset");
     assert.match(posted[0], /old Preprod is frozen/);
-    assert.equal(createCalls(neonCalls).length, 1);
+    assert.equal(restoreCalls(neonCalls).length, 1);
     assert.deepEqual(
       [...new Set(created.map((input) => input.target.network))],
       ["mainnet"],
@@ -892,7 +757,7 @@ describe("the frozen Preprod", () => {
       });
       const result = await runResetDbJobComment(options);
       assert.equal(result.kind, "reset");
-      assert.equal(createCalls(neonCalls).length, 1);
+      assert.equal(restoreCalls(neonCalls).length, 1);
       assert.deepEqual(
         [...new Set(created.map((input) => input.target.network))],
         ["mainnet"],
@@ -943,8 +808,8 @@ describe("runDeployWithResetComment", () => {
 
     assert.equal(result.kind, "reset");
     assert.deepEqual(
-      createCalls(neonCalls).map((call) => call.path),
-      ["/projects/prj-mainnet/branches"],
+      restoreCalls(neonCalls).map((call) => call.path),
+      ["/projects/prj-mainnet/branches/br-prj-mainnet/restore"],
     );
     assert.deepEqual(
       created.map((input) => [input.target.network, input.target.app]),
@@ -984,12 +849,12 @@ describe("runDeployWithResetComment", () => {
 
   it("gives the /deploy form in the retry advice", async () => {
     const { options, posted, created } = deployReset({
-      neon: { createStatus: { "prj-mainnet": 409 } },
+      neon: { restoreStatus: { "prj-mainnet": 409 } },
     });
     await assert.rejects(() => runDeployWithResetComment(options));
     assert.deepEqual(created, []);
     assert.deepEqual(posted, [
-      "Preview deploy failed: mainnet: creating the new copy failed: Neon answered 409: create failed 409. `preview/gh-99-pr-7` on mainnet keeps its data. Nothing was reset. Comment `/deploy --reset-db` once the cause is fixed.",
+      "Preview deploy failed: mainnet: the restore failed: Neon answered 409: restore failed 409. Neon refused the reset on mainnet. Nothing was reset. Comment `/deploy --reset-db` once the cause is fixed.",
     ]);
   });
 
@@ -1047,7 +912,7 @@ describe("runResetDbJobComment", () => {
         listFiles: async () => [{ filename: "apps/core/src/index.ts" }],
       });
       await runResetDbJobComment(options);
-      assert.equal(createCalls(neonCalls).length, restores, commentBody);
+      assert.equal(restoreCalls(neonCalls).length, restores, commentBody);
       assert.deepEqual(
         created.map((input) => input.target.app),
         apps,
@@ -1133,7 +998,7 @@ globalThis.fetch = async (url, init = {}) => {
 
 // Ticket 39-1: `/deploy --reset-db` and `/reset-db` take no Network word.
 describe("the reset state table without a Network word", () => {
-  const RESTORE = ["/projects/prj-mainnet/branches"];
+  const RESTORE = ["/projects/prj-mainnet/branches/br-prj-mainnet/restore"];
   const CORE_FILES = [{ filename: "apps/core/src/index.ts" }];
   const SAME_REPO_HEAD = { ...PULL_REQUEST.head, sha: FORK_HEAD_SHA };
   const FORK_PULL = {
@@ -1184,7 +1049,7 @@ describe("the reset state table without a Network word", () => {
       const result = await runResetDbJobComment(options);
       assert.equal(result.kind, "reset");
       assert.deepEqual(
-        createCalls(neonCalls).map((call) => call.path),
+        restoreCalls(neonCalls).map((call) => call.path),
         RESTORE,
       );
       assert.deepEqual(
@@ -1221,7 +1086,7 @@ describe("the reset state table without a Network word", () => {
       const result = await runResetDbJobComment(options);
       assert.equal(result.kind, "reset");
       assert.deepEqual(
-        createCalls(neonCalls).map((call) => call.path),
+        restoreCalls(neonCalls).map((call) => call.path),
         RESTORE,
       );
       assert.deepEqual(
@@ -1242,7 +1107,7 @@ describe("the reset state table without a Network word", () => {
     ]) {
       const { options, posted, created, neonCalls } = job(commentBody);
       await runResetDbJobComment(options);
-      assert.equal(createCalls(neonCalls).length, 1, commentBody);
+      assert.equal(restoreCalls(neonCalls).length, 1, commentBody);
       assert.deepEqual(
         created.map((input) => input.target.app),
         apps,
@@ -1361,18 +1226,18 @@ describe("the reset state table without a Network word", () => {
       ["/deploy --reset-db", "Preview deploy", "`/deploy --reset-db`"],
     ]) {
       const { options, posted, created } = job(commentBody, {
-        neon: { createStatus: { "prj-mainnet": 409 } },
+        neon: { restoreStatus: { "prj-mainnet": 409 } },
       });
       await assert.rejects(() => runResetDbJobComment(options));
       assert.deepEqual(created, []);
       assert.deepEqual(posted, [
-        `${subject} failed: mainnet: creating the new copy failed: Neon answered 409: create failed 409. \`preview/gh-99-pr-7\` on mainnet keeps its data. Nothing was reset. Comment ${retry} once the cause is fixed.`,
+        `${subject} failed: mainnet: the restore failed: Neon answered 409: restore failed 409. Neon refused the reset on mainnet. Nothing was reset. Comment ${retry} once the cause is fixed.`,
       ]);
       assertPrintedCommandsRun(posted[0]);
     }
   });
 
-  it("names the commands without a Network word when the branch is missing or the swap may not have finished", async () => {
+  it("names the commands without a Network word when the branch is missing or the reset may not have finished", async () => {
     const missing = job("/reset-db", { neon: { branches: {} } });
     await assert.rejects(() => runResetDbJobComment(missing.options));
     assert.match(missing.posted[0], /Comment \/deploy to create it\. Nothing/);
@@ -1383,12 +1248,12 @@ describe("the reset state table without a Network word", () => {
       ["/deploy --reset-db", "`/deploy --reset-db`"],
     ]) {
       const { options, posted } = job(commentBody, {
-        neon: { deleteStatus: { "prj-mainnet": 500 } },
+        neon: { operationStatus: { "prj-mainnet": "failed" } },
       });
       await assert.rejects(() => runResetDbJobComment(options));
       assert.ok(
         posted[0].endsWith(
-          `may have no database until the swap finishes. Comment ${retry} to try again.`,
+          `The reset on mainnet may not have finished. Comment ${retry} to try again.`,
         ),
         posted[0],
       );

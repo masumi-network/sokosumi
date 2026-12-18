@@ -19,7 +19,6 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { clearState, readState } from "./apply-env.mjs";
-import { stripePendingName } from "./clear-stripe-ids.mjs";
 import {
   agentBranchName,
   extractAgentIdsFromText,
@@ -310,9 +309,6 @@ async function main() {
   try {
     for (const name of branchNames) {
       if (await deleteByName(config, name)) deleted += 1;
-      // A provision that could not clear Stripe ids leaves its pending copy.
-      const pending = await findBranchByName(config, stripePendingName(name));
-      if (pending && (await safeDeleteBranch(config, pending))) deleted += 1;
     }
 
     if (state?.branchName && branchNames.has(state.branchName)) {

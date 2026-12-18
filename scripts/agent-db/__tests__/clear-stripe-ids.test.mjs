@@ -3,7 +3,6 @@ import { describe, it } from "vitest";
 
 import {
   CLEAR_STRIPE_IDS_SQL,
-  clearPendingBranch,
   clearStripeIds,
   main,
 } from "../clear-stripe-ids.mjs";
@@ -187,48 +186,33 @@ describe("clearStripeIds", () => {
   });
 });
 
-describe("clearPendingBranch", () => {
-  const pending = { ...BRANCH, name: `${BRANCH.name}-stripe-pending` };
+describe("clearStripeIds for a branch a caller just created or reset", () => {
+  const expected = { id: BRANCH.id, name: BRANCH.name, parentId: "br-main" };
 
-  it("clears, then gives the copy its final name", async () => {
-    const { config, calls } = fakeNeon({ branch: pending });
-    await clearPendingBranch(config, pending, URL_, BRANCH.name);
-    const rename = calls.at(-1);
-    assert.equal(rename.method, "PATCH");
-    assert.equal(rename.pathname, "/api/v2/projects/proj/branches/br-copy");
-    assert.deepEqual(JSON.parse(rename.init.body), {
-      branch: { name: BRANCH.name },
-    });
-  });
-
-  it("refuses a URL of another eligible copy before sending any SQL", async () => {
+  it("accepts the expected branch whatever its parent's default flag", async () => {
+    // A configured NEON_PARENT_BRANCH need not be the project default.
     const { config, calls } = fakeNeon({
-      branch: { ...BRANCH, id: "br-other" },
-      endpoints: [{ ...ENDPOINT, branch_id: "br-other" }],
+      parent: { ...PARENT, default: false },
     });
-    await assert.rejects(
-      () => clearPendingBranch(config, pending, URL_, BRANCH.name),
-      /belongs to "preview\/gh-1-pr-2", not to "preview\/gh-1-pr-2-stripe-pending"/,
-    );
-    assert.equal(wrote(calls), false);
+    assert.equal((await clearStripeIds(config, URL_, expected)).users, 1);
+    assert.equal(calls.at(-1).pathname, "/sql");
   });
 
-  it("refuses a copy another run already renamed before sending any SQL", async () => {
-    // Same id, but Neon now calls it by its final name: it may be in use.
-    const { config, calls } = fakeNeon({ branch: BRANCH });
-    await assert.rejects(
-      () => clearPendingBranch(config, pending, URL_, BRANCH.name),
-      /not to "preview\/gh-1-pr-2-stripe-pending"/,
-    );
-    assert.equal(wrote(calls), false);
-  });
-
-  it("refuses a branch that is not the pending copy", async () => {
-    const { config, calls } = fakeNeon();
-    await assert.rejects(
-      () => clearPendingBranch(config, BRANCH, URL_, BRANCH.name),
-      /not the pending copy/,
-    );
-    assert.equal(calls.length, 0);
-  });
+  for (const [label, branch] of [
+    ["another eligible copy", { ...BRANCH, id: "br-other" }],
+    ["a branch renamed since", { ...BRANCH, name: "preview/gh-1-pr-3" }],
+    ["a branch with another parent", { ...BRANCH, parent_id: "br-x" }],
+  ]) {
+    it(`refuses ${label} before sending any SQL`, async () => {
+      const { config, calls } = fakeNeon({
+        branch,
+        endpoints: [{ ...ENDPOINT, branch_id: branch.id }],
+      });
+      await assert.rejects(
+        () => clearStripeIds(config, URL_, expected),
+        /not to the expected "preview\/gh-1-pr-2"/,
+      );
+      assert.equal(wrote(calls), false);
+    });
+  }
 });

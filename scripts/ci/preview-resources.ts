@@ -1,7 +1,4 @@
-import {
-  clearPendingBranch,
-  stripePendingName,
-} from "../agent-db/clear-stripe-ids.mjs";
+import { clearStripeIds } from "../agent-db/clear-stripe-ids.mjs";
 import {
   assertBranchConnectionUrls,
   assertPreviewBranchResettable,
@@ -258,20 +255,19 @@ async function provisionPreviewResources(
       );
     }
     const expiresAt = new Date(Date.now() + PREVIEW_TTL_MS).toISOString();
-    // A new copy is created under its pending name and gets `name` only once
-    // its Stripe ids are cleared. A pending copy found here was never cleared.
-    const pendingName = stripePendingName(name);
     let branch = await findBranchByName(config, name);
-    const pending = !branch;
-    if (pending) branch = await findBranchByName(config, pendingName);
+    // Set only when this run created the branch: it alone clears and may
+    // delete it.
+    let createdId: string | undefined;
     if (!branch) {
       try {
         const created = await createBranch(config, {
-          name: pendingName,
+          name,
           parentId: parent.id,
           expiresAt,
         });
         branch = created?.branch ?? null;
+        createdId = branch?.id;
         await waitForOperations(config, created?.operations ?? []);
       } catch (error) {
         if (
@@ -280,10 +276,10 @@ async function provisionPreviewResources(
           error.status !== 409
         )
           throw error;
-        branch = await findBranchByName(config, pendingName);
+        branch = await findBranchByName(config, name);
       }
     }
-    if (!branch?.id || branch.name !== (pending ? pendingName : name))
+    if (!branch?.id || branch.name !== name)
       throw new Error("Neon preview branch is missing");
     assertPreviewBranchResettable(branch);
     if (branch.parent_id !== parent.id)
@@ -291,9 +287,20 @@ async function provisionPreviewResources(
     await refreshBranchExpiration(config, branch.id, { expiresAt });
     const urls = await getBranchConnectionUrls(config, branch.id);
     const branchHost = await assertBranchConnectionUrls(config, branch, urls);
-    if (pending) {
-      // A failure keeps the pending name and writes no Vercel variable.
-      await clearPendingBranch(config, branch, urls.databaseUrlUnpooled, name);
+    if (createdId) {
+      // A new copy carries live Stripe ids: clear them before Vercel gets
+      // its URLs, and delete the copy when that fails.
+      const copyId = createdId;
+      await clearStripeIds(config, urls.databaseUrlUnpooled, {
+        id: copyId,
+        name,
+        parentId: parent.id,
+      }).catch(async (error) => {
+        await deleteBranch(config, copyId)
+          .then((result) => waitForOperations(config, result?.operations ?? []))
+          .catch(() => {});
+        throw error;
+      });
     }
     const placed = await branchPlaced(urls.databaseUrlUnpooled, config);
     const values: Record<string, string> = {
@@ -392,12 +399,10 @@ export async function cleanupPreviewResources(
   }
   const branches = [];
   for (const { config } of previewNeonConfigs(options, ["mainnet"])) {
-    for (const owned of [name, stripePendingName(name)]) {
-      const branch = await findBranchByName(config, owned);
-      if (branch) {
-        assertPreviewBranchResettable(branch);
-        branches.push({ config, branch });
-      }
+    const branch = await findBranchByName(config, name);
+    if (branch) {
+      assertPreviewBranchResettable(branch);
+      branches.push({ config, branch });
     }
   }
   // Removing deployments first prevents remaining previews from using a deleted DB.

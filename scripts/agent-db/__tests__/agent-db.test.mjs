@@ -30,19 +30,18 @@ import {
   isAgentRunId,
 } from "../names.mjs";
 import {
-  assertPreviewBranchResettable,
-  deleteBranch,
   findBranchByName,
   previewParentDigest,
   readNeonConfig,
+  resetPreviewBranchToParent,
   resolveParentBranch,
-  retryWhileLocked,
   waitForOperations,
 } from "../neon-api.mjs";
 import { provisionAgentBranch, runMigrations } from "../provision.mjs";
 import {
   clearUnwantedOrganizationMemberships,
   PREPROD_FIXTURE_REASON,
+  readPlaywrightEmailCode,
   resetUnwantedPersonalWorkspace,
   seedAuthFixtures,
   seedDatabase,
@@ -279,6 +278,10 @@ describe("seedPlaywrightUser", () => {
       try {
         await assert.rejects(
           seedPlaywrightUser(),
+          /Auth fixtures blocked|disposable local soko_e2e/,
+        );
+        await assert.rejects(
+          readPlaywrightEmailCode("a@sokosumi.test"),
           /Auth fixtures blocked|disposable local soko_e2e/,
         );
       } finally {
@@ -984,52 +987,38 @@ const AGENT_BRANCH = {
   protected: false,
 };
 
-const AGENT_PENDING_BRANCH = {
-  ...AGENT_BRANCH,
-  name: `${AGENT_BRANCH_NAME}-stripe-pending`,
-};
-const AGENT_ENDPOINT = {
-  branch_id: AGENT_BRANCH.id,
-  type: "read_write",
-  host: AGENT_HOST,
-};
-
 function agentProvisionReplies(branch, reused) {
   return [
     [200, { branches: [AGENT_PARENT] }],
     [200, { branches: reused ? [branch] : [] }],
-    ...(reused
-      ? []
-      : [
-          [200, { branches: [] }],
-          [201, { branch }],
-        ]),
+    ...(reused ? [] : [[201, { branch }]]),
     [200, { uri: AGENT_POOLED_URL }],
     [200, { uri: AGENT_URL }],
   ];
 }
 
-// The clear on a pending copy: owner lookup, branch, SQL, rename.
-function agentClearReplies(branch) {
-  return [
-    [200, { endpoints: [AGENT_ENDPOINT] }],
-    [200, { branch }],
-    [200, { branch: AGENT_PARENT }],
-    [200, { rows: [{ users: 2, organizations: 1, subscriptions: 3 }] }],
-    [200, { branch: AGENT_BRANCH }],
-  ];
-}
-
 describe("provisionAgentBranch", () => {
+  const ENDPOINTS = [
+    200,
+    {
+      endpoints: [
+        { branch_id: AGENT_BRANCH.id, type: "read_write", host: AGENT_HOST },
+      ],
+    },
+  ];
+  // The Stripe id clear on a new branch: owner lookup, branch, SQL.
+  const CLEAR = [
+    ENDPOINTS,
+    [200, { branch: AGENT_BRANCH }],
+    [200, { rows: [{ users: 2, organizations: 1, subscriptions: 3 }] }],
+  ];
+
   for (const reused of [false, true]) {
     it(`returns verified URLs for a ${reused ? "reused" : "new"} agent branch`, async () => {
-      const branch = reused ? AGENT_BRANCH : AGENT_PENDING_BRANCH;
       const { config, calls } = queuedNeon([
-        ...agentProvisionReplies(branch, reused),
-        [200, { endpoints: [AGENT_ENDPOINT] }],
-        ...(reused
-          ? [[200, { branch: AGENT_BRANCH }]]
-          : agentClearReplies(AGENT_PENDING_BRANCH)),
+        ...agentProvisionReplies(AGENT_BRANCH, reused),
+        ENDPOINTS,
+        ...(reused ? [[200, { branch: AGENT_BRANCH }]] : CLEAR),
       ]);
 
       assert.deepEqual(await provisionAgentBranch(config, AGENT_BRANCH_NAME), {
@@ -1038,9 +1027,8 @@ describe("provisionAgentBranch", () => {
         urls: { databaseUrl: AGENT_POOLED_URL, databaseUrlUnpooled: AGENT_URL },
         databaseUrlUnpooledHost: AGENT_HOST,
       });
-      const uriCalls = reused ? 2 : 4;
       assert.deepEqual(
-        calls.slice(uriCalls, uriCalls + 2).map(({ url }) => {
+        calls.slice(reused ? 2 : 3, reused ? 4 : 5).map(({ url }) => {
           const query = new URL(url).searchParams;
           return [query.get("branch_id"), query.get("pooled")];
         }),
@@ -1049,70 +1037,58 @@ describe("provisionAgentBranch", () => {
           [AGENT_BRANCH.id, "false"],
         ],
       );
-      assert.match(calls[uriCalls + 2].url, /\/branches\/br-agent\/endpoints$/);
-      if (reused) {
-        assert.equal(calls.at(-1).method, "PATCH");
-        assert.ok(!calls.some(({ url }) => url.endsWith("/sql")));
-      } else {
-        assert.equal(
-          JSON.parse(calls[3].body).branch.name,
-          AGENT_PENDING_BRANCH.name,
-        );
-        assert.equal(calls.at(-2).url, `https://${AGENT_HOST}/sql`);
-        assert.deepEqual(JSON.parse(calls.at(-1).body), {
-          branch: { name: AGENT_BRANCH_NAME },
-        });
-      }
+      assert.match(
+        calls[reused ? 4 : 5].url,
+        /\/branches\/br-agent\/endpoints$/,
+      );
+      // Only a branch this run created is cleared, never a reused one.
+      assert.equal(
+        calls.some(({ url }) => url === `https://${AGENT_HOST}/sql`),
+        !reused,
+      );
+      if (reused) assert.equal(calls.at(-1).method, "PATCH");
     });
   }
 
-  it("clears a pending copy that an earlier provision left behind", async () => {
+  it("clears a new copy of a configured parent that is not the project default", async () => {
+    const staging = { id: "br-staging", name: "staging", default: false };
+    const branch = { ...AGENT_BRANCH, parent_id: staging.id };
     const { config, calls } = queuedNeon([
-      [200, { branches: [AGENT_PARENT] }],
+      [200, { branches: [AGENT_PARENT, staging] }],
       [200, { branches: [] }],
-      [200, { branches: [AGENT_PENDING_BRANCH] }],
+      [201, { branch }],
       [200, { uri: AGENT_POOLED_URL }],
       [200, { uri: AGENT_URL }],
-      [200, { endpoints: [AGENT_ENDPOINT] }],
-      ...agentClearReplies(AGENT_PENDING_BRANCH),
-      [200, { branch: AGENT_BRANCH }],
+      ENDPOINTS,
+      ENDPOINTS,
+      [200, { branch }],
+      [200, { rows: [{ users: 0, organizations: 0, subscriptions: 0 }] }],
     ]);
-
-    assert.equal(
-      (await provisionAgentBranch(config, AGENT_BRANCH_NAME)).reused,
-      true,
+    await provisionAgentBranch(
+      { ...config, parentBranchName: "staging", parentBranchExplicit: true },
+      AGENT_BRANCH_NAME,
     );
-    assert.equal(calls.filter(({ url }) => url.endsWith("/sql")).length, 1);
-    assert.ok(!calls.some(({ url }) => url.endsWith("/branches")));
+    assert.equal(calls.at(-1).url, `https://${AGENT_HOST}/sql`);
   });
 
-  it("refuses a run id whose branch would look like another run's pending copy", async () => {
-    // Run `foo` leaves `cloud-agent-foo-stripe-pending`; run
-    // `foo-stripe-pending` must not reuse it as its own cleared branch.
+  it("deletes the branch it created when clearing fails, and saves nothing", async () => {
     const { config, calls } = queuedNeon([
-      [200, { branches: [AGENT_PARENT] }],
-      [200, { branches: [AGENT_PENDING_BRANCH] }],
-    ]);
-    await assert.rejects(
-      () => provisionAgentBranch(config, AGENT_PENDING_BRANCH.name),
-      /ends like a pending copy/,
-    );
-    assert.equal(calls.length, 0);
-  });
-
-  it("keeps the pending name when clearing fails, so the next run clears again", async () => {
-    const { config, calls } = queuedNeon([
-      ...agentProvisionReplies(AGENT_PENDING_BRANCH, false),
-      [200, { endpoints: [AGENT_ENDPOINT] }],
-      ...agentClearReplies(AGENT_PENDING_BRANCH).slice(0, 3),
+      ...agentProvisionReplies(AGENT_BRANCH, false),
+      ENDPOINTS,
+      ...CLEAR.slice(0, 2),
       [500, { message: "boom" }],
+      [200, {}],
     ]);
-
     await assert.rejects(
       () => provisionAgentBranch(config, AGENT_BRANCH_NAME),
       /Clearing Stripe ids failed \(HTTP 500\)/,
     );
-    assert.ok(!calls.some(({ method }) => method === "PATCH"));
+    assert.deepEqual(
+      calls
+        .filter(({ method }) => method === "DELETE")
+        .map(({ url }) => new URL(url).pathname),
+      ["/api/v2/projects/proj/branches/br-agent"],
+    );
   });
 
   for (const [label, branch, reason] of [
@@ -1138,9 +1114,9 @@ describe("provisionAgentBranch", () => {
   for (const protectedBranch of [false, true]) {
     it(`preserves the URI error and ${protectedBranch ? "keeps a protected branch" : "deletes the new orphan"}`, async () => {
       const uriError = new Error("connection URI unavailable");
-      const branch = { ...AGENT_PENDING_BRANCH, protected: protectedBranch };
+      const branch = { ...AGENT_BRANCH, protected: protectedBranch };
       const { config, calls } = queuedNeon([
-        ...agentProvisionReplies(branch, false).slice(0, 4),
+        ...agentProvisionReplies(branch, false).slice(0, 3),
         uriError,
         [200, { uri: AGENT_URL }],
         [200, {}],
@@ -1332,8 +1308,26 @@ describe("resolveParentBranch with NEON_PARENT_BRANCH", () => {
   });
 });
 
-describe("assertPreviewBranchResettable", () => {
-  it("refuses non-preview, protected, default, and parentless branches", () => {
+describe("resetPreviewBranchToParent", () => {
+  it("restores the branch from its parent", async () => {
+    const operations = [{ id: "op-1", status: "running" }];
+    const { config, calls } = queuedNeon([[200, { operations }]]);
+    assert.deepEqual(
+      await resetPreviewBranchToParent(config, PREVIEW_BRANCH, NO_WAIT),
+      { operations },
+    );
+    assert.equal(calls[0].method, "POST");
+    assert.equal(
+      calls[0].url,
+      "https://console.neon.tech/api/v2/projects/proj/branches/br-preview/restore",
+    );
+    assert.deepEqual(JSON.parse(calls[0].body), {
+      source_branch_id: "br-main",
+    });
+  });
+
+  it("refuses non-preview, protected, default, and parentless branches", async () => {
+    const { config, calls } = queuedNeon([]);
     for (const [branch, pattern] of [
       [{ ...PREVIEW_BRANCH, name: "main" }, /non-preview branch "main"/],
       [{ ...PREVIEW_BRANCH, name: "cloud-agent-bc-1" }, /non-preview/],
@@ -1341,20 +1335,21 @@ describe("assertPreviewBranchResettable", () => {
       [{ ...PREVIEW_BRANCH, default: true }, /protected\/default/],
       [{ ...PREVIEW_BRANCH, parent_id: undefined }, /no parent/],
     ]) {
-      assert.throws(() => assertPreviewBranchResettable(branch), pattern);
+      await assert.rejects(
+        () => resetPreviewBranchToParent(config, branch, NO_WAIT),
+        pattern,
+      );
     }
-    assert.doesNotThrow(() => assertPreviewBranchResettable(PREVIEW_BRANCH));
+    assert.deepEqual(calls, []);
   });
-});
 
-describe("retryWhileLocked", () => {
   it("retries 423 Locked with doubling delays", async () => {
     const delays = [];
     const { config, calls } = queuedNeon([
       ...Array.from({ length: 4 }, () => [423, { message: "locked" }]),
       [200, { operations: [] }],
     ]);
-    await retryWhileLocked(() => deleteBranch(config, "br-preview"), {
+    await resetPreviewBranchToParent(config, PREVIEW_BRANCH, {
       sleep: async (ms) => {
         delays.push(ms);
       },
@@ -1368,11 +1363,7 @@ describe("retryWhileLocked", () => {
       Array.from({ length: 6 }, () => [423, { message: "locked" }]),
     );
     await assert.rejects(
-      () =>
-        retryWhileLocked(
-          () => deleteBranch(locked.config, "br-preview"),
-          NO_WAIT,
-        ),
+      () => resetPreviewBranchToParent(locked.config, PREVIEW_BRANCH, NO_WAIT),
       /failed \(423\): locked/,
     );
     assert.equal(locked.calls.length, 5);
@@ -1380,10 +1371,7 @@ describe("retryWhileLocked", () => {
     const conflict = queuedNeon([[409, { message: "has children" }]]);
     await assert.rejects(
       () =>
-        retryWhileLocked(
-          () => deleteBranch(conflict.config, "br-preview"),
-          NO_WAIT,
-        ),
+        resetPreviewBranchToParent(conflict.config, PREVIEW_BRANCH, NO_WAIT),
       /failed \(409\): has children/,
     );
     assert.equal(conflict.calls.length, 1);

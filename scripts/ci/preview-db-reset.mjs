@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * `/reset-db mainnet` or `/reset-db all` on a pull request replaces the PR's
- * Neon preview branch (`preview/gh-<repo-id>-pr-<number>`) with a new copy of
- * its parent whose Stripe ids are cleared, then redeploys Core so its Vercel
+ * `/reset-db mainnet` or `/reset-db all` on a pull request resets the PR's
+ * Neon preview branch (`preview/gh-<repo-id>-pr-<number>`) to its parent,
+ * clears the Stripe ids the restore copied, then redeploys Core so its Vercel
  * build runs `prisma migrate deploy` on the clean branch. Use it after
  * renaming a migration that the preview database already applied.
  * `/deploy <networks> --reset-db` does the same reset, then deploys like
@@ -11,27 +11,20 @@
  *   node scripts/ci/preview-db-reset.mjs    # `reset-db` job in preview-deploy.yml
  */
 
-import {
-  clearStripeIds,
-  stripePendingName,
-} from "../agent-db/clear-stripe-ids.mjs";
+import { clearStripeIds } from "../agent-db/clear-stripe-ids.mjs";
 import {
   assertBranchConnectionUrls,
   assertPreviewBranchResettable,
-  createBranch,
-  deleteBranch,
   findBranchByName,
   getBranchConnectionUrls,
   isNeonBusy,
   isUnknownNeonOutcome,
   neonErrorReason,
-  renameBranch,
-  retryWhileLocked,
+  resetPreviewBranchToParent,
   waitForOperations,
 } from "../agent-db/neon-api.mjs";
 import {
   PLACED_PREVIEW_CORE_FAILURE_HINT,
-  PREVIEW_TTL_MS,
   preparePreviewResources,
   previewBranchName,
   readPreviewNeonConfigs,
@@ -132,76 +125,6 @@ async function neonStep(step, request) {
   }
 }
 
-/** Delete a branch and wait until Neon has removed it. */
-async function deleteAndWait(neon, branch, sleep) {
-  assertPreviewBranchResettable(branch);
-  const deleted = await retryWhileLocked(() => deleteBranch(neon, branch.id), {
-    sleep,
-  });
-  await waitForOperations(neon, deleted?.operations ?? [], { sleep });
-}
-
-/**
- * Replace `name` with a new copy of its parent whose Stripe ids are cleared.
- * The copy stays under its pending name, which no deployment uses, until the
- * clear succeeds; `onSwap` runs just before the old branch is deleted.
- */
-async function replaceWithClearedCopy(neon, name, { sleep, onSwap }) {
-  const pendingName = stripePendingName(name);
-  const [current, stale] = await neonStep("the branch lookup", () =>
-    Promise.all([
-      findBranchByName(neon, name),
-      findBranchByName(neon, pendingName),
-    ]),
-  );
-  for (const branch of [current, stale]) {
-    if (branch) assertPreviewBranchResettable(branch);
-  }
-  const parentId = current?.parent_id ?? stale?.parent_id;
-  if (!parentId) {
-    throw new Error(`No Neon branch \`${name}\` in the preview project`);
-  }
-  // A pending copy left by an earlier run is older than the parent now.
-  if (stale) {
-    await neonStep("removing the earlier pending copy", () =>
-      deleteAndWait(neon, stale, sleep),
-    );
-  }
-  const copy = await neonStep("creating the new copy", async () => {
-    const created = await retryWhileLocked(
-      () =>
-        createBranch(neon, {
-          name: pendingName,
-          parentId,
-          expiresAt: new Date(Date.now() + PREVIEW_TTL_MS).toISOString(),
-        }),
-      { sleep },
-    );
-    await waitForOperations(neon, created?.operations ?? [], { sleep });
-    return created?.branch;
-  });
-  if (!copy?.id || copy.name !== pendingName) {
-    throw new Error("Neon did not return the new copy");
-  }
-  await neonStep("clearing the Stripe ids", async () => {
-    const urls = await getBranchConnectionUrls(neon, copy.id);
-    await assertBranchConnectionUrls(neon, copy, urls);
-    await clearStripeIds(neon, urls.databaseUrlUnpooled, {
-      id: copy.id,
-      name: pendingName,
-    });
-  });
-  onSwap();
-  if (current) {
-    await neonStep("removing the old branch", () =>
-      deleteAndWait(neon, current, sleep),
-    );
-  }
-  await neonStep("naming the new copy", () =>
-    retryWhileLocked(() => renameBranch(neon, copy.id, name), { sleep }),
-  );
-}
-
 /** The `/reset-db` command: reset, then redeploy Core only. */
 const RESET_DB_COMMAND = {
   name: "/reset-db",
@@ -280,19 +203,6 @@ async function runResetCommand(options, command, usage) {
         neonFetchImpl ?? globalThis.fetch,
       );
 
-      const prepare = () =>
-        (options.prepareResources ?? preparePreviewResources)(
-          {
-            ...options,
-            repoId: repoId ?? pullRequest.base.repo.id,
-            pullNumber: pullRequest.number,
-            ref: pullRequest.head.ref,
-            vercelToken,
-            teamId,
-          },
-          deployTargets(networks, ["core"]),
-        );
-
       // Check every network before resetting any, so a failure on the second
       // network cannot leave the first one reset.
       const targets = [];
@@ -305,13 +215,9 @@ async function runResetCommand(options, command, usage) {
         )) {
           checking = network;
           const neon = { ...config, fetchImpl: fetchWithTimeout };
-          // A pending name is a reset or create that has not cleared yet.
-          const branch = await neonStep("the branch lookup", async () => {
-            return (
-              (await findBranchByName(neon, branchName)) ??
-              (await findBranchByName(neon, stripePendingName(branchName)))
-            );
-          });
+          const branch = await neonStep("the branch lookup", () =>
+            findBranchByName(neon, branchName),
+          );
           if (!branch) {
             throw new Error(
               `No Neon branch \`${branchName}\` in the preview project. Comment ${DEPLOY_EXAMPLES.run} to create it`,
@@ -320,7 +226,17 @@ async function runResetCommand(options, command, usage) {
           assertPreviewBranchResettable(branch);
           targets.push({ network, neon, branch });
         }
-        prepared = await prepare();
+        prepared = await (options.prepareResources ?? preparePreviewResources)(
+          {
+            ...options,
+            repoId: repoId ?? pullRequest.base.repo.id,
+            pullNumber: pullRequest.number,
+            ref: pullRequest.head.ref,
+            vercelToken,
+            teamId,
+          },
+          deployTargets(networks, ["core"]),
+        );
       } catch (error) {
         // A missing key or project id fails before any network is checked,
         // and its variable name already says which network.
@@ -330,48 +246,43 @@ async function runResetCommand(options, command, usage) {
         throw new Error(`${sentence} Nothing was reset.`);
       }
 
-      // A reset never touches the branch in use. It builds a new copy of the
-      // parent under the pending name, clears its Stripe ids, and only then
-      // deletes the old branch and gives the copy its name, so no deployment
-      // can reach uncleared data and a failure before the swap leaves the old
-      // branch as it was. Networks in `reset` finished; the one that failed
-      // may be past `swapping`, when its old branch can already be gone.
+      // Networks in `reset` finished. The one that failed may be half done:
+      // Neon accepted its restore, or the request failed in a way that leaves
+      // open whether Neon acted on it. The networks after it did not start.
       const reset = [];
-      let swapping = false;
+      let restoreAccepted = false;
       try {
-        for (const { network, neon } of targets) {
-          swapping = false;
-          await replaceWithClearedCopy(neon, branchName, {
-            sleep,
-            onSwap: () => {
-              swapping = true;
-            },
-          });
+        for (const { network, neon, branch } of targets) {
+          restoreAccepted = false;
+          const restored = await neonStep("the restore", () =>
+            resetPreviewBranchToParent(neon, branch, { sleep }),
+          );
+          restoreAccepted = true;
+          await neonStep("waiting for the restore", () =>
+            waitForOperations(neon, restored?.operations ?? [], { sleep }),
+          );
           reset.push(network);
         }
       } catch (error) {
         const [failed, ...untried] = targets
           .slice(reset.length)
           .map(({ network }) => network);
+        const unfinished = restoreAccepted || isUnknownNeonOutcome(error);
         const notes = [networkError(failed, error)];
         if (reset.length > 0) {
           notes.push(
             `\`${branchName}\` was reset on ${reset.join(", ")} without a ${command.redeploy}. Comment \`${DEPLOY_EXAMPLES.run}\` to run the migrations.`,
           );
         }
-        const busy = !swapping && isNeonBusy(error);
-        if (swapping) {
-          notes.push(
-            `The new copy on ${failed} is cleared, but \`${branchName}\` may have no database until the swap finishes.`,
-          );
+        const busy = !unfinished && isNeonBusy(error);
+        if (unfinished) {
+          notes.push(`The reset on ${failed} may not have finished.`);
         } else if (busy) {
-          notes.push(
-            `Neon was busy, and \`${branchName}\` on ${failed} keeps its data.`,
-          );
+          notes.push(`Neon was busy and did not reset ${failed}.`);
         } else {
-          notes.push(`\`${branchName}\` on ${failed} keeps its data.`);
+          notes.push(`Neon refused the reset on ${failed}.`);
         }
-        if (reset.length === 0 && !swapping) {
+        if (reset.length === 0 && !unfinished) {
           notes.push("Nothing was reset.");
         } else if (untried.length > 0) {
           notes.push(`The reset on ${untried.join(", ")} did not start.`);
@@ -380,20 +291,29 @@ async function runResetCommand(options, command, usage) {
         // with children.
         const retry = `\`${command.retry}\``;
         notes.push(
-          swapping || busy || isUnknownNeonOutcome(error)
+          unfinished || busy
             ? `Comment ${retry} to try again.`
             : `Comment ${retry} once the cause is fixed.`,
         );
         throw new Error(notes.join(" "));
       }
 
-      // The new branches have new connection strings.
-      try {
-        prepared = await prepare();
-      } catch (error) {
-        throw new Error(
-          `\`${branchName}\` was reset on ${networks.join(", ")}, but saving its preview database variables failed: ${errorSentence(error)} Comment \`${DEPLOY_EXAMPLES.run}\` to save them and deploy.`,
-        );
+      // The restore copied the parent's live Stripe ids. Clear them before
+      // the redeploy; when that fails, stop and say so.
+      for (const { network, neon, branch } of targets) {
+        try {
+          const urls = await getBranchConnectionUrls(neon, branch.id);
+          await assertBranchConnectionUrls(neon, branch, urls);
+          await clearStripeIds(neon, urls.databaseUrlUnpooled, {
+            id: branch.id,
+            name: branch.name,
+            parentId: branch.parent_id,
+          });
+        } catch (error) {
+          throw new Error(
+            `${networkError(network, new Error(`clearing the Stripe ids failed: ${neonErrorReason(error)}`))} \`${branchName}\` was reset and may hold live Stripe ids, so Core was not redeployed. Run \`pnpm db:clear:stripe\` against it or comment \`${command.retry}\` again.`,
+          );
+        }
       }
 
       let deployments;
