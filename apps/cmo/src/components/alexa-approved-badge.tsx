@@ -1,8 +1,9 @@
 import { Check } from "lucide-react";
 
 /**
- * Human quality approval badge shown on Calendar cards and the piece sheet
- * once Alexa has reviewed and approved the post.
+ * Human quality approval badge shown once Alexa has reviewed and approved the
+ * post. The piece sheet spells it out; a Calendar card (`compact`) shows only
+ * her face over its corner and says the words on hover.
  */
 export function AlexaApprovedBadge({
   reviewerName = "Alexa",
@@ -12,24 +13,28 @@ export function AlexaApprovedBadge({
   compact?: boolean;
 }) {
   const fullLabel = `${reviewerName}-Approved · Reviewed by our human CMO`;
-  return (
-    <span
-      className={compact ? "alexa-badge alexa-badge-compact" : "alexa-badge"}
-      title={fullLabel}
-    >
-      <span className="alexa-badge-face" aria-hidden="true">
-        <img
-          src="/images/alexa.jpg"
-          alt=""
-          width={18}
-          height={18}
-          loading="lazy"
-        />
-        <span className="alexa-badge-check">
-          <Check size={8} strokeWidth={3} />
+  const face = (
+    <span className="alexa-badge-face" aria-hidden="true">
+      <img src="/images/alexa.jpg" alt="" loading="lazy" />
+      <span className="alexa-badge-check">
+        <Check strokeWidth={3} />
+      </span>
+    </span>
+  );
+  if (compact) {
+    return (
+      <span className="alexa-stamp" role="img" aria-label={fullLabel}>
+        {face}
+        <span className="alexa-stamp-tip" aria-hidden="true">
+          {fullLabel}
         </span>
       </span>
-      <span>{compact ? `${reviewerName}-Approved` : fullLabel}</span>
+    );
+  }
+  return (
+    <span className="alexa-badge" title={fullLabel}>
+      {face}
+      <span>{fullLabel}</span>
     </span>
   );
 }

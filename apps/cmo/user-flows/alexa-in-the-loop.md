@@ -10,7 +10,7 @@
    - **Approve:** marks the post `Alexa-Approved` and advances immediately to the next card.
    - **Rewrite:** edits the post copy inline, syncs the strategy calendar draft, and marks the post `Alexa-Approved` in one step.
    - **Regenerate:** picks Copy, Visual, or Both with an optional one-line direction note and kicks scoped CMO production to remake it.
-4. On the owner's CMO Calendar (card and open piece sheet) and on Sokosumi Web's project Social Posts view, every post Alexa approved displays the circular `Alexa-Approved` avatar badge (`Alexa-Approved · Reviewed by our human CMO`).
+4. On the owner's CMO Calendar (her face over the card's top right corner, the words on hover; spelled out in the open piece sheet) and on Sokosumi Web's project Social Posts view, every post Alexa approved displays the circular `Alexa-Approved` avatar badge (`Alexa-Approved · Reviewed by our human CMO`).
 
 **They expect**
 

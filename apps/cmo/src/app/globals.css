@@ -6225,23 +6225,19 @@ button.cal-card:disabled {
   width: fit-content;
 }
 
-.alexa-badge-compact {
-  font-size: 0.6875rem;
-  padding: 2px 7px 2px 3px;
-  gap: 5px;
-}
-
 .alexa-badge-face {
+  --face: 18px;
+
   position: relative;
   display: inline-flex;
-  width: 18px;
-  height: 18px;
+  width: var(--face);
+  height: var(--face);
   flex-shrink: 0;
 }
 
 .alexa-badge-face img {
-  width: 18px;
-  height: 18px;
+  width: 100%;
+  height: 100%;
   border-radius: 50%;
   object-fit: cover;
   border: var(--line-width) solid var(--line);
@@ -6252,8 +6248,8 @@ button.cal-card:disabled {
   position: absolute;
   right: -2px;
   bottom: -2px;
-  width: 11px;
-  height: 11px;
+  width: 60%;
+  height: 60%;
   border-radius: 50%;
   background: var(--ok);
   color: var(--primary-foreground);
@@ -6261,6 +6257,60 @@ button.cal-card:disabled {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+
+.alexa-badge-check svg {
+  width: 70%;
+  height: 70%;
+}
+
+/* On a Calendar card: her face alone, a third of it over the card's top
+   right corner. The words show under it on hover. */
+.cal-grid > li {
+  position: relative;
+}
+
+.alexa-stamp {
+  position: absolute;
+  top: -10px;
+  right: -10px;
+  z-index: 1;
+  display: block;
+  border-radius: 50%;
+  background: var(--card);
+}
+
+.alexa-stamp .alexa-badge-face {
+  --face: 32px;
+
+  display: flex;
+}
+
+.alexa-stamp .alexa-badge-check {
+  width: 14px;
+  height: 14px;
+}
+
+.alexa-stamp-tip {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  padding: 4px 8px;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.alexa-stamp:hover .alexa-stamp-tip,
+.cal-card:focus-visible + .alexa-stamp .alexa-stamp-tip {
+  opacity: 1;
 }
 
 /* A piece still being made: dashed, quiet lines where its words will be. */

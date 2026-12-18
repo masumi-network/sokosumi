@@ -90,10 +90,17 @@ describe("AlexaApprovedBadge on CMO Calendar", () => {
       ),
     );
 
-    const badges = container.querySelectorAll(".alexa-badge");
-    expect(badges.length).toBeGreaterThanOrEqual(2);
-    expect(container.textContent).toContain("Alexa-Approved");
-    expect(container.textContent).toContain(
+    // The card shows her face alone and names the review for a screen reader.
+    const stamp = container.querySelector(".cal-card + .alexa-stamp");
+    expect(stamp?.getAttribute("aria-label")).toBe(
+      "Alexa-Approved · Reviewed by our human CMO",
+    );
+    expect(stamp?.querySelector("img")?.getAttribute("src")).toBe(
+      "/images/alexa.jpg",
+    );
+    expect(container.querySelector(".cal-card .alexa-stamp")).toBeNull();
+    // The open sheet spells it out.
+    expect(container.querySelector(".alexa-badge")?.textContent).toBe(
       "Alexa-Approved · Reviewed by our human CMO",
     );
   });
