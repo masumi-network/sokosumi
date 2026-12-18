@@ -93,4 +93,22 @@ describe("ProjectBrandSetup", () => {
       expect(screen.getByRole("status")).toHaveTextContent("ready");
     });
   });
+
+  it.each([
+    ["completed", "titleReady"],
+    ["failed", "titleFailed"],
+  ])("names a %s brand step in its heading", async (status, title) => {
+    generation.status = status;
+    render(
+      <ProjectBrandSetup
+        projectId="aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa"
+        projectName="Launch"
+        websiteUrl="https://acme.com"
+      />,
+    );
+
+    expect(
+      await screen.findByRole("heading", { level: 2, name: title }),
+    ).toBeInTheDocument();
+  });
 });
