@@ -5,6 +5,7 @@ import {
   expectNoSidewaysScroll,
   test,
   touchBelowDesktop,
+  withoutAblyAuthErrors,
 } from "./fixtures.ts";
 import { rejectNonEssentialCookies } from "./sign-up.ts";
 
@@ -131,5 +132,5 @@ test("a user watches a competitor added by hand, at no cost", async ({
   await page.reload();
   await expect(start).toBeVisible();
   await expect(page.getByText("Acme Roasters", { exact: true })).toHaveCount(0);
-  expect(errors).toEqual([]);
+  expect(withoutAblyAuthErrors(errors)).toEqual([]);
 });

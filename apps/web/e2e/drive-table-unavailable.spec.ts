@@ -18,8 +18,9 @@ const TITLE = "E2E prices";
 
 test.use({
   ...touchBelowDesktop,
-  // Core answers 404 for a table outside the active workspace.
-  notFound: /\/v1\/drive\/tables\/[0-9a-f-]+$/,
+  // Core answers 404 for a table outside the active workspace, also to a
+  // grid poll (`/query`) still in flight at the switch.
+  notFound: /\/v1\/drive\/tables\/[0-9a-f-]+(\/query)?$/,
 });
 
 /** The workspace switcher this width shows: the rail icon or the sidebar row. */
@@ -34,6 +35,33 @@ async function workspaceTrigger(page: Page) {
     .first();
 }
 
+/** On a phone or tablet the switcher's sheet covers the page. */
+async function closeSidebarSheet(page: Page) {
+  const sheet = page.getByRole("dialog", { name: "Sidebar" });
+  if (await sheet.isVisible()) {
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+  }
+}
+
+/** The switcher's menu lists "Invite members" only in an Organization. */
+async function expectWorkspace(page: Page, kind: "Personal" | "Organization") {
+  const menu = page.getByRole("menu");
+  await expect(async () => {
+    await (await workspaceTrigger(page)).click({ timeout: 2_000 });
+    await expect(menu).toBeVisible({ timeout: 2_000 });
+    try {
+      await expect(
+        menu.getByRole("menuitem", { name: "Invite members" }),
+      ).toHaveCount(kind === "Organization" ? 1 : 0, { timeout: 1_000 });
+    } finally {
+      await page.keyboard.press("Escape");
+      await expect(menu).toBeHidden();
+    }
+  }).toPass({ timeout: 20_000 });
+  await closeSidebarSheet(page);
+}
+
 test("a table from another workspace says so at once and leads back to Files", async ({
   signedInPage: page,
 }) => {
@@ -42,6 +70,7 @@ test("a table from another workspace says so at once and leads back to Files", a
 
   await page.goto("/tables");
   await rejectNonEssentialCookies(page);
+  await expectWorkspace(page, "Personal");
   await page.getByRole("button", { name: "New table" }).click();
   const create = page.getByRole("dialog", { name: "New table" });
   await create.getByRole("textbox", { name: "Title" }).fill(TITLE);
@@ -65,13 +94,8 @@ test("a table from another workspace says so at once and leads back to Files", a
   await page
     .getByRole("menuitem", { name: new RegExp(`^${ORGANIZATION}\\b`) })
     .click();
-  // On a phone or tablet the switcher's sheet covers the page; close it.
   await expect(page.getByRole("menu")).toBeHidden();
-  const sheet = page.getByRole("dialog", { name: "Sidebar" });
-  if (await sheet.isVisible()) {
-    await page.keyboard.press("Escape");
-    await expect(sheet).toBeHidden();
-  }
+  await expectWorkspace(page, "Organization");
   // Reported without a minute of "Loading…".
   await expect(
     page.getByRole("heading", { name: "Can't open this table" }),

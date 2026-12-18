@@ -210,8 +210,6 @@ export function collectPageErrors(page: Page, errors: string[] = []) {
       excused = false;
   });
   page.on("pageerror", ({ message }) => {
-    // Without Ably, a reload can leave its auth failure unhandled.
-    if (message.includes("Ably auth failed (502):")) return;
     const compact = (page.viewportSize()?.width ?? 0) < 1024;
     if (
       compact &&
@@ -224,6 +222,16 @@ export function collectPageErrors(page: Page, errors: string[] = []) {
     errors.push(message);
   });
   return errors;
+}
+
+/**
+ * For a journey that reloads: without Ably, a reload can leave the SDK's auth
+ * rejection unhandled. Every other page error stays.
+ */
+export function withoutAblyAuthErrors(errors: string[]) {
+  return errors.filter(
+    (message) => !message.includes("Ably auth failed (502):"),
+  );
 }
 
 export async function openDocument(page: Page, path: string) {

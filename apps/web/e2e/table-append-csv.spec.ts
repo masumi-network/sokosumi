@@ -5,6 +5,7 @@ import {
   expectNoSidewaysScroll,
   test,
   touchBelowDesktop,
+  withoutAblyAuthErrors,
 } from "./fixtures.ts";
 import { rejectNonEssentialCookies } from "./sign-up.ts";
 
@@ -86,11 +87,16 @@ test("a user adds only the new rows of a CSV to a table", async ({
   await expect(page.getByText("Added 2 rows.")).toBeVisible();
   await expect(menu).toBeFocused();
 
-  // Read back from Core: two new rows, the repeated one only once.
+  // Two new rows, the repeated one only once: first in the open grid, then
+  // read back from Core.
+  const expectRows = async () => {
+    for (const company of ["Acme", "Globex", "Initech", "Umbrella"]) {
+      await expect(page.getByText(company, { exact: true })).toHaveCount(1);
+    }
+  };
+  await expectRows();
   await page.reload();
-  for (const company of ["Acme", "Globex", "Initech", "Umbrella"]) {
-    await expect(page.getByText(company, { exact: true })).toHaveCount(1);
-  }
+  await expectRows();
   await expectNoSidewaysScroll(page);
-  expect(errors).toEqual([]);
+  expect(withoutAblyAuthErrors(errors)).toEqual([]);
 });
