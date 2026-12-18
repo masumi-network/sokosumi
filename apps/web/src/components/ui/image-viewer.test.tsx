@@ -512,5 +512,32 @@ describe("ImageViewer", () => {
         "https://example.com/crowd.jpg",
       ]);
     });
+
+    it("hides Print for videos and ignores arrow keys on video or editable targets", () => {
+      const onActiveSrcChange = vi.fn();
+      render(
+        <ImageViewer
+          images={[
+            { src: "https://example.com/clip.mp4", alt: "Clip", isVideo: true },
+            PHOTO,
+          ]}
+          activeSrc="https://example.com/clip.mp4"
+          onActiveSrcChange={onActiveSrcChange}
+          aside={<input aria-label="Note" />}
+        />,
+      );
+
+      expect(
+        screen.queryByRole("button", { name: "Print" }),
+      ).not.toBeInTheDocument();
+
+      const video = screen.getByLabelText("Clip");
+      fireEvent.keyDown(video, { key: "ArrowRight" });
+      expect(onActiveSrcChange).not.toHaveBeenCalled();
+
+      const noteInput = screen.getByLabelText("Note");
+      fireEvent.keyDown(noteInput, { key: "ArrowRight" });
+      expect(onActiveSrcChange).not.toHaveBeenCalled();
+    });
   });
 });

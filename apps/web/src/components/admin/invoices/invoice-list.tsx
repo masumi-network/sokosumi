@@ -122,18 +122,25 @@ export function InvoiceList({ initialInvoices }: InvoiceListProps) {
   ) {
     const requestId = ++latestRequestId.current;
     startTransition(async () => {
-      const result = await listAdminInvoicesAction({
-        status: nextStatus,
-        recipient: nextRecipient,
-      });
-      if (requestId !== latestRequestId.current) {
-        return;
+      try {
+        const result = await listAdminInvoicesAction({
+          status: nextStatus,
+          recipient: nextRecipient,
+        });
+        if (requestId !== latestRequestId.current) {
+          return;
+        }
+        if (!result.ok) {
+          toast.error(result.error.message ?? t("loadError"));
+          return;
+        }
+        setInvoices(result.value);
+      } catch {
+        if (requestId !== latestRequestId.current) {
+          return;
+        }
+        toast.error(t("loadError"));
       }
-      if (!result.ok) {
-        toast.error(result.error.message ?? t("loadError"));
-        return;
-      }
-      setInvoices(result.value);
     });
   }
 

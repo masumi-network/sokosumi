@@ -52,4 +52,16 @@ describe("Favicon", () => {
     const nextAttempt = screen.getByRole("img", { name: "Acme" });
     expect(nextAttempt.getAttribute("src")).toBe("https://c.example/favicon.ico");
   });
+
+  it("renders fallback when sources is empty", () => {
+    render(
+      <Favicon
+        alt="Acme"
+        sources={[]}
+        fallback={<span data-testid="favicon-fallback">fallback</span>}
+      />,
+    );
+
+    expect(screen.getByTestId("favicon-fallback")).toBeInTheDocument();
+  });
 });

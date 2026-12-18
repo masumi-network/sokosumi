@@ -45,32 +45,38 @@ export default function OrganizationMemberInviteForm({
 
   const onSubmit = async (values: InviteFormSchemaType) => {
     setIsLoading(true);
-    const result = await authClient.organization.inviteMember({
-      email: values.email,
-      organizationId,
-      role: MemberRole.MEMBER,
-      resend: true,
-    });
-    if (result.error) {
-      const errorMessage = result.error.message ?? t("error");
-      if (result.error.status === 401) {
-        toast.error(errorMessage, {
-          action: {
-            label: t("Errors.unauthorizedAction"),
-            onClick: () => {
-              router.push("/signin");
+    try {
+      const result = await authClient.organization.inviteMember({
+        email: values.email,
+        organizationId,
+        role: MemberRole.MEMBER,
+        resend: true,
+      });
+      if (result.error) {
+        const errorMessage = result.error.message ?? t("error");
+        if (result.error.status === 401) {
+          toast.error(errorMessage, {
+            action: {
+              label: t("Errors.unauthorizedAction"),
+              onClick: () => {
+                router.push("/signin");
+              },
             },
-          },
-        });
+          });
+        } else {
+          toast.error(errorMessage);
+        }
       } else {
-        toast.error(errorMessage);
+        toast.success(t("success"));
+        onOpenChange(false);
+        router.refresh();
       }
-    } else {
-      toast.success(t("success"));
-      onOpenChange(false);
-      router.refresh();
+    } catch (error) {
+      console.error("Failed to invite organization member:", error);
+      toast.error(t("error"));
+    } finally {
+      setIsLoading(false);
     }
-    setIsLoading(false);
   };
 
   const isLoading = form.formState.isSubmitting;

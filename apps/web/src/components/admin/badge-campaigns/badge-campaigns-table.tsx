@@ -2,8 +2,18 @@
 
 import type { BadgeCampaign } from "@sokosumi/core-client";
 import { useFormatter, useTranslations } from "next-intl";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -55,7 +65,13 @@ export function BadgeCampaignsTable({
   const t = useTranslations("App.Admin.BadgeCampaigns");
   const formatter = useFormatter();
   const [editing, setEditing] = useState<BadgeCampaign | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<BadgeCampaign | null>(null);
+  const [pendingAction, setPendingAction] = useState<{
+    id: string;
+    kind: "start" | "end" | "delete";
+  } | null>(null);
   const [isPending, startTransition] = useTransition();
+  const busyRef = useRef(false);
 
   // The reader's own time zone, the one the rest of the app uses.
   function formatDate(date: Date) {
@@ -63,47 +79,85 @@ export function BadgeCampaignsTable({
   }
 
   function handleStartNow(campaign: BadgeCampaign) {
+    if (busyRef.current || isPending) {
+      return;
+    }
+    busyRef.current = true;
+    setPendingAction({ id: campaign.id, kind: "start" });
     startTransition(async () => {
-      const result = await startAdminBadgeCampaignAction({
-        input: { id: campaign.id },
-      });
-      if (!result.ok) {
-        toast.error(t("Toasts.saveFailed"), {
-          description: result.error.message,
+      try {
+        const result = await startAdminBadgeCampaignAction({
+          input: { id: campaign.id },
         });
-        return;
+        if (!result.ok) {
+          toast.error(t("Toasts.saveFailed"), {
+            description: result.error.message,
+          });
+          return;
+        }
+        toast.success(t("Toasts.started"));
+      } catch {
+        toast.error(t("Toasts.saveFailed"));
+      } finally {
+        busyRef.current = false;
+        setPendingAction(null);
       }
-      toast.success(t("Toasts.started"));
     });
   }
 
   function handleEndNow(campaign: BadgeCampaign) {
+    if (busyRef.current || isPending) {
+      return;
+    }
+    busyRef.current = true;
+    setPendingAction({ id: campaign.id, kind: "end" });
     startTransition(async () => {
-      const result = await endAdminBadgeCampaignAction({
-        input: { id: campaign.id },
-      });
-      if (!result.ok) {
-        toast.error(t("Toasts.saveFailed"), {
-          description: result.error.message,
+      try {
+        const result = await endAdminBadgeCampaignAction({
+          input: { id: campaign.id },
         });
-        return;
+        if (!result.ok) {
+          toast.error(t("Toasts.saveFailed"), {
+            description: result.error.message,
+          });
+          return;
+        }
+        toast.success(t("Toasts.ended"));
+      } catch {
+        toast.error(t("Toasts.saveFailed"));
+      } finally {
+        busyRef.current = false;
+        setPendingAction(null);
       }
-      toast.success(t("Toasts.ended"));
     });
   }
 
-  function handleDelete(campaign: BadgeCampaign) {
+  function handleConfirmDelete() {
+    if (!deleteTarget || busyRef.current || isPending) {
+      return;
+    }
+    const target = deleteTarget;
+    busyRef.current = true;
+    setPendingAction({ id: target.id, kind: "delete" });
     startTransition(async () => {
-      const result = await deleteAdminBadgeCampaignAction({
-        input: { id: campaign.id },
-      });
-      if (!result.ok) {
-        toast.error(t("Toasts.deleteFailed"), {
-          description: result.error.message,
+      try {
+        const result = await deleteAdminBadgeCampaignAction({
+          input: { id: target.id },
         });
-        return;
+        if (!result.ok) {
+          toast.error(t("Toasts.deleteFailed"), {
+            description: result.error.message,
+          });
+          return;
+        }
+        setDeleteTarget(null);
+        toast.success(t("Toasts.deleted"));
+      } catch {
+        toast.error(t("Toasts.deleteFailed"));
+      } finally {
+        busyRef.current = false;
+        setPendingAction(null);
       }
-      toast.success(t("Toasts.deleted"));
     });
   }
 
@@ -158,7 +212,17 @@ export function BadgeCampaignsTable({
                         <Button
                           size="sm"
                           variant="outline"
-                          disabled={isPending}
+                          loading={
+                            pendingAction?.id === campaign.id &&
+                            pendingAction.kind === "end"
+                          }
+                          disabled={
+                            isPending &&
+                            !(
+                              pendingAction?.id === campaign.id &&
+                              pendingAction.kind === "end"
+                            )
+                          }
                           onClick={() => handleEndNow(campaign)}
                         >
                           {t("Actions.endNow")}
@@ -168,7 +232,17 @@ export function BadgeCampaignsTable({
                         <Button
                           size="sm"
                           variant="outline"
-                          disabled={isPending}
+                          loading={
+                            pendingAction?.id === campaign.id &&
+                            pendingAction.kind === "start"
+                          }
+                          disabled={
+                            isPending &&
+                            !(
+                              pendingAction?.id === campaign.id &&
+                              pendingAction.kind === "start"
+                            )
+                          }
                           onClick={() => handleStartNow(campaign)}
                         >
                           {t("Actions.startNow")}
@@ -178,8 +252,18 @@ export function BadgeCampaignsTable({
                         <Button
                           size="sm"
                           variant="destructive"
-                          disabled={isPending}
-                          onClick={() => handleDelete(campaign)}
+                          loading={
+                            pendingAction?.id === campaign.id &&
+                            pendingAction.kind === "delete"
+                          }
+                          disabled={
+                            isPending &&
+                            !(
+                              pendingAction?.id === campaign.id &&
+                              pendingAction.kind === "delete"
+                            )
+                          }
+                          onClick={() => setDeleteTarget(campaign)}
                         >
                           {t("Actions.delete")}
                         </Button>
@@ -216,6 +300,43 @@ export function BadgeCampaignsTable({
           ) : null}
         </DialogContent>
       </Dialog>
+      <AlertDialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => {
+          if (busyRef.current || isPending) return;
+          if (!open) setDeleteTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          {deleteTarget ? (
+            <>
+              <AlertDialogHeader>
+                <AlertDialogTitle>{t("DeleteConfirm.title")}</AlertDialogTitle>
+                <AlertDialogDescription>
+                  {t("DeleteConfirm.description", {
+                    feature: featureLabels[deleteTarget.feature],
+                  })}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel disabled={isPending}>
+                  {t("DeleteConfirm.cancel")}
+                </AlertDialogCancel>
+                <AlertDialogAction
+                  loading={pendingAction?.kind === "delete"}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    handleConfirmDelete();
+                  }}
+                  className="bg-semantic-destructive-solid text-semantic-destructive-foreground hover:bg-destructive-hover"
+                >
+                  {t("DeleteConfirm.confirm")}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </>
+          ) : null}
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }

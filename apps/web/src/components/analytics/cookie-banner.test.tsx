@@ -199,4 +199,35 @@ describe("CookieBanner mobile", () => {
     unmount();
     expect(observers[0]?.disconnect).toHaveBeenCalledTimes(1);
   });
+
+  it("re-measures when navigating between no-sidebar and sidebar routes and respects reduced motion", async () => {
+    vi.stubGlobal("innerWidth", 1280);
+    pathname.mockReturnValue("/signin");
+
+    const { rerender } = render(<CookieBanner initialVisible />);
+    const dialog = screen.getByRole("dialog", { name: "title" });
+    expect(dialog).toHaveStyle({ left: "0px" });
+    expect(dialog).toHaveClass("motion-reduce:transition-none");
+
+    const gap = document.createElement("div");
+    gap.setAttribute("data-slot", "sidebar-gap");
+    vi.spyOn(gap, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 240, 800),
+    );
+    document.body.appendChild(gap);
+    pathname.mockReturnValue("/tasks");
+    rerender(<CookieBanner initialVisible />);
+
+    await waitFor(() => {
+      expect(dialog).toHaveStyle({ left: "240px" });
+    });
+
+    gap.remove();
+    pathname.mockReturnValue("/signin");
+    rerender(<CookieBanner initialVisible />);
+
+    await waitFor(() => {
+      expect(dialog).toHaveStyle({ left: "0px" });
+    });
+  });
 });

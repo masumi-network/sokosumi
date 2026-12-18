@@ -7,9 +7,12 @@ import {
 } from "@sokosumi/utils";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
+import { useEventListener } from "@/hooks/effects/use-event-listener";
+import { useScheduledTimeout } from "@/hooks/effects/use-scheduled-timeout";
+import { toActionRejectionError } from "@/lib/actions/errors/action-error";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
 import { OrganizationErrorCode } from "@/lib/actions/errors/error-codes/organization";
 import { upgradeOrganizationSubscription } from "@/lib/actions/subscription/action";
@@ -67,15 +70,30 @@ export function OrganizationSubscriptionSection({
   );
 
   const minimumSeats = useMemo(() => resolveMinimumOrganizationSeats(), []);
-  const [prevCurrentSeats, setPrevCurrentSeats] = useState(currentSeats);
+  const seatSyncKey = `${organizationId}:${currentSeats}`;
+  const [prevSeatSyncKey, setPrevSeatSyncKey] = useState(seatSyncKey);
   const [targetSeats, setTargetSeats] = useState<number | null>(
     resolveTargetOrganizationSeats(currentSeats),
   );
   const [pendingPlan, setPendingPlan] =
     useState<PaidSubscriptionPlanName | null>(null);
+  const isUpgradingRef = useRef(false);
+  const redirectFallbackTimer = useScheduledTimeout();
 
-  if (prevCurrentSeats !== currentSeats) {
-    setPrevCurrentSeats(currentSeats);
+  const releaseUpgradeLock = useCallback(() => {
+    redirectFallbackTimer.cancel();
+    isUpgradingRef.current = false;
+    setPendingPlan(null);
+  }, [redirectFallbackTimer]);
+
+  useEventListener("window", "pageshow", (event) => {
+    if (event.persisted) {
+      releaseUpgradeLock();
+    }
+  });
+
+  if (prevSeatSyncKey !== seatSyncKey) {
+    setPrevSeatSyncKey(seatSyncKey);
     setTargetSeats(resolveTargetOrganizationSeats(currentSeats));
   }
 
@@ -176,11 +194,17 @@ export function OrganizationSubscriptionSection({
 
   const handleUpgradePlan = useCallback(
     async (planName: PaidSubscriptionPlanName) => {
+      if (isUpgradingRef.current) {
+        return;
+      }
+
       if (checkoutSeats === null || checkoutSeats < minimumSeats) {
         toast.error(t("Errors.badInput"));
         return;
       }
 
+      isUpgradingRef.current = true;
+      let redirecting = false;
       setPendingPlan(planName);
       try {
         const result = await upgradeOrganizationSubscription({
@@ -197,13 +221,19 @@ export function OrganizationSubscriptionSection({
         if (result.value.mode === "redirect") {
           fireGTMEvent.beginCheckout({ plan: planName, seats: checkoutSeats });
           window.location.href = result.value.url;
+          redirecting = true;
+          redirectFallbackTimer.schedule(releaseUpgradeLock, 10_000);
           return;
         }
 
         toast.success(tSubscriptions("statusSuccess"));
         router.refresh();
+      } catch (error) {
+        handleSubscriptionActionError(toActionRejectionError(error));
       } finally {
-        setPendingPlan(null);
+        if (!redirecting) {
+          releaseUpgradeLock();
+        }
       }
     },
     [
@@ -211,6 +241,8 @@ export function OrganizationSubscriptionSection({
       handleSubscriptionActionError,
       minimumSeats,
       organizationId,
+      redirectFallbackTimer,
+      releaseUpgradeLock,
       returnPath,
       router,
       t,
@@ -246,6 +278,7 @@ export function OrganizationSubscriptionSection({
     <div className="space-y-6">
       {hasCurrentPaidPlan ? (
         <OrganizationSeatsCard
+          key={`${organizationId}:${scheduledReduction?.seats ?? currentSeats}`}
           assignedCount={assignedCount}
           currentSeats={currentSeats}
           onError={handleSubscriptionActionError}

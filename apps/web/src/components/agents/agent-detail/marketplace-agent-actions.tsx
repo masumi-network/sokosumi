@@ -27,7 +27,10 @@ export function MarketplaceAgentActions({ agentId }: { agentId: string }) {
         </Button>
       ) : null}
       {url ? (
-        <ShareButton url={url} className="hidden size-8 sm:inline-flex" />
+        <ShareButton
+          url={url}
+          className="hidden size-10 sm:inline-flex md:size-8"
+        />
       ) : null}
     </>
   );

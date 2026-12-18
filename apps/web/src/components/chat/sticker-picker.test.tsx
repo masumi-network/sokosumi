@@ -34,6 +34,12 @@ beforeEach(() => {
 });
 describe("StickerPicker", () => {
   it("uploads, selects, and loads the saved collection after remount", async () => {
+    const saved: (typeof sticker)[] = [];
+    list.mockImplementation(() => Promise.resolve([...saved]));
+    save.mockImplementation(async () => {
+      saved.push(sticker);
+      return sticker;
+    });
     const onPick = vi.fn();
     const view = picker(onPick);
     fireEvent.click(screen.getByRole("button", { name: "title" }));
@@ -48,7 +54,6 @@ describe("StickerPicker", () => {
     expect(save).toHaveBeenCalledWith(file);
     expect(onPick).toHaveBeenCalledWith(sticker);
     view.unmount();
-    list.mockResolvedValue([sticker]);
     picker();
     fireEvent.click(screen.getByRole("button", { name: "title" }));
     expect(

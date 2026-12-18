@@ -138,4 +138,28 @@ describe("ExpandableMarkdown", () => {
       "false",
     );
   });
+
+  it("keeps keyboard focus on the toggle button across expand and collapse", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <ExpandableMarkdown
+        content={"Some markdown content"}
+        expandLabel="Expand"
+        collapseLabel="Collapse"
+      />,
+    );
+
+    const toggle = screen.getByRole("button", { name: "Expand" });
+    toggle.focus();
+    expect(toggle).toHaveFocus();
+
+    await user.keyboard("{Enter}");
+    const collapseToggle = screen.getByRole("button", { name: "Collapse" });
+    expect(collapseToggle).toBe(toggle);
+    expect(collapseToggle).toHaveFocus();
+
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("button", { name: "Expand" })).toHaveFocus();
+  });
 });

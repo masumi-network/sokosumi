@@ -2,7 +2,7 @@
 
 import type { EnterpriseContractPreview } from "@sokosumi/core-client";
 import { useFormatter, useTranslations } from "next-intl";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { ContractPeriodsTable } from "@/components/admin/enterprise-contracts/contract-periods-table";
 import { Button } from "@/components/ui/button";
@@ -25,18 +25,30 @@ export function PreviewSchedulePanel({
     null,
   );
   const [isLoading, setIsLoading] = useState(false);
+  const loadingRef = useRef(false);
 
   async function handlePreview() {
+    if (loadingRef.current || isLoading) {
+      return;
+    }
+
     if (!activatedAt.trim()) {
       toast.error(t("missingDate"));
       return;
     }
 
+    const parsedDate = new Date(activatedAt);
+    if (Number.isNaN(parsedDate.getTime())) {
+      toast.error(t("missingDate"));
+      return;
+    }
+
+    loadingRef.current = true;
     setIsLoading(true);
     try {
       const result = await previewEnterpriseContractPeriodsAction({
         id: contractId,
-        activatedAt: new Date(activatedAt).toISOString(),
+        activatedAt: parsedDate.toISOString(),
       });
 
       if (!result.ok) {
@@ -46,7 +58,11 @@ export function PreviewSchedulePanel({
       }
 
       setPreview(result.value);
+    } catch {
+      toast.error(t("error"));
+      setPreview(null);
     } finally {
+      loadingRef.current = false;
       setIsLoading(false);
     }
   }
@@ -67,6 +83,7 @@ export function PreviewSchedulePanel({
               type="datetime-local"
               value={activatedAt}
               onChange={(event) => setActivatedAt(event.target.value)}
+              disabled={isLoading}
             />
             <p className="text-muted-foreground text-xs">
               {t("activationTimeHelper")}

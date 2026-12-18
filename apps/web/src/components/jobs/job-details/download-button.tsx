@@ -2,7 +2,7 @@
 
 import { Download } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -81,11 +81,32 @@ async function fetchSvgAsPngDataUrl(
   }
 }
 
+const OBJECT_URL_REVOKE_DELAY_MS = 1000;
+
 function triggerFileDownload(url: string, fileName: string) {
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = fileName;
   anchor.click();
+}
+
+function scheduleObjectUrlRevoke(url: string) {
+  window.setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, OBJECT_URL_REVOKE_DELAY_MS);
+}
+
+function isEditableEventTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+
+  return (
+    target.isContentEditable ||
+    target.tagName === "INPUT" ||
+    target.tagName === "TEXTAREA" ||
+    target.tagName === "SELECT"
+  );
 }
 
 /**
@@ -127,7 +148,7 @@ async function exportMarkdownFile(
     if (!res.ok) return false;
     const url = URL.createObjectURL(await res.blob());
     triggerFileDownload(url, `${fileName}.${format}`);
-    URL.revokeObjectURL(url);
+    scheduleObjectUrlRevoke(url);
     return true;
   } catch (error) {
     if (error instanceof ExportLimitError) throw error;
@@ -149,7 +170,14 @@ export function useExportMarkdownFile(
   fileName: string,
 ) {
   const t = useTranslations("Components.Jobs.JobDetails.Output");
+  const isExportingRef = useRef(false);
+
   return async (format: "pdf" | "docx") => {
+    if (isExportingRef.current) {
+      return;
+    }
+
+    isExportingRef.current = true;
     const id = toast.loading(t(EXPORT_TOASTS[format].pending));
     try {
       const text = typeof markdown === "string" ? markdown : await markdown();
@@ -161,8 +189,10 @@ export function useExportMarkdownFile(
           ? t("exportTooLarge", { limit: EXPORT_MAX_BYTES / 1_000_000 })
           : t(EXPORT_TOASTS[format].failed),
       );
+    } finally {
+      toast.dismiss(id);
+      isExportingRef.current = false;
     }
-    toast.dismiss(id);
   };
 }
 
@@ -182,7 +212,7 @@ export default function DownloadButton({
         new Blob([markdown], { type: "text/markdown" }),
       );
       triggerFileDownload(url, `${FILE_NAME}.md`);
-      URL.revokeObjectURL(url);
+      scheduleObjectUrlRevoke(url);
     } catch {
       toast.error(t("exportMarkdownError"));
     } finally {
@@ -193,6 +223,17 @@ export default function DownloadButton({
   const handleExport = useExportMarkdownFile(markdown, FILE_NAME);
 
   useEventListener("window", "keydown", (e) => {
+    if (
+      e.defaultPrevented ||
+      e.isComposing ||
+      e.keyCode === 229 ||
+      e.repeat ||
+      e.altKey ||
+      isEditableEventTarget(e.target)
+    ) {
+      return;
+    }
+
     const isHostKey = isApplePlatform ? e.metaKey : e.ctrlKey;
     if (isHostKey && e.shiftKey && e.key.toLowerCase() === "e") {
       e.preventDefault();
@@ -204,10 +245,12 @@ export default function DownloadButton({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
+          type="button"
           variant="ghost"
           size="icon"
           className={cn("text-muted-foreground", className)}
           title={t("download")}
+          aria-label={t("download")}
         >
           <Download className="size-4" />
         </Button>

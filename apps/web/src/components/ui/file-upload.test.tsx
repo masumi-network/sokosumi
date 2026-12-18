@@ -2,7 +2,14 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { Activity, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { FileUpload, FileUploadDropzone } from "./file-upload";
+import {
+  FileUpload,
+  FileUploadDropzone,
+  FileUploadItem,
+  FileUploadItemMetadata,
+  FileUploadItemPreview,
+  FileUploadList,
+} from "./file-upload";
 
 function selectFiles(container: HTMLElement, files: File[]): void {
   const input = container.querySelector<HTMLInputElement>('input[type="file"]');
@@ -165,5 +172,138 @@ describe("FileUpload", () => {
 
     unmount();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("fires onValueChange once per add and updates upload progress/success UI in controlled mode", async () => {
+    const onValueChangeSpy = vi.fn();
+    let capturedCallbacks:
+      | {
+          onProgress: (file: File, progress: number) => void;
+          onSuccess: (file: File) => void;
+          onError: (file: File, error: Error) => void;
+        }
+      | undefined;
+
+    function ControlledUploader() {
+      const [files, setFiles] = useState<File[]>([]);
+      return (
+        <FileUpload
+          value={files}
+          onValueChange={(next) => {
+            onValueChangeSpy(next);
+            setFiles(next);
+          }}
+          onUpload={(_files, callbacks) => {
+            capturedCallbacks = callbacks;
+          }}
+          multiple
+        >
+          <FileUploadDropzone />
+          <FileUploadList>
+            {files.map((file) => (
+              <FileUploadItem key={file.name} value={file}>
+                <FileUploadItemMetadata />
+              </FileUploadItem>
+            ))}
+          </FileUploadList>
+        </FileUpload>
+      );
+    }
+
+    const { container } = render(<ControlledUploader />);
+    const fileA = new File(["a"], "a.txt", { type: "text/plain" });
+    const fileB = new File(["b"], "b.txt", { type: "text/plain" });
+    selectFiles(container, [fileA, fileB]);
+
+    expect(onValueChangeSpy).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve()),
+      );
+    });
+
+    expect(capturedCallbacks).toBeDefined();
+
+    // Concurrent progress updates in the same animation frame must both flush.
+    act(() => {
+      capturedCallbacks!.onProgress(fileA, 40);
+      capturedCallbacks!.onProgress(fileB, 85);
+    });
+
+    await act(async () => {
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve()),
+      );
+    });
+
+    expect(screen.getByText("Uploading: 40% complete")).toBeInTheDocument();
+    expect(screen.getByText("Uploading: 85% complete")).toBeInTheDocument();
+
+    act(() => {
+      capturedCallbacks!.onSuccess(fileA);
+      capturedCallbacks!.onError(fileB, new Error("Network failure"));
+    });
+
+    expect(screen.getByText("Upload complete")).toBeInTheDocument();
+    expect(screen.getByText("Error: Network failure")).toBeInTheDocument();
+  });
+
+  it("matches accept extensions case-insensitively and rejects dotless files", () => {
+    const onAccept = vi.fn();
+    const onReject = vi.fn();
+
+    const { container } = render(
+      <FileUpload
+        accept=".jpg,.pdf"
+        multiple
+        onAccept={onAccept}
+        onFileReject={onReject}
+      >
+        <FileUploadDropzone />
+      </FileUpload>,
+    );
+
+    const upperCasePhoto = new File(["img"], "IMG_0001.JPG", { type: "" });
+    const dotless = new File(["doc"], "jpg", { type: "" });
+    selectFiles(container, [upperCasePhoto, dotless]);
+
+    expect(onAccept).toHaveBeenCalledWith([upperCasePhoto]);
+    expect(onReject).toHaveBeenCalledWith(dotless, "File type not accepted");
+  });
+
+  it("revokes object URLs when controlled value removes a file", () => {
+    const createUrlSpy = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:preview-1");
+    const revokeUrlSpy = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {});
+
+    try {
+      const imageFile = new File(["png"], "photo.png", { type: "image/png" });
+      const { rerender } = render(
+        <FileUpload value={[imageFile]}>
+          <FileUploadList>
+            <FileUploadItem value={imageFile}>
+              <FileUploadItemPreview />
+            </FileUploadItem>
+          </FileUploadList>
+        </FileUpload>,
+      );
+
+      expect(createUrlSpy).toHaveBeenCalledWith(imageFile);
+
+      rerender(
+        <FileUpload value={[]}>
+          <FileUploadList />
+        </FileUpload>,
+      );
+
+      expect(revokeUrlSpy).toHaveBeenCalledWith("blob:preview-1");
+    } finally {
+      createUrlSpy.mockRestore();
+      revokeUrlSpy.mockRestore();
+    }
   });
 });

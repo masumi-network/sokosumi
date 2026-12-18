@@ -35,6 +35,8 @@ export function JobInputsFlatForm({
 }: JobInputsFlatFormProps) {
   const t = useTranslations("Library.JobInput.Form");
 
+  const schemaKey = useMemo(() => JSON.stringify(flatInputs), [flatInputs]);
+
   const flatDefaultValues = useMemo(
     () => defaultValues(flatInputs),
     [flatInputs],
@@ -42,6 +44,7 @@ export function JobInputsFlatForm({
 
   return (
     <JobInputsFormBuilder
+      key={schemaKey}
       inputFields={flatInputs}
       defaultValues={flatDefaultValues}
       onSubmit={customOnSubmit}
