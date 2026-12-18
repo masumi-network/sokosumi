@@ -120,7 +120,7 @@
     "remark-gfm": "4.0.1",
     "remark-math": "6.0.0",
     "remark-parse": "11.0.0",
-    "sanitize-html": "2.18.2",
+    "sanitize-html": "2.19.0",
     "saxes": "6.0.0",
     "server-only": "0.0.1",
     "sonner": "2.0.8",
