@@ -72,7 +72,8 @@ export function parseNeonDatabaseUrl(value: string | undefined) {
       ) ||
       url.searchParams
         .getAll("options")
-        .some((value) => /endpoint\s*=/i.test(value))
+        // `project=` is Neon's older name for the endpoint option.
+        .some((value) => /\b(?:endpoint|project)\s*=/i.test(value))
     ) {
       return { error: "must omit host, endpoint, database and role overrides" };
     }

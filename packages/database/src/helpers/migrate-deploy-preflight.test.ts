@@ -115,6 +115,7 @@ describe("checkMigrateDeployEnv", () => {
     ["DATABASE_URL", "host=ep-other.neon.tech"],
     ["DATABASE_URL_UNPOOLED", "options=endpoint%3Dep-other"],
     ["DATABASE_URL_UNPOOLED", "options=EnDpOiNt%3Dep-other"],
+    ["DATABASE_URL_UNPOOLED", "options=project%3Dep-other"],
   ] as const)("explains the %s override refusal for %s", (key, query) => {
     expect(
       checkMigrateDeployEnv({

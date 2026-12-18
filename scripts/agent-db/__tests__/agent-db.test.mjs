@@ -30,11 +30,13 @@ import {
   isAgentRunId,
 } from "../names.mjs";
 import {
+  assertPreviewBranchResettable,
+  deleteBranch,
   findBranchByName,
   previewParentDigest,
   readNeonConfig,
-  resetPreviewBranchToParent,
   resolveParentBranch,
+  retryWhileLocked,
   waitForOperations,
 } from "../neon-api.mjs";
 import { provisionAgentBranch, runMigrations } from "../provision.mjs";
@@ -1012,6 +1014,7 @@ function agentClearReplies(branch) {
   return [
     [200, { endpoints: [AGENT_ENDPOINT] }],
     [200, { branch }],
+    [200, { branch: AGENT_PARENT }],
     [200, { rows: [{ users: 2, organizations: 1, subscriptions: 3 }] }],
     [200, { branch: AGENT_BRANCH }],
   ];
@@ -1083,11 +1086,25 @@ describe("provisionAgentBranch", () => {
     assert.ok(!calls.some(({ url }) => url.endsWith("/branches")));
   });
 
+  it("refuses a run id whose branch would look like another run's pending copy", async () => {
+    // Run `foo` leaves `cloud-agent-foo-stripe-pending`; run
+    // `foo-stripe-pending` must not reuse it as its own cleared branch.
+    const { config, calls } = queuedNeon([
+      [200, { branches: [AGENT_PARENT] }],
+      [200, { branches: [AGENT_PENDING_BRANCH] }],
+    ]);
+    await assert.rejects(
+      () => provisionAgentBranch(config, AGENT_PENDING_BRANCH.name),
+      /ends like a pending copy/,
+    );
+    assert.equal(calls.length, 0);
+  });
+
   it("keeps the pending name when clearing fails, so the next run clears again", async () => {
     const { config, calls } = queuedNeon([
       ...agentProvisionReplies(AGENT_PENDING_BRANCH, false),
       [200, { endpoints: [AGENT_ENDPOINT] }],
-      ...agentClearReplies(AGENT_PENDING_BRANCH).slice(0, 2),
+      ...agentClearReplies(AGENT_PENDING_BRANCH).slice(0, 3),
       [500, { message: "boom" }],
     ]);
 
@@ -1315,26 +1332,8 @@ describe("resolveParentBranch with NEON_PARENT_BRANCH", () => {
   });
 });
 
-describe("resetPreviewBranchToParent", () => {
-  it("restores the branch from its parent", async () => {
-    const operations = [{ id: "op-1", status: "running" }];
-    const { config, calls } = queuedNeon([[200, { operations }]]);
-    assert.deepEqual(
-      await resetPreviewBranchToParent(config, PREVIEW_BRANCH, NO_WAIT),
-      { operations },
-    );
-    assert.equal(calls[0].method, "POST");
-    assert.equal(
-      calls[0].url,
-      "https://console.neon.tech/api/v2/projects/proj/branches/br-preview/restore",
-    );
-    assert.deepEqual(JSON.parse(calls[0].body), {
-      source_branch_id: "br-main",
-    });
-  });
-
-  it("refuses non-preview, protected, default, and parentless branches", async () => {
-    const { config, calls } = queuedNeon([]);
+describe("assertPreviewBranchResettable", () => {
+  it("refuses non-preview, protected, default, and parentless branches", () => {
     for (const [branch, pattern] of [
       [{ ...PREVIEW_BRANCH, name: "main" }, /non-preview branch "main"/],
       [{ ...PREVIEW_BRANCH, name: "cloud-agent-bc-1" }, /non-preview/],
@@ -1342,21 +1341,20 @@ describe("resetPreviewBranchToParent", () => {
       [{ ...PREVIEW_BRANCH, default: true }, /protected\/default/],
       [{ ...PREVIEW_BRANCH, parent_id: undefined }, /no parent/],
     ]) {
-      await assert.rejects(
-        () => resetPreviewBranchToParent(config, branch, NO_WAIT),
-        pattern,
-      );
+      assert.throws(() => assertPreviewBranchResettable(branch), pattern);
     }
-    assert.deepEqual(calls, []);
+    assert.doesNotThrow(() => assertPreviewBranchResettable(PREVIEW_BRANCH));
   });
+});
 
+describe("retryWhileLocked", () => {
   it("retries 423 Locked with doubling delays", async () => {
     const delays = [];
     const { config, calls } = queuedNeon([
       ...Array.from({ length: 4 }, () => [423, { message: "locked" }]),
       [200, { operations: [] }],
     ]);
-    await resetPreviewBranchToParent(config, PREVIEW_BRANCH, {
+    await retryWhileLocked(() => deleteBranch(config, "br-preview"), {
       sleep: async (ms) => {
         delays.push(ms);
       },
@@ -1370,7 +1368,11 @@ describe("resetPreviewBranchToParent", () => {
       Array.from({ length: 6 }, () => [423, { message: "locked" }]),
     );
     await assert.rejects(
-      () => resetPreviewBranchToParent(locked.config, PREVIEW_BRANCH, NO_WAIT),
+      () =>
+        retryWhileLocked(
+          () => deleteBranch(locked.config, "br-preview"),
+          NO_WAIT,
+        ),
       /failed \(423\): locked/,
     );
     assert.equal(locked.calls.length, 5);
@@ -1378,7 +1380,10 @@ describe("resetPreviewBranchToParent", () => {
     const conflict = queuedNeon([[409, { message: "has children" }]]);
     await assert.rejects(
       () =>
-        resetPreviewBranchToParent(conflict.config, PREVIEW_BRANCH, NO_WAIT),
+        retryWhileLocked(
+          () => deleteBranch(conflict.config, "br-preview"),
+          NO_WAIT,
+        ),
       /failed \(409\): has children/,
     );
     assert.equal(conflict.calls.length, 1);

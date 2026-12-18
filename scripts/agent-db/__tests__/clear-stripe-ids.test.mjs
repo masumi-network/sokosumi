@@ -17,11 +17,17 @@ const BRANCH = {
   default: false,
   protected: false,
 };
+const PARENT = { id: "br-main", name: "main", default: true, protected: true };
 const ENDPOINT = { branch_id: BRANCH.id, type: "read_write", host: HOST };
 const ROWS = { rows: [{ users: 1, organizations: 2, subscriptions: 3 }] };
 
 /** Neon answers by path; `overrides` replace an answer or throw. */
-function fakeNeon({ endpoints = [ENDPOINT], branch = BRANCH, fail } = {}) {
+function fakeNeon({
+  endpoints = [ENDPOINT],
+  branch = BRANCH,
+  parent = PARENT,
+  fail,
+} = {}) {
   const calls = [];
   const fetchImpl = async (url, init = {}) => {
     const { pathname, hostname } = new URL(String(url));
@@ -31,7 +37,7 @@ function fakeNeon({ endpoints = [ENDPOINT], branch = BRANCH, fail } = {}) {
       ? { endpoints }
       : pathname === "/sql"
         ? ROWS
-        : { branch };
+        : { branch: pathname.endsWith(`/${PARENT.id}`) ? parent : branch };
     return {
       ok: true,
       status: 200,
@@ -60,6 +66,7 @@ describe("clearStripeIds", () => {
       [
         "/api/v2/projects/proj/endpoints",
         "/api/v2/projects/proj/branches/br-copy",
+        "/api/v2/projects/proj/branches/br-main",
         "/sql",
       ],
     );
@@ -153,6 +160,12 @@ describe("clearStripeIds", () => {
       /not known to be unprotected/,
     ],
     [
+      "a branch whose parent is not the default branch",
+      { parent: { ...PARENT, default: false } },
+      URL_,
+      /not a copy of the default branch/,
+    ],
+    [
       "a branch without a parent",
       { branch: { ...BRANCH, parent_id: undefined } },
       URL_,
@@ -188,16 +201,26 @@ describe("clearPendingBranch", () => {
     });
   });
 
-  it("refuses a URL that belongs to another branch and keeps the pending name", async () => {
+  it("refuses a URL of another eligible copy before sending any SQL", async () => {
     const { config, calls } = fakeNeon({
       branch: { ...BRANCH, id: "br-other" },
       endpoints: [{ ...ENDPOINT, branch_id: "br-other" }],
     });
     await assert.rejects(
       () => clearPendingBranch(config, pending, URL_, BRANCH.name),
-      /does not belong/,
+      /belongs to "preview\/gh-1-pr-2", not to "preview\/gh-1-pr-2-stripe-pending"/,
     );
-    assert.ok(!calls.some(({ method }) => method === "PATCH"));
+    assert.equal(wrote(calls), false);
+  });
+
+  it("refuses a copy another run already renamed before sending any SQL", async () => {
+    // Same id, but Neon now calls it by its final name: it may be in use.
+    const { config, calls } = fakeNeon({ branch: BRANCH });
+    await assert.rejects(
+      () => clearPendingBranch(config, pending, URL_, BRANCH.name),
+      /not to "preview\/gh-1-pr-2-stripe-pending"/,
+    );
+    assert.equal(wrote(calls), false);
   });
 
   it("refuses a branch that is not the pending copy", async () => {

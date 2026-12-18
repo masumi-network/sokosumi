@@ -438,37 +438,20 @@ export function assertPreviewBranchResettable(branch) {
 }
 
 /**
- * Reset a Vercel preview branch (`preview/<git branch>`) to its parent's
- * current state. Its data is discarded; its id and connection strings stay.
- * @param {NeonConfig} config
- * @param {{ id: string, name: string, parent_id?: string, default?: boolean, protected?: boolean }} branch
+ * Run a Neon request, retrying while another operation holds the project
+ * (423) with Neon's documented backoff: 100 ms, doubling, five attempts.
+ * @template T
+ * @param {() => Promise<T>} request
  * @param {{ sleep?: (ms: number) => Promise<void> }} [options]
- * @returns {Promise<{ operations?: { id: string, status?: string }[] }>}
+ * @returns {Promise<T>}
  */
-export async function resetPreviewBranchToParent(
-  config,
-  branch,
-  { sleep = defaultSleep } = {},
-) {
-  assertPreviewBranchResettable(branch);
-
-  return retryNeon(
-    () =>
-      neonFetch(
-        config,
-        `/projects/${config.projectId}/branches/${branch.id}/restore`,
-        {
-          method: "POST",
-          body: JSON.stringify({ source_branch_id: branch.parent_id }),
-        },
-      ),
-    {
-      isRetryable: (error) => error?.status === LOCKED_STATUS,
-      attempts: LOCKED_ATTEMPTS,
-      firstDelayMs: LOCKED_FIRST_DELAY_MS,
-      sleep,
-    },
-  );
+export function retryWhileLocked(request, { sleep = defaultSleep } = {}) {
+  return retryNeon(request, {
+    isRetryable: (error) => error?.status === LOCKED_STATUS,
+    attempts: LOCKED_ATTEMPTS,
+    firstDelayMs: LOCKED_FIRST_DELAY_MS,
+    sleep,
+  });
 }
 
 /**

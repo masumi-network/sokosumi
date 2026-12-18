@@ -32,7 +32,11 @@ import {
   writeState,
 } from "./apply-env.mjs";
 import { assertAgentBranchSafety } from "./assert-agent-database.mjs";
-import { clearPendingBranch, stripePendingName } from "./clear-stripe-ids.mjs";
+import {
+  clearPendingBranch,
+  isStripePendingName,
+  stripePendingName,
+} from "./clear-stripe-ids.mjs";
 import {
   agentBranchName,
   expiresAtIso,
@@ -127,6 +131,11 @@ async function ensureBranch(config, branchName, parent) {
 }
 
 export async function provisionAgentBranch(config, branchName) {
+  if (isStripePendingName(branchName)) {
+    throw new Error(
+      `agent branch name ${branchName} ends like a pending copy. Use another CLOUD_AGENT_RUN_ID.`,
+    );
+  }
   const parent = await resolveParentBranch(config, isAgentBranchName);
   const { branch, reused, pending } = await ensureBranch(
     config,

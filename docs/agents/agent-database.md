@@ -141,25 +141,37 @@ and a live key can change real customers. `pnpm db:clear:stripe`
 `organization` and `subscription` in one statement; nothing else changes.
 
 - **When:** only on a new copy (provision, `/deploy` creating
-  `preview/…`) or after `/reset-db`. Reuse and redeploy never clear, so
-  test-mode ids created on a preview stay.
-- **Pending name:** the copy is created, or renamed before the reset, as
-  `<name>-stripe-pending` and gets its final name only after the clear. A
-  failed clear leaves the pending name, so nothing uses the copy and the next
-  provision, `/deploy` or `/reset-db` clears it. Teardown and PR-close
-  cleanup delete pending copies too. A preview deployment that already runs
-  keeps using a reset branch until the redeploy.
+  `preview/…`, `/reset-db`). Reuse and redeploy never clear, so test-mode ids
+  created on a preview stay. Copies made before this step keep their ids
+  until `/reset-db` or until they expire (72 h agent, 24 h preview).
+- **Pending name:** a new copy is created as `<name>-stripe-pending` and gets
+  its final name only after the clear. Nothing uses a pending copy, and the
+  next provision or `/deploy` clears it. A final name never ends in
+  `-stripe-pending` (provision refuses such run ids). Teardown, PR-close
+  cleanup and the daily inventory delete pending copies too.
+- **Reset:** `/reset-db` never restores the branch in use. It creates a
+  pending copy of the parent, clears it, then deletes the old branch and
+  renames the copy, and saves the new URLs before redeploying. A failure
+  before the delete leaves the old branch as it was; one after it leaves the
+  preview without a database until a retried `/reset-db`.
 - **Guard (no override):** Neon must name the branch whose read-write
   endpoint is the URL's host. It must be `cloud-agent-*` or `preview/…`, not
-  default, not protected, with a parent. Local Postgres, the daily review
-  branch, production or a Neon error stop the clear.
+  default, not protected, and a child of the project's default branch.
+  Automatic callers also pin the branch id and pending name, so a copy
+  another run already renamed is refused before any SQL. Local Postgres, the
+  daily review branch, production or a Neon error stop the clear.
 - **Manual:** `node scripts/agent-db/with-db.mjs -- pnpm db:clear:stripe`
   with `NEON_API_KEY` and `NEON_PROJECT_ID` set.
-- **After clearing:** paid `subscription` rows keep plan, status and period
-  but have no Stripe ids, so seat changes and Stripe-backed actions on them
-  are no-ops and the first checkout creates a new test customer. Calling
-  `/sync/stripe-customers` on a copy creates a customer for every user and
-  organization in the key's Stripe account.
+- **Not cleared:** invoice ids inside `credit_bucket.referenceId` (grant
+  deduplication keys), and every plan, status, period, seat count and credit
+  copied with the rows.
+- **After clearing:** paid `subscription` rows still count as active until
+  `periodEnd`. Seat preview answers `SUBSCRIPTION_NOT_ACTIVE`; a seat update
+  returns the current seats without calling Stripe. Deletion and enterprise
+  exclusivity checks stop seeing them as Stripe-backed. The first checkout
+  creates a new test customer. Calling `/sync/stripe-customers` on a copy
+  creates a customer for every user and organization in the key's Stripe
+  account.
 
 ## Auth fixtures (login)
 
