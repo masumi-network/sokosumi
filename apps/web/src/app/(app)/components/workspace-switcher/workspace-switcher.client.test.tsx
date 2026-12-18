@@ -18,6 +18,11 @@ vi.mock("@/components/organizations/organization-bulk-invite/modal", () => ({
   },
 }));
 
+// The menu closes the phone drawer; the app layout provides the sidebar.
+vi.mock("@/components/ui/sidebar", () => ({
+  useSidebar: () => ({ setOpenMobile: () => {} }),
+}));
+
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string) => key,
 }));

@@ -10166,6 +10166,7 @@
           "description": "Deine Organisation verwalten"
         },
         "roleIndicator": "Ansicht als:",
+        "loading": "Organisationseinstellungen werden geladen",
         "slugLabel": "Slug",
         "stripeCustomerIdLabel": "Stripe-Kunden-ID",
         "websiteLabel": "Webseite",

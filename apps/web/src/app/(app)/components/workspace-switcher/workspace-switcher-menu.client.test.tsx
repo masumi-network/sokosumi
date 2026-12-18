@@ -17,7 +17,12 @@ const mocks = vi.hoisted(() => ({
   showCreateOrganizationModal: vi.fn(),
   handleSelectWorkspace: vi.fn(),
   setNetworkAction: vi.fn(),
+  setOpenMobile: vi.fn(),
   isPending: false,
+}));
+
+vi.mock("@/components/ui/sidebar", () => ({
+  useSidebar: () => ({ setOpenMobile: mocks.setOpenMobile }),
 }));
 
 vi.mock("next-intl", () => ({
@@ -321,6 +326,22 @@ describe("WorkspaceSwitcherMenu", () => {
     expect(
       screen.queryByRole("menuitem", { name: "inviteMembers" }),
     ).toBeNull();
+  });
+
+  it("closes the phone drawer when the settings link is followed", async () => {
+    const user = userEvent.setup();
+    renderSwitcher({
+      workspaces: [personalWorkspace, orgWorkspace],
+      activeOrganizationId: "org-a",
+      placement: "drawer",
+    });
+
+    await user.click(screen.getByRole("button", { name: /Org A/i }));
+    await user.click(
+      screen.getByRole("menuitem", { name: "organizationSettings" }),
+    );
+
+    expect(mocks.setOpenMobile).toHaveBeenCalledWith(false);
   });
 
   it("shows no organization header in the personal workspace", async () => {
