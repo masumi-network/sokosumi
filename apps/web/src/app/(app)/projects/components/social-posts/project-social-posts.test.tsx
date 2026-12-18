@@ -183,6 +183,7 @@ const MESSAGES: Record<string, string> = {
   "actions.retry": "Retry",
   "actions.duplicate": "Duplicate as draft",
   "actions.dismiss": "Dismiss",
+  "actions.discardDraft": "Discard draft",
   "filters.platform": "Platform",
   "sections.calendar": "Calendar",
   "sections.drafts": "Drafts",
@@ -301,6 +302,10 @@ const MESSAGES: Record<string, string> = {
   "cancelDialog.description":
     "The post will not be published. This cannot be undone.",
   "cancelDialog.confirm": "Cancel post",
+  "discardDraftDialog.title": "Discard this draft?",
+  "discardDraftDialog.description":
+    "It won't be posted. This cannot be undone.",
+  "discardDraftDialog.confirm": "Discard draft",
   "dismissDialog.title": "Dismiss this post?",
   "dismissDialog.description": "It leaves Needs attention.",
   "dismissDialog.confirm": "Dismiss",
@@ -328,6 +333,7 @@ const MESSAGES: Record<string, string> = {
   "toasts.scheduled": "Post scheduled.",
   "toasts.updated": "Post updated.",
   "toasts.canceled": "Post canceled.",
+  "toasts.draftDiscarded": "Draft discarded.",
   "toasts.duplicated": "Draft created.",
   "toasts.dismissed": "Post dismissed.",
   "toasts.conflict":
@@ -6318,6 +6324,39 @@ describe("ProjectSocialPosts", () => {
     expect(
       screen.queryByTestId("social-posts-selected"),
     ).not.toBeInTheDocument();
+  });
+
+  it("calls removing a draft discarding it, not canceling a post", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[buildPost({ canCancel: true })]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await openRowMenu(user, "post-draft");
+    expect(
+      screen.queryByRole("menuitem", { name: "Cancel post" }),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole("menuitem", { name: "Discard draft" }));
+
+    const alert = screen.getByRole("alertdialog", {
+      name: "Discard this draft?",
+    });
+    await user.click(
+      within(alert).getByRole("button", { name: "Discard draft" }),
+    );
+
+    await waitFor(() => {
+      expect(cancelProjectSocialPost).toHaveBeenCalledWith({
+        projectId: PROJECT_ID,
+        postId: "post-draft",
+        revision: 0,
+      });
+    });
+    expect(toastSuccessMock).toHaveBeenCalledWith("Draft discarded.");
   });
 
   it("toasts and refreshes on a revision conflict", async () => {

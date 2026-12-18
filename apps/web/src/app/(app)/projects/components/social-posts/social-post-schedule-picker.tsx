@@ -56,12 +56,21 @@ export type ScheduleQuickPick = "inAnHour" | "tomorrowMorning" | "nextMonday";
 /**
  * The quick picks, from `now`: an hour out (on the next slot), tomorrow
  * morning, and next Monday morning. Each is a slot the time list offers too.
+ * On a Sunday, Monday is tomorrow, so that pick is left out.
  */
-export function scheduleQuickPicks(now: Date): Record<ScheduleQuickPick, Date> {
+export function scheduleQuickPicks(now: Date): {
+  inAnHour: Date;
+  tomorrowMorning: Date;
+  nextMonday?: Date;
+} {
+  const tomorrowMorning = atMorning(addDays(now, 1));
+  const monday = atMorning(nextMonday(now));
   return {
     inAnHour: ceilToSlot(addMinutes(now, 60)),
-    tomorrowMorning: atMorning(addDays(now, 1)),
-    nextMonday: atMorning(nextMonday(now)),
+    tomorrowMorning,
+    ...(monday.getTime() === tomorrowMorning.getTime()
+      ? {}
+      : { nextMonday: monday }),
   };
 }
 
@@ -270,25 +279,26 @@ export function SocialPostSchedulePicker({
       <span className="sr-only" id={quickPicksLabelId}>
         {t("quickPicks")}
       </span>
-      {(Object.keys(quickPicks) as ScheduleQuickPick[]).map((pick) => {
-        const date = quickPicks[pick];
-        const active = selected?.getTime() === date.getTime();
-        return (
-          <button
-            aria-describedby={quickPicksLabelId}
-            aria-pressed={active}
-            className={chipClass(active)}
-            disabled={disabled || isBefore(date, earliest)}
-            key={pick}
-            onClick={() => onChange(toScheduleValue(date))}
-            type="button"
-          >
-            {t(`quick.${pick}`, {
-              time: formatter.dateTime(date, "time"),
-            })}
-          </button>
-        );
-      })}
+      {(Object.entries(quickPicks) as [ScheduleQuickPick, Date][]).map(
+        ([pick, date]) => {
+          const active = selected?.getTime() === date.getTime();
+          return (
+            <button
+              aria-describedby={quickPicksLabelId}
+              aria-pressed={active}
+              className={chipClass(active)}
+              disabled={disabled || isBefore(date, earliest)}
+              key={pick}
+              onClick={() => onChange(toScheduleValue(date))}
+              type="button"
+            >
+              {t(`quick.${pick}`, {
+                time: formatter.dateTime(date, "time"),
+              })}
+            </button>
+          );
+        },
+      )}
       {suggestedSlots.length > 0 ? (
         <>
           <span className="sr-only" id={suggestedTimesLabelId}>
