@@ -15,14 +15,19 @@ import {
 } from "@/services/composio-integration-tools.service";
 import {
   changeWebhookSecret,
+  deleteChangeTriggers,
+  listChangeTriggers,
   subscribeChanges,
-  unsubscribeChanges,
 } from "@/services/connected-calendar-changes";
 import {
   type CalendarProvider,
+  CHANGE_COALESCE_MS,
+  CHANGE_SYNC_GAP_MS,
   type ClaimedConnection,
+  changeSubscriptionsOf,
   claimConnections,
   connectionJoin,
+  deleteExpiredDeliveries,
   dropOwnEvent,
   type EventRange,
   ensureSyncRows,
@@ -119,18 +124,15 @@ const SYNC_BATCH = 10;
  */
 export const SYNC_CALL_RESERVE_MS = COMPOSIO_TIMEOUT_MS + 15_000;
 
-/**
- * A change notification waits this long before its sync, so the burst one
- * edit sends (Composio, Google and Outlook each may send several) is one read.
- */
-export const CHANGE_COALESCE_MS = 10_000;
-/** Syncs a notification starts for one connection are at least this far apart. */
-export const CHANGE_SYNC_GAP_MS = 60_000;
+export { CHANGE_COALESCE_MS, CHANGE_SYNC_GAP_MS };
+
 /**
  * Syncs one notification's follow-up may start: changes arriving while it
- * syncs are read by the next pass; past the last, by the quarter-hour cron.
+ * syncs are read by the next; past the last, by the quarter-hour cron.
  */
 const CHANGE_PASSES = 3;
+/** Rounds of one follow-up, waits for another run's hold included. */
+const CHANGE_ROUNDS = 30;
 /** A follow-up ends well inside the API function's 300 s limit. */
 const CHANGE_BUDGET_MS = 240_000;
 /** Connections the cron run asks Composio to notify about, per run. */
@@ -440,16 +442,22 @@ async function findConnections({
 export interface CalendarChangeSubscriptions {
   /** Whether change notifications are configured at all. */
   enabled(): boolean;
-  subscribe(connection: UnsubscribedConnection): Promise<void>;
-  unsubscribe(
-    connections: { provider: string; composioAccountId: string }[],
-  ): Promise<void>;
+  /** Creates the connection's trigger; its id. */
+  subscribe(connection: UnsubscribedConnection): Promise<string>;
+  /** Every change trigger of the Composio project. */
+  list(): Promise<{ id: string; connectedAccountId: string }[]>;
+  /** Deletes triggers while `shouldContinue` allows; the ids left. */
+  remove(
+    triggerIds: string[],
+    shouldContinue: () => boolean,
+  ): Promise<string[]>;
 }
 
 const noSubscriptions: CalendarChangeSubscriptions = {
   enabled: () => false,
-  subscribe: async () => {},
-  unsubscribe: async () => {},
+  subscribe: async () => "",
+  list: async () => [],
+  remove: async () => [],
 };
 
 export function createConnectedCalendarEvents(
@@ -712,30 +720,41 @@ export function createConnectedCalendarEvents(
   }
 
   /**
-   * Syncs a connection after a change notification marked it, in up to
-   * `CHANGE_PASSES` passes while changes keep arriving. Each pass waits out
-   * the coalescing window and the gap since the last sync, then syncs unless
-   * another run holds the connection (that run's save keeps the change due)
-   * or it is backing off.
+   * Syncs a connection after a change notification marked it, at most
+   * `CHANGE_PASSES` times while changes keep arriving. Each round waits until
+   * the row says the change is due (`changeDueAt`, read afresh), or another
+   * run's hold ends, and claims it only through the claim's own due check.
    */
   async function followChange(integrationId: string): Promise<void> {
     const deadline = Date.now() + CHANGE_BUDGET_MS;
     const shouldContinue = () => deadline - Date.now() > SYNC_CALL_RESERVE_MS;
-    for (let pass = 0; pass < CHANGE_PASSES; pass++) {
+    let syncs = 0;
+    for (
+      let round = 0;
+      round < CHANGE_ROUNDS && syncs < CHANGE_PASSES;
+      round++
+    ) {
       const state = await readChangeState(integrationId, new Date());
       if (!state?.pending) return;
-      const sinceSync = state.syncedAt
-        ? Date.now() - state.syncedAt.getTime()
-        : Number.POSITIVE_INFINITY;
-      await sleep(Math.max(CHANGE_COALESCE_MS, CHANGE_SYNC_GAP_MS - sinceSync));
-      if (!shouldContinue()) return;
+      const wait = state.leased
+        ? CHANGE_COALESCE_MS
+        : Math.max(0, state.dueAt.getTime() - Date.now());
+      if (deadline - (Date.now() + wait) <= SYNC_CALL_RESERVE_MS) return;
+      await sleep(wait);
       const [claimed] = await claimConnections({
         now: new Date(),
         limit: 1,
         owners: syncOwners(),
         integrationId,
       });
-      if (!claimed) continue;
+      if (!claimed) {
+        // Held by another run: its save keeps the change due; wait it out.
+        // Anything else (not due, backing off, gone) is the cron's.
+        if ((await readChangeState(integrationId, new Date()))?.leased)
+          continue;
+        return;
+      }
+      syncs++;
       const result = await syncClaimed(claimed, shouldContinue);
       if (result.changed) {
         try {
@@ -747,25 +766,49 @@ export function createConnectedCalendarEvents(
     }
   }
 
-  /** Asks Composio to notify about synced connections it does not notify about yet. */
-  async function subscribeDue(
+  /**
+   * Keeps Composio's triggers in step with the synced connections, after the
+   * run's reads and only within its budget: creates the missing ones (a
+   * trigger whose connection changed meanwhile is deleted again), then
+   * deletes every change trigger on an account of this database whose sync
+   * row does not hold it (a leaver, an owner taken off the list, a failed
+   * delete, a create that lost a race). Accounts this database does not
+   * know are left to whichever environment made them.
+   */
+  async function maintainSubscriptions(
     owners: SyncOwners,
     shouldContinue: () => boolean,
-  ): Promise<number> {
+  ): Promise<{ subscribed: number; removed: number }> {
     let subscribed = 0;
+    let removed = 0;
     for (const connection of await unsubscribedConnections(
       owners,
       SUBSCRIBE_BATCH,
     )) {
-      if (!shouldContinue()) break;
+      if (!shouldContinue()) return { subscribed, removed };
       try {
-        await changes.subscribe(connection);
+        const triggerId = await changes.subscribe(connection);
         if (await markSubscribed(connection, new Date())) subscribed++;
+        else await changes.remove([triggerId], shouldContinue);
       } catch (error) {
         warnSubscribeFailed(connection.integrationId, error);
       }
     }
-    return subscribed;
+    if (!shouldContinue()) return { subscribed, removed };
+    try {
+      const triggers = await changes.list();
+      const held = await changeSubscriptionsOf([
+        ...new Set(triggers.map((trigger) => trigger.connectedAccountId)),
+      ]);
+      const stale = triggers
+        .filter((trigger) => held.get(trigger.connectedAccountId) === false)
+        .map((trigger) => trigger.id);
+      const left = await changes.remove(stale, shouldContinue);
+      removed = stale.length - left.length;
+    } catch (error) {
+      warnSubscribeFailed("reconcile", error);
+    }
+    return { subscribed, removed };
   }
 
   /**
@@ -1026,12 +1069,9 @@ export function createConnectedCalendarEvents(
       const shouldContinue = () => msRemaining() > SYNC_CALL_RESERVE_MS;
       const owners = syncOwners();
       // Also clears the copy of an account taken off the list.
-      const { cleared, subscribed: gone } = await sweepUnstorable(owners);
-      await changes.unsubscribe(gone);
+      const cleared = await sweepUnstorable(owners);
+      await deleteExpiredDeliveries(new Date());
       await ensureSyncRows(owners);
-      const subscribed = changes.enabled()
-        ? await subscribeDue(owners, shouldContinue)
-        : 0;
       const changed = new Set<string>();
       let synced = 0;
       let failed = 0;
@@ -1065,10 +1105,15 @@ export function createConnectedCalendarEvents(
           warnAnnounceFailed(workspaceId, error);
         }
       }
+      // After the reads: a slow Composio never costs a calendar its sync.
+      const { subscribed, removed } = changes.enabled()
+        ? await maintainSubscriptions(owners, shouldContinue)
+        : { subscribed: 0, removed: 0 };
       return {
         enabled: true as const,
         cleared,
         subscribed,
+        unsubscribed: removed,
         synced,
         failed,
         announced: changed.size,
@@ -1122,22 +1167,17 @@ export function createConnectedCalendarEvents(
 
     /**
      * A change notification for the connection on `composioAccountId`: marks
-     * it due and, unless a notification already waits for it, syncs it
-     * after a short wait in the background. False when nothing was done (sync
-     * off, unknown or unsynced connection, backing off, already waiting).
+     * it and, unless a notification already waits for it, syncs it in the
+     * background once due. False when nothing was done (sync off, a replayed
+     * delivery, an unknown or unsynced connection, backing off, already
+     * waiting).
      */
     async noteChange(
-      composioAccountId: string,
-      provider: CalendarProvider,
+      change: Parameters<typeof noteChange>[0],
     ): Promise<boolean> {
       const owners = syncOwners();
       if (owners !== "*" && owners.length === 0) return false;
-      const integrationId = await noteChange(
-        composioAccountId,
-        provider,
-        owners,
-        new Date(),
-      );
+      const integrationId = await noteChange(change, owners, new Date());
       if (!integrationId) return false;
       const run = runAsBackgroundWork(async () => {
         try {
@@ -1182,7 +1222,8 @@ export const connectedCalendarEvents = createConnectedCalendarEvents(
     changes: {
       enabled: () => changeWebhookSecret() !== null,
       subscribe: subscribeChanges,
-      unsubscribe: unsubscribeChanges,
+      list: () => listChangeTriggers(),
+      remove: deleteChangeTriggers,
     },
   },
 );

@@ -2881,6 +2881,16 @@ model ConnectedCalendarSync {
   @@map("connected_calendar_sync")
 }
 
+/// A Composio webhook delivery Core accepted (`webhook-id`), kept until its
+/// signature's timestamp window closes so a replay within it does no work.
+model ComposioWebhookDelivery {
+  id        String   @id
+  expiresAt DateTime
+
+  @@index([expiresAt])
+  @@map("composio_webhook_delivery")
+}
+
 enum SokoBotTurnStatus {
   QUEUED
   STARTING

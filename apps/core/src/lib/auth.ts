@@ -692,12 +692,18 @@ export const auth = betterAuth({
         });
         (user as { stripeCustomerId?: string | null }).stripeCustomerId =
           userCustomer?.stripeCustomerId ?? null;
-        // The calendars' change triggers go after the delete (ADR 0089).
-        (user as { connections?: CalendarConnectionSnapshot[] }).connections =
-          await prisma.sokoBotIntegration.findMany({
-            where: { sokoBot: { userId: user.id } },
-            select: { provider: true, composioAccountId: true },
-          });
+        // The calendars' change triggers go after the delete (ADR 0089);
+        // nothing while change notifications are off.
+        if (getEnv().COMPOSIO_WEBHOOK_SECRET)
+          (user as { connections?: CalendarConnectionSnapshot[] }).connections =
+            await prisma.sokoBotIntegration.findMany({
+              where: {
+                sokoBot: { userId: user.id },
+                // CALENDAR_PROVIDERS, without loading the calendar module here.
+                provider: { in: ["googlecalendar", "outlook"] },
+              },
+              select: { provider: true, composioAccountId: true },
+            });
         // This helper performs the User delete inside the same transaction as
         // its payment/task sweep. Better Auth's following adapter delete is a
         // deliberate not-found no-op; separating them reopens a charge race.

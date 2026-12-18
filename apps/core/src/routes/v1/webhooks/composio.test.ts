@@ -87,7 +87,64 @@ describe("POST /v1/webhooks/composio", () => {
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ data: { received: true } });
-    expect(m.noteChange).toHaveBeenCalledExactlyOnceWith("ca_owner", "outlook");
+    const timestamp = Math.floor(Date.now() / 1000);
+    expect(m.noteChange).toHaveBeenCalledExactlyOnceWith({
+      composioAccountId: "ca_owner",
+      provider: "outlook",
+      deliveryId: "msg_1",
+      // Remembered past the signature window, so a replay inside it is known.
+      deliveryExpiresAt: expect.any(Date),
+    });
+    const [[change]] = m.noteChange.mock.calls as unknown as [
+      [{ deliveryExpiresAt: Date }],
+    ];
+    expect(change.deliveryExpiresAt.getTime()).toBeGreaterThanOrEqual(
+      (timestamp + 300) * 1000,
+    );
+  });
+
+  it("refuses a body over 256 KB sent without Content-Length before reading it whole", async () => {
+    let sent = 0;
+    const chunk = new Uint8Array(64 * 1024).fill(32);
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        // 1 MB at most: the limit must stop it long before.
+        if (sent >= 16) return controller.close();
+        sent++;
+        controller.enqueue(chunk);
+      },
+    });
+    const request = new Request(URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "webhook-id": "msg_1",
+        "webhook-timestamp": String(Math.floor(Date.now() / 1000)),
+        "webhook-signature": "v1,AAAA",
+      },
+      body,
+      duplex: "half",
+    } as RequestInit);
+    expect(request.headers.get("content-length")).toBeNull();
+    const response = await app().request(request);
+    expect(response.status).toBe(413);
+    expect(sent).toBeLessThan(16);
+    expect(m.noteChange).not.toHaveBeenCalled();
+  });
+
+  it("answers a signed event that is not a trigger's without work", async () => {
+    const response = await app().request(
+      URL,
+      signed({
+        id: "msg_1",
+        timestamp: new Date().toISOString(),
+        type: "composio.connected_account.expired",
+        metadata: {},
+        data: {},
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(m.noteChange).not.toHaveBeenCalled();
   });
 
   it.each([

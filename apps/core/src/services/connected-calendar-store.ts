@@ -42,6 +42,24 @@ export const REFRESH_EVERY_MS = MINUTE;
 /** A sync run holds its connection this long; a crashed run frees it after. */
 const LEASE_MS = 5 * MINUTE;
 const MAX_BACKOFF_MS = 60 * MINUTE;
+/**
+ * A change notification makes its connection due this long after it, so the
+ * burst one edit sends (Composio, Google and Outlook each may send several)
+ * is one read.
+ */
+export const CHANGE_COALESCE_MS = 10_000;
+/** A notified change is read at least this long after the last read started. */
+export const CHANGE_SYNC_GAP_MS = 60_000;
+
+/** When a notified change may be read: after the coalescing wait and the gap since the read at `lastReadAt`. */
+export function changeDueAt(now: Date, lastReadAt: Date | null): Date {
+  return new Date(
+    Math.max(
+      now.getTime() + CHANGE_COALESCE_MS,
+      (lastReadAt?.getTime() ?? 0) + CHANGE_SYNC_GAP_MS,
+    ),
+  );
+}
 /** Two syncs of a connection are at least this far apart, Refresh aside. */
 const MIN_SYNC_GAP_MS = 5 * MINUTE;
 
@@ -211,38 +229,19 @@ export async function claimConnections(options: {
  * Deletes the copy of every connection that may no longer be kept: not
  * active (the provider revoked or expired the grant), on an archived or
  * deleted bot, whose owner left the workspace, or whose owner is no longer
- * among `owners`. Returns how many connections it cleared, and the Composio
- * accounts among them that still exist and were sent change notifications.
+ * among `owners`. Returns how many connections it cleared.
  */
-export async function sweepUnstorable(owners: SyncOwners): Promise<{
-  cleared: number;
-  subscribed: { provider: string; composioAccountId: string }[];
-}> {
+export async function sweepUnstorable(owners: SyncOwners): Promise<number> {
   // The events go with their sync row.
-  const rows = await prisma.$queryRaw<
-    { provider: string | null; composioAccountId: string | null }[]
-  >`
-    WITH gone AS (
-      DELETE FROM ${sharedTable("connected_calendar_sync")} s
-      WHERE NOT EXISTS (
-        SELECT 1
-        FROM ${sharedTable("soko_bot_integration")} i
-        ${connectionJoin()}
-        WHERE i.id = s."integrationId" AND ${storable()} AND ${ownedBy(owners)}
-      )
-      RETURNING s."integrationId", s."changesSubscribedAt"
+  return prisma.$executeRaw`
+    DELETE FROM ${sharedTable("connected_calendar_sync")} s
+    WHERE NOT EXISTS (
+      SELECT 1
+      FROM ${sharedTable("soko_bot_integration")} i
+      ${connectionJoin()}
+      WHERE i.id = s."integrationId" AND ${storable()} AND ${ownedBy(owners)}
     )
-    SELECT i.provider, i."composioAccountId"
-    FROM gone g
-    LEFT JOIN ${sharedTable("soko_bot_integration")} i
-      ON i.id = g."integrationId" AND g."changesSubscribedAt" IS NOT NULL
   `;
-  return {
-    cleared: rows.length,
-    subscribed: rows.flatMap(({ provider, composioAccountId }) =>
-      provider && composioAccountId ? [{ provider, composioAccountId }] : [],
-    ),
-  };
 }
 
 /**
@@ -494,8 +493,11 @@ export async function saveSync(
         failedAt: null,
         lastError: null,
         failures: 0,
-        // A change notified after this read started is due at once.
-        nextAttemptAt: held.changeNotified ? now : nextSyncAt(now),
+        // A change notified after this read started is read again, no sooner
+        // than a notification would be.
+        nextAttemptAt: held.changeNotified
+          ? changeDueAt(now, startedAt)
+          : nextSyncAt(now),
         leasedUntil: null,
         leaseId: null,
       },
@@ -872,27 +874,48 @@ export async function dropOwnEvent(
 }
 
 /**
- * Records a change notification for the connection on `composioAccountId`:
- * due now, and marked until a run claims it. Only a storable connection of
- * `owners` with a sync row, not backing off after a failure, and not already
- * marked: a flood of notifications writes once until the next claim. The
- * connection's id when this call set the mark, so its caller starts the sync.
+ * Records a change notification for the connection on `composioAccountId`,
+ * delivered as `deliveryId`: marked, and due once `changeDueAt` allows. One
+ * statement accepts the delivery and sets the mark, so a replay of an
+ * accepted delivery does nothing, and a failed write leaves it acceptable.
+ * Only a storable connection of `owners` with a sync row, not backing off
+ * after a failure, and not already marked: a flood writes once until the next
+ * claim. The connection's id when this call set the mark, so its caller
+ * follows it up.
  */
 export async function noteChange(
-  composioAccountId: string,
-  provider: CalendarProvider,
+  change: {
+    composioAccountId: string;
+    provider: CalendarProvider;
+    deliveryId: string;
+    /** When the delivery's signature window closes; a replay after it fails verification. */
+    deliveryExpiresAt: Date;
+  },
   owners: SyncOwners,
   now: Date,
 ): Promise<string | null> {
   const [row] = await prisma.$queryRaw<{ integrationId: string }[]>`
+    WITH accepted AS (
+      INSERT INTO ${sharedTable("composio_webhook_delivery")} (id, "expiresAt")
+      VALUES (${change.deliveryId}, ${utc(change.deliveryExpiresAt)})
+      ON CONFLICT (id) DO NOTHING
+      RETURNING id
+    )
     UPDATE ${sharedTable("connected_calendar_sync")} s
     SET "changeNotifiedAt" = ${utc(now)},
-      "nextAttemptAt" = LEAST(s."nextAttemptAt", ${utc(now)})
+      "nextAttemptAt" = LEAST(
+        s."nextAttemptAt",
+        GREATEST(
+          ${utc(new Date(now.getTime() + CHANGE_COALESCE_MS))},
+          s."syncedAt" + make_interval(secs => ${CHANGE_SYNC_GAP_MS / 1000})
+        )
+      )
     FROM ${sharedTable("soko_bot_integration")} i
     ${connectionJoin()}
-    WHERE i.id = s."integrationId"
-      AND i."composioAccountId" = ${composioAccountId}
-      AND i.provider = ${provider}
+    WHERE EXISTS (SELECT 1 FROM accepted)
+      AND i.id = s."integrationId"
+      AND i."composioAccountId" = ${change.composioAccountId}
+      AND i.provider = ${change.provider}
       AND ${storable()}
       AND ${ownedBy(owners)}
       AND s.failures = 0
@@ -902,25 +925,52 @@ export async function noteChange(
   return row?.integrationId ?? null;
 }
 
-/** Whether a notified change still waits for a sync, whether a run holds the connection, and its last sync. */
+/** Forgets deliveries whose signature window has closed. */
+export async function deleteExpiredDeliveries(now: Date): Promise<number> {
+  return (
+    await prisma.composioWebhookDelivery.deleteMany({
+      where: { expiresAt: { lt: now } },
+    })
+  ).count;
+}
+
+/** Whether a notified change still waits for a read, whether a run holds the connection, and when it is due. */
 export async function readChangeState(
   integrationId: string,
   now: Date,
-): Promise<{
-  pending: boolean;
-  leased: boolean;
-  syncedAt: Date | null;
-} | null> {
+): Promise<{ pending: boolean; leased: boolean; dueAt: Date } | null> {
   const row = await prisma.connectedCalendarSync.findUnique({
     where: { integrationId },
-    select: { changeNotifiedAt: true, leasedUntil: true, syncedAt: true },
+    select: { changeNotifiedAt: true, leasedUntil: true, nextAttemptAt: true },
   });
   if (!row) return null;
   return {
     pending: row.changeNotifiedAt !== null,
     leased: row.leasedUntil !== null && row.leasedUntil > now,
-    syncedAt: row.syncedAt,
+    dueAt: row.nextAttemptAt,
   };
+}
+
+/**
+ * Of these Composio accounts, those of a connection in this database, each
+ * with whether its sync row holds its change subscription. An account
+ * missing from the map is not this database's: another environment on the
+ * same Composio project may own its trigger.
+ */
+export async function changeSubscriptionsOf(
+  composioAccountIds: string[],
+): Promise<Map<string, boolean>> {
+  if (composioAccountIds.length === 0) return new Map();
+  const rows = await prisma.$queryRaw<
+    { composioAccountId: string; subscribed: boolean }[]
+  >`
+    SELECT i."composioAccountId", s."changesSubscribedAt" IS NOT NULL AS subscribed
+    FROM ${sharedTable("soko_bot_integration")} i
+    LEFT JOIN ${sharedTable("connected_calendar_sync")} s
+      ON s."integrationId" = i.id
+    WHERE i."composioAccountId" = ANY(${composioAccountIds}::text[])
+  `;
+  return new Map(rows.map((row) => [row.composioAccountId, row.subscribed]));
 }
 
 export interface UnsubscribedConnection {
