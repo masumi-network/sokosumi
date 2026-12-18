@@ -121,6 +121,11 @@ import {
   prepareContextOnDemandCase,
 } from "./eval-context-on-demand";
 import {
+  dreamCaseNeedsRuleEvidence,
+  isDreamCase,
+  prepareDreamCase,
+} from "./eval-dream";
+import {
   type EvalInfrastructureFailure,
   infrastructureCaseOutcome,
   judgeUnlessExcluded,
@@ -427,6 +432,17 @@ async function startScenario(
           : `Needs a Soko Bot version with the playbooks (${SOKO_BOT_PLAYBOOKS_SKILL})`,
       ),
     };
+  if (dreamCaseNeedsRuleEvidence(scenario.id)) {
+    const { versionId } = await prisma.sokoBot.findUniqueOrThrow({
+      where: { id: sokoBotId },
+      select: { versionId: true },
+    });
+    if (!getSokoBotVersion(versionId).dreamChecks)
+      return {
+        kind: "done",
+        outcome: skipped("Needs a version whose dreams keep rule evidence"),
+      };
+  }
   let state: Record<string, unknown> = prepare
     ? await prepareCmoChatCase(lane, prepare)
     : {};
@@ -447,6 +463,7 @@ async function startScenario(
     await prepareSokoBotCompetitorCase(lane);
   if (bot === "soko-bot" && isSchedulesCase(scenario.id))
     await prepareSchedulesCase(lane, scenario.id);
+  if (isDreamCase(scenario.id)) await prepareDreamCase(lane, scenario.id);
   if (bot === "soko-bot" && isContextOnDemandCase(scenario.id))
     await prepareContextOnDemandCase(lane, scenario.id);
   if (bot === "soko-bot" && isA2aScenario(scenario))

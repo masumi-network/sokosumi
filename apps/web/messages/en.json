@@ -12799,6 +12799,7 @@
         "size": "Size",
         "updated": "Updated",
         "show": "Show notes",
+        "confirmed": "confirmed {count}×",
         "empty": "No memory yet.",
         "reset": "Reset",
         "resetTitle": "Reset memory?",

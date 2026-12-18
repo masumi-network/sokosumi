@@ -1,6 +1,7 @@
 import {
   parseSokoBotMemory,
   type SokoBotInboxMessage,
+  sokoBotRuleTexts,
 } from "@sokosumi/soko-bot";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
@@ -315,7 +316,8 @@ async function ownerMailContext(sokoBotId: string): Promise<OwnerMailContext> {
     });
     return {
       preferences: parsed.preferences,
-      rules: [...parsed.preferences, ...parsed.decisions],
+      // The judge acts on the rules; their evidence is for the dream.
+      rules: [...parsed.preferences, ...sokoBotRuleTexts(parsed.decisions)],
       alreadyFlaggedToday: flagged.flatMap((turn) =>
         turn.finalAnswer ? [turn.finalAnswer.slice(0, FIELD_LENGTH * 2)] : [],
       ),

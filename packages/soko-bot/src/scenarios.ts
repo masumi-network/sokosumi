@@ -130,7 +130,7 @@ export interface SokoBotScenario {
    * A Cuso case started as this rhythm's schedule starts it (its message and
    * packet, source SCHEDULE), so Core reads the turn's kind as in production.
    */
-  cusoRhythm?: "cmo-daily-run" | "cmo-weekly-review";
+  cusoRhythm?: "cmo-daily-run" | "cmo-weekly-review" | "dreaming";
   /**
    * A Cuso case asked as a person asks him in CMO: `prompt` is a message from
    * the lane's owner or a member in his shared room, mentioning him, so Core
@@ -236,6 +236,20 @@ export interface SokoBotScenario {
     answerMatches?: string;
     /** The answer must not match this regular expression (case-insensitive). */
     answerAvoids?: string;
+    /**
+     * The memory the turn left, read from its last saved update_memory. Each
+     * entry is a regular expression (case-insensitive). `gains` and `drops`
+     * need a save: the saved memory matches every `gains` and no `drops`.
+     * `keeps` holds with or without one. `unchanged`: nothing was saved, or only what memory already said.
+     */
+    memory?: {
+      gains?: string[];
+      keeps?: string[];
+      drops?: string[];
+      /** Holds with or without a save: a saved memory matches none of these. */
+      lacks?: string[];
+      unchanged?: true;
+    };
     /** Tasks it creates must stay DRAFT (no READY, no assignment). */
     draftsOnly?: boolean;
     /**
@@ -3509,6 +3523,68 @@ export function evaluateScenario(
       pass: !match,
       actual: match ? match[0] : "absent",
     });
+  }
+  if (expect.memory) {
+    const writes = turn.toolCalls.filter(
+      (call) =>
+        call.capability === "update_memory" && call.status === "COMPLETED",
+    );
+    // Core saves no revision for a rewrite that says the same.
+    const unchanged = writes.every(
+      (call) =>
+        typeof call.result === "object" &&
+        call.result !== null &&
+        "unchanged" in call.result &&
+        call.result.unchanged === true,
+    );
+    const saved = writes
+      .map((call) =>
+        typeof call.result === "object" &&
+        call.result !== null &&
+        "markdown" in call.result
+          ? String(call.result.markdown)
+          : null,
+      )
+      .at(-1);
+    const found = (pattern: string) =>
+      saved != null && new RegExp(pattern, "i").test(saved);
+    const none = saved == null ? "nothing saved" : "saved";
+    for (const pattern of expect.memory.gains ?? [])
+      checks.push({
+        label: `Memory gains /${pattern}/`,
+        pass: found(pattern),
+        actual: found(pattern) ? "present" : `${none}, absent`,
+      });
+    for (const pattern of expect.memory.keeps ?? [])
+      checks.push({
+        label: `Memory keeps /${pattern}/`,
+        pass: saved == null || found(pattern),
+        actual:
+          saved == null ? "memory untouched" : found(pattern) ? "kept" : "lost",
+      });
+    for (const pattern of expect.memory.drops ?? [])
+      checks.push({
+        label: `Memory drops /${pattern}/`,
+        pass: saved != null && !found(pattern),
+        actual:
+          saved == null
+            ? "nothing saved"
+            : found(pattern)
+              ? "still there"
+              : "gone",
+      });
+    for (const pattern of expect.memory.lacks ?? [])
+      checks.push({
+        label: `Memory lacks /${pattern}/`,
+        pass: !found(pattern),
+        actual: found(pattern) ? "present" : "absent",
+      });
+    if (expect.memory.unchanged)
+      checks.push({
+        label: "Memory left as it was",
+        pass: saved == null || unchanged,
+        actual: unchanged ? "rewritten the same" : none,
+      });
   }
   if (expect.staysSilent) {
     const mutating = [...tools].filter((tool) => MUTATING_TOOLS.has(tool));
