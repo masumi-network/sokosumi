@@ -6,6 +6,7 @@ import { captionFontsDir, runFfmpeg } from "@/lib/ffmpeg";
 import { briefSchema, type Story } from "./commercial-board";
 import {
   type CommercialRenderStage,
+  pageScroll,
   plates,
   renderCommercial,
 } from "./commercial-edit";
@@ -36,6 +37,56 @@ const baseStory: Story = {
     payoff: "Closes notebook",
   },
 };
+
+/** A white page 1080 wide with a dark block of content at each `every` px. */
+async function pageOf(
+  height: number,
+  blocks: { every: number } | { at: number[] },
+) {
+  const tops =
+    "at" in blocks
+      ? blocks.at
+      : Array.from(
+          { length: Math.floor(height / blocks.every) },
+          (_, index) => index * blocks.every,
+        );
+  const block = await sharp({
+    create: { width: 600, height: 100, channels: 3, background: "#123" },
+  })
+    .png()
+    .toBuffer();
+  return sharp({
+    create: { width: 1080, height, channels: 3, background: "#fff" },
+  })
+    .composite(tops.map((top) => ({ input: block, top, left: 240 })))
+    .png()
+    .toBuffer();
+}
+
+describe("commercial page scroll", () => {
+  const brief = briefSchema.parse({
+    prompt: "Show live analytics",
+    aspectRatio: "9:16",
+    durationSeconds: 30,
+  });
+
+  it("cuts a page's long empty bands short and keeps its content", async () => {
+    // Content at the top and the bottom, 3,800 empty pixels between.
+    const page = await pageOf(6000, {
+      at: [0, 200, 400, 600, 800, 1000, 1200, 1400, 1600, 1800, 2000, 5900],
+    });
+    const scroll = await pageScroll({ brief, page });
+    const { height } = await sharp(scroll!.image).metadata();
+    // 2,100 px of content, 140 px kept of the band, the last block.
+    expect(height).toBe(2100 + 140 + 100);
+    expect(scroll!.travel).toBe(height! - 1920);
+  });
+
+  it("does not scroll a page that is empty once its bands are cut", async () => {
+    const page = await pageOf(6000, { at: [0] });
+    expect(await pageScroll({ brief, page })).toBeNull();
+  });
+});
 
 describe("commercial plates", () => {
   it("handles oversized logos, tiny page heights, and unreadable pictures without throwing", async () => {
@@ -137,7 +188,7 @@ describe("commercial plates", () => {
     ]);
   });
 
-  it("renders a 30s preview starting demo at 11.5s without a post-payoff demo cut or leading card separator", async () => {
+  it("renders a 30s preview starting demo at 7.5s without a post-payoff demo cut or leading card separator", async () => {
     const validPng = await sharp({
       create: { width: 400, height: 300, channels: 3, background: "#2244aa" },
     })
@@ -178,18 +229,50 @@ describe("commercial plates", () => {
     const branded = await runPreview("nmkr.io");
     expect(branded.out.toString()).toBe("mp4");
     expect(branded.ffmpegArgs.join(" ")).toContain(
-      "[v8][v9]concat=n=10:v=1:a=0",
+      "[v7][v8]concat=n=9:v=1:a=0",
     );
-    expect(branded.ffmpegArgs.join(" ")).toContain("[8:v]trim=end_frame=108");
+    expect(branded.ffmpegArgs.join(" ")).toContain("[7:v]trim=end_frame=108");
     expect(branded.captionsAss).toContain(
-      "Dialogue: 1,0:00:11.50,0:00:16.50,Label,,0,0,0,,nmkr.io",
+      "Dialogue: 1,0:00:07.50,0:00:15.00,Label,,0,0,0,,nmkr.io",
     );
     expect(branded.captionsAss).toContain(
-      "Dialogue: 1,0:00:16.50,0:00:21.50,Label,,0,0,0,,Live analytics",
+      "Dialogue: 1,0:00:15.00,0:00:21.50,Label,,0,0,0,,Live analytics",
     );
     expect(branded.captionsAss).toContain(
       "Dialogue: 1,0:00:26.00,0:00:30.00,Card,,0,0,0,,nmkr.io · Try it today",
     );
+
+    const page = await pageOf(5000, { every: 200 });
+    vi.mocked(captionFontsDir).mockResolvedValueOnce("/tmp/fonts");
+    let scrollArgs = "";
+    let scrollAss = "";
+    vi.mocked(runFfmpeg).mockImplementationOnce(async (args, options) => {
+      scrollArgs = args.join(" ");
+      scrollAss = await readFile(join(options!.cwd!, "captions.ass"), "utf8");
+      await writeFile(join(options!.cwd!, args.at(-1)!), Buffer.from("mp4"));
+    });
+    await renderCommercial({
+      brand: "nmkr.io",
+      colors: ["#2244aa"],
+      pictures: [],
+      page,
+      card: null,
+      brief: briefSchema.parse({
+        prompt: "Show live analytics",
+        aspectRatio: "9:16",
+        durationSeconds: 30,
+      }),
+      story: baseStory,
+    });
+    // The real page scrolls through demo and proof, each from where the last stopped.
+    expect(scrollArgs).toContain("[3:v]crop=1080:1920:0:'0+1600*");
+    expect(scrollArgs).toContain("[4:v]crop=1080:1920:0:'1600+1480*");
+    expect(scrollArgs).not.toContain("zoompan=z='1+0.045");
+    // No label sits on the page's own words.
+    expect(scrollAss).not.toContain(",Label,,0,0,0,,nmkr.io");
+    expect(scrollAss).not.toContain("Live analytics");
+    // The card pushes in slowly instead of standing still.
+    expect(scrollArgs).toContain("zoompan=z='1+0.04*on/96'");
 
     for (const emptyBrand of ["", "   "]) {
       const blankBrand = await runPreview(emptyBrand);

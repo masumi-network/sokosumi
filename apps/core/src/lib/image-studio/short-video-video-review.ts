@@ -14,6 +14,9 @@ export const shortVideoReviewFindingSchema = z.object({
     "visual_glitch",
     "pacing",
     "overlay_collision",
+    "empty_frame",
+    "page_collision",
+    "product_absent",
   ]),
   detail: z.string(),
   fix: z.string(),
@@ -47,6 +50,9 @@ const REVIEW_RUBRIC = [
   "4. overlay_collision (p0): Do burned subtitles or beat headlines overlap each other, clip off screen, or sit inside platform chrome?",
   "5. visual_glitch (p0 if severe): Any beat showing the human presenter frozen in a still photograph/paused frame while voiceover speaks, garbled/gibberish text inside AI video, distorted faces/hands, frozen frames during an action clip, or blank/broken frames?",
   "6. pacing (warn): Any dead silent pause > 1.5s on a non-CTA beat or jarring visual mismatch?",
+  "7. empty_frame (p0): Any stretch of 1s or longer where most of the frame is one flat empty colour or empty placeholder boxes (a blank page, a page whose pictures did not load, a card with its content crammed into one corner)? Report each stretch.",
+  "8. page_collision (p0): Do burned subtitles sit on top of text, buttons or headlines that belong to a website or app shown in the frame, so the two read as one jumble?",
+  "9. product_absent (warn, never p0: the edit can only show the captures it was given): When the voiceover describes using the product, is the real product ever on screen, or only generic footage and a marketing page scrolling past?",
   "Be strict on real viewer-visible flaws (p0) and fair when the video is genuinely clean (pass: true, findings: []). Keep each detail and fix concrete and actionable so the editing harness can repair the exact beat.",
 ].join("\n");
 

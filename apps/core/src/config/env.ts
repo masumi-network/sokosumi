@@ -602,12 +602,6 @@ const baseEnvSchema = z.object({
     .int()
     .nonnegative()
     .default(12),
-  /** Optional OAuth access token for https://www.ugcformats.com/api/mcp. */
-  UGC_FORMATS_MCP_TOKEN: optionalTrimmedSecretSchema,
-  /** Optional OAuth refresh token to auto-renew UGC_FORMATS_MCP_TOKEN before expiry. */
-  UGC_FORMATS_MCP_REFRESH_TOKEN: optionalTrimmedSecretSchema,
-  /** OAuth client_id paired with UGC_FORMATS_MCP_REFRESH_TOKEN. */
-  UGC_FORMATS_MCP_CLIENT_ID: optionalTrimmedSecretSchema,
   SOKO_BOT_CREDITS_PER_USD: z.coerce.number().positive().default(100),
   SOKO_BOT_MIN_TURN_CREDITS: z.coerce.number().positive().default(0.1),
   /**

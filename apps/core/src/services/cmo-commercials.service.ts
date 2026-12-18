@@ -53,9 +53,12 @@ export const CMO_COMMERCIAL_SCHEDULE_CHANNELS = [
   "x",
 ] as const;
 
+/**
+ * Where a finished commercial is scheduled by itself. The film is horizontal,
+ * so the vertical feeds (TikTok, Instagram Reels) are left to the short videos;
+ * an owner can still schedule it there by hand.
+ */
 export const CMO_COMMERCIAL_AUTO_CHANNELS = [
-  "instagram",
-  "tiktok",
   "youtube",
   "x",
   "linkedin",

@@ -1,263 +1,49 @@
 import { createHash } from "node:crypto";
-import * as Sentry from "@sentry/node";
+import { generateText } from "ai";
 import { z } from "zod";
-import { getEnv } from "@/config/env";
-import prisma from "@/lib/db/prisma";
-import { recordCoreWarning } from "@/lib/evlog";
 import { readStudioBlobToken, studioPut } from "@/lib/image-studio/blob-store";
+import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
+import { reasoningOptions } from "@/lib/soko-bot/reasoning-effort";
+import { CREATIVE_HARNESS_MODEL_ID } from "@/services/cmo-creative-harness.service";
 import { readStoredAssetBytes } from "@/services/image-studio-assets.service";
 
 /**
- * Official UGC Formats MCP endpoint (Streamable HTTP, 18,469+ real TikTok and
- * Instagram UGC posts with views, saves, hooks, styles and timed transcripts).
+ * The public ugcformats.com JSON API: real TikTok and Instagram brand posts
+ * with views, save rates, hook types, styles and timed transcripts. It needs
+ * no key. Signed out, a query returns its first 24 results, at 60 requests a
+ * minute per address (https://www.ugcformats.com/llms.txt).
  */
-export const UGC_FORMATS_MCP_URL = "https://www.ugcformats.com/api/mcp";
-export const UGC_FORMATS_OAUTH_TOKEN_URL =
-  "https://clerk.ugcformats.com/oauth/token";
-export const UGC_FORMATS_OAUTH_BLOB_PATH = "system/ugc-formats-oauth.json";
-export const UGC_FORMATS_CACHE_BLOB_PREFIX = "system/ugc-formats-cache-v1/";
-const UGC_FORMATS_REFRESH_LOCK_KEY = "ugc-formats-oauth-refresh";
-const MCP_TIMEOUT_MS = 15_000;
-const OAUTH_BLOB_READ_TIMEOUT_MS = 4_000;
-const OAUTH_CLERK_REFRESH_TIMEOUT_MS = 10_000;
-const OAUTH_BLOB_WRITE_TIMEOUT_MS = 6_000;
-const PROACTIVE_REFRESH_BUFFER_MS = 15 * 60 * 1000;
+export const UGC_FORMATS_API_URL = "https://www.ugcformats.com/api/formats";
+export const UGC_FORMATS_CACHE_BLOB_PREFIX = "system/ugc-formats-cache-v2/";
+const API_TIMEOUT_MS = 12_000;
+const API_PAGE_SIZE = 24;
+const CACHE_BLOB_READ_TIMEOUT_MS = 4_000;
+const CACHE_BLOB_WRITE_TIMEOUT_MS = 6_000;
 const SEARCH_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const SEARCH_NEGATIVE_CACHE_TTL_MS = 60 * 60 * 1000;
 const SEARCH_MEMORY_CACHE_MAX_ENTRIES = 64;
-const SENTRY_EXPIRY_ALERT_COOLDOWN_MS = 6 * 60 * 60 * 1000;
-
-let cachedAccessToken: string | null = null;
-let cachedRefreshToken: string | null = null;
-let cachedAccessTokenExpiresAtMs: number | null = null;
-let loadedPersistedTokens = false;
-let inFlightRefresh: Promise<RefreshResult> | null = null;
-let lastExpiryAlertAtMs = 0;
-
-type RefreshLockRunner = <T>(fn: () => Promise<T>) => Promise<T>;
-let refreshLockOverride: RefreshLockRunner | null = null;
+/** References handed to the script writer for one Reel. */
+const MAX_LIVE_EXAMPLES = 3;
+/** Distinct words an opening line needs to be worth modelling. */
+const MIN_OPENING_WORDS = 4;
+/** References opened for their timed transcript. */
+const MAX_OPENED_EXAMPLES = 2;
+/** Posts gathered and offered to the model that picks the fitting ones. */
+const MAX_FIT_CANDIDATES = 18;
+const FIT_TIMEOUT_MS = 20_000;
+/** Share of viewers who saved a post, in percent, that marks it worth modelling. */
+const STRONG_SAVE_RATE_PCT = 2;
 
 interface CachedSearchEntry {
   expiresAtMs: number;
   examples: UgcLiveExample[];
 }
 const searchMemoryCache = new Map<string, CachedSearchEntry>();
+const transcriptMemoryCache = new Map<string, string | null>();
 
-export function resetUgcFormatsAuthStateForTests(): void {
-  cachedAccessToken = null;
-  cachedRefreshToken = null;
-  cachedAccessTokenExpiresAtMs = null;
-  loadedPersistedTokens = false;
-  inFlightRefresh = null;
-  lastExpiryAlertAtMs = 0;
-  refreshLockOverride = null;
+export function resetUgcFormatsCacheForTests(): void {
   searchMemoryCache.clear();
-}
-
-export function setUgcFormatsRefreshLockForTests(
-  runner: RefreshLockRunner | null,
-): void {
-  refreshLockOverride = runner;
-}
-
-function parseJwtExpiresAtMs(token: string | null | undefined): number | null {
-  if (!token) return null;
-  const parts = token.split(".");
-  if (parts.length < 2 || !parts[1]) return null;
-  try {
-    const padded = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-    const pad = "=".repeat((4 - (padded.length % 4)) % 4);
-    const parsed = JSON.parse(
-      Buffer.from(`${padded}${pad}`, "base64").toString("utf8"),
-    ) as { exp?: unknown };
-    return typeof parsed.exp === "number" && Number.isFinite(parsed.exp)
-      ? parsed.exp * 1000
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-function isTokenExpiringSoon(
-  token: string | null | undefined,
-  knownExpiresAtMs: number | null,
-): boolean {
-  const expMs = knownExpiresAtMs ?? parseJwtExpiresAtMs(token);
-  if (expMs === null) return false;
-  return Date.now() + PROACTIVE_REFRESH_BUFFER_MS >= expMs;
-}
-
-function hashRefreshSource(envRefreshToken: string | undefined): string | null {
-  if (!envRefreshToken) return null;
-  return createHash("sha256")
-    .update(envRefreshToken)
-    .digest("hex")
-    .slice(0, 16);
-}
-
-const persistedOAuthSchema = z.object({
-  accessToken: z.string().min(1),
-  refreshToken: z.string().min(1).optional(),
-  expiresAtMs: z.number().finite().optional(),
-  sourceRefreshHash: z.string().optional(),
-});
-
-type LoadPersistedTokensStatus = "loaded" | "not_found" | "mismatch" | "error";
-
-async function loadPersistedUgcTokens(
-  envRefreshToken: string | undefined,
-  forceReload = false,
-): Promise<LoadPersistedTokensStatus> {
-  if (loadedPersistedTokens && !forceReload) return "loaded";
-  if (!readStudioBlobToken()) {
-    loadedPersistedTokens = true;
-    return "not_found";
-  }
-  try {
-    // Always bypass Vercel Blob CDN cache when reading rotating OAuth tokens
-    // so concurrent Lambdas never read a pre-rotation single-use refresh token.
-    const raw = await readStoredAssetBytes(
-      UGC_FORMATS_OAUTH_BLOB_PATH,
-      16_384,
-      {
-        useCache: false,
-        abortSignal: AbortSignal.timeout(OAUTH_BLOB_READ_TIMEOUT_MS),
-      },
-    );
-    loadedPersistedTokens = true;
-    if (!raw || raw.byteLength === 0) return "not_found";
-    const parsed = persistedOAuthSchema.safeParse(
-      JSON.parse(Buffer.from(raw).toString("utf8")),
-    );
-    if (!parsed.success) return "error";
-    const expectedHash = hashRefreshSource(envRefreshToken);
-    // Ignore stale Blob cache if env var was updated with a brand-new re-auth token.
-    if (
-      expectedHash &&
-      parsed.data.sourceRefreshHash &&
-      parsed.data.sourceRefreshHash !== expectedHash
-    ) {
-      return "mismatch";
-    }
-    cachedAccessToken = parsed.data.accessToken;
-    cachedAccessTokenExpiresAtMs =
-      parsed.data.expiresAtMs ?? parseJwtExpiresAtMs(parsed.data.accessToken);
-    if (parsed.data.refreshToken) {
-      cachedRefreshToken = parsed.data.refreshToken;
-    }
-    return "loaded";
-  } catch {
-    // Transient Blob read failure: do not latch loadedPersistedTokens so later calls can retry.
-    return "error";
-  }
-}
-
-async function persistUgcTokens(input: {
-  accessToken: string;
-  refreshToken: string | null;
-  expiresAtMs: number | null;
-  envRefreshToken: string | undefined;
-}): Promise<boolean> {
-  const token = readStudioBlobToken();
-  if (!token) return false;
-  const sourceHash = hashRefreshSource(input.envRefreshToken);
-  const payload = JSON.stringify({
-    accessToken: input.accessToken,
-    ...(input.refreshToken ? { refreshToken: input.refreshToken } : {}),
-    ...(input.expiresAtMs ? { expiresAtMs: input.expiresAtMs } : {}),
-    ...(sourceHash ? { sourceRefreshHash: sourceHash } : {}),
-    updatedAt: new Date().toISOString(),
-  });
-  let lastError: unknown = null;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      await studioPut(
-        UGC_FORMATS_OAUTH_BLOB_PATH,
-        Buffer.from(payload, "utf8"),
-        {
-          access: "private",
-          token,
-          addRandomSuffix: false,
-          allowOverwrite: true,
-          cacheControlMaxAge: 0,
-          contentType: "application/json",
-          abortSignal: AbortSignal.timeout(OAUTH_BLOB_WRITE_TIMEOUT_MS),
-        },
-      );
-      return true;
-    } catch (error) {
-      lastError = error;
-    }
-  }
-  const message = "Failed to persist rotated UGC Formats OAuth tokens to Blob";
-  const why =
-    lastError instanceof Error ? lastError.message : String(lastError);
-  recordCoreWarning(
-    { operation: "ugc_formats_oauth_persist" },
-    {
-      message,
-      why,
-      fix: "Verify IMAGE_STUDIO_BLOB_READ_WRITE_TOKEN is valid; otherwise other Lambdas cannot see the rotated Clerk refresh token.",
-    },
-  );
-  Sentry.captureMessage(message, {
-    level: "error",
-    tags: { integration: "ugc-formats-mcp", auth: "persist-failed" },
-    extra: { why },
-  });
-  return false;
-}
-
-async function withUgcRefreshLock(
-  fn: () => Promise<RefreshResult>,
-  failedAccessToken?: string,
-): Promise<RefreshResult> {
-  if (refreshLockOverride) {
-    return refreshLockOverride(fn);
-  }
-  const env = getEnv();
-  if (!env.DATABASE_URL) {
-    return fn();
-  }
-  try {
-    // Transaction timeout (30s) strictly exceeds worst-case inner timeouts
-    // (4s Blob read + 10s Clerk refresh + 2x6s Blob write = 26s) so Postgres
-    // never releases pg_advisory_xact_lock while Clerk/Blob are still in flight.
-    return await prisma.$transaction(
-      async (tx) => {
-        await tx.$executeRaw`
-          SELECT pg_advisory_xact_lock(hashtextextended(${UGC_FORMATS_REFRESH_LOCK_KEY}::TEXT, 0))
-        `;
-        return fn();
-      },
-      { maxWait: 20_000, timeout: 30_000 },
-    );
-  } catch (error) {
-    const why = error instanceof Error ? error.message : String(error);
-    recordCoreWarning(
-      { operation: "ugc_formats_oauth_lock" },
-      {
-        message:
-          "Postgres advisory lock failed for UGC Formats OAuth refresh; skipping unlocked Clerk call to prevent refresh-token reuse",
-        why,
-        fix: "Check Postgres connectivity or transaction timeouts if UGC Formats refreshes fail.",
-      },
-    );
-    // Never redeem a single-use rotating Clerk refresh token without the lock;
-    // another Lambda may still hold it. Check Blob once in case it already rotated.
-    await loadPersistedUgcTokens(env.UGC_FORMATS_MCP_REFRESH_TOKEN, true);
-    if (
-      cachedAccessToken &&
-      (!failedAccessToken || cachedAccessToken !== failedAccessToken) &&
-      !isTokenExpiringSoon(cachedAccessToken, cachedAccessTokenExpiresAtMs)
-    ) {
-      return { accessToken: cachedAccessToken };
-    }
-    return {
-      accessToken: null,
-      failureReason: `Postgres advisory lock failed: ${why}`,
-    };
-  }
+  transcriptMemoryCache.clear();
 }
 
 export interface UgcFormatBeatBlueprint {
@@ -288,7 +74,7 @@ export interface UgcFormatTemplate {
   hookFormula: string;
   /** Snappy 2.0-3.5s beat blueprint matching real Reels/TikTok retention pacing. */
   beats: readonly UgcFormatBeatBlueprint[];
-  /** Optional live examples returned by ugcformats.com/api/mcp when connected. */
+  /** Real posts from the ugcformats.com API to model this Reel on. */
   liveExamples?: readonly UgcLiveExample[];
 }
 
@@ -484,28 +270,6 @@ export const UGC_FORMAT_CATALOG: readonly UgcFormatTemplate[] = [
   },
 ];
 
-const mcpPostSchema = z.object({
-  slug: z.string(),
-  title: z.string().nullish(),
-  brand: z.string().nullish(),
-  brand_name: z.string().nullish(),
-  brandName: z.string().nullish(),
-  hook: z.string().nullish(),
-  hook_type: z.string().nullish(),
-  hookType: z.string().nullish(),
-  style: z.string().nullish(),
-  duration_sec: z.number().nullish(),
-  durationSec: z.number().nullish(),
-  views: z.number().nullish(),
-  views_per_follower: z.number().nullish(),
-  viewsPerFollower: z.number().nullish(),
-  save_rate_pct: z.number().nullish(),
-  saveRatePct: z.number().nullish(),
-  url: z.string().nullish(),
-  transcript: z.union([z.string(), z.array(z.unknown())]).nullish(),
-  caption: z.string().nullish(),
-});
-
 const cachedSearchBlobSchema = z.object({
   expiresAtMs: z.number().finite(),
   examples: z.array(
@@ -525,229 +289,6 @@ const cachedSearchBlobSchema = z.object({
     }),
   ),
 });
-
-function reportTokenExpiredToSentry(detail: {
-  status: number;
-  refreshAttempted: boolean;
-  reason: string;
-}): void {
-  const now = Date.now();
-  if (now - lastExpiryAlertAtMs < SENTRY_EXPIRY_ALERT_COOLDOWN_MS) return;
-  lastExpiryAlertAtMs = now;
-  const message =
-    "UGC Formats MCP OAuth token expired or unauthorized. Re-authenticate with ugcformats.com and update UGC_FORMATS_MCP_TOKEN / UGC_FORMATS_MCP_REFRESH_TOKEN.";
-  recordCoreWarning(
-    { operation: "ugc_formats_mcp_auth" },
-    {
-      message,
-      why: detail.reason,
-      fix: "Run the ugcformats.com OAuth sign-in flow and update UGC_FORMATS_MCP_TOKEN and UGC_FORMATS_MCP_REFRESH_TOKEN in environment variables.",
-    },
-    detail,
-  );
-  Sentry.captureMessage(message, {
-    level: "warning",
-    tags: { integration: "ugc-formats-mcp", auth: "token-expired" },
-    extra: detail,
-  });
-}
-
-interface RefreshResult {
-  accessToken: string | null;
-  failureReason?: string;
-}
-
-async function refreshUgcFormatsAccessToken(input: {
-  failedAccessToken?: string;
-  refreshToken?: string | null;
-  clientId?: string | null;
-}): Promise<RefreshResult> {
-  const hasExplicitOverride = Boolean(input.refreshToken?.trim());
-  const runRefreshUnlocked = async (): Promise<RefreshResult> => {
-    const env = getEnv();
-    // Before spending a single-use rotating Clerk refresh token, check inside
-    // the distributed lock whether another Lambda already rotated and persisted
-    // a fresh access/refresh token pair to Blob.
-    if (!hasExplicitOverride) {
-      const reloadStatus = await loadPersistedUgcTokens(
-        env.UGC_FORMATS_MCP_REFRESH_TOKEN,
-        true,
-      );
-      if (reloadStatus === "error") {
-        // Never fall back to env refresh token if Blob read failed transiently:
-        // another Lambda may have already rotated the single-use token.
-        return {
-          accessToken: null,
-          failureReason:
-            "Blob OAuth token reload failed inside refresh lock; skipped Clerk call to prevent token-family revocation",
-        };
-      }
-      if (
-        cachedAccessToken &&
-        (!input.failedAccessToken ||
-          cachedAccessToken !== input.failedAccessToken) &&
-        !isTokenExpiringSoon(cachedAccessToken, cachedAccessTokenExpiresAtMs)
-      ) {
-        return { accessToken: cachedAccessToken };
-      }
-    }
-    const refreshToken =
-      input.refreshToken?.trim() ||
-      cachedRefreshToken ||
-      env.UGC_FORMATS_MCP_REFRESH_TOKEN ||
-      null;
-    const clientId =
-      input.clientId?.trim() ?? env.UGC_FORMATS_MCP_CLIENT_ID ?? null;
-    if (!refreshToken || !clientId) {
-      return {
-        accessToken: null,
-        failureReason: "Missing UGC_FORMATS_MCP_REFRESH_TOKEN or client_id",
-      };
-    }
-    try {
-      const body = new URLSearchParams({
-        grant_type: "refresh_token",
-        refresh_token: refreshToken,
-        client_id: clientId,
-        resource: UGC_FORMATS_MCP_URL,
-      });
-      const res = await fetch(UGC_FORMATS_OAUTH_TOKEN_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: body.toString(),
-        signal: AbortSignal.timeout(OAUTH_CLERK_REFRESH_TIMEOUT_MS),
-      });
-      if (!res.ok) {
-        const rawErr = await res.text().catch(() => "");
-        let clerkErr = `HTTP ${res.status}`;
-        try {
-          const parsedErr = JSON.parse(rawErr) as {
-            error?: string;
-            error_description?: string;
-          };
-          if (parsedErr.error) {
-            clerkErr = `HTTP ${res.status} (${parsedErr.error}${parsedErr.error_description ? `: ${parsedErr.error_description}` : ""})`;
-          }
-        } catch {
-          if (rawErr.trim()) {
-            clerkErr = `HTTP ${res.status} (${rawErr.trim().slice(0, 140)})`;
-          }
-        }
-        return {
-          accessToken: null,
-          failureReason: `Clerk token refresh failed with ${clerkErr}`,
-        };
-      }
-      const tok = (await res.json()) as {
-        access_token?: string;
-        refresh_token?: string;
-        expires_in?: number;
-      };
-      if (!tok.access_token) {
-        return {
-          accessToken: null,
-          failureReason: "Clerk token refresh returned no access_token",
-        };
-      }
-      const expiresAtMs =
-        parseJwtExpiresAtMs(tok.access_token) ??
-        (typeof tok.expires_in === "number" && Number.isFinite(tok.expires_in)
-          ? Date.now() + tok.expires_in * 1000
-          : null);
-      if (!hasExplicitOverride) {
-        cachedAccessToken = tok.access_token;
-        cachedAccessTokenExpiresAtMs = expiresAtMs;
-        if (tok.refresh_token) cachedRefreshToken = tok.refresh_token;
-        await persistUgcTokens({
-          accessToken: tok.access_token,
-          refreshToken: cachedRefreshToken,
-          expiresAtMs,
-          envRefreshToken: env.UGC_FORMATS_MCP_REFRESH_TOKEN,
-        });
-      }
-      return { accessToken: tok.access_token };
-    } catch (error) {
-      return {
-        accessToken: null,
-        failureReason: `Clerk token refresh threw: ${error instanceof Error ? error.message : String(error)}`,
-      };
-    }
-  };
-
-  if (hasExplicitOverride) return runRefreshUnlocked();
-  if (inFlightRefresh) return inFlightRefresh;
-  inFlightRefresh = withUgcRefreshLock(
-    runRefreshUnlocked,
-    input.failedAccessToken,
-  ).finally(() => {
-    inFlightRefresh = null;
-  });
-  return inFlightRefresh;
-}
-
-async function parseMcpResponse(response: Response): Promise<unknown> {
-  const contentType = response.headers.get("content-type") ?? "";
-  const raw = await response.text();
-  if (contentType.includes("text/event-stream")) {
-    const dataLines = raw
-      .split(/\r?\n/)
-      .filter((line) => line.startsWith("data:"))
-      .map((line) => line.slice(5).trim())
-      .filter(Boolean);
-    for (let i = dataLines.length - 1; i >= 0; i--) {
-      try {
-        return JSON.parse(dataLines[i]!);
-      } catch {
-        // continue to prior SSE frame
-      }
-    }
-    return null;
-  }
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
-}
-
-async function callUgcFormatsMcp(input: {
-  token: string;
-  sessionId?: string | null;
-  method: string;
-  params: Record<string, unknown>;
-  id: number;
-}): Promise<{
-  status: number;
-  sessionId: string | null;
-  payload: unknown;
-}> {
-  const response = await fetch(UGC_FORMATS_MCP_URL, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${input.token}`,
-      "Content-Type": "application/json",
-      Accept: "application/json, text/event-stream",
-      ...(input.sessionId ? { "Mcp-Session-Id": input.sessionId } : {}),
-    },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: input.id,
-      method: input.method,
-      params: input.params,
-    }),
-    signal: AbortSignal.timeout(MCP_TIMEOUT_MS),
-  });
-  const sessionId =
-    response.headers.get("mcp-session-id") ?? input.sessionId ?? null;
-  if (!response.ok) {
-    return { status: response.status, sessionId, payload: null };
-  }
-  return {
-    status: response.status,
-    sessionId,
-    payload: await parseMcpResponse(response),
-  };
-}
 
 const OFF_TOPIC_OR_UNSAFE_UGC_RE =
   /\b(wet wipes|yellow teeth|bum\b|ass\b|shit|fuck|bitch|dick|pussy|horny|drunk|hangover|boyfriend|girlfriend|cheat on you|cheated on|tinder)\b/i;
@@ -904,36 +445,14 @@ function formatTimedTranscript(rawTranscript: unknown): string | undefined {
       continue;
     }
     if (!seg || typeof seg !== "object") continue;
-    const rec = seg as { atSec?: unknown; start?: unknown; text?: unknown };
+    const rec = seg as { t?: unknown; text?: unknown };
     const text = typeof rec.text === "string" ? rec.text.trim() : "";
     if (!text) continue;
-    const sec =
-      typeof rec.atSec === "number"
-        ? rec.atSec
-        : typeof rec.start === "number"
-          ? rec.start
-          : null;
+    const sec = typeof rec.t === "number" ? rec.t : null;
     parts.push(sec !== null ? `[${sec.toFixed(1)}s] ${text}` : text);
   }
   const joined = parts.join(" ").trim();
   return joined ? joined.slice(0, 650) : undefined;
-}
-
-function extractMcpJsonText(payload: unknown): unknown {
-  const rpc = payload as {
-    result?: {
-      content?: Array<{ text?: string }>;
-      structuredContent?: unknown;
-    };
-  } | null;
-  if (rpc?.result?.structuredContent) return rpc.result.structuredContent;
-  const rawText = rpc?.result?.content?.[0]?.text;
-  if (!rawText) return null;
-  try {
-    return JSON.parse(rawText);
-  } catch {
-    return rawText;
-  }
 }
 
 function buildSearchCacheKey(input: {
@@ -993,7 +512,7 @@ async function readCachedUgcSearch(
     const raw = await readStoredAssetBytes(
       searchCacheBlobPath(cacheKey),
       65_536,
-      { abortSignal: AbortSignal.timeout(OAUTH_BLOB_READ_TIMEOUT_MS) },
+      { abortSignal: AbortSignal.timeout(CACHE_BLOB_READ_TIMEOUT_MS) },
     );
     if (!raw || raw.byteLength === 0) return null;
     const parsed = cachedSearchBlobSchema.safeParse(
@@ -1038,7 +557,7 @@ async function writeCachedUgcSearch(
         addRandomSuffix: false,
         allowOverwrite: true,
         contentType: "application/json",
-        abortSignal: AbortSignal.timeout(OAUTH_BLOB_WRITE_TIMEOUT_MS),
+        abortSignal: AbortSignal.timeout(CACHE_BLOB_WRITE_TIMEOUT_MS),
       },
     );
   } catch {
@@ -1046,18 +565,168 @@ async function writeCachedUgcSearch(
   }
 }
 
+const apiPostSchema = z.object({
+  slug: z.string(),
+  title: z.string().nullish(),
+  category: z.string().nullish(),
+  hookType: z.string().nullish(),
+  style: z.string().nullish(),
+  durationSec: z.number().nullish(),
+  views: z.number().nullish(),
+  openingLine: z.string().nullish(),
+  source: z
+    .object({
+      caption: z.string().nullish(),
+      transcript: z.array(z.unknown()).nullish(),
+      rates: z
+        .object({
+          save: z.number().nullish(),
+          views_per_follower: z.number().nullish(),
+        })
+        .nullish(),
+    })
+    .nullish(),
+});
+
+async function fetchUgcFormatsJson(url: URL): Promise<unknown> {
+  const response = await fetch(url, {
+    headers: { accept: "application/json" },
+    signal: AbortSignal.timeout(API_TIMEOUT_MS),
+  });
+  if (!response.ok)
+    throw new Error(`ugcformats.com answered ${response.status}`);
+  return response.json();
+}
+
+/** One page of posts, already checked for profanity and off-topic drama. */
+async function listUgcPosts(
+  params: Record<string, string>,
+): Promise<UgcLiveExample[]> {
+  const url = new URL(UGC_FORMATS_API_URL);
+  for (const [key, value] of Object.entries(params))
+    url.searchParams.set(key, value);
+  const page = (await fetchUgcFormatsJson(url)) as { formats?: unknown };
+  const rows = Array.isArray(page?.formats) ? page.formats : [];
+  return rows.flatMap((row): UgcLiveExample[] => {
+    const post = apiPostSchema.safeParse(row);
+    if (!post.success) return [];
+    const { data } = post;
+    // A chant or a one-word opener gives the writer nothing to model.
+    const openingWords = new Set(
+      (data.openingLine ?? "").toLowerCase().match(/\p{L}{2,}/gu) ?? [],
+    );
+    if (openingWords.size < MIN_OPENING_WORDS) return [];
+    if (
+      !isCleanRelevantUgcExample({
+        hook: data.openingLine,
+        title: data.title,
+        caption: data.source?.caption,
+      })
+    )
+      return [];
+    const rates = data.source?.rates;
+    return [
+      {
+        slug: data.slug,
+        brand: data.category ?? "Unknown",
+        hook: data.openingLine!.trim(),
+        ...(data.hookType ? { hookType: data.hookType } : {}),
+        style: data.style ?? "Talking head",
+        ...(data.title ? { title: data.title.trim() } : {}),
+        ...(data.durationSec ? { durationSec: data.durationSec } : {}),
+        ...(data.views != null ? { views: data.views } : {}),
+        ...(rates?.views_per_follower != null
+          ? { viewsPerFollower: rates.views_per_follower }
+          : {}),
+        // The API gives the save rate as a fraction of viewers.
+        ...(rates?.save != null ? { saveRatePct: rates.save * 100 } : {}),
+        url: `https://www.ugcformats.com/formats/${data.slug}`,
+      },
+    ];
+  });
+}
+
+async function ugcPostTranscript(slug: string): Promise<string | null> {
+  if (transcriptMemoryCache.has(slug))
+    return transcriptMemoryCache.get(slug) ?? null;
+  const detail = apiPostSchema.safeParse(
+    await fetchUgcFormatsJson(
+      new URL(`${UGC_FORMATS_API_URL}/${encodeURIComponent(slug)}`),
+    ),
+  );
+  const transcript = detail.success
+    ? (formatTimedTranscript(detail.data.source?.transcript) ?? null)
+    : null;
+  transcriptMemoryCache.set(slug, transcript);
+  return transcript;
+}
+
 /**
- * Queries the official ugcformats.com MCP server over Streamable HTTP using
- * the analog-brand workflow from ugcformats.com/mcp/skill.md (`initialize` ->
- * `search_posts` sorted by reach -> `get_post` for full timed transcripts).
- *
- * Serializes OAuth token refresh across concurrent Vercel Lambdas with a
- * Postgres advisory lock + CDN-bypassing Blob persistence so Clerk's single-use
- * rotating refresh tokens are never redeemed twice, caches verified search hits
- * for 24h to stay well inside the 100 unique posts/day quota, and fires a
- * deduplicated Sentry warning if auth expires while failing open.
+ * Real posts to model one Reel on, from the public ugcformats.com API. Looks
+ * among the closest brands first, then the industry. Posts this Project already
+ * borrowed from are left out, and hook types it used lately go to the back, so
+ * the next Reel starts from a different idea. Returns none when the API is down.
  */
-export async function searchLiveUgcFormatsMcp(input: {
+const fitSchema = z.object({ slugs: z.array(z.string()).max(6) });
+
+/**
+ * The posts whose opening idea this brief's video can borrow, best first. A
+ * brand's nearest known brand often sells something else (a marketplace app
+ * for a developer tool), so its most saved post can be a routine or a haul
+ * that says nothing to this brief's viewer.
+ */
+async function chooseFittingUgcPosts(
+  brief: string,
+  posts: readonly UgcLiveExample[],
+): Promise<UgcLiveExample[]> {
+  const request = sokoBotModelRequest({
+    role: "agent",
+    model: CREATIVE_HARNESS_MODEL_ID,
+    purpose: "cmo",
+  });
+  const { text } = await generateText({
+    ...request,
+    telemetry: { functionId: "cmo-ugc-reference-fit" },
+    providerOptions: reasoningOptions(
+      CREATIVE_HARNESS_MODEL_ID,
+      "low",
+      request.providerOptions,
+    ),
+    system: [
+      "You pick reference posts for a short social video. Each candidate is a real post that performed well.",
+      "Choose up to three whose opening move would work for THIS brief's product and viewer once the words are swapped: a named problem, a surprising claim, a clear before and after, a direct demonstration.",
+      "Leave out a post whose opening only works for its own kind of product (a haul, an unboxing, a routine, a taste test) or depends on the creator's own story.",
+      "Prefer three different hook types. Return none when nothing fits.",
+      'Return strict JSON: {"slugs": ["..."]}, best first, and nothing else.',
+    ].join("\n"),
+    prompt: [
+      `Brief: ${brief.slice(0, 1_200)}`,
+      "Candidates:",
+      ...posts.map(
+        (post) =>
+          `- ${post.slug} | ${post.brand} | ${post.hookType ?? "?"} | ${post.style} | ${post.saveRatePct?.toFixed(1) ?? "?"}% saves | "${post.hook.slice(0, 160)}"`,
+      ),
+    ].join("\n"),
+    maxRetries: 0,
+    maxOutputTokens: 400,
+    abortSignal: AbortSignal.timeout(FIT_TIMEOUT_MS),
+  });
+  const { slugs } = fitSchema.parse(
+    JSON.parse(
+      text
+        .trim()
+        .replace(/^```(?:json)?\s*/i, "")
+        .replace(/\s*```$/i, ""),
+    ),
+  );
+  return slugs.flatMap(
+    (slug) => posts.find((post) => post.slug === slug) ?? [],
+  );
+}
+
+export async function searchLiveUgcFormats(input: {
+  /** What the video is for: the references are chosen to fit it. */
+  brief?: string;
   query?: string;
   brands?: readonly string[];
   industries?: readonly string[];
@@ -1067,16 +736,11 @@ export async function searchLiveUgcFormatsMcp(input: {
   speech?: "spoken" | "silent";
   maxDurationSec?: number;
   minSaveRatePct?: number;
-  limit?: number;
+  excludeSlugs?: readonly string[];
+  avoidHookTypes?: readonly string[];
   bypassCache?: boolean;
-  token?: string | null;
-  refreshToken?: string | null;
-  clientId?: string | null;
 }): Promise<UgcLiveExample[]> {
-  if (input.token === "") return [];
-  const env = getEnv();
-  const hasExplicitToken = Boolean(input.token?.trim());
-  const normalizedLang = normalizeUgcLanguage(input.language);
+  const language = normalizeUgcLanguage(input.language);
   const maxDurationSec = input.maxDurationSec ?? 35;
   const cacheKey = buildSearchCacheKey({
     query: input.query,
@@ -1084,367 +748,120 @@ export async function searchLiveUgcFormatsMcp(input: {
     industries: input.industries,
     styles: input.styles,
     hookTypes: input.hookTypes,
-    language: normalizedLang,
+    language,
     speech: input.speech,
     maxDurationSec,
     minSaveRatePct: input.minSaveRatePct,
   });
-
-  if (!input.bypassCache) {
-    const cached = await readCachedUgcSearch(cacheKey, !hasExplicitToken);
-    if (cached) return cached;
-  }
-
-  if (!hasExplicitToken) {
-    await loadPersistedUgcTokens(env.UGC_FORMATS_MCP_REFRESH_TOKEN);
-  }
-  let token =
-    input.token?.trim() || cachedAccessToken || env.UGC_FORMATS_MCP_TOKEN || "";
-
-  // Proactively refresh within 15 minutes of JWT expiry (or when only a refresh token is configured).
-  const canRefresh = Boolean(
-    input.refreshToken?.trim() ||
-      cachedRefreshToken ||
-      env.UGC_FORMATS_MCP_REFRESH_TOKEN,
-  );
-  let proactiveAttempt: RefreshResult | null = null;
-  if (
-    !hasExplicitToken &&
-    canRefresh &&
-    (!token || isTokenExpiringSoon(token, cachedAccessTokenExpiresAtMs))
-  ) {
-    proactiveAttempt = await refreshUgcFormatsAccessToken({
-      failedAccessToken: token || undefined,
-      refreshToken: input.refreshToken,
-      clientId: input.clientId,
-    });
-    if (proactiveAttempt.accessToken) {
-      token = proactiveAttempt.accessToken;
-    }
-  }
-  if (!token) return [];
-
-  const runSession = async (accessToken: string) => {
-    const init = await callUgcFormatsMcp({
-      token: accessToken,
-      method: "initialize",
-      params: {
-        protocolVersion: "2025-03-26",
-        capabilities: {},
-        clientInfo: { name: "sokosumi-cmo", version: "1.0" },
-      },
-      id: 1,
-    });
-    if (init.status === 401 || init.status === 403) {
-      return { unauthorized: true as const, status: init.status, examples: [] };
-    }
-    if (init.status < 200 || init.status >= 300) {
-      return {
-        unauthorized: false as const,
-        status: init.status,
-        examples: [],
-      };
-    }
-
-    const queryRows = async (
-      searchArgs: Record<string, unknown>,
-      rpcId: number,
-    ): Promise<
-      | { unauthorized: true; status: number; rows: [] }
-      | { unauthorized: false; status: number; rows: unknown[] }
-    > => {
-      const search = await callUgcFormatsMcp({
-        token: accessToken,
-        sessionId: init.sessionId,
-        method: "tools/call",
-        params: { name: "search_posts", arguments: searchArgs },
-        id: rpcId,
-      });
-      if (search.status === 401 || search.status === 403) {
-        return { unauthorized: true, status: search.status, rows: [] };
-      }
-      const parsed = extractMcpJsonText(search.payload) as
-        | { posts?: unknown[]; items?: unknown[] }
-        | unknown[]
-        | null;
-      const rows = Array.isArray(parsed)
-        ? parsed
-        : Array.isArray(parsed?.posts)
-          ? parsed.posts
-          : Array.isArray(parsed?.items)
-            ? parsed.items
-            : [];
-      return { unauthorized: false, status: search.status, rows };
-    };
-
-    const baseArgs: Record<string, unknown> = {
-      type: "video",
-      sort: "reach",
-      limit: Math.min(input.limit ?? 5, 6),
-      max_duration_sec: maxDurationSec,
-      languages: [normalizedLang],
-      ...(input.speech ? { speech: input.speech } : {}),
-      ...(input.query?.trim()
-        ? { query: input.query.trim().slice(0, 60) }
-        : {}),
-      ...(input.styles?.length ? { styles: input.styles } : {}),
-      ...(input.hookTypes?.length ? { hook_types: input.hookTypes } : {}),
-    };
-
-    const primaryArgs: Record<string, unknown> = {
-      ...baseArgs,
-      ...(input.brands?.length
-        ? { brands: input.brands }
-        : input.industries?.length
-          ? { industries: input.industries }
+  try {
+    let candidates = input.bypassCache
+      ? null
+      : await readCachedUgcSearch(cacheKey, true);
+    if (!candidates) {
+      const base: Record<string, string> = {
+        type: "video",
+        sort: "reach",
+        limit: String(API_PAGE_SIZE),
+        maxDuration: String(maxDurationSec),
+        language,
+        ...(input.speech ? { speech: input.speech } : {}),
+        ...(input.query?.trim() ? { q: input.query.trim().slice(0, 60) } : {}),
+        ...(input.styles?.length ? { style: input.styles.join(",") } : {}),
+        ...(input.hookTypes?.length
+          ? { hookType: input.hookTypes.join(",") }
           : {}),
-      ...(input.minSaveRatePct !== undefined
-        ? { min_save_rate_pct: input.minSaveRatePct }
-        : {}),
-    };
-
-    const primary = await queryRows(primaryArgs, 2);
-    if (primary.unauthorized) {
-      return {
-        unauthorized: true as const,
-        status: primary.status,
-        examples: [],
       };
-    }
-
-    const dedupedRows: unknown[] = [];
-    const seenRawSlugs = new Set<string>();
-    const appendUniqueRows = (incoming: unknown[]) => {
-      for (const row of incoming) {
-        const slug =
-          row &&
-          typeof row === "object" &&
-          typeof (row as { slug?: unknown }).slug === "string"
-            ? (row as { slug: string }).slug
-            : null;
-        if (slug && seenRawSlugs.has(slug)) continue;
-        if (slug) seenRawSlugs.add(slug);
-        dedupedRows.push(row);
-      }
-    };
-    appendUniqueRows(primary.rows);
-
-    let ranIndustrySearch = Boolean(
-      !input.brands?.length && input.industries?.length,
-    );
-    // Broaden gracefully when strict brand + save-rate filter yields too few unique hits.
-    if (dedupedRows.length < 2 && input.minSaveRatePct !== undefined) {
-      const relaxedUsesIndustry = Boolean(
-        !input.brands?.length && input.industries?.length,
-      );
-      if (relaxedUsesIndustry) ranIndustrySearch = true;
-      const relaxed = await queryRows(
-        {
-          ...baseArgs,
-          limit: 3,
-          ...(input.brands?.length
-            ? { brands: input.brands }
-            : input.industries?.length
-              ? { industries: input.industries }
-              : {}),
-        },
-        3,
-      );
-      if (relaxed.unauthorized) {
-        return {
-          unauthorized: true as const,
-          status: relaxed.status,
-          examples: [],
-        };
-      }
-      appendUniqueRows(relaxed.rows);
-    }
-    if (
-      dedupedRows.length < 2 &&
-      input.industries?.length &&
-      !ranIndustrySearch
-    ) {
-      const byIndustry = await queryRows(
-        {
-          ...baseArgs,
-          limit: 3,
-          industries: input.industries,
-        },
-        4,
-      );
-      if (byIndustry.unauthorized) {
-        return {
-          unauthorized: true as const,
-          status: byIndustry.status,
-          examples: [],
-        };
-      }
-      appendUniqueRows(byIndustry.rows);
-    }
-
-    const seenSlugs = new Set<string>();
-    const examples: UgcLiveExample[] = [];
-    let openId = 10;
-    let openedCount = 0;
-    for (const row of dedupedRows) {
-      if (examples.length >= 3) break;
-      const checked = mcpPostSchema.safeParse(row);
-      if (!checked.success) continue;
-      if (seenSlugs.has(checked.data.slug)) continue;
-      seenSlugs.add(checked.data.slug);
-      if (
-        !isCleanRelevantUgcExample({
-          hook: checked.data.hook,
-          title: checked.data.title,
-          caption: checked.data.caption,
-        })
-      ) {
-        continue;
-      }
-
-      let transcript = formatTimedTranscript(checked.data.transcript);
-      let caption = checked.data.caption ?? undefined;
-      // Open top hits with get_post per ugcformats.com/mcp/skill.md to fetch timed transcripts,
-      // capped by actual get_post calls so NSFW rejects don't burn daily quota.
-      if (!transcript && examples.length < 2 && openedCount < 3) {
-        openedCount += 1;
-        const opened = await callUgcFormatsMcp({
-          token: accessToken,
-          sessionId: init.sessionId,
-          method: "tools/call",
-          params: {
-            name: "get_post",
-            arguments: { slug: checked.data.slug },
-          },
-          id: openId++,
-        }).catch(() => null);
-        const detail = opened ? extractMcpJsonText(opened.payload) : null;
-        if (detail && typeof detail === "object" && !Array.isArray(detail)) {
-          // ugcformats.com get_post wraps fields inside `{ post: { transcript, caption, ... } }`.
-          const maybePost = (detail as { post?: unknown }).post;
-          const unwrapped =
-            maybePost &&
-            typeof maybePost === "object" &&
-            !Array.isArray(maybePost)
-              ? (maybePost as Record<string, unknown>)
-              : (detail as Record<string, unknown>);
-          transcript = formatTimedTranscript(unwrapped.transcript);
-          if (!caption && typeof unwrapped.caption === "string") {
-            caption = unwrapped.caption;
-          }
+      const saves: Record<string, string> =
+        input.minSaveRatePct !== undefined
+          ? { saves: String(input.minSaveRatePct) }
+          : {};
+      // Narrowest first; each wider search only runs while the pool is thin.
+      const searches: Record<string, string>[] = [
+        ...(input.brands?.length
+          ? [
+              { ...base, ...saves, category: input.brands.join(",") },
+              { ...base, category: input.brands.join(",") },
+            ]
+          : []),
+        ...(input.industries?.length
+          ? [{ ...base, ...saves, industry: input.industries.join(",") }]
+          : []),
+        ...(!input.brands?.length && !input.industries?.length
+          ? [{ ...base, ...saves }]
+          : []),
+      ];
+      const seen = new Set<string>();
+      candidates = [];
+      for (const params of searches) {
+        if (candidates.length >= MAX_FIT_CANDIDATES) break;
+        for (const post of await listUgcPosts(params)) {
+          if (seen.has(post.slug)) continue;
+          seen.add(post.slug);
+          candidates.push(post);
         }
       }
+      // Saved posts taught the viewer something: they model a script better
+      // than posts that only travelled far.
+      candidates.sort((a, b) => (b.saveRatePct ?? 0) - (a.saveRatePct ?? 0));
+      await writeCachedUgcSearch(cacheKey, candidates, true);
+    }
+
+    const excluded = new Set(input.excludeSlugs ?? []);
+    const stale = new Set(input.avoidHookTypes ?? []);
+    const unused = candidates.filter((post) => !excluded.has(post.slug));
+    // Weakly saved posts only fill in while the well saved ones are too few.
+    const strong = unused.filter(
+      (post) => (post.saveRatePct ?? 0) >= STRONG_SAVE_RATE_PCT,
+    );
+    const fresh = strong.length >= MAX_LIVE_EXAMPLES ? strong : unused;
+    const ranked = [
+      ...fresh.filter((post) => !stale.has(post.hookType ?? "")),
+      ...fresh.filter((post) => stale.has(post.hookType ?? "")),
+    ];
+    // The posts whose idea carries over to this brief lead; then one reference
+    // per hook type, so the three differ in idea.
+    const fitting =
+      input.brief && ranked.length > MAX_LIVE_EXAMPLES
+        ? await chooseFittingUgcPosts(
+            input.brief,
+            ranked.slice(0, MAX_FIT_CANDIDATES),
+          ).catch(() => [])
+        : [];
+    const picked: UgcLiveExample[] = fitting.slice(0, MAX_LIVE_EXAMPLES);
+    for (const distinct of [true, false]) {
+      for (const post of ranked) {
+        if (picked.length >= MAX_LIVE_EXAMPLES) break;
+        if (picked.includes(post)) continue;
+        if (distinct && picked.some((p) => p.hookType === post.hookType))
+          continue;
+        picked.push(post);
+      }
+    }
+
+    const examples: UgcLiveExample[] = [];
+    for (const [index, post] of picked.entries()) {
+      const transcript =
+        index < MAX_OPENED_EXAMPLES
+          ? await ugcPostTranscript(post.slug).catch(() => null)
+          : null;
       if (
-        !isCleanRelevantUgcExample({
-          hook: checked.data.hook,
-          title: checked.data.title,
-          caption,
-          transcriptExcerpt: transcript,
-        })
-      ) {
+        transcript &&
+        !isCleanRelevantUgcExample({ transcriptExcerpt: transcript })
+      )
         continue;
-      }
-
-      const hookType =
-        checked.data.hookType ?? checked.data.hook_type ?? undefined;
-      const durationSec =
-        checked.data.durationSec ?? checked.data.duration_sec ?? undefined;
-      const viewsPerFollower =
-        checked.data.viewsPerFollower ??
-        checked.data.views_per_follower ??
-        undefined;
-      const saveRatePct =
-        checked.data.saveRatePct ?? checked.data.save_rate_pct ?? undefined;
-
-      examples.push({
-        slug: checked.data.slug,
-        brand:
-          checked.data.brand ??
-          checked.data.brandName ??
-          checked.data.brand_name ??
-          "Unknown",
-        hook: checked.data.hook ?? hookType ?? "Showcase",
-        ...(hookType ? { hookType } : {}),
-        style: checked.data.style ?? "Talking head",
-        ...(checked.data.title ? { title: checked.data.title.trim() } : {}),
-        ...(durationSec != null ? { durationSec } : {}),
-        ...(checked.data.views != null ? { views: checked.data.views } : {}),
-        ...(viewsPerFollower != null ? { viewsPerFollower } : {}),
-        ...(saveRatePct != null ? { saveRatePct } : {}),
-        url:
-          checked.data.url ??
-          `https://www.ugcformats.com/formats/${checked.data.slug}`,
-        ...(transcript ? { transcriptExcerpt: transcript } : {}),
-      });
+      examples.push(
+        transcript ? { ...post, transcriptExcerpt: transcript } : post,
+      );
     }
-    return { unauthorized: false as const, status: 200, examples };
-  };
-
-  try {
-    const first = await runSession(token);
-    if (!first.unauthorized) {
-      await writeCachedUgcSearch(cacheKey, first.examples, !hasExplicitToken);
-      return first.examples;
-    }
-
-    // Never mutate global OAuth state when caller passed an explicit token without an explicit refreshToken,
-    // and never trigger a second Clerk refresh if proactive refresh already failed on this call.
-    const mayAttempt401Refresh =
-      (!hasExplicitToken || Boolean(input.refreshToken?.trim())) &&
-      !(proactiveAttempt && !proactiveAttempt.accessToken);
-
-    const refreshed: RefreshResult = mayAttempt401Refresh
-      ? await refreshUgcFormatsAccessToken({
-          failedAccessToken: token,
-          refreshToken: input.refreshToken,
-          clientId: input.clientId,
-        })
-      : (proactiveAttempt ?? {
-          accessToken: null,
-          failureReason: `UGC Formats MCP returned HTTP ${first.status} for caller-supplied token`,
-        });
-
-    if (refreshed.accessToken) {
-      const second = await runSession(refreshed.accessToken);
-      if (!second.unauthorized) {
-        await writeCachedUgcSearch(
-          cacheKey,
-          second.examples,
-          !hasExplicitToken,
-        );
-        return second.examples;
-      }
-      reportTokenExpiredToSentry({
-        status: second.status,
-        refreshAttempted: true,
-        reason: `Refreshed UGC Formats MCP token was still rejected with HTTP ${second.status}`,
-      });
-      return [];
-    }
-
-    reportTokenExpiredToSentry({
-      status: first.status,
-      refreshAttempted: Boolean(
-        proactiveAttempt ||
-          (mayAttempt401Refresh &&
-            (input.refreshToken ||
-              cachedRefreshToken ||
-              env.UGC_FORMATS_MCP_REFRESH_TOKEN)),
-      ),
-      reason:
-        refreshed.failureReason ??
-        `UGC Formats MCP returned HTTP ${first.status} and token refresh failed or was not configured`,
-    });
-    return [];
+    return examples;
   } catch {
     return [];
   }
 }
 
 /**
- * Selects the best ugcformats.com template for a short-video brief, rotating
- * away from recently used format IDs and enriching with live MCP examples when
- * `UGC_FORMATS_MCP_TOKEN` is available.
+ * Picks the blueprint for a short-video brief, away from the formats this
+ * Project used last, and adds real posts from ugcformats.com to model it on.
  */
 export async function resolveUgcFormatForPiece(input: {
   brief: string;
@@ -1453,9 +870,10 @@ export async function resolveUgcFormatForPiece(input: {
   hasCharacter: boolean;
   hasWebsiteVideo: boolean;
   recentFormatIds?: readonly string[];
-  mcpQuery?: string | null;
-  mcpBrands?: readonly string[];
-  mcpToken?: string | null;
+  /** Hook types of the references this Project's last Reels were modelled on. */
+  recentHookTypes?: readonly string[];
+  /** Posts this Project's last Reels already borrowed from. */
+  recentExampleSlugs?: readonly string[];
 }): Promise<UgcFormatTemplate> {
   const lower = input.brief.toLowerCase();
   const candidates = UGC_FORMAT_CATALOG.filter((fmt) =>
@@ -1493,18 +911,17 @@ export async function resolveUgcFormatForPiece(input: {
   // first so a beauty/fitness/food brand isn't misrouted by post-brief words like "video".
   const analogSource = input.brandContext?.trim() || input.brief;
   const analog = inferUgcAnalogProfile(analogSource);
-  const brands = input.mcpBrands?.length ? input.mcpBrands : analog.brands;
-  const liveExamples = await searchLiveUgcFormatsMcp({
-    ...(input.mcpQuery ? { query: input.mcpQuery } : {}),
-    brands,
+  const liveExamples = await searchLiveUgcFormats({
+    brief: [input.brief, input.brandContext].filter(Boolean).join("\n"),
+    brands: analog.brands,
     industries: analog.industries,
     styles: [picked.style],
     language: input.language,
     ...(picked.usesCharacter ? { speech: "spoken" as const } : {}),
     maxDurationSec: 35,
     minSaveRatePct: 0.5,
-    limit: 5,
-    token: input.mcpToken,
+    excludeSlugs: input.recentExampleSlugs,
+    avoidHookTypes: input.recentHookTypes,
   });
 
   return liveExamples.length > 0 ? { ...picked, liveExamples } : picked;
@@ -1519,7 +936,7 @@ export function formatUgcGuidance(format: UgcFormatTemplate): string {
   const liveLines =
     format.liveExamples && format.liveExamples.length > 0
       ? [
-          "Live ugcformats.com reference hits (mirror the timed hook pacing & beat rhythm only; never copy brand or text):",
+          `Real posts to model this Reel on. Open the way the first one does${format.liveExamples[0]?.hookType ? ` (a ${format.liveExamples[0].hookType} hook)` : ""}, with this brand's own facts and product. Mirror hook pacing and beat rhythm only; never copy a brand, a claim or a sentence:`,
           ...format.liveExamples.map((ex) => {
             const stats = [
               ex.durationSec ? `${Math.round(ex.durationSec)}s` : null,
@@ -1535,6 +952,12 @@ export function formatUgcGuidance(format: UgcFormatTemplate): string {
           }),
         ]
       : [];
+  const frameLines =
+    liveLines.length > 0
+      ? [
+          "FRAME: the first real post is the frame for this Reel, not only its opening. Before writing, name what that post GIVES its viewer in one line (for example: a walkthrough of one real workflow, three things most people miss, one result with its number, a mistake and its fix). Give this brand's viewer the same kind of thing, built only from the brief and the verified facts: the same promise in the hook, the same number of steps, the payoff in the same place. A Reel that only says what the product is and where to find it does not fit any frame. When the facts cannot fill the first post's frame honestly, use the next post's. The beat arc above then yields to the frame: keep its kinds of beats, order and count them as the frame needs.",
+        ]
+      : [];
   return [
     `UGC FORMAT BLUEPRINT (from ugcformats.com): ${format.name}`,
     `Hook type: ${format.hookType} | Style: ${format.style} | Benchmark: ${format.benchmark}`,
@@ -1542,5 +965,6 @@ export function formatUgcGuidance(format: UgcFormatTemplate): string {
     "Recommended snappy beat arc:",
     ...beatLines,
     ...liveLines,
+    ...frameLines,
   ].join("\n");
 }

@@ -2978,7 +2978,7 @@ describe("syncCmoProduction", () => {
         idempotencyKey: "cmo-commercial:2026-11-16:2",
         maxCredits: 234,
         durationSeconds: 30,
-        aspectRatio: "9:16",
+        aspectRatio: "16:9",
         prompt: expect.stringContaining("Recipes"),
         angle: expect.any(String),
       }),

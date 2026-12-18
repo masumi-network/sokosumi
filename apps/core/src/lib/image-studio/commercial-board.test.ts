@@ -22,8 +22,7 @@ it.each([15, 30] as const)(
     expect(cuts.map((c) => c.source)).toEqual([
       "hero",
       "obstacle",
-      "hero",
-      ...(seconds === 30 ? ["detail"] : []),
+      seconds === 30 ? "detail" : "hero",
       "demo",
       "proof",
       "payoff",
@@ -31,11 +30,17 @@ it.each([15, 30] as const)(
     ]);
     for (const [i, c] of cuts.entries()) {
       expect(c.start).toBe(cuts[i - 1]?.end ?? 0);
-      expect(c.inFrame + c.frames).toBeLessThanOrEqual(120);
+      // Only generated footage is bound by its five-second source.
+      if (!["demo", "proof", "card"].includes(c.source))
+        expect(c.inFrame + c.frames).toBeLessThanOrEqual(120);
     }
     if (seconds === 30) {
-      expect(cuts.find((c) => c.source === "demo")?.start).toBe(276);
+      expect(cuts.find((c) => c.source === "demo")?.start).toBe(180);
       expect(cuts.at(-2)?.source).toBe("payoff");
+      const product = cuts
+        .filter((c) => c.source === "demo" || c.source === "proof")
+        .reduce((sum, c) => sum + c.frames, 0);
+      expect(product / (seconds * 24)).toBeGreaterThanOrEqual(0.4);
     }
     expect(commercialShots(seconds).map((s) => s.credits)).toEqual(
       seconds === 15 ? [40, 20, 40] : [40, 20, 20, 40],

@@ -1035,7 +1035,7 @@ describe("autoScheduleCmoCommercial", () => {
     },
   };
 
-  it("auto-schedules connected strategy channels with origin, keeps TikTok NEEDS_APPROVAL, and stays idempotent", async () => {
+  it("auto-schedules the horizontal film on X and LinkedIn, leaves the vertical feeds alone, and stays idempotent", async () => {
     projectImageJobFindFirst.mockResolvedValue(succeededJob);
     connectAutoChannels({
       instagram: "conn-ig",
@@ -1043,11 +1043,11 @@ describe("autoScheduleCmoCommercial", () => {
       linkedin: "conn-li",
       x: "conn-x",
     });
-    // Instagram already has an active post for this commercial -> must be skipped (idempotent).
+    // X already has an active post for this commercial -> must be skipped (idempotent).
     txSocialPostFindMany.mockResolvedValueOnce([
       {
-        id: "post-ig-existing",
-        provider: "instagram",
+        id: "post-x-existing",
+        provider: "x",
         status: "SCHEDULED",
         media: [
           {
@@ -1070,24 +1070,9 @@ describe("autoScheduleCmoCommercial", () => {
       now,
     });
 
-    expect(result.channels).toEqual(["tiktok", "x", "linkedin"]);
-    expect(createSocialPost).toHaveBeenCalledTimes(3);
-
-    // TikTok stays strictly NEEDS_APPROVAL with no scheduledAt.
-    expect(createSocialPost).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({
-        socialConnectionId: "conn-tt",
-        agent: true,
-        text: "Ship faster, before Friday. Start free trial",
-      }),
-      mockTx,
-    );
-    expect(createSocialPost.mock.calls[0]?.[0].scheduledAt).toBeUndefined();
-
-    // createSocialPost applies the channel review under its Project lock.
-    expect(createSocialPost).toHaveBeenNthCalledWith(
-      3,
+    expect(result.channels).toEqual(["linkedin"]);
+    expect(createSocialPost).toHaveBeenCalledTimes(1);
+    expect(createSocialPost).toHaveBeenCalledWith(
       expect.objectContaining({
         socialConnectionId: "conn-li",
         commercialJobId: JOB_ID_1,
@@ -1096,18 +1081,6 @@ describe("autoScheduleCmoCommercial", () => {
       }),
       mockTx,
     );
-
-    // X auto-schedules cleanly.
-    expect(createSocialPost).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({
-        socialConnectionId: "conn-x",
-        scheduledAt: expectedAt,
-        timezone: "Europe/Berlin",
-      }),
-      mockTx,
-    );
-    expect(createSocialPost.mock.calls[1]?.[0]).not.toHaveProperty("agent");
   });
 
   it("rechecks a disconnected X account on retry and still schedules LinkedIn", async () => {

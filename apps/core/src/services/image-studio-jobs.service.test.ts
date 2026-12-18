@@ -103,6 +103,7 @@ const observation = vi.hoisted(() => ({ reserving: false }));
 vi.mock("@vercel/functions", () => ({ waitUntil: waitUntilMock }));
 vi.mock("@/services/cmo-short-video-harness.service", () => ({
   runShortVideoPieceHarness: runShortVideoHarnessMock,
+  pickShortVideoClosing: () => "card",
   SHORT_VIDEO_HARNESS_TIMEOUT_MS: 540_000,
 }));
 vi.mock("@/services/cmo-short-video-audio.service", () => ({

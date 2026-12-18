@@ -85,7 +85,7 @@ export type Story = z.infer<typeof storySchema>;
 export const briefSchema = z.object({
   ...commercialVideoBriefSchema.shape,
   durationSeconds: commercialVideoBriefSchema.shape.durationSeconds.default(15),
-  aspectRatio: commercialVideoBriefSchema.shape.aspectRatio.default("9:16"),
+  aspectRatio: commercialVideoBriefSchema.shape.aspectRatio.default("16:9"),
   assetIds: commercialVideoBriefSchema.shape.assetIds.default([]),
   maxCredits: z.number().finite().positive().optional(),
 });
@@ -104,12 +104,12 @@ export function commercialEdit(seconds: CommercialLength) {
           ["card", 60, 0],
         ]
       : [
+          // A launch film: the problem takes 7.5s, the real product 14s.
           ["hero", 42, 0],
-          ["obstacle", 84, 8],
-          ["hero", 66, 45],
-          ["detail", 84, 12],
-          ["demo", 120, 0],
-          ["proof", 120, 0],
+          ["obstacle", 72, 8],
+          ["detail", 66, 12],
+          ["demo", 180, 0],
+          ["proof", 156, 0],
           ["payoff", 108, 6],
           ["card", 96, 0],
         ];

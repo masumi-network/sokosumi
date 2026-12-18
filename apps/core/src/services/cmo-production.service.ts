@@ -2674,7 +2674,7 @@ async function keepCmoCommercials(cuso: Cuso, now: Date): Promise<void> {
     prompt: plainExcerpt(prompt, 1200),
     angle: COMMERCIAL_ANGLES[rotation % COMMERCIAL_ANGLES.length]!,
     durationSeconds: 30,
-    aspectRatio: "9:16",
+    aspectRatio: "16:9",
     maxCredits: creditsPerCommercialVideo(30),
   });
 }

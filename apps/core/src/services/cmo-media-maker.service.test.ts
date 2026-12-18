@@ -6332,7 +6332,19 @@ describe("a cmo-v11 picture", () => {
         ).toEqual({ kind: "wait" });
       });
 
-      // After both h1 and h2 fail, fall through transparently to legacy short attempt 1.
+      // A harness video rejected at attach still gets its h2 retry.
+      expect(
+        cmoSlotAction(reel, [{ ...failedShortH1, rejected: true }], {
+          shortVideoHarness: true,
+        }),
+      ).toEqual({
+        kind: "start",
+        step: "short",
+        attempt: "h2",
+        sourceAssetId: null,
+      });
+
+      // With the harness off, its old failed attempts fall through to legacy short attempt 1.
       const failedShortH2: CmoMediaJob = {
         ...failedShortH1,
         id: "j-sv-fail-2",
@@ -6348,17 +6360,22 @@ describe("a cmo-v11 picture", () => {
         attempt: 1,
         sourceAssetId: null,
       });
+      // In mode all, both attempts failing fails the piece: no legacy card slides.
       await withHarnessMode("all", () => {
+        const failed = { kind: "failed", reason: "video_review" };
+        expect(
+          cmoSlotAction(reel, [failedShortH1, failedShortH2], {
+            shortVideoHarness: true,
+          }),
+        ).toEqual(failed);
         expect(
           cmoSlotAction(crossPost, [failedShortH1, failedShortH2], {
             shortVideoHarness: false,
           }),
-        ).toEqual({
-          kind: "start",
-          step: "short",
-          attempt: 1,
-          sourceAssetId: null,
-        });
+        ).toEqual(failed);
+        expect(cmoMediaState(reel, [failedShortH1, failedShortH2])).toBe(
+          "review_failed",
+        );
       });
     });
 
@@ -6508,6 +6525,28 @@ describe("a cmo-v11 picture", () => {
           description: "Real product/website capture: Desktop section 1",
         },
       ]);
+
+      // A tall phone capture replaces the one-screen shot for a video.
+      const tall = buildCmoHarnessNamedReferences({
+        brandPictures: [
+          {
+            fileId: "home-desktop",
+            phoneFileId: "home-mobile",
+            phoneScrollFileId: "home-scroll",
+            kind: "page",
+            alt: "Home page screenshot",
+          },
+        ],
+        includeMobileSites: true,
+      });
+      expect(tall.namedReferenceFiles[0]).toEqual({
+        name: "mobile-site-1.png",
+        fileId: "home-scroll",
+        description: expect.stringContaining("scrolls like a screen recording"),
+      });
+      expect(
+        tall.namedReferenceFiles.some((file) => file.fileId === "home-mobile"),
+      ).toBe(false);
     });
 
     it("keeps a picture whose words the harness wrote with it, until the piece is edited", () => {

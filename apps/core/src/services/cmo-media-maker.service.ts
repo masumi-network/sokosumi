@@ -245,6 +245,8 @@ export const CMO_STYLE_REJECTED = "Style check: ";
 export const CMO_ATTACH_FAILED = "Attach failed: ";
 /** Consecutive post-processing or attach throws before marking a finished job rejected. */
 const MAX_CMO_ATTACH_FAILURES = 3;
+/** A finished harness video that will not go onto its post for an hour of syncs is remade. */
+const MAX_CMO_VIDEO_ATTACH_FAILURES = 6;
 /**
  * A picture that passed keeps that on its job, so it is judged once, with
  * where its logo goes: ": logo drawn" when the model drew it in, else the
@@ -1313,9 +1315,9 @@ export function cmoSlotAction(
     if (succeededShortHarness) {
       return { kind: "attach", job: succeededShortHarness };
     }
-    const shortHarnessRetryPending =
-      !shortHarnessJobs.some((job) => job.attempt === "h2") &&
-      !shortHarnessJobs.some((job) => job.rejected);
+    const shortHarnessRetryPending = !shortHarnessJobs.some(
+      (job) => job.attempt === "h2",
+    );
     if (options.shortVideoHarness && shortHarnessRetryPending) {
       return {
         kind: "start",
@@ -1335,8 +1337,15 @@ export function cmoSlotAction(
       // rather than letting a cross-post launch legacy attempt 1 after h1 fails.
       return { kind: "wait" };
     }
-    // Exhausted (or explicitly rejected) short video harness attempts fall
-    // through transparently to the legacy talking / short / video path below.
+    // Both harness attempts failed. The legacy path would ship card slides or a
+    // presenter over the homepage, so the piece stays without a video, as a
+    // legacy video that failed its review does.
+    // A cross-post has no legacy video of its own to make either.
+    if (isCmoShortVideoHarnessEligible({ ...piece, videoOf: undefined })) {
+      return { kind: "failed", reason: "video_review" };
+    }
+    // With the harness switched off, its old attempts fall through to the
+    // legacy talking / short / video path below.
   } else if (options.shortVideoHarness) {
     return {
       kind: "start",
@@ -2681,17 +2690,18 @@ export function buildCmoHarnessNamedReferences(input: {
     if (isSite && siteCount < MAX_HARNESS_SITE_CAPTURES) {
       siteCount += 1;
       const label = pic.alt?.trim() || "Website screenshot";
-      if (
-        input.includeMobileSites &&
-        pic.phoneFileId &&
-        !seen.has(pic.phoneFileId)
-      ) {
+      // The tall phone capture scrolls like a screen recording; the one-screen
+      // shot is what a Project captured before it has.
+      const phoneFileId = pic.phoneScrollFileId ?? pic.phoneFileId;
+      if (input.includeMobileSites && phoneFileId && !seen.has(phoneFileId)) {
         namedReferenceFiles.push({
           name: `mobile-site-${siteCount}.png`,
-          fileId: pic.phoneFileId,
-          description: `Portrait mobile UI capture (phone-readable in 9:16): ${label}`,
+          fileId: phoneFileId,
+          description: pic.phoneScrollFileId
+            ? `Portrait phone capture, about three screens tall, scrolls like a screen recording (set scrollStartPct to start lower on the page): ${label}`
+            : `Portrait mobile UI capture (phone-readable in 9:16): ${label}`,
         });
-        seen.add(pic.phoneFileId);
+        seen.add(phoneFileId);
       }
       if (!seen.has(pic.fileId)) {
         namedReferenceFiles.push({
@@ -3406,6 +3416,15 @@ export async function advanceCmoMedia(
                 : null,
               onStage,
             );
+            // A harness video that never attaches would hold its post a draft forever.
+            if (!inOrder && isVideoHarnessJob(action.job) && !piece.videoOf)
+              await recordCmoJobProcessingFailure(
+                context,
+                piece.id,
+                action.job.id,
+                "attach",
+                MAX_CMO_VIDEO_ATTACH_FAILURES,
+              );
             // A remake that passed is the pick's choice once it is on the post.
             if (inOrder && action.job.attempt.startsWith("r"))
               await prisma.cmoPicturePick.updateMany({
@@ -3634,13 +3653,16 @@ export async function advanceCmoMedia(
         });
       } else if (
         currentAction?.kind === "attach" &&
-        !isVideoHarnessJob(currentAction.job)
+        !(isVideoHarnessJob(currentAction.job) && piece.videoOf)
       ) {
         await recordCmoJobProcessingFailure(
           context,
           piece.id,
           currentAction.job.id,
           stage,
+          isVideoHarnessJob(currentAction.job)
+            ? MAX_CMO_VIDEO_ATTACH_FAILURES
+            : MAX_CMO_ATTACH_FAILURES,
         );
       } else if (currentAction?.kind === "pick") {
         const failedIds =
@@ -3693,6 +3715,7 @@ async function recordCmoJobProcessingFailure(
   pieceId: string,
   jobId: string,
   stage: CmoMediaStage,
+  limit = MAX_CMO_ATTACH_FAILURES,
 ): Promise<void> {
   try {
     const row = await prisma.projectImageJob.findUnique({
@@ -3713,9 +3736,7 @@ async function recordCmoJobProcessingFailure(
           ...existingSettings,
           cmoAttachFailures: failures,
         }),
-        ...(failures >= MAX_CMO_ATTACH_FAILURES
-          ? { error: `${CMO_ATTACH_FAILED}${stage}` }
-          : {}),
+        ...(failures >= limit ? { error: `${CMO_ATTACH_FAILED}${stage}` } : {}),
       },
     });
   } catch (updateError) {

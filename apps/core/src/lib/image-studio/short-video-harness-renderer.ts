@@ -18,6 +18,8 @@ import { VIDEO_LAYOUTS } from "@/lib/image-studio/video-layout";
 
 export const SHORT_VIDEO_WIDTH = 1080;
 export const SHORT_VIDEO_HEIGHT = 1920;
+/** Tallest phone page a beat scrolls, in output pixels: three screens. */
+export const MAX_PHONE_SCROLL_HEIGHT = 5_760;
 export const SHORT_VIDEO_FPS = 24;
 
 export const SHORT_VIDEO_BEAT_KINDS = [
@@ -292,7 +294,7 @@ export function buildShortVideoAssSubtitles(input: {
     "",
     "[V4+ Styles]",
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    `Style: Caption,${CAPTION_FONT_FAMILY},58,&H00FFFFFF,&H00FFFFFF,&H00080A0E,&H00080A0E,-1,0,0,0,100,100,0,0,1,7,3,2,96,190,${marginV},1`,
+    `Style: Caption,${CAPTION_FONT_FAMILY},76,&H00FFFFFF,&H00FFFFFF,&H00080A0E,&H00080A0E,-1,0,0,0,100,100,0,0,1,7,3,2,96,190,${marginV},1`,
     "",
     "[Events]",
     "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
@@ -460,7 +462,7 @@ export function buildSubtitlePhraseOverlayHtml(input: {
     text-align: center;
     font-family: "Montserrat", "Inter", sans-serif;
     font-weight: 900;
-    font-size: 56px;
+    font-size: 72px;
     line-height: 1.08;
     letter-spacing: -0.025em;
     color: #FFFFFF;
@@ -1350,22 +1352,21 @@ export async function renderShortVideoBeats(
           // Full-bleed vertical phone capture: scale cleanly to 1080px wide and
           // scroll smoothly down the real mobile UI so every word is giant and
           // phone-readable (never a tiny desktop screenshot shrunk into a box).
-          const MAX_MOBILE_SCROLL_HEIGHT = 5_760;
           const rawScaled = await sharp(siteBytes)
             .resize({ width: SHORT_VIDEO_WIDTH, withoutEnlargement: false })
             .png()
             .toBuffer();
           const rawMeta = await sharp(rawScaled).metadata();
           const rawHeight = rawMeta.height ?? SHORT_VIDEO_HEIGHT;
-          const scaledHeight = Math.min(rawHeight, MAX_MOBILE_SCROLL_HEIGHT);
+          const scaledHeight = Math.min(rawHeight, MAX_PHONE_SCROLL_HEIGHT);
           const scaledBuf =
-            rawHeight > MAX_MOBILE_SCROLL_HEIGHT
+            rawHeight > MAX_PHONE_SCROLL_HEIGHT
               ? await sharp(rawScaled)
                   .extract({
                     left: 0,
                     top: 0,
                     width: rawMeta.width ?? SHORT_VIDEO_WIDTH,
-                    height: MAX_MOBILE_SCROLL_HEIGHT,
+                    height: MAX_PHONE_SCROLL_HEIGHT,
                   })
                   .png()
                   .toBuffer()
@@ -1403,8 +1404,8 @@ export async function renderShortVideoBeats(
             await writeFile(mobileOverlayPath, ovRendered.png);
           }
           if (!mobileOverlayPath && input.subtitles !== false) {
-            // Subtle bottom-only subtitle readability vignette (leaves top 72% bright and crisp).
-            const scrimHtml = `<!doctype html><html><body style="margin:0;width:${SHORT_VIDEO_WIDTH}px;height:${SHORT_VIDEO_HEIGHT}px;background:linear-gradient(180deg,rgba(8,10,14,0) 0%,rgba(8,10,14,0) 68%,rgba(8,10,14,0.48) 82%,rgba(8,10,14,0.72) 100%);"></body></html>`;
+            // A panel in the brand's own dark under the page for the subtitles: laid over the page they sit on its own words, and a fade reads as the page cut off.
+            const scrimHtml = `<!doctype html><html><body style="margin:0;width:${SHORT_VIDEO_WIDTH}px;height:${SHORT_VIDEO_HEIGHT}px;background:linear-gradient(180deg,rgba(8,10,14,0) 0%,rgba(8,10,14,0) 71%,${accent} 71%,${accent} 71.3%,color-mix(in srgb,${accent} 14%,#0b0d12) 71.3%,color-mix(in srgb,${accent} 14%,#0b0d12) 100%);"></body></html>`;
             const scrimRendered = await input.renderer.render({
               width: SHORT_VIDEO_WIDTH,
               height: SHORT_VIDEO_HEIGHT,

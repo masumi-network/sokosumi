@@ -34,7 +34,7 @@ const story: Story = {
   continuity: "Rain, blue hour",
   hook: "Another wet page?",
   narration:
-    "Your notebook travels with your coffee. Give the mug a leakproof lid.",
+    "Your notebook travels with your coffee. Give the mug a leakproof lid today.",
   languageCode: "en",
   cta: "Shop today",
   music: "Pizzicato",

@@ -280,6 +280,7 @@ import {
   loadHarnessBrandVideos,
 } from "@/services/cmo-short-video-audio.service";
 import {
+  pickShortVideoClosing,
   runShortVideoPieceHarness,
   SHORT_VIDEO_HARNESS_TIMEOUT_MS,
 } from "@/services/cmo-short-video-harness.service";
@@ -331,6 +332,8 @@ export const CREATIVE_HARNESS_LAMBDA_BUDGET_MS = 240_000;
 export const CREATIVE_HARNESS_SYNC_LAMBDA_BUDGET_MS = 680_000;
 const CREATIVE_HARNESS_DEFAULT_TIMEOUT_MS = 180_000;
 const CREATIVE_HARNESS_MIN_TIMEOUT_MS = 30_000;
+/** Short videos a Project's next one looks back on to differ from. */
+const RECENT_SHORT_VIDEOS = 8;
 
 export interface CreativeHarnessChainBudget {
   /** Wall-clock timestamp (ms) when the first harness job in this invocation started. */
@@ -1994,6 +1997,7 @@ async function storePieceHarnessOutcome(
     script: piece.script,
     hookLine: piece.hookLine,
     crossPostCaptions: piece.crossPostCaptions,
+    ...(piece.video ? { video: piece.video } : {}),
     seedCaption,
     extraSlides,
     visibleText:
@@ -2648,12 +2652,6 @@ export async function createShortVideoHarnessJob(
           );
         }
 
-        const character = pickBrandCastCharacter(
-          brandCast,
-          job.idempotencyKey ?? job.id,
-          input.angle ?? null,
-        );
-
         const recentShortJobs = await prisma.projectImageJob
           .findMany({
             where: {
@@ -2664,20 +2662,38 @@ export async function createShortVideoHarnessJob(
               asset: { is: { contentType: "video/mp4" } },
             },
             orderBy: { createdAt: "desc" },
-            take: 2,
+            take: RECENT_SHORT_VIDEOS,
             select: { id: true, projectId: true },
           })
           .catch(() => []);
-        const recentFormatIds = (
+        // Newest first.
+        const recentOutcomes = (
           await Promise.all(
             (Array.isArray(recentShortJobs) ? recentShortJobs : []).map(
-              (recent) =>
-                readPieceHarnessOutcome(recent)
-                  .then((outcome) => outcome?.archetypeUsed ?? null)
-                  .catch(() => null),
+              (recent) => readPieceHarnessOutcome(recent).catch(() => null),
             ),
           )
-        ).filter((id): id is string => Boolean(id));
+        ).filter((outcome) => outcome !== null);
+        const recentFormatIds = recentOutcomes
+          .slice(0, 2)
+          .map((outcome) => outcome.archetypeUsed);
+        const character = pickBrandCastCharacter(
+          brandCast,
+          job.idempotencyKey ?? job.id,
+          input.angle ?? null,
+          recentOutcomes.flatMap((outcome) =>
+            outcome.video?.presenterId ? [outcome.video.presenterId] : [],
+          ),
+        );
+        const closing = pickShortVideoClosing({
+          hasCharacter: Boolean(character),
+          hasPhonePage: Object.keys(assets).some((name) =>
+            name.startsWith("mobile-site-"),
+          ),
+          recent: recentOutcomes.flatMap(
+            (outcome) => outcome.video?.closing ?? [],
+          ),
+        });
         const brandContext = [
           input.brand?.businessName,
           input.brand?.brandSummary,
@@ -2694,6 +2710,12 @@ export async function createShortVideoHarnessJob(
           hasCharacter: Boolean(character),
           hasWebsiteVideo: Object.keys(videoAssets).length > 0,
           recentFormatIds,
+          recentHookTypes: recentOutcomes
+            .slice(0, 3)
+            .flatMap((outcome) => outcome.video?.hookTypes.slice(0, 1) ?? []),
+          recentExampleSlugs: recentOutcomes.flatMap(
+            (outcome) => outcome.video?.exampleSlugs ?? [],
+          ),
         }).catch(() => null);
 
         const result = await runShortVideoPieceHarness({
@@ -2708,6 +2730,10 @@ export async function createShortVideoHarnessJob(
           languageCode: input.languageCode,
           verifiedFacts: input.verifiedFacts,
           recentPieces: input.recentPieces,
+          closing,
+          recentHooks: recentOutcomes.flatMap(
+            (outcome) => outcome.hookLine ?? [],
+          ),
           brand: input.brand,
           ugcFormat,
           brandCharacter: character
@@ -2792,6 +2818,16 @@ export async function createShortVideoHarnessJob(
           {
             mode: "still",
             archetypeUsed: ugcFormat?.id ?? "short_video_harness",
+            video: {
+              presenterId: character?.id ?? null,
+              closing,
+              hookTypes: (ugcFormat?.liveExamples ?? []).flatMap((example) =>
+                example.hookType ? [example.hookType] : [],
+              ),
+              exampleSlugs: (ugcFormat?.liveExamples ?? []).map(
+                (example) => example.slug,
+              ),
+            },
             script: result.script.voiceover,
             hookLine: result.script.hook,
             crossPostCaptions: input.crossPostCaptions,
@@ -8046,6 +8082,26 @@ async function storeLiveMedia(
   ) {
     waitUntil(
       runAsBackgroundWork(async () => {
+        if (film && "bytes" in downloaded) {
+          const { commercialReviewBlocker } = await import(
+            "@/lib/image-studio/commercial-review"
+          );
+          const broken = await commercialReviewBlocker(film, downloaded.bytes);
+          if (broken) {
+            emitCoreWarning(
+              {
+                operation: "cmo_commercial_review",
+                imageJobs: [{ id: job.id }],
+              },
+              {
+                message: "A finished weekly commercial was not auto-scheduled",
+                why: `The review of the finished film found: ${broken}`,
+                fix: "The commercial stays completed and manually schedulable on Calendar.",
+              },
+            );
+            return;
+          }
+        }
         const { autoScheduleCmoCommercial } = await import(
           "@/services/cmo-commercials.service"
         );
