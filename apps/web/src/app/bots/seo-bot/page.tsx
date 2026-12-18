@@ -10,10 +10,12 @@ export const metadata: Metadata = {
     "SokosumiSeoBot is the crawler of Sokosumi's SEO audit: what it reads, its user agent, and how a site allows or blocks it.",
 };
 
+// Long values wrap anywhere: a phone is narrower than the user agent, and a clipped value cannot be read or copied.
+// Inline-block moves a value to the next line whole; it breaks inside only when longer than a line.
 const code =
-  "bg-muted rounded px-1.5 py-0.5 font-mono text-sm whitespace-nowrap";
+  "bg-muted inline-block max-w-full rounded px-1.5 py-0.5 font-mono text-sm wrap-anywhere";
 const block =
-  "bg-muted overflow-x-auto rounded-lg p-4 font-mono text-sm leading-relaxed";
+  "bg-muted rounded-lg p-4 font-mono text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere";
 
 export default function SeoBotPage() {
   return (
