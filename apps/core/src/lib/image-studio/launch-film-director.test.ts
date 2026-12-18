@@ -1,0 +1,368 @@
+import { MockLanguageModelV3 } from "ai/test";
+import type { Browser } from "puppeteer-core";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  LAUNCH_GIVE_UP_MS,
+  LAUNCH_SHEET_NAME,
+  type LaunchPlan,
+  type LaunchScene,
+  type LaunchState,
+  type LaunchStore,
+  launchPartsNeeded,
+  newLaunchState,
+  noLaunchSpend,
+  readLaunchState,
+  saveLaunchState,
+} from "./launch-film";
+import {
+  advanceLaunchFilm,
+  LAUNCH_DIRECT_WINDOW_MS,
+  LAUNCH_MAX_STEPS,
+  LAUNCH_WRITE_STEP_RESERVE_MS,
+} from "./launch-film-director";
+import { launchPreviewSheet, renderLaunchPart } from "./launch-film-render";
+
+vi.mock("./launch-film-render", () => ({
+  launchPreviewSheet: vi.fn(),
+  renderLaunchPart: vi.fn(),
+}));
+
+type Answer = Awaited<ReturnType<MockLanguageModelV3["doGenerate"]>>;
+
+const NOW = 1_800_000_000_000;
+let clock = NOW;
+const plan: LaunchPlan = {
+  script: {
+    hook: "Art travels.",
+    buildUp: "From hand to hand.",
+    pivot: "Then a sale meant something new.",
+    problem: "You are still at your desk.",
+    convergence: "What if the mint ran itself?",
+    reveal: "You make it. They choose.",
+  },
+  voice: "voice.mp3",
+  words: [{ word: "Art", start: 0, end: 26 }],
+  brief: "Film length: exactly 30 seconds.",
+};
+
+/** Twenty html scenes of 1.5 s: a sound 30 s film with twenty parts. */
+const scenes = (): LaunchScene[] =>
+  Array.from({ length: 20 }, (_, index) => ({
+    id: `s${index}`,
+    kind: "html" as const,
+    durationSec: 1.5,
+    html: `<b>${index}</b>`,
+  }));
+
+function memoryStore(): LaunchStore & { files: Map<string, Uint8Array> } {
+  const files = new Map<string, Uint8Array>();
+  return {
+    files,
+    get: async (name) => files.get(name) ?? null,
+    put: async (name, bytes) => void files.set(name, bytes),
+  };
+}
+
+/** A model that answers each step with the next tool call, and counts them. */
+function director(calls: { tool: string; input: unknown }[]) {
+  const seen: string[][] = [];
+  const model = new MockLanguageModelV3({
+    doGenerate: async (options): Promise<Answer> => {
+      seen.push((options.tools ?? []).map((tool) => tool.name));
+      const call = calls[seen.length - 1];
+      if (!call)
+        throw new Error("The director was asked for one step too many");
+      return {
+        content: [
+          {
+            type: "tool-call",
+            toolCallId: `call_${seen.length}`,
+            toolName: call.tool,
+            input: JSON.stringify(call.input),
+          },
+        ],
+        finishReason: { unified: "tool-calls", raw: "tool_calls" },
+        warnings: [],
+        usage: {
+          inputTokens: {
+            total: 1000,
+            noCache: 600,
+            cacheRead: 400,
+            cacheWrite: undefined,
+          },
+          outputTokens: { total: 200, text: 200, reasoning: undefined },
+        },
+        providerMetadata: { gateway: { cost: 0.05 } },
+      };
+    },
+  });
+  return { model, seen };
+}
+
+async function run(options: {
+  state?: Partial<LaunchState>;
+  calls?: { tool: string; input: unknown }[];
+  msLeft?: number;
+  maxUsd?: number;
+  store?: ReturnType<typeof memoryStore>;
+  withBrowser?: <T>(work: (browser: Browser) => Promise<T>) => Promise<T>;
+}) {
+  const store = options.store ?? memoryStore();
+  if (options.state)
+    await saveLaunchState(store, {
+      ...newLaunchState(noLaunchSpend(), NOW),
+      ...options.state,
+    });
+  const { model, seen } = director(options.calls ?? []);
+  const state = await advanceLaunchFilm({
+    seconds: 30,
+    plan,
+    store,
+    assets: {},
+    pageStrips: [],
+    takes: async () => ({}),
+    takeSheets: async () => [],
+    withBrowser:
+      options.withBrowser ?? ((work) => work({} as unknown as Browser)),
+    deadlineMs: NOW + (options.msLeft ?? 275_000),
+    maxUsd: options.maxUsd ?? 5,
+    model: "openai/gpt-6.2-sol",
+    languageModel: model,
+    now: () => clock,
+  });
+  return { state, store, seen, saved: await readLaunchState(store) };
+}
+
+beforeEach(() => {
+  clock = NOW;
+  vi.mocked(launchPreviewSheet)
+    .mockReset()
+    .mockResolvedValue(Buffer.from([7]));
+  vi.mocked(renderLaunchPart)
+    .mockReset()
+    .mockResolvedValue(new Uint8Array([1, 2, 3]));
+});
+
+describe("advanceLaunchFilm", () => {
+  it("writes, looks, finishes and renders every part, saving the film's real spend", async () => {
+    const { state, store, seen } = await run({
+      state: {},
+      calls: [
+        { tool: "write_scenes", input: { scenes: scenes() } },
+        { tool: "finish", input: { rationale: "The frames hold up." } },
+      ],
+    });
+    expect(seen).toEqual([
+      ["write_scenes"],
+      ["write_scenes", "revise_scenes", "finish"],
+    ]);
+    expect(state).toMatchObject({
+      status: "ready",
+      finished: "The frames hold up.",
+      framesRendered: 720,
+      spend: {
+        usd: 0.1,
+        inputTokens: 2000,
+        cachedInputTokens: 800,
+        outputTokens: 400,
+        steps: 2,
+        previews: 1,
+        revisions: 0,
+      },
+    });
+    expect(state?.rendered).toHaveLength(20);
+    for (const part of launchPartsNeeded(scenes()))
+      expect(store.files.has(part.name)).toBe(true);
+  });
+
+  it("shows the director why its scenes were refused and counts the scenes it revises", async () => {
+    const short = scenes().slice(1);
+    const { state, seen } = await run({
+      state: {},
+      calls: [
+        { tool: "write_scenes", input: { scenes: short } },
+        {
+          tool: "revise_scenes",
+          input: { scenes: [{ ...short[0]!, durationSec: 3 }] },
+        },
+        { tool: "finish", input: { rationale: "Done." } },
+      ],
+    });
+    // Refused scenes get no preview and cannot be finished.
+    expect(seen[1]).toEqual(["write_scenes", "revise_scenes"]);
+    expect(launchPreviewSheet).toHaveBeenCalledTimes(1);
+    expect(state).toMatchObject({ status: "ready", spend: { revisions: 1 } });
+  });
+
+  it("resumes directing from a checkpoint without writing the film again", async () => {
+    const { state, seen } = await run({
+      state: { scenes: scenes() },
+      calls: [{ tool: "finish", input: { rationale: "Done." } }],
+    });
+    expect(seen).toEqual([["write_scenes", "revise_scenes", "finish"]]);
+    expect(state?.status).toBe("ready");
+  });
+
+  it("resumes rendering with only the parts the checkpoint lacks", async () => {
+    const done = launchPartsNeeded(scenes())
+      .slice(0, 17)
+      .map((part) => part.name);
+    const { state, seen } = await run({
+      state: { status: "rendering", scenes: scenes(), rendered: done },
+    });
+    expect(seen).toEqual([]);
+    expect(renderLaunchPart).toHaveBeenCalledTimes(3);
+    expect(state).toMatchObject({ status: "ready", rendered: { length: 20 } });
+  });
+
+  it("starts no model step it cannot finish before the deadline", async () => {
+    const { state, seen } = await run({
+      state: {},
+      msLeft: LAUNCH_WRITE_STEP_RESERVE_MS - 1,
+    });
+    expect(seen).toEqual([]);
+    expect(state?.status).toBe("directing");
+  });
+
+  it("renders only the parts that fit before the deadline and keeps the rest for the next run", async () => {
+    // 36 frames at the assumed 5 frames a second plus overhead: 17.2 s a part.
+    vi.mocked(renderLaunchPart).mockImplementation(async () => {
+      clock += 9_000;
+      return new Uint8Array([1]);
+    });
+    const { state } = await run({
+      state: { status: "rendering", scenes: scenes() },
+      msLeft: 17_500,
+    });
+    expect(renderLaunchPart).toHaveBeenCalledTimes(1);
+    expect(state).toMatchObject({
+      status: "rendering",
+      rendered: { length: 1 },
+    });
+    clock = NOW;
+    vi.mocked(renderLaunchPart).mockClear();
+    const none = await run({
+      state: { status: "rendering", scenes: scenes() },
+      msLeft: 17_000,
+    });
+    expect(none.state?.rendered).toEqual([]);
+    expect(renderLaunchPart).not.toHaveBeenCalled();
+  });
+
+  it("at the spend cap renders the scenes it has when they pass the checks", async () => {
+    const { state, seen } = await run({
+      state: {
+        scenes: scenes(),
+        spend: { ...noLaunchSpend(), usd: 5, steps: 6 },
+      },
+      maxUsd: 5,
+    });
+    expect(seen).toEqual([]);
+    expect(state?.status).toBe("ready");
+  });
+
+  it("at the spend cap without a sound film fails, so the commercial is cut the ordinary way", async () => {
+    const { state } = await run({
+      state: {
+        scenes: scenes().slice(1),
+        spend: { ...noLaunchSpend(), usd: 5, steps: 6 },
+      },
+      maxUsd: 5,
+    });
+    expect(state).toMatchObject({
+      status: "failed",
+      failure: "The director stopped (spend cap) without a film.",
+    });
+  });
+
+  it("at the step cap stops revising and renders", async () => {
+    const { state, seen } = await run({
+      state: {
+        scenes: scenes(),
+        spend: { ...noLaunchSpend(), steps: LAUNCH_MAX_STEPS },
+      },
+    });
+    expect(seen).toEqual([]);
+    expect(state?.status).toBe("ready");
+  });
+
+  it("past the directing window stops revising and renders", async () => {
+    const { state, seen } = await run({
+      state: { scenes: scenes(), startedAt: NOW - LAUNCH_DIRECT_WINDOW_MS - 1 },
+    });
+    expect(seen).toEqual([]);
+    expect(state?.status).toBe("ready");
+  });
+
+  it("past the directing window with no scenes fails", async () => {
+    const { state } = await run({
+      state: { startedAt: NOW - LAUNCH_DIRECT_WINDOW_MS - 1 },
+    });
+    expect(state?.status).toBe("failed");
+  });
+
+  it("gives up a film that was not ready in time", async () => {
+    const { saved } = await run({
+      state: {
+        status: "rendering",
+        scenes: scenes(),
+        startedAt: NOW - LAUNCH_GIVE_UP_MS - 1,
+      },
+    });
+    expect(saved).toMatchObject({
+      status: "failed",
+      failure: "The film was not ready in time.",
+    });
+    expect(renderLaunchPart).not.toHaveBeenCalled();
+  });
+
+  it("fails the film when a scene does not render", async () => {
+    vi.mocked(renderLaunchPart).mockRejectedValue(
+      new Error("Seeking timed out"),
+    );
+    const { saved } = await run({
+      state: { status: "rendering", scenes: scenes() },
+    });
+    expect(saved?.status).toBe("failed");
+    expect(saved?.failure).toContain("Scene s0 did not render");
+  });
+
+  it("tells the director when its scenes cannot be drawn, instead of failing", async () => {
+    vi.mocked(launchPreviewSheet)
+      .mockRejectedValueOnce(new Error("Drawing scene s3 timed out"))
+      .mockResolvedValue(Buffer.from([7]));
+    const { state, seen } = await run({
+      state: { scenes: scenes() },
+      calls: [
+        { tool: "revise_scenes", input: { scenes: [scenes()[3]!] } },
+        { tool: "finish", input: { rationale: "Done." } },
+      ],
+    });
+    expect(seen[0]).toEqual(["write_scenes", "revise_scenes"]);
+    expect(state?.status).toBe("ready");
+  });
+
+  it("leaves the checkpoint as it was when no browser is free", async () => {
+    const store = memoryStore();
+    const busy = new Error("BrowserBusy");
+    await expect(
+      run({
+        store,
+        state: { status: "rendering", scenes: scenes() },
+        withBrowser: () => Promise.reject(busy),
+      }),
+    ).rejects.toBe(busy);
+    expect(await readLaunchState(store)).toMatchObject({
+      status: "rendering",
+      rendered: [],
+    });
+  });
+
+  it("does nothing for a film that is ready, failed or has no checkpoint", async () => {
+    expect((await run({})).state).toBeNull();
+    const ready = await run({ state: { status: "ready", scenes: scenes() } });
+    expect(ready.state?.status).toBe("ready");
+    expect(renderLaunchPart).not.toHaveBeenCalled();
+    expect(ready.store.files.has(LAUNCH_SHEET_NAME)).toBe(false);
+  });
+});

@@ -255,8 +255,11 @@ first — only step 1 is free.
   `_prisma_migrations` tables (in `shared`, `mainnet` and `preprod`) of the
   database the next deploy will actually reach. Treat an unverified "it is the shared database" and an unverified
   "nothing is pending" as equally unknown.
-- **Crons.** `/sync/image-jobs` is registered in `apps/core/vercel.json` and
-  runs on production deployments only. Previews settle instead by
+- **Crons.** `/sync/image-jobs` and `/sync/launch-films` (the director of a
+  weekly commercial's launch film, which otherwise advances only in the
+  background of preparation and of each shot's webhook) are registered in
+  `apps/core/vercel.json` and
+  run on production deployments only. Previews settle instead by
   reconciliation: reading a project's studio state or asking the agent to check
   a generation polls fal for that project's open jobs.
 - **Webhook.** Core registers a fal callback at its own public origin

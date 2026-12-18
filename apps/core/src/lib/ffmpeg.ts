@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
+import { once as onceEvent } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -98,28 +99,62 @@ export const captionFontsDir = once(async () => {
 /** Runs ffmpeg and rejects with the end of its error output when it fails. */
 export async function runFfmpeg(
   args: string[],
-  options: { cwd: string; timeoutMs: number },
+  options: {
+    cwd: string;
+    timeoutMs: number;
+    /** Written to ffmpeg's input (`pipe:0`) chunk by chunk, as it reads. */
+    stdin?: AsyncIterable<Uint8Array>;
+  },
 ): Promise<void> {
   const { ensureBundledFontconfig } = await import("@/lib/fontconfig");
   ensureBundledFontconfig();
   const binary = await ffmpegBinary();
+  const { stdin } = options;
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(binary, ["-v", "error", "-nostdin", "-y", ...args], {
-      cwd: options.cwd,
-      stdio: ["ignore", "ignore", "pipe"],
-      timeout: options.timeoutMs,
-    });
-    const errors: Buffer[] = [];
-    child.stderr.on("data", (chunk: Buffer) => errors.push(chunk));
-    child.on("error", reject);
-    child.on("close", (code) =>
-      code === 0
-        ? resolve()
-        : reject(
-            new Error(
-              `ffmpeg exited with ${code}: ${Buffer.concat(errors).toString().slice(-400)}`,
-            ),
-          ),
+    const child = spawn(
+      binary,
+      ["-v", "error", ...(stdin ? [] : ["-nostdin"]), "-y", ...args],
+      {
+        cwd: options.cwd,
+        stdio: [stdin ? "pipe" : "ignore", "ignore", "pipe"],
+        timeout: options.timeoutMs,
+      },
     );
+    const errors: Buffer[] = [];
+    let feedError: unknown;
+    const closed = new AbortController();
+    child.stderr?.on("data", (chunk: Buffer) => errors.push(chunk));
+    child.on("error", reject);
+    child.on("close", (code) => {
+      closed.abort();
+      if (feedError !== undefined) reject(feedError);
+      else if (code === 0) resolve();
+      else
+        reject(
+          new Error(
+            `ffmpeg exited with ${code}: ${Buffer.concat(errors).toString().slice(-400)}`,
+          ),
+        );
+    });
+    if (stdin && child.stdin) {
+      const pipe = child.stdin;
+      // ffmpeg closing its input early is reported by its exit code.
+      pipe.on("error", () => undefined);
+      void (async () => {
+        try {
+          for await (const chunk of stdin) {
+            if (pipe.destroyed) break;
+            if (!pipe.write(chunk))
+              await onceEvent(pipe, "drain", { signal: closed.signal });
+          }
+          pipe.end();
+        } catch (error) {
+          if (!closed.signal.aborted) {
+            feedError = error;
+            child.kill();
+          }
+        }
+      })();
+    }
   });
 }

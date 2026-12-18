@@ -2,6 +2,7 @@ import { convertCreditsToCents } from "@sokosumi/utils";
 import { RetryError } from "ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AiGatewayBudgetError } from "@/lib/ai-gateway-budget";
+import { BrowserBusy } from "@/lib/site-capture";
 import { expectCoreLog } from "@/test/core-log";
 
 /**
@@ -68,7 +69,10 @@ const {
   assetCreateMock: vi.fn(),
 }));
 
-vi.mock("@vercel/blob", () => ({ put: putMock }));
+vi.mock("@vercel/blob", () => ({
+  put: putMock,
+  get: (pathname: string) => launchMocks.blobGet(pathname),
+}));
 vi.mock("@/services/cmo-cuso.service", () => ({
   startCmoProductionForProject: startCmoProductionMock,
 }));
@@ -95,6 +99,7 @@ vi.mock("@/lib/db/prisma", () => {
       count: projectImageJobCountMock,
       create: jobCreateMock,
       findFirst: vi.fn(async () => null),
+      findMany: (query: unknown) => launchMocks.jobFindMany(query),
       findUnique: jobFindUniqueMock,
       findUniqueOrThrow: jobFindUniqueOrThrowMock,
       update: jobUpdateMock,
@@ -178,13 +183,21 @@ vi.mock("@/services/image-studio-assets.service", () => ({
 }));
 
 import type { MainnetScope } from "@/lib/db/network-scope";
+import { filmCredits, filmSchema } from "@/lib/image-studio/commercial-board";
 import { MediaRefusedError } from "@/lib/image-studio/fal-client";
+import {
+  type LaunchState,
+  newLaunchState,
+  noLaunchSpend,
+} from "@/lib/image-studio/launch-film";
 import { TALKING_VIDEO_PRESENTERS } from "@/lib/image-studio/talking-video";
 import {
   reviewPresenterFallback,
   VideoReviewError,
 } from "@/lib/image-studio/talking-video-edit";
 import {
+  advanceLaunchFilmJob,
+  advanceLaunchFilms,
   createCommercialVideoJob,
   createTalkingVideoJob,
   failImageJob,
@@ -2443,6 +2456,36 @@ vi.mock("@/lib/image-studio/commercial-direction", () => filmMocks);
 vi.mock("@/lib/image-studio/commercial-edit", () => filmMocks);
 vi.mock("@/lib/image-studio/video-review", () => filmMocks);
 
+const launchMocks = vi.hoisted(() => ({
+  writeLaunchScript: vi.fn(),
+  advanceLaunchFilm: vi.fn(),
+  assembleLaunchFilm: vi.fn(),
+  blobGet: vi.fn(),
+  jobFindMany: vi.fn(async (_query: unknown) => [] as { id: string }[]),
+  acquireLock: vi.fn(async (key: string) => ({ key, ownerToken: "owner" })),
+}));
+vi.mock("@/lib/image-studio/launch-film-script", () => ({
+  writeLaunchScript: launchMocks.writeLaunchScript,
+}));
+vi.mock("@/lib/image-studio/launch-film-director", () => ({
+  advanceLaunchFilm: launchMocks.advanceLaunchFilm,
+}));
+vi.mock("@/lib/image-studio/launch-film-render", () => ({
+  assembleLaunchFilm: launchMocks.assembleLaunchFilm,
+  launchAssetSet: async () => ({ assets: {}, lines: [] }),
+  launchPageStrips: async () => [],
+}));
+vi.mock("@/services/cmo-commercial", async (original) => ({
+  ...(await original<typeof import("@/services/cmo-commercial")>()),
+  requireCmoCommercialSlot: async () => undefined,
+}));
+vi.mock("@/services/sync-lock.service", () => ({
+  syncLockService: {
+    acquireLock: launchMocks.acquireLock,
+    releaseLock: async () => true,
+  },
+}));
+
 describe("commercial production", () => {
   const request = {
     ...BASE_INPUT,
@@ -3170,5 +3213,331 @@ describe("commercial production", () => {
         },
       }),
     ]);
+  });
+
+  describe("as a launch film", () => {
+    const weekly = {
+      ...request,
+      idempotencyKey: "cmo-commercial:2026-12-17:1",
+      durationSeconds: 30 as const,
+      forCmoMonth: true,
+    };
+    const plan = {
+      script: {
+        hook: "Coffee travels.",
+        buildUp: "From bean to cup.",
+        pivot: "Then the order changed.",
+        problem: "Your cup is still empty.",
+        convergence: "What if it was roasted for you?",
+        reveal: "Roasted when you order.",
+      },
+      voice: new Uint8Array([4, 4]),
+      words: [{ word: "Coffee", start: 0, end: 26 }],
+    };
+    const scenes = Array.from({ length: 20 }, (_, index) => ({
+      id: `s${index}`,
+      kind: "html" as const,
+      durationSec: 1.5,
+      html: `<b>${index}</b>`,
+    }));
+    const spend = { ...noLaunchSpend(), usd: 0.4, steps: 6 };
+    /** What the film's store holds: its checkpoint, and bytes for anything else. */
+    const checkpoint = (state: Partial<LaunchState> | null) => {
+      launchMocks.blobGet.mockImplementation(async (pathname: string) => {
+        const bytes = pathname.endsWith("state.json")
+          ? state &&
+            Buffer.from(
+              JSON.stringify({
+                ...newLaunchState(spend, Date.now()),
+                scenes,
+                ...state,
+              }),
+            )
+          : Buffer.from([5]);
+        return bytes
+          ? { statusCode: 200, stream: new Response(bytes).body }
+          : null;
+      });
+    };
+    /** A weekly commercial whose shots are done and whose music has just arrived. */
+    const untilMusic = async () => {
+      await createCommercialVideoJob(weekly);
+      await vi.waitFor(() =>
+        expect(launchMocks.advanceLaunchFilm).toHaveBeenCalled(),
+      );
+      checkpoint({ status: "ready" });
+      stored.model = "fal-ai/lyria2";
+      return () =>
+        settleWithMedia(
+          scope,
+          "job-1",
+          "https://v3b.fal.media/files/music.wav",
+          undefined,
+          "fal-1",
+        );
+    };
+    const film = () => (stored.settings as { film: { launch?: unknown } }).film;
+
+    beforeEach(() => {
+      getEnvMock.mockReturnValue({
+        FAL_KEY: "k",
+        IMAGE_STUDIO_BLOB_READ_WRITE_TOKEN: "studio-private-store-token",
+        CMO_LAUNCH_FILM: "on",
+        CMO_LAUNCH_FILM_MAX_USD: 5,
+      });
+      launchMocks.writeLaunchScript.mockReset().mockResolvedValue(plan);
+      launchMocks.advanceLaunchFilm.mockReset().mockResolvedValue(null);
+      launchMocks.assembleLaunchFilm
+        .mockReset()
+        .mockResolvedValue(new Uint8Array([8, 8]));
+      checkpoint({ status: "directing" });
+      stored = {};
+      jobFindUniqueMock.mockImplementation(async () =>
+        stored.falRequestId ? { ...stored } : null,
+      );
+    });
+
+    it("plans the weekly commercial as a launch film, keeps the ordinary voice and quote, and starts its director", async () => {
+      await createCommercialVideoJob(weekly);
+      expect(film().launch).toMatchObject({
+        script: plan.script,
+        voice: "voice.mp3",
+        words: plan.words,
+        brief: expect.stringContaining("Film length: exactly 30 seconds."),
+      });
+      const puts = putMock.mock.calls.map((call) => call[0]);
+      expect(puts).toContain(
+        "projects/project-1/image-studio/job-1-launch/voice.mp3",
+      );
+      expect(puts).toContain(
+        "projects/project-1/image-studio/job-1-launch/state.json",
+      );
+      expect(stored.voiceBlobPathname).toBe(
+        "projects/project-1/image-studio/job-1-voice.mp3",
+      );
+      expect(stored.chargedCents).toBe(convertCreditsToCents(234));
+      await vi.waitFor(() =>
+        expect(launchMocks.advanceLaunchFilm).toHaveBeenCalled(),
+      );
+    });
+
+    it.each([
+      ["no script fits the film", () => ({ failed: "Spoken, it runs 29.0s" })],
+      [
+        "writing the script throws",
+        () => {
+          throw new Error("gateway down");
+        },
+      ],
+    ])("makes the ordinary commercial when %s", async (_, outcome) => {
+      const logged = expectCoreLog(
+        "warn",
+        "A weekly commercial is not a launch film",
+      );
+      launchMocks.writeLaunchScript.mockImplementation(async () => outcome());
+      await createCommercialVideoJob(weekly);
+      expect(film().launch).toBeUndefined();
+      expect(stored.status).not.toBe("FAILED");
+      expect(submitToQueueMock).toHaveBeenCalledOnce();
+      expect(logged).toHaveLength(1);
+    });
+
+    it.each([
+      [
+        "it is not the weekly commercial",
+        { idempotencyKey: "commercial:launch-30", forCmoMonth: undefined },
+        "on",
+      ],
+      ["it is 15 seconds", { durationSeconds: 15 as const }, "on"],
+      ["it is vertical", { aspectRatio: "9:16" as const }, "on"],
+      ["launch films are switched off", {}, "off"],
+    ])("leaves a commercial untouched when %s", async (_, change, flag) => {
+      getEnvMock.mockReturnValue({
+        FAL_KEY: "k",
+        IMAGE_STUDIO_BLOB_READ_WRITE_TOKEN: "studio-private-store-token",
+        CMO_LAUNCH_FILM: flag,
+        CMO_LAUNCH_FILM_MAX_USD: 5,
+      });
+      await createCommercialVideoJob({ ...weekly, ...change });
+      expect(stored.status).not.toBe("FAILED");
+      expect(launchMocks.writeLaunchScript).not.toHaveBeenCalled();
+      expect(film().launch).toBeUndefined();
+      expect(launchMocks.blobGet).not.toHaveBeenCalled();
+    });
+
+    it("delivers the launch film from its parts, at the ordinary charge", async () => {
+      const deliver = await untilMusic();
+      await deliver();
+      expect(launchMocks.assembleLaunchFilm).toHaveBeenCalledWith(
+        expect.objectContaining({
+          scenes,
+          seconds: 30,
+          voice: new Uint8Array([5]),
+          music: new Uint8Array([9]),
+        }),
+      );
+      expect(launchMocks.assembleLaunchFilm.mock.calls[0]?.[0].parts.size).toBe(
+        20,
+      );
+      // The preview was cut once in preparation; the final edit was not.
+      expect(filmMocks.renderCommercial).toHaveBeenCalledOnce();
+      expect(stored).toMatchObject({
+        status: "SUCCEEDED",
+        settings: { launchFilm: { delivered: true, spend, scenes: 20 } },
+      });
+      const ordinary = convertCreditsToCents(
+        filmCredits(filmSchema.parse(film())),
+      );
+      expect(stored.chargedCents).toBe(ordinary);
+    });
+
+    it.each([
+      ["the director failed", { status: "failed" as const, failure: "cap" }],
+      ["the checkpoint is gone", null],
+    ])("falls back to the ordinary edit when %s", async (_, state) => {
+      const logged = expectCoreLog(
+        "warn",
+        "A weekly commercial is not a launch film",
+      );
+      const deliver = await untilMusic();
+      checkpoint(state);
+      await deliver();
+      expect(launchMocks.assembleLaunchFilm).not.toHaveBeenCalled();
+      expect(filmMocks.renderCommercial).toHaveBeenCalledTimes(2);
+      expect(stored).toMatchObject({
+        status: "SUCCEEDED",
+        settings: { launchFilm: { delivered: false } },
+      });
+      expect(logged).toHaveLength(1);
+    });
+
+    it("falls back to the ordinary edit when cutting the launch film throws", async () => {
+      const logged = expectCoreLog(
+        "warn",
+        "A weekly commercial is not a launch film",
+      );
+      const deliver = await untilMusic();
+      launchMocks.assembleLaunchFilm.mockRejectedValue(new Error("ffmpeg"));
+      await deliver();
+      expect(filmMocks.renderCommercial).toHaveBeenCalledTimes(2);
+      expect(stored.status).toBe("SUCCEEDED");
+      expect(logged).toHaveLength(1);
+    });
+
+    it("waits for a film still being made: keeps the music, frees the lease, delivers nothing yet", async () => {
+      const deliver = await untilMusic();
+      checkpoint({ status: "rendering" });
+      await deliver();
+      expect(filmMocks.renderCommercial).toHaveBeenCalledOnce();
+      expect(launchMocks.assembleLaunchFilm).not.toHaveBeenCalled();
+      expect(assetCreateMock).not.toHaveBeenCalled();
+      expect(stored).toMatchObject({
+        status: "QUEUED",
+        settleLeaseOwner: null,
+        settings: {
+          launchFilmWaitingSince: expect.any(Number),
+          refusedMedia: {
+            requestId: "fal-1",
+            url: "https://v3b.fal.media/files/music.wav",
+          },
+        },
+      });
+      // Ready by the next sweep: the kept music settles it as a launch film.
+      checkpoint({ status: "ready" });
+      await deliver();
+      expect(launchMocks.assembleLaunchFilm).toHaveBeenCalledOnce();
+      expect(stored.status).toBe("SUCCEEDED");
+    });
+
+    it("stops waiting 15 minutes after the music arrived and cuts the ordinary edit", async () => {
+      const logged = expectCoreLog(
+        "warn",
+        "A weekly commercial is not a launch film",
+      );
+      const deliver = await untilMusic();
+      checkpoint({ status: "directing" });
+      stored.settings = {
+        ...(stored.settings as object),
+        launchFilmWaitingSince: Date.now() - 15 * 60_000 - 1,
+      };
+      await deliver();
+      expect(filmMocks.renderCommercial).toHaveBeenCalledTimes(2);
+      expect(stored.status).toBe("SUCCEEDED");
+      expect(logged).toHaveLength(1);
+    });
+
+    it("runs one director per film at a time and leaves a film whose browser is taken for the next run", async () => {
+      await untilMusic();
+      checkpoint({ status: "directing" });
+      launchMocks.advanceLaunchFilm.mockClear();
+      launchMocks.acquireLock.mockRejectedValueOnce(
+        new Error("LOCK_IS_LOCKED"),
+      );
+      expect(await advanceLaunchFilmJob("job-1", Date.now() + 60_000)).toBe(
+        "busy",
+      );
+      expect(launchMocks.advanceLaunchFilm).not.toHaveBeenCalled();
+      launchMocks.advanceLaunchFilm.mockRejectedValueOnce(
+        new BrowserBusy("taken"),
+      );
+      expect(await advanceLaunchFilmJob("job-1", Date.now() + 60_000)).toBe(
+        "busy",
+      );
+      expect(await advanceLaunchFilmJob("job-1", Date.now() + 60_000)).toBe(
+        "advanced",
+      );
+      expect(launchMocks.advanceLaunchFilm.mock.lastCall?.[0]).toMatchObject({
+        seconds: 30,
+        maxUsd: 5,
+        plan: { voice: "voice.mp3" },
+      });
+    });
+
+    it("does not direct a film that is ready, or whose commercial was cancelled or has ended", async () => {
+      await untilMusic();
+      launchMocks.advanceLaunchFilm.mockClear();
+      expect(await advanceLaunchFilmJob("job-1", Date.now() + 60_000)).toBe(
+        "idle",
+      );
+      checkpoint({ status: "directing" });
+      stored.cancelRequestedAt = new Date();
+      expect(await advanceLaunchFilmJob("job-1", Date.now() + 60_000)).toBe(
+        "idle",
+      );
+      stored.cancelRequestedAt = null;
+      stored.status = "FAILED";
+      expect(await advanceLaunchFilmJob("job-1", Date.now() + 60_000)).toBe(
+        "idle",
+      );
+      expect(launchMocks.advanceLaunchFilm).not.toHaveBeenCalled();
+    });
+
+    it("stops the cron's pass at the sync deadline and counts what each film did", async () => {
+      const logged = expectCoreLog(
+        "warn",
+        "A launch film's director stopped early",
+      );
+      await untilMusic();
+      checkpoint({ status: "directing" });
+      launchMocks.advanceLaunchFilm.mockClear();
+      launchMocks.jobFindMany.mockResolvedValue([
+        { id: "job-1" },
+        { id: "job-1" },
+        { id: "job-1" },
+        { id: "job-1" },
+      ]);
+      launchMocks.advanceLaunchFilm
+        .mockResolvedValueOnce(null)
+        .mockRejectedValueOnce(new BrowserBusy("taken"))
+        .mockRejectedValueOnce(new Error("gateway down"));
+      let left = 3;
+      const result = await advanceLaunchFilms({
+        msRemaining: () => 200_000,
+        shouldContinue: () => left-- > 0,
+      });
+      expect(result).toEqual({ advanced: 1, busy: 1, failed: 1 });
+      expect(launchMocks.advanceLaunchFilm).toHaveBeenCalledTimes(3);
+      expect(logged).toHaveLength(1);
+    });
   });
 });
