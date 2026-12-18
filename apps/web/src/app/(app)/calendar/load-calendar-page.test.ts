@@ -223,7 +223,12 @@ describe("loadWorkspaceCalendarPage", () => {
   });
 
   it("reports a failed connections read and still shows the calendar", async () => {
-    const error = new SyntaxError('Unexpected token in "jane@example.com"');
+    const error = new CoreApiRequestError("jane@example.com", {
+      status: 500,
+      kind: "kind@example.com",
+      requestId: "request@example.com",
+      details: "details@example.com",
+    });
     getWorkspaceCalendarConnectionsMock.mockRejectedValue(error);
 
     const page = await loadWorkspaceCalendarPage({
@@ -235,7 +240,7 @@ describe("loadWorkspaceCalendarPage", () => {
     const [reported, context] = captureExceptionMock.mock.calls[0] ?? [];
     expect(reported).toEqual(new Error("Calendar connections read failed"));
     expect(reported.cause).toBeUndefined();
-    expect(context).toEqual({ extra: { errorName: "SyntaxError" } });
+    expect(context).toEqual({ extra: { status: 500 } });
   });
 
   it("reads the entries beside the sources and the team, not after them", async () => {
