@@ -14,6 +14,10 @@ import {
 } from "@/components/search-results-loading";
 import { Button } from "@/components/ui/button";
 import {
+  HOLDER_CLASS,
+  HOLDER_ITEM_CLASS,
+} from "@/components/ui/holder-surface";
+import {
   Table,
   TableBody,
   TableCell,
@@ -27,6 +31,7 @@ import type {
   AdminTaskListItem,
   AdminTaskListPage,
 } from "@/lib/services/admin-task.service";
+import { cn } from "@/lib/utils";
 import { previewSearchHits } from "@/lib/utils/page-search";
 
 interface TaskListProps {
@@ -148,70 +153,72 @@ export function TaskList({ initialPage }: TaskListProps) {
       {shownTasks.length === 0 ? (
         <p className="text-muted-foreground text-sm">{t("empty")}</p>
       ) : (
-        <div
-          className="relative overflow-hidden rounded-lg border"
-          aria-busy={isPending}
-        >
-          <SearchResultsLoadingBar loading={rowsStale} />
-          <Table className={searchResultsClass(rowsStale)}>
-            <TableHeader className="bg-card-background">
-              <TableRow>
-                <TableHead className="pl-4">{t("task")}</TableHead>
-                <TableHead>{t("user")}</TableHead>
-                <TableHead>{t("organization")}</TableHead>
-                <TableHead>{t("status")}</TableHead>
-                <TableHead className="pr-4">{t("created")}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {shownTasks.map((task) => (
-                <TableRow key={task.id}>
-                  <TableCell className="pl-4">
-                    <Link
-                      href={`/admin/tasks/${task.id}`}
-                      className="flex flex-col"
-                    >
-                      <span className="font-medium hover:underline">
-                        {task.name}
+        <div className={HOLDER_CLASS}>
+          <div
+            className={cn(HOLDER_ITEM_CLASS, "relative overflow-hidden")}
+            aria-busy={isPending}
+          >
+            <SearchResultsLoadingBar loading={rowsStale} />
+            <Table className={searchResultsClass(rowsStale)}>
+              <TableHeader className="bg-card-background">
+                <TableRow>
+                  <TableHead className="pl-4">{t("task")}</TableHead>
+                  <TableHead>{t("user")}</TableHead>
+                  <TableHead>{t("organization")}</TableHead>
+                  <TableHead>{t("status")}</TableHead>
+                  <TableHead className="pr-4">{t("created")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {shownTasks.map((task) => (
+                  <TableRow key={task.id}>
+                    <TableCell className="pl-4">
+                      <Link
+                        href={`/admin/tasks/${task.id}`}
+                        className="flex flex-col"
+                      >
+                        <span className="font-medium hover:underline">
+                          {task.name}
+                        </span>
+                        <span className="text-muted-foreground text-xs">
+                          {task.id}
+                        </span>
+                      </Link>
+                    </TableCell>
+                    <TableCell>
+                      <span className="flex flex-col">
+                        {task.owner ? (
+                          <>
+                            <span>{task.owner.name}</span>
+                            <span className="text-muted-foreground text-xs">
+                              {task.owner.email}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
                       </span>
-                      <span className="text-muted-foreground text-xs">
-                        {task.id}
-                      </span>
-                    </Link>
-                  </TableCell>
-                  <TableCell>
-                    <span className="flex flex-col">
-                      {task.owner ? (
-                        <>
-                          <span>{task.owner.name}</span>
-                          <span className="text-muted-foreground text-xs">
-                            {task.owner.email}
-                          </span>
-                        </>
+                    </TableCell>
+                    <TableCell>
+                      {task.organization ? (
+                        task.organization.name
                       ) : (
                         <span className="text-muted-foreground">—</span>
                       )}
-                    </span>
-                  </TableCell>
-                  <TableCell>
-                    {task.organization ? (
-                      task.organization.name
-                    ) : (
-                      <span className="text-muted-foreground">—</span>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <TaskStatusBadge status={task.status} />
-                  </TableCell>
-                  <TableCell className="pr-4">
-                    {formatter.dateTime(task.createdAt, {
-                      dateStyle: "medium",
-                    })}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+                    </TableCell>
+                    <TableCell>
+                      <TaskStatusBadge status={task.status} />
+                    </TableCell>
+                    <TableCell className="pr-4">
+                      {formatter.dateTime(task.createdAt, {
+                        dateStyle: "medium",
+                      })}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
         </div>
       )}
 

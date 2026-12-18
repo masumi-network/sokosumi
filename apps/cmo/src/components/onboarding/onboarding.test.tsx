@@ -1,7 +1,7 @@
 import type { CmoOverview } from "@sokosumi/core-client";
 import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { planWeeks } from "../../lib/calendar";
 import { cmoBilling, cmoStrategyVersion } from "../../test-fixtures/cmo";
@@ -27,6 +27,8 @@ import { SiteStep } from "./site-step";
 import { onboardingStep, type SitePhase } from "./step";
 import { StepMarkers } from "./step-markers";
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+
 type Strategy = NonNullable<CmoOverview["strategy"]>;
 type Brain = NonNullable<CmoOverview["brandBrain"]>;
 
@@ -48,7 +50,6 @@ const site = (
       finished={false}
       skipped={false}
       onAnswer={noop}
-      onGoogleSetup={() => {}}
       onSkip={noop}
       onContinue={() => {}}
       onRetry={async () => null}
@@ -98,9 +99,10 @@ describe("pre-hire Site", () => {
       />,
     );
     expect(html).toContain("Let’s start with your website.");
-    expect(html).toContain("Connect Google and start");
-    expect(html).toContain("Start without Google");
-    expect(html).toContain('name="setupGoogle"');
+    expect(html).toContain("Start reading");
+    // Google is connected with the channels, on Launch, never here.
+    expect(html).not.toContain("Google");
+    expect(html).not.toContain('name="setupGoogle"');
     expect(html).toContain('value="acme.io"');
     expect(html).not.toContain("3 min");
     expect(html).toContain("Drafts your first posts");
@@ -121,6 +123,20 @@ describe("pre-hire Site", () => {
     expect(html).toContain('name="testCopyOf" value="project-source"');
     expect(html).toContain("Test copy.");
     expect(html).not.toContain('name="organizationId"');
+  });
+
+  it("requires a deliberate new organization choice when existing ones cannot load", () => {
+    const html = renderToStaticMarkup(
+      <Onboarding
+        organizations={null}
+        onboard={async () => ({ attempt: 0, websiteUrl: "", errors: {} })}
+      />,
+    );
+    expect(html).toContain("We couldn’t load your organizations.");
+    expect(html).toContain("Try again");
+    const option = html.match(/<input[^>]*name="organizationId"[^>]*>/)?.[0];
+    expect(option).toContain("required");
+    expect(option).not.toContain("checked");
   });
 
   it("asks where Cuso goes, with a new organization selected", () => {
@@ -1207,8 +1223,9 @@ describe("Launch", () => {
         onGoToday={() => {}}
       />,
     );
-    expect(html).toContain(">Google Analytics</button>");
-    expect(html).not.toContain(">Search Console</button>");
+    // A row of its own with what it measures, not a chip among the ads.
+    expect(html).toContain('aria-label="Connect Google Analytics"');
+    expect(html).not.toContain('aria-label="Connect Search Console"');
   });
 
   it("does not prompt to upload a selfie during onboarding even when talking videos are planned", () => {

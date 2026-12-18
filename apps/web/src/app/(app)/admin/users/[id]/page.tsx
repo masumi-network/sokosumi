@@ -38,7 +38,7 @@ export default async function AdminUserDetailPage({
 
   return (
     <div className="min-h-full w-full">
-      <div className="mx-auto max-w-6xl space-y-8 px-4 py-2">
+      <div className="w-full space-y-8 py-2">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             <h1 className="text-2xl font-semibold tracking-tight wrap-break-word">

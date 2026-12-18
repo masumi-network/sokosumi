@@ -169,6 +169,9 @@ export function CommentsList({
   const [expanded, setExpanded] = useState(false);
   const [loaded, setLoaded] = useState<CmoComments | null>(null);
   const [loading, setLoading] = useState(false);
+  const [networks, setNetworks] = useState<CmoComments["networks"] | null>(
+    null,
+  );
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<CommentStatusFilter>("all");
@@ -202,7 +205,11 @@ export function CommentsList({
     requestSeqRef.current = seq;
     setError(null);
     if (params.append) setLoadingMore(true);
-    else setLoading(true);
+    else {
+      setLoaded(null);
+      setLoadingMore(false);
+      setLoading(true);
+    }
     try {
       const result = await loadComments({
         limit: COMMENTS_PAGE_SIZE,
@@ -216,6 +223,8 @@ export function CommentsList({
         return;
       }
       const incoming = result.data;
+      if (!params.network && params.status === "all")
+        setNetworks(incoming.networks);
       if (params.status === "all" && !params.network) {
         setSeenStatuses((prev) => ({
           replied:
@@ -296,9 +305,10 @@ export function CommentsList({
     });
   }
 
-  const availableNetworks = loaded
-    ? loaded.networks
-    : [...new Set(comments.map((comment) => comment.network))].sort();
+  const availableNetworks =
+    networks ??
+    loaded?.networks ??
+    [...new Set(comments.map((comment) => comment.network))].sort();
   const hasReplied =
     seenStatuses.replied ||
     comments.some((comment) => comment.status === "replied");
@@ -313,7 +323,7 @@ export function CommentsList({
   const visibleComments = !expanded
     ? comments.slice(0, COMMENTS_SHOWN)
     : loadComments
-      ? (loaded?.comments ?? comments)
+      ? (loaded?.comments ?? [])
       : comments.filter(
           (comment) =>
             (statusFilter === "all" || comment.status === statusFilter) &&
@@ -330,11 +340,13 @@ export function CommentsList({
       ? loaded.total === 1
         ? "1 comment"
         : `${loaded.total} comments`
-      : loading
-        ? "Loading comments…"
-        : visibleComments.length === 1
-          ? "1 comment"
-          : `${visibleComments.length} comments`;
+      : error
+        ? ""
+        : loading
+          ? "Loading comments…"
+          : visibleComments.length === 1
+            ? "1 comment"
+            : `${visibleComments.length} comments`;
 
   return (
     <section
@@ -409,12 +421,27 @@ export function CommentsList({
 
       {error ? (
         <p className="alert" role="alert">
-          {error}
+          {error}{" "}
+          {!loaded ? (
+            <button
+              type="button"
+              className="button button-secondary button-small"
+              onClick={() =>
+                void fetchPage({
+                  status: statusFilter,
+                  network: networkFilter,
+                  append: false,
+                })
+              }
+            >
+              Try again
+            </button>
+          ) : null}
         </p>
       ) : null}
 
       <ul className="cmts" data-expanded={expanded ? "" : undefined}>
-        {visibleComments.length === 0 ? (
+        {error && !loaded ? null : visibleComments.length === 0 ? (
           <li className="cmts-empty note">
             {!expanded
               ? "No comments in the last 3 days."

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   commercialCalendarId,
   commercialDownloadFilename,
@@ -145,3 +145,29 @@ describe("commercials helpers", () => {
     ).toBe("Needs confirmation on TikTok");
   });
 });
+
+it.each([true, false])(
+  "rejects ambiguous or skipped local minutes with native Temporal %s",
+  (native) => {
+    if (!native) vi.stubGlobal("Temporal", undefined);
+    try {
+      expect(
+        localDateTimeToIso("2027-03-14", "02:30", "America/New_York"),
+      ).toBeNull();
+      expect(
+        localDateTimeToIso("2027-11-07", "01:30", "America/New_York"),
+      ).toBeNull();
+      expect(
+        localDateTimeToIso("2027-12-01", "09:00", "Invalid/Zone"),
+      ).toBeNull();
+      expect(
+        localDateTimeToIso("2027-07-14", "09:00", "America/New_York"),
+      ).toBe("2027-07-14T13:00:00.000Z");
+      expect(localDateTimeToIso("2027-07-14", "09:00", "Asia/Kathmandu")).toBe(
+        "2027-07-14T03:15:00.000Z",
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);

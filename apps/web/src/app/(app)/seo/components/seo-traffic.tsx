@@ -1,6 +1,12 @@
 "use client";
 
-import { AlertCircle, Globe, Loader2, RefreshCw } from "lucide-react";
+import {
+  AlertCircle,
+  Globe,
+  Loader2,
+  RefreshCw,
+  Settings2,
+} from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { parseAsStringLiteral, useQueryState } from "nuqs";
 import { useMemo, useRef, useState } from "react";
@@ -245,10 +251,7 @@ function SeoTrafficContent({
             <div
               role={retry ? "alert" : "status"}
               data-testid="seo-traffic-saved-banner"
-              className={cn(
-                HOLDER_CLASS,
-                "flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 text-xs",
-              )}
+              className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-xs"
             >
               <span className="text-muted-foreground flex items-center gap-2">
                 <AlertCircle
@@ -260,12 +263,23 @@ function SeoTrafficContent({
               {retry ? (
                 <Button
                   size="sm"
-                  variant="outline"
+                  variant="ghost"
                   loading={query.isFetching}
                   onClick={() => void retry()}
                 >
                   <RefreshCw className="size-3.5" aria-hidden />
                   {t("siteTraffic.retryLive")}
+                </Button>
+              ) : null}
+              {/* The live read failed: the way to the accounts is here. While it works, it is in the header menu. */}
+              {model.data.availableActions.canSyncMetrics ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => model.openStatistics("search_console")}
+                >
+                  <Settings2 className="size-3.5" aria-hidden />
+                  {t("manageStatistics")}
                 </Button>
               ) : null}
             </div>
@@ -326,60 +340,59 @@ function SeoTrafficContent({
       )}
     </div>
   );
+  // The search type and the page set filter every sub tab, so they sit on the tab row, at its end: one row, not two.
+  const toolbar = (
+    <div className="ms-auto flex flex-wrap items-center gap-2 empty:hidden">
+      {seoSearchTypeShown(model) ? (
+        <div className="flex items-center">
+          <Label htmlFor="seo-search-type" className="sr-only">
+            {t("traffic.searchType")}
+          </Label>
+          <Select
+            value={model.filters.searchType ?? "web"}
+            onValueChange={(value) => {
+              const type = seoSearchType(value);
+              void model.setFilters({
+                searchType: type === "web" ? null : type,
+              });
+            }}
+          >
+            <SeoTooltip content={t("traffic.searchType")}>
+              <SelectTrigger
+                id="seo-search-type"
+                size="sm"
+                className="bg-card-background border-border h-8 gap-1.5 rounded-lg px-2.5 text-xs font-medium shadow-none"
+              >
+                <Globe aria-hidden className="text-muted-foreground size-3.5" />
+                <SelectValue />
+              </SelectTrigger>
+            </SeoTooltip>
+            <SelectContent>
+              {SEO_SEARCH_TYPES.map((type) => (
+                <SelectItem key={type} value={type}>
+                  <bdi>{t(`traffic.searchTypes.${type}`)}</bdi>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      ) : null}
+      {/* Saved data covers tracked pages for every scope, so a "Whole site" pick would contradict it.
+          A picked page set keeps its filter so the user can return to the whole site. */}
+      {canChooseScope && !(showSavedBanner && scope === "site") && (
+        <SeoTrafficPageFilter
+          scope={scope}
+          onScope={(v) => void setChoice(v)}
+          options={options}
+          selected={selected}
+          propertyId={whole.propertyId}
+          onApply={applyPages}
+        />
+      )}
+    </div>
+  );
   return (
     <div className="space-y-6">
-      {/* Compact inline toolbar controls instead of tall stacked form fields. */}
-      <div className="flex flex-wrap items-center gap-2 empty:hidden">
-        {seoSearchTypeShown(model) ? (
-          <div className="flex items-center">
-            <Label htmlFor="seo-search-type" className="sr-only">
-              {t("traffic.searchType")}
-            </Label>
-            <Select
-              value={model.filters.searchType ?? "web"}
-              onValueChange={(value) => {
-                const type = seoSearchType(value);
-                void model.setFilters({
-                  searchType: type === "web" ? null : type,
-                });
-              }}
-            >
-              <SeoTooltip content={t("traffic.searchType")}>
-                <SelectTrigger
-                  id="seo-search-type"
-                  size="sm"
-                  className="bg-card-background border-border h-8 gap-1.5 rounded-lg px-2.5 text-xs font-medium shadow-none"
-                >
-                  <Globe
-                    aria-hidden
-                    className="text-muted-foreground size-3.5"
-                  />
-                  <SelectValue />
-                </SelectTrigger>
-              </SeoTooltip>
-              <SelectContent>
-                {SEO_SEARCH_TYPES.map((type) => (
-                  <SelectItem key={type} value={type}>
-                    <bdi>{t(`traffic.searchTypes.${type}`)}</bdi>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        ) : null}
-        {/* Saved data covers tracked pages for every scope, so a "Whole site" pick would contradict it.
-            A picked page set keeps its filter so the user can return to the whole site. */}
-        {canChooseScope && !(showSavedBanner && scope === "site") && (
-          <SeoTrafficPageFilter
-            scope={scope}
-            onScope={(v) => void setChoice(v)}
-            options={options}
-            selected={selected}
-            propertyId={whole.propertyId}
-            onApply={applyPages}
-          />
-        )}
-      </div>
       {/* One tree whatever the tab count: a tab that comes or goes must not remount the Overview and its reads. */}
       <Tabs
         value={view}
@@ -388,25 +401,28 @@ function SeoTrafficContent({
         activationMode="manual"
         className="gap-4"
       >
-        {views.length > 1 ? (
-          <TabsList
-            ref={viewList}
-            aria-label={t("traffic.views.label")}
-            // Five tabs pass a phone's width: the row scrolls on its own, never the page.
-            className="scroll-edge-x max-w-full justify-start overflow-x-auto [scrollbar-width:none]"
-          >
-            {views.map((item) => (
-              <TabsTrigger
-                key={item}
-                value={item}
-                data-traffic-view={item}
-                className="flex-none px-3"
-              >
-                {labels[item]}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 [&:not(:has(>*:not(:empty)))]:hidden">
+          {views.length > 1 ? (
+            <TabsList
+              ref={viewList}
+              aria-label={t("traffic.views.label")}
+              // Five tabs pass a phone's width: the row scrolls on its own, never the page.
+              className="scroll-edge-x max-w-full justify-start overflow-x-auto [scrollbar-width:none]"
+            >
+              {views.map((item) => (
+                <TabsTrigger
+                  key={item}
+                  value={item}
+                  data-traffic-view={item}
+                  className="flex-none px-3"
+                >
+                  {labels[item]}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          ) : null}
+          {toolbar}
+        </div>
         <TabsContent
           value="overview"
           // Without a tab row the Overview is the page, not a panel of a tab no element names.

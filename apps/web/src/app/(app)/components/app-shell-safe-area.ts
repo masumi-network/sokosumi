@@ -33,6 +33,13 @@ export const APP_MAIN_MOBILE_SCROLL_MT_CLASS =
   "max-md:scroll-mt-[calc(5rem+var(--app-strip-height,0px)+env(safe-area-inset-top))]" as const;
 
 /**
+ * Scroll padding on `<main>` matching `APP_MAIN_MOBILE_PT_CLASS`, so focused
+ * controls and hash targets never hide under the fixed mobile header.
+ */
+export const APP_MAIN_MOBILE_SCROLL_PT_CLASS =
+  "max-md:scroll-pt-[calc(5rem+var(--app-strip-height,0px)+env(safe-area-inset-top))]" as const;
+
+/**
  * Viewport height below fixed header (`h-16` / 4rem content row + optional
  * strip + top inset). Replaces bare `100dvh-4rem` under cover.
  *

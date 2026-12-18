@@ -39,6 +39,7 @@ function Figure({
   onOpen,
   title,
   testId,
+  tile,
   children,
 }: {
   tint: string;
@@ -47,6 +48,8 @@ function Figure({
   onOpen: () => void;
   title?: string;
   testId?: string;
+  /** A tile in a grid: the icon over the text, the whole cell one target. */
+  tile: boolean;
   children: ReactNode;
 }) {
   return (
@@ -57,16 +60,29 @@ function Figure({
         title={title}
         className={cn(
           // A figure is about 28px high: keep the painted pill compact while `hit-area` meets the touch target.
-          "focus-visible:ring-ring press hit-area inline-flex min-h-7 cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium tabular-nums outline-none hover:brightness-95 focus-visible:ring-2 forced-colors:border",
-          tint,
+          "focus-visible:ring-ring press cursor-pointer font-medium tabular-nums outline-none hover:brightness-95 focus-visible:ring-2 forced-colors:border",
+          tile
+            ? // One quiet surface for every tile: in the summary the colour of a chart says nothing.
+              "bg-senary relative flex size-full flex-col items-start gap-2 rounded-xl px-3.5 py-3 pe-8 text-start text-xs leading-snug"
+            : "hit-area inline-flex min-h-7 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs",
+          !tile && tint,
         )}
         onClick={onOpen}
       >
-        <Icon aria-hidden className={cn("size-3.5 shrink-0", iconClass)} />
-        {children}
+        <Icon
+          aria-hidden
+          className={cn(
+            "size-3.5 shrink-0",
+            tile ? "text-muted-foreground" : iconClass,
+          )}
+        />
+        {tile ? <span className="min-w-0">{children}</span> : children}
         <ChevronRight
           aria-hidden
-          className="text-muted-foreground size-3 shrink-0"
+          className={cn(
+            "text-muted-foreground size-3 shrink-0",
+            tile && "absolute top-3 right-2.5",
+          )}
         />
       </button>
     </li>
@@ -82,6 +98,7 @@ export function SeoAgentFigures({
   traffic,
   periodId,
   trafficLead,
+  layout = "row",
 }: {
   model: SeoWorkspaceModel;
   traffic: ReturnType<typeof seoSearchTraffic>;
@@ -89,6 +106,8 @@ export function SeoAgentFigures({
   periodId: string;
   /** The search numbers are the verdict: the figure names their period only, so it does not repeat them. */
   trafficLead: boolean;
+  /** A row of chips, or a grid of tiles in the executive summary. */
+  layout?: "row" | "tiles";
 }) {
   const t = useTranslations("App.Seo");
   const report = useSeoResultTranslations("App.Seo");
@@ -129,7 +148,11 @@ export function SeoAgentFigures({
       lang="en"
       role="list"
       aria-label={report("agent.figures.label")}
-      className="flex flex-wrap gap-2"
+      className={cn(
+        layout === "tiles"
+          ? "grid gap-2 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]"
+          : "flex flex-wrap gap-2",
+      )}
       data-testid="seo-agent-figures"
     >
       {keywords ? (
@@ -146,6 +169,7 @@ export function SeoAgentFigures({
             keywordStatus: keywords.found > 0 ? "ranked" : "all",
           })}
           testId="seo-agent-rankings"
+          tile={layout === "tiles"}
         >
           {/* "0 of 8" is no "not in Google": the count holds for the results the check read, so it names them. */}
           {/* The same pair as the Keywords tab title, which it opens. */}
@@ -171,6 +195,7 @@ export function SeoAgentFigures({
           icon={SEO_FIGURE_ICON.searches}
           // Sand is 1.7:1 on its own tint in light mode; a graphic needs 3:1, so the icon stays neutral.
           iconClass="text-muted-foreground"
+          tile={layout === "tiles"}
           onOpen={open({
             tab: "keywords",
             keywords: "tracked",
@@ -194,6 +219,7 @@ export function SeoAgentFigures({
           iconClass="text-chart-5"
           onOpen={open({ tab: "traffic" })}
           testId="seo-agent-traffic"
+          tile={layout === "tiles"}
         >
           {trafficLead
             ? null

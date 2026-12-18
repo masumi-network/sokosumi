@@ -11,6 +11,7 @@
 
 **They expect**
 
+- Each issue keeps its own draft and schedule. Confirm the date, project time zone and offset before scheduling. Pick another time if the clocks skip or repeat that minute.
 - One approval, then it's sent; no second tool.
 - It sounds like the brand and links to their site.
 - Open and click numbers in the month review.

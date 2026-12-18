@@ -13,6 +13,7 @@
 
 **They expect**
 
+- If the TikTok creator check fails, retry it inside the draft.
 - On `cmo-v35` and later (including the `cmo-v37` live hire default), ask in Chat for a short edit from the business's own images or website. The finished video plays in Chat. A separate post still needs confirmation.
 - The hook lands in the first two seconds. The words stay clear of the controls on the right and the caption at the bottom.
 - On `cmo-v37`, the title, opening words and first frame of a voiceover explain the same choice. A new visual appears about every two or three seconds. A number or comparison appears when the viewer hears it. Captions highlight the spoken word, and the video closes with the brand and a practical next step.

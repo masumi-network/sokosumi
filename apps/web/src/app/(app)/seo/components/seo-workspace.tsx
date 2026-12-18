@@ -8,7 +8,6 @@ import {
   Bot,
   ChartLine,
   ChevronDown,
-  Info,
   ListChecks,
   ListOrdered,
   type LucideIcon,
@@ -47,6 +46,7 @@ import { SeoChatPanel } from "./seo-chat-panel";
 import { SeoPageError } from "./seo-page-error";
 import { seoReportVersions } from "./seo-report-files-model";
 import { SeoRunButton } from "./seo-run-button";
+import { SeoRunDatesButton } from "./seo-run-dates-button";
 import { SeoRuns } from "./seo-runs";
 import { seoRunDays, seoRunsRow } from "./seo-runs-model";
 import {
@@ -311,6 +311,25 @@ export function SeoWorkspace({
             />
           ) : null
         }
+        actions={
+          <>
+            {runsRow ? <SeoRunDatesButton model={model} /> : null}
+            {runAudit ? (
+              <SeoRunButton
+                model={model}
+                run={runAudit}
+                ready={runReady}
+                unavailable={unavailable}
+                // The last line of the checks card says checks are off.
+                describedBy={
+                  canRequestAnalysis || unavailable
+                    ? undefined
+                    : SEO_DISPATCH_PAUSED_ID
+                }
+              />
+            ) : null}
+          </>
+        }
         checksCard={checksCard}
       />
       {model.result.isError ? (
@@ -340,34 +359,10 @@ export function SeoWorkspace({
         <SeoRuns
           model={model}
           shown={runsRow}
-          // The full timeline answers "did it get better" on Agent, so a visit that starts there opens it; a tab switch keeps the reader's choice.
-          startCompact={activeTab !== "agent"}
-          runButton={
-            runAudit ? (
-              <SeoRunButton
-                model={model}
-                run={runAudit}
-                ready={runReady}
-                unavailable={unavailable}
-                // The last line of the checks card says checks are off.
-                describedBy={
-                  canRequestAnalysis || unavailable
-                    ? undefined
-                    : SEO_DISPATCH_PAUSED_ID
-                }
-              />
-            ) : undefined
-          }
           notice={
-            pausedNotice ? (
-              <p
-                id={SEO_DISPATCH_PAUSED_ID}
-                className="flex items-start gap-1.5"
-              >
-                <Info aria-hidden className="mt-px size-3.5 shrink-0" />
-                {t("dispatchPaused")}
-              </p>
-            ) : undefined
+            pausedNotice
+              ? { id: SEO_DISPATCH_PAUSED_ID, text: t("dispatchPaused") }
+              : undefined
           }
         />
         <div

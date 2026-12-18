@@ -112,9 +112,11 @@ function go(page: string) {
   act(() => link?.click());
 }
 
-it("sits on top of every page but Today while the month is made, and opens the Calendar", () => {
+it("sits on top of every page, Today included, while the month is made, and opens the Calendar", () => {
   render(month({}), undefined, "today");
-  expect(host.querySelector(".month-strip")).toBeNull();
+  expect(host.querySelector(".month-strip")?.textContent).toContain(
+    "4 of 10 ready",
+  );
   expect(
     host.querySelector(".today-month .month-status")?.textContent,
   ).toContain("Making visuals and videos");

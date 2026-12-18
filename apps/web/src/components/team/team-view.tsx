@@ -88,7 +88,7 @@ function OrgChart({ team }: { team: Team }) {
           </div>
           {advisors.length > 0 ? (
             <section className="grid justify-items-center gap-3">
-              <h3 className="text-muted-foreground text-2xs font-medium tracking-wide uppercase">
+              <h3 className="text-muted-foreground text-xs font-medium">
                 {t("advisors")}
               </h3>
               {advisors.map((person) => (
@@ -345,8 +345,6 @@ function Entries({
 
 function SectionTitle({ children }: { children: string }) {
   return (
-    <h3 className="text-muted-foreground text-2xs font-medium tracking-wide uppercase">
-      {children}
-    </h3>
+    <h3 className="text-muted-foreground text-xs font-medium">{children}</h3>
   );
 }

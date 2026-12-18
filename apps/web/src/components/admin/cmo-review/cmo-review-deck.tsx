@@ -658,6 +658,7 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
                                 key={targetOption}
                                 type="button"
                                 size="sm"
+                                aria-pressed={regenTarget === targetOption}
                                 variant={
                                   regenTarget === targetOption
                                     ? "default"
@@ -676,6 +677,7 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
                         value={regenNote}
                         onChange={(event) => setRegenNote(event.target.value)}
                         placeholder={t("regenerateNotePlaceholder")}
+                        aria-label={t("regenerateNotePlaceholder")}
                         maxLength={400}
                         autoFocus
                       />

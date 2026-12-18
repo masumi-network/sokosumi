@@ -36,7 +36,7 @@ export function ApiKeysList({
   const showNetwork = useCoreNetwork() === PREPROD;
 
   // Newest first, like the table's default sort.
-  const newestFirst = [...apiKeys].sort(
+  const newestFirst = apiKeys.toSorted(
     (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
   );
 

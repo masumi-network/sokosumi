@@ -427,11 +427,27 @@ const PLAIN_NOTES = {
   "K-13": "twoForKeyword",
   "O-15": "noH1",
   "AC-22": "aiSearchBots",
+  "VA-01": "formulaicProse",
+  "VA-02": "firstHandProof",
+  "VA-03": "noAddedSubtopic",
 } as const;
 type PlainNoteKey = (typeof PLAIN_NOTES)[keyof typeof PLAIN_NOTES];
 /** Every plain-note message key, so a test can check each language has its words. */
 export const PLAIN_NOTE_KEYS: readonly PlainNoteKey[] =
   Object.values(PLAIN_NOTES);
+/**
+ * Notes whose lines from the check list what the check looks for, not what the page holds: the title and the why say
+ * what to do, and the list stays out of the page.
+ */
+const CRITERIA_NOTES: readonly PlainNoteKey[] = [
+  "formulaicProse",
+  "firstHandProof",
+  "noAddedSubtopic",
+];
+/** Whether a plain note keeps the check's own lines out of the page. */
+export function plainNoteHidesLines(key: PlainNoteKey) {
+  return CRITERIA_NOTES.includes(key);
+}
 /** Notes whose first line counts items ("6 of 23 …"): their heading says that count in words. */
 const SHARE_NOTES = ["cameraFileNames", "brokenLinks"] as const;
 type ShareNoteKey = (typeof SHARE_NOTES)[number];

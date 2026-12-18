@@ -29,7 +29,7 @@ import { planPastedTable } from "./table-paste-create";
 import { tableError } from "./table-value";
 
 const ROW =
-  "grid grid-cols-[minmax(0,1fr)_7rem_9rem] items-center gap-4 px-3.5 md:grid-cols-[minmax(0,1fr)_8rem_10rem]";
+  "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-3.5 sm:grid-cols-[minmax(0,1fr)_7rem_9rem] md:grid-cols-[minmax(0,1fr)_8rem_10rem]";
 
 /**
  * The Tables tab: every table of the workspace as one quiet list, full-bleed
@@ -99,12 +99,12 @@ export function TablesPage() {
     (query.isPending && search !== "");
   return (
     <div className="-m-4 flex h-[calc(100dvh-4rem-var(--app-strip-height,0px))] min-w-0 flex-col">
-      <div className="flex h-12 shrink-0 items-center gap-2 px-3.5">
+      <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 px-3.5 py-2">
         <h1 className="text-base font-semibold tracking-tight">
           {t("tables")}
         </h1>
         <div className="flex-1" />
-        <label className="bg-accent flex h-7 w-40 items-center gap-1.5 rounded-md px-2 md:w-56">
+        <label className="bg-accent focus-within:ring-ring flex h-7 min-w-0 flex-1 max-w-40 items-center gap-1.5 rounded-md px-2 focus-within:ring-2 md:max-w-56">
           <SearchFieldIcon
             loading={searching}
             className="text-muted-foreground size-3.5"
@@ -119,7 +119,7 @@ export function TablesPage() {
             }}
             placeholder={t("searchPlaceholder")}
             aria-label={t("searchPlaceholder")}
-            className="min-w-0 flex-1 bg-transparent text-sm outline-none"
+            className="min-w-0 flex-1 bg-transparent text-sm outline-hidden"
           />
         </label>
         <Button
@@ -179,14 +179,14 @@ export function TablesPage() {
           )}
         >
           <span>{t("list.colName")}</span>
-          <span>{t("list.colColumns")}</span>
+          <span className="hidden sm:inline">{t("list.colColumns")}</span>
           <span>{t("list.colUpdated")}</span>
         </div>
         {query.isPending &&
           Array.from({ length: 8 }, (_, i) => (
             <div key={i} className={cn(ROW, "border-border h-10 border-b")}>
-              <Skeleton className="h-3 w-48" />
-              <Skeleton className="h-3 w-16" />
+              <Skeleton className="h-3 w-48 max-w-full" />
+              <Skeleton className="hidden h-3 w-16 sm:block" />
               <Skeleton className="h-3 w-24" />
             </div>
           ))}
@@ -226,7 +226,7 @@ export function TablesPage() {
               />
               <span className="truncate font-medium">{table.title}</span>
             </span>
-            <span className="text-muted-foreground tabular-nums">
+            <span className="text-muted-foreground hidden tabular-nums sm:inline">
               {t("columnCount", { count: table.columnCount })}
             </span>
             <span className="text-muted-foreground">

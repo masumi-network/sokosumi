@@ -24,7 +24,7 @@ export function visibleTaskCommentCount(
 export function sortTaskEventsAscending(
   events: readonly TaskEvent[],
 ): TaskEvent[] {
-  return [...events].sort((a, b) => {
+  return events.toSorted((a, b) => {
     const byTime =
       new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
     if (byTime !== 0) {

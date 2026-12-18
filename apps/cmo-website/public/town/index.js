@@ -12,12 +12,12 @@ async function init() {
   if (!("adoptedStyleSheets" in document)) return;
   const host = document.getElementById("founder-town");
   const content = document.getElementById("town-template").content;
-  const [styles, street, poses, copy] = await Promise.all(
-    ["town.css", "street.svg", "cuso.svg", "campaigns.json"].map(asset),
+  const [styles, street, poses, copy, arrivalStyles] = await Promise.all(
+    ["town.css", "street.svg", "cuso.svg", "campaigns.json", "arrival.css"].map(asset),
   );
   const campaigns = JSON.parse(copy);
   const sheet = new CSSStyleSheet();
-  sheet.replaceSync(styles);
+  sheet.replaceSync(styles + "\n" + arrivalStyles);
   content.querySelector(".row").insertAdjacentHTML("afterbegin", street);
   content.querySelector(".walker").innerHTML = poses;
   const strip = content.querySelector(".channel-strip");
@@ -251,6 +251,7 @@ async function init() {
     viewport,
     modal,
     shops,
+    campaigns,
     showCampaign,
     selectShop: (i) => {
       entry = shops[i];

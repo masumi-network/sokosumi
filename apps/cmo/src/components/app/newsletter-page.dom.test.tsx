@@ -287,3 +287,61 @@ it("shows retry UI when loading newsletter fails and reloads on Retry", async ()
   expect(actions.loadNewsletter).toHaveBeenCalledTimes(2);
   expect(host.textContent).toContain("November product notes");
 });
+
+function typeInto(host: HTMLElement, id: string, value: string) {
+  const field = host.querySelector<HTMLInputElement>(`#${id}`);
+  if (!field) throw new Error(`Missing ${id}`);
+  act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set?.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+it("previews and submits the same project-zone time, rejecting clock changes", async () => {
+  const state = sampleState({ timeZone: "America/New_York" });
+  const actions = makeActions(state);
+  const host = await mount(actions);
+  act(() => buttonNamed(host, "Schedule").click());
+  expect(host.textContent).toContain("Send at (America/New_York)");
+  typeInto(host, "nl-sched-iss-1", "2027-03-14T02:30");
+  await act(async () => buttonNamed(host, "Confirm schedule").click());
+  expect(actions.sendIssue).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("skip or repeat");
+  typeInto(host, "nl-sched-iss-1", "2027-01-19T09:00");
+  expect(host.textContent).toContain("19 Jan 2027, 09:00");
+  expect(host.textContent).toContain(
+    "12 active subscribers from news@acme.example",
+  );
+  await act(async () => buttonNamed(host, "Confirm schedule").click());
+  expect(actions.sendIssue).toHaveBeenCalledWith("iss-1", {
+    revision: 3,
+    scheduledAt: new Date("2027-01-19T14:00:00Z"),
+    timezone: "America/New_York",
+  });
+});
+
+it("resets canceled schedules and keeps both editable issues independent", async () => {
+  const state = sampleState();
+  state.issues.push({ ...state.issues[0], id: "iss-2", subject: "Second" });
+  const host = await mount(makeActions(state));
+  const first = host.querySelector<HTMLElement>("#issue-iss-1");
+  const second = host.querySelector<HTMLElement>("#issue-iss-2");
+  if (!first || !second) throw new Error("Missing issues");
+  act(() => buttonNamed(first, "Schedule").click());
+  typeInto(host, "nl-sched-iss-1", "2027-01-19T09:00");
+  act(() => buttonNamed(first, "Cancel").click());
+  act(() => buttonNamed(first, "Schedule").click());
+  expect(first.querySelector("input")?.value).toBe("");
+  typeInto(host, "nl-sched-iss-1", "2027-01-19T09:00");
+  act(() => buttonNamed(second, "Schedule").click());
+  expect(second.querySelector("input")?.value).toBe("");
+  act(() => buttonNamed(first, "Edit").click());
+  typeInto(host, "nl-edit-subj-iss-1", "Unsaved");
+  act(() => buttonNamed(second, "Edit").click());
+  expect(second.querySelector("input")?.value).toBe("Second");
+  act(() => buttonNamed(second, "Cancel").click());
+  expect(first.querySelector("input")?.value).toBe("Unsaved");
+});

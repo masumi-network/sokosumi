@@ -1005,7 +1005,8 @@ export async function unsubscribedConnections(
     WHERE s."changesSubscribedAt" IS NULL
       AND ${storable()}
       AND ${ownedBy(owners)}
-    ORDER BY s."integrationId"
+    -- Any order, so connections that keep failing cannot hold every place.
+    ORDER BY random()
     LIMIT ${limit}
   `;
 }

@@ -774,8 +774,8 @@ function ScenarioRow({
                 </p>
               ) : null}
               <ul className="space-y-1">
-                {[...latest.checks]
-                  .sort((a, b) => Number(a.pass) - Number(b.pass))
+                {latest.checks
+                  .toSorted((a, b) => Number(a.pass) - Number(b.pass))
                   .map((check) => (
                     <li
                       key={check.label}
@@ -818,7 +818,7 @@ function ScoreTrail({ runs }: { runs: RunRecord[] }) {
   if (runs.length === 0) return null;
   return (
     <div className="flex items-center gap-1.5 self-center">
-      {[...runs].reverse().map((run) => (
+      {runs.toReversed().map((run) => (
         <span
           key={run.turnId}
           title={t("score", { passed: run.passed, total: run.total })}

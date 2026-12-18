@@ -137,6 +137,42 @@ describe("ResultsRoiCard", () => {
     expect(host.textContent).toContain("tracking is not connected");
     expect(host.textContent).not.toMatch(/0 views|0 reactions|Post views/);
   });
+  it("keeps the previous trend on failure and a way back after an empty retry", async () => {
+    const loadResults = vi
+      .fn()
+      .mockResolvedValueOnce(populated)
+      .mockRejectedValueOnce(new Error("network"))
+      .mockResolvedValueOnce({
+        ...populated,
+        social: { ...populated.social, measuredPosts: 0 },
+        search: null,
+      })
+      .mockResolvedValueOnce(populated);
+    await act(async () =>
+      root.render(
+        <ResultsRoiCard
+          projectId="p"
+          loadResults={loadResults}
+          fallback={null}
+        />,
+      ),
+    );
+    const pick = (label: string) =>
+      [...host.querySelectorAll("button")].find(
+        (button) => button.textContent === label,
+      );
+    await act(async () => pick("30d")?.click());
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("30");
+    expect(pick("90d")?.getAttribute("aria-pressed")).toBe("true");
+    expect(host.textContent).toContain("Your last 28 days");
+    await act(async () => pick("Try again")?.click());
+    expect(loadResults).toHaveBeenLastCalledWith(30);
+    expect(host.textContent).toContain("No results in the last 30 days.");
+    await act(async () => pick("90d")?.click());
+    expect(loadResults).toHaveBeenLastCalledWith(90);
+    expect(host.textContent).toContain("Your last 28 days");
+  });
+
   it("renders the fallback card when no real numbers exist yet", async () => {
     await act(async () => {
       root.render(

@@ -130,8 +130,8 @@ export function StudioGallery({
   >();
   const ordered =
     sort === "best"
-      ? [...assets].sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
-      : [...assets].reverse();
+      ? assets.toSorted((a, b) => (b.score ?? 0) - (a.score ?? 0))
+      : assets.toReversed();
   const visibleAssets = usePageListSearch(ordered, (asset) => ({
     primary: [asset.headline?.text, asset.prompt, asset.id],
     secondary: [

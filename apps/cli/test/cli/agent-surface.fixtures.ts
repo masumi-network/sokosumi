@@ -265,6 +265,34 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
         ? page([MEMBER])
         : core(request),
   },
+  "GET /admin/cmo-review/queue": {
+    argv: [...API, "cmo-review", "queue", "--json"],
+  },
+  "POST /admin/cmo-review/{postId}/approve": {
+    argv: [...API, "cmo-review", "approve", "post-1", "--json"],
+  },
+  "POST /admin/cmo-review/{postId}/rewrite": {
+    argv: [
+      ...API,
+      "cmo-review",
+      "rewrite",
+      "post-1",
+      "--input-json",
+      '{"text":"Updated copy"}',
+      "--json",
+    ],
+  },
+  "POST /admin/cmo-review/{postId}/regenerate": {
+    argv: [
+      ...API,
+      "cmo-review",
+      "regenerate",
+      "post-1",
+      "--input-json",
+      '{"target":"copy"}',
+      "--json",
+    ],
+  },
   "GET /admin/evals/cases": { argv: [...API, "evals", "cases", "--json"] },
   "GET /admin/evals/runs": { argv: [...API, "evals", "list", "--json"] },
   "GET /admin/evals/runs/{id}": {

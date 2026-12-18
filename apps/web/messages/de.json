@@ -1,5 +1,29 @@
 {
   "Components": {
+    "Ui": {
+      "close": "Schließen",
+      "commandPaletteTitle": "Befehlspalette",
+      "commandPaletteDescription": "Nach einem Befehl suchen…",
+      "sidebarTitle": "Seitenleiste",
+      "sidebarDescription": "Zeigt die mobile Seitenleiste an.",
+      "pagination": "Seitennummerierung",
+      "colorPlaceholder": "Farbe auswählen",
+      "presetColors": "Voreingestellte Farben",
+      "colorPickerInput": "Farbe wählen",
+      "colorHexInput": "Hex-Farbwert",
+      "selectColor": "Farbe {color} auswählen",
+      "fileUploadLabel": "Datei-Upload",
+      "fileUploadMaxFiles": "Maximal {max} Dateien erlaubt",
+      "fileUploadTypeNotAccepted": "Dateityp nicht unterstützt",
+      "fileUploadTooLarge": "Datei zu groß",
+      "fileUploadFailed": "Upload fehlgeschlagen",
+      "inputGroups": "Eingabegruppen",
+      "skipToContent": "Zum Hauptinhalt springen",
+      "loading": "Wird geladen",
+      "loadingCalendar": "Kalender wird geladen",
+      "connections": "Verbindungen",
+      "format": "Format"
+    },
     "ContactMention": {
       "merged": "Dieser Kontakt wurde zusammengeführt.",
       "loading": "Kontakt wird geladen…",
@@ -408,10 +432,10 @@
           }
         },
         "VerificationBadge": {
-          "verified": "{direction}-Hash ist verifiziert. Hier klicken für mehr Informationen",
-          "unverified": "{direction}-Hash ist nicht verifiziert. Hier klicken für mehr Informationen",
-          "pending": "{direction}-Hash-Verifizierung ausstehend. Hier klicken für mehr Informationen",
-          "notApplicable": "{direction}-Hash-Verifizierung ist für kostenlose Jobs nicht verfügbar. Hier klicken für mehr Informationen"
+          "verified": "{direction}-Hash ist verifiziert. Mehr erfahren",
+          "unverified": "{direction}-Hash ist nicht verifiziert. Mehr erfahren",
+          "pending": "{direction}-Hash-Verifizierung ausstehend. Mehr erfahren",
+          "notApplicable": "{direction}-Hash-Verifizierung ist für kostenlose Jobs nicht verfügbar. Mehr erfahren"
         },
         "Input": {
           "title": "Input",
@@ -1789,7 +1813,11 @@
       "expired": "Diese Registrierung mit X ist abgelaufen. Starte erneut mit X, um einen neuen Code zu erhalten.",
       "restart": "Neu starten",
       "signIn": "Anmelden",
-      "alreadyRegistered": "E-Mail-Adresse bereits registriert"
+      "alreadyRegistered": "E-Mail-Adresse bereits registriert",
+      "titleCmo": "Bestätige deine E-Mail",
+      "descriptionCmo": "Gib die E-Mail für dein CMO.xyz-Konto ein. Wir schicken dir einen Code.",
+      "expiredCmo": "Diese Registrierung ist abgelaufen. Starte neu, um einen neuen Code zu erhalten.",
+      "signInCmo": "Anmelden"
     },
     "SignInError": {
       "xAccountExists": "Für diese E-Mail-Adresse gibt es bereits ein Sokosumi-Konto. Melde dich wie gewohnt an und verbinde X in den Kontoeinstellungen.",
@@ -1801,13 +1829,24 @@
       "title": "Anmeldung fehlgeschlagen",
       "code": "Fehlercode: {code}",
       "description": "Details: {description}",
-      "backToSignIn": "Zurück zur Anmeldung"
+      "backToSignIn": "Zurück zur Anmeldung",
+      "accountExistsCmo": "Für diese E-Mail gibt es schon ein CMO.xyz-Konto. Melde dich wie gewohnt an."
     },
     "SignInMethodsRemoved": {
       "title": "Deine bisherigen Anmeldemethoden wurden entfernt",
       "description": "Du hast dich mit einem Code angemeldet. Aus Sicherheitsgründen haben wir dein bisheriges Passwort und deine Google-/Microsoft-Verknüpfungen entfernt. Lege in deinem Konto ein neues Passwort fest.",
       "setPassword": "Neues Passwort festlegen",
       "continue": "Weiter"
+    },
+    "ClaudeTermsSignUp": {
+      "title": "Erstelle dein CMO.xyz-Konto",
+      "description": "Du hast dich mit Claude angemeldet. Erstelle ein Konto, um CMO.xyz fertig zu verbinden.",
+      "createAccount": "Konto erstellen",
+      "differentLogin": "Anders anmelden",
+      "expired": "Diese Registrierung ist abgelaufen. Starte neu, um CMO.xyz zu verbinden.",
+      "restart": "Neu starten",
+      "signIn": "Anmelden",
+      "error": "Wir konnten dein Konto nicht erstellen. Bitte versuche es erneut."
     }
   },
   "App": {
@@ -15482,6 +15521,18 @@
           "aiSearchBots": {
             "title": "robots.txt sperrt KI-Suchbots",
             "why": "robots.txt sperrt einen oder mehrere der Bots, mit denen KI-Suchdienste wie ChatGPT, Claude oder Perplexity Seiten finden, diese Dienste zeigen die Seite also eventuell nicht in ihren Antworten. Wenn du sie absichtlich sperrst, musst du nichts ändern."
+          },
+          "formulaicProse": {
+            "title": "Der Text liest sich generisch",
+            "why": "Leser und Qualitätsprüfer können Standardformulierungen als geringen Aufwand werten. Formuliere die Passagen in eigenen Worten und ergänze Details, die nur du liefern kannst."
+          },
+          "firstHandProof": {
+            "title": "Kein Beleg aus eigener Erfahrung auf der Seite",
+            "why": "Leser und Google achten auf Zeichen eigener Erfahrung. Ergänze eigene Messungen, Testergebnisse oder Fotos, oder verlinke die Originalquelle."
+          },
+          "noAddedSubtopic": {
+            "title": "Die Seite ergänzt nichts, was den Top-Ergebnissen fehlt",
+            "why": "Die Seite behandelt dieselben Unterthemen wie die Seiten, die jetzt ranken. Ergänze einen Abschnitt, eine Zahl oder ein Ergebnis, das diese Seiten nicht haben."
           }
         },
         "checkFound": "Was die Prüfung gefunden hat",
@@ -16131,7 +16182,9 @@
           "communities": "Communities & Foren",
           "listings": "Verzeichnisse & Listen",
           "skippedTitle": "Übersprungene Orte ({count})",
-          "skippedHelp": "Websites aus den Suchergebnissen, die Werbung untersagen oder keine Einträge annehmen.",
+          "skippedHelp": "Websites aus den Suchergebnissen, die der Plan auslässt, jeweils mit Grund.",
+          "skippedBanned": "Die Nutzungsbedingungen untersagen Werbung, direkte Werbung wird daher nicht empfohlen",
+          "skippedTerms": "Bedingungen",
           "emptyTitle": "Noch keine Promotion-Orte",
           "emptyBody": "Starte ein vollständiges Audit, um relevante Communities, Foren und Verzeichnisse zu finden.",
           "draftReady": "Entwurf bereit",
@@ -16777,6 +16830,7 @@
         "showMore": "Ganze Frage zeigen",
         "showLess": "Weniger zeigen",
         "loadingHistory": "Chat wird geladen",
+        "loadOlder": "Ältere Audits laden",
         "placeholder": "Stell eine Frage",
         "suggestions": "Vorgeschlagene Fragen",
         "privateShort": "Nur du kannst diesen Chat lesen",
@@ -17020,7 +17074,8 @@
         "handoff": {
           "title": "{firstWave, plural, one {# Prioritätsschritt bereit} other {# Prioritätsschritte bereit}}",
           "progress": "{done} von {total} erledigt",
-          "openActions": "Aktionen öffnen"
+          "openActions": "Aktionen öffnen",
+          "moreSteps": "{count, plural, one {# weiterer Schritt unter Aktionen} other {# weitere Schritte unter Aktionen}}"
         },
         "thesisKicker": "Strategie",
         "strategyOverviewKicker": "Strategieübersicht",
@@ -17029,7 +17084,18 @@
         "fallbackHeadlineSteps": "Zuerst {steps, plural, one {# Prioritätsschritt} other {# Prioritätsschritte}} umsetzen",
         "fallbackSummary": "In {levers, plural, one {# Fokusbereich} other {# Fokusbereichen}} priorisiert dieser Plan {steps, plural, one {# geordnete Maßnahme} other {# geordnete Maßnahmen}}, um zuerst die stärksten Audit-Signale zu lösen und bestehende Suchnachfrage in messbare Ergebnisse zu verwandeln.",
         "fallbackSummaryWithMore": "{steps, plural, one {# Schritt kommt} other {# Schritte kommen}} zuerst, in {levers, plural, one {# Fokusbereich} other {# Fokusbereichen}}. {more, plural, one {# weitere Empfehlung folgt} other {# weitere Empfehlungen folgen}} danach.",
-        "signalFocusLink": "Fokus: {lever}"
+        "signalFocusLink": "Fokus: {lever}",
+        "focusAreas": {
+          "title": "Schwerpunkte des Plans",
+          "summary": "{areas, plural, one {# Schwerpunkt} other {# Schwerpunkte}} · {signals, plural, one {# Signal} other {# Signale}}",
+          "onHold": "zurückgestellt"
+        },
+        "executiveSummary": "Kurzfassung",
+        "why": {
+          "title": "Worauf das beruht",
+          "found": "Was das Audit gefunden hat",
+          "focus": "Worauf sich der Plan konzentriert"
+        }
       },
       "reportPlan": {
         "changedShort": "Seit dem letzten Bericht hat sich der erste Schritt geändert.",
@@ -17228,15 +17294,12 @@
         "notComparable": "{reason, select, market {Nicht verglichen: anderer Markt} rulebook {Nicht verglichen: Tests geändert} pages {Nicht verglichen: andere Seiten geprüft} other {Nicht mit der vorherigen Prüfung verglichen}}",
         "stopKind": "{kind, select, audit_full {Voll-Audit} audit_lite {Kurzprüfung} page_check {Seitenprüfung} serp {Rankings} metrics {Messwerte} links {Links} other {Update}}",
         "deltaSince": "{change, number, ::sign-always} seit {day}",
-        "timeline": "Verlauf",
         "ruleIssues": "{count, plural, one {# Regelproblem} other {# Regelprobleme}}",
         "pageCheckClean": "Seitencheck · 0 Regelprobleme",
         "pageCheckIssues": "{count, plural, one {Seitencheck · # Regelproblem} other {Seitencheck · # Regelprobleme}}",
         "pageCheckSummary": "{count, plural, one {Seitencheck: # Regelproblem} other {Seitencheck: # Regelprobleme}}",
         "pageCheckPages": "{count, plural, one {# Seite} other {# Seiten}}",
         "viewDetails": "Details ansehen",
-        "fullAuditOf": "Vollständiges Audit vom {day}",
-        "checkOf": "Prüfung vom {day}",
         "queuedSummary": "{pages, plural, one {Audit + # Seite} other {Audit + # Seiten}}",
         "pagesChecked": "{count, plural, one {# Seite geprüft} other {# Seiten geprüft}}",
         "batch": {
@@ -17414,6 +17477,17 @@
         "checkStartedNow": "Gerade gestartet.",
         "checkRequested": "Angefordert {when}.",
         "checkRequestedNow": "Gerade angefordert.",
+        "stage": {
+          "reading": "Seiten werden gelesen",
+          "search": "Suchergebnisse werden geprüft",
+          "review": "Seiten werden ausgewertet",
+          "site": "Website wird geprüft",
+          "competition": "Ähnliche Websites werden verglichen",
+          "opportunities": "Verbesserungen werden ermittelt",
+          "plan": "Nächste Schritte werden geplant",
+          "report": "Bericht wird erstellt",
+          "delivery": "Bericht wird gespeichert"
+        },
         "checkRunningBadge": "Prüfung läuft",
         "checkFailed": "Die letzte Prüfung wurde nicht abgeschlossen. Starte sie erneut.",
         "checkEnded": "Die Prüfung ist beendet.",

@@ -93,7 +93,7 @@ export function DataRoomClient({ roomId }: { roomId: string }) {
     );
   if (!query.data)
     return (
-      <div className="grid gap-3 p-4" role="status">
+      <div className="grid gap-3" role="status">
         <span className="sr-only">{t("loading")}</span>
         <Skeleton className="h-10 w-1/2" />
         <Skeleton className="h-40 w-full" />
@@ -109,7 +109,7 @@ export function DataRoomClient({ roomId }: { roomId: string }) {
       : `${window.location.origin}/share/rooms/${encodeURIComponent(room.token)}`;
 
   return (
-    <div className="flex w-full flex-col gap-4 p-4">
+    <div className="flex w-full flex-col gap-4">
       <header className="flex min-w-0 flex-wrap items-center gap-3">
         <Button
           asChild

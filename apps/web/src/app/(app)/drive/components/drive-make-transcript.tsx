@@ -248,7 +248,7 @@ function Panel({
   return (
     <section
       aria-labelledby={headingId}
-      className="bg-card-background w-full self-stretch rounded-lg border"
+      className="bg-card-background w-full self-stretch rounded-lg"
       data-testid="drive-recording-transcript"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">

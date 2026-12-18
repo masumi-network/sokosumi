@@ -16,7 +16,7 @@ const route = createRoute({
   path: "/{postId}/rewrite",
   operationId: "rewriteAdminCmoReviewPost",
   description:
-    "Rewrite an upcoming CMO social post's copy and mark it Alexa-Approved in one step (admin only).",
+    "Rewrite an upcoming CMO social post's copy or first comment and mark it Alexa-Approved in one step (admin only).",
   tags: ["Admin"],
   request: {
     params: adminCmoReviewPostParamsSchema,
@@ -34,7 +34,7 @@ const route = createRoute({
       "Post rewritten and approved by Alexa",
     ),
     400: jsonErrorResponse(
-      "Bad Request - text exceeds provider character limit",
+      "Bad Request - text or first comment exceeds provider limits or is unsupported",
     ),
     401: jsonErrorResponse("Unauthorized"),
     403: jsonErrorResponse("Forbidden"),
@@ -50,8 +50,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     requireAdminAuthContext(c.var.authContext);
     const { postId } = c.req.valid("param");
-    const { text } = c.req.valid("json");
-    const data = await rewriteAdminCmoReviewPost(postId, text);
+    const { text, firstComment } = c.req.valid("json");
+    const data = await rewriteAdminCmoReviewPost(postId, {
+      text,
+      firstComment,
+    });
     return ok(c, adminCmoReviewRewriteResponseSchema.parse(data));
   });
 }

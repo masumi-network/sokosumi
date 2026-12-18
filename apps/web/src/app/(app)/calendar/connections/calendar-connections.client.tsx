@@ -209,7 +209,7 @@ export function CalendarConnections({
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-8 py-6">
+    <div className="flex w-full flex-col gap-8 py-6">
       <header>
         {/* The sidebar has no row for this page: this link says where it sits. */}
         <Link

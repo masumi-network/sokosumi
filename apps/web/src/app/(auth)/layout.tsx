@@ -107,9 +107,12 @@ export default async function AuthLayout({
     <ClientMessageBoundary paths={AUTH_PAGE_MESSAGE_PATHS}>
       <div
         data-brand={brand}
-        className={cn("flex h-dvh gap-6", AUTH_SHELL_SAFE_AREA_PADDING_CLASS)}
+        className={cn(
+          "flex min-h-dvh gap-6",
+          AUTH_SHELL_SAFE_AREA_PADDING_CLASS,
+        )}
       >
-        <div className="flex h-full flex-1 flex-col gap-6">
+        <div className="flex flex-1 flex-col gap-6">
           {carriesOAuthRequest ? (
             // Leaving for Sokosumi's home would drop the OAuth request; the
             // header links back to the product instead.

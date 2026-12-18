@@ -15,7 +15,7 @@ import { isActiveTurn, turnKind } from "../chat/timeline";
 const PAGE_SIZE = 8;
 
 function statusDotClass(turn: ChatTurn): string {
-  if (isActiveTurn(turn)) return "bg-status-working animate-pulse";
+  if (isActiveTurn(turn)) return "bg-status-working motion-safe:animate-pulse";
   if (turn.status === "FAILED") return "bg-semantic-destructive";
   if (turn.status === "CANCELLED") return "bg-tertiary";
   if (turn.decisions.some((d) => d.status === "PENDING"))

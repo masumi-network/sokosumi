@@ -6,6 +6,7 @@ import { DocumentPage } from "@/components/documents/document-page";
 import { RecordOpen } from "@/components/record-open";
 import { getPrivateCachedSession } from "@/lib/auth/auth.server";
 import { getPrivateCachedDocument } from "./_lib/private-cached-document";
+import DocumentLoading from "./loading";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -52,7 +53,7 @@ async function DocumentContent({ params }: Props) {
 /** The shell reads nothing from the URL: the id goes to a Suspense-wrapped child. */
 export default function DocumentRoute({ params }: Props) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<DocumentLoading />}>
       <DocumentContent params={params} />
     </Suspense>
   );

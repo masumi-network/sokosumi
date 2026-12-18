@@ -5517,6 +5517,9 @@ const projectSeoAnalysisBatchSchemaResponseTransformer = (data: any) => {
 
 const projectSeoActiveCheckSchemaResponseTransformer = (data: any) => {
     data.createdAt = new Date(data.createdAt);
+    if (data.progress) {
+        data.progress.estimatedFinishAt = new Date(data.progress.estimatedFinishAt);
+    }
     return data;
 };
 
@@ -8922,7 +8925,9 @@ const calendarConnectionSchemaResponseTransformer = (data: any) => {
     if (data.connectedAt) {
         data.connectedAt = new Date(data.connectedAt);
     }
-    data.sync = calendarSyncSchemaResponseTransformer(data.sync);
+    if (data.sync) {
+        data.sync = calendarSyncSchemaResponseTransformer(data.sync);
+    }
     return data;
 };
 

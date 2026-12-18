@@ -54,7 +54,10 @@ export function NewsletterSignup({
           "bg-card text-card-foreground min-w-0 rounded-lg border",
           PADDING[brand.spacing ?? "normal"],
         )}
-        style={{ color: brand.primaryColor }}
+        style={{
+          backgroundColor: brand.backgroundColor,
+          color: brand.primaryColor,
+        }}
       >
         <div className="mx-auto max-w-md space-y-6">
           <div

@@ -149,10 +149,7 @@ export function SeoProductCompetitors({ model }: { model: SeoWorkspaceModel }) {
       {!siteShare && sitePriceModelKey ? (
         <p
           data-testid="seo-product-site-pricing"
-          className={cn(
-            HOLDER_ITEM_CLASS,
-            "text-muted-foreground px-4 py-2.5 text-xs",
-          )}
+          className="text-muted-foreground px-2 pb-1 text-xs"
         >
           {t("competitors.productSitePricing", {
             model: t(sitePriceModelKey),

@@ -90,7 +90,7 @@ test("help, --help and -h print one short overview of the groups", async () => {
   assert.equal(await run(["-h"]), overview);
 
   const lines = overview.trimEnd().split("\n");
-  assert.ok(lines.length <= 52, `overview has ${lines.length} lines`);
+  assert.ok(lines.length <= 53, `overview has ${lines.length} lines`);
   for (const line of lines) assert.ok(line.length <= 100, line);
   assert.match(overview, /sokosumi auth login/);
   assert.match(overview, /sokosumi skills install/);

@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { CHAT_WELCOME_PATH } from "@/app/chat/utils/chat-route-base";
 import { useRouterRedirect } from "@/hooks/effects/use-router-redirect";
 import { useIsMobileMedia } from "@/hooks/use-mobile";
@@ -13,4 +14,9 @@ import { useIsMobileMedia } from "@/hooks/use-mobile";
 export function WideScreenHomeRedirect() {
   useRouterRedirect(useIsMobileMedia() === false ? CHAT_WELCOME_PATH : null);
   return null;
+}
+
+export function ChatRoomsMobileHeading() {
+  const tNav = useTranslations("App.Channels.MobileNav");
+  return <h1 className="sr-only">{tNav("chats")}</h1>;
 }

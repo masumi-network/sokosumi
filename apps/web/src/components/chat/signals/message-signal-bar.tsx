@@ -601,7 +601,7 @@ function TagEditor({
           type="button"
           aria-label={t("editTags")}
           title={t("editTags")}
-          className="text-muted-foreground hover:text-foreground grid size-6 shrink-0 place-items-center rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
+          className="text-muted-foreground hover:text-foreground hit-area focus-visible:ring-ring grid size-6 shrink-0 place-items-center rounded-md opacity-0 outline-hidden group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
           data-testid="message-signal-edit"
         >
           <Tags className="size-3.5" aria-hidden />

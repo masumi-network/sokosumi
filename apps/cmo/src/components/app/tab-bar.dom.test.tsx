@@ -38,9 +38,9 @@ const tabs = () =>
     (tab) => tab.textContent,
   );
 
-it("puts Today, Calendar, Results, Tools and Account under the thumb", async () => {
+it("keeps the four destinations in the bottom bar and Account in the header", async () => {
   await act(async () => root.render(<FixtureApp view="today" />));
-  expect(tabs()).toEqual(["2Today", "Calendar", "Results", "Tools", "Account"]);
+  expect(tabs()).toEqual(["2Today", "Calendar", "Results", "Tools"]);
   expect(container.querySelector(".tabbar .tab.active")?.textContent).toBe(
     "2Today",
   );
@@ -49,10 +49,13 @@ it("puts Today, Calendar, Results, Tools and Account under the thumb", async () 
 it("opens Settings from Account, and closes on a pick or Escape", async () => {
   await act(async () => root.render(<FixtureApp view="today" />));
   const more = container.querySelector<HTMLButtonElement>(
-    ".tabbar > button.tab",
+    '.phonebar button[aria-label="Account"]',
   );
   await act(async () => more?.click());
   expect(more?.getAttribute("aria-expanded")).toBe("true");
+  expect(
+    container.querySelector(".tabbar-more")?.contains(document.activeElement),
+  ).toBe(true);
   const links = [
     ...container.querySelectorAll<HTMLAnchorElement>(".tabbar-more a"),
   ];
@@ -71,9 +74,7 @@ it("opens Settings from Account, and closes on a pick or Escape", async () => {
     [...container.querySelectorAll(".page-body h3")].map((h) => h.textContent),
   ).toContain("Connected channels");
   // A page under More marks More as where you are.
-  expect(container.querySelector(".tabbar .tab.active")?.textContent).toBe(
-    "Account",
-  );
+  expect(more?.classList.contains("active")).toBe(true);
 
   await act(async () => more?.click());
   await act(async () => {

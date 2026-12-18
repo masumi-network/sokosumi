@@ -84,16 +84,6 @@ export function SeoAgentChartSwitch({
   );
 }
 
-/** Whether the Agent tab has a picture to show, so a card can offer it before drawing it. */
-export function seoAgentGraphicAvailable(
-  model: Pick<SeoWorkspaceModel, "data">,
-) {
-  return Boolean(
-    seoAgentClicks(model) ||
-      seoKeywordDemand(model.data, DEMAND_ROWS).rows.length,
-  );
-}
-
 export function SeoAgentGraphics({ model }: { model: SeoWorkspaceModel }) {
   const t = useTranslations("App.Seo");
   const format = useFormatter();

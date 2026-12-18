@@ -352,7 +352,26 @@ function actionsFor(overrides: Partial<OnboardingActions> = {}) {
   } satisfies OnboardingActions;
 }
 
-it("offers both Google sources during Research without blocking the questions", async () => {
+it("does not ask for Google while Cuso reads: that waits for Launch", async () => {
+  const overview = asking();
+  overview.measurement = overview.measurement.map((source) => ({
+    ...source,
+    status: "none",
+  }));
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={overview}
+        messages={[]}
+        actions={actionsFor()}
+      />,
+    ),
+  );
+  expect(container.querySelector("dialog[open]")).toBeNull();
+  expect(text()).not.toContain("Connect Google");
+});
+
+it("offers both Google sources to a founder back from Google, without blocking the questions", async () => {
   const overview = asking();
   overview.measurement = overview.measurement.map((source) => ({
     ...source,
@@ -367,12 +386,11 @@ it("offers both Google sources during Research without blocking the questions", 
       <OnboardingFlow
         overview={overview}
         messages={[]}
+        googleSetup={{ error: null }}
         actions={actionsFor({ connectMeasurement })}
       />,
     ),
   );
-  expect(container.querySelector("dialog[open]")).toBeNull();
-  await press("Connect Google");
   const dialog = container.querySelector("dialog[open]");
   expect(dialog?.textContent).not.toContain("Shopify");
   const choices = dialog?.querySelectorAll<HTMLInputElement>(
@@ -404,11 +422,11 @@ it("reuses Analytics and offers only the missing Search Console connection", asy
       <OnboardingFlow
         overview={overview}
         messages={[]}
+        googleSetup={{ error: null }}
         actions={actionsFor({ connectMeasurement })}
       />,
     ),
   );
-  await press("Connect Google Search Console");
   const dialog = container.querySelector("dialog[open]");
   expect(dialog?.textContent).toContain("Connected");
   expect(dialog?.querySelectorAll('input[name="setupGoogle"]')).toHaveLength(1);

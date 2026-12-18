@@ -14,16 +14,11 @@ import {
   useSeoResultFormatter,
   useSeoResultTranslations,
 } from "@/i18n/use-seo-result-translations";
-import {
-  SEO_INLINE_CHAT_INPUT_ID,
-  type SeoChatThreadMessage,
-  SeoInlineChat,
-} from "./seo-chat-panel";
+import { type SeoChatThreadMessage, SeoInlineChat } from "./seo-chat-panel";
 import { seoRankingSiteCount } from "./seo-competitors-model";
 import { seoOverviewModel } from "./seo-overview-model";
 import { SeoPlanBriefBubble } from "./seo-plan-brief-bubble";
 import {
-  type SeoPlanLeverSummary,
   type SeoPlanMessageModel,
   seoPlanMessage,
   seoPreviousPlanReport,
@@ -113,51 +108,6 @@ export function SeoPlanMessage({
         }
       : undefined;
 
-  const focusInlineChat = () => {
-    requestAnimationFrame(() => {
-      const field = document.getElementById(SEO_INLINE_CHAT_INPUT_ID);
-      if (field instanceof HTMLTextAreaElement) {
-        field.focus();
-        field.scrollIntoView({
-          behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)")
-            .matches
-            ? "auto"
-            : "smooth",
-          block: "nearest",
-        });
-      }
-    });
-  };
-
-  const askQuestion =
-    model.data.auditId &&
-    planChatContext &&
-    report?.auditPlanAudience !== "task"
-      ? (question: string) => {
-          model.openChat(question, planChatContext, { openSheet: false });
-          focusInlineChat();
-        }
-      : undefined;
-
-  const askAboutLever =
-    model.data.auditId && planChatContext
-      ? (lever: SeoPlanLeverSummary) => {
-          const leverName = ui(`planMessage.levers.${lever.lever}`);
-          const draft =
-            report?.auditPlanAudience === "task"
-              ? ui("planMessage.discuss")
-              : lever.status === "in_plan"
-                ? ui("planMessage.posture.askActiveLeverDraft", {
-                    lever: leverName,
-                  })
-                : ui("planMessage.posture.askLeverDraft", {
-                    lever: leverName,
-                  });
-          model.openChat(draft, planChatContext, { openSheet: false });
-          focusInlineChat();
-        }
-      : undefined;
-
   const picker =
     options.length > 1 ? (
       <div className="min-w-0 max-w-full">
@@ -204,8 +154,6 @@ export function SeoPlanMessage({
       previousReport={seoPreviousPlanReport(selected.reports, report)}
       titleRef={titleRef}
       searchFigures={searchFigures}
-      onAskQuestion={askQuestion}
-      onAskLever={askAboutLever}
       planControls={{
         evidence: evidenceParts.length > 0 ? evidenceParts.join(" · ") : null,
         picker,

@@ -14,6 +14,10 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
+  HOLDER_CLASS,
+  HOLDER_ITEM_CLASS,
+} from "@/components/ui/holder-surface";
+import {
   Table,
   TableBody,
   TableCell,
@@ -27,6 +31,7 @@ import type {
   AdminUserOverviewItem,
   AdminUserOverviewPage,
 } from "@/lib/services/admin-user.service";
+import { cn } from "@/lib/utils";
 import { formatCreditsForDisplay } from "@/lib/utils/credits";
 import { previewSearchHits } from "@/lib/utils/page-search";
 
@@ -143,84 +148,86 @@ export function UserList({ initialPage }: UserListProps) {
       {shownUsers.length === 0 ? (
         <p className="text-muted-foreground text-sm">{t("empty")}</p>
       ) : (
-        <div
-          className="relative overflow-hidden rounded-lg border"
-          aria-busy={isPending}
-        >
-          <SearchResultsLoadingBar loading={rowsStale} />
-          <Table className={searchResultsClass(rowsStale)}>
-            <TableHeader className="bg-card-background">
-              <TableRow>
-                <TableHead className="pl-4">{t("user")}</TableHead>
-                <TableHead className="text-right">{t("credits")}</TableHead>
-                <TableHead>{t("subscription")}</TableHead>
-                <TableHead className="text-right">
-                  {t("startedTasks")}
-                </TableHead>
-                <TableHead>{t("registered")}</TableHead>
-                <TableHead className="pr-4 text-right">
-                  {t("actions")}
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {shownUsers.map((user) => (
-                <TableRow key={user.id}>
-                  <TableCell className="pl-4">
-                    <Link
-                      href={`/admin/users/${encodeURIComponent(user.id)}`}
-                      className="flex flex-col hover:underline"
-                    >
-                      <span className="font-medium">{user.name}</span>
-                      <span className="text-muted-foreground text-xs">
-                        {user.email}
-                      </span>
-                    </Link>
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {formatter.number(formatCreditsForDisplay(user.credits))}
-                  </TableCell>
-                  <TableCell>
-                    {user.subscriptionPlan ? (
-                      <span className="flex items-center gap-2">
-                        <span>{user.subscriptionPlan}</span>
-                        {user.subscriptionStatus ? (
-                          <Badge
-                            variant={
-                              user.subscriptionStatus === "active"
-                                ? "default"
-                                : "secondary"
-                            }
-                          >
-                            {user.subscriptionStatus}
-                          </Badge>
-                        ) : null}
-                      </span>
-                    ) : (
-                      <span className="text-muted-foreground">—</span>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {formatter.number(user.startedTaskCount)}
-                  </TableCell>
-                  <TableCell>
-                    {formatter.dateTime(user.createdAt, {
-                      dateStyle: "medium",
-                    })}
-                  </TableCell>
-                  <TableCell className="pr-4 text-right">
-                    {user.isAdmin ? null : (
-                      <ImpersonateUserDialog
-                        userId={user.id}
-                        name={user.name}
-                        email={user.email}
-                      />
-                    )}
-                  </TableCell>
+        <div className={HOLDER_CLASS}>
+          <div
+            className={cn(HOLDER_ITEM_CLASS, "relative overflow-hidden")}
+            aria-busy={isPending}
+          >
+            <SearchResultsLoadingBar loading={rowsStale} />
+            <Table className={searchResultsClass(rowsStale)}>
+              <TableHeader className="bg-card-background">
+                <TableRow>
+                  <TableHead className="pl-4">{t("user")}</TableHead>
+                  <TableHead className="text-right">{t("credits")}</TableHead>
+                  <TableHead>{t("subscription")}</TableHead>
+                  <TableHead className="text-right">
+                    {t("startedTasks")}
+                  </TableHead>
+                  <TableHead>{t("registered")}</TableHead>
+                  <TableHead className="pr-4 text-right">
+                    {t("actions")}
+                  </TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {shownUsers.map((user) => (
+                  <TableRow key={user.id}>
+                    <TableCell className="pl-4">
+                      <Link
+                        href={`/admin/users/${encodeURIComponent(user.id)}`}
+                        className="flex flex-col hover:underline"
+                      >
+                        <span className="font-medium">{user.name}</span>
+                        <span className="text-muted-foreground text-xs">
+                          {user.email}
+                        </span>
+                      </Link>
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatter.number(formatCreditsForDisplay(user.credits))}
+                    </TableCell>
+                    <TableCell>
+                      {user.subscriptionPlan ? (
+                        <span className="flex items-center gap-2">
+                          <span>{user.subscriptionPlan}</span>
+                          {user.subscriptionStatus ? (
+                            <Badge
+                              variant={
+                                user.subscriptionStatus === "active"
+                                  ? "default"
+                                  : "secondary"
+                              }
+                            >
+                              {user.subscriptionStatus}
+                            </Badge>
+                          ) : null}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatter.number(user.startedTaskCount)}
+                    </TableCell>
+                    <TableCell>
+                      {formatter.dateTime(user.createdAt, {
+                        dateStyle: "medium",
+                      })}
+                    </TableCell>
+                    <TableCell className="pr-4 text-right">
+                      {user.isAdmin ? null : (
+                        <ImpersonateUserDialog
+                          userId={user.id}
+                          name={user.name}
+                          email={user.email}
+                        />
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
         </div>
       )}
 

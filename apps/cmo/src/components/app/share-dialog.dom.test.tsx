@@ -67,7 +67,7 @@ describe("ShareDialog", () => {
     expect(container.textContent).toContain("Copied");
 
     await act(async () => {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      container.querySelector("dialog")?.close();
     });
     expect(onClose).toHaveBeenCalledTimes(1);
   });

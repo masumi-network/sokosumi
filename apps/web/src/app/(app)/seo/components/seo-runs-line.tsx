@@ -13,20 +13,21 @@ import type { seoRunProgress } from "./seo-setup-model";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 /**
- * One stop of the timeline. The line runs through the middle of its dot, 16 px from the top. Every label stays on
- * one line: a stop is at least as wide as its label, so a line with one wrapped stop no longer looks broken. A phone
- * line scrolls, so its stops keep the full 10rem; a wide line with many stops shares the room, then scrolls.
+ * One stop of the timeline: a one-line pill, so the whole line is one row high. The line runs behind the pills,
+ * through their middle; a pill's fill cuts it. Every label stays on one line: a stop is at least as wide as its
+ * label. A wide line with many stops shares the room, then scrolls.
  */
-const STOP_CLASS =
-  "relative flex min-w-max flex-1 self-stretch max-sm:min-w-40 flex-col items-center text-center";
-const LINE_CLASS = "absolute top-4 h-0 border-t";
+const STOP_CLASS = "flex min-w-max flex-1 items-center first:flex-none";
+const LINE_CLASS = "border-border h-0 min-w-4 flex-1 border-t";
 /** A day of the line: muted, bright while pressed. Clicking selects directly without an intermediate popup. */
 const STOP_BUTTON_CLASS =
-  "group text-muted-foreground hover:text-foreground hover:bg-card-background aria-pressed:bg-card-background aria-pressed:text-foreground focus-visible:ring-ring press relative flex min-h-18 w-full max-w-40 min-w-max flex-1 flex-col items-center justify-start rounded-md border border-transparent px-3 py-2.5 transition-colors outline-none focus-visible:ring-2 aria-pressed:border-border aria-pressed:font-medium aria-pressed:shadow-xs";
+  "group text-muted-foreground hover:text-foreground hover:bg-card-background aria-pressed:bg-card-background aria-pressed:text-foreground focus-visible:ring-ring press flex h-7 min-w-max items-center gap-1.5 rounded-full border border-transparent px-2.5 whitespace-nowrap transition-colors outline-none focus-visible:ring-2 aria-pressed:font-medium max-sm:min-h-11";
 
-/** A tag in a top corner of a stop, centred on the line. Its fill cuts the line as the dot ring does. */
-const TAG_CLASS =
-  "bg-background group-hover:bg-card-background group-aria-pressed:bg-card-background absolute top-2 rounded-sm px-1 text-2xs leading-4 font-normal whitespace-nowrap tabular-nums transition-colors duration-150 motion-reduce:transition-none";
+/** The new or solved count beside a stop's count. */
+const TAG_CLASS = "text-2xs font-normal whitespace-nowrap tabular-nums";
+/** A stop that is not a day to pick: the check in flight, or the next scheduled one. */
+const STATIC_STOP_CLASS =
+  "flex h-7 items-center gap-1.5 rounded-full px-2.5 whitespace-nowrap";
 
 type HoverNodes = ComponentProps<typeof SeoRunDayHover>["nodes"];
 
@@ -40,7 +41,6 @@ export function SeoRunsLine({
   newestRef,
   stops,
   countDays,
-  deltaOf,
   actionChangeOf,
   partialDays,
   batches,
@@ -62,7 +62,6 @@ export function SeoRunsLine({
   stops: SeoRunDay[];
   countDays: Set<string>;
   /** The change in the count since the stop before, as words; null when it is none or not comparable. */
-  deltaOf: (day: string) => string | null;
   /** New and solved recommendations against the check before; null where none or not comparable. */
   actionChangeOf: (
     day: string,
@@ -80,13 +79,13 @@ export function SeoRunsLine({
   onOpenDetails: (day: string, trigger: HTMLElement | null) => void;
   t: ReturnType<typeof useTranslations<"App.Seo">>;
 }) {
-  const running = Boolean(progress);
   return (
     <ol
       ref={line}
       role="list"
-      // On a phone the line scrolls sideways in itself, without a scroll track. The days come in from the oldest.
-      className="app-scrollbar stagger scroll-edge-x -mx-1 -mb-1 flex min-w-0 flex-1 overflow-x-auto p-1 text-sm max-sm:supports-[animation-timeline:scroll()]:[scrollbar-width:none]"
+      // Positioned, so a stop's screen-reader text scrolls inside the line and does not widen the page.
+      // On a phone the line scrolls sideways in itself, without a scroll track. The days come in from the oldest. A wide line hides the track too: it shares its row with the summary, and its edges fade where a day is cut.
+      className="app-scrollbar stagger scroll-edge-x relative flex min-w-0 flex-[1_1_28rem] overflow-x-auto px-0.5 py-1 text-sm supports-[animation-timeline:scroll()]:[scrollbar-width:none]"
       onKeyDown={(event) => {
         if (
           event.key !== "ArrowLeft" &&
@@ -122,7 +121,6 @@ export function SeoRunsLine({
       }}
     >
       {stops.map((entry, index) => {
-        const deltaLabel = deltaOf(entry.day);
         const showMetric = countDays.has(entry.day);
         // Tags only beside "N recommendations": other stops count something else.
         const actionChange =
@@ -144,24 +142,9 @@ export function SeoRunsLine({
                 : null;
         return (
           <li key={entry.day} className={STOP_CLASS}>
-            {index > 0 ? (
-              <span
-                aria-hidden
-                className={cn(LINE_CLASS, "border-border right-1/2 left-0")}
-              />
-            ) : null}
+            {index > 0 ? <span aria-hidden className={LINE_CLASS} /> : null}
             {/* The line runs on to a later day, or dashed to the check in flight or the next scheduled one: those
-            are not done. */}
-            {index < stops.length - 1 || running || next ? (
-              <span
-                aria-hidden
-                className={cn(
-                  LINE_CLASS,
-                  "border-border right-0 left-1/2",
-                  index === stops.length - 1 && "border-dashed",
-                )}
-              />
-            ) : null}
+            are not done. Each stop draws only the line that leads to it, so the dashed part belongs to those two. */}
             <SeoRunDayHover
               workspace={model.data}
               day={dayOf(entry.at)}
@@ -223,11 +206,15 @@ export function SeoRunsLine({
                 <span
                   aria-hidden
                   className={cn(
-                    // The ring in the page colour cuts the line around the dot.
-                    "ring-background group-hover:ring-card-background group-aria-pressed:ring-card-background mb-1 size-2.5 rounded-full ring-4 transition-colors duration-150 motion-reduce:transition-none",
-                    entry.selected || entry.inRange
-                      ? "bg-foreground"
-                      : "bg-muted-foreground group-hover:bg-foreground",
+                    "size-2 shrink-0 rounded-full transition-colors duration-150 motion-reduce:transition-none",
+                    // A check that is no full audit has a hollow dot: its kind is in the name, not on the line.
+                    entry.kind === "audit_full"
+                      ? entry.selected || entry.inRange
+                        ? "bg-foreground group-aria-pressed:ring-border group-aria-pressed:ring-4"
+                        : "bg-muted-foreground group-hover:bg-foreground"
+                      : entry.selected || entry.inRange
+                        ? "border-foreground border-2"
+                        : "border-muted-foreground group-hover:border-foreground border-2",
                   )}
                 />
                 <time dateTime={entry.day} className="whitespace-nowrap">
@@ -236,22 +223,33 @@ export function SeoRunsLine({
                 {entry.inRange ? (
                   <span className="sr-only">{t("runs.inRange")}</span>
                 ) : null}
-                {stopMetricLabel ? (
+                {stopMetricLabel && entry.actions !== null ? (
+                  // The count alone, and only on the picked day: a count on every stop crowds the line. The hover
+                  // preview and the name say what it counts.
+                  <span className="text-muted-foreground group-aria-pressed:text-foreground text-xs font-normal tabular-nums">
+                    <span
+                      aria-hidden
+                      className="hidden group-aria-pressed:inline"
+                    >
+                      {entry.actions}
+                    </span>
+                    <span className="sr-only">{stopMetricLabel}</span>
+                  </span>
+                ) : stopMetricLabel ? (
                   <span className="text-muted-foreground group-aria-pressed:text-foreground text-xs font-normal whitespace-nowrap tabular-nums">
                     {stopMetricLabel}
                   </span>
                 ) : (
-                  <span className="text-muted-foreground text-xs font-normal">
+                  // The hollow dot shows the kind; the picked day spells it out.
+                  <span className="text-muted-foreground sr-only text-xs font-normal group-aria-pressed:not-sr-only">
                     {t("runs.stopKind", { kind: entry.kind })}
                   </span>
                 )}
-                {stopMetricLabel && deltaLabel ? (
-                  <span className="text-muted-foreground text-2xs font-normal tabular-nums">
-                    {deltaLabel}
-                  </span>
-                ) : null}
                 {actionChange?.newCount ? (
-                  <span className={cn(TAG_CLASS, "text-foreground end-1")}>
+                  <span
+                    data-stop-tag
+                    className={cn(TAG_CLASS, "text-foreground")}
+                  >
                     <span aria-hidden>
                       {t("runs.actionsNew", { count: actionChange.newCount })}
                     </span>
@@ -264,7 +262,8 @@ export function SeoRunsLine({
                 ) : null}
                 {actionChange?.solvedCount ? (
                   <span
-                    className={cn(TAG_CLASS, "text-status-success start-1")}
+                    data-stop-tag
+                    className={cn(TAG_CLASS, "text-status-success")}
                   >
                     <span aria-hidden>
                       {t("runs.actionsSolved", {
@@ -297,26 +296,17 @@ export function SeoRunsLine({
         <li className={STOP_CLASS}>
           {stops.length ? (
             // Dashed: the run is not done.
-            <span
-              aria-hidden
-              className={cn(
-                LINE_CLASS,
-                "border-border right-1/2 left-0 border-dashed",
-              )}
-            />
-          ) : null}
-          {next ? (
-            <span
-              aria-hidden
-              className={cn(
-                LINE_CLASS,
-                "border-border right-0 left-1/2 border-dashed",
-              )}
-            />
+            <span aria-hidden className={cn(LINE_CLASS, "border-dashed")} />
           ) : null}
           <span
+            // The late state shows as a colour only: the pointer gets its words too.
+            title={
+              progress.late && !progress.minutesLeft
+                ? t("runs.late")
+                : undefined
+            }
             className={cn(
-              "relative flex min-h-18 flex-1 flex-col items-center justify-start border border-transparent px-3 py-2.5",
+              STATIC_STOP_CLASS,
               progress.queued && "text-muted-foreground",
             )}
           >
@@ -325,25 +315,32 @@ export function SeoRunsLine({
               // Yellow is a fill under a dark glyph: as text on white it does not show.
               <CircleAlert
                 aria-hidden
-                className="bg-semantic-warning text-semantic-warning-foreground -mt-[3px] mb-[1px] size-4 rounded-full"
+                className="bg-semantic-warning text-semantic-warning-foreground size-4 shrink-0 rounded-full"
               />
             ) : progress.queued ? (
               // Accepted, not started: a hollow dashed dot, no spinner and no estimate.
               <span
                 aria-hidden
-                className="border-muted-foreground bg-background ring-background mb-1 size-2.5 rounded-full border border-dashed ring-4"
+                className="border-muted-foreground size-2 shrink-0 rounded-full border border-dashed"
               />
             ) : (
               <Loader2
                 aria-hidden
-                className="bg-background -mt-[3px] mb-[1px] size-4 animate-spin rounded-full motion-reduce:animate-pulse"
+                className={cn(
+                  "size-3.5 shrink-0 animate-spin motion-reduce:animate-pulse",
+                  progress.late &&
+                    !progress.minutesLeft &&
+                    "text-status-warning",
+                )}
               />
             )}
             {progress.needsAttention
               ? t("setup.checkAttentionBadge")
               : progress.queued
                 ? t("runs.queued")
-                : t("runs.running")}
+                : progress.stage && progress.share !== null
+                  ? `${Math.round(progress.share * 100)}% · ${t(`setup.stage.${progress.stage}`)}`
+                  : t("runs.running")}
             {progress.needsAttention && progress.taskId ? (
               <Link
                 href={taskHref({
@@ -357,7 +354,13 @@ export function SeoRunsLine({
               </Link>
             ) : null}
             {progress.minutesLeft || progress.late ? (
-              <span className="text-muted-foreground text-xs">
+              // A late check says so in its name and in the warning colour of its spinner: the words crowd the line.
+              <span
+                className={cn(
+                  "text-muted-foreground text-xs",
+                  !progress.minutesLeft && "sr-only",
+                )}
+              >
                 {progress.minutesLeft
                   ? t("runs.left", { minutes: progress.minutesLeft })
                   : t("runs.late")}
@@ -373,17 +376,11 @@ export function SeoRunsLine({
       {next ? (
         // The next check a schedule starts: an open dot at the dashed end, not a day to pick.
         <li className={STOP_CLASS}>
-          <span
-            aria-hidden
-            className={cn(
-              LINE_CLASS,
-              "border-border right-1/2 left-0 border-dashed",
-            )}
-          />
-          <span className="text-muted-foreground relative flex min-h-18 flex-1 flex-col items-center justify-start border border-transparent px-3 py-2.5">
+          <span aria-hidden className={cn(LINE_CLASS, "border-dashed")} />
+          <span className={cn(STATIC_STOP_CLASS, "text-muted-foreground")}>
             <span
               aria-hidden
-              className="border-muted-foreground bg-background ring-background mb-1 size-2.5 rounded-full border ring-4"
+              className="border-muted-foreground size-2 shrink-0 rounded-full border"
             />
             {/* The UTC day, as on every stop: a local day could read as the day of the newest check. */}
             <time dateTime={next.toISOString().slice(0, 10)}>

@@ -46,6 +46,26 @@
       "mcp": false,
       "reason": "Admin back office stays off MCP."
     },
+    "GET /admin/cmo-review/queue": {
+      "cli": "cmo-review queue",
+      "mcp": false,
+      "reason": "Admin back office stays off MCP."
+    },
+    "POST /admin/cmo-review/{postId}/approve": {
+      "cli": "cmo-review approve",
+      "mcp": false,
+      "reason": "Admin back office stays off MCP."
+    },
+    "POST /admin/cmo-review/{postId}/rewrite": {
+      "cli": "cmo-review rewrite",
+      "mcp": false,
+      "reason": "Admin back office stays off MCP."
+    },
+    "POST /admin/cmo-review/{postId}/regenerate": {
+      "cli": "cmo-review regenerate",
+      "mcp": false,
+      "reason": "Admin back office stays off MCP."
+    },
     "POST /admin/evals/tick": {
       "cli": "evals run",
       "mcp": false,

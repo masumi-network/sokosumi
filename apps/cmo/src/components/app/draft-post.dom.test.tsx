@@ -91,6 +91,28 @@ async function press(label: string) {
 }
 
 describe("DraftPost", () => {
+  it("keeps local edits separate when a poll replaces the revision", async () => {
+    const drafts = actions();
+    await act(async () =>
+      root.render(<DraftPost draft={draft()} actions={drafts} />),
+    );
+    await press("Edit");
+    const box = host.querySelector("textarea");
+    await act(async () =>
+      root.render(
+        <DraftPost
+          draft={draft({ revision: 4, text: "New version" })}
+          actions={drafts}
+        />,
+      ),
+    );
+    expect(box?.value).toBe(draft().text);
+    expect(host.querySelector("details")?.textContent).toContain("New version");
+    await press("Save");
+    expect(drafts.edit).not.toHaveBeenCalled();
+    await press("Discard and reload");
+    expect(host.textContent).toContain("New version");
+  });
   it("plays the video and approves the draft as it was shown", async () => {
     const drafts = actions();
     await act(async () =>
