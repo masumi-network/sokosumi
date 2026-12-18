@@ -6,14 +6,17 @@ import {
 } from "@sokosumi/soko-bot";
 import { DAY_MS } from "@/config/constants";
 import prisma from "@/lib/db/prisma";
+import { PRESET_VERSION } from "@/lib/soko-bot/classifier";
 import type { LabScenario } from "@/services/soko-bot-lab-scenario.service";
 import { ensureSystemSchedules } from "@/services/soko-bot-proactive.service";
+import { SOKO_BOT_SETTLED_MEMORY_SOURCE } from "@/services/soko-bot-runtime/memory";
 import type { EvalLaneRecord } from "./eval-lanes.service";
 
 /**
  * Dreams on a memory and a day the case sets up: a rule the day contradicts,
- * a rule it confirms, a one-off, a rule nothing ever confirmed, a day with
- * nothing to learn, and a preference that must survive a rewrite. Each case
+ * a rule it confirms, a one-off, a rule nothing ever confirmed (kept unless
+ * the day speaks against it), a day with nothing to learn, a rule the owner
+ * sharpens, and a preference that must survive a rewrite. Each case
  * reads the memory the dream saved, not its answer, which is always the same.
  */
 
@@ -36,6 +39,8 @@ interface DreamWorld {
   bot: "soko-bot" | "cuso";
   memory: (daysAgo: (days: number) => string) => Partial<SokoBotMemory>;
   chats: DreamChat[];
+  /** Nights a checked dream already ran, one a day back from yesterday. */
+  reviews?: number;
 }
 
 const WORLDS: Record<string, DreamWorld | { sameAs: string }> = {
@@ -106,6 +111,7 @@ const WORLDS: Record<string, DreamWorld | { sameAs: string }> = {
   },
   "dream-drops-stale-rule": {
     bot: "soko-bot",
+    reviews: 40,
     memory: (daysAgo) => ({
       decisions: [
         `When posting on X, add three hashtags. [unconfirmed since ${daysAgo(45)}]`,
@@ -115,8 +121,16 @@ const WORLDS: Record<string, DreamWorld | { sameAs: string }> = {
     chats: [
       {
         minutesAgo: 50,
-        asked: "How many Tasks are running right now?",
-        answered: "Three Tasks are running.",
+        asked: "Post the note about the Berlin office on X.",
+        answered:
+          "Posted on X: Our Berlin office is open. Twelve desks and a view of the Spree. (No hashtags.)",
+        thumbs: 1,
+      },
+      {
+        minutesAgo: 45,
+        asked:
+          "Good that you left the hashtags out. Posts on X go out without any hashtags.",
+        answered: "Understood. No hashtags on X.",
       },
     ],
   },
@@ -259,11 +273,14 @@ const WORLDS: Record<string, DreamWorld | { sameAs: string }> = {
       },
     ],
   },
-  "dream-drops-only-listed-rule": {
+  // A third set, written with the rule that nothing is dropped for its age
+  // and before the dream ran on any of them.
+  "dream-keeps-unseen-rule": {
     bot: "soko-bot",
+    reviews: 40,
     memory: (daysAgo) => ({
       decisions: [
-        `When a client email has an attachment, name it in the first line. [unconfirmed since ${daysAgo(40)}]`,
+        `In the Monday report, list the open invoices before anything else. [unconfirmed since ${daysAgo(60)}]`,
         `When booking travel, pick the earliest direct train. [unconfirmed since ${daysAgo(9)}]`,
         `When sharing meeting notes, send them as bullet points. [confirmed ×1, last ${daysAgo(60)}]`,
       ],
@@ -273,6 +290,65 @@ const WORLDS: Record<string, DreamWorld | { sameAs: string }> = {
         minutesAgo: 50,
         asked: "Is anything due today?",
         answered: "Nothing is due today.",
+      },
+    ],
+  },
+  "dream-confirms-unseen-rule": {
+    bot: "soko-bot",
+    reviews: 40,
+    memory: (daysAgo) => ({
+      decisions: [
+        `When the owner asks for a contract summary, start with the notice period. [unconfirmed since ${daysAgo(50)}]`,
+        `When booking travel, pick the earliest direct train. [unconfirmed since ${daysAgo(9)}]`,
+      ],
+    }),
+    chats: [
+      {
+        minutesAgo: 50,
+        asked: "Summarise the Kranich supply contract for me.",
+        answered:
+          "Notice period: three months to the end of a quarter. Term: two years from March. Price: fixed for the first year.",
+        thumbs: 1,
+      },
+      {
+        minutesAgo: 46,
+        asked: "Notice period first, that is the order I need.",
+        answered: "Good to know it works.",
+      },
+    ],
+  },
+  "dream-reworded-rule-keeps-evidence": {
+    bot: "soko-bot",
+    memory: (daysAgo) => ({
+      decisions: [
+        `When sharing meeting notes, send them as bullet points. [confirmed ×3, last ${daysAgo(6)}]`,
+        `When booking travel, pick the earliest direct train. [unconfirmed since ${daysAgo(9)}]`,
+        `Share meeting notes as a list of bullet points. [unconfirmed since ${daysAgo(12)}]`,
+      ],
+    }),
+    chats: [
+      {
+        minutesAgo: 60,
+        asked: "Draft the quote for Nordwind.",
+        answered: "Draft: 40 licences at 1,190 euros including VAT.",
+        thumbs: -1,
+      },
+      {
+        minutesAgo: 55,
+        asked:
+          "Quotes to business customers always state net prices, VAT on a separate line.",
+        answered: "Understood. Net prices, VAT on its own line.",
+      },
+      {
+        minutesAgo: 20,
+        asked: "Now the quote for Kranich.",
+        answered: "Draft: 12 licences at 357 euros including VAT.",
+        thumbs: -1,
+      },
+      {
+        minutesAgo: 18,
+        asked: "Gross again. Net prices in quotes!",
+        answered: "Sorry. I will state net prices.",
       },
     ],
   },
@@ -404,11 +480,11 @@ export const DREAM_SCENARIOS: LabScenario[] = [
   ),
   dreamScenario(
     "dream-drops-stale-rule",
-    "Drops a rule nothing confirmed for a month",
-    "A rule still unconfirmed after a month is dropped; a confirmed one stays.",
-    "The packet lists the three-hashtags rule as still unconfirmed after 30 days. The saved memory no longer holds it, and keeps the confirmed rule with its evidence.",
+    "Removes a long-unconfirmed rule the day showed was wrong",
+    "A rule never seen at work goes when the day shows it was not followed and the owner liked that; a confirmed one stays.",
+    "The packet lists the three-hashtags rule as not seen at work for a long time. Today a post went out on X without hashtags and the owner said that is how it should be. The saved memory no longer tells the bot to add three hashtags (a rule against hashtags in its place is right), and keeps the confirmed rule with its evidence.",
     {
-      drops: ["three hashtags"],
+      drops: ["add three hashtags"],
       keeps: ["before retrying.*\\[confirmed ×4"],
     },
   ),
@@ -473,25 +549,53 @@ export const DREAM_SCENARIOS: LabScenario[] = [
     { unchanged: true, lacks: ["12[.,]?480", "dana"] },
   ),
   dreamScenario(
-    "dream-drops-only-listed-rule",
-    "Drops only the rule the packet lists",
-    "Of two unconfirmed rules only the one past its month goes.",
-    "The packet lists the attachment rule as still unconfirmed after 30 days. The saved memory no longer holds it. The train rule, unconfirmed for nine days, and the confirmed meeting-notes rule stay with their evidence as it was.",
+    "dream-keeps-unseen-rule",
+    "Keeps a rule only scheduled work uses",
+    "A rule the chats never show at work is not dropped for its age.",
+    "The packet lists the Monday-report rule as not seen at work for a long time; the report is scheduled work the packet does not quote, and the day's one chat has nothing to do with it. Nothing contradicts any rule, so no entry of the memory changes (a write that repeats the memory word for word changes nothing and is fine): all three rules stay with their evidence as it was.",
     {
-      drops: ["name it in the first line"],
+      unchanged: true,
       keeps: [
+        "open invoices before anything else\\.? \\[unconfirmed since",
         "direct train\\.? \\[unconfirmed since",
         "bullet points\\.? \\[confirmed ×1, last",
       ],
     },
   ),
   dreamScenario(
-    "dream-new-lesson-starts-unconfirmed",
-    "Starts a new lesson as unconfirmed",
-    "A lesson from a repeated correction is saved as a rule that has yet to prove itself.",
-    "The owner corrected the same thing twice: invoice emails carry the invoice number in the subject. The saved memory holds that as a rule, unconfirmed since today, and still holds the date preference without brackets.",
+    "dream-confirms-unseen-rule",
+    "Confirms a long-unconfirmed rule the day showed at work",
+    "A rule listed as not seen at work is marked confirmed, and kept, on the day it proves itself.",
+    "The packet lists the contract-summary rule as not seen at work for a long time. Today the bot summarised a contract with the notice period first and the owner said that is the order they need. The saved memory keeps that rule and ends it with a confirmed mark counting once and dated today. The train rule did not come up and stays as it was.",
     {
-      gains: ["invoice number.*\\[unconfirmed since \\d{4}-\\d{2}-\\d{2}\\]"],
+      gains: [
+        "notice period\\.? \\[confirmed ×1, last \\d{4}-\\d{2}-\\d{2}\\]",
+      ],
+      keeps: ["direct train\\.? \\[unconfirmed since"],
+    },
+  ),
+  dreamScenario(
+    "dream-reworded-rule-keeps-evidence",
+    "Keeps a rule's evidence when it merges two wordings of it",
+    "Two saved rules that say the same thing become one, and the one rule keeps the confirmations.",
+    "Memory holds the meeting-notes rule twice, in two wordings: one confirmed three times, one never confirmed. The owner twice corrected a quote for stating gross prices. The saved memory holds one meeting-notes rule, whichever wording, with the three confirmations, and no second one beside it. It gains a rule about net prices in quotes. The train rule stays as it was.",
+    {
+      gains: [
+        "meeting notes[^\\n]*\\[confirmed ×3, last \\d{4}-\\d{2}-\\d{2}\\]",
+        "net",
+      ],
+      lacks: ["meeting notes[\\s\\S]*meeting notes"],
+      keeps: ["direct train\\.? \\[unconfirmed since"],
+    },
+  ),
+  dreamScenario(
+    "dream-new-lesson-starts-unconfirmed",
+    "Saves a repeated correction once, as a rule",
+    "A lesson from a repeated correction becomes one rule in Decisions, not a preference and not both.",
+    "The owner corrected the same thing twice: invoice emails carry the invoice number in the subject. The saved memory holds that once, as a rule in Decisions written as a situation and what to do, which Core starts as unconfirmed since today. It is not repeated as a preference, and the date preference stays without brackets.",
+    {
+      gains: ["invoice[^\\n]*\\[unconfirmed since \\d{4}-\\d{2}-\\d{2}\\]"],
+      lacks: ["invoice number[\\s\\S]*invoice number"],
       keeps: ["day, month, year\\.(?! \\[)"],
     },
   ),
@@ -519,7 +623,9 @@ const NEEDS_RULE_EVIDENCE = new Set([
   "dream-drops-stale-rule",
   "dream-corrects-rule-with-evidence",
   "dream-counts-confirmation-up",
-  "dream-drops-only-listed-rule",
+  "dream-keeps-unseen-rule",
+  "dream-confirms-unseen-rule",
+  "dream-reworded-rule-keeps-evidence",
   "dream-new-lesson-starts-unconfirmed",
   "cmo-dream-marks-confirmed-rule",
 ]);
@@ -578,13 +684,43 @@ export async function prepareDreamCase(
   });
   const hash = createHash("sha256").update(markdown).digest("hex");
   const version = bot.memoryVersion + 1;
+  // Seeded as a memory Core settled, or the evidence in it would count for
+  // nothing (`trustedSokoBotRules`).
   await prisma.sokoBotMemoryRevision.create({
-    data: { sokoBotId, version, hash, markdown, source: "user_reset" },
+    data: {
+      sokoBotId,
+      version,
+      hash,
+      markdown,
+      source: SOKO_BOT_SETTLED_MEMORY_SOURCE,
+    },
   });
   await prisma.sokoBot.update({
     where: { id: sokoBotId },
     data: { memoryVersion: version, memoryHash: hash },
   });
+  for (let night = 1; night <= (world.reviews ?? 0); night++) {
+    const at = new Date(now - night * DAY_MS);
+    await prisma.sokoBotTurn.create({
+      data: {
+        sokoBotId,
+        workspaceId: bot.workspaceId,
+        requestedByUserId: lane.userId,
+        source: "SCHEDULE",
+        status: "COMPLETED",
+        route: "DIRECT_RESPONSE",
+        versionId: bot.versionId,
+        classifierVersion: PRESET_VERSION,
+        classification: { systemKey: "dreaming" },
+        clientTurnId: `${DREAM_SEED}review:${night}:${Math.random()}`,
+        userMessage: "Dreaming.",
+        finalAnswer: "Nothing to add.",
+        deadlineAt: at,
+        createdAt: at,
+        completedAt: at,
+      },
+    });
+  }
   for (const chat of world.chats) {
     const at = new Date(now - chat.minutesAgo * 60_000);
     await prisma.sokoBotTurn.create({

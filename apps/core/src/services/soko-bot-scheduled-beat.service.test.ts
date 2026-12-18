@@ -1,4 +1,8 @@
-import { SOKO_BOT_SYSTEM_SCHEDULES } from "@sokosumi/soko-bot";
+import {
+  SOKO_BOT_GOAL_OWNERS,
+  SOKO_BOT_GOAL_OWNERS_SHARED,
+  SOKO_BOT_SYSTEM_SCHEDULES,
+} from "@sokosumi/soko-bot";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/db/database-now", () => ({ databaseNow: vi.fn() }));
@@ -23,6 +27,13 @@ describe("checkedDreamPrompt", () => {
   it("speaks of the owner to a personal bot and of the team to a shared one", () => {
     expect(checkedDreamPrompt(bot("v46"))).toContain("the owner said");
     expect(checkedDreamPrompt(bot("v46", null))).toContain("the team said");
+  });
+
+  it("names whose each goal is, like every rhythm that writes goals", () => {
+    expect(checkedDreamPrompt(bot("v46"))).toContain(SOKO_BOT_GOAL_OWNERS);
+    expect(checkedDreamPrompt(bot("v46", null))).toContain(
+      SOKO_BOT_GOAL_OWNERS_SHARED,
+    );
   });
 
   it("keeps Cuso's dream free of the assistant's stand-up", () => {

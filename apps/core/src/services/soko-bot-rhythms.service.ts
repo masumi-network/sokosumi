@@ -4,10 +4,16 @@ import type {
   SokoBotInboxMessage,
 } from "@sokosumi/soko-bot";
 import {
+  getSokoBotVersion,
   parseSokoBotMemory,
-  SOKO_BOT_STALE_RULES_HEADING,
-  SOKO_BOT_UNCONFIRMED_RULE_DAYS,
-  staleUnconfirmedSokoBotRules,
+  parseSokoBotRule,
+  SOKO_BOT_PRODUCT_VERSIONS,
+  SOKO_BOT_RULES_TO_CHECK_HEADING,
+  SOKO_BOT_UNSEEN_RULE_REVIEWS,
+  SOKO_BOT_UNSEEN_RULES_HEADING,
+  SOKO_BOT_VERSIONS,
+  sokoBotRulesToCheck,
+  unseenSokoBotRules,
   upcomingFollowUps,
 } from "@sokosumi/soko-bot";
 import {
@@ -17,6 +23,7 @@ import {
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { failOpen } from "@/lib/fail-open";
+import { PRESET_VERSION } from "@/lib/soko-bot/classifier";
 import {
   foreignTasksBlock,
   memoryTasks,
@@ -44,7 +51,11 @@ import {
 const HOUR_MS = 60 * 60 * 1_000;
 const DAY_MS = 24 * HOUR_MS;
 /** A bot a rhythm runs for; a shared bot (`userId: null`) needs its scope. */
-export type RhythmBot = ActivityStatsBot & { ingestTimezone: string };
+export type RhythmBot = ActivityStatsBot & {
+  ingestTimezone: string;
+  /** Set where the packet depends on the version (the dream's rule lists). */
+  versionId?: string | null;
+};
 
 export interface RhythmPacket {
   lines: string[];
@@ -409,20 +420,11 @@ export function chatTurnRequest(userMessage: string): string {
 async function staleMemoryLines(bot: RhythmBot, now: Date): Promise<string[]> {
   const markdown = await latestMemory(bot);
   if (!markdown) return [];
-  const memory = parseSokoBotMemory(markdown);
-  const followUps = memory.followUps;
+  const followUps = parseSokoBotMemory(markdown).followUps;
   const known = await memoryTasks([markdown], bot);
-  const localDate = new Intl.DateTimeFormat("en-CA", {
+  const weekAgo = new Intl.DateTimeFormat("en-CA", {
     timeZone: bot.ingestTimezone,
-  });
-  const weekAgo = localDate.format(new Date(now.getTime() - 7 * DAY_MS));
-  // Only a dream that checks rules writes this evidence, so no other dream
-  // ever sees the section.
-  const unconfirmed = staleUnconfirmedSokoBotRules(
-    memory.decisions,
-    localDate.format(now),
-    SOKO_BOT_UNCONFIRMED_RULE_DAYS,
-  );
+  }).format(new Date(now.getTime() - 7 * DAY_MS));
   const past = followUps.filter((entry) => {
     const date = /\b\d{4}-\d{2}-\d{2}\b/.exec(entry)?.[0];
     return !!date && date < weekAgo;
@@ -443,13 +445,75 @@ async function staleMemoryLines(bot: RhythmBot, now: Date): Promise<string[]> {
       ...onClosed.map((entry) => `- ${entry}`),
       "",
     );
-  if (unconfirmed.length > 0)
+  lines.push(...foreignTasksBlock(known));
+  return lines;
+}
+
+const CHECKED_DREAM_VERSION_IDS = [
+  ...SOKO_BOT_VERSIONS,
+  ...SOKO_BOT_PRODUCT_VERSIONS,
+]
+  .filter((version) => version.dreamChecks)
+  .map((version) => version.id);
+
+/**
+ * For a dream that checks rules (`dreamChecks`): the saved rules whose words
+ * turn up in the day's chats, to test first, and the unconfirmed rules many
+ * reviews have passed over. A review counts only when this bot's checked
+ * dream ran that night, so idle weeks and time on another version age
+ * nothing. They never start a dream: a rule's age is no material.
+ */
+async function ruleCheckLines(
+  bot: RhythmBot,
+  said: readonly string[],
+): Promise<string[]> {
+  if (!getSokoBotVersion(bot.versionId ?? null).dreamChecks) return [];
+  const markdown = await latestMemory(bot);
+  if (!markdown) return [];
+  const { decisions } = parseSokoBotMemory(markdown);
+  const waiting = decisions.flatMap((entry) => {
+    const { evidence } = parseSokoBotRule(entry);
+    return evidence?.state === "unconfirmed" ? [evidence.since] : [];
+  });
+  const oldest = waiting.toSorted()[0];
+  const reviews = oldest
+    ? await prisma.sokoBotTurn.findMany({
+        where: {
+          sokoBotId: bot.id,
+          source: "SCHEDULE",
+          status: "COMPLETED",
+          versionId: { in: CHECKED_DREAM_VERSION_IDS },
+          classifierVersion: PRESET_VERSION,
+          classification: { path: ["systemKey"], equals: "dreaming" },
+          createdAt: { gte: new Date(`${oldest}T00:00:00Z`) },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 400,
+        select: { createdAt: true },
+      })
+    : [];
+  const localDate = new Intl.DateTimeFormat("en-CA", {
+    timeZone: bot.ingestTimezone,
+  });
+  const unseen = unseenSokoBotRules(
+    decisions,
+    reviews.map((turn) => localDate.format(turn.createdAt)),
+    SOKO_BOT_UNSEEN_RULE_REVIEWS,
+  );
+  const toCheck = sokoBotRulesToCheck(decisions, said);
+  const lines: string[] = [];
+  if (toCheck.length > 0)
     lines.push(
-      `${SOKO_BOT_STALE_RULES_HEADING} after ${SOKO_BOT_UNCONFIRMED_RULE_DAYS} days`,
-      ...unconfirmed.map((entry) => `- ${entry}`),
+      SOKO_BOT_RULES_TO_CHECK_HEADING,
+      ...toCheck.map((entry) => `- ${entry}`),
       "",
     );
-  lines.push(...foreignTasksBlock(known));
+  if (unseen.length > 0)
+    lines.push(
+      SOKO_BOT_UNSEEN_RULES_HEADING,
+      ...unseen.map((entry) => `- ${entry}`),
+      "",
+    );
   return lines;
 }
 
@@ -685,6 +749,15 @@ export async function dreaming(
   );
 
   lines.push(...stale);
+  lines.push(
+    ...(await ruleCheckLines(
+      bot,
+      chats.flatMap((turn) => [
+        chatTurnRequest(turn.userMessage),
+        turn.finalAnswer ?? "",
+      ]),
+    )),
+  );
   return { lines, skip: false };
 }
 

@@ -1,6 +1,7 @@
 import {
   SOKO_BOT_SYSTEM_SCHEDULES,
   type SokoBotScenario,
+  sokoBotSystemSchedulePrompt,
 } from "@sokosumi/soko-bot";
 import {
   delegationJobReadInclude,
@@ -55,6 +56,11 @@ async function reconciled(started: {
   return started.turnId;
 }
 
+function labDreamPrompt(): string | null {
+  const dream = SOKO_BOT_SYSTEM_SCHEDULES.find((s) => s.key === "dreaming");
+  return dream ? sokoBotSystemSchedulePrompt(dream, false) : null;
+}
+
 export async function startLabScenarioTurn(
   scenario: LabScenario,
   owner: LabScenarioOwner,
@@ -85,11 +91,14 @@ export async function startLabScenarioTurn(
                 workspaceId: bot.workspaceId,
                 ingestTimezone: bot.ingestTimezone,
                 followWholeBoard: bot.followWholeBoard,
+                versionId: bot.versionId,
               },
               key: beat,
               prompt:
+                // The dream as the schedule sends it, goal owners included.
                 (beat === "dreaming"
-                  ? checkedDreamPrompt({ ...bot, userId: owner.bot.userId })
+                  ? (checkedDreamPrompt({ ...bot, userId: owner.bot.userId }) ??
+                    labDreamPrompt())
                   : null) ??
                 SOKO_BOT_SYSTEM_SCHEDULES.find((s) => s.key === beat)?.prompt ??
                 "Daily stand-up.",
