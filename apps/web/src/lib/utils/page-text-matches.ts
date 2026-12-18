@@ -44,7 +44,7 @@ export function pageTextMatches(root: HTMLElement, text: string): Range[] {
     if (!(node instanceof Element)) return;
     if (
       node.matches(
-        'script, style, svg, textarea, select, [hidden], [inert], [aria-hidden="true"], .sr-only, [role="dialog"], [role="alertdialog"], [role="menu"]',
+        'script, style, svg, textarea, select, [hidden], [inert], [aria-hidden="true"], .sr-only, [role="dialog"], [role="alertdialog"], [role="menu"], [data-page-search-toolbar]',
       )
     )
       return;

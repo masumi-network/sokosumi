@@ -75,6 +75,9 @@ export function SeoWorkspaceHeader({
       <div
         className={cn(
           "flex flex-wrap items-center gap-x-4 gap-y-2",
+          // Find opens in this row, so the row stays in view while it holds a query: the count and the steps
+          // are still at hand after a step scrolls the page. The offsets are the ones the Find row uses.
+          "has-[[data-page-search-toolbar]_input:not(:placeholder-shown)]:bg-background has-[[data-page-search-toolbar]_input:not(:placeholder-shown)]:sticky has-[[data-page-search-toolbar]_input:not(:placeholder-shown)]:-top-4 has-[[data-page-search-toolbar]_input:not(:placeholder-shown)]:z-10 md:has-[[data-page-search-toolbar]_input:not(:placeholder-shown)]:top-0",
           checksCard && !noticeShown && !model.result.isError && "mb-3",
         )}
       >
