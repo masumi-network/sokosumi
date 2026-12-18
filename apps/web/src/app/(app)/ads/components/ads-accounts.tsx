@@ -274,7 +274,7 @@ export function AdsAccounts({
           // The empty tab sits on a panel like the rest of the page (DESIGN.md, Page surfaces).
           className="bg-card-background rounded-xl p-8"
           action={connectControls}
-          description={t("emptyBody")}
+          description={t(readOnly ? "emptyReadOnlyBody" : "emptyBody")}
           title={t("emptyTitle")}
         />
       ) : (

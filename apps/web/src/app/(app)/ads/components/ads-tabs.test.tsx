@@ -29,11 +29,13 @@ function renderTabs(
     accounts = [],
     campaigns = null,
     market = null,
+    readOnly = false,
     toolbar = null,
   }: {
     accounts?: ProjectAdAccount[];
     campaigns?: React.ReactNode;
     market?: React.ReactNode;
+    readOnly?: boolean;
     toolbar?: React.ReactNode;
   } = {},
 ) {
@@ -44,6 +46,7 @@ function renderTabs(
         campaigns={campaigns}
         market={market}
         projectId="project-1"
+        readOnly={readOnly}
         toolbar={toolbar}
       />
     </NuqsTestingAdapter>,
@@ -112,6 +115,16 @@ describe("AdsTabs", () => {
     );
 
     expect(screen.getByText("accounts.emptyTitle for project-1")).toBeVisible();
+  });
+
+  it("tells a CMO Project's reader that CMO connects the accounts, with no action", () => {
+    renderTabs("", { readOnly: true });
+
+    expect(screen.getByText("campaigns.emptyReadOnlyTitle")).toBeVisible();
+    expect(screen.getByText("campaigns.emptyReadOnlyBody")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "campaigns.emptyAction" }),
+    ).toBeNull();
   });
 
   it("shows the server-rendered campaigns once an account is connected", () => {

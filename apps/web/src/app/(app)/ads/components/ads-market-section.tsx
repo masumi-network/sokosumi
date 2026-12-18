@@ -1,5 +1,6 @@
 import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
+import { EmptyState } from "@/components/common/empty-state";
 import { settleAdsLoad } from "@/lib/ads/ads-load-error";
 import { marketOptions, marketSummary } from "@/lib/ads/market";
 import { adsService } from "@/lib/services/ads.service";
@@ -48,7 +49,14 @@ export async function AdsMarketSection({
             <p className="text-muted-foreground text-sm">
               {marketSummary(profile, locale)}
             </p>
-          ) : null
+          ) : (
+            <EmptyState
+              // The empty tab sits on a panel like the rest of the page (DESIGN.md, Page surfaces).
+              className="bg-card-background rounded-xl p-8"
+              description={t("readOnlyEmptyBody")}
+              title={t("readOnlyEmptyTitle")}
+            />
+          )
         ) : (
           <AdsMarketProfile
             {...marketOptions(locale)}

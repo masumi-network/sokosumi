@@ -123,6 +123,21 @@ describe("AdsMarketSection", () => {
     expect(screen.getByTestId("results")).toBeVisible();
   });
 
+  it("says a CMO Project has no market yet, in place of a blank tab", async () => {
+    getMarketProfileMock.mockResolvedValue({ profile: null });
+
+    await renderSection(true);
+
+    expect(screen.queryByTestId("profile")).toBeNull();
+    expect(screen.getByText("No market set up yet")).toBeVisible();
+    expect(
+      screen.getByText(
+        "CMO sets this Project’s keywords, country and language. Trending keywords and competitor ads appear here once it does.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByTestId("results")).toBeNull();
+  });
+
   it("uses the user's locale", async () => {
     localeMock.mockReturnValue("de");
     getMarketProfileMock.mockResolvedValue({ profile: PROFILE });
