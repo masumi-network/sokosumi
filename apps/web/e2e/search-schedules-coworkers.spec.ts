@@ -60,7 +60,7 @@ test("a user opens a Schedule and starts a Task with a Coworker from search", as
 }, testInfo) => {
   const size = testInfo.project.name;
   const errors = collectPageErrors(page);
-  await seedCoworker();
+  const { name } = await seedCoworker();
 
   await page.goto("/schedules");
   await rejectNonEssentialCookies(page);
@@ -96,14 +96,8 @@ test("a user opens a Schedule and starts a Task with a Coworker from search", as
   const again = await openSearch(page, size, "seo");
   const coworker = again
     .getByRole("group", { name: "Coworkers" })
-    .getByRole("option", { name: / New task$/ });
+    .getByRole("option", { name: `${name} New task` });
   await expect(coworker).toBeVisible();
-  // The row's accessible name is "<Coworker> New task", its visible text
-  // without the decorative avatar letter.
-  const name = (await coworker.ariaSnapshot()).match(
-    /option "(.+) New task"/,
-  )?.[1];
-  expect(name, "the Coworker row names its Coworker").toBeTruthy();
   await expectNoSidewaysScroll(page);
 
   await press(coworker, size);

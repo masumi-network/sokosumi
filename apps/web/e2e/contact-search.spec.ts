@@ -60,7 +60,7 @@ test("a user finds a contact in search and opens it", async ({
   const size = testInfo.project.name;
   const errors = collectPageErrors(page);
 
-  // The local stack has no LLM key for background tag suggestions.
+  // The local stack has no Redis, so suggestTaskTags throws unavailable (HTTP 503).
   await page.route("**/api/tasks/tag-suggestions", (route) =>
     route.fulfill({
       status: 200,
