@@ -1,15 +1,21 @@
 import { createHash } from "node:crypto";
 import { type Prisma } from "@sokosumi/database";
 import {
+  getSokoBotVersion,
   sokoBotMemoryUpdateInputSchema as memoryUpdateInputSchema,
   parseSokoBotMemory,
   renderSokoBotMemory,
+  SOKO_BOT_UNCONFIRMED_RULE_DAYS,
+  type SokoBotMemory,
   sanitizeSokoBotMemoryMarkdown,
+  settleSokoBotRuleEvidence,
   sokoBotMemoryNotKept,
+  staleUnconfirmedSokoBotRules,
 } from "@sokosumi/soko-bot";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { persistedToolResult } from "@/lib/soko-bot/persisted-value";
+import { storedSystemKey } from "@/lib/soko-bot/system-routes";
 import { TOOL_RESULT_SHORTENED_EVENT } from "@/lib/soko-bot/tool-result-fit";
 import {
   type AuthorizedSokoBotRuntime,
@@ -88,6 +94,14 @@ async function requireWholeMemorySeen(
     );
 }
 
+function sameMemory(stored: string, markdown: string): boolean {
+  try {
+    return renderSokoBotMemory(parseSokoBotMemory(stored)) === markdown;
+  } catch {
+    return false;
+  }
+}
+
 export async function updateMemory(
   runtime: RuntimeOperations,
   authorized: AuthorizedSokoBotRuntime,
@@ -95,20 +109,17 @@ export async function updateMemory(
   toolCallId: string,
 ) {
   const input = memoryUpdateInputSchema.parse(rawInput);
-  let markdown: string;
+  let memory: SokoBotMemory;
   try {
-    markdown = renderSokoBotMemory(
-      parseSokoBotMemory(input.markdown, {
-        secretHandling: "reject",
-        unknownSections: "reject",
-      }),
-    );
+    memory = parseSokoBotMemory(input.markdown, {
+      secretHandling: "reject",
+      unknownSections: "reject",
+    });
   } catch (error) {
     throw new SokoBotRuntimeValidationError(
       error instanceof Error ? error.message : "Soko Bot memory is invalid",
     );
   }
-  const hash = hashMemory(markdown);
   const notKept = sokoBotMemoryNotKept(input.markdown);
   return serializableTransaction(async (tx) => {
     await runtime.requireMutationAuthority(
@@ -120,7 +131,7 @@ export async function updateMemory(
     await requireWholeMemorySeen(tx, authorized.turn.id);
     const bot = await tx.sokoBot.findUniqueOrThrow({
       where: { id: authorized.turn.sokoBotId },
-      select: { memoryVersion: true },
+      select: { memoryVersion: true, versionId: true, ingestTimezone: true },
     });
     if (bot.memoryVersion !== authorized.grant.memoryVersion) {
       const latestRevision =
@@ -138,6 +149,68 @@ export async function updateMemory(
       if (latestRevision?.sourceTurnId !== authorized.turn.id) {
         throw new SokoBotRuntimeConflictError("Memory changed during turn");
       }
+    }
+    const current = await tx.sokoBotMemoryRevision.findUnique({
+      where: {
+        sokoBotId_version: {
+          sokoBotId: authorized.turn.sokoBotId,
+          version: bot.memoryVersion,
+        },
+      },
+      select: { id: true, version: true, hash: true, markdown: true },
+    });
+    if (getSokoBotVersion(bot.versionId).dreamChecks) {
+      const turn = await tx.sokoBotTurn.findUnique({
+        where: { id: authorized.turn.id },
+        select: { source: true, classifierVersion: true, classification: true },
+      });
+      const today = new Intl.DateTimeFormat("en-CA", {
+        timeZone: bot.ingestTimezone,
+      }).format(new Date());
+      const dream = turn != null && storedSystemKey(turn) === "dreaming";
+      const settled = settleSokoBotRuleEvidence(
+        current ? parseSokoBotMemory(current.markdown).decisions : [],
+        memory.decisions,
+        { today, dream },
+      );
+      // The dream is told to drop these; a rule it kept without confirming
+      // it goes all the same.
+      const stale = new Set(
+        dream
+          ? staleUnconfirmedSokoBotRules(
+              settled,
+              today,
+              SOKO_BOT_UNCONFIRMED_RULE_DAYS,
+            )
+          : [],
+      );
+      memory.decisions = settled.filter((entry) => !stale.has(entry));
+    }
+    const markdown = renderSokoBotMemory(memory);
+    const hash = hashMemory(markdown);
+    // A rewrite that says what memory already says is no new revision: a
+    // dream on a day with nothing to learn leaves the history as it was.
+    if (current && !notKept.length && sameMemory(current.markdown, markdown)) {
+      const result = {
+        ...current,
+        unchanged: true,
+        note: "Your memory already says this: nothing was saved.",
+      };
+      await tx.sokoBotToolCall.update({
+        where: {
+          turnId_toolCallId: { turnId: authorized.turn.id, toolCallId },
+        },
+        data: {
+          status: "COMPLETED",
+          result: persistedToolResult(result),
+          actorBotId: authorized.turn.sokoBotId,
+          targetId: current.id,
+          disposition: "ALREADY_SATISFIED",
+          verification: "LOCAL_TRANSACTION",
+          committedAt: new Date(),
+        },
+      });
+      return result;
     }
     const version = bot.memoryVersion + 1;
     const revision = await tx.sokoBotMemoryRevision.create({

@@ -17,6 +17,7 @@ import { sokoBotControlPlane } from "@/services/soko-bot-control-plane.service";
 import { buildIngestDeltaMessageForBot } from "@/services/soko-bot-ingest.service";
 import { simulateSokoBotTaskEvent } from "@/services/soko-bot-lab.service";
 import { buildSystemBeatMessage } from "@/services/soko-bot-proactive.service";
+import { checkedDreamPrompt } from "@/services/soko-bot-scheduled-beat.service";
 
 /**
  * Starting and reading a behaviour scenario's turn, shared by the headless
@@ -69,6 +70,7 @@ export async function startLabScenarioTurn(
         workspaceId: true,
         ingestTimezone: true,
         followWholeBoard: true,
+        versionId: true,
       },
     });
     const beat = scenario.trigger.beat;
@@ -86,6 +88,9 @@ export async function startLabScenarioTurn(
               },
               key: beat,
               prompt:
+                (beat === "dreaming"
+                  ? checkedDreamPrompt({ ...bot, userId: owner.bot.userId })
+                  : null) ??
                 SOKO_BOT_SYSTEM_SCHEDULES.find((s) => s.key === beat)?.prompt ??
                 "Daily stand-up.",
               now: new Date(),

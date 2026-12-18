@@ -3,7 +3,13 @@ import type {
   SokoBotCalendarEvent,
   SokoBotInboxMessage,
 } from "@sokosumi/soko-bot";
-import { parseSokoBotMemory, upcomingFollowUps } from "@sokosumi/soko-bot";
+import {
+  parseSokoBotMemory,
+  SOKO_BOT_STALE_RULES_HEADING,
+  SOKO_BOT_UNCONFIRMED_RULE_DAYS,
+  staleUnconfirmedSokoBotRules,
+  upcomingFollowUps,
+} from "@sokosumi/soko-bot";
 import {
   createNetworkScope,
   type NetworkDb,
@@ -403,11 +409,20 @@ export function chatTurnRequest(userMessage: string): string {
 async function staleMemoryLines(bot: RhythmBot, now: Date): Promise<string[]> {
   const markdown = await latestMemory(bot);
   if (!markdown) return [];
-  const followUps = parseSokoBotMemory(markdown).followUps;
+  const memory = parseSokoBotMemory(markdown);
+  const followUps = memory.followUps;
   const known = await memoryTasks([markdown], bot);
-  const weekAgo = new Intl.DateTimeFormat("en-CA", {
+  const localDate = new Intl.DateTimeFormat("en-CA", {
     timeZone: bot.ingestTimezone,
-  }).format(new Date(now.getTime() - 7 * DAY_MS));
+  });
+  const weekAgo = localDate.format(new Date(now.getTime() - 7 * DAY_MS));
+  // Only a dream that checks rules writes this evidence, so no other dream
+  // ever sees the section.
+  const unconfirmed = staleUnconfirmedSokoBotRules(
+    memory.decisions,
+    localDate.format(now),
+    SOKO_BOT_UNCONFIRMED_RULE_DAYS,
+  );
   const past = followUps.filter((entry) => {
     const date = /\b\d{4}-\d{2}-\d{2}\b/.exec(entry)?.[0];
     return !!date && date < weekAgo;
@@ -426,6 +441,12 @@ async function staleMemoryLines(bot: RhythmBot, now: Date): Promise<string[]> {
     lines.push(
       "## Follow-ups about Tasks that are closed",
       ...onClosed.map((entry) => `- ${entry}`),
+      "",
+    );
+  if (unconfirmed.length > 0)
+    lines.push(
+      `${SOKO_BOT_STALE_RULES_HEADING} after ${SOKO_BOT_UNCONFIRMED_RULE_DAYS} days`,
+      ...unconfirmed.map((entry) => `- ${entry}`),
       "",
     );
   lines.push(...foreignTasksBlock(known));

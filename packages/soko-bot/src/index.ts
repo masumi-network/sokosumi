@@ -76,6 +76,13 @@ export {
   summarizeReplayRun,
 } from "./decision-receipts.js";
 export {
+  MEMORY_WRITE_RULE,
+  SOKO_BOT_STALE_RULES_HEADING,
+  SOKO_BOT_UNCONFIRMED_RULE_DAYS,
+  sokoBotCheckedDreamPrompt,
+  sokoBotDreamChecksRules,
+} from "./dream.js";
+export {
   getSokoBotIntegrationProvider,
   isSokoBotEmailProvider,
   SOKO_BOT_INTEGRATION_PROVIDERS,
@@ -98,10 +105,16 @@ export {
   containsSokoBotSensitiveMaterial,
   createEmptySokoBotMemory,
   parseSokoBotMemory,
+  parseSokoBotRule,
   redactSokoBotSensitiveText,
   renderSokoBotMemory,
+  renderSokoBotRule,
+  type SokoBotMemory,
+  type SokoBotRuleEvidence,
   sanitizeSokoBotMemoryMarkdown,
+  settleSokoBotRuleEvidence,
   sokoBotMemoryNotKept,
+  staleUnconfirmedSokoBotRules,
 } from "./memory.js";
 export {
   assertDirectOwnerScheduleEdit,

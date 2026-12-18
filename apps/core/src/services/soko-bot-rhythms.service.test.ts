@@ -319,6 +319,35 @@ describe("dreaming", () => {
     expect(await dream()).toEqual({ lines: [], skip: true });
   });
 
+  it("lists rules still unconfirmed after 30 days, and dreams to drop them", async () => {
+    memoryFindFirstMock.mockResolvedValue({
+      markdown: [
+        "# Soko Bot memory",
+        "## Decisions",
+        "- When posting on X, add three hashtags. [unconfirmed since 2026-09-15]",
+        "- When asked for a summary, keep it short. [unconfirmed since 2026-10-20]",
+        "- Tell the owner why a Task failed. [confirmed ×4, last 2026-09-01]",
+        "- A rule from before rules carried evidence.",
+      ].join("\n"),
+    });
+    const packet = await dream();
+    expect(packet.skip).toBe(false);
+    const text = packet.lines.join("\n");
+    expect(text).toContain("## Rules still unconfirmed after 30 days");
+    expect(text).toContain("three hashtags");
+    expect(text).not.toContain("keep it short");
+    expect(text).not.toContain("Task failed");
+    expect(text).not.toContain("before rules carried evidence");
+  });
+
+  it("never lists a rule for a memory without evidence", async () => {
+    memoryFindFirstMock.mockResolvedValue({
+      markdown:
+        "# Soko Bot memory\n\n## Decisions\n- When asked for a summary, keep it short.\n",
+    });
+    expect(await dream()).toEqual({ lines: [], skip: true });
+  });
+
   it("sleeps when only scheduled and inbox turns ran, last night's dream included", async () => {
     turnFindManyMock.mockResolvedValue([
       turn({ source: "SCHEDULE", userMessage: "Dreaming." }),

@@ -208,7 +208,8 @@ describe("CMO Trend Radar contracts and opt-in flag", () => {
         version.id === "cmo-v37" ||
         version.id === "cmo-v38" ||
         version.id === "cmo-v39" ||
-        version.id === "cmo-v40";
+        version.id === "cmo-v40" ||
+        version.id === "cmo-v41";
       expect(version.trendRadar, version.id).toBe(enabled ? true : undefined);
       expect(cmoUsesTrendRadar(version), version.id).toBe(enabled);
     }

@@ -429,6 +429,143 @@ export function redactSokoBotSensitiveText(value: string): string {
     : value;
 }
 
+/**
+ * How well a saved rule has held up, written by the dream at the end of a
+ * Decisions entry: `[confirmed ×3, last 2026-12-18]` or
+ * `[unconfirmed since 2026-12-01]`. An entry without it is a rule from before
+ * rules carried evidence, and stays as it is.
+ */
+export type SokoBotRuleEvidence =
+  | { state: "confirmed"; times: number; last: string }
+  | { state: "unconfirmed"; since: string };
+
+const RULE_EVIDENCE =
+  / \[(?:confirmed [×x](\d{1,4}), last (\d{4}-\d{2}-\d{2})|unconfirmed since (\d{4}-\d{2}-\d{2}))\]$/;
+
+export function parseSokoBotRule(entry: string): {
+  rule: string;
+  evidence: SokoBotRuleEvidence | null;
+} {
+  const match = RULE_EVIDENCE.exec(entry);
+  if (!match) return { rule: entry, evidence: null };
+  const rule = entry.slice(0, match.index);
+  const [, times, last, since] = match;
+  return {
+    rule,
+    evidence:
+      times && last
+        ? { state: "confirmed", times: Number(times), last }
+        : { state: "unconfirmed", since: since ?? "" },
+  };
+}
+
+export function renderSokoBotRule(
+  rule: string,
+  evidence: SokoBotRuleEvidence | null,
+): string {
+  if (!evidence) return rule;
+  return evidence.state === "confirmed"
+    ? `${rule} [confirmed ×${evidence.times}, last ${evidence.last}]`
+    : `${rule} [unconfirmed since ${evidence.since}]`;
+}
+
+/** What a writer claims about a rule, however it spelled the brackets. */
+const RULE_CLAIM = / \[(confirmed|unconfirmed)\b[^\]]*\]$/i;
+
+const ruleKey = (rule: string): string =>
+  rule
+    .toLowerCase()
+    .replaceAll(/\s+/g, " ")
+    .trim()
+    .replace(/[.!]+$/, "");
+
+/**
+ * The evidence of the Decisions a bot is about to save, settled by Core so
+ * the model never counts or dates: a rule it left as it was keeps what it
+ * had, a rule it marked confirmed in a dream counts one night more (once per
+ * day), and a new or reworded rule starts unconfirmed today. Outside a dream
+ * nothing can be confirmed.
+ */
+export function settleSokoBotRuleEvidence(
+  previous: readonly string[],
+  next: readonly string[],
+  input: { today: string; dream: boolean },
+): string[] {
+  const before = new Map(
+    previous.map((entry) => {
+      const parsed = parseSokoBotRule(entry);
+      return [ruleKey(parsed.rule), parsed] as const;
+    }),
+  );
+  return next.map((entry) => {
+    // A writer may put its mark after the brackets instead of in their place.
+    let rule = entry;
+    let claim: string | undefined;
+    let marks = 0;
+    for (
+      let match = RULE_CLAIM.exec(rule);
+      match;
+      match = RULE_CLAIM.exec(rule)
+    ) {
+      claim ??= match[1]?.toLowerCase();
+      rule = rule.slice(0, match.index);
+      marks += 1;
+    }
+    const known = before.get(ruleKey(rule));
+    if (!known)
+      return renderSokoBotRule(rule, {
+        state: "unconfirmed",
+        since: input.today,
+      });
+    const was = known.evidence;
+    const unchanged = marks === 1 ? parseSokoBotRule(entry).evidence : null;
+    const confirms =
+      input.dream &&
+      claim === "confirmed" &&
+      !(
+        was?.state === "confirmed" &&
+        unchanged?.state === "confirmed" &&
+        unchanged.times === was.times &&
+        unchanged.last === was.last
+      );
+    if (!confirms || (was?.state === "confirmed" && was.last === input.today))
+      return renderSokoBotRule(rule, was);
+    return renderSokoBotRule(rule, {
+      state: "confirmed",
+      times: was?.state === "confirmed" ? was.times + 1 : 1,
+      last: input.today,
+    });
+  });
+}
+
+/**
+ * Rules nothing has confirmed for longer than `maxAgeDays`, as of `today`
+ * (YYYY-MM-DD): the dream is told to drop them.
+ */
+export function staleUnconfirmedSokoBotRules(
+  decisions: readonly string[],
+  today: string,
+  maxAgeDays: number,
+): string[] {
+  const cutoff = new Date(`${today}T00:00:00Z`);
+  cutoff.setUTCDate(cutoff.getUTCDate() - maxAgeDays);
+  const oldest = cutoff.toISOString().slice(0, 10);
+  return decisions.filter((entry) => {
+    const { evidence } = parseSokoBotRule(entry);
+    return evidence?.state === "unconfirmed" && evidence.since < oldest;
+  });
+}
+
+/** Cuts an entry to the limit; a rule keeps its evidence and loses words. */
+function cutEntry(entry: string): string {
+  const max = SOKO_BOT_MEMORY_LIMITS.maxEntryLength;
+  if (entry.length <= max) return entry;
+  const { rule, evidence } = parseSokoBotRule(entry);
+  if (!evidence) return entry.slice(0, max);
+  const suffix = renderSokoBotRule("", evidence);
+  return `${rule.slice(0, max - suffix.length)}${suffix}`;
+}
+
 function normalizeEntries(
   entries: readonly string[],
   secretHandling: "redact" | "reject",
@@ -443,7 +580,7 @@ function normalizeEntries(
         }
         return SOKO_BOT_SENSITIVE_VALUE_PLACEHOLDER;
       }
-      return entry.slice(0, SOKO_BOT_MEMORY_LIMITS.maxEntryLength);
+      return cutEntry(entry);
     })
     .slice(0, SOKO_BOT_MEMORY_LIMITS.maxEntriesPerSection);
 }
