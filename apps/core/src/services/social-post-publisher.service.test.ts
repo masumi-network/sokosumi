@@ -1663,6 +1663,11 @@ describe("social post publisher service", () => {
                 closedAt: null,
                 testCopyOfProjectId: null,
               },
+              NOT: {
+                socialConnection: {
+                  is: { status: "reauthorization_required" },
+                },
+              },
               scheduledAt: { lte: NOW },
               OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: NOW } }],
             },
@@ -2465,6 +2470,11 @@ describe("social post publisher service", () => {
                   closedAt: null,
                   testCopyOfProjectId: null,
                 },
+                NOT: {
+                  socialConnection: {
+                    is: { status: "reauthorization_required" },
+                  },
+                },
                 scheduledAt: { lte: NOW },
                 OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: NOW } }],
               },
@@ -2989,6 +2999,61 @@ describe("social post publisher service", () => {
     expect(connectionUpdateManyMock).toHaveBeenCalledWith({
       where: { id: SOCIAL_CONNECTION_ID, status: "active" },
       data: { status: "reauthorization_required" },
+    });
+  });
+
+  const connectionGone = () =>
+    new ComposioApiError(
+      400,
+      undefined,
+      "upload X video or GIF failed (400)",
+      null,
+      "No active connection found for toolkit(s) 'twitter' in this session.",
+    );
+
+  it("keeps a post scheduled and asks for a reconnect when the account is gone at Composio", async () => {
+    const warnings = expectCoreLog(
+      "warn",
+      "A Social post publish attempt failed",
+    );
+    publishXPostMock.mockRejectedValue(connectionGone());
+    const { publishDueSocialPosts } = await loadService();
+
+    const result = await publishDueSocialPosts(syncContext);
+
+    expect(result).toMatchObject({ retried: 1, failed: 0 });
+    expect(connectionUpdateManyMock).toHaveBeenCalledTimes(1);
+    expect(connectionUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: SOCIAL_CONNECTION_ID, status: "active" },
+      data: { status: "reauthorization_required" },
+    });
+    expect(settleCall().data).toMatchObject({
+      status: "SCHEDULED",
+      attemptCount: 0,
+      nextAttemptAt: null,
+      lastError:
+        "X needs reconnecting in Channels. This post goes out after you reconnect.",
+    });
+    expect(settleCall().data).not.toHaveProperty("scheduledAt");
+    expect(warnings[0]?.event).toMatchObject({
+      publishFailure: { kind: "connection_gone", retrying: false },
+    });
+  });
+
+  it("fails the post when the account is gone and flagging the connection fails", async () => {
+    expectCoreLog("warn", "Could not flag a Social connection for reconnect");
+    expectCoreLog("warn", "A Social post publish attempt failed");
+    publishXPostMock.mockRejectedValue(connectionGone());
+    connectionUpdateManyMock.mockRejectedValue(new Error("db down"));
+    const { publishDueSocialPosts } = await loadService();
+
+    expect(await publishDueSocialPosts(syncContext)).toMatchObject({
+      retried: 0,
+      failed: 1,
+    });
+    expect(settleCall().data).toMatchObject({
+      status: "FAILED",
+      lastError: "Social connection needs reconnecting",
     });
   });
 

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ComposioApiError } from "@/clients/composio.client";
 import { causeMessage, expectCoreLog } from "@/test/core-log";
 import { inRequest } from "@/test/in-request";
 import {
@@ -16,17 +17,30 @@ const mocks = vi.hoisted(() => ({
   execute: vi.fn(),
   remove: vi.fn(),
   update: vi.fn(),
+  updateMany: vi.fn(),
   findMany: vi.fn(),
 }));
 vi.mock("@/lib/db/prisma", () => ({
   default: {
-    projectSocialConnection: { update: mocks.update, findMany: mocks.findMany },
+    projectSocialConnection: {
+      update: mocks.update,
+      updateMany: mocks.updateMany,
+      findMany: mocks.findMany,
+    },
   },
 }));
-vi.mock("@/clients/composio.client", () => ({
+vi.mock("@/clients/composio.client", async (importOriginal) => ({
+  ComposioApiError: (
+    await importOriginal<typeof import("@/clients/composio.client")>()
+  ).ComposioApiError,
   deleteComposioToolSession: mocks.remove,
 }));
-vi.mock("@/clients/social-post-providers/tools", () => ({
+vi.mock("@/clients/social-post-providers/tools", async (importOriginal) => ({
+  ComposioToolError: (
+    await importOriginal<
+      typeof import("@/clients/social-post-providers/tools")
+    >()
+  ).ComposioToolError,
   createComposioToolSession: mocks.create,
   executeComposioTool: mocks.execute,
 }));
@@ -380,6 +394,39 @@ describe("resolveProjectXSubscriptionTypes", () => {
         ["failing", "Basic"],
       ]),
     );
+  });
+
+  it("flags an account that is gone at Composio for reconnect once, instead of warning on every lookup", async () => {
+    const flagged = expectCoreLog(
+      "warn",
+      "Flagged an X connection for reconnect",
+    );
+    mocks.create.mockRejectedValue(
+      new ComposioApiError(
+        400,
+        undefined,
+        "create X subscription lookup session failed (400)",
+        null,
+        "No active connection found for toolkit(s) 'twitter' in this session.",
+      ),
+    );
+    mocks.updateMany
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValue({ count: 0 });
+    const stored = { ...connection, subscriptionType: "PremiumPlus" };
+
+    for (let lookup = 0; lookup < 3; lookup += 1) {
+      await expect(resolveXSubscriptionType(stored)).resolves.toBe(
+        "PremiumPlus",
+      );
+    }
+
+    expect(mocks.updateMany).toHaveBeenCalledWith({
+      where: { id: "connection", status: "active" },
+      data: { status: "reauthorization_required" },
+    });
+    expect(flagged).toHaveLength(1);
+    expect(mocks.update).not.toHaveBeenCalled();
   });
 
   it("keeps each failing account's fields on its own warning in one request", async () => {
