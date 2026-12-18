@@ -10281,11 +10281,13 @@ it.each([true, false])(
     ).toBeNull();
     expect(block.getByText("Rewrite the whole template")).toBeVisible();
     expect(block.getByText("It touches every page.")).toBeVisible();
-    // The summary folds its focus areas under Why this plan; the full reasons live on the Actions tab.
+    // The summary lists its focus areas in a closed part under the steps; the full reasons live on the Actions tab.
+    const why = within(block.getByTestId("seo-plan-why"));
+    await user.click(
+      why.getByRole("button", { name: /More actions by focus area/ }),
+    );
     expect(
-      within(block.getByTestId("seo-plan-why")).getByRole("button", {
-        name: /Authority.*on hold/,
-      }),
+      why.getByRole("button", { name: /Authority.*on hold/ }),
     ).toBeVisible();
     const fold = await openPlanFocusAreas(user);
     if (!chatAvailable) {

@@ -17088,13 +17088,13 @@
         "focusAreas": {
           "title": "Schwerpunkte des Plans",
           "summary": "{areas, plural, one {# Schwerpunkt} other {# Schwerpunkte}} · {signals, plural, one {# Signal} other {# Signale}}",
-          "onHold": "zurückgestellt"
+          "onHold": "zurückgestellt",
+          "notInPlan": "nicht in diesem Plan"
         },
         "executiveSummary": "Kurzfassung",
         "why": {
-          "title": "Worauf das beruht",
           "found": "Was das Audit gefunden hat",
-          "focus": "Worauf sich der Plan konzentriert"
+          "focus": "Weitere Aktionen nach Schwerpunkt"
         }
       },
       "reportPlan": {

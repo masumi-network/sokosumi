@@ -17088,13 +17088,13 @@
         "focusAreas": {
           "title": "Plan focus areas",
           "summary": "{areas, plural, one {# focus area} other {# focus areas}} · {signals, plural, one {# signal} other {# signals}}",
-          "onHold": "on hold"
+          "onHold": "on hold",
+          "notInPlan": "not in this plan"
         },
         "executiveSummary": "Executive summary",
         "why": {
-          "title": "What this is based on",
           "found": "What the audit found",
-          "focus": "Where the plan focuses"
+          "focus": "More actions by focus area"
         }
       },
       "reportPlan": {
