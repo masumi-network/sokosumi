@@ -197,6 +197,7 @@ export function CmoWaitlistTable({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t("Filters.searchPlaceholder")}
+              aria-label={t("Filters.searchPlaceholder")}
               className="pl-9"
             />
           </div>
@@ -394,7 +395,8 @@ export function CmoWaitlistTable({
                           ) : null}
                           <Button
                             type="button"
-                            size="sm"
+                            size="icon"
+                            className="size-10 md:size-8"
                             variant="ghost"
                             disabled={isPending}
                             onClick={() => handleArchive(entry)}

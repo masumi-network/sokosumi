@@ -581,6 +581,7 @@ export type AdminCmoReviewQueueResponse = {
     items: Array<AdminCmoReviewQueueItem>;
     totalPending: number;
     projects: Array<AdminCmoReviewProjectFacet>;
+    nextCursor: string | null;
 };
 
 export type AdminCmoReviewQueueItem = {
@@ -592,6 +593,7 @@ export type AdminCmoReviewQueueItem = {
     title: string;
     pillar: string | null;
     text: string;
+    firstComment: string | null;
     scheduledAt: Date | null;
     status: SocialPostStatus;
     media: Array<AdminCmoReviewMediaItem>;
@@ -639,13 +641,18 @@ export type AdminCmoReviewHumanReview = {
 export type AdminCmoReviewRewriteResponse = {
     id: string;
     text: string;
+    firstComment: string | null;
     status: SocialPostStatus;
     revision: number;
     humanReview: AdminCmoReviewHumanReview;
 };
 
 export type AdminCmoReviewRewriteRequest = {
-    text: string;
+    text?: string;
+    /**
+     * Posted after publishing succeeds. For X threads, replies to the last thread part.
+     */
+    firstComment?: string | null;
 };
 
 export type AdminCmoReviewRegenerateResponse = {
@@ -16169,6 +16176,11 @@ export type ProjectSeoActiveCheck = {
     createdAt: Date;
     taskId: string | null;
     needsAttention: boolean;
+    progress?: {
+        stage: 'reading' | 'search' | 'review' | 'site' | 'competition' | 'opportunities' | 'plan' | 'report' | 'delivery';
+        percent: number;
+        estimatedFinishAt: Date;
+    } | null;
 };
 
 export type ProjectSeoMonitor = {
@@ -23937,12 +23949,12 @@ export type CalendarConnection = {
      * When the account was last connected
      */
     connectedAt: Date | null;
-    sync: CalendarSync;
+    /**
+     * The stored copy's sync, for the owner's connected calendars; null while calendar sync is off, for the Sokosumi calendar and for one that needs reconnecting
+     */
+    sync: CalendarSync | null;
 };
 
-/**
- * The stored copy's sync, for the owner's connected calendars; null while calendar sync is off, for the Sokosumi calendar and for one that needs reconnecting
- */
 export type CalendarSync = {
     /**
      * read: the stored copy is current; loading: never synced yet; unreadable: the provider failed and there is no copy under a day old
@@ -23956,7 +23968,7 @@ export type CalendarSync = {
      * Refresh is refused before this; null when it can be pressed now
      */
     refreshAvailableAt: Date | null;
-} | null;
+};
 
 export type UpdateCalendarConnectionRequest = {
     /**
@@ -25818,6 +25830,10 @@ export type ListAdminCmoReviewQueueData = {
          * Maximum number of queue items to return (default 50).
          */
         limit?: number;
+        /**
+         * Post id cursor from the previous page's nextCursor.
+         */
+        cursor?: string;
     };
     url: '/admin/cmo-review/queue';
 };
@@ -26004,7 +26020,7 @@ export type RewriteAdminCmoReviewPostData = {
 
 export type RewriteAdminCmoReviewPostErrors = {
     /**
-     * Bad Request - text exceeds provider character limit
+     * Bad Request - text or first comment exceeds provider limits or is unsupported
      */
     400: {
         error: string;
@@ -135697,6 +135713,81 @@ export type PostWebhooksResendInboundResponses = {
 };
 
 export type PostWebhooksResendInboundResponse = PostWebhooksResendInboundResponses[keyof PostWebhooksResendInboundResponses];
+
+export type PostWebhooksComposioData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/webhooks/composio';
+};
+
+export type PostWebhooksComposioErrors = {
+    /**
+     * Invalid webhook signature
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Body over 256 KB
+     */
+    413: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Internal Server Error
+     */
+    500: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostWebhooksComposioError = PostWebhooksComposioErrors[keyof PostWebhooksComposioErrors];
+
+export type PostWebhooksComposioResponses = {
+    /**
+     * Received
+     */
+    200: {
+        data: {
+            received: boolean;
+        };
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostWebhooksComposioResponse = PostWebhooksComposioResponses[keyof PostWebhooksComposioResponses];
 
 export type PostWebhooksOmiData = {
     body?: never;

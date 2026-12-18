@@ -13,7 +13,7 @@ export function isActiveTurn(turn: Pick<ChatTurn, "status">): boolean {
 
 /** Turns oldest-first for the timeline; Core returns them newest-first. */
 export function orderedTurns(state: SokoBotChatState): ChatTurn[] {
-  return [...state.turns].sort((a, b) =>
+  return state.turns.toSorted((a, b) =>
     a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0,
   );
 }

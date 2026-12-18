@@ -520,6 +520,12 @@
         if (data && typeof data.totalWaitlist === "number" && data.totalWaitlist > 0) {
           countEl.textContent = String(data.totalWaitlist);
         }
+        const accepted = document.getElementById("wlAccepted");
+        const acceptedWrap = document.getElementById("wlAcceptedWrap");
+        if (accepted && acceptedWrap && data && data.acceptedInvites > 0) {
+          accepted.textContent = String(data.acceptedInvites);
+          acceptedWrap.hidden = false;
+        }
       })
       .catch(() => {});
   }

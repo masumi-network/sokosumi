@@ -13,6 +13,10 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
+  HOLDER_CLASS,
+  HOLDER_ITEM_CLASS,
+} from "@/components/ui/holder-surface";
+import {
   Table,
   TableBody,
   TableCell,
@@ -26,6 +30,7 @@ import type {
   AdminOrganizationOverviewItem,
   AdminOrganizationOverviewPage,
 } from "@/lib/services/admin-organization.service";
+import { cn } from "@/lib/utils";
 import { previewSearchHits } from "@/lib/utils/page-search";
 
 interface OrganizationListProps {
@@ -128,75 +133,77 @@ export function OrganizationList({ initialPage }: OrganizationListProps) {
       {shownOrganizations.length === 0 ? (
         <p className="text-muted-foreground text-sm">{t("empty")}</p>
       ) : (
-        <div
-          className="relative overflow-hidden rounded-lg border"
-          aria-busy={isPending}
-        >
-          <SearchResultsLoadingBar loading={rowsStale} />
-          <Table className={searchResultsClass(rowsStale)}>
-            <TableHeader className="bg-card-background">
-              <TableRow>
-                <TableHead className="pl-4">{t("organization")}</TableHead>
-                <TableHead className="text-right">{t("members")}</TableHead>
-                <TableHead>{t("billing")}</TableHead>
-                <TableHead>{t("subscription")}</TableHead>
-                <TableHead className="pr-4">{t("created")}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {shownOrganizations.map((organization) => (
-                <TableRow key={organization.id}>
-                  <TableCell className="pl-4">
-                    <Link
-                      href={`/admin/organizations/${organization.slug}`}
-                      className="flex flex-col hover:underline"
-                    >
-                      <span className="font-medium">{organization.name}</span>
-                      <span className="text-muted-foreground text-xs">
-                        {organization.slug}
-                      </span>
-                    </Link>
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {formatter.number(organization.memberCount)}
-                  </TableCell>
-                  <TableCell>
-                    <span className="flex flex-col">
-                      <span>{organization.billingPlan}</span>
-                      <span className="text-muted-foreground text-xs">
-                        {t("seats", { count: organization.purchasedSeats })}
-                      </span>
-                    </span>
-                  </TableCell>
-                  <TableCell>
-                    {organization.subscriptionPlan ? (
-                      <span className="flex items-center gap-2">
-                        <span>{organization.subscriptionPlan}</span>
-                        {organization.subscriptionStatus ? (
-                          <Badge
-                            variant={
-                              organization.subscriptionStatus === "active"
-                                ? "default"
-                                : "secondary"
-                            }
-                          >
-                            {organization.subscriptionStatus}
-                          </Badge>
-                        ) : null}
-                      </span>
-                    ) : (
-                      <span className="text-muted-foreground">—</span>
-                    )}
-                  </TableCell>
-                  <TableCell className="pr-4">
-                    {formatter.dateTime(organization.createdAt, {
-                      dateStyle: "medium",
-                    })}
-                  </TableCell>
+        <div className={HOLDER_CLASS}>
+          <div
+            className={cn(HOLDER_ITEM_CLASS, "relative overflow-hidden")}
+            aria-busy={isPending}
+          >
+            <SearchResultsLoadingBar loading={rowsStale} />
+            <Table className={searchResultsClass(rowsStale)}>
+              <TableHeader className="bg-card-background">
+                <TableRow>
+                  <TableHead className="pl-4">{t("organization")}</TableHead>
+                  <TableHead className="text-right">{t("members")}</TableHead>
+                  <TableHead>{t("billing")}</TableHead>
+                  <TableHead>{t("subscription")}</TableHead>
+                  <TableHead className="pr-4">{t("created")}</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {shownOrganizations.map((organization) => (
+                  <TableRow key={organization.id}>
+                    <TableCell className="pl-4">
+                      <Link
+                        href={`/admin/organizations/${organization.slug}`}
+                        className="flex flex-col hover:underline"
+                      >
+                        <span className="font-medium">{organization.name}</span>
+                        <span className="text-muted-foreground text-xs">
+                          {organization.slug}
+                        </span>
+                      </Link>
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatter.number(organization.memberCount)}
+                    </TableCell>
+                    <TableCell>
+                      <span className="flex flex-col">
+                        <span>{organization.billingPlan}</span>
+                        <span className="text-muted-foreground text-xs">
+                          {t("seats", { count: organization.purchasedSeats })}
+                        </span>
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      {organization.subscriptionPlan ? (
+                        <span className="flex items-center gap-2">
+                          <span>{organization.subscriptionPlan}</span>
+                          {organization.subscriptionStatus ? (
+                            <Badge
+                              variant={
+                                organization.subscriptionStatus === "active"
+                                  ? "default"
+                                  : "secondary"
+                              }
+                            >
+                              {organization.subscriptionStatus}
+                            </Badge>
+                          ) : null}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="pr-4">
+                      {formatter.dateTime(organization.createdAt, {
+                        dateStyle: "medium",
+                      })}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
         </div>
       )}
 

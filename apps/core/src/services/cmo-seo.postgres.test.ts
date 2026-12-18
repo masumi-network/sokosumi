@@ -383,13 +383,23 @@ describe.skipIf(!enabled)("CMO SEO against PostgreSQL", () => {
       countryCode: "US",
     });
 
-    // The first audit starts at once, unless the weekly Run is under two days away.
-    const firstAudits = await prisma.projectSeoAnalysis.findMany({
-      where: { projectId, kind: "audit_full" },
-      select: { status: true, taskId: true },
-    });
+    // The first audit waits three hours, so its card does not land in the
+    // minutes after hiring; then it starts once, unless the weekly Run is
+    // under two days away.
+    const audits = () =>
+      prisma.projectSeoAnalysis.findMany({
+        where: { projectId, kind: "audit_full" },
+        select: { status: true, taskId: true },
+      });
+    expect(await audits()).toHaveLength(0);
+    await keepCmoSeoAudit(cuso, new Date(Date.now() + 2 * 3_600_000));
+    expect(await audits()).toHaveLength(0);
+    const later = new Date(Date.now() + 3 * 3_600_000 + 60_000);
+    await keepCmoSeoAudit(cuso, later);
+    await keepCmoSeoAudit(cuso, later);
+    const firstAudits = await audits();
     const weeklyRunIsFar =
-      (monitor.nextRunAt?.getTime() ?? 0) - Date.now() > 2 * 86_400_000;
+      (monitor.nextRunAt?.getTime() ?? 0) - later.getTime() > 2 * 86_400_000;
     expect(firstAudits).toHaveLength(weeklyRunIsFar ? 1 : 0);
     if (weeklyRunIsFar) {
       const task = await prisma.task.findUniqueOrThrow({

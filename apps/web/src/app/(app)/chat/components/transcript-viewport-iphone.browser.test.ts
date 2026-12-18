@@ -209,6 +209,7 @@ it("waits for scrolling to settle after touch release before inserting older row
     element.dispatchEvent(new TouchEvent("touchend"));
     for (let frame = 0; frame < 8; frame += 1) {
       element.scrollTop += 1;
+      // elapsed-time: deceleration keeps moving the offset after release.
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
   }

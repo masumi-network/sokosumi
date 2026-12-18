@@ -10,6 +10,7 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/components/ui/motion-tabs";
+import { useUiMessages } from "@/components/ui/use-ui-messages";
 import { cn } from "@/lib/utils";
 
 interface GroupedInputTabsProps {
@@ -33,6 +34,8 @@ export function GroupedInputTabs({
   renderGroup,
   className,
 }: GroupedInputTabsProps) {
+  const t = useUiMessages();
+
   if (!groups || groups.length === 0) {
     return null;
   }
@@ -54,7 +57,7 @@ export function GroupedInputTabs({
         <TabsList
           className="mb-2 w-max min-w-full justify-start border"
           activeClassName="bg-primary"
-          aria-label="Input groups"
+          aria-label={t("inputGroups")}
         >
           {groups.map((group, index) => {
             const isDisabled = index > maxUnlockedGroupIndex;
@@ -67,7 +70,7 @@ export function GroupedInputTabs({
                 disabled={isDisabled}
                 aria-current={isActive ? "step" : undefined}
                 className={cn(
-                  "flex-none",
+                  "flex-none data-[state=active]:text-primary-foreground",
                   isDisabled && "cursor-not-allowed opacity-50",
                 )}
               >

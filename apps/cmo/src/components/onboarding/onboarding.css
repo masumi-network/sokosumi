@@ -2119,6 +2119,10 @@ label.ob-google-row {
   max-width: 480px;
 }
 
+.ob-selection {
+  display: none;
+}
+
 /* What makes saying yes safe, right under the button. */
 .ob-assure {
   display: flex;
@@ -2386,6 +2390,99 @@ label.ob-google-row {
   font-weight: 500;
 }
 
+/* A source of numbers has no network mark: its icon in a hairline box. */
+.ob-network-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+}
+
+.ob-networks-panel {
+  display: grid;
+  gap: 8px;
+}
+
+.ob-networks-head {
+  margin: 0;
+}
+
+/* Auto-publish: a quiet switch beside Connect, on unless the owner says no. */
+.auto-switch,
+.auto-switch-note {
+  flex: none;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.auto-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  cursor: pointer;
+}
+
+.auto-switch input {
+  position: relative;
+  flex: none;
+  appearance: none;
+  width: 32px;
+  height: 18px;
+  margin: 0;
+  border: 1px solid var(--field-line);
+  border-radius: var(--radius);
+  background: var(--card);
+  cursor: pointer;
+}
+
+.auto-switch input::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: var(--radius-mark);
+  background: var(--muted);
+}
+
+.auto-switch input:checked {
+  border-color: var(--foreground);
+  background: var(--foreground);
+}
+
+.auto-switch input:checked::after {
+  background: var(--background);
+  translate: 14px 0;
+}
+
+.auto-switch input:hover:not(:disabled) {
+  border-color: var(--control-line-strong);
+}
+
+.auto-switch input:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.auto-switch:has(input:disabled) {
+  cursor: default;
+  opacity: 0.35;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .auto-switch input,
+  .auto-switch input::after {
+    transition:
+      background-color 150ms,
+      border-color 150ms,
+      translate 150ms;
+  }
+}
+
 .ob-connected {
   display: inline-flex;
   align-items: center;
@@ -2409,16 +2506,24 @@ label.ob-google-row {
   text-align: center;
 }
 
-.ob-launch-done {
-  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-  align-items: center;
-  gap: 36px;
-  justify-items: stretch;
+/* Launched: Cuso leads as on every step, then the hello beside the month.
+   The footer is gone here, so the screen centres in the window. */
+.ob-main:has(> .ob-launch-done) {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.ob-celebration {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 32px;
 }
 
 @media (max-width: 780px) {
-  .ob-launch-done {
-    grid-template-columns: 1fr;
+  .ob-celebration {
+    grid-template-columns: minmax(0, 1fr);
     gap: 24px;
   }
 }
@@ -2427,6 +2532,10 @@ label.ob-google-row {
   display: grid;
   justify-items: start;
   gap: 16px;
+}
+
+.ob-celebration-copy > .live-gen-inline {
+  width: 100%;
 }
 
 .ob-welcome-card {
@@ -2516,16 +2625,25 @@ label.ob-google-row {
 @media (max-width: 768px) {
   .ob-steps {
     justify-content: center;
+    align-items: center;
   }
 
   /* Without its underlined name, a step to go back to stands on the panel
      fill, so it still reads as the one to tap. */
   .ob-step > button {
+    min-height: 44px;
+    height: auto;
     background: var(--surface);
   }
 
   /* Five labels are wider than a phone; the other steps keep their number or tick. */
-  .ob-step:not(.now) .ob-step-label {
+  /* Keep the names of steps the owner can reopen. */
+  .ob-step > span,
+  .ob-step > button {
+    padding-inline: 4px;
+  }
+
+  .ob-step:not(.now) > span .ob-step-label {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -2547,8 +2665,7 @@ label.ob-google-row {
   }
 
   .ob-lead .cuso-avatar,
-  .ob-lead .ob-subscribe-cuso,
-  .ob-scene .cuso-video-stage,
+  .ob-lead .cuso-video-stage,
   .ob-hire-cuso {
     zoom: 0.8;
   }
@@ -2637,10 +2754,67 @@ label.ob-google-row {
     flex-wrap: wrap;
   }
 
+  /* A network's words keep the first row; its switch and Connect share the
+     second, so neither squeezes the other. */
+  .ob-network:has(.auto-switch, .auto-switch-note) .ob-network-text {
+    flex-basis: calc(100% - 34px);
+  }
+
+  .ob-main .ob-network .button:not(.button-small):not(.button-ghost) {
+    flex: none;
+    width: auto;
+    margin-left: auto;
+  }
+
   /* Under 768px every plan card stacks in one column and Start stays on screen
      while scrolling the plans, clear of the home indicator. */
   .ob-checkout > .ob-plan-options {
     grid-template-columns: 1fr;
+  }
+
+  .ob-checkout .ob-plan-option {
+    min-width: 0;
+    padding: 16px;
+    gap: 10px;
+    scroll-margin-block: 20px 104px;
+  }
+
+  .ob-checkout .ob-plan-frame-room,
+  .ob-checkout .ob-plan-price > [aria-hidden] {
+    display: none;
+  }
+
+  .ob-checkout .ob-plan-option[aria-pressed="false"] {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .ob-plan-option[aria-pressed="false"] :is(.ob-plan-desc, .ob-plan-includes) {
+    display: none;
+  }
+
+  .ob-checkout
+    .ob-plan-option[aria-pressed="false"]
+    :is(.ob-value, .ob-price-zero) {
+    font-size: 1rem;
+    line-height: 1.25;
+  }
+
+  .ob-checkout
+    .ob-plan-option[aria-pressed="false"]
+    .ob-plan-billing
+    > :nth-child(2) {
+    display: none;
+  }
+
+  .ob-selection {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px 8px;
+    margin: 0 0 8px;
   }
 
   .ob-start {
@@ -2648,7 +2822,8 @@ label.ob-google-row {
     bottom: var(--cookie-bar-h, 0px);
     z-index: 2;
     max-width: none;
-    width: calc(100% + 32px);
+    width: auto;
+    justify-self: stretch;
     margin-top: 0;
     margin-inline: -16px;
     padding: 12px 16px max(12px, env(safe-area-inset-bottom));

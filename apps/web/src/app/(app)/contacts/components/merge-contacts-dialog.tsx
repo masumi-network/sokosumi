@@ -39,7 +39,7 @@ export function MergeContactsDialog({
   const cache = useQueryClient();
   const [winnerId, setWinnerId] = useState(
     () =>
-      [...contacts].sort(
+      contacts.toSorted(
         (a, b) =>
           b.interactionCount - a.interactionCount ||
           b.channels.length - a.channels.length,

@@ -23,7 +23,7 @@ type Strategy = NonNullable<CmoOverview["strategy"]>;
 type Stage = NonNullable<Strategy["funnel"]>[number];
 type Source = CmoOverview["measurement"][number];
 
-const SOURCE_ICONS = {
+export const SOURCE_ICONS = {
   google_analytics: ChartLine,
   google_search_console: Search,
   shopify: ShoppingBag,

@@ -30,12 +30,13 @@ import {
   mediaEntryIds,
   monthEntries,
   monthGap,
+  monthMade,
   type NeedsYou,
   todayAttention,
   todayLine,
   tomorrowPosts,
   waitingPosts,
-  weekOf,
+  weekAround,
   withMonthGap,
 } from "../../lib/today";
 import type { View } from "../../lib/views";
@@ -185,6 +186,8 @@ export function TodayPage({
   const monthLine = withMonthGap(month, monthGap(overview, now), count === 0);
   const media = mediaEntryIds(overview);
   const livePlanning = month?.stage === "planning";
+  const made = monthMade(overview, now);
+  const calendarReady = made.total > 0 && made.ready === made.total;
   // Planning live, the status line says it; otherwise the plain line does.
   const planning = livePlanning ? null : planningLine(overview.production);
   const showBar = !planning && !livePlanning && entries.length > 0;
@@ -232,7 +235,7 @@ export function TodayPage({
       <section
         // An empty week keeps its own height instead of filling the screen.
         className={
-          entries.some((entry) => weekOf(today).includes(entry.date))
+          entries.some((entry) => weekAround(today).includes(entry.date))
             ? "today-section today-week"
             : "today-section today-week-empty"
         }
@@ -254,7 +257,11 @@ export function TodayPage({
           today={today}
           openEntry={setSheetId}
           generatingStage={
-            month && month.stage !== "paused" ? month.stage : null
+            month &&
+            month.stage !== "paused" &&
+            (livePlanning || !calendarReady)
+              ? month.stage
+              : null
           }
         />
       </section>
@@ -575,8 +582,7 @@ function NeedsYouList({
     unconnectedChannels.length > 0
       ? items.filter((item) => item.id !== "connect")
       : items;
-  const badgeCount =
-    items.length > 0 ? items.length : unconnectedChannels.length;
+  const badgeCount = items.length;
 
   if (nonChannelItems.length === 0 && unconnectedChannels.length === 0) {
     return null;
@@ -620,8 +626,12 @@ function NeedsYouList({
       aria-labelledby="today-needs"
     >
       <div className="today-section-head">
-        <h2 id="today-needs">Needs you</h2>
-        <span className="count num">{badgeCount}</span>
+        <h2 id="today-needs">
+          {badgeCount ? "Needs you" : "Optional channels"}
+        </h2>
+        {badgeCount > 0 ? (
+          <span className="count num">{badgeCount}</span>
+        ) : null}
       </div>
       {nonChannelItems.length > 0 ? (
         <ul className="needs">
@@ -654,62 +664,79 @@ function NeedsYouList({
         </ul>
       ) : null}
       {unconnectedChannels.length > 0 ? (
-        <ul className="needs" aria-label="Channel connections">
-          {unconnectedChannels.map((item, index) => {
-            const name = channelLabel(item.channel);
-            const isPrimary = nonChannelItems.length === 0 && index === 0;
-            return (
-              <li
-                key={`channel-${item.channel}`}
-                className="needs-row needs-channel-row"
-              >
-                <span className="needs-channel-icon" aria-hidden="true">
-                  <ChannelIcon channel={item.channel} size={18} />
-                </span>
-                <span className="needs-text">
-                  <b>{name}</b>
-                  <span className="note num">
-                    {formatUnconnectedCounts(item)}
+        <div className="needs-group">
+          {badgeCount > 0 ? (
+            <div className="needs-group-heading">
+              <b>
+                {items.some((item) => item.id === "connect")
+                  ? "Connect channels"
+                  : "Optional channels"}
+              </b>
+              <span className="note">
+                {unconnectedChannels.length}{" "}
+                {unconnectedChannels.length === 1 ? "channel" : "channels"}
+              </span>
+            </div>
+          ) : null}
+          <ul className="needs" aria-label="Channel connections">
+            {unconnectedChannels.map((item, index) => {
+              const name = channelLabel(item.channel);
+              const isPrimary = nonChannelItems.length === 0 && index === 0;
+              return (
+                <li
+                  key={`channel-${item.channel}`}
+                  className="needs-row needs-channel-row"
+                >
+                  <span className="needs-channel-icon" aria-hidden="true">
+                    <ChannelIcon channel={item.channel} size={18} />
                   </span>
-                </span>
-                {onSetChannelMode && item.planned > 0 ? (
+                  <span className="needs-text">
+                    <b>{name}</b>
+                    <span className="note num">
+                      {formatUnconnectedCounts(item)}
+                    </span>
+                  </span>
+                  {onSetChannelMode && item.planned > 0 ? (
+                    <button
+                      type="button"
+                      className="button button-ghost button-small"
+                      disabled={busy !== null}
+                      aria-label={
+                        busy === `dismiss:${item.channel}`
+                          ? `Turning off ${name}…`
+                          : `Turn off ${name}`
+                      }
+                      onClick={() => void handleDismiss(item.channel)}
+                    >
+                      {busy === `dismiss:${item.channel}`
+                        ? "Turning off…"
+                        : "Turn off"}
+                    </button>
+                  ) : null}
                   <button
                     type="button"
-                    className="button button-ghost button-small"
+                    className={
+                      isPrimary
+                        ? "button"
+                        : "button button-secondary button-small"
+                    }
                     disabled={busy !== null}
                     aria-label={
-                      busy === `dismiss:${item.channel}`
-                        ? `Turning off ${name}…`
-                        : `Turn off ${name}`
+                      busy === `connect:${item.channel}`
+                        ? `Opening ${name}…`
+                        : `Connect ${name}`
                     }
-                    onClick={() => void handleDismiss(item.channel)}
+                    onClick={() => void handleConnect(item.channel)}
                   >
-                    {busy === `dismiss:${item.channel}`
-                      ? "Turning off…"
-                      : "Turn off"}
+                    {busy === `connect:${item.channel}`
+                      ? "Opening…"
+                      : "Connect"}
                   </button>
-                ) : null}
-                <button
-                  type="button"
-                  className={
-                    isPrimary
-                      ? "button"
-                      : "button button-secondary button-small"
-                  }
-                  disabled={busy !== null}
-                  aria-label={
-                    busy === `connect:${item.channel}`
-                      ? `Opening ${name}…`
-                      : `Connect ${name}`
-                  }
-                  onClick={() => void handleConnect(item.channel)}
-                >
-                  {busy === `connect:${item.channel}` ? "Opening…" : "Connect"}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       ) : null}
       {error ? (
         <p className="alert" role="alert">

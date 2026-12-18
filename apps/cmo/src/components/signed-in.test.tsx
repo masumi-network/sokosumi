@@ -7,6 +7,9 @@ import { expect, it, vi } from "vitest";
 
 import { SignedIn } from "./signed-in";
 
+const refresh = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+
 it("shows the Sokosumi account's name and email with Sign out", () => {
   const html = renderToStaticMarkup(
     <SignedIn
@@ -37,7 +40,19 @@ it("keeps Sign out busy until signing out settles", async () => {
         <SignedIn name="Ada" email="ada@example.com" signOut={signOut} />,
       );
     });
-    const button = container.querySelector("button");
+    expect(container.textContent).toContain(
+      "We couldn’t load your workspaces.",
+    );
+    const retry = container.querySelector<HTMLButtonElement>(
+      'button[type="button"]',
+    );
+    expect(retry?.textContent).toBe("Try again");
+    await act(async () => retry?.click());
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(signOut).not.toHaveBeenCalled();
+    const button = container.querySelector<HTMLButtonElement>(
+      'button[type="submit"]',
+    );
     if (!button) throw new Error("Missing Sign out button");
 
     await act(async () => button.click());
@@ -84,7 +99,7 @@ it("says CMO is invite-only in place of the hire form, with Sign out", () => {
   );
 
   expect(html).toContain("<h1>CMO is invite-only for now.</h1>");
-  expect(html).not.toContain("You are in.");
+  expect(html).not.toContain("Try again");
   expect(html).toContain('<p class="account-name">Ada Lovelace</p>');
   expect(html).toContain("Sign out");
 });

@@ -41,8 +41,8 @@ const MARK: Record<SeoSetupState, SeoStepMark> = {
 };
 
 /**
- * A check in flight: its badge, when it started, and how far it is. Core reports no progress and no end time
- * for a check, so the share and the time left are an estimate from earlier runs, and the words say so.
+ * Use the worker's current stage and estimated finish when available. Queued and
+ * paused Tasks have no countdown.
  */
 export function SeoCheckRunning({
   workspace,
@@ -98,21 +98,35 @@ export function SeoCheckRunning({
         </StatusBadge>
       </span>
       <span className="text-muted-foreground text-sm">
-        {/* Under a minute, and with a clock that runs behind Core's, the words say "just now". */}
-        {now.getTime() - started.getTime() < MINUTE_MS
-          ? t(
-              progress.queued
-                ? "setup.checkRequestedNow"
-                : "setup.checkStartedNow",
-            )
-          : t(progress.queued ? "setup.checkRequested" : "setup.checkStarted", {
-              when: format.relativeTime(started, now),
-            })}
-        {progress.minutesLeft
-          ? ` ${t("setup.checkLeft", { minutes: progress.minutesLeft })}`
-          : progress.late
-            ? ` ${t("setup.checkLate")}`
-            : null}
+        {progress.stage && progress.share !== null ? (
+          <span className="text-foreground font-medium tabular-nums">
+            {Math.round(progress.share * 100)}% ·{" "}
+            {t(`setup.stage.${progress.stage}`)}
+          </span>
+        ) : now.getTime() - started.getTime() < MINUTE_MS ? (
+          t(
+            progress.queued
+              ? "setup.checkRequestedNow"
+              : "setup.checkStartedNow",
+          )
+        ) : (
+          t(progress.queued ? "setup.checkRequested" : "setup.checkStarted", {
+            when: format.relativeTime(started, now),
+          })
+        )}
+        {progress.stage ? (
+          <span className="whitespace-nowrap">
+            {progress.minutesLeft
+              ? ` · ${t("runs.left", { minutes: progress.minutesLeft })}`
+              : progress.late
+                ? ` · ${t("runs.late")}`
+                : null}
+          </span>
+        ) : progress.minutesLeft ? (
+          ` ${t("setup.checkLeft", { minutes: progress.minutesLeft })}`
+        ) : progress.late ? (
+          ` ${t("setup.checkLate")}`
+        ) : null}
       </span>
       {progress.share === null ? null : (
         // A line of its own under the words, as wide as a short sentence.

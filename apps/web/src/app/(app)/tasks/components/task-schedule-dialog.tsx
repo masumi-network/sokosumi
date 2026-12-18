@@ -395,7 +395,7 @@ function TaskScheduleDialogForm({
               value={name}
               onChange={(event) => setName(event.target.value)}
               autoComplete="off"
-              className="placeholder:text-muted-foreground w-full border-0 bg-transparent px-0 text-xl leading-tight font-semibold tracking-tight shadow-none outline-none"
+              className="placeholder:text-muted-foreground focus-visible:ring-ring focus-visible:ring-offset-background w-full rounded-md border-0 bg-transparent px-0 text-xl leading-tight font-semibold tracking-tight shadow-none outline-hidden focus-visible:ring-2 focus-visible:ring-offset-2"
             />
             <FileUpload
               label={tNewTask("uploadFile")}

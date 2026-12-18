@@ -2715,6 +2715,9 @@ function DrivePageWorkspace({
             onChange={(e) => setNewFolderName(e.target.value)}
             placeholder={t("folderName")}
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) {
+                return;
+              }
               if (e.key === "Enter") {
                 e.preventDefault();
                 void handleCreateFolder();

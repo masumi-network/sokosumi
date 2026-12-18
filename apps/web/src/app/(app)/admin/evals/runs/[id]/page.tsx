@@ -71,7 +71,7 @@ export default async function AdminEvalRunPage({
         : "text-muted-foreground hover:text-foreground",
     );
   return (
-    <div className="flex w-full flex-col gap-4 px-4 py-2">
+    <div className="flex w-full flex-col gap-4 py-2">
       {live ? <EvalRunRefresh /> : null}
       <Link
         href={ADMIN_EVALS_ROUTE}

@@ -58,6 +58,26 @@ async function render(page: SeoActions, measurement = overview.measurement) {
   );
 }
 
+it("keeps a typed landing page URL through a failed poll and retry", async () => {
+  vi.useFakeTimers();
+  const page = actions(seo);
+  await render(page);
+  const url = container.querySelector<HTMLInputElement>('input[name="url"]');
+  if (!url) throw new Error("Missing landing page");
+  url.value = "https://example.com/my-page";
+  vi.mocked(page.loadSeo).mockResolvedValueOnce(null);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(20000);
+  });
+  expect(text()).toContain("Showing the last audit");
+  await act(async () => button("Try again").click());
+  expect(text()).not.toContain("Showing the last audit");
+  expect(
+    container.querySelector<HTMLInputElement>('input[name="url"]')?.value,
+  ).toBe(url.value);
+  expect(url.isConnected).toBe(true);
+});
+
 it("refreshes on mount, every 20s, and immediately on Activity reveal", async () => {
   vi.useFakeTimers();
   const initial = actions(null);

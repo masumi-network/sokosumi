@@ -16,6 +16,7 @@ import {
   newsletterBlocksToMarkdown,
   newsletterLead,
 } from "../../lib/newsletter";
+import { NewsletterSchedule } from "./newsletter-schedule";
 import { PageLead } from "./page-lead";
 
 interface NewsletterPageProps {
@@ -587,13 +588,19 @@ function IssuesSection({
   const [subject, setSubject] = useState("");
   const [previewText, setPreviewText] = useState("");
   const [body, setBody] = useState("");
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editSubject, setEditSubject] = useState("");
-  const [editPreview, setEditPreview] = useState("");
-  const [editBody, setEditBody] = useState("");
+  const [edits, setEdits] = useState<
+    Record<
+      string,
+      {
+        revision: number;
+        subject: string;
+        preview: string;
+        body: string;
+      }
+    >
+  >({});
   const [schedulingId, setSchedulingId] = useState<string | null>(null);
   const [confirmingSendId, setConfirmingSendId] = useState<string | null>(null);
-  const [scheduleInput, setScheduleInput] = useState("");
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [testSent, setTestSent] = useState<{
@@ -786,7 +793,19 @@ function IssuesSection({
             const editable =
               canEdit &&
               (issue.status === "DRAFT" || issue.status === "NEEDS_APPROVAL");
-            const isEditing = editingId === issue.id;
+            const edit = edits[issue.id];
+            function updateEdit(
+              field: "subject" | "preview" | "body",
+              value: string,
+            ) {
+              setEdits({ ...edits, [issue.id]: { ...edit, [field]: value } });
+            }
+            function closeEditor() {
+              setEdits((current) => {
+                const { [issue.id]: _savedOrCanceled, ...rest } = current;
+                return rest;
+              });
+            }
             const isScheduling = schedulingId === issue.id;
             const isConfirmingSend = confirmingSendId === issue.id;
             const activeCount = data.subscriberCounts.ACTIVE;
@@ -805,7 +824,7 @@ function IssuesSection({
                       {issue.status === "SENT" && issue.sentAt
                         ? `Sent ${formatDateTime(issue.sentAt, data.timeZone)}`
                         : issue.status === "SCHEDULED" && issue.scheduledAt
-                          ? `Scheduled for ${formatDateTime(issue.scheduledAt, issue.timezone ?? data.timeZone)}`
+                          ? `Scheduled for ${formatDateTime(issue.scheduledAt, issue.timezone ?? data.timeZone)} (${issue.timezone ?? data.timeZone})`
                           : issue.previewText ||
                             `Updated ${formatDateTime(issue.updatedAt, data.timeZone)}`}
                     </span>
@@ -821,7 +840,7 @@ function IssuesSection({
                   <span className="tag">{issueStatusLabel(issue.status)}</span>
                 </div>
 
-                {editable && !isEditing ? (
+                {editable && !edit ? (
                   <div className="nl-row">
                     <button
                       type="button"
@@ -893,10 +912,15 @@ function IssuesSection({
                         setError(null);
                         setConfirmingSendId(null);
                         setSchedulingId(null);
-                        setEditingId(issue.id);
-                        setEditSubject(issue.subject);
-                        setEditPreview(issue.previewText ?? "");
-                        setEditBody(newsletterBlocksToMarkdown(issue.content));
+                        setEdits({
+                          ...edits,
+                          [issue.id]: {
+                            revision: issue.revision,
+                            subject: issue.subject,
+                            preview: issue.previewText ?? "",
+                            body: newsletterBlocksToMarkdown(issue.content),
+                          },
+                        });
                       }}
                     >
                       Edit
@@ -978,16 +1002,15 @@ function IssuesSection({
                   </p>
                 ) : null}
 
-                {isScheduling && canSend ? (
-                  <form
-                    className="nl-row"
-                    onSubmit={async (event) => {
-                      event.preventDefault();
-                      const when = new Date(scheduleInput);
-                      if (Number.isNaN(when.getTime())) {
-                        setError("Pick a valid date and time.");
-                        return;
-                      }
+                {editable && isScheduling && canSend ? (
+                  <NewsletterSchedule
+                    issue={issue}
+                    timeZone={data.timeZone}
+                    recipients={recipientLabel}
+                    sender={senderAddress}
+                    busy={busyKey !== null}
+                    onCancel={() => setSchedulingId(null)}
+                    onSchedule={async (when) => {
                       setBusyKey(`schedule:${issue.id}`);
                       setError(null);
                       try {
@@ -997,48 +1020,18 @@ function IssuesSection({
                           timezone: data.timeZone,
                         });
                         if (res.error || !res.state) {
-                          setError(
-                            res.error ?? "Could not schedule this issue.",
-                          );
-                          return;
+                          return res.error ?? "Could not schedule this issue.";
                         }
                         onUpdate(res.state);
                         setSchedulingId(null);
-                        setScheduleInput("");
+                        return null;
                       } catch {
-                        setError("Could not schedule this issue. Try again.");
+                        return "Could not schedule this issue. Try again.";
                       } finally {
                         setBusyKey(null);
                       }
                     }}
-                  >
-                    <label className="label" htmlFor={`nl-sched-${issue.id}`}>
-                      Send at
-                    </label>
-                    <input
-                      id={`nl-sched-${issue.id}`}
-                      type="datetime-local"
-                      value={scheduleInput}
-                      onChange={(event) => setScheduleInput(event.target.value)}
-                      required
-                      disabled={busyKey !== null}
-                    />
-                    <button
-                      type="submit"
-                      className="button button-primary button-small"
-                      disabled={busyKey !== null}
-                    >
-                      Confirm schedule
-                    </button>
-                    <button
-                      type="button"
-                      className="button button-ghost button-small"
-                      disabled={busyKey !== null}
-                      onClick={() => setSchedulingId(null)}
-                    >
-                      Cancel
-                    </button>
-                  </form>
+                  />
                 ) : null}
 
                 {canEdit && issue.status === "SCHEDULED" ? (
@@ -1072,7 +1065,7 @@ function IssuesSection({
                   </div>
                 ) : null}
 
-                {isEditing ? (
+                {editable && edit ? (
                   <form
                     className="stack-sm"
                     onSubmit={async (event) => {
@@ -1081,17 +1074,17 @@ function IssuesSection({
                       setError(null);
                       try {
                         const res = await actions.updateIssue(issue.id, {
-                          revision: issue.revision,
-                          subject: editSubject.trim(),
-                          previewText: editPreview.trim() || null,
-                          body: editBody.trim(),
+                          revision: edit.revision,
+                          subject: edit.subject.trim(),
+                          previewText: edit.preview.trim() || null,
+                          body: edit.body.trim(),
                         });
                         if (res.error || !res.state) {
                           setError(res.error ?? "Could not save edits.");
                           return;
                         }
                         onUpdate(res.state);
-                        setEditingId(null);
+                        closeEditor();
                       } catch {
                         setError("Could not save edits. Try again.");
                       } finally {
@@ -1108,8 +1101,10 @@ function IssuesSection({
                     <input
                       id={`nl-edit-subj-${issue.id}`}
                       type="text"
-                      value={editSubject}
-                      onChange={(event) => setEditSubject(event.target.value)}
+                      value={edit.subject}
+                      onChange={(event) =>
+                        updateEdit("subject", event.target.value)
+                      }
                       required
                       disabled={busyKey !== null}
                     />
@@ -1122,8 +1117,10 @@ function IssuesSection({
                     <input
                       id={`nl-edit-prev-${issue.id}`}
                       type="text"
-                      value={editPreview}
-                      onChange={(event) => setEditPreview(event.target.value)}
+                      value={edit.preview}
+                      onChange={(event) =>
+                        updateEdit("preview", event.target.value)
+                      }
                       disabled={busyKey !== null}
                     />
                     <label
@@ -1135,8 +1132,10 @@ function IssuesSection({
                     <textarea
                       id={`nl-edit-body-${issue.id}`}
                       rows={7}
-                      value={editBody}
-                      onChange={(event) => setEditBody(event.target.value)}
+                      value={edit.body}
+                      onChange={(event) =>
+                        updateEdit("body", event.target.value)
+                      }
                       required
                       disabled={busyKey !== null}
                     />
@@ -1152,7 +1151,7 @@ function IssuesSection({
                         type="button"
                         className="button button-ghost button-small"
                         disabled={busyKey !== null}
-                        onClick={() => setEditingId(null)}
+                        onClick={closeEditor}
                       >
                         Cancel
                       </button>

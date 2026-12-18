@@ -21,7 +21,7 @@ import type {
 type InsightSource = SeoPlanMessageModel["insights"][number]["source"];
 type LeverKey = SeoPlanLeverSummary["lever"];
 
-const SOURCE_ICON: Record<InsightSource, LucideIcon> = {
+export const SEO_INSIGHT_SOURCE_ICON: Record<InsightSource, LucideIcon> = {
   search_console: MousePointerClick,
   analytics: BarChart3,
   crawl: ScanSearch,
@@ -99,8 +99,11 @@ export function SeoPlanInsights({
         className="divide-border divide-y"
       >
         {insights.map((insight) => {
-          const SourceIcon = Object.hasOwn(SOURCE_ICON, insight.source)
-            ? SOURCE_ICON[insight.source]
+          const SourceIcon = Object.hasOwn(
+            SEO_INSIGHT_SOURCE_ICON,
+            insight.source,
+          )
+            ? SEO_INSIGHT_SOURCE_ICON[insight.source]
             : Activity;
           const lever = resolveSignalLever(insight.source, levers);
           const leverLabel = lever

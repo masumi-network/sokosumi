@@ -66,7 +66,7 @@ export function JoinInvalidCard({
         <div className="flex items-center gap-2">
           <AlertCircle className="text-destructive size-6" />
           <CardTitle className="text-destructive text-xl">
-            {t("Invalid.title")}
+            <h1>{t("Invalid.title")}</h1>
           </CardTitle>
         </div>
       </CardHeader>

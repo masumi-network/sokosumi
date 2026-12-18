@@ -179,18 +179,20 @@ export function CalendarTeam({
                   return (
                     <td
                       className={cn(
-                        "border-border hover:bg-quinary h-12 cursor-pointer border-b p-1.5 align-middle",
+                        "border-border hover:bg-quinary h-12 border-b p-1.5 align-middle",
                         away && "calendar-hatched",
                       )}
                       data-day={day}
                       data-person={person.id}
                       key={day}
-                      onClick={() => onOpenDay(day, person.id)}
+                      onClick={
+                        away ? undefined : () => onOpenDay(day, person.id)
+                      }
                     >
                       {away ? (
                         <button
                           aria-label={label ?? undefined}
-                          className="text-muted-foreground block w-full text-center text-xs font-medium"
+                          className="text-muted-foreground focus-visible:ring-ring block size-full min-h-6 rounded text-center text-xs font-medium outline-hidden focus-visible:ring-2"
                           onClick={(event) => {
                             event.stopPropagation();
                             onSelect(away.entry);
@@ -200,7 +202,15 @@ export function CalendarTeam({
                           {label?.charAt(0)}
                         </button>
                       ) : (
-                        <>
+                        <button
+                          aria-label={`${person.name}, ${day}`}
+                          className="focus-visible:ring-ring block size-full min-h-6 cursor-pointer rounded text-left outline-hidden focus-visible:ring-2"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onOpenDay(day, person.id);
+                          }}
+                          type="button"
+                        >
                           <div
                             aria-hidden
                             className="bg-quinary h-1 overflow-hidden rounded-full"
@@ -216,7 +226,7 @@ export function CalendarTeam({
                               {cell.length}
                             </span>
                           ) : null}
-                        </>
+                        </button>
                       )}
                     </td>
                   );

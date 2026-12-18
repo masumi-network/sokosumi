@@ -43,7 +43,7 @@ export default async function AdminEvalCasePage({
   if (!evalCase) notFound();
   const before = baseline.results[0];
   return (
-    <div className="flex w-full flex-col gap-4 px-4 py-2">
+    <div className="flex w-full flex-col gap-4 py-2">
       <Link
         href={adminEvalRunHref(id)}
         className="text-muted-foreground hover:text-foreground inline-flex w-fit items-center gap-1 text-sm"

@@ -50,7 +50,7 @@ export default async function AdminCmoWaitlistPage() {
 
   return (
     <div className="min-h-full w-full">
-      <div className="w-full space-y-6 px-4 py-2">
+      <div className="w-full space-y-6 py-2">
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight">
             {t("title")}

@@ -2,6 +2,9 @@ import { AGENT_NAME } from "../../lib/agent";
 import { type CusoArt, type CusoClip } from "../cuso";
 import { CusoVideo } from "../cuso-video";
 
+/** Cuso is the same size on every hiring screen. */
+export const ONBOARDING_CUSO_SIZE = 200;
+
 export type Scene =
   | "research"
   | "brand"
@@ -73,7 +76,7 @@ export function CusoScene({
         clip={clip ?? CLIP[scene]}
         fallback={fallback ?? ART[scene]}
         alt={ALT[scene]}
-        size={180}
+        size={ONBOARDING_CUSO_SIZE}
         className="ob-scene-art"
       />
       {now ? (

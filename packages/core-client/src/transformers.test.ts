@@ -10,6 +10,7 @@ import {
   getProjectsByIdSocialPostsByPostIdResponseTransformer,
   getSeoAuditWorkspaceResponseTransformer,
   getStudioComparePairResponseTransformer,
+  getWorkspacesCalendarConnectionsResponseTransformer,
   getWorkspacesCalendarResponseTransformer,
   postOmiDailySummaryResponseTransformer,
   postProjectsByIdAdsConnectionsFinalizeResponseTransformer,
@@ -416,3 +417,20 @@ it.each([
     }
   },
 );
+
+it("keeps the Sokosumi calendar's null sync and revives a synced one", async () => {
+  const connection = { connectedAt: null, sync: null };
+  const result = await getWorkspacesCalendarConnectionsResponseTransformer({
+    data: [
+      { ...connection },
+      {
+        ...connection,
+        sync: { syncedAt: meta.timestamp, refreshAvailableAt: null },
+      },
+    ],
+    meta: { ...meta },
+  });
+
+  expect(result.data[0]?.sync).toBeNull();
+  expect(result.data[1]?.sync?.syncedAt).toEqual(new Date(meta.timestamp));
+});

@@ -494,7 +494,8 @@ function StrategyActionBody({
         <Button
           size="sm"
           variant="link"
-          className="text-muted-foreground px-0"
+          // Its own line: beside a button of the card it sat off the card's left edge.
+          className="text-muted-foreground flex px-0"
           loading={model.pending}
           onClick={() => void model.setReviewDismissed(review, true)}
         >

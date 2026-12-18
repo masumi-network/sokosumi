@@ -56,7 +56,7 @@ it("keeps an iPhone reader near the end at their distance when the composer grow
   click("type-line");
   await frames(6);
   scroller.dispatchEvent(new TouchEvent("touchend"));
-  // Past TanStack's post-touch grace, then the flush.
+  // elapsed-time: past TanStack's post-touch grace, then the flush.
   await new Promise((resolve) => setTimeout(resolve, 600));
   await frames(6);
 

@@ -1,7 +1,13 @@
 import { getEnv } from "@/config/env";
 
+// Full recordings use up to 64 MiB plus 30 MiB of evidence and JSON framing.
+const STEP_BYTES = 96 * 1024 * 1024;
+
 /** Only called with a server-resolved Task. The caller authorizes the kind of evidence. */
-export async function workerRecord(taskId: string, index: number | "delivery") {
+export async function workerRecord(
+  taskId: string,
+  index: number | "delivery" | "progress",
+) {
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(taskId)) return;
   const { SEO_AUDIT_SNAPSHOT_ENDPOINT: endpoint, SEO_AUDIT_SNAPSHOT_KEY: key } =
     getEnv();
@@ -18,8 +24,11 @@ export async function workerRecord(taskId: string, index: number | "delivery") {
   url.pathname = url.pathname.replace(/\/$/, "") + "/" + taskId + "/" + index;
   try {
     const response = await fetch(url, {
-      headers: { authorization: "Bearer " + key },
-      signal: AbortSignal.timeout(index === "delivery" ? 1500 : 30_000),
+      headers: {
+        authorization: "Bearer " + key,
+        ...(typeof index === "number" && { "x-seo-step-download": "full-v1" }),
+      },
+      signal: AbortSignal.timeout(typeof index === "number" ? 90_000 : 1500),
       redirect: "error",
       cache: "no-store",
     });
@@ -31,7 +40,14 @@ export async function workerRecord(taskId: string, index: number | "delivery") {
       const { done, value } = await reader.read();
       if (done) break;
       bytes += value.length;
-      if (bytes > (index === "delivery" ? 65_536 : 3_000_000)) {
+      if (
+        bytes >
+        (index === "progress"
+          ? 1024
+          : index === "delivery"
+            ? 65_536
+            : STEP_BYTES)
+      ) {
         await reader.cancel();
         return;
       }

@@ -16,12 +16,7 @@ import {
   seoWeekOverWeek,
 } from "./seo-performance-model";
 import { SeoSearchPeriodInsight } from "./seo-search-period-insight";
-import {
-  SEO_CHOSEN_CLASS,
-  SeoFoldSummary,
-  SeoSection,
-  SeoState,
-} from "./seo-shared";
+import { SeoFoldSummary, SeoSection, SeoState } from "./seo-shared";
 import {
   latestSeoMeasurements,
   seoChartMarkers,
@@ -198,23 +193,7 @@ export function SeoMeasurements({ model }: { model: SeoWorkspaceModel }) {
       { month: "short", day: "numeric", timeZone: "UTC" },
     );
   }
-  // Sync sits in the header next to the date it changes, as on Keywords.
-  const syncButton = !active ? null : canSync ? (
-    <Button
-      variant="outline"
-      size="sm"
-      onClick={() =>
-        model.openStatistics(
-          active.source === "ga4" || active.source === "search_console"
-            ? active.source
-            : undefined,
-        )
-      }
-    >
-      <Settings2 />
-      {t("manageStatistics")}
-    </Button>
-  ) : null;
+  // The way to the Google accounts is in the header menu while the data arrives; a failed read offers it in its notice.
   return (
     <SeoSection
       title={t("siteTraffic.saved")}
@@ -237,26 +216,21 @@ export function SeoMeasurements({ model }: { model: SeoWorkspaceModel }) {
       }
       actions={
         active && providers.length > 1 ? (
-          <div className="flex flex-wrap items-end gap-2">
-            <SeoField
+          <SeoField
+            id="seo-performance-source"
+            label={t("statistics.provider")}
+          >
+            <SeoSelect
               id="seo-performance-source"
-              label={t("statistics.provider")}
-            >
-              <SeoSelect
-                id="seo-performance-source"
-                value={provider}
-                onValueChange={setProvider}
-                options={providers.map((source) => ({
-                  value: source,
-                  label: t(`statistics.${source}`),
-                }))}
-              />
-            </SeoField>
-            {syncButton}
-          </div>
-        ) : (
-          (syncButton ?? undefined)
-        )
+              value={provider}
+              onValueChange={setProvider}
+              options={providers.map((source) => ({
+                value: source,
+                label: t(`statistics.${source}`),
+              }))}
+            />
+          </SeoField>
+        ) : undefined
       }
     >
       {sitesWithoutProperty.length > 0 ? (
@@ -318,7 +292,10 @@ export function SeoMeasurements({ model }: { model: SeoWorkspaceModel }) {
                   }
                   className={cn(
                     "h-auto min-w-0 flex-col items-start justify-start gap-1 px-3 py-3 text-start whitespace-normal",
-                    active.id === metric.id && SEO_CHOSEN_CLASS,
+                    // No outline on a tile at rest: four boxes in a card read as cards in a card.
+                    active.id === metric.id
+                      ? "bg-card-background border-border"
+                      : "border-transparent shadow-none",
                   )}
                   onClick={() => setMetric(metric.id)}
                 >

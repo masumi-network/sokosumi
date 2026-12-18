@@ -1,4 +1,6 @@
-export function animateStreet({ reducedMotion, scene, row, viewport, modal, shops, showCampaign, selectShop }) {
+export function animateStreet({
+  reducedMotion, scene, row, viewport, modal, shops, campaigns, showCampaign, selectShop,
+}) {
   const walker = row.querySelector(".walker");
   const effects = [...row.querySelectorAll(".building")];
   const poses = Object.fromEntries(
@@ -97,6 +99,7 @@ export function animateStreet({ reducedMotion, scene, row, viewport, modal, shop
     phase = 0.25,
     target = entrances[1],
     start = x;
+  let arrival = null;
   let state = "roaming",
     elapsed = 0,
     duration = 0,
@@ -190,7 +193,7 @@ export function animateStreet({ reducedMotion, scene, row, viewport, modal, shop
       return;
     }
     duration =
-      visit === -1 ? Math.min(1.74, 0.13 + distance * 2.9) : Math.min(0.9, 0.1 + distance * 1.95);
+      visit === -1 ? Math.min(1.74, 0.13 + distance * 2.9) : Math.min(0.44, 0.1 + distance * 1.95);
     setState("approaching");
   }
   function follow() {
@@ -234,7 +237,7 @@ export function animateStreet({ reducedMotion, scene, row, viewport, modal, shop
     walker.style.opacity = "";
   }
   function enter(dt) {
-    const t = clamp(elapsed / 0.71);
+    const t = clamp(elapsed / 0.39);
     const door = entrances[visit];
     const side = doors[visit].classList.contains("reverse") ? -1 : 1;
     hinge(visit, ease(t / 0.31) * (1 - ease((t - 0.73) / 0.27)));
@@ -251,8 +254,6 @@ export function animateStreet({ reducedMotion, scene, row, viewport, modal, shop
     if (t >= 1) {
       visitor.setAttribute("visibility", "hidden");
       setState("inside");
-      modal.dataset.arrival = "";
-      showCampaign(visit);
     }
   }
   function leave() {
@@ -278,13 +279,100 @@ export function animateStreet({ reducedMotion, scene, row, viewport, modal, shop
     greet();
     nextStop();
   }
-  let visitScrollLeft = 0;
-  function openHouse(i) {
-    selectShop(i);
-    if (visit !== -1) {
-      if (visit === i && state !== "leaving") return;
-      resetVisit();
+  function clearArrival() {
+    arrival.abort();
+    arrival = null;
+  }
+  function cancelArrival() {
+    clearArrival();
+    resetVisit();
+    follow();
+  }
+  function finishArrival() {
+    clearArrival();
+    modal.dataset.arrival = "";
+    showCampaign(visit);
+  }
+  function previewShop(i) {
+    const { brand, id } = campaigns[i];
+    const rect = shops[i].getBoundingClientRect();
+    const stage = document.createElement("div");
+    stage.className = "arrival";
+    stage.setAttribute("aria-hidden", "true");
+    stage.innerHTML = '<div class="veil"></div><div class="spotlight"></div><div class="deck"></div>';
+    const deck = stage.querySelector(".deck");
+    deck.style.setProperty("--photo", 'url("/town/' + id + '.webp")');
+    for (const tile of [1, 2, 0]) {
+      const card = document.createElement("div");
+      const picture = document.createElement("div");
+      picture.className = "picture tile" + tile;
+      card.dataset.initial = brand[0];
+      card.append(picture, brand);
+      deck.append(card);
     }
+    scene.after(stage);
+    if (stage.showPopover) {
+      stage.popover = "manual";
+      stage.showPopover();
+    }
+    const card = deck.lastElementChild;
+    const x = rect.left + rect.width / 2;
+    const margin = Math.min(innerWidth / 2, card.offsetWidth * 1.5 + 10);
+    const fanHeight = card.offsetHeight + 20;
+    const below = rect.bottom + 28 + fanHeight;
+    const base = rect.top < fanHeight + 28 && below < innerHeight - 16
+      ? below
+      : Math.max(rect.top - 28, fanHeight);
+    const grow = Math.min(3, (innerWidth * 0.6) / card.offsetWidth);
+    // Keep the frame on the shop, but shift the fan inward at the viewport edges.
+    const frame = stage.querySelector(".spotlight").style;
+    frame.top = Math.max(6, rect.top - 8) + "px";
+    frame.bottom = Math.max(6, innerHeight - rect.bottom - 8) + "px";
+    frame.left = Math.max(6, rect.left - 8) + "px";
+    frame.right = Math.max(6, innerWidth - rect.right - 8) + "px";
+    deck.style.left = x + "px";
+    deck.style.top = base + "px";
+    deck.style.setProperty("--nudge", clamp(x, margin, innerWidth - margin) - x + "px");
+    deck.style.setProperty("--tx", innerWidth / 2 - x + "px");
+    deck.style.setProperty("--ty", innerHeight / 2 - base + card.offsetHeight * grow / 2 + "px");
+    deck.style.setProperty("--grow", grow);
+    scene.classList.add("arriving");
+
+    arrival = new AbortController();
+    const { signal } = arrival;
+    const top = window.scrollY;
+    const left = viewport.scrollLeft;
+    const veil = stage.querySelector(".veil");
+    signal.onabort = () => {
+      stage.remove();
+      scene.classList.remove("arriving");
+    };
+    if (!veil.getAnimations().length) return finishArrival();
+    veil.addEventListener("animationend", finishArrival, { signal });
+    veil.addEventListener("animationcancel", finishArrival, { signal });
+    deck.addEventListener("click", finishArrival, { signal });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" || e.key === "Tab") cancelArrival();
+    }, { signal });
+    document.addEventListener("pointerdown", (e) => {
+      const path = e.composedPath();
+      if (!path.includes(shops[i]) && !path.includes(deck)) cancelArrival();
+    }, { signal, capture: true });
+    window.addEventListener("resize", cancelArrival, { signal });
+    window.addEventListener("scroll", () => {
+      if (Math.abs(window.scrollY - top) > 4) cancelArrival();
+    }, { signal });
+    viewport.addEventListener("scroll", () => {
+      if (Math.abs(viewport.scrollLeft - left) > 4) cancelArrival();
+    }, { signal });
+  }
+  function openHouse(i) {
+    if (arrival) {
+      if (visit === i) return finishArrival();
+      cancelArrival();
+    }
+    selectShop(i);
+    if (visit !== -1) resetVisit();
     if (reducedMotion.matches || !width || !visible) {
       showCampaign(i);
       return;
@@ -299,8 +387,8 @@ export function animateStreet({ reducedMotion, scene, row, viewport, modal, shop
     }
     lightShop(i);
     visit = i;
-    visitScrollLeft = viewport.scrollLeft;
     approach(i);
+    previewShop(i);
   }
   function update(dt) {
     elapsed += dt;
@@ -359,25 +447,32 @@ export function animateStreet({ reducedMotion, scene, row, viewport, modal, shop
     const traveling = visit !== -1 || state === "approaching";
     update(traveling ? dt : Math.min(dt, 0.06));
     last = time;
-    frameId = requestAnimationFrame(tick);
+    if (state === "inside" && !arrival) sync();
+    else frameId = requestAnimationFrame(tick);
   }
   function sync() {
-    if ((!visible && !modal.open) || (modal.open && state !== "inside")) {
-      if (visit !== -1) resetVisit();
+    if (arrival) {
+      if (!visible || document.hidden || modal.open) cancelArrival();
+      else if (reducedMotion.matches) finishArrival();
+      else return;
     }
-    if (!modal.open && state === "inside") {
-      if (reducedMotion.matches) resetVisit();
-      else {
-        hideBack();
-        const door = entrances[visit];
-        direction = door + 0.03 <= right ? -1 : 1;
-        target = door - direction * 0.029;
-        greet();
-        walker.style.opacity = "0";
-        setState("leaving");
-      }
+    if (visit !== -1 && (!visible || reducedMotion.matches || (modal.open && state === "leaving"))) {
+      resetVisit();
     }
-    const enabled = !reducedMotion.matches && !modal.open && !document.hidden && visible;
+    const arriving = visit !== -1 && (state === "approaching" || state === "entering");
+    if (!modal.open && arriving) {
+      resetVisit();
+      follow();
+    } else if (!modal.open && state === "inside") {
+      hideBack();
+      const door = entrances[visit];
+      direction = door + 0.03 <= right ? -1 : 1;
+      target = door - direction * 0.029;
+      greet();
+      walker.style.opacity = "0";
+      setState("leaving");
+    }
+    const enabled = !reducedMotion.matches && (!modal.open || arriving) && !document.hidden && visible;
     scene.classList.toggle("still", !enabled);
     if (enabled && !frameId) {
       measureStreet();
@@ -389,12 +484,6 @@ export function animateStreet({ reducedMotion, scene, row, viewport, modal, shop
     }
   }
   function onMotionChange() {
-    if (reducedMotion.matches && visit !== -1 && !modal.open) {
-      const i = visit;
-      const opening = state !== "leaving";
-      resetVisit();
-      if (opening) showCampaign(i);
-    }
     sync();
     if (!reducedMotion.matches) follow();
   }
@@ -426,26 +515,9 @@ export function animateStreet({ reducedMotion, scene, row, viewport, modal, shop
       }
     });
   });
-  function cancelVisit() {
-    if (modal.open || visit === -1 || state === "leaving") return;
-    resetVisit();
-    follow();
-  }
-  function cancelOutsideStreet(event) {
-    if (!event.composedPath().includes(viewport)) cancelVisit();
-  }
-  document.addEventListener("pointerdown", cancelOutsideStreet, true);
-  document.addEventListener("focusin", cancelOutsideStreet);
-  viewport.addEventListener("pointercancel", cancelVisit);
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") cancelVisit();
-  });
   reducedMotion.addEventListener("change", onMotionChange);
   document.addEventListener("visibilitychange", sync);
-  viewport.addEventListener("scroll", () => {
-    measureStreet();
-    if (viewport.scrollLeft !== visitScrollLeft) cancelVisit();
-  }, { passive: true });
+  viewport.addEventListener("scroll", measureStreet, { passive: true });
   new ResizeObserver(measureStreet).observe(row);
   new IntersectionObserver((entries) => {
     visible = entries.at(-1).isIntersecting;

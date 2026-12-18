@@ -457,7 +457,7 @@ function JobDetailsContent({
     <div
       className={cn(
         "rounded-lg pr-3 pl-3",
-        isCardEvent && "bg-card-background border-border border",
+        isCardEvent && "bg-card-background",
       )}
     >
       <div className={cn("flex items-center gap-4", isCardEvent && "py-3")}>

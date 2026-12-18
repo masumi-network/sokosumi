@@ -3,9 +3,9 @@
 import type { ProjectSeoRunDiff } from "@sokosumi/core-client";
 import { GitCompareArrows } from "lucide-react";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
-import { cn } from "@/lib/utils";
 import {
   SeoRunDiff,
+  SeoRunDiffCounts,
   SeoRunDiffIssue,
   SeoRunDiffLabelledList,
   SeoRunLinkRows,
@@ -90,26 +90,7 @@ export function SeoRunDiffCard({ diff }: { diff: ProjectSeoRunDiff }) {
               })}
         </p>
       </div>
-      <dl className="grid grid-cols-3 gap-2">
-        {view.lists.map((list) => (
-          <div key={list.id} className="bg-muted rounded-md px-3 py-2">
-            <dt className="text-muted-foreground text-xs">
-              {t(`runDiff.count.${list.id}`)}
-            </dt>
-            <dd
-              className={cn(
-                "text-lg font-semibold tabular-nums",
-                list.total > 0 &&
-                  list.id === "new" &&
-                  "text-status-destructive",
-                list.total > 0 && list.id === "fixed" && "text-status-success",
-              )}
-            >
-              {list.total}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      <SeoRunDiffCounts lists={view.lists} />
       {view.rulebookChange || view.notCheckedAgain || view.notCheckedBefore ? (
         <div className="text-muted-foreground space-y-1 text-xs">
           {/* The counts cover only the rules both checks ran: say so beside them, not only in the fold. */}

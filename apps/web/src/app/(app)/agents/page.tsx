@@ -306,7 +306,7 @@ async function CoworkersSection() {
     getTranslations("App.Agents.Directory"),
     loadAgentsCoworkers(),
   ]);
-  const sorted = [...coworkers].sort(
+  const sorted = coworkers.toSorted(
     (a, b) =>
       (b.priority ?? 0) - (a.priority ?? 0) || a.name.localeCompare(b.name),
   );

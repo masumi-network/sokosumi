@@ -58,6 +58,8 @@ interface AuthFlowProps {
   /** How this browser signed in or signed up last, from Better Auth's cookie. */
   lastUsedMethod: LastUsedAuthMethod | null;
   xSignInEnabled?: boolean | undefined;
+  /** Continue with Claude, on CMO.xyz's MCP Log in only (ADR 0097). */
+  claudeSignInEnabled?: boolean | undefined;
   /** Shown above the email step, e.g. why a sign-in brought the person back. */
   notice?: ReactNode;
   /** Shown under the methods of both steps, e.g. the terms notice. */
@@ -80,6 +82,7 @@ export default function AuthFlow({
   invitationId,
   lastUsedMethod,
   xSignInEnabled,
+  claudeSignInEnabled,
   notice,
   children,
 }: AuthFlowProps) {
@@ -315,6 +318,7 @@ export default function AuthFlow({
         lastUsedMethod={lastUsedMethod}
         showPasskey={isSignIn}
         xSignInEnabled={xSignInEnabled}
+        claudeSignInEnabled={claudeSignInEnabled}
         eventType={mode}
         disabled={isEmailPending}
         onPendingChange={setIsProviderPending}

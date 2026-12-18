@@ -391,10 +391,13 @@ export function tomorrowPosts(
     .sort((a, b) => a.at.getTime() - b.at.getTime());
 }
 
-/** The Monday-first week holding `day`. */
-export function weekOf(day: string): string[] {
+/**
+ * Seven days around `day`: the two before it, the day, and the four after.
+ * A week that moves with the day never ends on an empty weekend.
+ */
+export function weekAround(day: string): string[] {
   const date = new Date(`${day}T00:00:00Z`);
-  date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
+  date.setUTCDate(date.getUTCDate() - 2);
   return Array.from({ length: 7 }, (_, index) => {
     const next = new Date(date);
     next.setUTCDate(date.getUTCDate() + index);
@@ -488,6 +491,8 @@ export function todayLine(
     return "I'm planning your month, topic by topic. It takes a few minutes, then I make every post.";
   }
   if (state === "running" || state === "starting") {
+    if (total && ready === total)
+      return `${plural(ready, "post is", "posts are")} ready on your calendar.`;
     return `I'm making your month: ${ready} of ${total} ready.`;
   }
   if (state === "stuck") {
@@ -518,6 +523,8 @@ function monthNote(overview: CmoOverview, now: Date): string | null {
   const { ready, total } = monthMade(overview, now);
   if (state === "planning") return "I'm still planning your month.";
   if (state === "running" || state === "starting") {
+    if (total && ready === total)
+      return `${plural(ready, "post is", "posts are")} ready on your calendar.`;
     return `I'm still making your month: ${ready} of ${total} ready.`;
   }
   if (state === "stuck") {

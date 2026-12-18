@@ -65,7 +65,7 @@ export function NotificationPanelContent({
             them, and outside the box they pushed the footer off screen.
             The box hides when nothing in it has content, since the
             requests' own wrapper stays in the DOM, empty, between views. */}
-        <div className="app-scrollbar max-h-96 overflow-y-auto border-b [&:not(:has(:not(:empty)))]:hidden">
+        <div className="app-scrollbar max-h-96 overflow-y-auto overscroll-contain border-b [&:not(:has(:not(:empty)))]:hidden">
           <NotificationNeedsYouRequests variant="panel" onNavigate={onClose} />
           <NotificationCenterList onNavigate={onClose} />
         </div>

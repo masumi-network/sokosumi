@@ -3,12 +3,12 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import {
-  Card,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  HOLDER_CLASS,
+  HOLDER_ITEM_CLASS,
+  HOLDER_ITEM_HOVER_CLASS,
+} from "@/components/ui/holder-surface";
 import { adminAdEvalsService } from "@/lib/services/admin-ad-evals.service";
+import { cn } from "@/lib/utils";
 import {
   ADMIN_SECTION_GROUPS,
   type AdminSection,
@@ -39,7 +39,7 @@ export default async function AdminOverviewPage() {
 
   return (
     <div className="min-h-full w-full">
-      <div className="mx-auto max-w-6xl space-y-10 px-4 py-2">
+      <div className="w-full space-y-10 py-2">
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight">
             {t("title")}
@@ -56,44 +56,46 @@ export default async function AdminOverviewPage() {
           return (
             <section
               key={group}
-              className="space-y-4"
+              className="space-y-3"
               aria-labelledby={`admin-group-${group}`}
             >
               <h2
                 id={`admin-group-${group}`}
-                className="text-muted-foreground text-sm font-medium tracking-wide uppercase"
+                className="text-muted-foreground text-sm font-medium"
               >
                 {t(`Groups.${group}`)}
               </h2>
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className={cn(HOLDER_CLASS, "grid gap-2 sm:grid-cols-2")}>
                 {sections.map(({ key, href, Icon }) => (
                   <Link
                     key={key}
                     href={href}
-                    className="focus-visible:ring-ring rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
+                    className={cn(
+                      HOLDER_ITEM_CLASS,
+                      HOLDER_ITEM_HOVER_CLASS,
+                      "focus-visible:ring-ring flex h-full flex-col gap-1.5 p-4 outline-hidden focus-visible:ring-2 focus-visible:ring-offset-2",
+                    )}
                   >
-                    <Card className="hover:border-border h-full gap-3 transition-colors hover:shadow-sm">
-                      <CardHeader>
-                        <Icon
-                          className="text-muted-foreground size-5"
-                          aria-hidden
-                        />
-                        <CardTitle>{t(`Sections.${key}.title`)}</CardTitle>
-                        <CardDescription>
-                          {t(`Sections.${key}.description`)}
-                        </CardDescription>
-                        {key === "seoAlerts" && (
-                          <Suspense fallback={null}>
-                            <SeoAlertSummary />
-                          </Suspense>
-                        )}
-                        {key === "cmoReview" && (
-                          <Suspense fallback={null}>
-                            <CmoReviewSummary />
-                          </Suspense>
-                        )}
-                      </CardHeader>
-                    </Card>
+                    <Icon
+                      className="text-muted-foreground mb-1 size-5"
+                      aria-hidden
+                    />
+                    <span className="font-semibold leading-snug">
+                      {t(`Sections.${key}.title`)}
+                    </span>
+                    <span className="text-muted-foreground text-sm">
+                      {t(`Sections.${key}.description`)}
+                    </span>
+                    {key === "seoAlerts" && (
+                      <Suspense fallback={null}>
+                        <SeoAlertSummary />
+                      </Suspense>
+                    )}
+                    {key === "cmoReview" && (
+                      <Suspense fallback={null}>
+                        <CmoReviewSummary />
+                      </Suspense>
+                    )}
                   </Link>
                 ))}
               </div>

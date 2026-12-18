@@ -195,7 +195,7 @@ export async function AdminTurnsPanel({ turns }: AdminTurnsPanelProps) {
                     />
 
                     <div className="space-y-2">
-                      <h3 className="text-muted-foreground text-xs font-medium uppercase tracking-wide">
+                      <h3 className="text-muted-foreground text-xs font-medium">
                         {t("classification")}
                       </h3>
                       <MetaGrid
@@ -275,7 +275,7 @@ export async function AdminTurnsPanel({ turns }: AdminTurnsPanelProps) {
                     </div>
 
                     <div className="space-y-2">
-                      <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+                      <h3 className="text-muted-foreground text-xs font-medium">
                         {t("Quality.title")}
                       </h3>
                       <TurnQuality
@@ -290,7 +290,7 @@ export async function AdminTurnsPanel({ turns }: AdminTurnsPanelProps) {
                     </div>
 
                     <div className="space-y-2">
-                      <h3 className="text-muted-foreground text-xs font-medium uppercase tracking-wide">
+                      <h3 className="text-muted-foreground text-xs font-medium">
                         {t("modelUsage")}
                       </h3>
                       <MetaGrid
@@ -346,14 +346,14 @@ export async function AdminTurnsPanel({ turns }: AdminTurnsPanelProps) {
                     </div>
 
                     <div className="space-y-2">
-                      <h3 className="text-muted-foreground text-xs font-medium uppercase tracking-wide">
+                      <h3 className="text-muted-foreground text-xs font-medium">
                         {t("modelCalls")}
                       </h3>
                       <TurnModelCalls calls={turn.modelCalls} />
                     </div>
 
                     <div className="space-y-2">
-                      <h3 className="text-muted-foreground text-xs font-medium uppercase tracking-wide">
+                      <h3 className="text-muted-foreground text-xs font-medium">
                         {t("contextSnapshot")}
                       </h3>
                       {snapshot ? (
@@ -422,7 +422,7 @@ export async function AdminTurnsPanel({ turns }: AdminTurnsPanelProps) {
                     </div>
 
                     <div className="space-y-2">
-                      <h3 className="text-muted-foreground text-xs font-medium uppercase tracking-wide">
+                      <h3 className="text-muted-foreground text-xs font-medium">
                         {t("conversation")}
                       </h3>
                       <p className="whitespace-pre-wrap text-sm">
@@ -442,7 +442,7 @@ export async function AdminTurnsPanel({ turns }: AdminTurnsPanelProps) {
                     </div>
 
                     <div className="space-y-2">
-                      <h3 className="text-muted-foreground text-xs font-medium uppercase tracking-wide">
+                      <h3 className="text-muted-foreground text-xs font-medium">
                         {t("activity")}
                       </h3>
                       <TurnActivity

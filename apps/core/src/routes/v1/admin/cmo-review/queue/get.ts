@@ -39,6 +39,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       projectId: query.projectId,
       provider: query.provider,
       limit: query.limit,
+      cursor: query.cursor,
     });
     return ok(c, adminCmoReviewQueueResponseSchema.parse(data));
   });

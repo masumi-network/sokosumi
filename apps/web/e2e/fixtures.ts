@@ -81,6 +81,14 @@ export function watchConsole(page: Page, baseURL: string) {
       )
     )
       return;
+    // The seeded catalog agent has no server to answer for its input schema.
+    if (
+      url.includes("/e2e-catalog-agent/input-schema") &&
+      text.startsWith(
+        "Failed to load resource: the server responded with a status of 422",
+      )
+    )
+      return;
     // Without Ably, every live-chat feature logs this same failure.
     if (text.includes("Ably auth failed (502):")) return;
     errors.push(text);
@@ -160,14 +168,41 @@ export async function createSeededMailbox() {
   };
 }
 
+/** The hireable Agent in the catalog. Call before anything reads the catalog. */
+export async function seedCatalogAgent(): Promise<{ name: string }> {
+  const { seedPlaywrightCatalogAgent } = await import(seedModule);
+  return seedPlaywrightCatalogAgent();
+}
+
+export async function expectNoSidewaysScroll(page: Page) {
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    ),
+    "the page scrolls sideways",
+  ).toBeLessThanOrEqual(0);
+}
+
 /**
  * Page errors for journeys with too many document loads to count one by one.
- * Below 1024px, the open React #418 hydration bug is left out; see e2e.md.
+ * Below 1024px, one React #418 per document load is the open hydration bug.
  */
 export function collectPageErrors(page: Page, errors: string[] = []) {
+  let excused = false;
+  page.on("request", (request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame())
+      excused = false;
+  });
   page.on("pageerror", ({ message }) => {
     const compact = (page.viewportSize()?.width ?? 0) < 1024;
-    if (compact && message.startsWith("Minified React error #418;")) return;
+    if (
+      compact &&
+      !excused &&
+      message.startsWith("Minified React error #418;")
+    ) {
+      excused = true;
+      return;
+    }
     errors.push(message);
   });
   return errors;

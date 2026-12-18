@@ -527,6 +527,13 @@ const baseEnvSchema = z.object({
   /** Composio brokers OAuth for Soko Bot integrations (Gmail, Outlook, …). */
   COMPOSIO_API_KEY: z.string().min(1).optional(),
   COMPOSIO_API_BASE_URL: z.url().optional(),
+  /**
+   * Signs Composio's trigger webhooks to `POST /v1/webhooks/composio`: the
+   * project webhook subscription's secret. Set, it turns on calendar change
+   * notifications for synced calendars (ADR 0089); unset, no trigger is
+   * made and the webhook does no work.
+   */
+  COMPOSIO_WEBHOOK_SECRET: optionalTrimmedSecretSchema,
   COMPOSIO_X_AUTH_CONFIG_ID: z.string().min(1).optional(),
   ZERNIO_API_KEY: z.string().trim().min(1).optional(),
   COMPOSIO_TIKTOK_AUTH_CONFIG_ID: z.string().min(1).optional(),

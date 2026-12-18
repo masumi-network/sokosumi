@@ -52,6 +52,7 @@ import { useSeoChatState } from "./use-seo-chat-state";
 import { useSeoConnectionStatus } from "./use-seo-connection";
 import { SEO_FILTER_RESETS, useSeoFilters } from "./use-seo-filters";
 import { useSeoPlanPick } from "./use-seo-plan-pick";
+import { useSeoProgress } from "./use-seo-progress";
 
 const SEO_RUNNING_REFRESH_MS = 15_000;
 
@@ -151,7 +152,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
         ? SEO_RUNNING_REFRESH_MS
         : false,
   });
-  const data = result.data ?? initialData;
+  const data = useSeoProgress(result, initialData, identity);
   const reviewDismissals = seoReviewDismissals(data);
   const google = useSeoConnectionStatus("search_console").status;
   const setupIdentity = JSON.stringify([identity, owner.kind, owner.id]);

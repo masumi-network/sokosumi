@@ -29,7 +29,7 @@ import {
   useElapsed,
   workNow,
 } from "./checklist";
-import { CusoScene } from "./cuso-scene";
+import { CusoScene, ONBOARDING_CUSO_SIZE } from "./cuso-scene";
 import {
   MonthPanel,
   PlanPanel,
@@ -329,7 +329,7 @@ function Planning({
             clip="confused"
             fallback="confused"
             alt={`${AGENT_NAME} stopped`}
-            size={176}
+            size={ONBOARDING_CUSO_SIZE}
           />
         )}
         <h1 className="ob-h1">

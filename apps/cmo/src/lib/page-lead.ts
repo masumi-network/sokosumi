@@ -184,7 +184,11 @@ export function generatedContentLead(
   ads: number,
 ): PageLeadText {
   const made = groups.reduce(
-    (sum, group) => sum + group.alternatives.length,
+    (sum, group) =>
+      sum +
+      group.alternatives.filter(
+        (item) => item.hasImage && item.verdict !== "failed",
+      ).length,
     0,
   );
   const posted = groups.filter((group) =>

@@ -118,7 +118,9 @@ it("opens on Today: the greeting, the month, the week, what needs the owner befo
 
 it("keeps a full week short: per network counts, three posts a day, the rest on tap", async () => {
   await act(async () => root.render(<FixtureApp view="today" state="busy" />));
-  const wednesday = [...container.querySelectorAll(".week-day")][2];
+  const wednesday = [...container.querySelectorAll(".week-day")].find((day) =>
+    day.querySelector(".week-date")?.textContent?.includes("11"),
+  );
   if (!wednesday) throw new Error("no Wednesday");
   // Six posts on Wednesday 11: X twice, the other four networks once.
   expect(
@@ -781,7 +783,16 @@ it("expands Comments on Today to load full history, filter by status and channel
   const tiktokChip = [
     ...container.querySelectorAll<HTMLButtonElement>(".cmts-filters .chip"),
   ].find((btn) => btn.textContent?.trim() === "TikTok");
+  loadComments.mockRejectedValueOnce(new Error("network"));
   await act(async () => tiktokChip?.click());
+  expect(container.querySelectorAll(".cmts-row")).toHaveLength(0);
+  expect(container.textContent).not.toContain("0 comments");
+  expect(container.textContent).not.toContain("No comments match");
+  const retryFilter = [...container.querySelectorAll("button")].find(
+    (btn) => btn.textContent?.trim() === "Try again",
+  );
+  expect(retryFilter).toBeDefined();
+  await act(async () => retryFilter?.click());
   expect(loadComments).toHaveBeenLastCalledWith({
     limit: 50,
     status: "owner",

@@ -113,7 +113,7 @@ export function PasskeySettings({
   );
 
   const sortedPasskeys = useMemo(() => {
-    return [...passkeys].sort(
+    return passkeys.toSorted(
       (left, right) =>
         new Date(right.createdAt).getTime() -
         new Date(left.createdAt).getTime(),
