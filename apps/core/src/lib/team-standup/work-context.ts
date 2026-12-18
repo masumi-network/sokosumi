@@ -19,9 +19,9 @@ import { recordCoreWarning } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { type TriagedMail, triageMail } from "@/lib/soko-bot/mail-triage";
 import { askSmallModel } from "@/lib/soko-bot/small-model";
-import { connectedCalendarEvents } from "@/services/connected-calendar-events";
 import {
   activeIntegrationsForBot,
+  fetchCalendarEvents,
   fetchInboxMessages,
 } from "@/services/soko-bot-integrations.service";
 import { localDayStart } from "@/services/soko-bot-proactive.service";
@@ -491,14 +491,19 @@ export async function collectOwnerWorkContext(input: {
   const rawMessages: SokoBotInboxMessage[] = [];
 
   try {
-    const reads = await connectedCalendarEvents.readForBot(input.sokoBotId, {
-      from,
-      to,
-    });
-    for (const read of reads) {
-      if ("events" in read) {
-        rawEvents.push(...read.events.slice(0, STANDUP_CALENDAR_LIMIT));
-      } else {
+    const calendarIntegrations = await activeIntegrationsForBot(
+      input.sokoBotId,
+      "calendar",
+    );
+    for (const integration of calendarIntegrations) {
+      try {
+        const events = await fetchCalendarEvents(integration, {
+          from,
+          to,
+          limit: STANDUP_CALENDAR_LIMIT,
+        });
+        rawEvents.push(...events);
+      } catch (error) {
         recordCoreWarning(
           {
             operation: "team_standup_work_context",
@@ -509,7 +514,7 @@ export async function collectOwnerWorkContext(input: {
             why: "Fetching today's calendar events threw",
             fix: "Stand-up continues without that calendar connection.",
           },
-          { failure: messageSafeErrorFields(read.error) },
+          { failure: messageSafeErrorFields(error) },
         );
       }
     }

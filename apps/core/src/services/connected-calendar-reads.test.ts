@@ -11,11 +11,14 @@ const SRC = join(__dirname, "..");
 const ALLOWED = new Set([
   "services/soko-bot-integrations.service.ts",
   "services/connected-calendar-events.ts",
-  // Meeting prep and contact capture need the provider's raw invite
-  // (responses, organizer, recurrence), which the stored copy does not keep
-  // (ADR 0096).
+  // These need what the stored copy does not keep (ADR 0096): meeting prep
+  // and contact capture the raw invite (responses, recurrence); the calendar
+  // tool `organizer` for contact references and `attendeesIncomplete`; the
+  // team stand-up `organizer` for its sensitive-meeting filter.
   "services/soko-bot-meeting-calendar.service.ts",
   "services/contact-capture.service.ts",
+  "services/soko-bot-runtime/calendar.ts",
+  "lib/team-standup/work-context.ts",
 ]);
 const PROVIDER_READ =
   /\b(fetchCalendarEvents|fetchCalendarPage|readCalendarPages)\b/;

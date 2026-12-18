@@ -179,3 +179,13 @@ it("drops optional contact evidence on a directory failure without losing the ca
   });
   expect(result.events[0]).not.toHaveProperty("contactReferences");
 });
+
+it("says when the provider left guests out, which the stored copy does not keep", async () => {
+  fetchEvents.mockResolvedValue([{ ...event, attendeesIncomplete: true }]);
+  const result = await listCalendarEvents(scope, { limit: 1 });
+  expect(result.events[0]).toMatchObject({
+    id: event.id,
+    attendeesIncomplete: true,
+    organizer: event.organizer,
+  });
+});

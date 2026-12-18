@@ -5,7 +5,9 @@ import type { ConnectedCalendarEvents } from "@/services/connected-calendar-even
 /**
  * A `connectedCalendarEvents.readForBot` for unit tests that mock the bot's
  * integrations and one provider read per connection: each connection's
- * events, or the error its read threw.
+ * events, or the error its read threw. Events come back as the stored copy
+ * keeps them (ADR 0096): no organizer, no `attendeesIncomplete`, so a test
+ * of a reader that needs either fails when it reads through the copy.
  */
 export function botCalendarReads(
   integrations: (
@@ -25,7 +27,14 @@ export function botCalendarReads(
           Promise.resolve()
             .then(() => read(integration as never, range))
             .then(
-              (events) => ({ events }),
+              (events) => ({
+                events: events.map(
+                  ({ attendeesIncomplete: _omitted, ...event }) => ({
+                    ...event,
+                    organizer: null,
+                  }),
+                ),
+              }),
               (error: unknown) => ({ error }),
             ),
       ),

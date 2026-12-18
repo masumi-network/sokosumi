@@ -543,6 +543,31 @@ describe("distillWorkContext and collectOwnerWorkContext", () => {
     expect(askSmallModelMock).not.toHaveBeenCalled();
   });
 
+  it("drops a meeting whose organizer alone is sensitive, which the stored copy does not keep", async () => {
+    activeIntegrationsMock.mockImplementation(
+      async (_botId: string, kind: string) =>
+        kind === "calendar" ? [{ provider: { id: "googlecalendar" } }] : [],
+    );
+    fetchCalendarMock.mockResolvedValue([
+      calendarEvent({
+        id: "cal_clinic_org",
+        title: "Check-in call",
+        organizer: "Downtown Clinic <care@clinic.example>",
+      }),
+    ]);
+    fetchInboxMock.mockResolvedValue([]);
+
+    const result = await collectOwnerWorkContext({
+      sokoBotId: "bot_1",
+      ownerName: "Ada",
+      timeZone: "Europe/Berlin",
+      now: NOW,
+    });
+
+    expect(askSmallModelMock).not.toHaveBeenCalled();
+    expect(result.calls).toEqual([]);
+  });
+
   it("pre-filters sensitive mail before calling triageMail, scrubs model output, and accounts for triage cost", async () => {
     activeIntegrationsMock.mockImplementation(
       async (_botId: string, kind: string) => [

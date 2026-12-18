@@ -14,6 +14,8 @@ import {
 const { holder, liveFetch } = vi.hoisted(() => ({
   holder: {} as {
     calendars?: import("@/services/connected-calendar-events").ConnectedCalendarEvents;
+    /** Runs after the bot's connections are listed, before the Calendar reads them. */
+    afterIntegrations?: () => Promise<unknown>;
   },
   liveFetch: vi.fn(async () => {
     throw new Error("Read the provider directly");
@@ -27,11 +29,22 @@ vi.mock("@vercel/functions", async (load) => ({
   waitUntil: () => {},
 }));
 // A bot read that bypasses the Calendar's module reaches the provider here.
-vi.mock("@/services/soko-bot-integrations.service", async (load) => ({
-  ...(await load<object>()),
-  fetchCalendarEvents: liveFetch,
-  fetchCalendarPage: liveFetch,
-}));
+vi.mock("@/services/soko-bot-integrations.service", async (load) => {
+  const actual =
+    await load<typeof import("@/services/soko-bot-integrations.service")>();
+  return {
+    ...actual,
+    activeIntegrationsForBot: async (
+      ...args: Parameters<typeof actual.activeIntegrationsForBot>
+    ) => {
+      const integrations = await actual.activeIntegrationsForBot(...args);
+      await holder.afterIntegrations?.();
+      return integrations;
+    },
+    fetchCalendarEvents: liveFetch,
+    fetchCalendarPage: liveFetch,
+  };
+});
 vi.mock("@/services/connected-calendar-events", async (load) => {
   const actual =
     await load<typeof import("@/services/connected-calendar-events")>();
@@ -44,11 +57,12 @@ vi.mock("@/services/connected-calendar-events", async (load) => {
 });
 
 import prisma from "@/lib/db/prisma";
-import { createConnectedCalendarEvents } from "@/services/connected-calendar-events";
+import {
+  createConnectedCalendarEvents,
+  STORED_FRESH_MS,
+} from "@/services/connected-calendar-events";
 import { memoryCalendarEvents } from "@/test/calendar-events-adapter";
 import { expectCoreLog } from "@/test/core-log";
-
-import { listCalendarEvents } from "./calendar";
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -90,21 +104,18 @@ describe.runIf(enabled)("Soko Bot calendar reads", () => {
   let connection = "";
   let teammateConnection = "";
 
-  const ask = (sokoBotId = ownerBot) =>
-    listCalendarEvents(
-      {
-        grant: { capabilities: ["list_calendar_events"] },
-        turn: {
-          id: randomUUID(),
-          sokoBotId,
-          workspaceId,
-          actingUserId: sokoBotId === ownerBot ? ownerId : teammateId,
-          source: "CHAT",
-          chainDepth: 0,
-        },
-      },
-      WINDOW,
+  /** The bot's read as its readers see it: events, and calendars that failed. */
+  const ask = async (sokoBotId = ownerBot, provider?: string) => {
+    const reads = await holder.calendars!.readForBot(
+      sokoBotId,
+      { from: new Date(WINDOW.from), to: new Date(WINDOW.to) },
+      provider,
     );
+    return {
+      events: reads.flatMap((read) => ("events" in read ? read.events : [])),
+      failedSources: reads.filter((read) => "error" in read).length,
+    };
+  };
   const sync = () =>
     holder.calendars!.sync({ msRemaining: () => Number.POSITIVE_INFINITY });
 
@@ -159,6 +170,7 @@ describe.runIf(enabled)("Soko Bot calendar reads", () => {
 
   beforeEach(async () => {
     provider.reset();
+    holder.afterIntegrations = undefined;
     liveFetch.mockClear();
     holder.calendars = createConnectedCalendarEvents(provider.adapter, {
       syncEnabled: () => true,
@@ -279,5 +291,59 @@ describe.runIf(enabled)("Soko Bot calendar reads", () => {
       });
       await prisma.sokoBot.delete({ where: { id: projectBot } });
     }
+  });
+
+  it("never reads a connection live that was disconnected while the read ran", async () => {
+    provider.set(connection, [event("revoked")]);
+    holder.afterIntegrations = () =>
+      prisma.sokoBotIntegration.update({
+        where: { id: connection },
+        data: { status: "REVOKED" },
+      });
+
+    expect(await ask()).toEqual({ events: [], failedSources: 0 });
+    expect(provider.reads).toEqual([]);
+  });
+
+  it("never answers from a live copy older than a stored copy may be once its refresh fails", async () => {
+    expectCoreLog("warn", "A connected calendar could not be read");
+    // Sync off for the owner: every read is live, through the cache.
+    holder.calendars = createConnectedCalendarEvents(provider.adapter, {
+      syncEnabled: () => true,
+      syncUserIds: () => [],
+    });
+    provider.set(connection, [event("earlier")]);
+    expect((await ask()).events.map(({ id }) => id)).toEqual(["earlier"]);
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Date.now() + STORED_FRESH_MS + 60_000);
+      provider.set(connection, new Error("provider down"));
+      expect(await ask()).toEqual({ events: [], failedSources: 1 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reads only the calendars of the provider asked for", async () => {
+    const outlook = (
+      await prisma.sokoBotIntegration.create({
+        data: {
+          sokoBotId: ownerBot,
+          provider: "outlook",
+          status: "ACTIVE",
+          composioAccountId: randomUUID(),
+        },
+      })
+    ).id;
+    provider.set(connection, [event("google")]);
+    provider.set(outlook, [event("outlook", { provider: "outlook" })]);
+
+    expect((await ask(ownerBot, "outlook")).events.map(({ id }) => id)).toEqual(
+      ["outlook"],
+    );
+    expect(
+      new Set(provider.reads.map(({ connectionId }) => connectionId)),
+    ).toEqual(new Set([outlook]));
   });
 });
