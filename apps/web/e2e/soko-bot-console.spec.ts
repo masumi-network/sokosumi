@@ -15,6 +15,8 @@ import { rejectNonEssentialCookies } from "./sign-up.ts";
  * the mentioned question titles its activity row.
  */
 const CONSOLE_URL = /\/soko-bots\/[^/?]+(\?.*)?$/;
+/** A bot turn: classify, run, answer. */
+const ANSWER_TIMEOUT = 120_000;
 
 test.use(touchBelowDesktop);
 
@@ -89,19 +91,16 @@ async function openAgents(page: Page, size: string) {
   await page.waitForURL(agentsUrl);
 }
 
-test("a workspace bot's console, rename, mention hint and activity", async ({
-  page,
-  baseURL,
-}, testInfo) => {
-  test.fail(
-    true,
-    "rooms-client.tsx:2982: addMention leaves caret before the inserted mention chip",
-  );
-  test.setTimeout(120_000);
-  const size = testInfo.project.name;
-  const errors = collectPageErrors(page);
-
-  await signUpWithOrganization(page, baseURL!, size);
+/**
+ * Signs up an Organization, creates and renames a workspace bot, opens its
+ * room, and verifies a plain message produces the mention hint.
+ */
+async function createAndOpenRenamedBotRoom(
+  page: Page,
+  baseURL: string,
+  size: string,
+) {
+  await signUpWithOrganization(page, baseURL, size);
   await openAgents(page, size);
 
   await page.getByRole("button", { name: "New Soko Bot" }).click();
@@ -158,6 +157,41 @@ test("a workspace bot's console, rename, mention hint and activity", async ({
     page.getByText("Studio Helper answers when you mention it."),
   ).toBeVisible();
 
+  return { composer, mention };
+}
+
+test("a workspace bot's console, rename and mention hint", async ({
+  page,
+  baseURL,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  const errors = collectPageErrors(page);
+
+  await createAndOpenRenamedBotRoom(page, baseURL!, testInfo.project.name);
+
+  // The disposable stack has no live Ably credentials.
+  expect(
+    errors.filter((error) => !error.includes("Ably auth failed (502):")),
+  ).toEqual([]);
+});
+
+test("a mentioned question titles the workspace bot's activity row", async ({
+  page,
+  baseURL,
+}, testInfo) => {
+  test.fail(
+    true,
+    "rooms-client.tsx:2982: addMention leaves caret before the inserted mention chip",
+  );
+  test.setTimeout(240_000);
+  const errors = collectPageErrors(page);
+
+  const { composer, mention } = await createAndOpenRenamedBotRoom(
+    page,
+    baseURL!,
+    testInfo.project.name,
+  );
+
   await mention.click();
   await composer.pressSequentially("what is your name?");
   await page.getByRole("button", { name: "Send message" }).click();
@@ -186,8 +220,8 @@ test("a workspace bot's console, rename, mention hint and activity", async ({
         return row.isVisible();
       },
       {
-        timeout: 30_000,
-        intervals: [2_000, 3_000],
+        timeout: ANSWER_TIMEOUT,
+        intervals: [3_000, 5_000],
         message: "turn did not finish",
       },
     )
