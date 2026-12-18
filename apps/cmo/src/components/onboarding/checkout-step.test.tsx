@@ -262,8 +262,9 @@ describe("CheckoutStep", () => {
 
   it("shows the yearly saving and the yearly price per month", async () => {
     await render();
-    expect(container.querySelector(".ob-save")?.textContent).toBe(
-      "2 months free",
+    expect(button("Yearly").textContent).toBe("Yearly");
+    expect(container.querySelector(".ob-billing")?.textContent).toContain(
+      "2 months free with yearly billing",
     );
     await press("Yearly");
     expect(button("Yearly").getAttribute("aria-pressed")).toBe("true");

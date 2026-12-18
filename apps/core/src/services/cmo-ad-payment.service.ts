@@ -37,7 +37,8 @@ export async function createAdCheckout(input: {
   returnUrl: string;
 }) {
   const productId = getEnv().CMO_AD_POLAR_PRODUCT_ID;
-  if (!productId) throw serviceUnavailable("Extra ad credits are not set up");
+  if (!productId)
+    throw serviceUnavailable("One-time marketing payments are not set up.");
   const { amountCents, projectId, userId, requestId: id } = input;
   if (
     !isFirstPartyAppUrl(input.returnUrl) ||
@@ -75,7 +76,9 @@ export async function createAdCheckout(input: {
     product.is_recurring ||
     product.metadata.kind !== kind
   )
-    throw serviceUnavailable("Check the Polar ad credit product.");
+    throw serviceUnavailable(
+      "Check the Polar product for one-time marketing payments.",
+    );
   // Only checkout needs the billing address lookup and its Stripe client.
   const { polarCustomerFor } = await import("./cmo-checkout.service");
   const customer = await polarCustomerFor(organizationId, userId);
@@ -102,7 +105,7 @@ export async function createAdCheckout(input: {
     (row.checkoutId && session.id !== row.checkoutId)
   )
     throw conflict(
-      "This checkout is unavailable. Check your ad credits before trying again.",
+      "This checkout is unavailable. Check your marketing balance before trying again.",
     );
   if (!row.checkoutId) {
     const bound = await prisma.cmoAdPayment.updateMany({

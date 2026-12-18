@@ -62,6 +62,8 @@
   --net-newsletter: #fff0a8;
   --net-seo: #d4f5dc;
   --net-ads: #ffe2c4;
+  /* The ground under anything about paid ads. Text sits on it, so it has a dark value. */
+  --ads-surface: light-dark(#d6f5e6, #0f2e20);
   /*
    * One hard shadow, 3px down and right, no blur. Iris on a button that does
    * something, the same in both themes, and it sinks into it when pressed.

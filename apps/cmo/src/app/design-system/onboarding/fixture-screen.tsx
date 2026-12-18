@@ -94,7 +94,11 @@ export function FixtureScreen({ screen }: FixtureScreenProps) {
       messages={[]}
       // The Brand screen shows its questions-left line when they were skipped.
       skipped={screen === "brand" ? ["questions"] : []}
-      plans={cmoPlans}
+      plans={cmoPlans.map((plan) =>
+        plan.interval === "month"
+          ? { ...plan, maxAdBudgetCents: 250000 }
+          : plan,
+      )}
       returnedFromCheckout={screen === "subscribe-confirming"}
       actions={{
         ...inertOnboardingActions(overview),

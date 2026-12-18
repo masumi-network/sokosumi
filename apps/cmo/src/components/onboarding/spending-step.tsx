@@ -25,7 +25,9 @@ export function SpendingStep({
       <div className="ob-lead">
         <CusoVideo clip="point" fallback="pointing" size={72} />
         <h1 className="ob-h1">Ad spending</h1>
-        <p className="muted">Optional. You can finish setup later in Ads.</p>
+        <p className="muted">
+          Optional. You can subscribe without ads and set them up later.
+        </p>
       </div>
       <ManagedGoogle
         overview={overview}

@@ -259,7 +259,7 @@ function ManagedSetup({
               <p id={limitHint} className="note">
                 {canFund
                   ? "Lowering the limit pauses running Google ads."
-                  : "Setting a limit is free. Monthly ad credits are optional. Ads only start after approval."}
+                  : "Setting a limit is free. The marketing budget add-on is optional. Ads only start after approval."}
               </p>
               <label>
                 <input

@@ -1,5 +1,6 @@
 import type { CmoOverview, CmoPlan } from "@sokosumi/core-client";
 import type { PictureActions } from "../../../components/app/pictures-page";
+import type { ManagedGoogleAds } from "../../../lib/managed-google";
 import { overview } from "./fixtures";
 
 const plan = overview.strategy;
@@ -93,3 +94,50 @@ export const loadFixturePictures: PictureActions["loadPictures"] = async ({
   networks: ["linkedin"],
   months: ["2026-11"],
 });
+
+/** A USD strategy for the managed account preview. */
+export function managedAdsOverview(): CmoOverview {
+  if (!adPlan.ads) return adsOverview;
+  const strategy = {
+    ...adPlan,
+    ads: { ...adPlan.ads, currency: "USD", monthly: 375 },
+  };
+  return { ...adsOverview, strategy, approvedStrategy: strategy };
+}
+
+/** Local sample account. Saving a renewal or limit lasts until reload. */
+export function previewAdAccount(): ManagedGoogleAds {
+  let cap = 37500;
+  let nextCents = cap;
+  let tracking = true;
+  return async (input) => {
+    if (input.action === "renewal") nextCents = input.amountCents;
+    else if (input.action === "limit") cap = input.monthlyCapCents;
+    else if (input.action === "tracking") tracking = input.enabled;
+    else if (input.action !== "refresh")
+      return { state: null, error: "Purchases are disabled in this preview." };
+    return {
+      state: {
+        status: "ready",
+        monthlyCapCents: cap,
+        tracking,
+        renewal: {
+          currentCents: 37500,
+          nextCents,
+          maxAdBudgetCents: 250000,
+          planCents: 50000,
+          renewsAt: "2027-01-03T12:00:00Z",
+        },
+        funding: {
+          balanceCents: 32500,
+          availableCents: 30000,
+          reservedCents: 2500,
+          spendCents: 5000,
+          updatedAt: "2026-12-18T10:00:00Z",
+          holdReason: null,
+        },
+      },
+      error: null,
+    };
+  };
+}

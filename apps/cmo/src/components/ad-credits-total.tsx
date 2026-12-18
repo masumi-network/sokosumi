@@ -1,7 +1,7 @@
 import "./ad-credits.css";
 
 /**
- * What a monthly ad budget adds up to: the plan, the ad credits, and the
+ * What a monthly ad budget adds up to: the plan, the marketing budget, and the
  * amount charged every month. The amounts arrive formatted.
  */
 export function AdCreditsTotal({
@@ -22,7 +22,7 @@ export function AdCreditsTotal({
         <dd>{plan}</dd>
       </div>
       <div>
-        <dt>Google Ads credits</dt>
+        <dt>Marketing budget</dt>
         <dd>{credits}</dd>
       </div>
       <div>

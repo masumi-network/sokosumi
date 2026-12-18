@@ -25,7 +25,7 @@ function amounts(live: PolarSubscription, planCents: number) {
     live.amount !== planCents + currentCents
   )
     throw new CmoConflictError(
-      "Check your subscription amount with support before changing ad credits.",
+      "Check your subscription amount with support before changing your marketing budget.",
     );
   return { currentCents, nextCents };
 }

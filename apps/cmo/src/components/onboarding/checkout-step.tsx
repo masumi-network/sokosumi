@@ -440,9 +440,6 @@ export function CheckoutStep({
               }}
             >
               Monthly
-              {vipFreeMonth ? (
-                <span className="ob-save ob-save-vip">1st month $0</span>
-              ) : null}
             </button>
             <button
               type="button"
@@ -457,14 +454,12 @@ export function CheckoutStep({
               }}
             >
               Yearly
-              {yearly ? (
-                <span
-                  className={vipFreeMonth ? "ob-save ob-save-vip" : "ob-save"}
-                >
-                  {yearly}
-                </span>
-              ) : null}
             </button>
+            {yearly && !(vipFreeMonth && interval === "year") ? (
+              <span className="ob-yearly-note">
+                <span className="ob-save">{yearly}</span> with yearly billing
+              </span>
+            ) : null}
           </div>
 
           <div className="ob-plan-options" role="group" aria-label="Plan">
@@ -653,8 +648,7 @@ export function CheckoutStep({
             interval === "year" &&
             monthlyOf(plans, chosen.tier)?.maxAdBudgetCents ? (
             <p className="note">
-              A monthly Google Ads budget is available with monthly billing
-              only.
+              A marketing budget is available with monthly billing only.
             </p>
           ) : null}
           {/* On a phone this bar stays on screen while the plans scroll. */}
@@ -686,7 +680,7 @@ export function CheckoutStep({
               {opening
                 ? "Opening checkout…"
                 : invalid
-                  ? "Check the ad budget above"
+                  ? "Check the marketing budget above"
                   : chosen
                     ? vipFreeMonth
                       ? `Start ${tierName(chosen.tier)} for ${money(0, chosen.currency.toUpperCase())} today`

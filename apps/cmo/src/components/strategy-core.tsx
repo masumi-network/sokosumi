@@ -322,8 +322,8 @@ export function AdsChoice({
         </p>
       ) : null}
       <p className="note">
-        Ads cost extra. You add money to your Google ad balance in CMO and pay
-        Meta directly.
+        Ads cost extra. You can add a marketing budget for Google Ads in CMO.
+        You pay Meta directly.
       </p>
       {/* Ad blockers hide anything labelled "Ads" (Brave hid these buttons, 2026-11-24). */}
       <div className="ob-tabs" role="group" aria-labelledby={questionId}>

@@ -37,7 +37,7 @@ export function ManagedFunding({
   if (!funds)
     return (
       <p className="note">
-        Choose Check status to load your ad credits before buying more.
+        Choose Check status to see your balance before adding money.
       </p>
     );
   async function addMoney(form: FormData) {
@@ -55,7 +55,7 @@ export function ManagedFunding({
   }
   return (
     <section className="ads-panel ad-funding">
-      <h3>Google Ads credits</h3>
+      <h3>Marketing balance</h3>
       {paymentReturn === "success" ? (
         <p role="status">
           Only confirmed payments appear here. If your payment is missing, check
@@ -65,8 +65,8 @@ export function ManagedFunding({
         <p role="status">Checkout cancelled.</p>
       ) : null}
       <p className="num">
-        {usd(funds.balanceCents)} left for Google ads ·{" "}
-        {usd(funds.availableCents)} available for new ads this month
+        {usd(funds.balanceCents)} left · {usd(funds.availableCents)} available
+        for new ads this month
       </p>
       <p className="note">
         {usd(funds.spendCents)} spent · {usd(funds.reservedCents)} reserved for
@@ -77,7 +77,7 @@ export function ManagedFunding({
         <p role="status">{funds.holdReason}</p>
       ) : state.extrasEnabled !== false ? (
         <form
-          aria-label="Buy extra ad credits"
+          aria-label="Add money once"
           action={addMoney}
           className="ads-actions"
         >
@@ -94,7 +94,7 @@ export function ManagedFunding({
             />
           </label>
           <SubmitButton className="button button-primary">
-            Buy extra ad credits
+            Add money once
           </SubmitButton>
         </form>
       ) : null}
@@ -104,8 +104,8 @@ export function ManagedFunding({
         </p>
       ) : null}
       <p className="note">
-        Unused ad credits carry forward for this project. Extra purchases are
-        charged once and don’t change your renewal or start ads.
+        Your unused balance carries forward in this project. Adding money once
+        won’t change your monthly budget or start any ads.
       </p>
     </section>
   );
@@ -135,19 +135,21 @@ export function AdRenewal({
   return (
     <form
       className="ads-panel ad-renewal"
-      aria-label="Monthly ad credits"
+      aria-label="Monthly marketing budget"
       action={() => onChange(amount)}
     >
-      <h3>Monthly ad credits</h3>
+      <h3>Monthly marketing budget</h3>
       <p>
-        {wholeUsd(renewal.currentCents)} in ad credits this period.{" "}
+        {renewal.currentCents
+          ? `Your budget this period is ${wholeUsd(renewal.currentCents)}. `
+          : "This add-on is optional. "}
         {renewal.nextCents
           ? `Your next payment on ${date} includes ${wholeUsd(renewal.nextCents)} for ads.`
-          : `Your next payment on ${date} includes no ad credits.`}
+          : `Your next payment on ${date} covers the plan only.`}
       </p>
       <div className="ads-actions ads-field-row">
         <label className="ads-form-field">
-          Ad budget from {date} (USD)
+          Budget from {date} (USD)
           <input
             type="number"
             name="renewalBudget"
@@ -170,7 +172,7 @@ export function AdRenewal({
             disabled={pending}
             onClick={() => choose(0)}
           >
-            Stop monthly purchases
+            Remove add-on
           </button>
         ) : null}
       </div>
@@ -190,9 +192,11 @@ export function AdRenewal({
             />
             <p className={amount ? "ad-terms" : "note"}>
               {amount
-                ? `${changed ? "The new limit starts at renewal. " : ""}You pay the full amount even if ads are paused.`
-                : "Stopping purchases leaves your current spending limit in place."}{" "}
-              Unused credits carry forward.
+                ? `${changed ? "The new budget starts at renewal. " : ""}You pay the full amount even if ads are paused.`
+                : changed
+                  ? "Removing the add-on keeps your plan and current spending limit in place."
+                  : "You can keep your plan without a marketing budget."}{" "}
+              Your unused balance carries forward.
             </p>
           </>
         )}

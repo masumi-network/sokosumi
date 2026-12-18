@@ -5,7 +5,11 @@ import { useRef, useState } from "react";
 import { CmoApp, type CmoAppActions } from "../../../components/app/cmo-app";
 import type { View } from "../../../lib/views";
 import { cmoPlans } from "../../../test-fixtures/cmo";
-import { adsOverview, loadFixturePictures } from "./ads-fixture";
+import {
+  loadFixturePictures,
+  managedAdsOverview,
+  previewAdAccount,
+} from "./ads-fixture";
 import { competitors, noCompetitors } from "./competitors-fixture";
 import {
   busyOverview,
@@ -466,7 +470,8 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
   const [chatUnreadCount, setUnread] = useState(state === "unread" ? 1 : 0);
   const [connected, setConnected] = useState<string[]>([]);
   const previewGoogle = view === "seo" && state === "empty";
-  const [advertising, setAdvertising] = useState(adsOverview);
+  const [managedGoogleAds] = useState(previewAdAccount);
+  const [advertising, setAdvertising] = useState(managedAdsOverview);
   const campaignStatus = useRef<"ACTIVE" | "PAUSED">("ACTIVE");
   const showAds = ["ads", "budget", "pictures", "calendar", "results"].includes(
     view,
@@ -626,6 +631,7 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
         mayHire
         actions={{
           ...fixtureActions,
+          managedGoogleAds,
           setAdBudget: async (monthly, currency) => {
             const { strategy, strategyVersion } = shownOverview;
             if (!strategy?.ads || !strategyVersion)

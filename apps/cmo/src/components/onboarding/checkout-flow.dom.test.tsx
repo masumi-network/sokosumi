@@ -626,12 +626,15 @@ it("resumes Google verification from Launch without opening OAuth, while Meta st
   expect(connectAds).toHaveBeenCalledWith("meta_ads", "onboarding");
 });
 
-it("charges only the explicitly selected monthly ad budget with the plan", async () => {
-  const overview = unpaid({ viewerCanApprove: true });
-  const startPlanCheckout = vi.fn(async () => ({
-    url: "https://polar.sh/checkout/combined",
+/** Subscribe for an owner who may add a marketing budget of up to $2,500. */
+async function subscribeWithBudget(
+  patch: Partial<CmoOverview> = {},
+  startPlanCheckout: OnboardingActions["startPlanCheckout"] = async () => ({
+    url: null,
     error: null,
-  }));
+  }),
+) {
+  const overview = unpaid({ viewerCanApprove: true, ...patch });
   const plans = cmoPlans.map((p) =>
     p.interval === "month" ? { ...p, maxAdBudgetCents: 250000 } : p,
   );
@@ -648,58 +651,125 @@ it("charges only the explicitly selected monthly ad budget with the plan", async
       />,
     ),
   );
+}
+const addOn = () => {
+  const box = container.querySelector<HTMLInputElement>(
+    '[name="marketingBudget"]',
+  );
+  if (!box) throw new Error("Missing marketing budget add-on");
+  return box;
+};
+const tick = () => act(async () => addOn().click());
+const amount = () =>
+  container.querySelector<HTMLInputElement>('[name="monthlyAdBudget"]');
+const fill = (value: string) =>
+  act(async () => {
+    // Asked for each time: switching the billing period remounts the field.
+    const input = amount();
+    if (!input) throw new Error("Missing marketing budget amount");
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+const start = () =>
+  container.querySelector<HTMLButtonElement>(".ob-start button");
+
+it("charges only the explicitly selected monthly ad budget with the plan", async () => {
+  const startPlanCheckout = vi.fn(async () => ({
+    url: "https://polar.sh/checkout/combined",
+    error: null,
+  }));
+  await subscribeWithBudget({}, startPlanCheckout);
   await press("Growth");
-  // Asked for each time: switching the billing period remounts the field.
-  const budget = () => {
-    const input = container.querySelector<HTMLInputElement>(
-      '[name="monthlyAdBudget"]',
-    );
-    if (!input) throw new Error("Missing monthly ad budget");
-    return input;
-  };
-  expect(budget().value).toBe("");
-  const fill = (value: string) =>
-    act(async () => {
-      const input = budget();
-      Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        "value",
-      )?.set?.call(input, value);
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-  const start = () =>
-    container.querySelector<HTMLButtonElement>(".ob-start button");
+  // The plan alone until the add-on is ticked: no amount to fill or clear.
+  expect(addOn().checked).toBe(false);
+  expect(amount()).toBeNull();
+  expect(container.querySelector(".ob-ad-budget")?.textContent).toContain(
+    "Optional",
+  );
+  expect(start()?.textContent).toContain("Start Growth for $500 a month");
+  await tick();
+  expect(amount()?.value).toBe("");
+  // Ticked with no amount is still the plan alone.
+  expect(start()?.disabled).toBe(false);
+  expect(start()?.textContent).toContain("Start Growth for $500 a month");
   await fill("2501");
   expect(start()?.disabled).toBe(true);
   // The blocked button and the field both say what to fix.
-  expect(start()?.textContent).toBe("Check the ad budget above");
-  expect(budget().getAttribute("aria-invalid")).toBe("true");
+  expect(start()?.textContent).toBe("Check the marketing budget above");
+  expect(amount()?.getAttribute("aria-invalid")).toBe("true");
   expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-    "Enter a whole dollar amount from $0 to $2,500",
+    "Enter a whole dollar amount from $1 to $2,500",
   );
+  // Removing the add-on drops the refused amount with its error.
+  await tick();
+  expect(amount()).toBeNull();
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(start()?.disabled).toBe(false);
+  expect(start()?.textContent).toContain("Start Growth for $500 a month");
+  await tick();
+  expect(amount()?.value).toBe("");
   await fill("42.5");
   expect(start()?.disabled).toBe(true);
   await fill("2500");
-  expect(budget().getAttribute("aria-invalid")).toBe("false");
+  expect(amount()?.getAttribute("aria-invalid")).toBe("false");
   expect(text()).toContain("$3,000 every month before tax");
-  await press("Skip ad budget");
+  expect(container.querySelector(".ad-total")?.textContent).toContain(
+    "Marketing budget$2,500",
+  );
+  expect(text()).not.toContain("Google Ads credits");
+  await tick();
   expect(text()).not.toContain("every month before tax");
   expect(start()?.textContent).toContain("Start Growth for $500 a month");
+  await tick();
   await fill("375");
-  // Yearly sells no ad budget: it says so and drops the amount.
+  // Yearly sells no marketing budget: it says so and drops the amount.
   await press("Yearly");
-  expect(container.querySelector('[name="monthlyAdBudget"]')).toBeNull();
+  expect(container.querySelector('[name="marketingBudget"]')).toBeNull();
+  expect(amount()).toBeNull();
   expect(text()).toContain("available with monthly billing only");
   await press("Monthly");
-  expect(budget().value).toBe("");
+  expect(addOn().checked).toBe(false);
+  expect(start()?.textContent).toContain("Start Growth for $500 a month");
+  await tick();
+  expect(amount()?.value).toBe("");
   await fill("375");
   expect(text()).toContain("$875 every month before tax");
   expect(container.querySelector(".ob-selection")?.textContent).toContain(
     "$875 a month",
   );
   expect(text()).toContain("You pay the full amount every month");
-  expect(text()).toContain("Unused credits carry forward");
+  expect(text()).toContain("Your unused balance carries forward");
   expect(start()?.textContent).toContain("Start Growth for $875 a month");
   await press("Start Growth");
   expect(startPlanCheckout).toHaveBeenCalledWith("month", "growth", 37500);
+});
+
+it("starts the plan alone when the marketing budget is never added", async () => {
+  const startPlanCheckout = vi.fn(async () => ({
+    url: "https://polar.sh/checkout/plan",
+    error: null,
+  }));
+  await subscribeWithBudget({}, startPlanCheckout);
+  await press("Start Growth");
+  expect(startPlanCheckout).toHaveBeenCalledWith("month", "growth");
+});
+
+it("gives the free first month back when the marketing budget is removed", async () => {
+  await subscribeWithBudget({ billing: cmoBilling({ vipFreeMonth: true }) });
+  const about = () =>
+    container.querySelector(".ob-ad-budget-about")?.textContent;
+  expect(about()).toContain("replaces your free first month");
+  expect(start()?.textContent).toContain("Start Growth for $0 today");
+  await tick();
+  await fill("375");
+  expect(container.querySelector(".ob-vip-banner")).toBeNull();
+  expect(text()).toContain("Your free first month no longer applies");
+  expect(start()?.textContent).toContain("Start Growth for $875 a month");
+  await tick();
+  expect(container.querySelector(".ob-vip-banner")).not.toBeNull();
+  expect(text()).not.toContain("no longer applies");
+  expect(start()?.textContent).toContain("Start Growth for $0 today");
 });

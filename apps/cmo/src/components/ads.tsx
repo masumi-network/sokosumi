@@ -213,9 +213,9 @@ export function SearchAdControl({
             Launch ad
           </button>
           <span className="note">
-            Uses your prepaid ad balance after review. We reserve up to twice
-            the average daily budget per day, through the funded end date or
-            month end.
+            Uses your marketing balance after review. We reserve up to twice the
+            average daily budget per day, through the funded end date or month
+            end.
           </span>
         </div>
       )}
