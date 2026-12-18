@@ -10,6 +10,7 @@ import { coreEvlogMiddleware, recordCoreWarning } from "@/lib/evlog";
 import { findCusoForBot } from "@/services/cmo-cuso.service";
 
 import { cmoVisualKey } from "@/services/cmo-media-maker.service";
+import { CREATIVE_HARNESS_SYNC_LAMBDA_BUDGET_MS } from "@/services/image-studio-jobs.service";
 import type { MarketingStrategyPost } from "@/services/marketing-strategy.service";
 import {
   coreLogEvents,
@@ -2903,6 +2904,31 @@ describe("syncCmoProduction", () => {
     expect(scopedRuns()).toHaveLength(1);
     await sync(() => true, later);
     expect(scopedRuns()).toHaveLength(1);
+  });
+
+  it("gives a retried scope the sync's harness budget, not a fresh 240s one", async () => {
+    expectCoreLog("warn", "CMO production did not start");
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    vi.mocked(findCusoForBot).mockRejectedValueOnce(new Error("down"));
+    await kickCmoProduction("bot-1", { onlyForEntryIds: ["entry-1"] });
+    await Promise.all(vi.mocked(waitUntil).mock.calls.map(([work]) => work));
+    listCusos.mockResolvedValue([cuso([post({ id: "entry-1" })])]);
+    advanceMedia.mockClear();
+    const syncAt = new Date(NOW.getTime() + 300_000);
+    vi.setSystemTime(syncAt);
+    await syncCmoProduction(() => true, syncAt);
+    // The sync pass, then the retried scope.
+    expect(advanceMedia).toHaveBeenCalledTimes(2);
+    for (const [context] of advanceMedia.mock.calls) {
+      expect(context.harnessChain).toEqual({
+        startedAtMs: syncAt.getTime(),
+        localJobsStarted: 0,
+        lambdaBudgetMs: CREATIVE_HARNESS_SYNC_LAMBDA_BUDGET_MS,
+      });
+    }
   });
 
   it("points Cuso's rhythms at his runner once the hirer left", async () => {

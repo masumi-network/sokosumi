@@ -2496,6 +2496,7 @@ export async function kickCmoProduction(
 export function retryOwedCmoScopes(
   cuso: Cuso,
   now = Date.now(),
+  harnessChain?: CreativeHarnessChainBudget,
 ): Promise<void> {
   return serializeCmoPass(cuso.sokoBotId, async () => {
     const prefix = owedPrefix(cuso.sokoBotId);
@@ -2517,6 +2518,7 @@ export function retryOwedCmoScopes(
       await advanceCmoProduction(cuso, undefined, {
         onlyIfPending,
         onlyForEntryIds: [...new Set(entries.map(({ cursorId }) => cursorId))],
+        ...(harnessChain ? { harnessChain } : {}),
       });
       await acknowledgeCmoEntries(entries);
     }
@@ -2739,16 +2741,17 @@ export async function syncCmoProduction(
     if (!shouldContinue()) break;
     try {
       await keepCmoRhythmsWithRunner(cuso);
+      // The retry shares the sync budget: without it a retried scope gets a fresh 240s
+      // window that ignores how much of this 800s sync is already spent.
+      const harnessChain = {
+        startedAtMs: syncStartedAtMs,
+        localJobsStarted: 0,
+        lambdaBudgetMs: CREATIVE_HARNESS_SYNC_LAMBDA_BUDGET_MS,
+      };
       await serializeCmoPass(cuso.sokoBotId, async () => {
-        await advanceCmoProduction(cuso, undefined, {
-          harnessChain: {
-            startedAtMs: syncStartedAtMs,
-            localJobsStarted: 0,
-            lambdaBudgetMs: CREATIVE_HARNESS_SYNC_LAMBDA_BUDGET_MS,
-          },
-        });
+        await advanceCmoProduction(cuso, undefined, { harnessChain });
       });
-      await retryOwedCmoScopes(cuso, now.getTime());
+      await retryOwedCmoScopes(cuso, now.getTime(), harnessChain);
       await keepCmoSeo(cuso, now);
       await keepCmoCompetitors(cuso, now);
       waitUntil(
