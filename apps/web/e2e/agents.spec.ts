@@ -60,9 +60,11 @@ test("a user opens an agent's profile from the gallery", async ({
   await expect(status.filter({ hasText: /^No agents match$/ })).toBeAttached();
   await search.fill(agent.name);
   await expect(status.filter({ hasText: /^1 agent matches$/ })).toBeAttached();
-  // The phone section bar writes the hash on the frame after a scroll, and
-  // that write drops a navigation started in the same frame. Scroll to the
-  // section and tap once the bar has named it.
+  // A URL write drops a navigation that is still starting, so tap only after
+  // the page's own writes: the search query here, the section hash on a phone.
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.get("query") === agent.name,
+  );
   if (size === "phone") {
     await page
       .getByRole("group", { name: "Agent Marketplace" })
