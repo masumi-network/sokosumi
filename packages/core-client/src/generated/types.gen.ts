@@ -11147,6 +11147,7 @@ export type MarketingStrategy = MarketingStrategyVersion & {
             level?: 'steady' | 'active' | 'all_in';
             start?: string;
             attempts?: number;
+            stalled?: number;
             startedAt?: string;
             endedAt?: string;
             error?: string;
@@ -11663,6 +11664,7 @@ export type MarketingStrategyRequest = {
             level?: 'steady' | 'active' | 'all_in';
             start?: string;
             attempts?: number;
+            stalled?: number;
             startedAt?: string;
             endedAt?: string;
             error?: string;
@@ -18058,6 +18060,7 @@ export type CmoPlan = {
         level?: 'steady' | 'active' | 'all_in';
         start?: string;
         attempts?: number;
+        stalled?: number;
         startedAt?: string;
         endedAt?: string;
         error?: string;
@@ -19480,7 +19483,7 @@ export type CmoProduction = {
      */
     withoutPicture: Array<string>;
     /**
-     * When a stuck month's next production run starts. Null unless state is stuck.
+     * When a stuck month's next production run starts, or when Core next tries to write a month it is still planning after tries that added no post. Null otherwise.
      */
     retryAt: string | null;
     /**

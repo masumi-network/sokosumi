@@ -135,16 +135,27 @@ const REPAIR_ROUNDS = 2;
 const MAX_CLAIM_POSTS = 3;
 /** A write that has not ended after this long crashed, and is tried again. */
 export const CMO_MONTH_CALENDAR_STALE_MS = 15 * 60_000;
-/** Writes that may end short before Core waits between tries and says so. */
+/**
+ * Writes in a row that may add no post before Core waits between tries and
+ * says so. A write that adds posts is progress and never counts: the next
+ * production sync goes on with what is still missing.
+ */
 export const CMO_MONTH_CALENDAR_ATTEMPTS = 3;
 /** How long Core waits after its tries ran out, before the next. */
 export const CMO_MONTH_CALENDAR_RETRY_MS = 3 * 60 * 60_000;
 /**
- * Writes after which Core stops: the quick tries, then a day of tries every
- * three hours. Every write is a round of strong-model calls, so a month that
- * cannot be written must not cost them forever; the error says it stopped.
+ * Writes in a row without a new post after which Core stops: the quick
+ * tries, then a day of tries every three hours. Every write is a round of
+ * strong-model calls, so a month that cannot be written must not cost them
+ * forever; the error says it stopped.
  */
 export const CMO_MONTH_CALENDAR_MAX_ATTEMPTS = CMO_MONTH_CALENDAR_ATTEMPTS + 8;
+/**
+ * Writes of one plan level after which Core stops whatever they added, so a
+ * month that gains a post or two a write cannot run on. With the wait above
+ * that also bounds the time: at most this many writes, three hours apart.
+ */
+export const CMO_MONTH_CALENDAR_MAX_WRITES = 24;
 
 const DAY_MS = 86_400_000;
 
@@ -887,7 +898,12 @@ async function writeSlots(
       spent: readonly string[];
     };
   } = {},
-): Promise<{ entries: CmoCalendarEntry[]; costUsd: number }> {
+): Promise<{
+  entries: CmoCalendarEntry[];
+  costUsd: number;
+  chunksFailed?: number;
+  chunkError?: string;
+}> {
   const chunks = cmoMonthChunks(slots, context.start, SLOTS_PER_CHUNK);
   let costUsd = 0;
   const requestByModel = new Map<
@@ -987,10 +1003,23 @@ async function writeSlots(
   const entries = settled.flatMap((result) =>
     result.status === "fulfilled" ? result.value : [],
   );
-  const failed = settled.find((result) => result.status === "rejected");
-  if (failed && entries.length === 0)
-    throw (failed as PromiseRejectedResult).reason;
-  return { entries, costUsd };
+  const failures = settled.filter((result) => result.status === "rejected");
+  const failed = failures[0];
+  if (failed && entries.length === 0) throw failed.reason;
+  // A failed chunk's posts stay missing for the next write: the write's
+  // event names how many failed and why, or a month that keeps ending short
+  // shows no reason in the logs.
+  return {
+    entries,
+    costUsd,
+    ...(failed
+      ? {
+          chunksFailed: failures.length,
+          chunkError:
+            failed.reason instanceof Error ? failed.reason.name : "failed",
+        }
+      : {}),
+  };
 }
 
 /** Titles of a pillar already in the month, for a chunk to steer clear of. */
@@ -1015,6 +1044,9 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
   missing: number;
   repeats: number;
   costUsd: number;
+  /** Chunks of the first pass the model did not answer, and the error's name. */
+  chunksFailed?: number;
+  chunkError?: string;
   storyBank?: {
     ideas: number;
     week1Only: number;
@@ -1368,6 +1400,9 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
     missing: slots.length - written.size,
     repeats,
     costUsd,
+    ...(first.chunksFailed
+      ? { chunksFailed: first.chunksFailed, chunkError: first.chunkError }
+      : {}),
     ...(storyBankResult
       ? {
           storyBank: {
@@ -1383,21 +1418,41 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
 }
 
 /** What Core does after a short or failed write, for the alert to say. */
-function monthRetryNote(attempts: number): string {
-  if (attempts >= CMO_MONTH_CALENDAR_MAX_ATTEMPTS)
-    return `Core stopped after ${attempts} writes; a new strategy version or plan level starts it again, or reset monthWriter.attempts on this version to retry`;
-  return attempts >= CMO_MONTH_CALENDAR_ATTEMPTS
+function monthRetryNote(tries: WriterTries): string {
+  if (writesSpent(tries))
+    return `Core stopped after ${tries.attempts} writes; a new strategy version or plan level starts it again, or reset monthWriter.attempts and monthWriter.stalled on this version to retry`;
+  return tries.stalled >= CMO_MONTH_CALENDAR_ATTEMPTS
     ? "Core tries again in three hours"
     : "The next CMO production sync tries again";
 }
 
-function monthStuckAlert(attempts: number): string {
-  return attempts >= CMO_MONTH_CALENDAR_MAX_ATTEMPTS
+function monthStuckAlert(tries: WriterTries): string {
+  return writesSpent(tries)
     ? "cmo_month_calendar_gave_up"
     : "cmo_month_calendar_stuck";
 }
 
 type WriterState = CmoMonthWriter;
+
+/** A level's writes so far, and how many in a row added no post. */
+interface WriterTries {
+  attempts: number;
+  stalled: number;
+}
+
+function writerTries(writer: WriterState, level: CmoVolumeLevel): WriterTries {
+  return writer.level === level
+    ? { attempts: writer.attempts, stalled: writer.stalled ?? 0 }
+    : { attempts: 0, stalled: 0 };
+}
+
+/** Whether Core stops: too many writes without a post, or too many at all. */
+function writesSpent(tries: WriterTries): boolean {
+  return (
+    tries.stalled >= CMO_MONTH_CALENDAR_MAX_ATTEMPTS ||
+    tries.attempts >= CMO_MONTH_CALENDAR_MAX_WRITES
+  );
+}
 
 /** Whether the month is written for this plan level. */
 export function cmoMonthCalendarWritten(
@@ -1426,8 +1481,9 @@ function writeTiming(writer: WriterState, now: Date) {
 
 /**
  * Whether a write may start now: none is running (or it went stale), and
- * after its tries ran out Core waits a few hours between tries. Every try
- * counts, a write that never ended included, so the cap holds.
+ * once its tries without a new post ran out Core waits a few hours between
+ * tries. A write that added posts is followed at once. Every write counts
+ * toward the caps, one that never ended included, so they hold.
  */
 export function cmoMonthCalendarDue(
   writer: WriterState,
@@ -1435,13 +1491,33 @@ export function cmoMonthCalendarDue(
   now: Date,
 ): boolean {
   if (cmoMonthCalendarWritten(writer, level)) return false;
+  if (cmoMonthCalendarStopped(writer, level)) return false;
   const { ended, running, stale } = writeTiming(writer, now);
   if (running && !stale) return false;
-  const attempts = writer.level === level ? writer.attempts : 0;
-  if (attempts >= CMO_MONTH_CALENDAR_MAX_ATTEMPTS) return false;
-  if (running || attempts < CMO_MONTH_CALENDAR_ATTEMPTS || ended === null)
+  const tries = writerTries(writer, level);
+  if (writesSpent(tries)) return false;
+  if (running || tries.stalled < CMO_MONTH_CALENDAR_ATTEMPTS || ended === null)
     return true;
   return now.getTime() - ended >= CMO_MONTH_CALENDAR_RETRY_MS;
+}
+
+/**
+ * When the next write starts while Core waits between tries (ISO), for the
+ * owner to read; null when a write runs, is due, or will not come.
+ */
+export function cmoMonthCalendarRetryAt(
+  writer: WriterState | undefined,
+  level: CmoVolumeLevel,
+  now: Date,
+): string | null {
+  if (!writer || writer.state === "written" || writer.state === "stopped")
+    return null;
+  const { ended, running } = writeTiming(writer, now);
+  const tries = writerTries(writer, level);
+  if (running || ended === null || writesSpent(tries)) return null;
+  if (tries.stalled < CMO_MONTH_CALENDAR_ATTEMPTS) return null;
+  const next = ended + CMO_MONTH_CALENDAR_RETRY_MS;
+  return next > now.getTime() ? new Date(next).toISOString() : null;
 }
 
 /**
@@ -1454,7 +1530,7 @@ export function cmoMonthCalendarOutOfTries(
   now: Date,
 ): boolean {
   if (writer.level !== level || writer.state === "written") return false;
-  if (writer.attempts < CMO_MONTH_CALENDAR_MAX_ATTEMPTS) return false;
+  if (!writesSpent(writerTries(writer, level))) return false;
   const { running, stale } = writeTiming(writer, now);
   return !running || stale;
 }
@@ -1493,14 +1569,14 @@ export async function stopCmoMonthCalendar(
       where: { id: versionId },
       data: { plan: jsonInput(plan) },
     });
-    return writer.attempts;
+    return writerTries(writer, level);
   });
   if (stopped === null) return false;
   emitCoreError(
     { operation: "cmo_month_calendar", sokoBot: { id: cuso.sokoBotId } },
     {
       message: "Core could not write a whole CMO month",
-      why: `Its last of ${stopped} writes never ended; ${monthRetryNote(stopped)}`,
+      why: `Its last of ${stopped.attempts} writes never ended; ${monthRetryNote(stopped)}`,
       fix: "Look up this Cuso's earlier cmo_month_calendar events for the writes; the owner sees the month stuck on our side.",
     },
     { alert: monthStuckAlert(stopped) },
@@ -1568,7 +1644,10 @@ async function claimWrite(
       state: "writing",
       level,
       start: writer.start ?? cmoMonthStart(locked.plan, now),
-      attempts: (writer.level === level ? writer.attempts : 0) + 1,
+      attempts: writerTries(writer, level).attempts + 1,
+      // Counted before the write, so one that never ends counts too; a write
+      // that adds posts sets it back when it saves.
+      stalled: writerTries(writer, level).stalled + 1,
       startedAt: now.toISOString(),
     };
     const plan = { ...locked.plan, monthWriter: next };
@@ -1608,15 +1687,18 @@ async function saveWrite(input: {
       // A write that went stale and was taken over keeps its posts, and
       // leaves the state to the write that took over.
       const own = writer.startedAt === input.startedAt;
+      const stalled =
+        input.whole || fresh.length > 0 ? 0 : (writer.stalled ?? 0);
       const plan: MarketingStrategyPlan = {
         ...locked.plan,
         calendar: [...locked.plan.calendar, ...fresh],
         monthWriter: own
           ? {
               ...writer,
+              stalled,
               state: input.whole
                 ? "written"
-                : writer.attempts >= CMO_MONTH_CALENDAR_MAX_ATTEMPTS
+                : writesSpent({ attempts: writer.attempts, stalled })
                   ? "stopped"
                   : "writing",
               endedAt: input.now.toISOString(),
@@ -1711,6 +1793,12 @@ export async function runCmoMonthCalendar(
         written: result.entries.length,
         missing: result.missing,
         repeats: result.repeats,
+        ...(result.chunksFailed
+          ? {
+              chunksFailed: result.chunksFailed,
+              chunkError: result.chunkError,
+            }
+          : {}),
         ...(result.storyBank ? { storyBank: result.storyBank } : {}),
         planned,
         floor,
@@ -1731,16 +1819,25 @@ export async function runCmoMonthCalendar(
         },
         { alert: "cmo_month_below_floor", planned, floor, level },
       );
-    if (!whole && writer.attempts >= CMO_MONTH_CALENDAR_ATTEMPTS)
+    // A write that added posts goes on at the next sync without an alert;
+    // the alert is for writes that add nothing, or a month Core stops.
+    const tries: WriterTries = {
+      attempts: writer.attempts,
+      stalled: result.entries.length > 0 ? 0 : (writer.stalled ?? 0),
+    };
+    if (
+      !whole &&
+      (tries.stalled >= CMO_MONTH_CALENDAR_ATTEMPTS || writesSpent(tries))
+    )
       emitCoreError(
         { operation: "cmo_month_calendar", sokoBot: { id: cuso.sokoBotId } },
         {
           message: "Core could not write a whole CMO month",
-          why: `${writer.attempts} writes ended with ${result.missing} posts missing; ${monthRetryNote(writer.attempts)}`,
-          fix: "Look up this event's earlier cmo_month_calendar warnings for the chunk errors; the owner sees that Cuso is planning the month.",
+          why: `${tries.attempts} writes, the last ${tries.stalled} without a new post, ended with ${result.missing} posts missing; ${monthRetryNote(tries)}`,
+          fix: "Look up this event's earlier cmo_month_calendar warnings for the chunk errors; the owner reads when Cuso tries again, or that the month stopped.",
         },
         {
-          alert: monthStuckAlert(writer.attempts),
+          alert: monthStuckAlert(tries),
           missing: result.missing,
         },
       );
@@ -1768,13 +1865,17 @@ export async function runCmoMonthCalendar(
       sokoBot: { id: cuso.sokoBotId },
       failure: messageSafeErrorFields(error),
     };
+    const tries: WriterTries = {
+      attempts: writer.attempts,
+      stalled: writer.stalled ?? 0,
+    };
     const said = {
       message: "Core's write of a CMO month failed",
       why: `Attempt ${writer.attempts} threw`,
-      fix: `${monthRetryNote(writer.attempts)}. Look up the error name and code under failure.`,
+      fix: `${monthRetryNote(tries)}. Look up the error name and code under failure.`,
     };
-    if (writer.attempts >= CMO_MONTH_CALENDAR_ATTEMPTS)
-      emitCoreError(context, said, { alert: monthStuckAlert(writer.attempts) });
+    if (tries.stalled >= CMO_MONTH_CALENDAR_ATTEMPTS || writesSpent(tries))
+      emitCoreError(context, said, { alert: monthStuckAlert(tries) });
     else emitCoreWarning(context, said);
     return false;
   }

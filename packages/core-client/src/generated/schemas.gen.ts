@@ -43090,6 +43090,11 @@ export const MarketingStrategySchema = {
                                     maximum: 1000,
                                     default: 0
                                 },
+                                stalled: {
+                                    type: 'integer',
+                                    minimum: 0,
+                                    maximum: 1000
+                                },
                                 startedAt: {
                                     type: 'string',
                                     maxLength: 40
@@ -46112,6 +46117,11 @@ export const MarketingStrategyRequestSchema = {
                             minimum: 0,
                             maximum: 1000,
                             default: 0
+                        },
+                        stalled: {
+                            type: 'integer',
+                            minimum: 0,
+                            maximum: 1000
                         },
                         startedAt: {
                             type: 'string',
@@ -76927,6 +76937,11 @@ export const CmoPlanSchema = {
                     maximum: 1000,
                     default: 0
                 },
+                stalled: {
+                    type: 'integer',
+                    minimum: 0,
+                    maximum: 1000
+                },
                 startedAt: {
                     type: 'string',
                     maxLength: 40
@@ -83556,7 +83571,7 @@ export const CmoProductionSchema = {
                     type: 'null'
                 }
             ],
-            description: 'When a stuck month\'s next production run starts. Null unless state is stuck.'
+            description: 'When a stuck month\'s next production run starts, or when Core next tries to write a month it is still planning after tries that added no post. Null otherwise.'
         },
         writerFailed: {
             type: 'boolean',

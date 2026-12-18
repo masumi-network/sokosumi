@@ -92,6 +92,7 @@ import {
 import {
   cmoMonthCalendarDue,
   cmoMonthCalendarOutOfTries,
+  cmoMonthCalendarRetryAt,
   cmoMonthCalendarStopped,
   cmoMonthCalendarWritten,
   kickCmoMonthCalendar,
@@ -673,8 +674,10 @@ export interface CmoProductionStatus {
    */
   withoutPicture: string[];
   /**
-   * When a stopped month's next run starts; null unless stuck, and null for
-   * a month Core stopped writing (stuck with writerFailed): no run follows.
+   * When a stopped month's next run starts, or, while planning, when Core
+   * next tries to write the month after tries that added no post. Null
+   * otherwise, and null for a month Core stopped writing (stuck with
+   * writerFailed): no run follows.
    */
   retryAt: string | null;
   /** Stuck because Core's month writer wrote nothing in the last run: ours. */
@@ -1500,8 +1503,14 @@ export async function readCmoProduction(
     // month Core stopped writing is stuck on our side, with no retry time.
     if (byCore && cmoMonthCalendarStopped(plan.monthWriter, level))
       return { level, state: "stuck" } as const;
+    // Still planning, with the time of the next write when Core is waiting
+    // between tries, so the owner reads the wait and not a bare "planning".
     if (byCore && !cmoMonthCalendarWritten(plan.monthWriter, level))
-      return { level, state: "planning" } as const;
+      return {
+        level,
+        state: "planning",
+        planningRetryAt: cmoMonthCalendarRetryAt(plan.monthWriter, level, now),
+      } as const;
     // A follow-up a run left behind (wait_for) works on the same pieces, and an
     // active foreground owner chat turn can still edit posts or report updates.
     // Only the follow-up makes the month read as running; the chat turn only
@@ -1739,6 +1748,7 @@ export async function readCmoProduction(
   });
   if (runsRead.state !== "started") {
     writerFailed = runsRead.state === "stuck";
+    if (runsRead.state === "planning") retryAt = runsRead.planningRetryAt;
     return read(runsRead.state);
   }
   const { runsNow, all, following, ownerChatting } = runsRead;
