@@ -284,7 +284,7 @@ export function SeoPlanPosture({
                   <span className="text-foreground truncate">{leverName}</span>
                 </span>
                 {!active || showFocusNowPill ? (
-                  <SeoTooltip content={statusTooltip}>
+                  <SeoTooltip content={statusTooltip} nested={hasPanel}>
                     <span
                       className={cn(
                         "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap",
@@ -352,7 +352,7 @@ export function SeoPlanPosture({
                   onClick={() => setOpenLever(isOpen ? null : row.lever)}
                   className={cn(
                     rowGridClass,
-                    "hover:bg-senary focus-visible:ring-ring transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset",
+                    "hover:bg-accent focus-visible:ring-ring transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset",
                   )}
                 >
                   {rowContent}
@@ -365,7 +365,7 @@ export function SeoPlanPosture({
                   id={panelId}
                   tabIndex={-1}
                   data-testid={`seo-plan-lever-detail-${row.lever}`}
-                  className="space-y-4 ps-6 pb-4 outline-none"
+                  className="focus-visible:outline-ring space-y-4 rounded-sm ps-6 pb-4 outline-none focus-visible:outline-2"
                 >
                   {row.steps.length > 0 ? (
                     <ol className="space-y-2">
@@ -405,6 +405,7 @@ export function SeoPlanPosture({
                                         ? "tooltips.stepNew"
                                         : "tooltips.stepCarriedOver",
                                     )}
+                                    nested={canInspect}
                                   >
                                     <span
                                       data-testid={`seo-plan-step-diff-${diffStatus}`}
@@ -430,6 +431,7 @@ export function SeoPlanPosture({
                                     content={ui(
                                       `planMessage.priorityHint.${step.priority}`,
                                     )}
+                                    nested={canInspect}
                                   >
                                     <span
                                       className={cn(

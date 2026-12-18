@@ -171,6 +171,10 @@ function ActionRows({
         key={action.id}
         columns={COLUMNS}
         label={t("details")}
+        itemLabel={t("detailsFor", {
+          label: t("details"),
+          item: action.title,
+        })}
         cells={
           <>
             {customer}
@@ -259,7 +263,14 @@ export function SeoActionImpactList({
       </p>
     );
   return (
-    <Table>
+    <Table
+      containerClassName="scroll-edge-x focus-visible:ring-ring rounded-sm focus-visible:ring-2 focus-visible:outline-none"
+      containerProps={{
+        role: "region",
+        "aria-label": t("impactTab"),
+        tabIndex: 0,
+      }}
+    >
       <TableHeader>
         <TableRow className="hover:bg-transparent">
           <TableHead>{t("colCustomer")}</TableHead>

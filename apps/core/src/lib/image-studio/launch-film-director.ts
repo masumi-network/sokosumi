@@ -9,12 +9,14 @@ import {
   estimateStepHoldUsd,
 } from "@/services/cmo-creative-harness.service";
 import {
+  addLaunchSpend,
   LAUNCH_FPS,
   LAUNCH_GIVE_UP_MS,
   LAUNCH_HEIGHT,
   LAUNCH_MAX_FOOTAGE_SECONDS,
   LAUNCH_MAX_LAST_SCENE_SECONDS,
   LAUNCH_MAX_SCENE_SECONDS,
+  LAUNCH_NEVER_REACHED,
   LAUNCH_SHEET_NAME,
   LAUNCH_WIDTH,
   type LaunchPlan,
@@ -51,6 +53,8 @@ export const LAUNCH_PREVIEW_RESERVE_MS = 45_000;
 const ASSUMED_RENDER_FPS = 5;
 /** Loading a scene and encoding and storing its part, on top of its frames. */
 const PART_OVERHEAD_MS = 10_000;
+/** How long one hold of the browser renders parts before giving it back. */
+export const LAUNCH_RENDER_SLICE_MS = 20_000;
 const WRITE_MAX_OUTPUT_TOKENS = 32_000;
 const REVISE_MAX_OUTPUT_TOKENS = 20_000;
 
@@ -151,9 +155,21 @@ export async function advanceLaunchFilm(
   if (!state || state.status === "ready" || state.status === "failed")
     return state;
   if (now() - state.startedAt > LAUNCH_GIVE_UP_MS) {
-    fail(state, "The film was not ready in time.");
+    fail(
+      state,
+      state.scenes.length
+        ? "The film was not ready in time."
+        : LAUNCH_NEVER_REACHED,
+    );
     await saveLaunchState(input.store, state);
     return state;
+  }
+  if (state.pendingStepUsd !== undefined) {
+    // The run that started this step was stopped before it could record it:
+    // count the step at the most it could have cost.
+    addLaunchSpend(state.spend, { usd: state.pendingStepUsd, steps: 1 });
+    state.pendingStepUsd = undefined;
+    await saveLaunchState(input.store, state);
   }
   if (state.status === "directing") await direct(input, state, now);
   if (state.status === "rendering") await renderParts(input, state, now);
@@ -363,6 +379,8 @@ async function direct(
           input.model,
         ),
       );
+      state.pendingStepUsd = hold.holdUsd;
+      await save();
       stepStartedAt = performance.now();
       return {
         activeTools,
@@ -382,12 +400,14 @@ async function direct(
         ),
       );
       hold = null;
+      state.pendingStepUsd = undefined;
       steps = state.spend.steps;
       await save();
     },
   });
 
   if (mayStep()) {
+    let thrown: { error: unknown } | null = null;
     try {
       await agent.generate({
         prompt: "Direct the launch film.",
@@ -395,21 +415,28 @@ async function direct(
       });
     } catch (error) {
       if (error instanceof CreativeHarnessBudgetError) capped = "spend cap";
-      else if (timeLeft() > 0 && !isAbort(error)) throw error;
+      else if (timeLeft() > 0 && !isAbort(error)) thrown = { error };
     }
     if (hold) {
-      // A step cut off by the deadline was still paid for.
+      // A step cut off by the deadline or by an error was still paid for.
       addLaunchCharge(
         state.spend,
         ledger.settle(hold, undefined, undefined, 0),
       );
       hold = null;
     }
+    state.pendingStepUsd = undefined;
+    if (thrown) {
+      await save();
+      throw thrown.error;
+    }
   }
   // The stop conditions are read once more: the last step may have met one.
   mayStep();
   if (state.finished !== null || capped) {
     if (scenesAreSound(state, seconds)) state.status = "rendering";
+    else if (capped === "directing window" && !state.scenes.length)
+      fail(state, LAUNCH_NEVER_REACHED);
     else fail(state, `The director stopped (${capped}) without a film.`);
   }
   await save();
@@ -439,14 +466,19 @@ async function renderParts(
         : ASSUMED_RENDER_FPS)) *
       1000;
   const fits = (frames: number) => input.deadlineMs - now() >= estimate(frames);
-  const first = pending()[0];
-  if (first && !fits(first.frames)) return;
-  if (first) {
+  // The browser is this instance's heavy work: it is given back every few
+  // parts so a settlement waiting on the same instance gets its turn.
+  for (;;) {
+    const next = pending()[0];
+    if (!next || !fits(next.frames)) break;
     let failure: string | null = null;
     await input.withBrowser(
       async (browser) => {
+        const sliceEndsAt = now() + LAUNCH_RENDER_SLICE_MS;
+        let rendered = 0;
         for (const part of pending()) {
           if (!fits(part.frames)) return;
+          if (rendered > 0 && now() >= sliceEndsAt) return;
           const startedAt = now();
           try {
             const bytes = await renderLaunchPart(
@@ -464,6 +496,7 @@ async function renderParts(
             failure = `Scene ${part.scene.id} did not render: ${String(error).slice(0, 300)}`;
             return;
           }
+          rendered += 1;
           state.rendered.push(part.name);
           state.framesRendered += part.frames;
           state.renderMs += now() - startedAt;
@@ -472,7 +505,10 @@ async function renderParts(
       },
       AbortSignal.timeout(Math.max(1, input.deadlineMs - now())),
     );
-    if (failure) fail(state, failure);
+    if (failure) {
+      fail(state, failure);
+      break;
+    }
   }
   if (state.status !== "failed" && !pending().length) state.status = "ready";
   await saveLaunchState(input.store, state);

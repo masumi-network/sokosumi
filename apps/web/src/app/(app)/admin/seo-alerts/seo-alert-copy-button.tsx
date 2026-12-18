@@ -19,6 +19,7 @@ export function SeoAlertCopyButton({
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   useTimeout(() => setState("idle"), state === "copied" ? COPIED_MS : null);
   async function copy() {
+    setState("idle");
     try {
       await navigator.clipboard.writeText(text);
       setState("copied");
@@ -36,7 +37,10 @@ export function SeoAlertCopyButton({
         )}
         {state === "copied" ? labels.copied : labels.copy}
       </Button>
-      <span role="status" className="text-destructive text-sm">
+      <span role="status" className="sr-only">
+        {state === "copied" ? labels.copied : null}
+      </span>
+      <span role="alert" className="text-destructive text-sm empty:hidden">
         {state === "failed" ? labels.failed : null}
       </span>
     </div>

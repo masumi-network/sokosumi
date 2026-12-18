@@ -138,8 +138,12 @@ export async function runFfmpeg(
     });
     if (stdin && child.stdin) {
       const pipe = child.stdin;
-      // ffmpeg closing its input early is reported by its exit code.
-      pipe.on("error", () => undefined);
+      // ffmpeg closing its input early is reported by its exit code, not by
+      // the broken pipe the feed then meets.
+      let pipeBroke = false;
+      pipe.on("error", () => {
+        pipeBroke = true;
+      });
       void (async () => {
         try {
           for await (const chunk of stdin) {
@@ -149,7 +153,7 @@ export async function runFfmpeg(
           }
           pipe.end();
         } catch (error) {
-          if (!closed.signal.aborted) {
+          if (!closed.signal.aborted && !pipeBroke) {
             feedError = error;
             child.kill();
           }

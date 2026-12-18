@@ -1,8 +1,9 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import type { ReactElement, ReactNode } from "react";
+import { cloneElement, type ReactElement, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Tooltip,
   TooltipContent,
@@ -15,9 +16,25 @@ import type { SeoPlanPriority } from "./seo-plan-message-model";
 /** Delay before showing an SEO tooltip so moving the pointer across controls never flashes hints. */
 const SEO_TOOLTIP_DELAY_MS = 300;
 
+const INTERACTIVE_TAGS = new Set([
+  "a",
+  "button",
+  "input",
+  "select",
+  "textarea",
+  "summary",
+]);
+
+type TooltipChildProps = {
+  tabIndex?: number;
+  className?: string;
+  "data-slot"?: string;
+};
+
 /**
  * Calm, non-blocking hover/focus explanation for SEO badges, pills, rank numbers, and compact labels.
- * Passes children through unchanged when `content` is empty.
+ * Passes children through unchanged when `content` is empty or `nested` is true (inside a button/link/summary).
+ * Standalone non-interactive triggers get `tabIndex={0}` and a focus ring so keyboard users can reach the hint.
  */
 export function SeoTooltip({
   content,
@@ -25,17 +42,32 @@ export function SeoTooltip({
   side = "top",
   align = "center",
   lang,
+  nested = false,
 }: {
   content: ReactNode | null | undefined;
-  children: ReactElement;
+  children: ReactElement<TooltipChildProps>;
   side?: "top" | "right" | "bottom" | "left";
   align?: "start" | "center" | "end";
   lang?: string;
+  nested?: boolean;
 }) {
-  if (!content) return children;
+  if (!content || nested) return children;
+  const isInteractive =
+    children.type === Button ||
+    (typeof children.type === "string" && INTERACTIVE_TAGS.has(children.type));
+  const trigger =
+    isInteractive || children.props.tabIndex !== undefined
+      ? children
+      : cloneElement(children, {
+          tabIndex: 0,
+          className: cn(
+            children.props.className,
+            "focus-visible:ring-ring rounded-sm outline-none focus-visible:ring-2",
+          ),
+        });
   return (
     <Tooltip delayDuration={SEO_TOOLTIP_DELAY_MS} disableHoverableContent>
-      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipTrigger asChild>{trigger}</TooltipTrigger>
       <TooltipContent
         side={side}
         align={align}
@@ -70,14 +102,16 @@ export const SEO_SEVERITY_MARK_CLASS: Record<
 export function SeoSeverity({
   severity,
   labelled = false,
+  nested = false,
 }: {
   severity: "critical" | "major" | "minor";
   labelled?: boolean;
+  nested?: boolean;
 }) {
   const t = useSeoResultTranslations("App.Seo");
   const hint = t(`severityHint.${severity}`);
   return (
-    <SeoTooltip content={hint} lang="en">
+    <SeoTooltip content={hint} lang="en" nested={nested}>
       <span
         lang="en"
         className={cn(
@@ -106,9 +140,11 @@ export function SeoSeverity({
 export function SeoState({
   children,
   tooltip,
+  nested = false,
 }: {
   children: ReactNode;
   tooltip?: ReactNode;
+  nested?: boolean;
 }) {
   const badge = (
     <Badge
@@ -119,7 +155,13 @@ export function SeoState({
       {children}
     </Badge>
   );
-  return tooltip ? <SeoTooltip content={tooltip}>{badge}</SeoTooltip> : badge;
+  return tooltip ? (
+    <SeoTooltip content={tooltip} nested={nested}>
+      {badge}
+    </SeoTooltip>
+  ) : (
+    badge
+  );
 }
 
 /**
@@ -131,15 +173,17 @@ export function SeoState({
 export function SeoPriority({
   priority,
   labelled = false,
+  nested = false,
 }: {
   priority: SeoPlanPriority;
   labelled?: boolean;
+  nested?: boolean;
 }) {
   const t = useTranslations("App.Seo");
   const locale = useLocale();
   const hint = t(`planMessage.priorityHint.${priority}`);
   return (
-    <SeoTooltip content={hint} lang={locale}>
+    <SeoTooltip content={hint} lang={locale} nested={nested}>
       <span
         lang={locale}
         className={cn(

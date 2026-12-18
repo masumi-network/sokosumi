@@ -127,6 +127,7 @@ Key implementation files:
 
 - [Avoid re-exports](../../.cursor/rules/avoid-re-exports.mdc) – import from the canonical package; no passthrough re-export modules
 - [Utils vs database helpers](../../.cursor/rules/utils-vs-database.mdc) – shared pure helpers in `@sokosumi/utils`; Prisma-backed logic in `@sokosumi/database`
+- In PostgreSQL suites, mock a shared module by spreading `importOriginal` and stubbing only what the test keeps out (delivery, providers). A full replacement breaks in the merge queue when `main` or your branch adds an export the code now calls.
 
 ## References
 

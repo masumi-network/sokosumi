@@ -50,6 +50,8 @@ Sign-up, the Soko Bot's first chat and three chat journeys run the same way: `on
 
 `agents.spec.ts`, `you.spec.ts` and `contacts-archived.spec.ts` are signed-in ports too. Web caches the agent catalog for all users, so a journey that needs a hireable agent calls `seedCatalogAgent`, which keeps one fixed row, before anything reads the catalog. Never seed a catalog agent per test: it will not show. No server answers for that agent, so the fixture excuses the 422 for its input schema and no other.
 
+`developer.spec.ts`, `organization-members.spec.ts` and `connections.spec.ts` are signed-in ports as well. `seedPlaywrightUser` creates both a personal Workspace and the `"Test Studio"` Organization by default, so journeys asserting only-workspace behavior (such as blocked Organization deletion) must set `owner: { organization: true, personalWorkspace: false }`. **Connected apps** moved from `/connections` tabs to `/account#sign-in-apps` (with `/connections?tab=connected-apps` redirecting there), while `/connections` hosts service connections and **Connect your agent to Sokosumi**.
+
 On a local stack, check that `apps/web/.env` and `apps/core/.env` do not name a remote database before starting it: `pnpm env:bootstrap` can copy one from the main checkout.
 
 The local stack lacks Vercel analytics scripts and working Ably credentials. Disposable users also have no Gravatar. The fixture checks console errors and browser 5xx responses, except for the analytics script 404 and MIME errors, avatar 404 and Ably auth 502 with its console messages. Every HTTP 500 fails. Journeys with many document loads use `collectPageErrors`, which allows one hydration error per document load below 1024px.

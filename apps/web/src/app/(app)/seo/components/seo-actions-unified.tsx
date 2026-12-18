@@ -6,7 +6,10 @@ import { ArrowRight, ChevronUp, Play, Plug, Plus, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Fragment, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
+import {
+  HOLDER_CLASS,
+  HOLDER_ITEM_CLASS,
+} from "@/components/ui/holder-surface";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import {
@@ -53,9 +56,10 @@ import {
   SeoCrawlActionRow,
   SeoResearchActionRow,
 } from "./seo-site-action-rows";
+import { seoSiteSpeedRows } from "./seo-speed-model";
 import { SeoSpeedPassingBar } from "./seo-speed-passing-bar";
 import type { SeoEvidenceAction } from "./seo-worklist-evidence";
-import type { SeoWorkspaceModel } from "./use-seo-workspace";
+import { type SeoWorkspaceModel, seoActionKey } from "./use-seo-workspace";
 
 export interface SeoActionsUnifiedProps {
   model: SeoWorkspaceModel;
@@ -258,10 +262,24 @@ export function SeoActionsUnified({
   // Under the First wave the rest is a closed fold: the plan is the work to do now. A chip, a page or a focus the
   // reader picked opens it, because then the rows are what they asked for.
   const foldRest = firstWaveShown && restCount > 0;
+  const highlightedInWorklist =
+    Boolean(model.highlightedAction) &&
+    (worklistActions.some(
+      (action) => seoActionKey(action) === model.highlightedAction,
+    ) ||
+      dismissedActions.some(
+        (action) => seoActionKey(action) === model.highlightedAction,
+      ) ||
+      worklistFindings.some((item) => item.key === model.highlightedAction) ||
+      worklistEvidence.some((item) => item.key === model.highlightedAction) ||
+      otherRows.some((item) => item.key === model.highlightedAction));
   const restOpen =
     activeCategory !== "all" ||
     effectivePageUrl !== null ||
-    Boolean(activeFocus);
+    Boolean(activeFocus) ||
+    highlightedInWorklist ||
+    Boolean(model.shownAction) ||
+    Boolean(model.shownStrategy);
 
   const hasAnyDismissed =
     hasDismissedWorklist ||
@@ -271,6 +289,10 @@ export function SeoActionsUnified({
   const isTrulyEmpty =
     totalQueueCount === 0 && !hasAnyDismissed && !activeFocus;
   const speed = seoSiteSpeedIssues(model.data.siteSpeed);
+  const speedWorst = model.data.siteSpeed?.rows.length
+    ? (seoSiteSpeedRows(model.data.siteSpeed)[0]?.verdict.worst ??
+      "needs_improvement")
+    : "needs_improvement";
 
   const worklist = mountWorklist ? (
     <SeoActionWorklist
@@ -290,63 +312,71 @@ export function SeoActionsUnified({
   return (
     <div className="space-y-5">
       {activeFocus ? (
-        <div
-          data-testid="seo-actions-focus-filter"
-          className="bg-senary border-border flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-xs"
-        >
-          <span className="text-foreground font-medium">
-            {t("actions.focusFilter.active", {
-              lever: t(`planMessage.levers.${activeFocus}`),
-            })}
-          </span>
-          {/* Authority work is getting listed on other sites: the fixes below rarely hold it, Promotion does. */}
-          {activeFocus === "authority" &&
-          promotionCount > 0 &&
-          onOpenPromotion ? (
+        <div className={HOLDER_CLASS}>
+          <div
+            data-testid="seo-actions-focus-filter"
+            className={cn(
+              HOLDER_ITEM_CLASS,
+              "flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs",
+            )}
+          >
+            <span className="text-foreground font-medium">
+              {t("actions.focusFilter.active", {
+                lever: t(`planMessage.levers.${activeFocus}`),
+              })}
+            </span>
+            {/* Authority work is getting listed on other sites: the fixes below rarely hold it, Promotion does. */}
+            {activeFocus === "authority" &&
+            promotionCount > 0 &&
+            onOpenPromotion ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="link"
+                onClick={onOpenPromotion}
+                className="me-auto h-7 px-0 text-xs max-sm:min-h-11"
+              >
+                {t("actions.focusFilter.openPromotion", {
+                  count: promotionCount,
+                })}
+                <ArrowRight aria-hidden className="size-3.5" />
+              </Button>
+            ) : null}
             <Button
               type="button"
               size="sm"
-              variant="link"
-              onClick={onOpenPromotion}
-              className="me-auto h-7 px-0 text-xs max-sm:min-h-11"
+              variant="ghost"
+              onClick={() => void model.setFilters?.({ focus: null })}
+              className="h-7 px-2 text-xs max-sm:min-h-11"
             >
-              {t("actions.focusFilter.openPromotion", {
-                count: promotionCount,
-              })}
-              <ArrowRight aria-hidden className="size-3.5" />
+              <X aria-hidden className="size-3.5" />
+              {t("actions.focusFilter.clear")}
             </Button>
-          ) : null}
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            onClick={() => void model.setFilters?.({ focus: null })}
-            className="h-7 px-2 text-xs max-sm:min-h-11"
-          >
-            <X aria-hidden className="size-3.5" />
-            {t("actions.focusFilter.clear")}
-          </Button>
+          </div>
         </div>
       ) : null}
 
       {/* The speed table is on Advanced; here one line says how many pages miss Google's limits. */}
       {speed.hasIssues ? (
-        <SeoSpeedPassingBar
-          failing
-          count={speed.issueCount}
-          action={
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="shrink-0 max-sm:min-h-11"
-              onClick={() => onOpenSiteHealth("speed")}
-            >
-              {t("actions.queue.openSiteHealth")}
-              <ArrowRight aria-hidden className="size-3.5" />
-            </Button>
-          }
-        />
+        <div className={HOLDER_CLASS}>
+          <SeoSpeedPassingBar
+            failing
+            status={speedWorst}
+            count={speed.issueCount}
+            action={
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="shrink-0 max-sm:min-h-11"
+                onClick={() => onOpenSiteHealth("speed")}
+              >
+                {t("actions.queue.openSiteHealth")}
+                <ArrowRight aria-hidden className="size-3.5" />
+              </Button>
+            }
+          />
+        </div>
       ) : null}
 
       <SeoSection
@@ -433,14 +463,29 @@ export function SeoActionsUnified({
             <p className="text-muted-foreground">
               {t("actions.queue.noMatchForPage")}
             </p>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => onPageChange(null)}
-            >
-              {t("actions.queue.showAllPages")}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => onPageChange(null)}
+              >
+                {t("actions.queue.showAllPages")}
+              </Button>
+              {activeCategory !== "all" ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    onPageChange(null);
+                    onCategoryChange(null);
+                  }}
+                >
+                  {t("actions.queue.clearFilters")}
+                </Button>
+              ) : null}
+            </div>
           </div>
         ) : activeFocus && totalQueueCount === 0 && !hasAnyDismissed ? (
           <SeoEmpty

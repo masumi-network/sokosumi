@@ -67,14 +67,15 @@ export function SeoPropertyPageFacts({
   const format = useSeoResultFormatter();
   if (!discovery) return null;
   const period = (value: { from: Date | string; to: Date | string }) =>
-    t("range", {
-      from: new Date(value.from).toISOString().slice(0, 10),
-      to: new Date(value.to).toISOString().slice(0, 10),
-    });
+    format.dateTimeRange(
+      new Date(`${new Date(value.from).toISOString().slice(0, 10)}T12:00:00Z`),
+      new Date(`${new Date(value.to).toISOString().slice(0, 10)}T12:00:00Z`),
+      { dateStyle: "medium", timeZone: "UTC" },
+    );
   return (
     <>
       {page.expectedEffect && <p className="mt-2">{page.expectedEffect}</p>}
-      <dl className="mt-3 space-y-2">
+      <dl className="mt-3 space-y-2 tabular-nums">
         {(
           [
             ["audit", report, page.totals],

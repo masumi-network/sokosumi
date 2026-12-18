@@ -10,18 +10,29 @@ function WorklistHarness({
   showStrategyRow = true,
   showSummaryRow = false,
   returned,
+  highlighted,
   showReturnedRow = false,
+  returnedActionKey = "returned",
 }: {
   focusStrategy: false | "strategy" | "list";
   onFocusHandled: () => void;
   showStrategyRow?: boolean;
   showSummaryRow?: boolean;
   returned?: { key: string | null; handled: () => void };
+  highlighted?: { key: string | null; handled: () => void };
   showReturnedRow?: boolean;
+  returnedActionKey?: string;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
-  useSeoWorklistFocus(root, list, focusStrategy, onFocusHandled, returned);
+  useSeoWorklistFocus(
+    root,
+    list,
+    focusStrategy,
+    onFocusHandled,
+    returned,
+    highlighted,
+  );
   return (
     <div>
       <button type="button">Outside</button>
@@ -45,7 +56,7 @@ function WorklistHarness({
           ) : null}
           {showReturnedRow ? (
             <li>
-              <button type="button" data-action-key="returned">
+              <button type="button" data-action-key={returnedActionKey}>
                 Restored action
               </button>
             </li>
@@ -182,5 +193,24 @@ describe("useSeoWorklistFocus", () => {
     );
     expect(outside).toHaveFocus();
     expect(onFocusHandled).not.toHaveBeenCalled();
+  });
+
+  it("escapes special characters in action keys when focusing returned or highlighted rows", () => {
+    const specialKey = "action:https://example.com/path[0]?a=1";
+    const onFocusHandled = vi.fn();
+    const handled = vi.fn();
+    render(
+      <WorklistHarness
+        focusStrategy={false}
+        onFocusHandled={onFocusHandled}
+        highlighted={{ key: specialKey, handled }}
+        showReturnedRow
+        returnedActionKey={specialKey}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Restored action" }),
+    ).toHaveFocus();
+    expect(handled).toHaveBeenCalledOnce();
   });
 });

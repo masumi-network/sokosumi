@@ -33,7 +33,7 @@ export function SeoPlanPdfLink({
   if (error) {
     return (
       <div className="flex flex-wrap items-center gap-1.5">
-        <p className="text-muted-foreground text-xs">
+        <p role="alert" className="text-destructive text-xs">
           {t(`reportFiles.${error}`)}
         </p>
         {retry ? (

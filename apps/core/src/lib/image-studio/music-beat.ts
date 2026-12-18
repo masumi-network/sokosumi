@@ -216,7 +216,10 @@ export function beatGrid(
 }
 
 /** Any audio file as mono samples at `BEAT_SAMPLE_RATE`. */
-export async function decodeForBeats(audio: Uint8Array): Promise<Float32Array> {
+export async function decodeForBeats(
+  audio: Uint8Array,
+  timeoutMs = DECODE_TIMEOUT_MS,
+): Promise<Float32Array> {
   const cwd = await mkdtemp(join(tmpdir(), "music-beat-"));
   try {
     await writeFile(join(cwd, "in"), audio);
@@ -233,7 +236,7 @@ export async function decodeForBeats(audio: Uint8Array): Promise<Float32Array> {
         "f32le",
         "out.raw",
       ],
-      { cwd, timeoutMs: DECODE_TIMEOUT_MS },
+      { cwd, timeoutMs: Math.max(1, Math.min(timeoutMs, DECODE_TIMEOUT_MS)) },
     );
     const raw = await readFile(join(cwd, "out.raw"));
     return new Float32Array(

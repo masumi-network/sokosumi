@@ -125,7 +125,7 @@ function SeoQueueRowFold({
         <span className="min-w-0 flex-1 space-y-0.5">
           <span className="block font-medium break-words">{title}</span>
           {/* One line in the order of every row of the list: the page, the state, the kind last. */}
-          <span className="text-muted-foreground line-clamp-1 text-xs tabular-nums">
+          <span className="text-muted-foreground block text-xs tabular-nums break-words">
             {meta}
           </span>
         </span>
@@ -499,7 +499,7 @@ export function SeoSeasonalRow({
                       data-peak={bar.peak ? true : undefined}
                       className={cn(
                         "block min-w-0 flex-1 rounded-t-xs",
-                        bar.peak ? "bg-chart-2" : "bg-muted",
+                        bar.peak ? "bg-chart-2" : "bg-chart-5",
                       )}
                       style={{ height: `${bar.heightPx}px` }}
                     />

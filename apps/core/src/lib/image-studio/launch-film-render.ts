@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser, Page } from "puppeteer-core";
@@ -8,6 +8,7 @@ import { loadFallbackFontRule } from "./creative-harness-renderer";
 import {
   LAUNCH_FPS,
   LAUNCH_HEIGHT,
+  LAUNCH_MAX_PART_BYTES,
   LAUNCH_WIDTH,
   type LaunchScene,
   type LaunchSpans,
@@ -47,7 +48,7 @@ import { verifyVideoMaster } from "./video-review";
 const SCENE_ORIGIN = "http://launch-film.invalid";
 const SCENE_URL = `${SCENE_ORIGIN}/scene.html`;
 export const LAUNCH_SCENE_CSP =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; sandbox allow-scripts allow-same-origin";
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; webrtc 'block'; sandbox allow-scripts allow-same-origin";
 const PAGE_LOAD_TIMEOUT_MS = 15_000;
 const FRAME_TIMEOUT_MS = 8_000;
 const PART_ENCODE_TIMEOUT_MS = 120_000;
@@ -236,6 +237,10 @@ export async function renderLaunchPart(
           ],
       { cwd, timeoutMs: PART_ENCODE_TIMEOUT_MS, stdin: drawn },
     );
+    // Checked on disk: a part this large is never read into memory.
+    const { size } = await stat(join(cwd, name));
+    if (size > LAUNCH_MAX_PART_BYTES)
+      throw new Error(`its rendered part is ${Math.round(size / 1e6)} MB`);
     return await readFile(join(cwd, name));
   } finally {
     await close();
@@ -398,7 +403,9 @@ export async function launchPreviewSheet(
 }
 
 /** Of the assembly's time, what the designed sound must leave for the plain mix. */
-const PLAIN_MIX_RESERVE_MS = 30_000;
+const PLAIN_MIX_RESERVE_MS = 15_000;
+/** The least time worth starting the designed sound with. */
+const DESIGNED_SOUND_MIN_MS = 10_000;
 
 /** Holds the made sounds and the closing music under the peak the loudness pass aims for. */
 const CEILING = "alimiter=limit=0.75:level=disabled";
@@ -419,8 +426,10 @@ export async function launchSoundPlan(input: {
   seconds: number;
   spans: LaunchSpans;
   music: Uint8Array;
+  /** How long reading the music may take. */
+  timeoutMs?: number;
 }): Promise<LaunchSoundPlan> {
-  const samples = await decodeForBeats(input.music);
+  const samples = await decodeForBeats(input.music, input.timeoutMs);
   const beat = beatGrid(samples, LAUNCH_BPM);
   const pivot = launchKeyScenes(input.scenes, input.spans).pivot;
   const anchor = pivot === null ? 0 : launchCutTimes(input.scenes)[pivot]!;
@@ -443,8 +452,13 @@ export async function launchSoundPlan(input: {
 export async function assembleLaunchFilm(input: {
   scenes: LaunchScene[];
   seconds: number;
-  /** Rendered parts by `launchPartName`. */
-  parts: ReadonlyMap<string, Uint8Array>;
+  /**
+   * Rendered parts by `launchPartName`: held already, or read one at a time
+   * as the cut reaches them, so they never all sit in memory together.
+   */
+  parts:
+    | ReadonlyMap<string, Uint8Array>
+    | ((name: string) => Promise<Uint8Array | null>);
   takes: LaunchTakes;
   voice: Uint8Array;
   music: Uint8Array | null;
@@ -458,9 +472,15 @@ export async function assembleLaunchFilm(input: {
     onPlan?: (plan: LaunchSoundPlan) => void;
     onFallback?: (error: unknown) => void;
   };
+  /** The whole cut's time limit; a settlement gives less than the default. */
+  timeoutMs?: number;
 }): Promise<Uint8Array> {
   const cwd = await mkdtemp(join(tmpdir(), "launch-film-"));
-  const deadline = Date.now() + ASSEMBLY_TIMEOUT_MS;
+  const deadline = Date.now() + (input.timeoutMs ?? ASSEMBLY_TIMEOUT_MS);
+  const read = async (name: string) =>
+    typeof input.parts === "function"
+      ? await input.parts(name)
+      : (input.parts.get(name) ?? null);
   const run = (args: string[], reserveMs = 0) =>
     runFfmpeg(["-xerror", ...args], {
       cwd,
@@ -472,7 +492,8 @@ export async function assembleLaunchFilm(input: {
     for (const [index, scene] of input.scenes.entries()) {
       const frames = counts[index]!.frames;
       const name = launchPartName(scene, frames);
-      const part = name ? input.parts.get(name) : undefined;
+      if (Date.now() >= deadline) throw new Error("The cut ran out of time");
+      const part = name ? await read(name) : null;
       if (name && !part) throw new Error(`Scene ${scene.id} was not rendered`);
       const file = `s${index}.mp4`;
       list.push(`file '${file}'`);
@@ -546,7 +567,7 @@ export async function assembleLaunchFilm(input: {
     if (
       input.music &&
       input.sound &&
-      deadline - Date.now() > 2 * PLAIN_MIX_RESERVE_MS
+      deadline - Date.now() > PLAIN_MIX_RESERVE_MS + DESIGNED_SOUND_MIN_MS
     ) {
       try {
         const report = await launchSoundPlan({
@@ -554,6 +575,7 @@ export async function assembleLaunchFilm(input: {
           seconds: input.seconds,
           spans: input.sound.spans,
           music: input.music,
+          timeoutMs: deadline - Date.now() - PLAIN_MIX_RESERVE_MS,
         });
         await writeFile(
           join(cwd, "sounds.wav"),

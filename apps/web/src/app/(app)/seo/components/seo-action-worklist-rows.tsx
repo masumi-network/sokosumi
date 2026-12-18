@@ -3,7 +3,7 @@
 import type { ProjectSeoAction } from "@sokosumi/core-client";
 import { ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
@@ -92,7 +92,7 @@ export function SeoWorklistRow({
   const effortKey = effortTooltipKey(action.effort);
   const statusKey = statusTooltipKey(action.status);
   const tip = (text: string, hint: string | undefined) => (
-    <SeoTooltip content={hint}>
+    <SeoTooltip content={hint} nested>
       <span>{text}</span>
     </SeoTooltip>
   );
@@ -162,9 +162,9 @@ export function SeoWorklistRow({
               // One priority label per row: the plan's own rating of the step where it gave one, else the severity
               // of the issue the check found, else the kind of action.
               priority ? (
-                <SeoPriority priority={priority} labelled />
+                <SeoPriority priority={priority} labelled nested />
               ) : severity ? (
-                <SeoSeverity severity={severity} labelled />
+                <SeoSeverity severity={severity} labelled nested />
               ) : (
                 tip(
                   t(`actions.kind.${action.kind}`),
@@ -223,6 +223,7 @@ export function EvidenceRow({
   startOpen: boolean;
 }) {
   const t = useSeoResultTranslations("App.Seo");
+  const [dismissing, setDismissing] = useState(false);
   const place = action.place;
   const { review } = action;
   const { canEdit } = model.data.availableActions;
@@ -284,8 +285,14 @@ export function EvidenceRow({
               size="sm"
               variant="link"
               className="text-muted-foreground px-0"
-              loading={model.pending}
-              onClick={() => void model.setReviewDismissed(review, true)}
+              loading={dismissing}
+              disabled={model.pending && !dismissing}
+              onClick={() => {
+                setDismissing(true);
+                void Promise.resolve(
+                  model.setReviewDismissed(review, true),
+                ).finally(() => setDismissing(false));
+              }}
             >
               {t("actions.dismiss")}
             </Button>
@@ -306,6 +313,7 @@ export function DismissedEvidenceRow({
 }) {
   const t = useSeoResultTranslations("App.Seo");
   const tooltips = useTranslations("App.Seo.tooltips");
+  const [restoring, setRestoring] = useState(false);
   const { review } = action;
   const { canEdit } = model.data.availableActions;
   return (
@@ -345,6 +353,7 @@ export function DismissedEvidenceRow({
             <SeoTooltip
               key="dismissed"
               content={tooltips("actionStatusDismissed")}
+              nested
             >
               <span>{t("actions.dismissed.chip")}</span>
             </SeoTooltip>,
@@ -363,8 +372,14 @@ export function DismissedEvidenceRow({
           size="sm"
           variant="link"
           className="text-muted-foreground shrink-0 pe-3"
-          loading={model.pending}
-          onClick={() => void model.setReviewDismissed(review, false)}
+          loading={restoring}
+          disabled={model.pending && !restoring}
+          onClick={() => {
+            setRestoring(true);
+            void Promise.resolve(
+              model.setReviewDismissed(review, false),
+            ).finally(() => setRestoring(false));
+          }}
         >
           {t("actions.dismissed.restore")}
         </Button>

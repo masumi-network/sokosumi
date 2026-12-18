@@ -54,6 +54,7 @@ describe("SeoAgentOrb", () => {
     );
     const orb = screen.getByTestId("seo-agent-orb");
     expect(orb.tagName.toLowerCase()).toBe("button");
+    expect(orb.className).toContain("hit-area");
     expect(screen.queryByTestId("seo-agent-orb-quip")).toBeNull();
 
     fireEvent.click(orb);

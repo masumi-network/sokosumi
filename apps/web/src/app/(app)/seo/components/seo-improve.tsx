@@ -101,7 +101,7 @@ export function SeoImproveDialog({ model }: { model: SeoWorkspaceModel }) {
                     className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm"
                   >
                     {/* The text keeps a readable width: on a phone the fix wraps below it. */}
-                    <p className="min-w-48 flex-1">
+                    <p className="min-w-0 basis-48 flex-1">
                       {result(`gaps.${gap.message}`, {
                         count: gap.count ?? 0,
                         limit: gap.count ?? 0,

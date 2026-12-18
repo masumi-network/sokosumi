@@ -602,6 +602,29 @@ export function cmoBrandVideoStills(
   );
 }
 
+/** Which logo files the Project has, without downloading them. */
+export async function readCmoBrandLogoMetadata(projectId: string): Promise<{
+  hasLogo: boolean;
+  hasDarkLogo: boolean;
+  fileId: string | null;
+  darkFileId: string | null;
+}> {
+  const files = await listResearchFiles(projectId, "Logo/");
+  const find = (name: string) =>
+    files.find(
+      (candidate) => candidate.folder === "Logo" && candidate.name === name,
+    );
+  const srcFile = find(CMO_BRAND_LOGO_FILES.src);
+  const darkFile = find(CMO_BRAND_LOGO_FILES.srcDark);
+  const darkFileId = darkFile?.fileId ?? null;
+  return {
+    hasLogo: Boolean(srcFile ?? darkFile),
+    hasDarkLogo: Boolean(darkFile),
+    fileId: srcFile?.fileId ?? darkFileId,
+    darkFileId,
+  };
+}
+
 /**
  * The brand's full logo from the Project's files, and its version for a dark
  * background: what goes onto a picture. Null where research saved none.

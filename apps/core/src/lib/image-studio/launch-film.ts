@@ -113,10 +113,33 @@ export const launchPlanSchema = z.object({
   words: z.array(launchWordSchema).min(1),
   /** What the director is told about the brand and the film. */
   brief: z.string().min(1),
-  /** Set in memory once the launch film is the delivered edit. */
-  delivered: z.boolean().optional(),
 });
 export type LaunchPlan = z.infer<typeof launchPlanSchema>;
+
+/**
+ * What became of a commercial's launch film, on the job's settings as
+ * `launchFilm`. It is the one record of whether the delivered edit is the
+ * launch film: settlement writes it, the review of the finished film reads it.
+ */
+export const launchOutcomeSchema = z.object({
+  /** When the cut first started. A cut that died leaves this and no `delivered`. */
+  cutStartedAt: z.number().optional(),
+  /** True when the delivered edit is the launch film, false when it is the ordinary edit. */
+  delivered: z.boolean().optional(),
+  /** When the film's stored parts were removed. */
+  cleanedAt: z.number().optional(),
+});
+export type LaunchOutcome = z.infer<typeof launchOutcomeSchema>;
+
+/** The stored outcome of a job's launch film; empty when none was recorded. */
+export function readLaunchOutcome(settings: unknown): LaunchOutcome {
+  const record =
+    settings && typeof settings === "object" && !Array.isArray(settings)
+      ? (settings as Record<string, unknown>).launchFilm
+      : undefined;
+  const parsed = launchOutcomeSchema.safeParse(record);
+  return parsed.success ? parsed.data : {};
+}
 
 /**
  * The director's checkpoint, saved after every accepted change. `rendered`
@@ -136,8 +159,18 @@ export const launchStateSchema = z.object({
   spend: launchSpendSchema,
   framesRendered: z.number(),
   renderMs: z.number(),
+  /** When a run last saved it: the cron takes the film left alone longest first. */
+  advancedAt: z.number().optional(),
+  /** A model step that was started and not yet paid off: what it may cost at most. */
+  pendingStepUsd: z.number().optional(),
 });
 export type LaunchState = z.infer<typeof launchStateSchema>;
+
+/** Why a film that no director run got to in time failed. */
+export const LAUNCH_NEVER_REACHED = "No director run reached the film in time.";
+
+/** An overlay with alpha is stored uncompressed between frames: past this it is not a film part. */
+export const LAUNCH_MAX_PART_BYTES = 96 * 1024 * 1024;
 
 export function newLaunchState(spend: LaunchSpend, now: number): LaunchState {
   return {
@@ -352,6 +385,8 @@ export function launchPartsNeeded(
 export interface LaunchStore {
   get(name: string): Promise<Uint8Array | null>;
   put(name: string, bytes: Uint8Array, contentType: string): Promise<void>;
+  /** Removes one object; a missing one is not an error. */
+  delete?(name: string): Promise<void>;
 }
 
 export const LAUNCH_STATE_NAME = "state.json";
@@ -375,11 +410,26 @@ export async function saveLaunchState(
   store: LaunchStore,
   state: LaunchState,
 ): Promise<void> {
+  state.advancedAt = Date.now();
   await store.put(
     LAUNCH_STATE_NAME,
     Buffer.from(JSON.stringify(state)),
     "application/json",
   );
+}
+
+/** Removes a film's checkpoint, voice, preview and parts once nothing reads them any more. */
+export async function clearLaunchStore(store: LaunchStore): Promise<void> {
+  if (!store.delete) return;
+  const state = await readLaunchState(store).catch(() => null);
+  const names = new Set([
+    ...(state?.rendered ?? []),
+    ...(state ? launchPartsNeeded(state.scenes).map((part) => part.name) : []),
+    LAUNCH_SHEET_NAME,
+    LAUNCH_VOICE_NAME,
+    LAUNCH_STATE_NAME,
+  ]);
+  for (const name of names) await store.delete(name);
 }
 
 /** A launch film is made only for a weekly CMO commercial of this shape, and only while switched on. */

@@ -39,7 +39,15 @@ function isLockKeyViolation(error: unknown): boolean {
 }
 
 export const syncLockService = {
-  async acquireLock(key: string): Promise<AcquiredSyncLock> {
+  /**
+   * `staleAfterMs` is for a holder that renews its lock while it works
+   * (`renewLock`): a lock not renewed for that long is taken over, so a
+   * holder that was killed blocks the key for that long, not `LOCK_TIMEOUT`.
+   */
+  async acquireLock(
+    key: string,
+    options?: { staleAfterMs?: number },
+  ): Promise<AcquiredSyncLock> {
     try {
       return await prisma.$transaction(async (tx) => {
         await tx.lock.upsert({
@@ -50,7 +58,8 @@ export const syncLockService = {
 
         const lockAcquiredAt = new Date();
         const lockExpirationThreshold = new Date(
-          lockAcquiredAt.getTime() - getEnv().LOCK_TIMEOUT,
+          lockAcquiredAt.getTime() -
+            (options?.staleAfterMs ?? getEnv().LOCK_TIMEOUT),
         );
         const ownerToken = `${getEnv().INSTANCE_ID}:${uuidv7()}`;
 
@@ -92,6 +101,15 @@ export const syncLockService = {
       if (isLockKeyViolation(error)) throw new Error("LOCK_IS_LOCKED");
       throw error;
     }
+  },
+
+  /** Keeps a held lock fresh. False when another caller has taken it over. */
+  async renewLock(key: string, ownerToken: string): Promise<boolean> {
+    const renewed = await prisma.lock.updateMany({
+      where: { key, isLocked: true, lockedBy: ownerToken },
+      data: { lockedAt: new Date() },
+    });
+    return renewed.count > 0;
   },
 
   async releaseLock(key: string, ownerToken: string): Promise<boolean> {

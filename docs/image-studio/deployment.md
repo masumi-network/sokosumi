@@ -259,7 +259,9 @@ first — only step 1 is free.
   weekly commercial's launch film, which otherwise advances only in the
   background of preparation and of each shot's webhook) are registered in
   `apps/core/vercel.json` and
-  run on production deployments only. Previews settle instead by
+  run on production deployments only. Launch films are off unless the
+  deployment sets `CMO_LAUNCH_FILM=on`; while off, `/sync/launch-films`
+  returns before it takes its lock or reads anything. Previews settle instead by
   reconciliation: reading a project's studio state or asking the agent to check
   a generation polls fal for that project's open jobs.
 - **Webhook.** Core registers a fal callback at its own public origin

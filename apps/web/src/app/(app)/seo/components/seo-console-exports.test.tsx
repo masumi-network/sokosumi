@@ -65,7 +65,7 @@ it("loads private comparisons on demand and shows blank anchor text and matching
   await userEvent.click(screen.getByText("Private Search Console exports"));
   expect(await screen.findByText("(Empty link text)")).toBeVisible();
   expect(
-    screen.getByText(/Previous comparable export: 2026-01-01/),
+    screen.getByText(/Previous comparable export: Jan 1, 2026/),
   ).toBeVisible();
   expect(
     screen.getByText("Also present in the previous sample."),

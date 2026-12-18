@@ -49,6 +49,11 @@ export function FixtureScreen({ screen }: FixtureScreenProps) {
       actions={{
         ...inertOnboardingActions(overview),
         competitors: watchedCompetitors,
+        // Preview only: the Strategy bar shows its share link without Core.
+        shareStrategy: async () => ({
+          shareUrl: "https://app.cmo.xyz/share/preview",
+          error: null,
+        }),
         // Preview only: the switch moves without Core.
         setChannelMode: async (channel, mode) => ({
           overview: {

@@ -25,6 +25,11 @@ const h = vi.hoisted(() => ({
   runSokoBotMentionDispatch: vi.fn(),
   resolveWorkspaceIdForChatRoom: vi.fn(),
   mentionTurnProvenance: vi.fn(),
+  reconcileProjectJobs: vi.fn(),
+  getJob: vi.fn(),
+  ensureStudioAssetDriveFile: vi.fn(),
+  publicDriveUrl: vi.fn(),
+  workspaceFindUnique: vi.fn(),
 }));
 
 vi.mock("@/lib/db/prisma", () => ({
@@ -41,7 +46,10 @@ vi.mock("@/lib/db/prisma", () => ({
       findUnique: h.chatRoomMentionFindUnique,
     },
     socialPost: { findFirst: h.socialPostFindFirst },
-    workspace: { findUniqueOrThrow: h.workspaceFindUniqueOrThrow },
+    workspace: {
+      findUnique: h.workspaceFindUnique,
+      findUniqueOrThrow: h.workspaceFindUniqueOrThrow,
+    },
     apikey: {
       findMany: h.apikeyFindMany,
       update: h.apikeyUpdate,
@@ -88,6 +96,25 @@ vi.mock("@/services/chat-room-mention-stream", () => ({
 }));
 vi.mock("@/routes/v1/chats/rooms/helpers", () => ({
   resolveWorkspaceIdForChatRoom: h.resolveWorkspaceIdForChatRoom,
+}));
+vi.mock("@/services/image-studio-jobs.service", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@/services/image-studio-jobs.service")
+    >();
+  return {
+    ...actual,
+    reconcileProjectJobs: h.reconcileProjectJobs,
+  };
+});
+vi.mock("@/services/image-studio-assets.service", () => ({
+  getJob: h.getJob,
+}));
+vi.mock("@/services/image-studio-drive.service", () => ({
+  ensureStudioAssetDriveFile: h.ensureStudioAssetDriveFile,
+}));
+vi.mock("@/lib/drive-blob", () => ({
+  publicDriveUrl: h.publicDriveUrl,
 }));
 
 import { dispatchChatRoomMention } from "@/services/chat-room-coworker-dispatch.service";
@@ -1020,5 +1047,71 @@ describe("CMO MCP wait semantics, deadline enforcement, and ADR 0077 authority b
     );
     expect(emptyReports).not.toHaveProperty("untrustedExternalContent");
     expect(emptyReports).not.toHaveProperty("safetyNotice");
+  });
+
+  it("reconciles and resolves Studio Drive delivery when waiting for target='media_job'", async () => {
+    const jobId = "55555555-5555-4555-8555-555555555555";
+    const assetId = "44444444-4444-4444-8444-444444444444";
+    h.requireCuso.mockResolvedValue({
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      sokoBotId: BOT_ID,
+      businessName: "Acme",
+    });
+    h.workspaceFindUnique.mockResolvedValue({ organizationId: null });
+    h.reconcileProjectJobs.mockResolvedValue(undefined);
+    h.getJob
+      .mockResolvedValueOnce({
+        id: jobId,
+        status: "RUNNING",
+        kind: "GENERATE",
+        model: "fal-flux",
+        assetId: null,
+        credits: null,
+        error: null,
+        failureReason: null,
+      })
+      .mockResolvedValueOnce({
+        id: jobId,
+        status: "SUCCEEDED",
+        kind: "GENERATE",
+        model: "fal-flux",
+        assetId,
+        credits: 4,
+        error: null,
+        failureReason: null,
+      });
+    h.ensureStudioAssetDriveFile.mockResolvedValue({
+      id: "drive-file-1",
+      name: "hero.png",
+      pathname: "drive/u/hero.png",
+      mimeType: "image/png",
+      size: 2048,
+    });
+    h.publicDriveUrl.mockResolvedValue("https://blob.example/drive/u/hero.png");
+
+    const result = await waitForCmoMcpTarget({
+      caller: activeCaller(),
+      projectId: PROJECT_ID,
+      target: "media_job",
+      jobId,
+      timeoutSeconds: 2,
+      pollIntervalMs: 10,
+    });
+
+    expect(result.reached).toBe(true);
+    expect(result.timedOut).toBe(false);
+    expect(result.target).toBe("media_job");
+    expect(result.detail).toMatchObject({
+      jobId,
+      status: "SUCCEEDED",
+      assetId,
+      credits: 4,
+      delivery: {
+        driveFileId: "drive-file-1",
+        fileUrl: "https://blob.example/drive/u/hero.png",
+        kind: "image",
+      },
+    });
   });
 });

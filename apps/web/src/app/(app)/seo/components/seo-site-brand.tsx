@@ -1,7 +1,10 @@
 "use client";
 import type { SeoSiteTrafficReport } from "@sokosumi/core-client";
 import { useFormatter, useTranslations } from "next-intl";
-import { Button } from "@/components/ui/button";
+import {
+  SEGMENTED_CONTROL_CLASS_NAME,
+  SEGMENTED_CONTROL_ITEM_CLASS_NAME,
+} from "@/components/ui/segmented-control-classes";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import {
@@ -11,7 +14,6 @@ import {
   type seoSiteBrandSplit,
 } from "./seo-brand-model";
 import { SeoBrandTermsEditor } from "./seo-brand-terms";
-import { SEO_CHOSEN_CLASS } from "./seo-shared";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 /** The part of the search traffic the chart shows: all of it, or one side of the brand split. */
@@ -55,30 +57,35 @@ export function SeoSiteBrandFilter({
     <div
       role="group"
       aria-label={t("traffic.brandSplit")}
-      className="flex flex-wrap gap-1"
+      className={cn(
+        SEGMENTED_CONTROL_CLASS_NAME,
+        "scroll-edge-x max-w-full overflow-x-auto",
+      )}
     >
       {(["all", ...SEO_BRAND_BUCKETS] as const).map((key) => {
         const value = key === "all" ? null : split.totals[key];
         if (key !== "all" && value === null) return null;
         return (
-          <Button
+          <button
             key={key}
             type="button"
-            size="sm"
-            variant="outline"
             aria-pressed={choice === key}
-            className={cn(choice === key && SEO_CHOSEN_CLASS)}
+            data-state={choice === key ? "on" : "off"}
+            className={cn(
+              SEGMENTED_CONTROL_ITEM_CLASS_NAME,
+              "flex-none max-sm:h-10",
+            )}
             onClick={() => onChoice(key)}
           >
             {t(`siteTraffic.brandBuckets.${key}`)}
             {/* The space keeps the label and its share two words for a screen reader. */}
             {value === null ? null : " "}
             {value === null ? null : (
-              <span className="text-muted-foreground tabular-nums">
+              <span className="text-muted-foreground text-xs tabular-nums">
                 {share(value)}
               </span>
             )}
-          </Button>
+          </button>
         );
       })}
     </div>

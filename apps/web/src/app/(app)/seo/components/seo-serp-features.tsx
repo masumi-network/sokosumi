@@ -28,7 +28,12 @@ export function SeoSerpFeatures({ marks }: { marks: SeoSerpMarker[] }) {
       <p className="text-muted-foreground text-xs">
         {t("note")} {t("aiNote")}
       </p>
-      <div className="max-h-64 overflow-auto">
+      <div
+        role="region"
+        aria-label={t("title")}
+        tabIndex={0}
+        className="scroll-edge-x scroll-edge-y focus-visible:ring-ring max-h-64 overflow-auto rounded-sm outline-none focus-visible:ring-2"
+      >
         <table className="w-full text-xs">
           <thead className="text-muted-foreground text-left">
             <tr>

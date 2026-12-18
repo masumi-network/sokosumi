@@ -1,5 +1,6 @@
 import type { Hono } from "hono";
 
+import { getEnv } from "@/config/env";
 import { advanceLaunchFilms } from "@/services/image-studio-jobs.service";
 
 import { handleSyncRequest } from "../handler.js";
@@ -27,8 +28,13 @@ export default function mount(app: Hono) {
           failed: result.failed,
         });
       },
-      // Image Studio is Mainnet only.
-      { errorDetail: "safe-fields", network: "mainnet" },
+      // Image Studio is Mainnet only. Switched off, a tick takes no lock and
+      // reads nothing: films under way are cut the ordinary way at settlement.
+      {
+        errorDetail: "safe-fields",
+        network: "mainnet",
+        enabled: () => getEnv().CMO_LAUNCH_FILM === "on",
+      },
     );
   });
 }

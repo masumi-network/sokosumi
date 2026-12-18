@@ -90,7 +90,8 @@ describe("commercialReviewBlocker", () => {
       words: [{ word: "Art", start: 0, end: 26.1 }],
       brief: "Film length: exactly 30 seconds.",
     };
-    const launched = { ...film, launch: { ...plan, delivered: true } } as Film;
+    const launched = { ...film, launch: plan } as Film;
+    const asLaunch = { launchDelivered: true };
     const finding = (
       category: "subtitles" | "product_absent" | "lip_sync",
     ) => ({
@@ -100,7 +101,7 @@ describe("commercialReviewBlocker", () => {
 
     it("is described to the reviewer as it is: six sections, no captions, product at the end", async () => {
       vi.mocked(reviewRenderedShortVideo).mockResolvedValue(verdict("warn"));
-      await commercialReviewBlocker(launched, new Uint8Array([1]));
+      await commercialReviewBlocker(launched, new Uint8Array([1]), asLaunch);
       const asked = vi.mocked(reviewRenderedShortVideo).mock.calls[0]![0];
       expect(asked.voiceover).toBe(
         "Art travels. From hand to hand. Then a sale meant something new. You are still at your desk. What if the mint ran itself? You make it. They choose.",
@@ -122,7 +123,11 @@ describe("commercialReviewBlocker", () => {
           finding(category),
         );
         expect(
-          await commercialReviewBlocker(launched, new Uint8Array([1])),
+          await commercialReviewBlocker(
+            launched,
+            new Uint8Array([1]),
+            asLaunch,
+          ),
         ).toBeNull();
       },
     );
@@ -139,7 +144,11 @@ describe("commercialReviewBlocker", () => {
           findings: [{ ...verdict("p0").findings[0]!, category }],
         });
         expect(
-          await commercialReviewBlocker(launched, new Uint8Array([1])),
+          await commercialReviewBlocker(
+            launched,
+            new Uint8Array([1]),
+            asLaunch,
+          ),
         ).toContain(category);
       }
     });
@@ -148,9 +157,11 @@ describe("commercialReviewBlocker", () => {
       vi.mocked(reviewRenderedShortVideo).mockResolvedValue(
         finding("subtitles"),
       );
-      const fellBack = { ...film, launch: plan } as Film;
+      // The plan stays on the film either way: only the stored outcome decides.
       expect(
-        await commercialReviewBlocker(fellBack, new Uint8Array([1])),
+        await commercialReviewBlocker(launched, new Uint8Array([1]), {
+          launchDelivered: false,
+        }),
       ).toContain("subtitles");
       expect(
         vi.mocked(reviewRenderedShortVideo).mock.calls[0]![0].voiceover,

@@ -94,6 +94,14 @@ export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
   const checkFailed = connection.isError || status === "unavailable";
 
   const [brandView, setBrandView] = useState<SeoBrandView>("all");
+  const [retryingSync, setRetryingSync] = useState(false);
+  if (
+    retryingSync &&
+    model.statisticsSync.state !== "loading" &&
+    model.statisticsSync.state !== "failed"
+  ) {
+    setRetryingSync(false);
+  }
   const rows = sortQueryRows(
     seoBrandRows(model.filteredQueries, model.data.brandTerms ?? [], brandView),
     sort,
@@ -192,15 +200,13 @@ export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
           }
         >
           {checkFailed ? (
-            // With a sync allowed, the Traffic report above retries this same connection read.
-            canSync ? null : (
-              <Button
-                variant="outline"
-                onClick={() => void connection.refetch()}
-              >
-                {t("retry")}
-              </Button>
-            )
+            <Button
+              variant="outline"
+              loading={connection.isFetching}
+              onClick={() => void connection.refetch()}
+            >
+              {t("retry")}
+            </Button>
           ) : canSync && status ? (
             <Button
               variant="outline"
@@ -215,8 +221,17 @@ export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
           title={t(`queries.${empty}`)}
           body={t(`queries.${empty}Body`)}
         >
-          {canSync && model.statisticsSync.state === "failed" ? (
-            <Button variant="outline" onClick={model.statisticsSync.retry}>
+          {canSync &&
+          (model.statisticsSync.state === "failed" ||
+            (retryingSync && model.statisticsSync.state === "loading")) ? (
+            <Button
+              variant="outline"
+              loading={model.statisticsSync.state === "loading"}
+              onClick={() => {
+                setRetryingSync(true);
+                model.statisticsSync.retry();
+              }}
+            >
               <RefreshCw />
               {t("retry")}
             </Button>
@@ -399,11 +414,29 @@ export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
         </>
       ) : (
         <SeoEmpty
-          title={t(model.keywordSearch ? "queries.noMatch" : "queries.empty")}
-          body={t(
-            model.keywordSearch ? "queries.noMatchBody" : "queries.emptyBody",
+          title={t(
+            model.keywordSearch ||
+              (Boolean(source?.rows.length) && brandView !== "all")
+              ? "queries.noMatch"
+              : "queries.empty",
           )}
-        />
+          body={t(
+            model.keywordSearch ||
+              (Boolean(source?.rows.length) && brandView !== "all")
+              ? "queries.noMatchBody"
+              : "queries.emptyBody",
+          )}
+        >
+          {Boolean(source?.rows.length) && brandView !== "all" ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setBrandView("all")}
+            >
+              {t("traffic.brandViews.all")}
+            </Button>
+          ) : null}
+        </SeoEmpty>
       )}
     </SeoSection>
   );
