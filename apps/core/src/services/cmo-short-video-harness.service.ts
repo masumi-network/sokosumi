@@ -97,10 +97,12 @@ const MAX_BEATS = 5;
 const MIN_BEATS = 3;
 const MAX_HTML_CARDS = 1;
 const AI_VIDEO_CLIP_HOLD_USD = 0.32;
-const PASS2_MIN_REMAINING_MS = 95_000;
 const GEMINI_REVIEW_MIN_REMAINING_SEC = 20;
 const CLAUDE_REVIEW_MIN_REMAINING_SEC = 35;
 const REVIEW_CALL_TIMEOUT_MS = 30_000;
+/** A repair render must leave time for both required reviews, which run one after the other (SOKOSUMI-CORE-7F). */
+const PASS2_MIN_REMAINING_MS =
+  60_000 + REVIEW_CALL_TIMEOUT_MS + CLAUDE_REVIEW_MIN_REMAINING_SEC * 1000;
 const MAX_BRAND_SHEET_ASSETS = 9;
 const BRAND_SHEET_ASSET_RE =
   /^(?:site|mobile-site|photo|video-poster|char)-[a-z0-9-]+\.png$/;
