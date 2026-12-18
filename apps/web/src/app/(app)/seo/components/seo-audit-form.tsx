@@ -2,9 +2,11 @@
 
 import { Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { useId, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { useFocusWhen } from "@/hooks/effects/use-focus-when";
 import { SEO_AUDIT_NAME_MAX } from "./seo-audit-name";
 import { SeoField, seoFieldHelpId } from "./seo-form-fields";
 import type { useCreateSeoAudit } from "./use-create-seo-audit";
@@ -17,6 +19,9 @@ export function SeoAuditForm({
   showCancel?: boolean;
 }) {
   const t = useTranslations("App.Seo");
+  const urlInput = useRef<HTMLInputElement>(null);
+  const errorId = useId();
+  useFocusWhen(urlInput, Boolean(form.error), { resetKey: form.error });
   return (
     <form
       aria-label={t("audits.create")}
@@ -28,6 +33,7 @@ export function SeoAuditForm({
     >
       <SeoField id="seo-audit-url" label={t("audits.firstPage")}>
         <Input
+          ref={urlInput}
           id="seo-audit-url"
           name="url"
           // Not type="url": it refuses "example.com", which submit completes to https://.
@@ -36,6 +42,8 @@ export function SeoAuditForm({
           placeholder={t("audits.urlPlaceholder")}
           maxLength={4096}
           required
+          aria-invalid={Boolean(form.error) || undefined}
+          aria-describedby={form.error ? errorId : undefined}
           // Read-only keeps keyboard focus in the field; disabled drops it.
           readOnly={form.pending}
         />
@@ -54,7 +62,7 @@ export function SeoAuditForm({
         />
       </SeoField>
       {form.error ? (
-        <p role="alert" className="text-destructive text-sm">
+        <p id={errorId} role="alert" className="text-destructive text-sm">
           {form.error}
         </p>
       ) : null}

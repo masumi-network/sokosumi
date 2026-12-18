@@ -27,21 +27,17 @@ export default async function AdminSeoImpactPage({
     readAdminSeoImpact(filters),
   ]);
   return (
-    <div className="min-h-full w-full">
-      <div className="mx-auto max-w-7xl space-y-6 px-4 py-2">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight">
-            {t("title")}
-          </h1>
-          <p className="text-muted-foreground text-sm">{t("description")}</p>
-        </div>
-        <SeoImpactTable
-          verdicts={verdicts}
-          filters={filters}
-          periods={ADMIN_SEO_IMPACT_PERIODS}
-          sources={ADMIN_SEO_IMPACT_SOURCES}
-        />
+    <div className="min-h-full w-full space-y-6 py-2">
+      <div className="space-y-1">
+        <h1 className="text-2xl font-semibold tracking-tight">{t("title")}</h1>
+        <p className="text-muted-foreground text-sm">{t("description")}</p>
       </div>
+      <SeoImpactTable
+        verdicts={verdicts}
+        filters={filters}
+        periods={ADMIN_SEO_IMPACT_PERIODS}
+        sources={ADMIN_SEO_IMPACT_SOURCES}
+      />
     </div>
   );
 }

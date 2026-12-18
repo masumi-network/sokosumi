@@ -324,7 +324,7 @@ describe("SEO report file versions", () => {
       ),
     ).toBeVisible();
     expect(evidence.getByText("Partial data")).toBeVisible();
-    expect(evidence.getByText("2025-10-02 to 2025-10-29")).toBeVisible();
+    expect(evidence.getByText(/Oct 2\s*[–-]\s*29, 2025/)).toBeVisible();
     expect(
       evidence.getByText(
         "There is too little comparable history to confirm the recent change.",
@@ -602,7 +602,7 @@ describe("SEO report file versions", () => {
       hidden: true,
     });
     expect(pageTable).not.toBeVisible();
-    expect(screen.getAllByText("2026-09-01 to 2026-09-28")[0]).toBeVisible();
+    expect(screen.getAllByText(/Sep 1\s*[–-]\s*28, 2026/)[0]).toBeVisible();
     await user.click(screen.getByText("Page performance is unverified."));
     expect(pageTable).toBeVisible();
     expect(screen.queryByText("Search Console queries")).toBeNull();

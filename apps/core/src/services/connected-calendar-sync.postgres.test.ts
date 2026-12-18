@@ -11,11 +11,33 @@ import {
   vi,
 } from "vitest";
 
-const { announceMeetingsChanged, waitUntil } = vi.hoisted(() => ({
+const {
+  announceMeetingsChanged,
+  deliverCalendarInvalidationsNow,
+  enqueueFails,
+  waitUntil,
+} = vi.hoisted(() => ({
   announceMeetingsChanged: vi.fn(async () => {}),
+  // Never delivers: what is in the outbox is what survives a run cut off here.
+  deliverCalendarInvalidationsNow: vi.fn(async () => {}),
+  enqueueFails: { now: false },
   waitUntil: vi.fn((_: Promise<unknown>) => {}),
 }));
-vi.mock("@/helpers/calendar-invalidation", () => ({ announceMeetingsChanged }));
+vi.mock("@/helpers/calendar-invalidation", async (load) => {
+  const actual = await load<typeof import("@/helpers/calendar-invalidation")>();
+  return {
+    announceMeetingsChanged,
+    deliverCalendarInvalidationsNow,
+    enqueueMeetingsChanged: async (
+      ...args: Parameters<typeof actual.enqueueMeetingsChanged>
+    ) => {
+      // An empty list queues nothing, so it cannot fail.
+      if (enqueueFails.now && args[1].length > 0)
+        throw new Error("outbox down");
+      await actual.enqueueMeetingsChanged(...args);
+    },
+  };
+});
 vi.mock("@vercel/functions", async (load) => ({
   ...(await load<typeof import("@vercel/functions")>()),
   waitUntil,
@@ -171,6 +193,20 @@ describe.runIf(enabled)("connected calendar sync", () => {
       data: { nextAttemptAt: new Date(Date.now() - 1000), leasedUntil: null },
     });
 
+  /** The payloads queued for the workspace's open Calendars. */
+  const queued = async () =>
+    (
+      await prisma.calendarInvalidationOutbox.findMany({
+        where: {
+          workspaceId,
+          payload: { path: ["kind"], equals: "meetings_changed" },
+        },
+        select: { payload: true },
+      })
+    ).map(({ payload }) => payload);
+  const clearQueued = () =>
+    prisma.calendarInvalidationOutbox.deleteMany({ where: { workspaceId } });
+
   async function connect(sokoBotId: string, calendarVisibility = "BUSY") {
     return (
       await prisma.sokoBotIntegration.create({
@@ -223,6 +259,9 @@ describe.runIf(enabled)("connected calendar sync", () => {
   beforeEach(async () => {
     provider.reset();
     announceMeetingsChanged.mockClear();
+    deliverCalendarInvalidationsNow.mockClear();
+    enqueueFails.now = false;
+    await clearQueued();
     calendars = createConnectedCalendarEvents(provider.adapter, {
       syncEnabled: () => true,
       syncUserIds: () => [ownerId, teammateId],
@@ -326,7 +365,7 @@ describe.runIf(enabled)("connected calendar sync", () => {
     provider.set(teammateConnection, [event("t")]);
     const first = await calendars.sync(UNTIMED);
     expect(first).toMatchObject({ synced: 2, failed: 0, announced: 1 });
-    expect(announceMeetingsChanged).toHaveBeenCalledExactlyOnceWith(
+    expect(deliverCalendarInvalidationsNow).toHaveBeenCalledExactlyOnceWith(
       workspaceId,
     );
     const row = await syncRow();
@@ -343,7 +382,7 @@ describe.runIf(enabled)("connected calendar sync", () => {
 
     provider.set(connection, [event("a", { title: "Renamed" })]);
     await due();
-    announceMeetingsChanged.mockClear();
+    deliverCalendarInvalidationsNow.mockClear();
     await calendars.sync(UNTIMED);
     expect(
       (await stored()).map(({ providerEventId, title }) => [
@@ -351,10 +390,133 @@ describe.runIf(enabled)("connected calendar sync", () => {
         title,
       ]),
     ).toEqual([["a", "Renamed"]]);
-    expect(announceMeetingsChanged).toHaveBeenCalledExactlyOnceWith(
+    expect(deliverCalendarInvalidationsNow).toHaveBeenCalledExactlyOnceWith(
       workspaceId,
     );
   });
+
+  it("queues the invalidation with the write, with no event content", async () => {
+    // Both first syncs, so the next runs change one calendar only.
+    await calendars.sync(UNTIMED);
+    await clearQueued();
+    provider.set(connection, [event("a")]);
+    await due();
+    await calendars.sync(UNTIMED);
+    expect(await queued()).toEqual([
+      {
+        kind: "meetings_changed",
+        workspaceId,
+        calendarRevision: expect.any(Number),
+        projectIds: [],
+      },
+    ]);
+
+    await clearQueued();
+    await due();
+    await calendars.sync(UNTIMED);
+    expect(await queued()).toEqual([]);
+
+    provider.set(connection, []);
+    await due();
+    await calendars.sync(UNTIMED);
+    expect(await queued()).toHaveLength(1);
+  });
+
+  it("stores nothing when the invalidation cannot be queued", async () => {
+    expectCoreLog("warn", "A connected calendar's stored copy could not");
+    await calendars.sync(UNTIMED);
+    provider.set(connection, [event("a")]);
+    await due();
+    enqueueFails.now = true;
+    expect(await calendars.sync(UNTIMED)).toMatchObject({ failed: 1 });
+    expect(await stored()).toEqual([]);
+  });
+
+  it("queues an invalidation when the sweep deletes stored events, not an empty copy", async () => {
+    provider.set(connection, [event("a")]);
+    await calendars.sync(UNTIMED);
+    await clearQueued();
+    deliverCalendarInvalidationsNow.mockClear();
+
+    // The teammate's copy holds no events: nothing a Calendar shows goes.
+    await prisma.sokoBotIntegration.update({
+      where: { id: teammateConnection },
+      data: { status: "REVOKED" },
+    });
+    expect(await calendars.sync(UNTIMED)).toMatchObject({ cleared: 1 });
+    expect(await queued()).toEqual([]);
+
+    await prisma.sokoBotIntegration.update({
+      where: { id: connection },
+      data: { status: "REVOKED" },
+    });
+    expect(await calendars.sync(UNTIMED)).toMatchObject({
+      cleared: 1,
+      announced: 1,
+    });
+    expect(await queued()).toHaveLength(1);
+    expect(deliverCalendarInvalidationsNow).toHaveBeenCalledExactlyOnceWith(
+      workspaceId,
+    );
+  });
+
+  it("keeps a revoked copy when its invalidation cannot be queued", async () => {
+    expectCoreLog("warn", "A connected calendar could not be read");
+    expectCoreLog("warn", "A connected calendar's stored copy could not");
+    provider.set(connection, [event("a")]);
+    await calendars.sync(UNTIMED);
+    await clearQueued();
+    provider.set(connection, upstream(400, "invalid_grant"));
+    await due();
+    enqueueFails.now = true;
+    expect(await calendars.sync(UNTIMED)).toMatchObject({ failed: 1 });
+    expect(await stored()).toHaveLength(1);
+    expect((await syncRow())?.syncedAt).not.toBeNull();
+    expect(await queued()).toEqual([]);
+  });
+
+  it("keeps what the sweep would delete when its invalidation cannot be queued", async () => {
+    provider.set(connection, [event("a")]);
+    await calendars.sync(UNTIMED);
+    await clearQueued();
+    await prisma.sokoBotIntegration.update({
+      where: { id: connection },
+      data: { status: "REVOKED" },
+    });
+    enqueueFails.now = true;
+    await expect(calendars.sync(UNTIMED)).rejects.toThrow("outbox down");
+    expect(await stored()).toHaveLength(1);
+    expect(await syncRow()).not.toBeNull();
+    expect(await queued()).toEqual([]);
+  });
+
+  it.each([
+    ["a failing", upstream(500)],
+    ["a revoked", upstream(400, "invalid_grant")],
+  ])(
+    "queues once for %s first sync, not for its retries",
+    async (_name, error) => {
+      expectCoreLog("warn", "A connected calendar could not be read");
+      await calendars.sync(UNTIMED);
+      await prisma.connectedCalendarSync.update({
+        where: { integrationId: connection },
+        data: { syncedAt: null },
+      });
+      await prisma.connectedCalendarEvent.deleteMany({
+        where: { integrationId: connection },
+      });
+      await clearQueued();
+      provider.set(connection, error);
+      await due();
+      await calendars.sync(UNTIMED);
+      expect(await queued()).toHaveLength(1);
+
+      await clearQueued();
+      await due();
+      expect(await calendars.sync(UNTIMED)).toMatchObject({ failed: 1 });
+      expect(await queued()).toEqual([]);
+    },
+  );
 
   it("claims nothing once the sync deadline has passed", async () => {
     provider.set(connection, [event("a")]);
@@ -370,10 +532,10 @@ describe.runIf(enabled)("connected calendar sync", () => {
     await calendars.sync(UNTIMED);
     const before = await stored();
     await due();
-    announceMeetingsChanged.mockClear();
+    deliverCalendarInvalidationsNow.mockClear();
     await calendars.sync(UNTIMED);
     expect(await stored()).toEqual(before);
-    expect(announceMeetingsChanged).not.toHaveBeenCalled();
+    expect(deliverCalendarInvalidationsNow).not.toHaveBeenCalled();
   });
 
   it("saves nothing from an incomplete read: no deletes, no prune, no freshness", async () => {
@@ -463,7 +625,7 @@ describe.runIf(enabled)("connected calendar sync", () => {
     await calendars.sync(UNTIMED);
     provider.set(connection, upstream(400, "invalid_grant"));
     await due();
-    announceMeetingsChanged.mockClear();
+    deliverCalendarInvalidationsNow.mockClear();
     await calendars.sync(UNTIMED);
     expect(await stored()).toEqual([]);
     expect(await syncRow()).toMatchObject({
@@ -471,7 +633,7 @@ describe.runIf(enabled)("connected calendar sync", () => {
       failures: 1,
       lastError: "invalid_grant",
     });
-    expect(announceMeetingsChanged).toHaveBeenCalledOnce();
+    expect(deliverCalendarInvalidationsNow).toHaveBeenCalledOnce();
     const [read] = await calendars.read(scope(), RANGE, { wait: true });
     expect(read?.state).toBe("unreadable");
   });
@@ -659,7 +821,7 @@ describe.runIf(enabled)("connected calendar sync", () => {
     ).toBe(true);
   });
 
-  it("tells open Calendars again when a first sync lands while the live read's telling is under way", async () => {
+  it("tells open Calendars of a first sync while the live read's telling is under way", async () => {
     provider.set(connection, [event("a")]);
     let announced = () => {};
     announceMeetingsChanged.mockImplementationOnce(
@@ -668,27 +830,26 @@ describe.runIf(enabled)("connected calendar sync", () => {
           announced = resolve;
         }),
     );
-    // Each telling is handed to waitUntil: the live reads' first, then the first sync's.
+    // Both are handed to waitUntil, so neither is cut off with the response.
     vi.stubEnv("VERCEL", "1");
     waitUntil.mockClear();
     try {
       const releaseSync = provider.holdWindows();
       const [first] = await calendars.read(scope(), RANGE, { wait: false });
       expect(first?.state).toBe("loading");
-      const [live, firstSync] = waitUntil.mock.calls.map(([run]) => run);
-      if (!live || !firstSync) throw new Error("expected two tellings");
-      // The live read landed and its telling is in flight.
+      expect(waitUntil).toHaveBeenCalledTimes(2);
       await vi.waitFor(() =>
         expect(announceMeetingsChanged).toHaveBeenCalledOnce(),
       );
       releaseSync();
-      // The first sync's telling found the live one under way and left.
-      await firstSync;
-      expect(announceMeetingsChanged).toHaveBeenCalledOnce();
+      await vi.waitFor(() =>
+        expect(deliverCalendarInvalidationsNow).toHaveBeenCalledExactlyOnceWith(
+          workspaceId,
+        ),
+      );
+      expect(await queued()).toHaveLength(1);
       announced();
-      await live;
-      // The open Calendars may have re-read before the copy landed: told again.
-      expect(announceMeetingsChanged).toHaveBeenCalledTimes(2);
+      await Promise.all(waitUntil.mock.calls.map(([run]) => run));
     } finally {
       vi.unstubAllEnvs();
     }
@@ -1447,7 +1608,7 @@ describe.runIf(enabled)("connected calendar sync", () => {
         },
       });
       await followed.sync(UNTIMED);
-      announceMeetingsChanged.mockClear();
+      deliverCalendarInvalidationsNow.mockClear();
       provider.set(connection, [event("a", { title: "Moved" })]);
       const readsBefore = provider.reads.length;
 
@@ -1464,7 +1625,7 @@ describe.runIf(enabled)("connected calendar sync", () => {
       // Just synced: the wait covers the gap since that read, not only the window.
       expect(sleeps[0]).toBeGreaterThan(CHANGE_SYNC_GAP_MS - 30_000);
       expect(sleeps[0]).toBeGreaterThanOrEqual(CHANGE_COALESCE_MS - 1000);
-      expect(announceMeetingsChanged).toHaveBeenCalledWith(workspaceId);
+      expect(deliverCalendarInvalidationsNow).toHaveBeenCalledWith(workspaceId);
     });
 
     it("does nothing for an unknown account, another provider, a calendar not synced or one backing off", async () => {

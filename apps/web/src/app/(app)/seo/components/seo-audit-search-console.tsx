@@ -36,53 +36,55 @@ export function SeoAuditSearchConsole({ evidence }: { evidence: Evidence }) {
       timeZone: "UTC",
     });
   const pageTable = (
-    <table className="w-full text-left text-sm">
-      <caption className="pb-2 text-start font-medium">
-        {report("reportFiles.pagePerformance")}
-      </caption>
-      <thead>
-        <tr>
-          <td />
-          <th
-            scope="col"
-            className="pb-2 ps-2 text-right align-top font-medium"
-          >
-            {report("reportFiles.thisPeriod")}
-            <span className="block ps-2 text-xs font-normal text-muted-foreground">
-              {columnPeriod(evidence)}
-            </span>
-          </th>
-          {previous && (
+    <div className="scroll-edge-x overflow-x-auto">
+      <table className="w-full text-start text-sm">
+        <caption className="pb-2 text-start font-medium">
+          {report("reportFiles.pagePerformance")}
+        </caption>
+        <thead>
+          <tr>
+            <td />
             <th
               scope="col"
-              className="pb-2 ps-2 text-right align-top font-medium"
+              className="pb-2 ps-2 text-end align-top font-medium"
             >
-              {report("reportFiles.previousPeriod")}
+              {report("reportFiles.thisPeriod")}
               <span className="block ps-2 text-xs font-normal text-muted-foreground">
-                {columnPeriod(previous)}
+                {columnPeriod(evidence)}
               </span>
             </th>
-          )}
-        </tr>
-      </thead>
-      <tbody>
-        {auditMetrics.map(([key, label]) => (
-          <tr key={key} className="border-t">
-            <th scope="row" className="py-1 text-start font-normal">
-              {report(`metrics.${label}`)}
-            </th>
-            <td className="ps-2 text-right tabular-nums">
-              {number(evidence[key], key)}
-            </td>
             {previous && (
-              <td className="ps-2 text-right tabular-nums">
-                {number(previous[key], key)}
-              </td>
+              <th
+                scope="col"
+                className="pb-2 ps-2 text-end align-top font-medium"
+              >
+                {report("reportFiles.previousPeriod")}
+                <span className="block ps-2 text-xs font-normal text-muted-foreground">
+                  {columnPeriod(previous)}
+                </span>
+              </th>
             )}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {auditMetrics.map(([key, label]) => (
+            <tr key={key} className="border-t">
+              <th scope="row" className="py-1 text-start font-normal">
+                {report(`metrics.${label}`)}
+              </th>
+              <td className="ps-2 text-end tabular-nums">
+                {number(evidence[key], key)}
+              </td>
+              {previous && (
+                <td className="ps-2 text-end tabular-nums">
+                  {number(previous[key], key)}
+                </td>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
   return (
     <section
@@ -152,39 +154,41 @@ export function SeoAuditSearchConsole({ evidence }: { evidence: Evidence }) {
         )}
       <SeoPropertyPerformance evidence={evidence} />
       {topClickedPages && topClickedPages.length > 0 && (
-        <table className="w-full text-sm">
-          <caption className="pb-2 text-start font-medium">
-            {report("reportFiles.topClickedPages")}
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col" className="text-start font-medium">
-                {report("page")}
-              </th>
-              <th scope="col" className="ps-3 text-end font-medium">
-                {report("queries.clicks")}
-              </th>
-              <th scope="col" className="ps-3 text-end font-medium">
-                {report("queries.impressions")}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {topClickedPages.map((page) => (
-              <tr key={page.pageUrl} className="border-t">
-                <th scope="row" className="py-1.5 text-start font-normal">
-                  <SeoPageLink url={page.pageUrl} />
+        <div className="scroll-edge-x overflow-x-auto">
+          <table className="w-full text-sm">
+            <caption className="pb-2 text-start font-medium">
+              {report("reportFiles.topClickedPages")}
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col" className="text-start font-medium">
+                  {report("page")}
                 </th>
-                <td className="ps-3 text-end tabular-nums">
-                  {format.number(page.clicks)}
-                </td>
-                <td className="ps-3 text-end tabular-nums">
-                  {format.number(page.impressions)}
-                </td>
+                <th scope="col" className="ps-3 text-end font-medium">
+                  {report("queries.clicks")}
+                </th>
+                <th scope="col" className="ps-3 text-end font-medium">
+                  {report("queries.impressions")}
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {topClickedPages.map((page) => (
+                <tr key={page.pageUrl} className="border-t">
+                  <th scope="row" className="py-1.5 text-start font-normal">
+                    <SeoPageLink url={page.pageUrl} />
+                  </th>
+                  <td className="ps-3 text-end tabular-nums">
+                    {format.number(page.clicks)}
+                  </td>
+                  <td className="ps-3 text-end tabular-nums">
+                    {format.number(page.impressions)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       <SeoPropertyPageDiscovery report={evidence} />
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
@@ -201,7 +205,7 @@ export function SeoAuditSearchConsole({ evidence }: { evidence: Evidence }) {
           <SeoFoldSummary className="min-h-10 font-medium">
             {report("reportFiles.auditedUrls")}
           </SeoFoldSummary>
-          <ul className="space-y-2">
+          <ul className="space-y-2 pb-3">
             {evidence.measuredPages.map(({ pageUrl, measuredUrl, basis }) => (
               <li className="break-all" key={pageUrl}>
                 <span>{pageUrl}</span>
@@ -254,7 +258,7 @@ export function SeoAuditSearchConsole({ evidence }: { evidence: Evidence }) {
                   {auditMetrics.map(([key, label]) => (
                     <div className="contents" key={key}>
                       <dt>{report(`metrics.${label}`)}</dt>
-                      <dd className="ps-2 text-right tabular-nums">
+                      <dd className="ps-2 text-end tabular-nums">
                         {number(row[key], key)}
                       </dd>
                     </div>

@@ -166,9 +166,11 @@ export function SeoKeywordDraftDetails({
         {editorial && (
           <p className="text-muted-foreground text-xs">
             {result("keywords.recommendation.editorial", {
-              models: editorial.models
-                .map((m) => (m === "gemini" ? "Gemini" : "Codex"))
-                .join(" and "),
+              models: format.list(
+                editorial.models.map((m) =>
+                  m === "gemini" ? "Gemini" : "Codex",
+                ),
+              ),
             })}
           </p>
         )}

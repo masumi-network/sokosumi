@@ -7,11 +7,16 @@ import { cn } from "@/lib/utils"
 function Table({
   className,
   containerClassName,
+  containerProps,
   ...props
-}: React.ComponentProps<"table"> & { containerClassName?: string }) {
+}: React.ComponentProps<"table"> & {
+  containerClassName?: string
+  containerProps?: Omit<React.ComponentProps<"div">, "className">
+}) {
   return (
     <div
       data-slot="table-container"
+      {...containerProps}
       className={cn(
         "app-scrollbar relative w-full overflow-x-auto",
         containerClassName

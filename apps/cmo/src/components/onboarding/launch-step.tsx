@@ -767,15 +767,6 @@ export function LaunchStep({
         </div>
       ) : null}
 
-      <button
-        type="button"
-        className="button ob-wide"
-        disabled={waiting || pending !== null || openingToday}
-        onClick={() => updateCelebrating(true)}
-      >
-        Launch {AGENT_NAME}
-        <ArrowRight size={16} aria-hidden="true" />
-      </button>
       {waiting ? (
         <button
           type="button"
@@ -793,6 +784,17 @@ export function LaunchStep({
           ? `Connect ${joinNames(required.map(channelLabel), "or")} to launch, or skip for now and I'll still make 2 sample posts right away.`
           : `${AGENT_NAME} only does what your approved strategy says, and you can disconnect any time.`}
       </p>
+      <div className="ob-bar">
+        <button
+          type="button"
+          className="button"
+          disabled={waiting || pending !== null || openingToday}
+          onClick={() => updateCelebrating(true)}
+        >
+          Launch {AGENT_NAME}
+          <ArrowRight size={16} aria-hidden="true" />
+        </button>
+      </div>
     </section>
   );
 }

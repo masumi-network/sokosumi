@@ -577,7 +577,9 @@ describe("SEO keyword map", () => {
     expect(map).toHaveFocus();
     await user.keyboard("{Enter}");
     const popover = await screen.findByTestId("seo-keyword-popover");
-    // Between its own buttons the Tab stays in the popover.
+    // Between its own controls the Tab stays in the popover.
+    await user.tab();
+    expect(within(popover).getByText("Your keyword")).toHaveFocus();
     await user.tab();
     expect(
       within(popover).getByRole("button", { name: "Create task" }),
@@ -702,10 +704,15 @@ describe("SEO keyword map", () => {
     screen.getByRole("group", { name: "Keyword opportunities" }).focus();
     await user.keyboard("+");
     expect(zoomOut).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Pan map left" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Pan map up" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Pan map down" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Pan map right" })).toBeVisible();
     await user.click(
       screen.getByRole("button", { name: "Show the whole map" }),
     );
     expect(zoomOut).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Pan map left" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Zoom in" }));
     expect(zoomOut).toBeEnabled();
   });

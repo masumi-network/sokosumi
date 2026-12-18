@@ -415,11 +415,15 @@ export function BrandStep({
   const fixing = onFix
     ? overview.botStatus === "RUNNING" && overview.work?.change === "fix"
     : sent !== null && !answered && !stale;
-  // Right after research Cuso is still wrapping up his turn for a few seconds.
-  // The plan he starts next runs for minutes and never holds the founder.
+  // Neither the research turn wrapping up (it took 50 seconds on 2026-12-18)
+  // nor the plan Cuso starts next holds the founder: Core starts the plan
+  // itself once the research ends. Any other running turn still does.
+  const researchEnding =
+    overview.work?.kind === "research" && overview.work.status === "running";
   const finishing =
     !fixing &&
     !stale &&
+    !researchEnding &&
     overview.botStatus === "RUNNING" &&
     overview.work?.kind !== "strategy";
 

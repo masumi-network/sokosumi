@@ -23,6 +23,7 @@ import {
   allowedSeoChecks,
   analysisSeoBody,
   formLines,
+  formText,
   SEO_ANALYSIS_MODULES,
   SEO_DEVICES,
   SEO_LIGHT_AUDIT_KIND,
@@ -40,6 +41,15 @@ import {
 } from "./seo-monitor-model";
 import { savedSeoStatistics } from "./seo-statistics-model";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
+
+const SEO_ANALYSIS_LANGUAGE_PATTERN = /^[a-z]{2,3}(-[A-Z]{2})?$/;
+
+export type SeoAnalysisInvalidField =
+  | "language"
+  | "keywords"
+  | "devices"
+  | "modules"
+  | "schedule";
 
 export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
   const t = useTranslations("App.Seo");
@@ -89,9 +99,19 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
     seoMonitorWhen(null, Intl.DateTimeFormat().resolvedOptions().timeZone),
   );
   const rule = seoMonitorRuleOf(when);
+  const tooOften = seoMonitorTooOften(when);
+  const [validation, setValidation] = useState<{
+    message: string;
+    field: SeoAnalysisInvalidField | null;
+    attempt: number;
+  } | null>(null);
+  function clearValidationError() {
+    setValidation(null);
+  }
   function toggleModule(module: string, checked: boolean) {
     if (!canUsePaidSearchData) return;
     if (!SEO_ANALYSIS_MODULES.some((value) => value === module)) return;
+    setValidation(null);
     setModules((previous) =>
       checked
         ? [...new Set([...previous, module])]
@@ -103,6 +123,7 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [devices, setDevices] = useState<readonly SeoDevice[]>(SEO_DEVICES);
   function toggleDevice(device: SeoDevice, checked: boolean) {
+    setValidation(null);
     setDevices((previous) =>
       SEO_DEVICES.filter((value) =>
         value === device ? checked : previous.includes(value),
@@ -154,11 +175,35 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
     if (staleGoal || (selectingProperty && !allowLimited)) return;
     // A full audit with no focus page left has nothing to audit.
     if (focusPlan !== null && !focus.length) return;
+    setValidation(null);
     const sends = focusPlan !== null && seoSendsFocusPages(workspace, focus);
     if (!serviceAvailable) {
       toast.error(
         t(monitor ? "monitor.unavailable" : "analysis.serviceUnavailable"),
       );
+      return;
+    }
+    const languageCode = formText(form, "languageCode");
+    if (!SEO_ANALYSIS_LANGUAGE_PATTERN.test(languageCode)) {
+      setOptionsOpen(true);
+      const message = t("analysis.invalid");
+      setValidation((previous) => ({
+        message,
+        field: "language",
+        attempt: (previous?.attempt ?? 0) + 1,
+      }));
+      toast.error(message);
+      return;
+    }
+    if (monitor && !rule) {
+      if (!tooOften) setOptionsOpen(true);
+      const message = t(tooOften ? "monitor.onceADay" : "analysis.invalid");
+      setValidation((previous) => ({
+        message,
+        field: "schedule",
+        attempt: (previous?.attempt ?? 0) + 1,
+      }));
+      toast.error(message);
       return;
     }
     try {
@@ -290,13 +335,27 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
     } catch (error) {
       // The refused value is in a field: show the fields with the message.
       setOptionsOpen(true);
-      toast.error(
-        t(
-          error instanceof RangeError
-            ? "analysis.budgetTooLow"
-            : "analysis.invalid",
-        ),
+      const message = t(
+        error instanceof RangeError
+          ? "analysis.budgetTooLow"
+          : "analysis.invalid",
       );
+      const field: SeoAnalysisInvalidField | null =
+        error instanceof RangeError
+          ? "keywords"
+          : !devices.length
+            ? "devices"
+            : kind === "audit_lite" && modules.length === 0
+              ? "modules"
+              : requirements.wantsKeywords && kind !== "audit_full"
+                ? "keywords"
+                : null;
+      setValidation((previous) => ({
+        message,
+        field,
+        attempt: (previous?.attempt ?? 0) + 1,
+      }));
+      toast.error(message);
     }
   }
   // The Light audit is Core's audit_lite with its fixed modules, so it reads its requirements the same way.
@@ -367,9 +426,16 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
     toggleModule,
     ...requirements,
     when,
-    setWhen,
+    setWhen: (next: typeof when) => {
+      setValidation(null);
+      setWhen(next);
+    },
     rule,
-    tooOften: seoMonitorTooOften(when),
+    tooOften,
+    validationError: validation?.message ?? null,
+    invalidField: validation?.field ?? null,
+    validationAttempt: validation?.attempt ?? 0,
+    clearValidationError,
     competitorUrls,
     setCompetitorUrls,
     optionsOpen,

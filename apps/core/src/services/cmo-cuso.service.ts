@@ -52,16 +52,21 @@ export class CmoForbiddenError extends CmoError {}
 export async function cmoPayer(
   cuso: Pick<Cuso, "workspaceId">,
 ): Promise<{ organizationId: string; referenceId: string }> {
+  const organizationId = await cmoOrganizationId(cuso);
+  if (!organizationId)
+    throw new CmoConflictError("Cuso's workspace has no organization");
+  return { organizationId, referenceId: organizationId };
+}
+
+/** The organization of Cuso's workspace; null for a workspace without one. */
+export async function cmoOrganizationId(
+  cuso: Pick<Cuso, "workspaceId">,
+): Promise<string | null> {
   const row = await prisma.workspace.findUnique({
     where: { id: cuso.workspaceId },
     select: { organizationId: true },
   });
-  if (!row?.organizationId)
-    throw new Error("Cuso's workspace has no organization");
-  return {
-    organizationId: row.organizationId,
-    referenceId: row.organizationId,
-  };
+  return row?.organizationId ?? null;
 }
 
 /** "https://www.acme.io/about" → "acme.io"; falls back to the raw input. */

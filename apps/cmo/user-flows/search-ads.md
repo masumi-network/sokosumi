@@ -24,6 +24,10 @@ If the list of ad accounts fails, retry the lookup. An empty list means the look
 3. Press **Create paused Meta ad**. Meta receives the media, creative, campaign, ad set and ad. Nothing spends yet. Use Ads Manager to check any incomplete upload before retrying.
 4. Press **Launch / Resume** to start paid delivery or **Pause** to stop it. You can also open the campaign in Ads Manager. Earlier empty campaigns and carousels still need Ads Manager.
 
+## From your own agent
+
+An owner's or admin's agent on `mcp.cmo.xyz` can read campaigns and weekly reviews, create a campaign paused, edit a paused one, pause a running one and dismiss a proposed change. It cannot start spend. To launch or resume a campaign or apply a proposed change, it gives you a single-use link. The page shows the campaign, daily budget, countries, languages, dates, keywords, ad texts, images, sitelinks, callouts and landing page. If any of them changes afterwards, the link stops working. A Google campaign with no ad or several gets no link. A campaign that still needs review in Ads Manager gets no link.
+
 ## Daily ad alerts (opt-in `cmo-v39`)
 
 When an active Google Ads or Meta Ads account is connected, Cuso's daily check-in flags unusual spend spikes, CPC spikes, or zero-click / zero-conversion burn from yesterday compared with the campaign's daily budget and prior 7 active days. Cuso never pauses or edits live campaigns; open **Results -> Ads** to review or pause any flagged campaign.

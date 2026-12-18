@@ -77,7 +77,7 @@ export function SeoEditDialog({ model }: { model: SeoWorkspaceModel }) {
         if (!open && !model.pending) model.setDialog(null);
       }}
     >
-      <DialogContent className="max-h-dvh grid-cols-1 overflow-y-auto [overflow-wrap:anywhere]">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] grid-cols-1 overflow-y-auto overscroll-contain [overflow-wrap:anywhere]">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
@@ -91,9 +91,15 @@ export function SeoEditDialog({ model }: { model: SeoWorkspaceModel }) {
           </DialogDescription>
         </DialogHeader>
         <form
-          onSubmit={(event) => {
+          onSubmit={async (event) => {
             event.preventDefault();
-            void form.submit(kind, new FormData(event.currentTarget));
+            const formElement = event.currentTarget;
+            const ok = await form.submit(kind, new FormData(formElement));
+            if (!ok) {
+              formElement
+                .querySelector<HTMLElement>('[role="checkbox"]')
+                ?.focus();
+            }
           }}
           className="space-y-4"
         >
@@ -148,7 +154,13 @@ export function SeoEditDialog({ model }: { model: SeoWorkspaceModel }) {
                   required
                 />
               </SeoField>
-              <fieldset className="space-y-3">
+              <fieldset
+                aria-invalid={Boolean(form.error) || undefined}
+                aria-describedby={
+                  form.error ? "seo-edit-pages-error" : undefined
+                }
+                className="space-y-3"
+              >
                 <legend className="mb-3 text-sm font-medium">
                   {t("selectPages")}
                 </legend>
@@ -159,6 +171,11 @@ export function SeoEditDialog({ model }: { model: SeoWorkspaceModel }) {
                       value={page.id}
                       id={`seo-member-${page.id}`}
                       defaultChecked={scope?.pageIds.includes(page.id)}
+                      aria-invalid={Boolean(form.error) || undefined}
+                      aria-describedby={
+                        form.error ? "seo-edit-pages-error" : undefined
+                      }
+                      onCheckedChange={() => form.clearError()}
                     />
                     <Label
                       htmlFor={`seo-member-${page.id}`}
@@ -168,6 +185,15 @@ export function SeoEditDialog({ model }: { model: SeoWorkspaceModel }) {
                     </Label>
                   </div>
                 ))}
+                {form.error ? (
+                  <p
+                    id="seo-edit-pages-error"
+                    role="alert"
+                    className="text-destructive text-sm"
+                  >
+                    {form.error}
+                  </p>
+                ) : null}
               </fieldset>
               {scope ? (
                 <p className="text-muted-foreground text-sm">
@@ -266,7 +292,7 @@ export function SeoEditDialog({ model }: { model: SeoWorkspaceModel }) {
             >
               {t("cancel")}
             </Button>
-            <Button type="submit" variant="primary" disabled={model.pending}>
+            <Button type="submit" variant="primary" loading={model.pending}>
               {t("save")}
             </Button>
           </DialogFooter>

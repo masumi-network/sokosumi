@@ -14,7 +14,7 @@ import {
   MARKETING_COUNCIL_SKILL_ID,
 } from "@sokosumi/soko-bot";
 import { HTTPException } from "hono/http-exception";
-import { z } from "zod";
+import { ZodError, z } from "zod";
 
 import {
   PROJECT_SOCIAL_PROVIDERS,
@@ -36,12 +36,12 @@ import {
   CmoError,
   CmoForbiddenError,
   CmoNotFoundError,
+  cmoOrganizationId,
   listCusosForUser,
   startCmoProductionForProject,
 } from "@/services/cmo-cuso.service";
 import {
   declineCmoDraft,
-  editCmoDraft,
   readCmoTikTokCreator,
 } from "@/services/cmo-drafts.service";
 import {
@@ -57,8 +57,10 @@ import {
   answerCmoBrandQuestion,
   applyCmoPlanAnswers,
   fixCmoBrandSection,
+  generateCmoCalendarEntry,
   pauseCmoCalendarEntry,
   readCmoPieceText,
+  regenerateCmoCalendarMedia,
   requestCmoStrategy,
   requireCmoStrategyFitted,
   setCmoAdBudget,
@@ -75,6 +77,12 @@ import {
   disconnectProjectSocialConnection,
   initiateProjectSocialConnection,
 } from "@/services/project-social-connections.service";
+import {
+  cancelSocialPost,
+  duplicateSocialPost,
+  scheduleSocialPost,
+  updateSocialPost,
+} from "@/services/social-posts.service";
 import { SokoBotBusyError } from "@/services/soko-bot-control-plane.service";
 import { TrendWatchlistCapError } from "@/services/trend-watchlist.service";
 
@@ -86,17 +94,22 @@ import {
 import {
   buildCmoPolarDoneUrls,
   createCmoHumanApprovalLink,
+  readDraftApprovalSnapshot,
   signCmoSocialCallbackState,
 } from "./callbacks";
 import { listCmoMcpChatHistory } from "./chat";
 import { registerCmoMcpIntelligenceSurface } from "./intelligence";
+import {
+  registerCmoMcpPrimitivesSurface,
+  resolveCmoStudioAssetMediaRefs,
+} from "./primitives";
 import {
   CmoMcpRegisterError,
   cusoRegisterInputSchema,
   formatCmoCatalogPlans,
   registerCusoForAgent,
 } from "./register";
-import { cmoMcpCallbackUrl } from "./resource";
+import { cmoMcpCallbackUrl, sanitizeCmoErrorMessage } from "./resource";
 import {
   CMO_MCP_INSTRUCTIONS,
   CMO_MCP_SKILL_SLUGS,
@@ -167,17 +180,17 @@ function errorToolResult(
   };
 }
 
-/**
- * Ensures zero non-CMO branding or internal URLs leak through error text.
- */
-export function sanitizeCmoErrorMessage(message: string): string {
-  return message
-    .replace(/https?:\/\/[^\s]*sokosumi\.com[^\s]*/gi, "CMO.xyz")
-    .replace(/sokosumi/gi, "CMO.xyz")
-    .replace(/soko\s*bot/gi, "Cuso");
-}
+export { sanitizeCmoErrorMessage };
 
 function mapToolError(error: unknown): CallToolResult {
+  if (error instanceof ZodError) {
+    const issue = error.issues[0];
+    const field = issue?.path.join(".");
+    return errorToolResult(
+      "invalid_input",
+      issue ? `${field ? `${field}: ` : ""}${issue.message}` : "Invalid input.",
+    );
+  }
   if (error instanceof CmoPaymentRequiredError) {
     return errorToolResult("payment_required", error.message);
   }
@@ -222,9 +235,11 @@ function mapToolError(error: unknown): CallToolResult {
               ? "conflict"
               : error.status === 422
                 ? "invalid_input"
-                : error.status === 503
-                  ? "service_unavailable"
-                  : "request_failed";
+                : error.status === 429
+                  ? "rate_limited"
+                  : error.status === 503
+                    ? "service_unavailable"
+                    : "request_failed";
     return errorToolResult(code, error.message || "Request failed.");
   }
   return errorToolResult(
@@ -610,7 +625,7 @@ export function createCmoMcpServer(
     {
       title: "Wait for Cuso background work",
       description:
-        "Waits up to 25 seconds for asynchronous CMO.xyz work (subscription confirmation, Brand Brain research, strategy generation, a chat reply, a turn, or monthly production) while emitting MCP progress notifications. Call again if timedOut is true.",
+        "Waits up to 25 seconds for asynchronous CMO.xyz work (subscription confirmation, Brand Brain research, strategy generation, a chat reply, a turn, monthly production, or a Studio media job) while emitting MCP progress notifications. Call again if timedOut is true.",
       inputSchema: z.object({
         projectId: z.string().uuid(),
         target: z.enum(CMO_MCP_WAIT_TARGETS),
@@ -635,6 +650,13 @@ export function createCmoMcpServer(
           .describe(
             "Message ID returned by cuso_chat_send when waiting for target='chat_reply' or 'turn'.",
           ),
+        jobId: z
+          .string()
+          .uuid()
+          .optional()
+          .describe(
+            "Studio media job UUID returned by cuso_media_generate when waiting for target='media_job'.",
+          ),
         timeoutSeconds: z
           .number()
           .int()
@@ -656,6 +678,12 @@ export function createCmoMcpServer(
           args.target === "subscription"
             ? requireAuthenticatedCaller(context)
             : requireOperationalCaller(context);
+        if (args.target === "media_job" && !args.jobId) {
+          return errorToolResult(
+            "invalid_input",
+            "jobId is required when target is 'media_job'.",
+          );
+        }
         const progressToken = ctx.mcpReq._meta?.progressToken;
         const result = await waitForCmoMcpTarget({
           caller,
@@ -664,6 +692,7 @@ export function createCmoMcpServer(
           ...(args.turnId ? { turnId: args.turnId } : {}),
           ...(args.mentionId ? { mentionId: args.mentionId } : {}),
           ...(args.messageId ? { messageId: args.messageId } : {}),
+          ...(args.jobId ? { jobId: args.jobId } : {}),
           timeoutSeconds: args.timeoutSeconds,
           ...(context.waitPollIntervalMs !== undefined
             ? { pollIntervalMs: context.waitPollIntervalMs }
@@ -1746,24 +1775,44 @@ export function createCmoMcpServer(
   server.registerTool(
     "cuso_draft_manage",
     {
-      title: "Edit, request approval for, decline, or pause a post draft",
+      title: "Edit, schedule, approve, duplicate, cancel, or regenerate drafts",
       description:
-        "Edits a post draft with optimistic revision checking (agent edits to scheduled posts return them to human review), issues a single-use human approval link for action='approve' (ADR 0077), or declines/pauses a social post with expectedRevision.",
+        "Manages social post drafts and calendar slots: edits copy/firstComment/schedule/Studio media with optimistic revision checking, schedules or duplicates posts back into NEEDS_APPROVAL (ADR 0077), issues single-use human approval links for action='approve', declines/cancels/pauses entries, pulls a planned slot of the approved strategy into immediate generation, or remakes a slot's visual (the remade post then waits in NEEDS_APPROVAL for a person).",
       inputSchema: z.object({
         projectId: z.string().uuid(),
         postId: z
           .string()
           .uuid()
+          .optional()
           .describe(
-            "Social post UUID (from drafts[].id, upNext[].socialPostId, or calendar[].socialPostId; never a non-social calendar slug).",
+            "Social post UUID (from drafts[].id, upNext[].socialPostId, calendar[].socialPostId, or cuso_results_read). Required for edit, approve, decline, schedule, duplicate, cancel, and pause_calendar_entry.",
           ),
-        action: z.enum(["edit", "approve", "decline", "pause_calendar_entry"]),
+        entryId: z
+          .string()
+          .trim()
+          .min(1)
+          .optional()
+          .describe(
+            "Calendar entry ID (from calendar[].id). Required for action='generate_slot' and 'regenerate_visual'.",
+          ),
+        action: z.enum([
+          "edit",
+          "approve",
+          "decline",
+          "pause_calendar_entry",
+          "schedule",
+          "duplicate",
+          "cancel",
+          "generate_slot",
+          "regenerate_visual",
+        ]),
         expectedRevision: z
           .number()
           .int()
           .min(0)
+          .optional()
           .describe(
-            "Current post revision (from drafts[].revision, upNext[].revision, or calendar[].revision). Required for every action.",
+            "Current post revision (required for edit, approve, decline, pause_calendar_entry, schedule, and cancel).",
           ),
         text: z
           .string()
@@ -1772,6 +1821,47 @@ export function createCmoMcpServer(
           .max(10_000)
           .optional()
           .describe("Updated copy for action='edit'."),
+        firstComment: z
+          .string()
+          .trim()
+          .max(4_000)
+          .optional()
+          .describe("Updated first comment text for action='edit'."),
+        scheduledAt: z
+          .string()
+          .datetime()
+          .optional()
+          .describe(
+            "ISO-8601 UTC publish time for action='edit' or action='schedule'.",
+          ),
+        timezone: z
+          .string()
+          .min(1)
+          .max(80)
+          .optional()
+          .describe("IANA timezone for action='edit' or action='schedule'."),
+        socialConnectionId: z
+          .string()
+          .uuid()
+          .optional()
+          .describe(
+            "Optional target social connection UUID for action='schedule'.",
+          ),
+        studioAssetIds: z
+          .array(z.string().uuid())
+          .min(1)
+          .max(10)
+          .optional()
+          .describe(
+            "Delivered Studio asset IDs to attach on action='edit' (replaces attached media).",
+          ),
+        feedback: z
+          .string()
+          .trim()
+          .min(1)
+          .max(1_000)
+          .optional()
+          .describe("Creative feedback for action='regenerate_visual'."),
         tikTokSettings: tikTokPostSettingsSchema
           .optional()
           .describe(
@@ -1790,31 +1880,182 @@ export function createCmoMcpServer(
         const caller = requireOperationalCaller(context);
         const cuso = await requireCmoMcpCuso(caller, args.projectId);
 
-        if (args.action === "edit") {
-          if (!args.text) {
+        if (
+          args.action === "generate_slot" ||
+          args.action === "regenerate_visual"
+        ) {
+          if (!args.entryId) {
             return errorToolResult(
               "invalid_input",
-              "text is required when action is 'edit'.",
+              `entryId is required when action is '${args.action}'.`,
             );
           }
-          // Pass `agent: true` so editing an already-scheduled post returns it
-          // to `NEEDS_APPROVAL` for human review (ADR 0077).
-          await editCmoDraft({
+          await assertCmoMcpPaidForWork(cuso);
+          const target = {
             userId: caller.userId,
             projectId: cuso.projectId,
+            entryId: args.entryId,
+          };
+          const result =
+            args.action === "generate_slot"
+              ? await generateCmoCalendarEntry(target)
+              : await regenerateCmoCalendarMedia({
+                  ...target,
+                  agent: true,
+                  ...(args.feedback ? { feedback: args.feedback } : {}),
+                });
+          return jsonToolResult({
+            projectId: cuso.projectId,
+            entryId: args.entryId,
+            action: args.action,
+            ...result,
+            ...(args.action === "regenerate_visual"
+              ? { requiresHumanApproval: true }
+              : {}),
+          });
+        }
+
+        if (!args.postId) {
+          return errorToolResult(
+            "invalid_input",
+            `postId is required when action is '${args.action}'.`,
+          );
+        }
+        const organizationId = async () => cmoOrganizationId(cuso);
+
+        if (args.action === "duplicate") {
+          const duplicated = await duplicateSocialPost({
+            projectId: cuso.projectId,
+            workspaceId: cuso.workspaceId,
+            organizationId: await organizationId(),
+            userId: caller.userId,
             postId: args.postId,
-            revision: args.expectedRevision,
-            text: args.text,
             agent: true,
           });
           return jsonToolResult({
             projectId: cuso.projectId,
+            sourcePostId: args.postId,
+            postId: duplicated.id,
+            provider: duplicated.provider,
+            status: duplicated.status,
+            revision: duplicated.revision,
+            action: "duplicate",
+            requiresHumanApproval: true,
+          });
+        }
+
+        if (args.expectedRevision === undefined) {
+          return errorToolResult(
+            "invalid_input",
+            `expectedRevision is required when action is '${args.action}'.`,
+          );
+        }
+
+        if (args.action === "edit") {
+          if (
+            args.text === undefined &&
+            args.firstComment === undefined &&
+            args.scheduledAt === undefined &&
+            args.timezone === undefined &&
+            !args.studioAssetIds?.length
+          ) {
+            return errorToolResult(
+              "invalid_input",
+              "Provide text, firstComment, scheduledAt, timezone, or studioAssetIds when action is 'edit'.",
+            );
+          }
+          const media = args.studioAssetIds?.length
+            ? await resolveCmoStudioAssetMediaRefs({
+                projectId: cuso.projectId,
+                workspaceId: cuso.workspaceId,
+                userId: caller.userId,
+                assetIds: args.studioAssetIds,
+              })
+            : undefined;
+          // `agent: true` returns even a scheduled post to NEEDS_APPROVAL (ADR 0077).
+          const updated = await updateSocialPost({
+            cmo: true,
+            agent: true,
+            projectId: cuso.projectId,
+            workspaceId: cuso.workspaceId,
+            organizationId: await organizationId(),
+            userId: caller.userId,
             postId: args.postId,
+            revision: args.expectedRevision,
+            ...(args.text !== undefined ? { text: args.text } : {}),
+            ...(args.firstComment !== undefined
+              ? { firstComment: args.firstComment }
+              : {}),
+            ...(media ? { media } : {}),
+            ...(args.scheduledAt
+              ? { scheduledAt: new Date(args.scheduledAt) }
+              : {}),
+            ...(args.timezone ? { timezone: args.timezone } : {}),
+          });
+          return jsonToolResult({
+            projectId: cuso.projectId,
+            postId: updated.id,
+            status: updated.status,
+            revision: updated.revision,
             action: "edit",
             updated: true,
             requiresHumanApproval: true,
             nextAction:
-              "Copy updated and queued for human approval. Refresh cuso_get_status(section='drafts') to read the new revision, then call cuso_draft_manage(action='approve', expectedRevision=...) to generate a single-use approval link.",
+              "Draft updated with the new revision and queued for human approval. Call cuso_draft_manage(action='approve', postId=..., expectedRevision=...) to generate a single-use approval link.",
+          });
+        }
+
+        if (args.action === "schedule") {
+          if (!args.scheduledAt) {
+            return errorToolResult(
+              "invalid_input",
+              "scheduledAt is required when action is 'schedule'.",
+            );
+          }
+          const scheduled = await scheduleSocialPost({
+            projectId: cuso.projectId,
+            workspaceId: cuso.workspaceId,
+            organizationId: await organizationId(),
+            userId: caller.userId,
+            postId: args.postId,
+            revision: args.expectedRevision,
+            scheduledAt: new Date(args.scheduledAt),
+            ...(args.timezone ? { timezone: args.timezone } : {}),
+            ...(args.socialConnectionId
+              ? { socialConnectionId: args.socialConnectionId }
+              : {}),
+            agent: true,
+          });
+          return jsonToolResult({
+            projectId: cuso.projectId,
+            postId: scheduled.id,
+            status: scheduled.status,
+            revision: scheduled.revision,
+            scheduledAt: scheduled.scheduledAt
+              ? scheduled.scheduledAt.toISOString()
+              : null,
+            action: "schedule",
+            requiresHumanApproval: true,
+            nextAction:
+              "Post schedule queued for human approval. Call cuso_draft_manage(action='approve', postId=..., expectedRevision=...) to mint a single-use approval link.",
+          });
+        }
+
+        if (args.action === "cancel") {
+          const canceled = await cancelSocialPost({
+            projectId: cuso.projectId,
+            workspaceId: cuso.workspaceId,
+            userId: caller.userId,
+            postId: args.postId,
+            revision: args.expectedRevision,
+          });
+          return jsonToolResult({
+            projectId: cuso.projectId,
+            postId: canceled.id,
+            status: canceled.status,
+            revision: canceled.revision,
+            action: "cancel",
+            cancelled: true,
           });
         }
 
@@ -1834,16 +2075,10 @@ export function createCmoMcpServer(
         }
 
         if (args.action === "approve") {
-          const post = await prisma.socialPost.findFirst({
-            where: { id: args.postId, projectId: cuso.projectId },
-            select: {
-              id: true,
-              provider: true,
-              status: true,
-              revision: true,
-              text: true,
-            },
-          });
+          const post = await readDraftApprovalSnapshot(
+            cuso.projectId,
+            args.postId,
+          );
           if (!post) {
             return errorToolResult(
               "not_found",
@@ -1876,7 +2111,7 @@ export function createCmoMcpServer(
             workspaceId: cuso.workspaceId,
             postId: post.id,
             expectedRevision: post.revision,
-            text: post.text,
+            digest: post.digest,
             ...(args.tikTokSettings
               ? { tikTokSettings: args.tikTokSettings }
               : {}),
@@ -2274,6 +2509,14 @@ export function createCmoMcpServer(
   // Intelligence, SEO, billing portal tools & live resources
   // ===========================================================================
   registerCmoMcpIntelligenceSurface(server, context, {
+    requireOperationalCaller,
+    runTool,
+    jsonToolResult,
+    errorToolResult,
+    withProjectResource,
+  });
+
+  registerCmoMcpPrimitivesSurface(server, context, {
     requireOperationalCaller,
     runTool,
     jsonToolResult,

@@ -593,6 +593,10 @@ it("unlocks See your brand immediately once the reveal lands, even while researc
       polledOverview = runningWithReveal();
       return polledOverview;
     }),
+    approveBrandBrain: vi.fn(async () => {
+      polledOverview = runningWithReveal({ brandBrainConfirmedAt: new Date() });
+      return polledOverview;
+    }),
   });
   await act(async () =>
     root.render(
@@ -609,19 +613,17 @@ it("unlocks See your brand immediately once the reveal lands, even while researc
   expect(text()).toContain("That's all I need.");
   expect(button("See your brand").disabled).toBe(false);
   await press("See your brand");
-  // While research wraps up, Brand opens for reading with Finishing up on the approve button.
+  // The research turn wrapping up (50 seconds on 2026-12-18) does not hold
+  // the founder: they confirm at once and wait on the Plan step.
   expect(text()).toContain("Here's acme.io as I see it.");
-  expect(button("Finishing up").disabled).toBe(true);
-  // Once research finishes (bot becomes IDLE), Looks like us unlocks cleanly.
-  polledOverview = runningWithReveal({
-    botStatus: "IDLE",
-    work: work("research", { status: "done" }),
-  });
-  await act(async () => {
-    document.dispatchEvent(new Event("visibilitychange"));
-    await Promise.resolve();
-  });
+  expect(text()).not.toContain("Finishing up");
   expect(button("Looks like us").disabled).toBe(false);
+  await press("Looks like us");
+  expect(actions.approveBrandBrain).toHaveBeenCalledTimes(1);
+  // One turn per bot: Core starts the plan itself when the research ends.
+  expect(actions.requestStrategy).not.toHaveBeenCalled();
+  expect(text()).not.toContain("Here's acme.io as I see it.");
+  expect(text()).not.toContain("didn't go through");
 });
 
 it("waits on Site with a finishing note when questions finish before the reveal lands", async () => {

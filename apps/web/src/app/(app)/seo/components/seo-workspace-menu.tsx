@@ -351,7 +351,7 @@ export function SeoWorkspaceMenu({
             {...(fileView === "console"
               ? { "aria-describedby": undefined }
               : {})}
-            className="max-h-[85dvh] grid-cols-1 overflow-y-auto"
+            className="max-h-[85dvh] grid-cols-1 overflow-y-auto overscroll-contain"
             onCloseAutoFocus={(event) => {
               event.preventDefault();
               manageTrigger.current?.focus();

@@ -1,6 +1,14 @@
 "use client";
 
-import { Maximize2, Minus, Plus } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Maximize2,
+  Minus,
+  Plus,
+} from "lucide-react";
 import { useTranslations } from "next-intl";
 import {
   type CSSProperties,
@@ -16,6 +24,7 @@ import { Popover, PopoverAnchor } from "@/components/ui/popover";
 import {
   SEGMENTED_CONTROL_CLASS_NAME,
   SEGMENTED_CONTROL_ITEM_CLASS_NAME,
+  SEGMENTED_CONTROL_ON_PANEL_CLASS_NAME,
 } from "@/components/ui/segmented-control-classes";
 import { useAbortController } from "@/hooks/effects/use-abort-controller";
 import {
@@ -85,7 +94,7 @@ export function SeoKeywordMap({
   const format = useSeoResultFormatter();
   const hintId = useId();
   const subtitleId = useId();
-  const { frame, size, transform, zoomBy } = useSeoMapZoom();
+  const { frame, size, transform, zoomBy, panBy, centerOn } = useSeoMapZoom();
   // By keyword, so a refetch that reorders the dots keeps the card on its keyword.
   const [activeId, setActiveId] = useState<string | null>(null);
   // The keyboard keeps its keyword when the mouse leaves the map.
@@ -138,11 +147,13 @@ export function SeoKeywordMap({
   } = viewModel;
   const { k, x: panX, y: panY } = transform;
   const measured = size.width > 0 && size.height > 0;
-  // Map units, 0 to 100, to px of the zoomed frame.
-  const toX = (value: number) =>
-    (PAD + (value / 100) * (size.width - 2 * PAD)) * k + panX;
-  const toY = (value: number) =>
-    (PAD + (value / 100) * (size.height - 2 * PAD)) * k + panY;
+  // Map units, 0 to 100, to px of the unscaled and zoomed frame.
+  const rawX = (value: number) => PAD + (value / 100) * (size.width - 2 * PAD);
+  const rawY = (value: number) => PAD + (value / 100) * (size.height - 2 * PAD);
+  const toX = (value: number) => rawX(value) * k + panX;
+  const toY = (value: number) => rawY(value) * k + panY;
+  const panStepX = measured ? Math.round(size.width * 0.25) : 60;
+  const panStepY = measured ? Math.round(size.height * 0.25) : 60;
   const inX = (px: number) => px >= 0 && px <= size.width;
   // The buttons and keys zoom around the middle of the dots, so a zoom in keeps them in view.
   const zoomAt = (factor: number | null) =>
@@ -244,6 +255,19 @@ export function SeoKeywordMap({
     if (action.kind === "zoom") return zoomAt(action.factor);
     setKeyed(true);
     setActive(action.next);
+    const nextPoint = points[action.next];
+    if (k > 1 && measured && nextPoint) {
+      const nx = toX(nextPoint.x);
+      const ny = toY(nextPoint.y);
+      if (
+        nx < PAD ||
+        nx > size.width - PAD ||
+        ny < PAD ||
+        ny > size.height - PAD
+      ) {
+        centerOn(rawX(nextPoint.x), rawY(nextPoint.y));
+      }
+    }
   }
   const zoomButton = "size-10 md:size-8";
   return (
@@ -280,6 +304,7 @@ export function SeoKeywordMap({
               <fieldset
                 className={cn(
                   SEGMENTED_CONTROL_CLASS_NAME,
+                  SEGMENTED_CONTROL_ON_PANEL_CLASS_NAME,
                   "min-w-0 overflow-x-auto",
                 )}
               >
@@ -364,7 +389,7 @@ export function SeoKeywordMap({
             <span>{t("shortlist.chartKey")}</span>
             <button
               type="button"
-              className="text-foreground text-start font-medium underline underline-offset-4"
+              className="text-foreground focus-visible:ring-ring focus-visible:ring-offset-background cursor-pointer rounded-sm text-start font-medium underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
               onClick={(event) =>
                 openKeyword(leadIdea.group.lead.id, event.currentTarget)
               }
@@ -383,7 +408,7 @@ export function SeoKeywordMap({
           aria-label={t("map.title")}
           aria-describedby={`${subtitleId} ${hintId}`}
           tabIndex={0}
-          className="focus-visible:ring-ring rounded-md focus-visible:ring-2 focus-visible:ring-offset-4 focus-visible:outline-none"
+          className="focus-visible:ring-ring focus-visible:ring-offset-background rounded-md focus-visible:ring-2 focus-visible:ring-offset-4 focus-visible:outline-none"
           onBlur={() => setActive(null)}
           onKeyDown={handleKeyDown}
         >
@@ -421,174 +446,228 @@ export function SeoKeywordMap({
                 </span>
               ))}
             </div>
-            <div
-              ref={frame}
-              data-testid="seo-keyword-map"
-              className={cn(
-                "relative overflow-hidden rounded-md",
-                // Over a dot a press opens it: the hand that points says so. Elsewhere a drag pans the map.
-                hovered ? "cursor-pointer" : "cursor-grab",
-                "active:cursor-grabbing",
-                PLOT_HEIGHT,
-              )}
-              onPointerMove={pick}
-              onPointerDown={(event) => {
-                panClosed.current = null;
-                pick(event);
-                // A drag at the edge of the map moves nothing and gets no click, and the popover never sees it
-                // outside: the drag closes the popover here, wherever the press ends.
-                if (!openId || event.button !== 0) return;
-                const press = pressAbort.start();
-                const start = { x: event.clientX, y: event.clientY };
-                const end = (up: globalThis.PointerEvent) => {
-                  // Another finger's lift is not the end of this press.
-                  if (up.pointerId !== event.pointerId) return;
-                  pressAbort.abort();
-                  if (
-                    up.type === "pointerup" &&
-                    Math.hypot(up.clientX - start.x, up.clientY - start.y) >
-                      SEO_MAP_PRESS_SLOP
-                  ) {
-                    outside.current = true;
-                    setOpenId(null);
-                  }
-                };
-                window.addEventListener("pointerup", end, {
-                  signal: press.signal,
-                });
-                window.addEventListener("pointercancel", end, {
-                  signal: press.signal,
-                });
-              }}
-              // A drag gets no click: the zoom keeps it. The zoom also stops the press before the popover sees it
-              // outside, so the map closes the popover here.
-              onClick={(event) => {
-                const id =
-                  active === null
-                    ? null
-                    : (points[active]?.group.lead.id ?? null);
-                // The second click of a double-click zooms: it does not close what the first one opened.
-                if (event.detail > 1 && id === openId) return;
-                if (id === null || id !== panClosed.current) openKeyword(id);
-              }}
-              onPointerLeave={(event) => {
-                setHovered(false);
-                // Keep the keyword under a lifted finger and the one the keyboard is on.
-                if (event.pointerType === "mouse" && !keyed) setActive(null);
-              }}
-            >
-              {measured ? (
-                <svg
-                  aria-hidden
-                  className="absolute inset-0 size-full"
-                  viewBox={`0 0 ${size.width} ${size.height}`}
-                >
-                  {lines.map((tick) => (
-                    <line
-                      key={tick.value}
-                      className="stroke-border"
-                      strokeDasharray={tick.minor ? "2 4" : undefined}
-                      x1={0}
-                      x2={size.width}
-                      y1={toY(tick.y)}
-                      y2={toY(tick.y)}
-                    />
-                  ))}
-                  {/* Where Easy turns Medium and Medium turns Hard: the words of the Difficulty column. */}
-                  {[SEO_DIFFICULTY_MEDIUM_FROM, SEO_DIFFICULTY_HARD_FROM].map(
-                    (edge) => (
-                      <line
-                        key={edge}
-                        className="stroke-border"
-                        strokeDasharray="2 4"
-                        x1={toX(edge)}
-                        x2={toX(edge)}
-                        y1={0}
-                        y2={size.height}
-                      />
-                    ),
-                  )}
-                </svg>
-              ) : null}
-              {points.map((point, index) => {
-                const left = measured ? toX(point.x) : `${point.x}%`;
-                const top = measured ? toY(point.y) : `${point.y}%`;
-                const seasonal = seasonalOf(point);
-                const recommended = reasonOf(point);
-                const highlighted = index === active || point === opened;
-                const compact = !point.checked && !recommended && !highlighted;
-                const dotSize = compact ? COMPACT_DOT_SIZE : SEO_MAP_RADIUS * 2;
-                return (
-                  <span
-                    key={point.group.lead.id}
-                    aria-hidden
-                    data-testid="seo-keyword-dot"
-                    data-recommended={recommended ? true : undefined}
-                    data-seasonal={seasonal ? true : undefined}
-                    className={cn(
-                      "pop-in stagger-delay pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full transition-colors duration-150 motion-reduce:transition-none",
-                      !compact && "ring-background ring-2",
-                      // Two-layer z-order: active/opened above all, recommended/seasonal diamonds above comparison dots.
-                      highlighted ? "z-[2]" : recommended ? "z-[1]" : undefined,
-                      recommended && "rotate-45 rounded-xs",
-                      point === opened &&
-                        "ring-foreground ring-offset-background ring-offset-2",
-                      seoMapDotFillClass({
-                        seasonal,
-                        recommended,
-                        checked: point.checked,
-                        highlighted,
-                      }),
-                    )}
-                    style={
-                      {
-                        left,
-                        top,
-                        width: dotSize,
-                        height: dotSize,
-                        // The dots come in one by one, by their place in the list, not by size.
-                        "--stagger-index": Math.min(index, DOT_STAGGER_MAX),
-                        "--stagger-step": "30ms",
-                      } as CSSProperties
+            <div className="relative min-w-0">
+              <div
+                ref={frame}
+                data-testid="seo-keyword-map"
+                className={cn(
+                  "relative overflow-hidden rounded-md",
+                  // Over a dot a press opens it: the hand that points says so. Elsewhere a drag pans the map.
+                  hovered ? "cursor-pointer" : "cursor-grab",
+                  "active:cursor-grabbing",
+                  PLOT_HEIGHT,
+                )}
+                onPointerMove={pick}
+                onPointerDown={(event) => {
+                  panClosed.current = null;
+                  pick(event);
+                  // A drag at the edge of the map moves nothing and gets no click, and the popover never sees it
+                  // outside: the drag closes the popover here, wherever the press ends.
+                  if (!openId || event.button !== 0) return;
+                  const press = pressAbort.start();
+                  const start = { x: event.clientX, y: event.clientY };
+                  const end = (up: globalThis.PointerEvent) => {
+                    // Another finger's lift is not the end of this press.
+                    if (up.pointerId !== event.pointerId) return;
+                    pressAbort.abort();
+                    if (
+                      up.type === "pointerup" &&
+                      Math.hypot(up.clientX - start.x, up.clientY - start.y) >
+                        SEO_MAP_PRESS_SLOP
+                    ) {
+                      outside.current = true;
+                      setOpenId(null);
                     }
-                  />
-                );
-              })}
-              {opened ? (
-                // The anchor covers the dot: a popover that flips to the other side leaves the dot in view.
-                <PopoverAnchor asChild>
-                  <span
+                  };
+                  window.addEventListener("pointerup", end, {
+                    signal: press.signal,
+                  });
+                  window.addEventListener("pointercancel", end, {
+                    signal: press.signal,
+                  });
+                }}
+                // A drag gets no click: the zoom keeps it. The zoom also stops the press before the popover sees it
+                // outside, so the map closes the popover here.
+                onClick={(event) => {
+                  const id =
+                    active === null
+                      ? null
+                      : (points[active]?.group.lead.id ?? null);
+                  // The second click of a double-click zooms: it does not close what the first one opened.
+                  if (event.detail > 1 && id === openId) return;
+                  if (id === null || id !== panClosed.current) openKeyword(id);
+                }}
+                onPointerLeave={(event) => {
+                  setHovered(false);
+                  // Keep the keyword under a lifted finger and the one the keyboard is on.
+                  if (event.pointerType === "mouse" && !keyed) setActive(null);
+                }}
+              >
+                {measured ? (
+                  <svg
                     aria-hidden
-                    className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
-                    style={{
-                      left: measured ? toX(opened.x) : `${opened.x}%`,
-                      top: measured ? toY(opened.y) : `${opened.y}%`,
-                      width: SEO_MAP_RADIUS * 2,
-                      height: SEO_MAP_RADIUS * 2,
-                    }}
-                  />
-                </PopoverAnchor>
-              ) : null}
-              {focus ? (
-                <div
-                  aria-hidden
-                  lang="en"
-                  data-testid="seo-keyword-card"
-                  className="bg-popover text-popover-foreground pointer-events-none absolute z-10 w-max max-w-[min(20rem,100%)] rounded-md border px-3 py-2 text-xs shadow-md"
-                  // In the other half of the frame from the dot: it never covers the dot or leaves the screen.
-                  style={seoMapCardPosition(focus, measured, toX, toY, size)}
-                >
-                  <p className="font-medium break-words">
-                    <bdi lang={focus.group.lead.languageCode ?? ""}>
-                      {focus.group.lead.keyword}
-                    </bdi>
-                  </p>
-                  <p className="text-muted-foreground tabular-nums">
-                    {result("map.preview", {
-                      volume: focus.volume,
-                      value: Math.round(focus.difficulty),
-                    })}
-                  </p>
+                    className="absolute inset-0 size-full"
+                    viewBox={`0 0 ${size.width} ${size.height}`}
+                  >
+                    {lines.map((tick) => (
+                      <line
+                        key={tick.value}
+                        className="stroke-border"
+                        strokeDasharray={tick.minor ? "2 4" : undefined}
+                        x1={0}
+                        x2={size.width}
+                        y1={toY(tick.y)}
+                        y2={toY(tick.y)}
+                      />
+                    ))}
+                    {/* Where Easy turns Medium and Medium turns Hard: the words of the Difficulty column. */}
+                    {[SEO_DIFFICULTY_MEDIUM_FROM, SEO_DIFFICULTY_HARD_FROM].map(
+                      (edge) => (
+                        <line
+                          key={edge}
+                          className="stroke-border"
+                          strokeDasharray="2 4"
+                          x1={toX(edge)}
+                          x2={toX(edge)}
+                          y1={0}
+                          y2={size.height}
+                        />
+                      ),
+                    )}
+                  </svg>
+                ) : null}
+                {points.map((point, index) => {
+                  const left = measured ? toX(point.x) : `${point.x}%`;
+                  const top = measured ? toY(point.y) : `${point.y}%`;
+                  const seasonal = seasonalOf(point);
+                  const recommended = reasonOf(point);
+                  const highlighted = index === active || point === opened;
+                  const compact =
+                    !point.checked && !recommended && !highlighted;
+                  const dotSize = compact
+                    ? COMPACT_DOT_SIZE
+                    : SEO_MAP_RADIUS * 2;
+                  return (
+                    <span
+                      key={point.group.lead.id}
+                      aria-hidden
+                      data-testid="seo-keyword-dot"
+                      data-recommended={recommended ? true : undefined}
+                      data-seasonal={seasonal ? true : undefined}
+                      className={cn(
+                        "pop-in stagger-delay pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full transition-colors duration-150 motion-reduce:transition-none",
+                        !compact && "ring-background ring-2",
+                        // Two-layer z-order: active/opened above all, recommended/seasonal diamonds above comparison dots.
+                        highlighted
+                          ? "z-[2]"
+                          : recommended
+                            ? "z-[1]"
+                            : undefined,
+                        recommended && "rotate-45 rounded-xs",
+                        point === opened &&
+                          "ring-foreground ring-offset-background ring-offset-2",
+                        seoMapDotFillClass({
+                          seasonal,
+                          recommended,
+                          checked: point.checked,
+                          highlighted,
+                        }),
+                      )}
+                      style={
+                        {
+                          left,
+                          top,
+                          width: dotSize,
+                          height: dotSize,
+                          // The dots come in one by one, by their place in the list, not by size.
+                          "--stagger-index": Math.min(index, DOT_STAGGER_MAX),
+                          "--stagger-step": "30ms",
+                        } as CSSProperties
+                      }
+                    />
+                  );
+                })}
+                {opened ? (
+                  // The anchor covers the dot: a popover that flips to the other side leaves the dot in view.
+                  <PopoverAnchor asChild>
+                    <span
+                      aria-hidden
+                      className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
+                      style={{
+                        left: measured ? toX(opened.x) : `${opened.x}%`,
+                        top: measured ? toY(opened.y) : `${opened.y}%`,
+                        width: SEO_MAP_RADIUS * 2,
+                        height: SEO_MAP_RADIUS * 2,
+                      }}
+                    />
+                  </PopoverAnchor>
+                ) : null}
+                {focus ? (
+                  <div
+                    aria-hidden
+                    lang="en"
+                    data-testid="seo-keyword-card"
+                    className="bg-popover text-popover-foreground pointer-events-none absolute z-10 w-max max-w-[min(20rem,100%)] rounded-md border px-3 py-2 text-xs shadow-md"
+                    // In the other half of the frame from the dot: it never covers the dot or leaves the screen.
+                    style={seoMapCardPosition(focus, measured, toX, toY, size)}
+                  >
+                    <p className="font-medium break-words">
+                      <bdi lang={focus.group.lead.languageCode ?? ""}>
+                        {focus.group.lead.keyword}
+                      </bdi>
+                    </p>
+                    <p className="text-muted-foreground tabular-nums">
+                      {result("map.preview", {
+                        volume: focus.volume,
+                        value: Math.round(focus.difficulty),
+                      })}
+                    </p>
+                  </div>
+                ) : null}
+              </div>
+              {/* Sibling of the d3-zoom frame so clicks and double-taps pan instead of starting a drag or zoom. */}
+              {k > 1 ? (
+                <div className="pointer-events-none absolute inset-0 z-[5]">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="border-border bg-background text-muted-foreground hover:bg-card-background hover:text-foreground hit-area pointer-events-auto absolute top-1/2 left-1 size-6 -translate-y-1/2 rounded-full border shadow-xs disabled:opacity-35"
+                    aria-label={t("map.panLeft")}
+                    disabled={measured && panX >= -1}
+                    onClick={() => panBy(panStepX, 0)}
+                  >
+                    <ChevronLeft className="size-3.5" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="border-border bg-background text-muted-foreground hover:bg-card-background hover:text-foreground hit-area pointer-events-auto absolute top-1 left-1/2 size-6 -translate-x-1/2 rounded-full border shadow-xs disabled:opacity-35"
+                    aria-label={t("map.panUp")}
+                    disabled={measured && panY >= -1}
+                    onClick={() => panBy(0, panStepY)}
+                  >
+                    <ChevronUp className="size-3.5" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="border-border bg-background text-muted-foreground hover:bg-card-background hover:text-foreground hit-area pointer-events-auto absolute bottom-1 left-1/2 size-6 -translate-x-1/2 rounded-full border shadow-xs disabled:opacity-35"
+                    aria-label={t("map.panDown")}
+                    disabled={measured && panY <= size.height * (1 - k) + 1}
+                    onClick={() => panBy(0, -panStepY)}
+                  >
+                    <ChevronDown className="size-3.5" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="border-border bg-background text-muted-foreground hover:bg-card-background hover:text-foreground hit-area pointer-events-auto absolute top-1/2 right-1 size-6 -translate-y-1/2 rounded-full border shadow-xs disabled:opacity-35"
+                    aria-label={t("map.panRight")}
+                    disabled={measured && panX <= size.width * (1 - k) + 1}
+                    onClick={() => panBy(-panStepX, 0)}
+                  >
+                    <ChevronRight className="size-3.5" />
+                  </Button>
                 </div>
               ) : null}
             </div>

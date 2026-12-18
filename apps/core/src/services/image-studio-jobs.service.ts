@@ -1954,6 +1954,7 @@ export interface CreateCreativeHarnessJobInput
     | "forCmoMonth"
     | "monthConcurrency"
     | "referenceFileIds"
+    | "referenceFileActor"
   > {
   scope?: MainnetScope;
   aspectRatio?: string;
@@ -2066,6 +2067,7 @@ async function loadHarnessReferenceAssets(input: {
   userId: string;
   organizationId: string | null;
   referenceFileIds: readonly string[];
+  referenceFileActor?: FileActor;
   namedReferenceFiles?: readonly NamedHarnessReferenceFile[];
   initialAssets?: Readonly<Record<string, Buffer>>;
   initialAssetDescriptions?: Readonly<Record<string, string>>;
@@ -2082,7 +2084,7 @@ async function loadHarnessReferenceAssets(input: {
     return { assets, assetDescriptions };
   }
   const { default: sharp } = await import("sharp");
-  const actor: FileActor = {
+  const actor: FileActor = input.referenceFileActor ?? {
     userId: input.userId,
     organizationId: input.organizationId,
     kind: "soko_bot",
@@ -2310,6 +2312,7 @@ export async function createCreativeHarnessJob(
           userId: input.userId,
           organizationId: access.organizationId,
           referenceFileIds: input.referenceFileIds ?? [],
+          referenceFileActor: input.referenceFileActor,
           namedReferenceFiles: input.namedReferenceFiles,
           initialAssets: input.assets,
           initialAssetDescriptions: input.assetDescriptions,
@@ -2484,6 +2487,7 @@ export interface CreateShortVideoHarnessJobInput
     | "forCmoMonth"
     | "monthConcurrency"
     | "referenceFileIds"
+    | "referenceFileActor"
   > {
   scope?: MainnetScope;
   channel?: string | null;

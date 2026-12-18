@@ -157,7 +157,14 @@ export function SeoAuditRuns({
         {t("description", { percent: alerts.failurePercent })}
       </p>
       {alerts.items.length ? (
-        <Table>
+        <Table
+          containerClassName="scroll-edge-x focus-visible:ring-ring rounded-sm focus-visible:ring-2 focus-visible:outline-none"
+          containerProps={{
+            role: "region",
+            "aria-label": t("auditTab"),
+            tabIndex: 0,
+          }}
+        >
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               <SeoAlertsSortHead
@@ -176,6 +183,7 @@ export function SeoAuditRuns({
                 query={query}
                 sortKey="pages"
                 label={t("colPages")}
+                align="end"
                 className="text-end"
               />
               <SeoAlertsSortHead
@@ -194,6 +202,11 @@ export function SeoAuditRuns({
                 key={row.id}
                 columns={COLUMNS}
                 label={t("details")}
+                itemLabel={t("detailsFor", {
+                  label: t("details"),
+                  item:
+                    row.auditName ?? row.siteUrl ?? row.workspaceName ?? row.id,
+                })}
                 cells={
                   <>
                     <TableCell>

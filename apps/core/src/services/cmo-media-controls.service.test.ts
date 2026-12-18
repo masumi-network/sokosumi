@@ -412,6 +412,29 @@ describe("regenerateCmoCalendarMedia", () => {
     });
   });
 
+  it("leaves every post an agent remakes waiting for a person, never DRAFT (which production schedules)", async () => {
+    const posts = makeSocialPosts({});
+    socialPostFindMany
+      .mockResolvedValueOnce(posts)
+      .mockResolvedValueOnce(
+        posts.filter((p) => p.id === POST_VID_1 || p.id === POST_VID_2),
+      );
+
+    await regenerateCmoCalendarMedia({
+      userId: "user-1",
+      projectId: "project-1",
+      entryId: POST_VID_2,
+      feedback: "Brighter product framing",
+      agent: true,
+    });
+
+    expect(socialPostUpdateMany).toHaveBeenCalledTimes(2);
+    for (const [call] of socialPostUpdateMany.mock.calls) {
+      expect(call.data.status).toBe("NEEDS_APPROVAL");
+      expect(call.data.media).toEqual([]);
+    }
+  });
+
   it("refuses when any affected post is PUBLISHED or PUBLISHING", async () => {
     const publishedPosts = makeSocialPosts({ vid1Status: "PUBLISHED" });
     socialPostFindMany
