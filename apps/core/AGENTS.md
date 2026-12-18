@@ -52,7 +52,7 @@ Use the sections relevant to the change:
 
 ## Hard rules
 
-- **Latency target before code.** A new or changed `/v1` or `/auth` route targets the [latency target](../../docs/agents/coding-conventions.md#read-performance).
+- **Latency target before code.** A new or changed `/v1` or `/auth` route targets the [latency target](../../docs/agents/read-performance.md).
 - **Auth comes from the class.** Build routers with `OpenAPIHonoWithAuth` from `@/lib/hono`; it applies `authMiddleware` (`src/middleware/auth.ts`) itself, so never add it again with `app.use`.
 - **Responses go through the helpers.** Never call `c.json()`. Return `ok` / `created` / `empty` from `@/helpers/response`; `throw` the `HTTPException` an error helper from `@/helpers/error` returns (a bare call does nothing). Success is `data` + `meta`, errors are `error` + `message` + `meta`, with clear, user-facing messages. A failed Zod schema answers **422**, not 400.
 - **Direct Prisma, Network models through a scope.** New Core data access uses direct Prisma; Network models are reached only through a [Network scope](#network-scope). Shared models use the Core singleton (`import prisma from "@/lib/db/prisma"`) with type-safe includes and flatten helpers. Do not import a default `prisma` from `@sokosumi/database/client` in routes — that module exports `createPrismaClient` (used by `src/lib/db/prisma.ts`, tests, and scripts). Repositories may still appear in legacy services — do not introduce new repository usage in routes.
