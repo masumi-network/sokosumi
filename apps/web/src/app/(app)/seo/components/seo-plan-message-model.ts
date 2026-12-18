@@ -51,7 +51,12 @@ export const SEO_LEVER_STEP_KINDS: Record<
   measurement: ["measure"],
 };
 
-const CONTENT_ROW_PREFIXES = new Set(["C", "O", "K", "MC"]);
+const CONTENT_ROW_PREFIXES = new Set(["C", "O", "K", "MC", "VA"]);
+
+/** True for a check about the page's content (its text, its topic, its proof), by the prefix of the check's row. */
+export function seoIsContentRow(rowId: string): boolean {
+  return CONTENT_ROW_PREFIXES.has(rowId.split("-")[0]?.toUpperCase() ?? "");
+}
 const INTERNAL_LINK_ROW_PREFIXES = new Set(["IL"]);
 const AUTHORITY_ROW_PREFIXES = new Set(["BL", "OF", "AU"]);
 const MEASUREMENT_ROW_PREFIXES = new Set(["ME", "GA", "SC"]);

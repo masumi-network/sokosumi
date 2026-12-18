@@ -13,7 +13,9 @@ import {
   type SeoFixesQueue,
   seoFixesQueueOnPage,
   seoFixesQueueUrlGroups,
+  seoIsContentAction,
   seoIsContentEvidence,
+  seoIsContentFinding,
   seoQueueCategoryCounts,
 } from "./seo-action-counts";
 import {
@@ -150,7 +152,10 @@ export function SeoActionsUnified({
 
   // Decide which slices render for the active category.
   const showPlan = shows("plan");
-  const worklistActions = shows("other") ? onPage.remainingActions : [];
+  // A saved action or an open issue about the page's content is content work; the rest are page fixes.
+  const worklistActions = onPage.remainingActions.filter((action) =>
+    shows(seoIsContentAction(onPage, action) ? "content" : "other"),
+  );
   // A related search or page suggestion is content work; the other recommendations are page fixes.
   const worklistEvidence = onPage.evidence.filter((item) =>
     shows(seoIsContentEvidence(item) ? "content" : "other"),
@@ -158,11 +163,15 @@ export function SeoActionsUnified({
   const hasDismissedWorklist =
     dismissedActions.length > 0 || dismissedEvidence.length > 0;
   const worklistFindings: SeoWorklistFindingItem[] = [
-    ...(shows("other") ? onPage.unplanned : []).map((finding) => ({
-      kind: "finding" as const,
-      key: `unplanned:${seoIssueKey(finding)}`,
-      finding,
-    })),
+    ...onPage.unplanned
+      .filter((finding) =>
+        shows(seoIsContentFinding(finding) ? "content" : "other"),
+      )
+      .map((finding) => ({
+        kind: "finding" as const,
+        key: `unplanned:${seoIssueKey(finding)}`,
+        finding,
+      })),
     ...(shows("earlier") ? onPage.earlier : []).map((finding) => ({
       kind: "finding" as const,
       key: `earlier:${seoIssueKey(finding)}`,

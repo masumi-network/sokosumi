@@ -18,6 +18,7 @@ import {
   type SeoPlanMessageModel,
   seoActionLever,
   seoEvidenceLever,
+  seoIsContentRow,
   seoPlanMessage,
   seoPlanStepLever,
   seoStepLeverMap,
@@ -105,6 +106,16 @@ export function seoFixesQueue({
     planSteps: hasFirstWave ? planSteps : [],
     planDismissed: hasFirstWave ? planDismissed : [],
     remainingActions,
+    // The saved actions that are content work: the Content chip lists them, beside the content ideas.
+    contentActionKeys: new Set(
+      remainingActions
+        .filter(
+          (action) =>
+            seoActionLever(action, data.findings, stepLeverByActionKey) ===
+            "content",
+        )
+        .map(seoActionKey),
+    ),
     evidence,
     unplanned: focus ? [] : health.unplanned,
     earlier: focus ? [] : health.earlierShown,
@@ -156,6 +167,7 @@ type QueueRows = Pick<
   | "planSteps"
   | "planDismissed"
   | "remainingActions"
+  | "contentActionKeys"
   | "evidence"
   | "unplanned"
   | "earlier"
@@ -199,23 +211,46 @@ export function seoIsContentEvidence(item: SeoEvidenceAction) {
   return seoEvidenceLever(item) === "content";
 }
 
+/** A saved action for the page's content sits under Content, like a content idea; the other saved actions are page fixes. */
+export function seoIsContentAction(
+  queue: Pick<QueueRows, "contentActionKeys">,
+  action: QueueRows["remainingActions"][number],
+) {
+  return queue.contentActionKeys.has(seoActionKey(action));
+}
+
+/** An open issue from a content check (generic text, no first-hand proof) is content work too. */
+export function seoIsContentFinding(finding: QueueRows["unplanned"][number]) {
+  return seoIsContentRow(finding.rowId);
+}
+
 /** Each row lands in exactly one category, so the categories add up to All. Severity is sort order only. */
 export function seoQueueCategoryCounts(
   queue: QueueRows,
 ): Record<SeoUnifiedQueueCategory, number> {
   const contentEvidence = queue.evidence.filter(seoIsContentEvidence).length;
+  const contentActions = queue.remainingActions.filter((action) =>
+    seoIsContentAction(queue, action),
+  ).length;
+  const contentFindings = queue.unplanned.filter(seoIsContentFinding).length;
   return {
     all: seoFixesQueueCount(queue),
     plan: queue.planSteps.length,
     content:
-      queue.contentPlans.length + queue.seasonalIdeas.length + contentEvidence,
+      queue.contentPlans.length +
+      queue.seasonalIdeas.length +
+      contentEvidence +
+      contentActions +
+      contentFindings,
     site: queue.crawlItems.length + queue.researchItems.length,
     earlier: queue.earlier.length,
     other:
-      queue.remainingActions.length +
+      queue.remainingActions.length -
+      contentActions +
       queue.evidence.length -
       contentEvidence +
-      queue.unplanned.length,
+      queue.unplanned.length -
+      contentFindings,
   };
 }
 
@@ -232,6 +267,7 @@ export function seoFixesQueueOnPage(
     remainingActions: queue.remainingActions.filter((action) =>
       on([action.pageUrl]),
     ),
+    contentActionKeys: queue.contentActionKeys,
     evidence: queue.evidence.filter((item) => on(evidenceUrls(item))),
     unplanned: queue.unplanned.filter((finding) => on(findingUrls(finding))),
     earlier: queue.earlier.filter((finding) => on(findingUrls(finding))),
