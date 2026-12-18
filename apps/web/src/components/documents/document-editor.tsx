@@ -11,6 +11,7 @@ import { markdown } from "@codemirror/lang-markdown";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { search, searchKeymap } from "@codemirror/search";
 import {
+  Annotation,
   Compartment,
   EditorSelection,
   type EditorState,
@@ -18,7 +19,9 @@ import {
 import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { type Ref, useImperativeHandle, useRef, useState } from "react";
+import { toast } from "sonner";
 import { useDocumentEditorView } from "@/hooks/effects/use-document-editor-view";
+import { useEventListener } from "@/hooks/effects/use-event-listener";
 import { createDocumentState } from "@/lib/documents/markdown-roundtrip";
 import { AccessoryBar } from "./accessory-bar";
 import {
@@ -34,12 +37,19 @@ import { SLASH_ITEMS, type SlashItem, SlashMenu } from "./slash-menu";
 /** Above this the file opens as Source, where nothing is decorated. */
 export const LARGE_FILE_CHARS = 400_000;
 
+const programmaticChange = Annotation.define<boolean>();
+
 const sourceColors = syntaxHighlighting(
   HighlightStyle.define([
     { tag: tags.heading, color: "var(--foreground)", fontWeight: "600" },
     { tag: tags.strong, fontWeight: "650" },
     { tag: tags.emphasis, fontStyle: "italic" },
-    { tag: [tags.link, tags.url], color: "var(--primary-hover)" },
+    {
+      tag: [tags.link, tags.url],
+      color: "var(--foreground)",
+      textDecoration: "underline",
+      textUnderlineOffset: "3px",
+    },
     { tag: tags.monospace, color: "var(--muted-foreground)" },
     {
       tag: [tags.processingInstruction, tags.contentSeparator],
@@ -158,6 +168,33 @@ export default function DocumentEditor(props: Props) {
   const indexRef = useRef(0);
   indexRef.current = index;
   const [bar, setBar] = useState<{ x: number; y: number } | null>(null);
+  const slashMenuRef = useRef<HTMLDivElement>(null);
+
+  useEventListener(
+    "window",
+    "scroll",
+    (event) => {
+      if (
+        event.target instanceof Node &&
+        slashMenuRef.current?.contains(event.target)
+      ) {
+        return;
+      }
+      if (slashRef.current) setSlash(null);
+      setBar((current) => (current ? null : current));
+    },
+    { capture: true, passive: true },
+  );
+
+  async function uploadAndInsert(view: EditorView, file: File) {
+    try {
+      const md = await latest.current.onUpload(file);
+      if (viewRef.current !== view || !view.dom.isConnected) return;
+      insertAt(view, md);
+    } catch {
+      toast.error(latest.current.labels.uploadFailed ?? "Upload failed");
+    }
+  }
 
   useImperativeHandle(props.handle, () => ({
     get view() {
@@ -168,6 +205,7 @@ export default function DocumentEditor(props: Props) {
       if (v)
         v.dispatch({
           changes: { from: 0, to: v.state.doc.length, insert: text },
+          annotations: programmaticChange.of(true),
         });
     },
     focus: () => viewRef.current?.focus(),
@@ -187,9 +225,9 @@ export default function DocumentEditor(props: Props) {
         const input = document.createElement("input");
         input.type = "file";
         input.accept = "image/*";
-        input.onchange = async () => {
+        input.onchange = () => {
           const f = input.files?.[0];
-          if (f) insertAt(v, await latest.current.onUpload(f));
+          if (f) void uploadAndInsert(v, f);
         };
         input.click();
       }
@@ -209,9 +247,9 @@ export default function DocumentEditor(props: Props) {
       const input = document.createElement("input");
       input.type = "file";
       input.accept = "image/*";
-      input.onchange = async () => {
+      input.onchange = () => {
         const f = input.files?.[0];
-        if (f) insertAt(v, await latest.current.onUpload(f));
+        if (f) void uploadAndInsert(v, f);
       };
       input.click();
     } else {
@@ -245,8 +283,8 @@ export default function DocumentEditor(props: Props) {
         keymap.of([
           {
             key: "ArrowDown",
-            run: () => {
-              if (!slashRef.current) return false;
+            run: (view) => {
+              if (view.composing || !slashRef.current) return false;
               setIndex(
                 (i) =>
                   (i + 1) % Math.max(1, items(slashRef.current!.query).length),
@@ -256,8 +294,8 @@ export default function DocumentEditor(props: Props) {
           },
           {
             key: "ArrowUp",
-            run: () => {
-              if (!slashRef.current) return false;
+            run: (view) => {
+              if (view.composing || !slashRef.current) return false;
               const n = Math.max(1, items(slashRef.current.query).length);
               setIndex((i) => (i + n - 1) % n);
               return true;
@@ -265,7 +303,8 @@ export default function DocumentEditor(props: Props) {
           },
           {
             key: "Enter",
-            run: () => {
+            run: (view) => {
+              if (view.composing) return false;
               const s = slashRef.current;
               const hit = s && items(s.query)[indexRef.current];
               if (!hit) return false;
@@ -275,8 +314,8 @@ export default function DocumentEditor(props: Props) {
           },
           {
             key: "Escape",
-            run: () => {
-              if (!slashRef.current) return false;
+            run: (view) => {
+              if (view.composing || !slashRef.current) return false;
               setSlash(null);
               return true;
             },
@@ -317,7 +356,12 @@ export default function DocumentEditor(props: Props) {
           ...defaultKeymap,
         ]),
         EditorView.updateListener.of((u) => {
-          if (u.docChanged) {
+          const hasUserDocChange =
+            u.docChanged &&
+            u.transactions.some(
+              (tr) => tr.docChanged && !tr.annotation(programmaticChange),
+            );
+          if (hasUserDocChange) {
             p().onChange();
             p().onTyping();
           }
@@ -348,9 +392,7 @@ export default function DocumentEditor(props: Props) {
             );
             if (file) {
               e.preventDefault();
-              void p()
-                .onUpload(file)
-                .then((md) => insertAt(view, md));
+              void uploadAndInsert(view, file);
               return true;
             }
             const plain = data.getData("text/plain");
@@ -371,10 +413,15 @@ export default function DocumentEditor(props: Props) {
             // Plain text that already is Markdown passes through untouched.
             if (html && !/^\s*(#|[-*] |\d+\. |>|```)/.test(plain)) {
               e.preventDefault();
-              void import("@/lib/documents/html-to-markdown").then(
-                ({ htmlToMarkdownText }) =>
-                  insertAt(view, htmlToMarkdownText(html) || plain),
-              );
+              void import("@/lib/documents/html-to-markdown")
+                .then(({ htmlToMarkdownText }) => {
+                  if (viewRef.current !== view || !view.dom.isConnected) return;
+                  insertAt(view, htmlToMarkdownText(html) || plain);
+                })
+                .catch(() => {
+                  if (viewRef.current !== view || !view.dom.isConnected) return;
+                  insertAt(view, plain);
+                });
               return true;
             }
             return false;
@@ -383,10 +430,7 @@ export default function DocumentEditor(props: Props) {
             const files = [...(e.dataTransfer?.files ?? [])];
             if (files.length === 0) return false;
             e.preventDefault();
-            for (const f of files)
-              void p()
-                .onUpload(f)
-                .then((md) => insertAt(view, md));
+            for (const f of files) void uploadAndInsert(view, f);
             return true;
           },
         }),
@@ -413,6 +457,7 @@ export default function DocumentEditor(props: Props) {
     <div ref={host} className={props.focusMode ? "documents-focus" : undefined}>
       {slash && list.length > 0 && (
         <SlashMenu
+          menuRef={slashMenuRef}
           x={slash.x}
           y={slash.y}
           items={list}

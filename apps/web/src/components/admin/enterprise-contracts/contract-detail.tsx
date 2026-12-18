@@ -69,7 +69,7 @@ export async function ContractDetail({ contract }: ContractDetailProps) {
                   <Link
                     href={`/admin/enterprise-contracts/${contract.id}/edit`}
                   >
-                    Edit draft
+                    {t("editDraft")}
                   </Link>
                 </Button>
                 <ActivateContractDialog contractId={contract.id} />
@@ -90,73 +90,80 @@ export async function ContractDetail({ contract }: ContractDetailProps) {
 
       <Card>
         <CardHeader>
-          <CardTitle>Contract details</CardTitle>
+          <CardTitle>{t("contractDetails")}</CardTitle>
         </CardHeader>
         <CardContent>
           <dl className="grid gap-4 text-sm sm:grid-cols-2">
             <div className="space-y-1">
-              <dt className="text-muted-foreground">Credits per month</dt>
+              <dt className="text-muted-foreground">{t("creditsPerMonth")}</dt>
               <dd className="font-medium tabular-nums">
-                {formatter.number(
-                  formatCreditsForDisplay(contract.creditsPerMonth),
-                )}{" "}
-                credits
+                {t("creditsAmount", {
+                  credits: formatter.number(
+                    formatCreditsForDisplay(contract.creditsPerMonth),
+                  ),
+                })}
               </dd>
             </div>
             <div className="space-y-1">
-              <dt className="text-muted-foreground">Seats</dt>
+              <dt className="text-muted-foreground">{t("seats")}</dt>
               <dd className="font-medium tabular-nums">{contract.seats}</dd>
             </div>
             <div className="space-y-1">
-              <dt className="text-muted-foreground">Periods</dt>
+              <dt className="text-muted-foreground">{t("periods")}</dt>
               <dd className="font-medium tabular-nums">{contract.periods}</dd>
             </div>
             <div className="space-y-1">
-              <dt className="text-muted-foreground">One-time credits</dt>
+              <dt className="text-muted-foreground">{t("oneTimeCredits")}</dt>
               <dd className="font-medium tabular-nums">
                 {contract.oneTimeCredits == null
                   ? "—"
-                  : `${formatter.number(formatCreditsForDisplay(contract.oneTimeCredits))} credits`}
+                  : t("creditsAmount", {
+                      credits: formatter.number(
+                        formatCreditsForDisplay(contract.oneTimeCredits),
+                      ),
+                    })}
               </dd>
             </div>
             <div className="space-y-1">
-              <dt className="text-muted-foreground">One-time expires</dt>
+              <dt className="text-muted-foreground">{t("oneTimeExpires")}</dt>
               <dd className="font-medium">
                 {formatOneTimeExpiresAt(formatter, contract, t("noExpiry"))}
               </dd>
             </div>
             <div className="space-y-1">
-              <dt className="text-muted-foreground">Payment reference</dt>
+              <dt className="text-muted-foreground">{t("paymentReference")}</dt>
               <dd className="font-medium">
                 {contract.paymentReference ?? "—"}
               </dd>
             </div>
             <div className="space-y-1">
-              <dt className="text-muted-foreground">External reference</dt>
+              <dt className="text-muted-foreground">
+                {t("externalReference")}
+              </dt>
               <dd className="font-medium">
                 {contract.externalReference ?? "—"}
               </dd>
             </div>
             <div className="space-y-1">
-              <dt className="text-muted-foreground">Activated at</dt>
+              <dt className="text-muted-foreground">{t("activatedAt")}</dt>
               <dd className="font-medium">
                 {formatDateTime(formatter, contract.activatedAt)}
               </dd>
             </div>
             <div className="space-y-1">
-              <dt className="text-muted-foreground">Canceled at</dt>
+              <dt className="text-muted-foreground">{t("canceledAt")}</dt>
               <dd className="font-medium">
                 {formatDateTime(formatter, contract.canceledAt)}
               </dd>
             </div>
             <div className="space-y-1">
-              <dt className="text-muted-foreground">Contract ends</dt>
+              <dt className="text-muted-foreground">{t("contractEnds")}</dt>
               <dd className="font-medium">
                 {formatDateTime(formatter, contract.endsAt)}
               </dd>
             </div>
             <div className="space-y-1 sm:col-span-2">
-              <dt className="text-muted-foreground">Notes</dt>
+              <dt className="text-muted-foreground">{t("notes")}</dt>
               <dd className="font-medium whitespace-pre-wrap">
                 {contract.notes ?? "—"}
               </dd>
@@ -169,7 +176,7 @@ export async function ContractDetail({ contract }: ContractDetailProps) {
 
       <Card>
         <CardHeader>
-          <CardTitle>Materialized periods</CardTitle>
+          <CardTitle>{t("materializedPeriods")}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <Separator />

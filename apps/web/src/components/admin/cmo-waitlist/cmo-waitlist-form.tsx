@@ -6,7 +6,7 @@ import {
 } from "@sokosumi/core-client";
 import { Copy, Ticket, UserPlus } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { type FormEvent, useId, useState, useTransition } from "react";
+import { type FormEvent, useId, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -19,6 +19,10 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { createAdminCmoWaitlistEntryAction } from "@/lib/actions/admin-cmo-waitlist/action";
 import { cn } from "@/lib/utils";
 
+const DEFAULT_PATRICK_NAME = "Patrick Tobler";
+const DEFAULT_PATRICK_ROLE = "Co-founder, CMO.XYZ";
+const DEFAULT_PATRICK_AVATAR = "/assets/patrick-tobler.webp";
+
 type CreateMode = "waitlist" | "vip_invited";
 
 interface CmoWaitlistFormProps {
@@ -28,67 +32,87 @@ interface CmoWaitlistFormProps {
 export function CmoWaitlistForm({ defaultInviterName }: CmoWaitlistFormProps) {
   const t = useTranslations("App.Admin.CmoWaitlist");
   const fieldId = useId();
+  const normalizedDefaultInviter = defaultInviterName.trim();
+  const isPatrickDefault =
+    normalizedDefaultInviter.length === 0 ||
+    normalizedDefaultInviter.toLowerCase() ===
+      DEFAULT_PATRICK_NAME.toLowerCase();
   const [mode, setMode] = useState<CreateMode>("vip_invited");
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [website, setWebsite] = useState("");
   const [bonusSpots, setBonusSpots] = useState("0");
   const [invitedBy, setInvitedBy] = useState(
-    defaultInviterName || "Patrick Tobler",
+    normalizedDefaultInviter || DEFAULT_PATRICK_NAME,
   );
-  const [inviterRole, setInviterRole] = useState("Co-founder, CMO.XYZ");
+  const [inviterRole, setInviterRole] = useState(
+    isPatrickDefault ? DEFAULT_PATRICK_ROLE : "",
+  );
   const [inviterAvatar, setInviterAvatar] = useState(
-    "/assets/patrick-tobler.webp",
+    isPatrickDefault ? DEFAULT_PATRICK_AVATAR : "",
   );
   const [vipNote, setVipNote] = useState("");
   const [createdVip, setCreatedVip] = useState<AdminCmoWaitlistEntry | null>(
     null,
   );
   const [isPending, startTransition] = useTransition();
+  const busyRef = useRef(false);
 
   const isVip = mode === "vip_invited";
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busyRef.current || isPending) {
+      return;
+    }
+    busyRef.current = true;
     startTransition(async () => {
-      const parsedBonus = Number.parseInt(bonusSpots || "0", 10);
-      const result = await createAdminCmoWaitlistEntryAction({
-        input: {
-          email: email.trim() || undefined,
-          name: name.trim() || undefined,
-          website: website.trim() || undefined,
-          status: isVip
-            ? AdminCmoWaitlistStatus.VIP_INVITED
-            : AdminCmoWaitlistStatus.WAITLIST,
-          bonusSpots:
-            !isVip && Number.isFinite(parsedBonus) && parsedBonus > 0
-              ? parsedBonus
-              : 0,
-          invitedBy: isVip ? invitedBy.trim() || undefined : undefined,
-          inviterRole: isVip ? inviterRole.trim() || undefined : undefined,
-          inviterAvatar: isVip ? inviterAvatar.trim() || undefined : undefined,
-          vipNote: isVip ? vipNote.trim() || undefined : undefined,
-        },
-      });
-
-      if (!result.ok) {
-        toast.error(t("Toasts.actionFailed"), {
-          description: result.error.message,
+      try {
+        const parsedBonus = Number.parseInt(bonusSpots || "0", 10);
+        const result = await createAdminCmoWaitlistEntryAction({
+          input: {
+            email: email.trim() || undefined,
+            name: name.trim() || undefined,
+            website: website.trim() || undefined,
+            status: isVip
+              ? AdminCmoWaitlistStatus.VIP_INVITED
+              : AdminCmoWaitlistStatus.WAITLIST,
+            bonusSpots:
+              !isVip && Number.isFinite(parsedBonus) && parsedBonus > 0
+                ? parsedBonus
+                : 0,
+            invitedBy: isVip ? invitedBy.trim() || undefined : undefined,
+            inviterRole: isVip ? inviterRole.trim() || undefined : undefined,
+            inviterAvatar: isVip
+              ? inviterAvatar.trim() || undefined
+              : undefined,
+            vipNote: isVip ? vipNote.trim() || undefined : undefined,
+          },
         });
-        return;
-      }
 
-      toast.success(isVip ? t("Toasts.vipCreated") : t("Toasts.added"));
-      if (isVip && result.value.vipInviteUrl) {
-        setCreatedVip(result.value);
-      } else {
-        setCreatedVip(null);
+        if (!result.ok) {
+          toast.error(t("Toasts.actionFailed"), {
+            description: result.error.message,
+          });
+          return;
+        }
+
+        toast.success(isVip ? t("Toasts.vipCreated") : t("Toasts.added"));
+        if (isVip && result.value.vipInviteUrl) {
+          setCreatedVip(result.value);
+        } else {
+          setCreatedVip(null);
+        }
+        setEmail("");
+        setName("");
+        setWebsite("");
+        setBonusSpots("0");
+        setVipNote("");
+      } catch {
+        toast.error(t("Toasts.actionFailed"));
+      } finally {
+        busyRef.current = false;
       }
-      setEmail("");
-      setName("");
-      setWebsite("");
-      setBonusSpots("0");
-      setVipNote("");
     });
   }
 
@@ -115,6 +139,7 @@ export function CmoWaitlistForm({ defaultInviterName }: CmoWaitlistFormProps) {
           <ToggleGroup
             type="single"
             value={mode}
+            disabled={isPending}
             onValueChange={(next) => {
               if (next === "waitlist" || next === "vip_invited") {
                 setMode(next);

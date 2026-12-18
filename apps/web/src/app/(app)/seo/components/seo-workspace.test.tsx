@@ -10281,7 +10281,7 @@ it.each([true, false])(
     ).toBeNull();
     expect(block.getByText("Rewrite the whole template")).toBeVisible();
     expect(block.getByText("It touches every page.")).toBeVisible();
-    // The summary folds its focus areas under Why this plan; the full reasons live on the Actions tab.
+    // The summary lists its focus areas under the steps; the full reasons live on the Actions tab.
     expect(
       within(block.getByTestId("seo-plan-why")).getByRole("button", {
         name: /Authority.*on hold/,

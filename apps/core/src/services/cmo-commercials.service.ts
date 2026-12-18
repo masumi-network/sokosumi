@@ -1005,7 +1005,12 @@ export async function reviewAndScheduleCmoCommercial(input: {
       const { commercialReviewBlocker } = await import(
         "@/lib/image-studio/commercial-review"
       );
-      blocked = await commercialReviewBlocker(film, bytes);
+      const { readLaunchOutcome } = await import(
+        "@/lib/image-studio/launch-film"
+      );
+      blocked = await commercialReviewBlocker(film, bytes, {
+        launchDelivered: readLaunchOutcome(job.settings).delivered === true,
+      });
     }
     await prisma.projectImageJob.update({
       where: { id: input.jobId },

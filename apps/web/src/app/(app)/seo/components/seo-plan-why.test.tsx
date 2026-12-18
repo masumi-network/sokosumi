@@ -31,7 +31,7 @@ const message = {
   ],
 } as unknown as SeoPlanMessageModel;
 
-it("opens the tab behind a signal and the actions of a focus area", async () => {
+it("shows what the audit found and every focus area with its number of actions", async () => {
   const user = userEvent.setup();
   const onOpenTab = vi.fn();
   const onOpenLever = vi.fn();
@@ -39,37 +39,31 @@ it("opens the tab behind a signal and the actions of a focus area", async () => 
     <NextIntlClientProvider locale="en" messages={en}>
       <SeoPlanWhy
         message={message}
-        fold
+        moreActionsByLever={{ content: 4, authority: 1 }}
         onOpenTab={onOpenTab}
         onOpenLever={onOpenLever}
       />
     </NextIntlClientProvider>,
   );
-  // Closed until asked for: the summary stays short.
-  expect(screen.queryByText("6 of 251 keywords rank")).toBeNull();
-  await user.click(
-    screen.getByRole("button", { name: /What this is based on/ }),
-  );
-  const fold = within(screen.getByTestId("seo-plan-why"));
-
-  await user.click(fold.getByRole("button", { name: "Keywords" }));
-  expect(onOpenTab).toHaveBeenCalledExactlyOnceWith("keywords");
+  const block = within(screen.getByTestId("seo-plan-why"));
+  // In view without a click: the signals and the focus areas are one block.
+  expect(block.getByText("6 of 251 keywords rank")).toBeVisible();
   // Backlinks have no tab of their own: the signal shows, with no link.
-  expect(fold.getByText("110 sites link here")).toBeVisible();
-  expect(fold.getAllByRole("button")).toHaveLength(4);
+  expect(block.getByText("110 sites link here")).toBeVisible();
+  await user.click(block.getByRole("button", { name: "Keywords" }));
+  expect(onOpenTab).toHaveBeenCalledExactlyOnceWith("keywords");
 
-  await user.click(fold.getByRole("button", { name: /Authority.*on hold/ }));
-  expect(onOpenLever).toHaveBeenCalledExactlyOnceWith("authority");
-});
-
-it("shows the block without a fold on the Agent tab", () => {
-  render(
-    <NextIntlClientProvider locale="en" messages={en}>
-      <SeoPlanWhy message={message} onOpenTab={vi.fn()} onOpenLever={vi.fn()} />
-    </NextIntlClientProvider>,
-  );
-  expect(screen.getByText("6 of 251 keywords rank")).toBeVisible();
+  // 3 plan steps and 4 more actions.
   expect(
-    screen.queryByRole("button", { name: /What this is based on/ }),
-  ).toBeNull();
+    block.getByRole("button", { name: /Content.*7 actions/ }),
+  ).toBeVisible();
+  await user.click(
+    block.getByRole("button", { name: /Authority.*on hold · 1 action/ }),
+  );
+  expect(onOpenLever).toHaveBeenLastCalledWith("authority");
+  // A focus area the plan does not name is listed too, and opens its actions.
+  await user.click(
+    block.getByRole("button", { name: /Internal links.*no open actions/ }),
+  );
+  expect(onOpenLever).toHaveBeenLastCalledWith("internal_links");
 });

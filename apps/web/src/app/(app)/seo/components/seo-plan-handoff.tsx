@@ -194,11 +194,11 @@ export function SeoPlanHandoff({
       {moreStepsLink ? (
         <Button
           size="sm"
-          variant="ghost"
+          variant="primary"
           onClick={onOpenActions}
           data-testid="seo-plan-more-steps"
           // A long label wraps on a narrow screen instead of widening the page.
-          className="-ms-2 h-auto min-h-8 max-w-full text-start whitespace-normal max-sm:min-h-11"
+          className="h-auto min-h-8 max-w-full text-start whitespace-normal max-sm:min-h-11"
         >
           {ui("planMessage.handoff.moreSteps", { count: hiddenStepCount })}
           <ArrowRight aria-hidden className="size-3.5" />

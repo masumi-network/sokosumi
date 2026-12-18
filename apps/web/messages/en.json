@@ -22,7 +22,25 @@
       "loading": "Loading",
       "loadingCalendar": "Loading calendar",
       "connections": "Connections",
-      "format": "Format"
+      "format": "Format",
+      "markdownBold": "Bold (Cmd+B)",
+      "markdownItalic": "Italic (Cmd+I)",
+      "markdownCode": "Code",
+      "markdownLink": "Link",
+      "markdownHeading": "Heading",
+      "markdownBulletList": "Bullet list",
+      "markdownNumberedList": "Numbered list",
+      "markdownClearFormatting": "Clear formatting",
+      "markdownEnterDetails": "Enter details…",
+      "markdownEnterUrl": "Enter URL:",
+      "fileUploadStatusError": "Error: {error}",
+      "fileUploadStatusUploading": "Uploading: {progress}% complete",
+      "fileUploadStatusSuccess": "Upload complete",
+      "fileUploadStatusIdle": "Ready to upload",
+      "removeFile": "Remove file",
+      "retry": "Retry",
+      "imageCopied": "Image copied",
+      "imageCopyFailed": "Failed to copy image"
     },
     "ContactMention": {
       "merged": "This contact has been merged.",
@@ -80,7 +98,8 @@
         "objects": "Objects",
         "symbols": "Symbols",
         "flags": "Flags"
-      }
+      },
+      "categoriesLabel": "Emoji categories"
     },
     "ReauthDialog": {
       "confirm": "Confirm",
@@ -136,7 +155,14 @@
         "errorMessage": "Failed to submit rating",
         "selectRating": "Please select a rating",
         "star": "{count} star",
-        "percentage": "{percentage}%"
+        "percentage": "{percentage}%",
+        "Errors": {
+          "unauthorized": "You must be logged in to rate an agent",
+          "notEligible": "You must complete at least one job with this agent before rating",
+          "agentNotFound": "Agent not found",
+          "invalidRating": "Rating must be an integer between 1 and 5",
+          "invalidInput": "Comment must be 1000 characters or less"
+        }
       },
       "Reviews": {
         "customerReviews": "Customer reviews",
@@ -145,7 +171,11 @@
         "readMore": "Read more",
         "showLess": "Show less",
         "Pagination": {
-          "page": "Page {page} of {totalPages}"
+          "page": "Page {page} of {totalPages}",
+          "firstPage": "Go to first page",
+          "previousPage": "Go to previous page",
+          "nextPage": "Go to next page",
+          "lastPage": "Go to last page"
         }
       },
       "AgentDetail": {
@@ -533,7 +563,8 @@
               "jobNotFound": "Job not found",
               "unauthorized": "You must be job owner to request a refund"
             }
-          }
+          },
+          "maximizeDescription": "Expanded view of the job result"
         },
         "AwaitingInput": {
           "title": "Awaiting input",
@@ -1495,7 +1526,8 @@
       "resumeSuccess": "Resumed {name}.",
       "resumeError": "Could not resume Coworker.",
       "revokeSuccess": "Revoked grant for {name}.",
-      "revokeError": "Could not revoke Coworker grant."
+      "revokeError": "Could not revoke Coworker grant.",
+      "invalidCapError": "Credit caps must be non-negative numbers or left empty."
     }
   },
   "Join": {
@@ -6856,10 +6888,28 @@
           "createError": "Failed to create contract",
           "updateError": "Failed to update contract",
           "missingContract": "Missing contract",
-          "organizationRequired": "Select an organization"
+          "organizationRequired": "Select an organization",
+          "invalidNumbers": "Enter valid whole numbers meeting the minimum requirements."
         },
         "Detail": {
-          "noExpiry": "No expiry"
+          "metaTitle": "Enterprise contract",
+          "metaDescription": "Enterprise contract detail",
+          "editDraft": "Edit draft",
+          "contractDetails": "Contract details",
+          "creditsPerMonth": "Credits per month",
+          "creditsAmount": "{credits} credits",
+          "seats": "Seats",
+          "periods": "Periods",
+          "oneTimeCredits": "One-time credits",
+          "oneTimeExpires": "One-time expires",
+          "noExpiry": "No expiry",
+          "paymentReference": "Payment reference",
+          "externalReference": "External reference",
+          "activatedAt": "Activated at",
+          "canceledAt": "Canceled at",
+          "contractEnds": "Contract ends",
+          "notes": "Notes",
+          "materializedPeriods": "Materialized periods"
         },
         "ChangeCredits": {
           "title": "Change credits per month",
@@ -6870,6 +6920,63 @@
           "submit": "Save",
           "success": "Credits per month updated",
           "error": "Failed to update credits per month"
+        },
+        "backToList": "Back to list",
+        "New": {
+          "title": "New enterprise contract",
+          "metaDescription": "Create a draft enterprise contract",
+          "description": "Creates a draft contract. Activation happens from the detail page.",
+          "draftDetails": "Draft details"
+        },
+        "Edit": {
+          "metaTitle": "Edit enterprise contract",
+          "metaDescription": "Edit a draft enterprise contract",
+          "title": "Edit draft contract",
+          "description": "Only draft contracts can be edited.",
+          "backToDetail": "Back to detail"
+        },
+        "Periods": {
+          "empty": "No periods to display.",
+          "periodStart": "Period start",
+          "periodEnd": "Period end",
+          "creditsToGrant": "Credits to grant",
+          "seats": "Seats",
+          "status": "Status"
+        },
+        "Activate": {
+          "title": "Activate contract",
+          "description": "Activates the draft contract and creates the initial entitlement buckets.",
+          "paymentReferenceLabel": "Payment reference (optional)",
+          "paymentReferencePlaceholder": "Wire transfer ID, PO number, etc.",
+          "cancel": "Cancel",
+          "submit": "Activate",
+          "success": "Contract activated",
+          "error": "Failed to activate contract"
+        },
+        "Blocker": {
+          "title": "Activation blocked",
+          "subscriptionId": "Subscription ID",
+          "stripeSubscription": "Stripe subscription",
+          "plan": "Plan",
+          "scope": "Scope"
+        },
+        "Cancel": {
+          "trigger": "Cancel contract",
+          "title": "Cancel active contract",
+          "description": "This marks the contract as canceled. Existing entitlements follow the current lifecycle rules in Core.",
+          "keepActive": "Keep active",
+          "success": "Contract canceled",
+          "error": "Failed to cancel contract"
+        },
+        "Preview": {
+          "title": "Preview schedule",
+          "activationTimeLabel": "Hypothetical activation time",
+          "activationTimeHelper": "Required. The preview uses this go-live time; it is not defaulted to now.",
+          "submit": "Preview schedule",
+          "activatedAt": "Activated at",
+          "contractEnds": "Contract ends",
+          "missingDate": "Choose an activation date before previewing the schedule.",
+          "error": "Failed to preview schedule"
         }
       },
       "Invoices": {
@@ -7311,7 +7418,13 @@
           "roleUpdateSuccess": "Role updated.",
           "seatAssignSuccess": "Seat assigned.",
           "seatUnassignSuccess": "Seat unassigned.",
-          "removeSuccess": "Member removed."
+          "removeSuccess": "Member removed.",
+          "removeConfirm": {
+            "title": "Remove member",
+            "description": "Remove {name} ({email}) from this organization?",
+            "cancel": "Cancel",
+            "confirm": "Remove member"
+          }
         }
       },
       "Tasks": {
@@ -7584,6 +7697,12 @@
             "authorImage": "Author image",
             "icon": "Icon",
             "noImage": "No image"
+          },
+          "clearConfirm": {
+            "title": "Clear all metadata overrides",
+            "description": "Remove all custom metadata overrides and revert this agent to its registry values?",
+            "cancel": "Cancel",
+            "confirm": "Clear all"
           }
         },
         "Registry": {
@@ -8112,7 +8231,12 @@
           "stepDone": "done",
           "stepFailed": "failed",
           "previousRun": "Previous run",
-          "batchProgress": "Running {done} of {total}"
+          "batchProgress": "Running {done} of {total}",
+          "historyLoadError": "Failed to load lab runs",
+          "retryHistory": "Retry",
+          "switchVersionError": "Failed to switch to {version}",
+          "triggerTaskEvent": "Coworker sets the newest delegated task to {status}: “{comment}”",
+          "triggerIngest": "Self-started {beat} turn from the connected mail and calendar."
         },
         "StandupSwitch": {
           "stateRunning": "Team stand-ups run where organizations turned them on.",
@@ -8209,7 +8333,9 @@
             "cost": "Per 1,000",
             "after": "After the reply: “{reply}”",
             "want": "Expected"
-          }
+          },
+          "verdictError": "err",
+          "seconds": "{value} s"
         },
         "Daily": {
           "title": "Last {days} days, UTC",
@@ -8251,7 +8377,8 @@
           "tabActive": "Live",
           "tabArchived": "Archived",
           "descriptionArchived": "Soft-archived matched channels. Restore one to make it live again.",
-          "emptyArchived": "No archived matched channels."
+          "emptyArchived": "No archived matched channels.",
+          "retry": "Retry"
         },
         "Create": {
           "title": "Create matched channel",
@@ -8383,6 +8510,12 @@
           "saveFailed": "Couldn't save the campaign",
           "deleteFailed": "Couldn't delete the campaign",
           "started": "Campaign started"
+        },
+        "DeleteConfirm": {
+          "title": "Delete campaign",
+          "description": "Delete the scheduled badge campaign for {feature}?",
+          "cancel": "Cancel",
+          "confirm": "Delete"
         }
       },
       "Experiments": {
@@ -9131,7 +9264,8 @@
           "tools": "Tools, in order",
           "toolFailed": "failed",
           "thisRun": "This run, repeat {repeat}",
-          "before": "Daily run of {when}"
+          "before": "Daily run of {when}",
+          "turn": "turn {id}"
         },
         "labLink": "Try one scenario on your own bot"
       },
@@ -9251,7 +9385,8 @@
           "workspaces": "Workspace:",
           "allWorkspaces": "All workspaces",
           "channels": "Channel:",
-          "allChannels": "All channels"
+          "allChannels": "All channels",
+          "resetFilters": "Reset filters"
         },
         "actions": {
           "approve": "Approve",
@@ -9353,6 +9488,12 @@
           "copied": "Link copied to clipboard",
           "copyFailed": "Could not copy link",
           "actionFailed": "Action failed"
+        },
+        "ArchiveConfirm": {
+          "title": "Archive waitlist entry",
+          "description": "Archive {email} from the CMO waitlist?",
+          "cancel": "Cancel",
+          "confirm": "Archive"
         }
       }
     },
@@ -10129,7 +10270,7 @@
           "description": "Your authorization code has been successfully exchanged for an access token.",
           "accessToken": "Access token",
           "refreshToken": "Refresh token",
-          "expiresIn": "Expires In",
+          "expiresIn": "Expires in",
           "seconds": "seconds",
           "scope": "Scope",
           "idToken": "ID token",
@@ -10151,7 +10292,8 @@
           "missingCodeVerifier": "Please enter the code verifier",
           "missingCredentials": "Client ID is required. Leave Client secret empty for public clients.",
           "invalidIssuer": "The iss value in the URL does not match this site's authorization server. Use the callback URL returned by the authorization response without modifying query parameters.",
-          "tokenExchangeFailed": "Failed to exchange authorization code for token"
+          "tokenExchangeFailed": "Failed to exchange authorization code for token",
+          "copyFailed": "Failed to copy to clipboard"
         },
         "clientIdLabel": "Client ID",
         "clientIdPlaceholder": "Enter your OAuth client ID",
@@ -11183,7 +11325,9 @@
         "roomMenu": "Chat actions for {name}",
         "actionFailed": "Could not update this chat. Try again.",
         "archiveHint": "Hides the channel for everyone. Restore it later from Archived in the sidebar.",
-        "archiveButton": "Archive"
+        "archiveButton": "Archive",
+        "restoreRoom": "Restore {name}",
+        "reorderMoved": "{name} moved to position {position} of {total}"
       },
       "Metadata": {
         "title": "Chat",
@@ -11359,7 +11503,8 @@
         "remove": "Remove {name}",
         "chipLabel": "Skill: {name}",
         "previewKicker": "Skill from skills.sh, sent to the agents this message reaches",
-        "viewOnSkillsSh": "View on skills.sh"
+        "viewOnSkillsSh": "View on skills.sh",
+        "retry": "Try again"
       },
       "Reactions": {
         "add": "Add reaction",
@@ -12020,13 +12165,16 @@
         "tool_heading": "Heading",
         "tool_indent": "Indent",
         "tool_quote": "Quote",
-        "accessory": "Formatting"
+        "accessory": "Formatting",
+        "uploadFailed": "Could not upload image."
       },
       "breadcrumb": "Files",
       "formatting": "Formatting",
       "source": "Source",
       "titleLabel": "Document title",
-      "renameFailed": "Could not rename"
+      "renameFailed": "Could not rename",
+      "reloadFailed": "Could not reload the latest version.",
+      "copyFailed": "Could not copy to clipboard."
     },
     "Drive": {
       "breadcrumbNavLabel": "Files folder navigation",
@@ -17088,13 +17236,13 @@
         "focusAreas": {
           "title": "Plan focus areas",
           "summary": "{areas, plural, one {# focus area} other {# focus areas}} · {signals, plural, one {# signal} other {# signals}}",
-          "onHold": "on hold"
+          "onHold": "on hold",
+          "actionCount": "{count, plural, =0 {no open actions} one {# action} other {# actions}}"
         },
         "executiveSummary": "Executive summary",
         "why": {
-          "title": "What this is based on",
           "found": "What the audit found",
-          "focus": "Where the plan focuses"
+          "focus": "Actions by focus area"
         }
       },
       "reportPlan": {
@@ -18894,7 +19042,8 @@
           "max": "{name} must be at most {value}",
           "format": "{name} must be a {value}",
           "pickDate": "Pick a date",
-          "pickDateTime": "Pick date & time"
+          "pickDateTime": "Pick date & time",
+          "timeLabel": "{name} time"
         },
         "Password": {
           "show": "Show password",

@@ -60,7 +60,9 @@ module.exports = async function handler(req, res) {
         res.status(200).json({
           ok: true,
           totalWaitlist,
-          acceptedInvites: parsed.filter((row) => row.status === "registered").length,
+          alreadyIn: parsed.filter(
+            (row) => row.status === "vip_invited" || row.status === "registered",
+          ).length,
         });
         return;
       }

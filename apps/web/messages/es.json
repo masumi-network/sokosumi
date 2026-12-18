@@ -22,7 +22,25 @@
       "loading": "Cargando",
       "loadingCalendar": "Cargando calendario",
       "connections": "Conexiones",
-      "format": "Formato"
+      "format": "Formato",
+      "markdownBold": "Negrita (Cmd+B)",
+      "markdownItalic": "Cursiva (Cmd+I)",
+      "markdownCode": "Código",
+      "markdownLink": "Enlace",
+      "markdownHeading": "Encabezado",
+      "markdownBulletList": "Lista con viñetas",
+      "markdownNumberedList": "Lista numerada",
+      "markdownClearFormatting": "Quitar formato",
+      "markdownEnterDetails": "Escribe los detalles…",
+      "markdownEnterUrl": "Introduce la URL:",
+      "fileUploadStatusError": "Error: {error}",
+      "fileUploadStatusUploading": "Subiendo: {progress}% completado",
+      "fileUploadStatusSuccess": "Subida completada",
+      "fileUploadStatusIdle": "Listo para subir",
+      "removeFile": "Eliminar archivo",
+      "retry": "Reintentar",
+      "imageCopied": "Imagen copiada",
+      "imageCopyFailed": "No se pudo copiar la imagen"
     },
     "ContactMention": {
       "merged": "Este contacto se ha fusionado.",
@@ -80,7 +98,8 @@
         "objects": "Objetos",
         "symbols": "Símbolos",
         "flags": "Banderas"
-      }
+      },
+      "categoriesLabel": "Categorías de emojis"
     },
     "ReauthDialog": {
       "confirm": "Confirmar",
@@ -136,7 +155,14 @@
         "errorMessage": "No se pudo enviar la valoración",
         "selectRating": "Por favor, selecciona una valoración",
         "star": "{count} estrella",
-        "percentage": "{percentage}%"
+        "percentage": "{percentage}%",
+        "Errors": {
+          "unauthorized": "Debes iniciar sesión para calificar un agente",
+          "notEligible": "Debes completar al menos un trabajo con este agente antes de calificarlo",
+          "agentNotFound": "Agente no encontrado",
+          "invalidRating": "La calificación debe ser un número entero entre 1 y 5",
+          "invalidInput": "El comentario debe tener 1000 caracteres o menos"
+        }
       },
       "Reviews": {
         "customerReviews": "Opiniones de clientes",
@@ -145,7 +171,11 @@
         "readMore": "Leer más",
         "showLess": "Ver menos",
         "Pagination": {
-          "page": "Página {page} de {totalPages}"
+          "page": "Página {page} de {totalPages}",
+          "firstPage": "Ir a la primera página",
+          "previousPage": "Ir a la página anterior",
+          "nextPage": "Ir a la página siguiente",
+          "lastPage": "Ir a la última página"
         }
       },
       "AgentDetail": {
@@ -517,7 +547,8 @@
           "showLess": "Show less",
           "rawResponse": "Raw response",
           "listTruncated": "Showing the first {shown} of {total}. The raw response has all of them.",
-          "rawResponseSize": "{size} KB"
+          "rawResponseSize": "{size} KB",
+          "maximizeDescription": "Vista ampliada del resultado del trabajo"
         },
         "AwaitingInput": {
           "title": "Input requerido",
@@ -1495,7 +1526,8 @@
       "resumeSuccess": "{name} reanudado.",
       "resumeError": "No se pudo reanudar el Coworker.",
       "revokeSuccess": "Permiso revocado para {name}.",
-      "revokeError": "No se pudo revocar el permiso del Coworker."
+      "revokeError": "No se pudo revocar el permiso del Coworker.",
+      "invalidCapError": "Los límites de créditos deben ser números no negativos o dejarse vacíos."
     }
   },
   "Join": {
@@ -6787,10 +6819,28 @@
           "createError": "No se pudo crear el contrato",
           "updateError": "No se pudo actualizar el contrato",
           "missingContract": "Contrato no encontrado",
-          "organizationRequired": "Selecciona una organización"
+          "organizationRequired": "Selecciona una organización",
+          "invalidNumbers": "Introduce números enteros válidos que cumplan los requisitos mínimos."
         },
         "Detail": {
-          "noExpiry": "Sin caducidad"
+          "metaTitle": "Contrato empresarial",
+          "metaDescription": "Detalles del contrato empresarial",
+          "editDraft": "Editar borrador",
+          "contractDetails": "Detalles del contrato",
+          "creditsPerMonth": "Créditos al mes",
+          "creditsAmount": "{credits} créditos",
+          "seats": "Plazas",
+          "periods": "Periodos",
+          "oneTimeCredits": "Créditos únicos",
+          "oneTimeExpires": "Caducidad única",
+          "noExpiry": "Sin caducidad",
+          "paymentReference": "Referencia de pago",
+          "externalReference": "Referencia externa",
+          "activatedAt": "Activado el",
+          "canceledAt": "Cancelado el",
+          "contractEnds": "Fin del contrato",
+          "notes": "Notas",
+          "materializedPeriods": "Periodos generados"
         },
         "ChangeCredits": {
           "title": "Cambiar créditos por mes",
@@ -6801,6 +6851,63 @@
           "submit": "Guardar",
           "success": "Créditos por mes actualizados",
           "error": "No se pudieron actualizar los créditos por mes"
+        },
+        "backToList": "Volver a la lista",
+        "New": {
+          "title": "Nuevo contrato empresarial",
+          "metaDescription": "Crear un borrador de contrato empresarial",
+          "description": "Crea un borrador de contrato. La activación se realiza desde la página de detalles.",
+          "draftDetails": "Detalles del borrador"
+        },
+        "Edit": {
+          "metaTitle": "Editar contrato empresarial",
+          "metaDescription": "Editar un borrador de contrato empresarial",
+          "title": "Editar borrador de contrato",
+          "description": "Solo se pueden editar los borradores de contrato.",
+          "backToDetail": "Volver a los detalles"
+        },
+        "Periods": {
+          "empty": "No hay periodos para mostrar.",
+          "periodStart": "Inicio del periodo",
+          "periodEnd": "Fin del periodo",
+          "creditsToGrant": "Créditos a asignar",
+          "seats": "Plazas",
+          "status": "Estado"
+        },
+        "Activate": {
+          "title": "Activar contrato",
+          "description": "Activa el borrador de contrato y crea los saldos iniciales de derechos.",
+          "paymentReferenceLabel": "Referencia de pago (opcional)",
+          "paymentReferencePlaceholder": "ID de transferencia, número de pedido, etc.",
+          "cancel": "Cancelar",
+          "submit": "Activar",
+          "success": "Contrato activado",
+          "error": "No se pudo activar el contrato"
+        },
+        "Blocker": {
+          "title": "Activación bloqueada",
+          "subscriptionId": "ID de suscripción",
+          "stripeSubscription": "Suscripción de Stripe",
+          "plan": "Plan",
+          "scope": "Ámbito"
+        },
+        "Cancel": {
+          "trigger": "Cancelar contrato",
+          "title": "Cancelar contrato activo",
+          "description": "Marca el contrato como cancelado. Los derechos existentes siguen las reglas actuales del ciclo de vida en Core.",
+          "keepActive": "Mantener activo",
+          "success": "Contrato cancelado",
+          "error": "No se pudo cancelar el contrato"
+        },
+        "Preview": {
+          "title": "Previsualizar calendario",
+          "activationTimeLabel": "Fecha hipotética de activación",
+          "activationTimeHelper": "Obligatorio. La vista previa usa esta fecha de inicio; no se establece automáticamente en ahora.",
+          "submit": "Previsualizar calendario",
+          "activatedAt": "Activado el",
+          "contractEnds": "Fin del contrato",
+          "missingDate": "Selecciona una fecha de activación antes de previsualizar el calendario.",
+          "error": "No se pudo previsualizar el calendario"
         }
       },
       "Overview": {
@@ -7099,7 +7206,13 @@
           "roleUpdateSuccess": "Rol actualizado.",
           "seatAssignSuccess": "Seat asignado.",
           "seatUnassignSuccess": "Seat eliminado.",
-          "removeSuccess": "Miembro eliminado."
+          "removeSuccess": "Miembro eliminado.",
+          "removeConfirm": {
+            "title": "Eliminar miembro",
+            "description": "¿Eliminar a {name} ({email}) de esta organización?",
+            "cancel": "Cancelar",
+            "confirm": "Eliminar miembro"
+          }
         }
       },
       "Invoices": {
@@ -7308,6 +7421,12 @@
             "authorImage": "Imagen del autor",
             "icon": "Icono",
             "noImage": "Sin imagen"
+          },
+          "clearConfirm": {
+            "title": "Borrar todas las anulaciones de metadatos",
+            "description": "¿Eliminar todas las anulaciones de metadatos personalizadas y restaurar este agente a los valores del registro?",
+            "cancel": "Cancelar",
+            "confirm": "Borrar todo"
           }
         },
         "Registry": {
@@ -8043,7 +8162,12 @@
           "stepDone": "listo",
           "stepFailed": "falló",
           "previousRun": "Ejecución anterior",
-          "batchProgress": "Ejecutando {done} de {total}"
+          "batchProgress": "Ejecutando {done} de {total}",
+          "historyLoadError": "No se pudieron cargar las ejecuciones del laboratorio",
+          "retryHistory": "Reintentar",
+          "switchVersionError": "No se pudo cambiar a {version}",
+          "triggerTaskEvent": "El colaborador cambia la tarea delegada más reciente a {status}: «{comment}»",
+          "triggerIngest": "Turno {beat} iniciado automáticamente desde el correo y el calendario conectados."
         },
         "StandupSwitch": {
           "stateRunning": "Los stand-ups del equipo funcionan donde las organizaciones los activaron.",
@@ -8140,7 +8264,9 @@
             "cost": "Por 1.000",
             "after": "Tras la respuesta: «{reply}»",
             "want": "Esperado"
-          }
+          },
+          "verdictError": "error",
+          "seconds": "{value} s"
         },
         "Daily": {
           "title": "Últimos {days} días, UTC",
@@ -8182,7 +8308,8 @@
           "tabActive": "Activos",
           "tabArchived": "Archivados",
           "descriptionArchived": "Canales emparejados archivados. Restáuralos para volver a ponerlos en vivo.",
-          "emptyArchived": "No hay canales emparejados archivados."
+          "emptyArchived": "No hay canales emparejados archivados.",
+          "retry": "Reintentar"
         },
         "Create": {
           "title": "Crear canal emparejado",
@@ -8314,6 +8441,12 @@
           "saveFailed": "No se pudo guardar la campaña",
           "deleteFailed": "No se pudo eliminar la campaña",
           "started": "Campaña iniciada"
+        },
+        "DeleteConfirm": {
+          "title": "Eliminar campaña",
+          "description": "¿Eliminar la campaña de insignias programada para {feature}?",
+          "cancel": "Cancelar",
+          "confirm": "Eliminar"
         }
       },
       "Experiments": {
@@ -9062,7 +9195,8 @@
           "tools": "Tools, in order",
           "toolFailed": "failed",
           "thisRun": "This run, repeat {repeat}",
-          "before": "Daily run of {when}"
+          "before": "Daily run of {when}",
+          "turn": "turno {id}"
         },
         "labLink": "Try one scenario on your own bot"
       },
@@ -9182,7 +9316,8 @@
           "workspaces": "Espacio:",
           "allWorkspaces": "Todos los espacios",
           "channels": "Canal:",
-          "allChannels": "Todos los canales"
+          "allChannels": "Todos los canales",
+          "resetFilters": "Restablecer filtros"
         },
         "actions": {
           "approve": "Aprobar",
@@ -9284,6 +9419,12 @@
           "copied": "Enlace copiado",
           "copyFailed": "No se pudo copiar el enlace",
           "actionFailed": "Error al guardar"
+        },
+        "ArchiveConfirm": {
+          "title": "Archivar entrada de la lista de espera",
+          "description": "¿Archivar a {email} de la lista de espera de CMO?",
+          "cancel": "Cancelar",
+          "confirm": "Archivar"
         }
       }
     },
@@ -10082,7 +10223,8 @@
           "missingCodeVerifier": "Por favor, introduce el verificador de código",
           "missingCredentials": "Se requiere el Client ID. Deja el Client Secret vacío para clientes públicos.",
           "invalidIssuer": "El valor iss en la URL no coincide con el servidor de autorización de este sitio. Usa la URL de callback devuelta en la respuesta de autorización sin modificar los parámetros de consulta.",
-          "tokenExchangeFailed": "No se pudo intercambiar el código de autorización por un token"
+          "tokenExchangeFailed": "No se pudo intercambiar el código de autorización por un token",
+          "copyFailed": "No se pudo copiar al portapapeles"
         },
         "clientIdLabel": "Client ID",
         "clientIdPlaceholder": "Introduce tu OAuth Client ID",
@@ -11183,7 +11325,9 @@
         "roomMenu": "Acciones del chat para {name}",
         "actionFailed": "No se pudo actualizar este chat. Inténtalo de nuevo.",
         "archiveHint": "Oculta el canal para todos. Restáuralo más tarde desde Archivados en la barra lateral.",
-        "archiveButton": "Archivar"
+        "archiveButton": "Archivar",
+        "restoreRoom": "Restaurar {name}",
+        "reorderMoved": "{name} movido a la posición {position} de {total}"
       },
       "Metadata": {
         "title": "Chat",
@@ -11359,7 +11503,8 @@
         "remove": "Quitar {name}",
         "chipLabel": "Skill: {name}",
         "previewKicker": "Skill de skills.sh, enviada a los agentes a los que llega este mensaje",
-        "viewOnSkillsSh": "Ver en skills.sh"
+        "viewOnSkillsSh": "Ver en skills.sh",
+        "retry": "Intentar de nuevo"
       },
       "Reactions": {
         "add": "Add reaction",
@@ -12020,13 +12165,16 @@
         "tool_heading": "Título",
         "tool_indent": "Sangría",
         "tool_quote": "Cita",
-        "accessory": "Formato"
+        "accessory": "Formato",
+        "uploadFailed": "No se pudo subir la imagen."
       },
       "breadcrumb": "Archivos",
       "formatting": "Formato",
       "source": "Fuente",
       "titleLabel": "Título del documento",
-      "renameFailed": "No se pudo renombrar"
+      "renameFailed": "No se pudo renombrar",
+      "reloadFailed": "No se pudo recargar la última versión.",
+      "copyFailed": "No se pudo copiar al portapapeles."
     },
     "Drive": {
       "breadcrumbNavLabel": "Navegación de carpetas de Archivos",
@@ -17088,13 +17236,13 @@
         "focusAreas": {
           "title": "Áreas de enfoque del plan",
           "summary": "{areas, plural, one {# área de enfoque} other {# áreas de enfoque}} · {signals, plural, one {# señal} other {# señales}}",
-          "onHold": "en pausa"
+          "onHold": "en pausa",
+          "actionCount": "{count, plural, =0 {sin acciones abiertas} one {# acción} other {# acciones}}"
         },
         "executiveSummary": "Resumen ejecutivo",
         "why": {
-          "title": "En qué se basa",
           "found": "Qué encontró la auditoría",
-          "focus": "Dónde se centra el plan"
+          "focus": "Acciones por área de enfoque"
         }
       },
       "reportPlan": {
@@ -18894,7 +19042,8 @@
           "max": "{name} no puede superar {value}",
           "format": "{name} debe ser un/una {value}",
           "pickDate": "Elegir una fecha",
-          "pickDateTime": "Elegir fecha y hora"
+          "pickDateTime": "Elegir fecha y hora",
+          "timeLabel": "Hora de {name}"
         },
         "Password": {
           "show": "Mostrar contraseña",

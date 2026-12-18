@@ -1,3 +1,5 @@
+"use client";
+
 import Image from "next/image";
 import type { CSSProperties } from "react";
 
@@ -14,7 +16,7 @@ interface ResolverSVGIconProps {
 
 export function ResolverSVGIcon({
   svgUrl,
-  alt = "Icon",
+  alt = "",
   className,
   size = 24,
   style,

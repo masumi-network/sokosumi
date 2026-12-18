@@ -9,7 +9,7 @@ import { Check, ChevronsUpDown } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type FormEvent, useState, useTransition } from "react";
+import { type FormEvent, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -100,6 +100,7 @@ export function SokoBotVersionForm({
   const [form, setForm] = useState(() => toFormState(mode, initialVersion));
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
+  const busyRef = useRef(false);
 
   function formatRegion(region: string): string {
     if (region === "eu") {
@@ -120,41 +121,51 @@ export function SokoBotVersionForm({
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busyRef.current || isPending) {
+      return;
+    }
+    busyRef.current = true;
     startTransition(async () => {
-      const input = {
-        name: form.name,
-        summary: form.summary,
-        model: form.model,
-        inferenceRegion: form.inferenceRegion,
-        systemPrompt: form.systemPrompt,
-        skills: form.skills,
-        capabilities: form.capabilities,
-      };
-      const result =
-        mode === "create"
-          ? await createAdminSokoBotVersionAction({
-              input: { slug: form.slug, ...input },
-            })
-          : await updateAdminSokoBotVersionAction({
-              slug: form.slug,
-              input,
-            });
-      if (!result.ok) {
+      try {
+        const input = {
+          name: form.name,
+          summary: form.summary,
+          model: form.model,
+          inferenceRegion: form.inferenceRegion,
+          systemPrompt: form.systemPrompt,
+          skills: form.skills,
+          capabilities: form.capabilities,
+        };
+        const result =
+          mode === "create"
+            ? await createAdminSokoBotVersionAction({
+                input: { slug: form.slug, ...input },
+              })
+            : await updateAdminSokoBotVersionAction({
+                slug: form.slug,
+                input,
+              });
+        if (!result.ok) {
+          toast.error(result.error.message ?? t("Form.saveError"));
+          return;
+        }
+        toast.success(t(mode === "create" ? "Form.created" : "Form.updated"));
+        router.push(
+          `${ADMIN_SOKO_BOT_VERSIONS_ROUTE}/${encodeURIComponent(result.value.id)}`,
+        );
+        router.refresh();
+      } catch {
         toast.error(t("Form.saveError"));
-        return;
+      } finally {
+        busyRef.current = false;
       }
-      toast.success(t(mode === "create" ? "Form.created" : "Form.updated"));
-      router.push(
-        `${ADMIN_SOKO_BOT_VERSIONS_ROUTE}/${encodeURIComponent(result.value.id)}`,
-      );
-      router.refresh();
     });
   }
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
       {mode === "create" && initialVersion ? (
-        <div className="bg-card-background rounded-md border px-4 py-3 text-sm">
+        <div className="bg-card-background rounded-md px-4 py-3 text-sm">
           {t("Form.duplicatedFrom", { version: initialVersion.name })}
         </div>
       ) : null}
@@ -373,7 +384,7 @@ export function SokoBotVersionForm({
           </legend>
           <p className="text-muted-foreground text-xs">{t("Form.toolsHint")}</p>
           {form.capabilities.length === 0 ? (
-            <div className="bg-card-background rounded-md border px-3 py-2 text-sm font-medium">
+            <div className="bg-card-background rounded-md px-3 py-2 text-sm font-medium">
               {t("Form.allRouteTools")}
             </div>
           ) : null}

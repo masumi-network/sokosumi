@@ -1,19 +1,13 @@
 "use client";
 
-import { Activity, ChevronDown, ChevronRight } from "lucide-react";
+import { Activity, ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
-import { cn } from "@/lib/utils";
 import type { SeoTab } from "../seo-query";
 import { SEO_INSIGHT_SOURCE_ICON } from "./seo-plan-brief";
-import type {
-  SeoPlanLeverKey,
-  SeoPlanMessageModel,
+import {
+  SEO_PLAN_LEVERS,
+  type SeoPlanLeverKey,
+  type SeoPlanMessageModel,
 } from "./seo-plan-message-model";
 
 type InsightSource = SeoPlanMessageModel["insights"][number]["source"];
@@ -27,174 +21,142 @@ const SOURCE_TAB: Partial<Record<InsightSource, SeoTab>> = {
   crawl: "health",
 };
 
+const LEVER_CLASS =
+  "group hover:bg-accent focus-visible:ring-ring -mx-1.5 flex w-[calc(100%+0.75rem)] min-w-0 items-start gap-3 rounded-md px-1.5 py-1 text-left outline-none focus-visible:ring-2";
+
 const LINK_CLASS =
-  "text-muted-foreground hover:text-foreground focus-visible:ring-ring hit-area inline-flex shrink-0 items-center gap-0.5 rounded-sm text-xs font-medium underline-offset-4 transition-colors outline-none hover:underline focus-visible:ring-2";
+  "text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring -me-1.5 inline-flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-0.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2";
 
 /**
- * What the executive summary rests on: the audit signals behind the plan and the reason for each focus area. On the
- * Agent tab it is part of the strategy text and always in view; the narrow chat sheet folds it. Each signal opens
- * the tab with its data, each focus area its actions.
+ * What the executive summary rests on, under the first steps, as one block in view: what the audit found, then
+ * every focus area with how many actions it holds and why. Each signal opens the tab with its data, each focus
+ * area its actions.
  */
 export function SeoPlanWhy({
   message,
-  fold = false,
+  moreActionsByLever,
   onOpenTab,
   onOpenLever,
 }: {
   message: SeoPlanMessageModel;
-  /** The narrow chat sheet folds the block, closed; the Agent tab shows it under the strategy text. */
-  fold?: boolean;
+  /** The open actions outside the plan's steps, per focus area. */
+  moreActionsByLever: Partial<Record<SeoPlanLeverKey, number>>;
   onOpenTab: (tab: SeoTab) => void;
   onOpenLever: (lever: SeoPlanLeverKey) => void;
 }) {
   const ui = useTranslations("App.Seo");
-  const [open, setOpen] = useState(!fold);
-  const activeLevers = message.levers.filter(
-    (lever) => lever.status === "in_plan" && !lever.allStepsDismissed,
-  );
   if (!message.levers.length && !message.insights.length) return null;
+  // The plan names the focus areas it weighed. The others are listed after them, so every area's actions are one
+  // click away.
+  const areas = [
+    ...message.levers.map((lever) => ({
+      key: lever.lever,
+      why: lever.why,
+      held: lever.status !== "in_plan" || lever.allStepsDismissed,
+      steps: lever.stepCount,
+    })),
+    ...SEO_PLAN_LEVERS.filter(
+      (key) => !message.levers.some((lever) => lever.lever === key),
+    ).map((key) => ({ key, why: "", held: false, steps: 0 })),
+  ];
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen}>
-      <div
-        data-testid="seo-plan-why"
-        className={cn("min-w-0", !fold && "border-border border-t pt-5")}
-      >
-        {fold ? (
-          <CollapsibleTrigger asChild>
-            <button
-              type="button"
-              className="hover:bg-accent focus-visible:ring-ring -mx-2 flex w-[calc(100%+1rem)] items-center gap-2 rounded-lg px-2 py-2 text-left text-sm transition-colors outline-none focus-visible:ring-2 max-sm:min-h-11"
-            >
-              <span className="text-foreground font-medium">
-                {ui("planMessage.why.title")}
-              </span>
-              <span className="text-muted-foreground ms-auto min-w-0 truncate text-xs tabular-nums">
-                {ui("planMessage.focusAreas.summary", {
-                  areas: activeLevers.length,
-                  signals: message.insights.length,
-                })}
-              </span>
-              <ChevronDown
-                aria-hidden
-                className={cn(
-                  "text-muted-foreground size-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none",
-                  open && "rotate-180",
-                )}
-              />
-            </button>
-          </CollapsibleTrigger>
-        ) : null}
-        <CollapsibleContent
-          className={cn(fold ? "space-y-5 pt-3 pb-1" : "space-y-6")}
-        >
-          {message.insights.length > 0 ? (
-            <section className="space-y-2">
-              <h4 className="text-muted-foreground text-xs font-medium">
-                {ui("planMessage.why.found")}
-              </h4>
-              <ul className="divide-border divide-y">
-                {message.insights.map((insight) => {
-                  const SourceIcon = Object.hasOwn(
-                    SEO_INSIGHT_SOURCE_ICON,
-                    insight.source,
-                  )
-                    ? SEO_INSIGHT_SOURCE_ICON[insight.source]
-                    : Activity;
-                  const tab = Object.hasOwn(SOURCE_TAB, insight.source)
-                    ? SOURCE_TAB[insight.source]
-                    : undefined;
-                  return (
-                    <li
-                      key={insight.fact}
-                      className="flex min-w-0 items-start gap-2.5 py-2.5 first:pt-0 last:pb-0"
-                    >
-                      <SourceIcon
-                        aria-hidden
-                        className="text-muted-foreground mt-0.5 size-3.5 shrink-0"
-                      />
-                      <p className="min-w-0 flex-1 text-sm leading-snug break-words">
-                        <span className="sr-only">
-                          {`${ui(`planMessage.sources.${insight.source}`)}: `}
-                        </span>
-                        <span lang="en">{insight.fact}</span>
-                        {insight.implication ? (
-                          <span
-                            lang="en"
-                            className="text-muted-foreground mt-0.5 block text-xs leading-relaxed"
-                          >
-                            {insight.implication}
-                          </span>
-                        ) : null}
-                      </p>
-                      {tab ? (
-                        <button
-                          type="button"
-                          className={LINK_CLASS}
-                          onClick={() => onOpenTab(tab)}
-                        >
-                          {ui(`tabs.${tab}`)}
-                          <ChevronRight aria-hidden className="size-3" />
-                        </button>
-                      ) : null}
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          ) : null}
-          {message.levers.length > 0 ? (
-            <section className="space-y-2">
-              <h4 className="text-muted-foreground text-xs font-medium">
-                {ui("planMessage.why.focus")}
-              </h4>
-              <ul className="divide-border divide-y">
-                {message.levers.map((lever) => {
-                  const held =
-                    lever.status !== "in_plan" || lever.allStepsDismissed;
-                  return (
-                    <li
-                      key={lever.lever}
-                      className="py-2.5 first:pt-0 last:pb-0"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => onOpenLever(lever.lever)}
-                        className="group hover:bg-accent focus-visible:ring-ring -mx-1.5 flex w-[calc(100%+0.75rem)] min-w-0 items-start gap-3 rounded-md px-1.5 py-1 text-left outline-none focus-visible:ring-2"
+    <div data-testid="seo-plan-why" className="min-w-0 space-y-5">
+      {message.insights.length > 0 ? (
+        <section className="space-y-2">
+          <h4 className="text-foreground text-sm font-medium">
+            {ui("planMessage.why.found")}
+          </h4>
+          <ul className="divide-border divide-y">
+            {message.insights.map((insight) => {
+              const SourceIcon = Object.hasOwn(
+                SEO_INSIGHT_SOURCE_ICON,
+                insight.source,
+              )
+                ? SEO_INSIGHT_SOURCE_ICON[insight.source]
+                : Activity;
+              const tab = Object.hasOwn(SOURCE_TAB, insight.source)
+                ? SOURCE_TAB[insight.source]
+                : undefined;
+              return (
+                <li
+                  key={insight.fact}
+                  className="flex min-w-0 items-start gap-2.5 py-2.5 first:pt-0 last:pb-0"
+                >
+                  <SourceIcon
+                    aria-hidden
+                    className="text-muted-foreground mt-0.5 size-3.5 shrink-0"
+                  />
+                  <p className="min-w-0 flex-1 text-sm leading-snug break-words">
+                    <span className="sr-only">
+                      {`${ui(`planMessage.sources.${insight.source}`)}: `}
+                    </span>
+                    <span lang="en">{insight.fact}</span>
+                    {insight.implication ? (
+                      <span
+                        lang="en"
+                        className="text-muted-foreground mt-0.5 block text-xs leading-relaxed"
                       >
-                        <span className="min-w-0 flex-1 space-y-0.5">
-                          <span className="text-foreground block text-sm font-medium">
-                            {ui(`planMessage.levers.${lever.lever}`)}
-                          </span>
-                          {lever.why ? (
-                            <span
-                              lang="en"
-                              className={cn(
-                                "text-muted-foreground text-xs leading-relaxed",
-                                fold ? "line-clamp-1" : "block",
-                              )}
-                            >
-                              {lever.why}
-                            </span>
-                          ) : null}
-                        </span>
-                        <span className="text-muted-foreground mt-0.5 inline-flex shrink-0 items-center gap-0.5 text-xs tabular-nums group-hover:text-foreground">
-                          {held
-                            ? ui("planMessage.focusAreas.onHold")
-                            : ui("planMessage.posture.stepCount", {
-                                count: lever.stepCount,
-                              })}
-                          <ChevronRight aria-hidden className="size-3" />
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          ) : null}
-        </CollapsibleContent>
-      </div>
-    </Collapsible>
+                        {insight.implication}
+                      </span>
+                    ) : null}
+                  </p>
+                  {tab ? (
+                    <button
+                      type="button"
+                      className={LINK_CLASS}
+                      onClick={() => onOpenTab(tab)}
+                    >
+                      {ui(`tabs.${tab}`)}
+                      <ChevronRight aria-hidden className="size-3" />
+                    </button>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
+      <section className="space-y-2">
+        <h4 className="text-foreground text-sm font-medium">
+          {ui("planMessage.why.focus")}
+        </h4>
+        <ul className="divide-border divide-y">
+          {areas.map((area) => {
+            const count = area.steps + (moreActionsByLever[area.key] ?? 0);
+            return (
+              <li key={area.key} className="py-2.5 first:pt-0 last:pb-0">
+                <button
+                  type="button"
+                  onClick={() => onOpenLever(area.key)}
+                  className={LEVER_CLASS}
+                >
+                  <span className="min-w-0 flex-1 space-y-0.5">
+                    <span className="text-foreground block text-sm font-medium">
+                      {ui(`planMessage.levers.${area.key}`)}
+                    </span>
+                    {area.why ? (
+                      <span
+                        lang="en"
+                        className="text-muted-foreground block text-xs leading-relaxed"
+                      >
+                        {area.why}
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="text-muted-foreground group-hover:text-foreground mt-0.5 inline-flex shrink-0 items-center gap-0.5 text-xs tabular-nums">
+                    {area.held
+                      ? `${ui("planMessage.focusAreas.onHold")} · `
+                      : null}
+                    {ui("planMessage.focusAreas.actionCount", { count })}
+                    <ChevronRight aria-hidden className="size-3" />
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    </div>
   );
 }

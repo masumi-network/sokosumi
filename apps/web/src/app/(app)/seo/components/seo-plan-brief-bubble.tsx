@@ -11,8 +11,10 @@ import { useFormatter, useTranslations } from "next-intl";
 import { type ReactNode, type RefObject, useRef, useState } from "react";
 import { Favicon } from "@/components/ui/favicon";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
+import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { buildFaviconCandidates } from "@/lib/utils/url";
+import { seoMoreActionsByLever } from "./seo-action-counts";
 import { seoAuditName } from "./seo-audit-name";
 import { SeoAgentOrb } from "./seo-chat-turn";
 import { seoOverviewModel } from "./seo-overview-model";
@@ -142,6 +144,7 @@ export function SeoPlanBriefBubble({
   searchFigures?: ReactNode;
 }) {
   const ui = useTranslations("App.Seo");
+  const reportText = useSeoResultTranslations("App.Seo");
   const format = useFormatter();
   const [inspectedStepRef, setInspectedStepRef] = useState<{
     index: number;
@@ -369,14 +372,14 @@ export function SeoPlanBriefBubble({
                     ) : null}
                   </div>
                 ) : null}
+                {/* The search numbers lead, as one row of figures: each opens the tab with the full view. The thesis reads them. */}
+                {compact ? null : searchFigures}
                 <h3
                   lang={usesLocalizedFallbackHeadline ? undefined : "en"}
                   ref={titleRef}
                   tabIndex={titleRef ? -1 : undefined}
-                  className={cn(
-                    "text-foreground focus-visible:outline-ring rounded-sm leading-snug font-semibold tracking-tight break-words focus-visible:outline-2",
-                    compact ? "text-lg" : "text-xl sm:text-2xl",
-                  )}
+                  // The plan's thesis is a full sentence, so it reads as lead text: title size made it a wall of bold.
+                  className="text-foreground focus-visible:outline-ring max-w-prose rounded-sm text-base leading-relaxed font-medium break-words focus-visible:outline-2"
                 >
                   {headline}
                 </h3>
@@ -404,20 +407,6 @@ export function SeoPlanBriefBubble({
                     ) : null}
                   </>
                 )}
-                {/* The search numbers as one row of figures: each opens the tab with the full view. */}
-                {compact ? null : searchFigures}
-                {/* What the plan rests on: the signals and the reason for each focus area, under the strategy text. The sheet folds it. */}
-                {executiveSummary ? (
-                  <SeoPlanWhy
-                    message={message}
-                    fold={inSheet}
-                    onOpenTab={(tab) => {
-                      void model.setFilters({ tab });
-                      onNavigateToActions?.();
-                    }}
-                    onOpenLever={handleOpenCategoryActions}
-                  />
-                ) : null}
                 {planComparison && previousDateLabel ? (
                   <p
                     data-testid="seo-plan-compare-summary"
@@ -487,6 +476,24 @@ export function SeoPlanBriefBubble({
                         </span>
                       </p>
                     ) : null}
+                  </div>
+                ) : null}
+                {/* Under the first steps: what the audit found and every focus area with its number of actions. */}
+                {executiveSummary ? (
+                  <div className="border-border mt-5 border-t pt-5">
+                    <SeoPlanWhy
+                      message={message}
+                      moreActionsByLever={seoMoreActionsByLever(
+                        model,
+                        message,
+                        reportText,
+                      )}
+                      onOpenTab={(tab) => {
+                        void model.setFilters({ tab });
+                        onNavigateToActions?.();
+                      }}
+                      onOpenLever={handleOpenCategoryActions}
+                    />
                   </div>
                 ) : null}
               </div>

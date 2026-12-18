@@ -1,7 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useTranslations } from "next-intl";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -23,39 +24,48 @@ interface CancelContractDialogProps {
 export function CancelContractDialog({
   contractId,
 }: CancelContractDialogProps) {
+  const t = useTranslations("App.Admin.EnterpriseContracts.Cancel");
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+
+  function handleOpenChange(nextOpen: boolean) {
+    if (submittingRef.current || isSubmitting) return;
+    setOpen(nextOpen);
+  }
 
   async function handleCancel() {
+    if (submittingRef.current || isSubmitting) return;
+    submittingRef.current = true;
     setIsSubmitting(true);
     try {
       const result = await cancelEnterpriseContractAction({ id: contractId });
       if (!result.ok) {
-        toast.error(result.error.message ?? "Failed to cancel contract");
+        toast.error(result.error.message ?? t("error"));
         return;
       }
 
-      toast.success("Contract canceled");
+      toast.success(t("success"));
       setOpen(false);
       router.refresh();
+    } catch {
+      toast.error(t("error"));
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
-        <Button variant="destructive">Cancel contract</Button>
+        <Button variant="destructive">{t("trigger")}</Button>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent showCloseButton={!isSubmitting}>
         <DialogHeader>
-          <DialogTitle>Cancel active contract</DialogTitle>
-          <DialogDescription>
-            This marks the contract as canceled. Existing entitlements follow
-            the current lifecycle rules in Core.
-          </DialogDescription>
+          <DialogTitle>{t("title")}</DialogTitle>
+          <DialogDescription>{t("description")}</DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button
@@ -64,15 +74,15 @@ export function CancelContractDialog({
             onClick={() => setOpen(false)}
             disabled={isSubmitting}
           >
-            Keep active
+            {t("keepActive")}
           </Button>
           <Button
             type="button"
             variant="destructive"
             onClick={handleCancel}
-            disabled={isSubmitting}
+            loading={isSubmitting}
           >
-            Cancel contract
+            {t("trigger")}
           </Button>
         </DialogFooter>
       </DialogContent>

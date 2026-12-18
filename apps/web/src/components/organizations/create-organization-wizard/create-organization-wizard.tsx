@@ -70,6 +70,8 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
+import { useLatestRef } from "@/hooks/effects/use-latest-ref";
+import { useScheduledTimeout } from "@/hooks/effects/use-scheduled-timeout";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
 import {
   createOrganizationWorkspaceAction,
@@ -285,8 +287,7 @@ function CreateOrganizationWizardContent({
   const [isLeaving, setIsLeaving] = useState(false);
 
   const [logoUrl, setLogoUrl] = useState("");
-  const logoUrlRef = useRef(logoUrl);
-  logoUrlRef.current = logoUrl;
+  const logoUrlRef = useLatestRef(logoUrl);
   const [isResolvingLogo, setIsResolvingLogo] = useState(false);
   const [pendingLogoFiles, setPendingLogoFiles] = useState<File[]>([]);
   const [isUploadingLogo, setIsUploadingLogo] = useState(false);
@@ -295,6 +296,7 @@ function CreateOrganizationWizardContent({
   const [isCreatingLink, setIsCreatingLink] = useState(false);
   const [linkFailed, setLinkFailed] = useState(false);
   const [copied, setCopied] = useState(false);
+  const copiedTimeout = useScheduledTimeout();
   const [emails, setEmails] = useState("");
   const [isSendingInvites, setIsSendingInvites] = useState(false);
   /** Error id prefix for the details step (messages live outside FormField). */
@@ -304,21 +306,23 @@ function CreateOrganizationWizardContent({
   const logoHintId = useId();
 
   const logoStartedRef = useRef(false);
+  const logoRequestIdRef = useRef(0);
   const brandStartedRef = useRef(false);
   const linkStartedRef = useRef(false);
   /** The first logo replaces the drop target, so focus moves to "Replace". */
   const focusReplaceLogoRef = useRef(false);
   /** Step whose heading last took focus. The opening step keeps Name focused. */
   const focusedStepRef = useRef(0);
-  const stepRef = useRef(step);
-  stepRef.current = step;
   // Each step's buttons unmount with it, so focus fell back to the dialog and
   // a screen reader heard only "2 / 4". Start the new step at its title.
-  const focusStepHeading = useCallback((node: HTMLHeadingElement | null) => {
-    if (!node || focusedStepRef.current === stepRef.current) return;
-    focusedStepRef.current = stepRef.current;
-    node.focus();
-  }, []);
+  const focusStepHeading = useCallback(
+    (node: HTMLHeadingElement | null) => {
+      if (!node || focusedStepRef.current === step) return;
+      focusedStepRef.current = step;
+      node.focus();
+    },
+    [step],
+  );
   const orgCreateInFlightRef = useRef(false);
   // Lock callbacks synchronously, before React renders the pending state.
   const leavingRef = useRef(false);
@@ -373,12 +377,19 @@ function CreateOrganizationWizardContent({
   });
 
   const persistLogo = useCallback(
-    async (nextLogo: string | null, previousLogo?: string) => {
-      if (!organizationId) return;
-      await authClient.organization.update({
+    async (
+      nextLogo: string | null,
+      previousLogo?: string,
+    ): Promise<boolean> => {
+      if (!organizationId) return false;
+      const result = await authClient.organization.update({
         organizationId,
         data: { logo: nextLogo },
       });
+      if (result?.error) {
+        toast.error(result.error.message ?? t("Logo.uploadError"));
+        return false;
+      }
       if (previousLogo && previousLogo !== nextLogo) {
         void cleanupOwnedLogoBestEffort(
           "organization",
@@ -386,25 +397,36 @@ function CreateOrganizationWizardContent({
           previousLogo,
         );
       }
+      return true;
     },
-    [organizationId],
+    [organizationId, t],
   );
 
   const resolveLogoFromWebsite = useCallback(
     async (orgId: string, url: string) => {
+      const requestId = ++logoRequestIdRef.current;
       setIsResolvingLogo(true);
       try {
         const result = await resolveOrganizationSiteIcon({
           url,
           organizationId: orgId,
         });
+        if (logoRequestIdRef.current !== requestId) return;
         if (result.ok && result.value.url) {
           const previousLogo = logoUrlRef.current;
-          setLogoUrl(result.value.url);
-          await authClient.organization.update({
+          const updateResult = await authClient.organization.update({
             organizationId: orgId,
             data: { logo: result.value.url },
           });
+          if (logoRequestIdRef.current !== requestId) return;
+          if (updateResult?.error) {
+            console.error(
+              "Failed to persist resolved organization logo",
+              updateResult.error,
+            );
+            return;
+          }
+          setLogoUrl(result.value.url);
           if (previousLogo && previousLogo !== result.value.url) {
             void cleanupOwnedLogoBestEffort(
               "organization",
@@ -414,12 +436,15 @@ function CreateOrganizationWizardContent({
           }
         }
       } catch (error) {
+        if (logoRequestIdRef.current !== requestId) return;
         console.error("Failed to resolve organization logo", error);
       } finally {
-        setIsResolvingLogo(false);
+        if (logoRequestIdRef.current === requestId) {
+          setIsResolvingLogo(false);
+        }
       }
     },
-    [],
+    [logoUrlRef],
   );
 
   /**
@@ -484,6 +509,8 @@ function CreateOrganizationWizardContent({
         setOrganizationName(values.name);
 
         if (urlChanged) {
+          logoRequestIdRef.current += 1;
+          setIsResolvingLogo(false);
           setNormalizedUrl(url);
           setLogoUrl("");
           setPendingLogoFiles([]);
@@ -603,6 +630,8 @@ function CreateOrganizationWizardContent({
     async (files: File[]) => {
       const logoFile = files[0];
       if (!logoFile || !organizationId) return;
+      logoRequestIdRef.current += 1;
+      setIsResolvingLogo(false);
       setIsUploadingLogo(true);
       const previousLogo = logoUrl;
       try {
@@ -618,9 +647,11 @@ function CreateOrganizationWizardContent({
           }),
           ORGANIZATION_LOGO_UPLOAD_CLIENT_TIMEOUT_MS,
         );
-        focusReplaceLogoRef.current = !previousLogo;
-        setLogoUrl(uploaded.publicUrl);
-        await persistLogo(uploaded.publicUrl, previousLogo);
+        const persisted = await persistLogo(uploaded.publicUrl, previousLogo);
+        if (persisted) {
+          focusReplaceLogoRef.current = !previousLogo;
+          setLogoUrl(uploaded.publicUrl);
+        }
       } catch (error) {
         toast.error(
           error instanceof ClientTimeoutError
@@ -636,22 +667,37 @@ function CreateOrganizationWizardContent({
   );
 
   const handleRemoveLogo = useCallback(() => {
+    const requestId = logoRequestIdRef.current + 1;
+    logoRequestIdRef.current = requestId;
+    setIsResolvingLogo(false);
     const previousLogo = logoUrl;
     setLogoUrl("");
     setPendingLogoFiles([]);
-    void persistLogo(null, previousLogo);
-  }, [logoUrl, persistLogo]);
+    void persistLogo(null, previousLogo)
+      .then((persisted) => {
+        if (!persisted && logoRequestIdRef.current === requestId) {
+          setLogoUrl(previousLogo);
+        }
+      })
+      .catch((error: unknown) => {
+        console.error("Failed to remove organization logo", error);
+        if (logoRequestIdRef.current === requestId) {
+          setLogoUrl(previousLogo);
+        }
+        toast.error(t("Logo.uploadError"));
+      });
+  }, [logoUrl, persistLogo, t]);
 
   const handleCopyLink = useCallback(async () => {
     if (!inviteLink || leavingRef.current) return;
     try {
       await navigator.clipboard.writeText(inviteLink);
       setCopied(true);
-      setTimeout(() => setCopied(false), COPIED_RESET_MS);
+      copiedTimeout.schedule(() => setCopied(false), COPIED_RESET_MS);
     } catch {
       toast.error(t("Invite.linkError"));
     }
-  }, [inviteLink, t]);
+  }, [copiedTimeout, inviteLink, t]);
 
   const handleSendInvites = useCallback(async () => {
     if (!organizationId || !emails.trim() || leavingRef.current) return;
@@ -1121,6 +1167,7 @@ function CreateOrganizationWizardContent({
                         className="ml-auto h-9 shrink-0 transition-colors duration-200"
                         disabled={isCreatingLink || isLeaving}
                         onClick={() => void mintInviteLink()}
+                        aria-label={t("Invite.regenerate")}
                       >
                         <RotateCw className="size-4" />
                         <span className="hidden sm:inline">
