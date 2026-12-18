@@ -18,6 +18,7 @@ import {
   isExpectedAblyChannelLifecycleError,
   safeDetachChannel,
 } from "@/lib/ably/safe-detach-channel";
+import { OPEN_SURFACE_SELECTOR } from "@/lib/utils/is-editable-keyboard-target";
 
 const calendarInvalidationEventSchema = z.object({
   id: z.string().min(1),
@@ -35,6 +36,15 @@ const calendarAccessRevokedEventSchema = z.object({
 
 const CALENDAR_REFRESH_COALESCE_MS = 50;
 const CALENDAR_AUTH_RETRY_MS = 5_000;
+export const RETURN_REFRESH_THROTTLE_MS = 30_000;
+
+/** An open dialog or popover with a field: a refresh could disturb what is typed. */
+function hasOpenInput(): boolean {
+  return Array.from(document.querySelectorAll(OPEN_SURFACE_SELECTOR)).some(
+    (surface) =>
+      surface.querySelector("input, textarea, [contenteditable=true]") !== null,
+  );
+}
 
 function hasSubscribeCapability(
   capability: unknown,
@@ -95,7 +105,9 @@ export function useCalendarRealtime({
     } | null;
     replayPending: boolean;
     needsResync: boolean;
+    returnedAt: number;
   }>({
+    returnedAt: Number.NEGATIVE_INFINITY,
     scope: null,
     replayPending: false,
     needsResync: false,
@@ -351,15 +363,23 @@ export function useCalendarRealtime({
         handleRecovery();
       }
     };
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        handleRecovery();
+    // One return fires both `focus` and `visibilitychange`; the throttle
+    // makes them one refresh.
+    const handleReturn = () => {
+      if (
+        document.visibilityState !== "visible" ||
+        Date.now() - lifecycle.returnedAt < RETURN_REFRESH_THROTTLE_MS ||
+        hasOpenInput()
+      ) {
+        return;
       }
+      lifecycle.returnedAt = Date.now();
+      handleRecovery();
     };
 
-    window.addEventListener("focus", handleRecovery);
+    window.addEventListener("focus", handleReturn);
     window.addEventListener("online", handleRecovery);
-    document.addEventListener("visibilitychange", handleVisibilityChange);
+    document.addEventListener("visibilitychange", handleReturn);
     ably.connection.on(handleConnectionState);
 
     return () => {
@@ -379,9 +399,9 @@ export function useCalendarRealtime({
       syncGeneration += 1;
       clearTimeout(refreshTimeout);
       clearTimeout(retryTimeout);
-      window.removeEventListener("focus", handleRecovery);
+      window.removeEventListener("focus", handleReturn);
       window.removeEventListener("online", handleRecovery);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      document.removeEventListener("visibilitychange", handleReturn);
       ably.connection.off(handleConnectionState);
       detachCalendar();
       if (controlSubscribed) {

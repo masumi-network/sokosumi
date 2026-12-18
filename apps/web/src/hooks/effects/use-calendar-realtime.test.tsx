@@ -267,4 +267,76 @@ describe("useCalendarRealtime", () => {
     expect(replaceMock).toHaveBeenCalledWith("/");
     expect(refreshMock).toHaveBeenCalledTimes(2);
   });
+
+  async function returnToTab() {
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await flushAsync();
+  }
+
+  async function mountCalendar() {
+    renderHook(() =>
+      useCalendarRealtime({
+        currentUserId: USER_ID,
+        workspaceId: WORKSPACE_A,
+        onInvalidated: vi.fn(),
+      }),
+    );
+    await flushAsync();
+  }
+
+  it("refreshes on a return to the tab at most once per 30 seconds", async () => {
+    await mountCalendar();
+
+    await returnToTab();
+    expect(refreshMock).toHaveBeenCalledOnce();
+
+    act(() => {
+      vi.advanceTimersByTime(29_999);
+    });
+    await returnToTab();
+    expect(refreshMock).toHaveBeenCalledOnce();
+
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    await returnToTab();
+    expect(refreshMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["dialog", "input"],
+    ["dialog", "textarea"],
+    ["alertdialog", "input"],
+  ])(
+    "does not refresh on return while a %s with an %s is open",
+    async (role, field) => {
+      await mountCalendar();
+      const surface = document.createElement("div");
+      surface.setAttribute("role", role);
+      surface.append(document.createElement(field));
+      document.body.append(surface);
+
+      await returnToTab();
+      expect(refreshMock).not.toHaveBeenCalled();
+
+      surface.remove();
+      await returnToTab();
+      expect(refreshMock).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("refreshes on return while an open popover has nothing to type in", async () => {
+    await mountCalendar();
+    const details = document.createElement("div");
+    details.setAttribute("role", "dialog");
+    details.append(document.createElement("button"));
+    document.body.append(details);
+
+    await returnToTab();
+    expect(refreshMock).toHaveBeenCalledOnce();
+    details.remove();
+  });
 });
