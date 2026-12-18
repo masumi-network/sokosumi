@@ -45,10 +45,9 @@ test("a user reaches every destination from You", async ({
     ["TikTok Studio", "/tiktok-studio"],
     ["Contacts", "/contacts"],
   ]) {
-    await expect(row(name), `${name} row`).toHaveAttribute(
-      "href",
-      new RegExp(`^${path}\\?(.*&)?from=you(&|$)`),
-    );
+    const href = new URL((await row(name).getAttribute("href")) ?? "", baseURL);
+    expect(href.pathname, `${name} row`).toBe(path);
+    expect(href.searchParams.get("from"), `${name} marker`).toBe("you");
   }
   await expect(row("Notification settings")).toHaveAttribute(
     "href",
@@ -124,7 +123,10 @@ test("a user reaches every destination from You", async ({
       context.waitForEvent("page"),
       row("Contacts").click({ modifiers: ["ControlOrMeta"] }),
     ]);
-    await expect(newTab).toHaveURL(/from=you/);
+    await expect(newTab).toHaveURL(
+      (url) =>
+        url.pathname === "/contacts" && url.searchParams.get("from") === "you",
+    );
     await newTab.close();
     await expect(page).toHaveURL(`${baseURL}/you`);
     await page.goBack();

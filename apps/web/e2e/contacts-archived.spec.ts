@@ -47,7 +47,7 @@ test("a user archives a contact and restores it", async ({
     .getByRole("menuitem", { name: "Archived contacts" })
     .press("Enter");
   await expect(
-    page.getByRole("heading", { name: "Archived contacts" }),
+    page.getByRole("heading", { name: "Archived contacts", level: 2 }),
   ).toBeFocused();
   await expect(page.getByRole("radio", { name: "Companies" })).toHaveCount(0);
   const row = page.getByRole("button", { name: NAME, exact: true });

@@ -56,21 +56,24 @@ test("a user opens an agent's profile from the gallery", async ({
   await search.fill("zebra accounting robot");
   await expect(page.getByText("No agents match your search.")).toBeVisible();
   await expect(card).toHaveCount(0);
+  const status = page.getByRole("status");
+  await expect(status.filter({ hasText: /^No agents match$/ })).toBeAttached();
   await search.fill(agent.name);
-  await expect(
-    page.getByRole("status").filter({ hasText: /agents? match/ }),
-  ).toBeAttached();
+  await expect(status.filter({ hasText: /^1 agent matches$/ })).toBeAttached();
   // The phone section bar writes the hash on the frame after a scroll, and
-  // that write drops a navigation started in the same frame. Tap after it.
-  await card.scrollIntoViewIfNeeded();
-  await page.evaluate(
-    () =>
-      new Promise((resolve) =>
-        requestAnimationFrame(() =>
-          requestAnimationFrame(() => requestAnimationFrame(resolve)),
-        ),
-      ),
-  );
+  // that write drops a navigation started in the same frame. Scroll to the
+  // section and tap once the bar has named it.
+  if (size === "phone") {
+    await page
+      .getByRole("group", { name: "Agent Marketplace" })
+      .evaluate((section) => section.scrollIntoView({ block: "start" }));
+    await expect(
+      page
+        .getByRole("navigation", { name: "Agents sections" })
+        .getByRole("link", { name: "Marketplace" }),
+    ).toHaveAttribute("aria-current", "location");
+    await expect(page).toHaveURL(/#agents-marketplace$/);
+  }
   await card.click();
   await page.waitForURL((url) => /^\/agents\/[^/]+$/.test(url.pathname));
 
