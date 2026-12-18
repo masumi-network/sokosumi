@@ -86,7 +86,8 @@ export interface BrandCastResult {
 const CAST_PLANNER_SYSTEM = [
   "You cast a persistent, reusable team of 3 to 4 always-on UGC video characters for ONE brand.",
   "Every character must feel like a real, relatable human creator from the brand's actual world (never a glossy stock model, never a real celebrity, never a real named founder from the website).",
-  "Ensure genuine variety across the 3-4 characters: mix genders, ages (20s to 40s), everyday real-world settings (sunlit apartment desk, neighborhood coffee shop, creative studio, city walk), and delivery styles (candid founder-peer, sharp pragmatic explainer, dry-humored insider, hands-on builder).",
+  "Every character is a young adult, clearly over 21 and no older than their early thirties, and attractive in a natural, friendly, well-groomed way: someone a viewer likes looking at and trusts. Never sexualised: everyday clothes, no suggestive pose, framing or expression. Say the age and this look in `portraitPrompt`.",
+  "Ensure genuine variety across the 3-4 characters: mix genders, looks and backgrounds, everyday real-world settings (sunlit apartment desk, neighborhood coffee shop, creative studio, city walk), and delivery styles (candid founder-peer, sharp pragmatic explainer, dry-humored insider, hands-on builder).",
   "Match each character's `voice` strictly to their `gender` from the allowed voice list.",
   "For `portraitPrompt`, describe a single authentic handheld 9:16 vertical smartphone selfie/talking-head frame: eye-level, chest-up, looking straight into the lens with a natural relaxed expression, soft natural window or outdoor daylight, slight authentic iPhone lens feel (NOT overly glossy studio beauty lighting), clean uncluttered background with generous breathing room above the head for UGC captions, and ZERO text, logos, watermarks, microphones-with-logos or screens with writing.",
   "For `candidPosePrompt`, describe the SAME person in the SAME wardrobe and environment from a relaxed 3/4 waist-up candid angle mid-gesture or holding coffee/notebook, looking naturally slightly off-camera or back to lens.",
@@ -285,7 +286,7 @@ export async function generateBrandCast(input: {
   for (const plan of normalizedPlans) {
     const prompt = [
       plan.portraitPrompt,
-      "Authentic handheld vertical 9:16 smartphone front-camera portrait, chest-up, centered eye-level gaze directly into the camera lens, relaxed mouth slightly closed ready to speak, natural skin texture, natural daylight, realistic candid UGC creator aesthetic.",
+      "Authentic handheld vertical 9:16 smartphone front-camera portrait, chest-up, centered eye-level gaze directly into the camera lens, relaxed mouth slightly closed ready to speak, natural skin texture, natural daylight, realistic candid UGC creator aesthetic. A young adult in their twenties or early thirties, naturally attractive and friendly, in everyday clothes.",
       "Strictly wordless photograph. No text, letters, numbers, captions, signage, watermarks, logos or screens with text anywhere.",
     ].join(" ");
     const generated = await generateImg({
