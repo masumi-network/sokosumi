@@ -9,6 +9,7 @@ import {
   CheckCheck,
   Coins,
   FlaskConical,
+  Images,
   LifeBuoy,
   ListTodo,
   type LucideIcon,
@@ -171,6 +172,12 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     key: "cmoWaitlist",
     href: "/admin/cmo-waitlist",
     Icon: Ticket,
+    group: "operations",
+  },
+  {
+    key: "referenceLibrary",
+    href: "/admin/reference-library",
+    Icon: Images,
     group: "operations",
   },
   {

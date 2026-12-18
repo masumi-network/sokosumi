@@ -7086,6 +7086,10 @@
             "title": "CMO review (Alexa in the loop)",
             "description": "Review, rewrite, or regenerate upcoming CMO social posts before they ship."
           },
+          "referenceLibrary": {
+            "title": "Reference library",
+            "description": "Review the images Cuso borrows ad styles from, one card at a time or in bulk."
+          },
           "cmoWaitlist": {
             "title": "CMO waitlist",
             "description": "Track CMO.XYZ waitlist signups, referrals, Cuso cards, and VIP skip-the-waitlist invites."
@@ -9239,6 +9243,88 @@
           "facebook": "Facebook",
           "tiktok": "TikTok",
           "youtube": "YouTube"
+        }
+      },
+      "ReferenceLibrary": {
+        "title": "Reference library",
+        "description": "Removed images leave Cuso's style search at once and can be restored.",
+        "loadFailed": "Failed to load the reference library. Try refreshing.",
+        "views": {
+          "label": "View",
+          "review": "Review",
+          "library": "Library"
+        },
+        "filters": {
+          "priority": "Priority",
+          "allPriorities": "All",
+          "kind": "Kind",
+          "allKinds": "All kinds"
+        },
+        "progress": "{reviewed} of {total} reviewed",
+        "sessionCount": "{count} this session",
+        "actions": {
+          "remove": "Remove",
+          "keep": "Keep",
+          "unsure": "Unsure",
+          "undo": "Undo",
+          "restore": "Restore"
+        },
+        "shortcutsHint": "← or J remove · → or K keep · S unsure · U undo",
+        "announce": {
+          "KEPT": "Kept {title}",
+          "REMOVED": "Removed {title}",
+          "UNSURE": "Marked unsure: {title}",
+          "PENDING": "Undone: {title}"
+        },
+        "reviewFailed": "Failed to save the review. The card is back.",
+        "undoFailed": "Failed to undo the review.",
+        "claimFailed": "Failed to load more images.",
+        "loadingCards": "Loading more images…",
+        "emptyTitle": "Nothing left to review at this priority",
+        "emptyDescription": "Other reviewers hold their cards for 15 minutes, so a few may come back later.",
+        "nextPriority": "Review priority {priority}",
+        "imageUnavailable": "Image unavailable",
+        "untitled": "Untitled",
+        "meta": {
+          "usable": "Usable {usable} of 5",
+          "priority": "Priority {priority}",
+          "reviewed": "{status} by {name}, {date}"
+        },
+        "statuses": {
+          "PENDING": "Pending",
+          "KEPT": "Kept",
+          "UNSURE": "Unsure",
+          "REMOVED": "Removed"
+        },
+        "flags": {
+          "in_use": "In use",
+          "low_res": "Low resolution",
+          "extreme_aspect": "Extreme aspect ratio",
+          "doubt_words": "Doubtful description",
+          "unknown_era": "Unknown era",
+          "no_suits": "No fit listed",
+          "duplicate_source": "Duplicate source"
+        },
+        "grid": {
+          "count": "{count, plural, one {# image} other {# images}}",
+          "pagination": "Pages",
+          "previous": "Previous",
+          "next": "Next",
+          "selected": "{count} selected",
+          "clear": "Clear selection",
+          "select": "Select {title}",
+          "open": "Open {title}",
+          "empty": "No images with this status",
+          "removedBy": "Removed by {name}",
+          "done": {
+            "KEPT": "{count, plural, one {# image kept} other {# images kept}}",
+            "REMOVED": "{count, plural, one {# image removed} other {# images removed}}",
+            "UNSURE": "{count, plural, one {# image marked unsure} other {# images marked unsure}}",
+            "PENDING": "{count, plural, one {# image back to pending} other {# images back to pending}}"
+          },
+          "restored": "{count, plural, one {# image restored} other {# images restored}}",
+          "undone": "Undone",
+          "reviewFailed": "Failed to update the images."
         }
       },
       "CmoWaitlist": {

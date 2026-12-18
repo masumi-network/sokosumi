@@ -6874,6 +6874,10 @@
             "title": "CMO-Prüfung (Alexa-In-The-Loop)",
             "description": "Anstehende CMO-Beiträge prüfen, umschreiben oder neu generieren lassen, bevor sie live gehen."
           },
+          "referenceLibrary": {
+            "title": "Referenzbibliothek",
+            "description": "Die Bilder prüfen, aus denen Cuso Anzeigenstile übernimmt, einzeln oder gesammelt."
+          },
           "cmoWaitlist": {
             "title": "CMO-Warteliste",
             "description": "CMO.XYZ-Wartelisten-Anmeldungen, Empfehlungen, Cuso-Karten und VIP-Einladungen verwalten."
@@ -9170,6 +9174,88 @@
           "facebook": "Facebook",
           "tiktok": "TikTok",
           "youtube": "YouTube"
+        }
+      },
+      "ReferenceLibrary": {
+        "title": "Referenzbibliothek",
+        "description": "Entfernte Bilder verlassen Cusos Stilsuche sofort und lassen sich wiederherstellen.",
+        "loadFailed": "Die Referenzbibliothek konnte nicht geladen werden. Bitte neu laden.",
+        "views": {
+          "label": "Ansicht",
+          "review": "Prüfen",
+          "library": "Bibliothek"
+        },
+        "filters": {
+          "priority": "Priorität",
+          "allPriorities": "Alle",
+          "kind": "Art",
+          "allKinds": "Alle Arten"
+        },
+        "progress": "{reviewed} von {total} geprüft",
+        "sessionCount": "{count} in dieser Sitzung",
+        "actions": {
+          "remove": "Entfernen",
+          "keep": "Behalten",
+          "unsure": "Unsicher",
+          "undo": "Rückgängig",
+          "restore": "Wiederherstellen"
+        },
+        "shortcutsHint": "← oder J entfernen · → oder K behalten · S unsicher · U rückgängig",
+        "announce": {
+          "KEPT": "Behalten: {title}",
+          "REMOVED": "Entfernt: {title}",
+          "UNSURE": "Als unsicher markiert: {title}",
+          "PENDING": "Rückgängig gemacht: {title}"
+        },
+        "reviewFailed": "Die Prüfung konnte nicht gespeichert werden. Die Karte ist zurück.",
+        "undoFailed": "Die Prüfung konnte nicht rückgängig gemacht werden.",
+        "claimFailed": "Weitere Bilder konnten nicht geladen werden.",
+        "loadingCards": "Weitere Bilder werden geladen…",
+        "emptyTitle": "Für diese Priorität ist nichts mehr zu prüfen",
+        "emptyDescription": "Andere Prüfende halten ihre Karten 15 Minuten lang, daher kommen später vielleicht noch einige zurück.",
+        "nextPriority": "Priorität {priority} prüfen",
+        "imageUnavailable": "Bild nicht verfügbar",
+        "untitled": "Ohne Titel",
+        "meta": {
+          "usable": "Brauchbar {usable} von 5",
+          "priority": "Priorität {priority}",
+          "reviewed": "{status} von {name}, {date}"
+        },
+        "statuses": {
+          "PENDING": "Offen",
+          "KEPT": "Behalten",
+          "UNSURE": "Unsicher",
+          "REMOVED": "Entfernt"
+        },
+        "flags": {
+          "in_use": "In Verwendung",
+          "low_res": "Niedrige Auflösung",
+          "extreme_aspect": "Extremes Seitenverhältnis",
+          "doubt_words": "Zweifelhafte Beschreibung",
+          "unknown_era": "Unbekannte Epoche",
+          "no_suits": "Keine Eignung angegeben",
+          "duplicate_source": "Doppelte Quelle"
+        },
+        "grid": {
+          "count": "{count, plural, one {# Bild} other {# Bilder}}",
+          "pagination": "Seiten",
+          "previous": "Zurück",
+          "next": "Weiter",
+          "selected": "{count} ausgewählt",
+          "clear": "Auswahl aufheben",
+          "select": "{title} auswählen",
+          "open": "{title} öffnen",
+          "empty": "Keine Bilder mit diesem Status",
+          "removedBy": "Entfernt von {name}",
+          "done": {
+            "KEPT": "{count, plural, one {# Bild behalten} other {# Bilder behalten}}",
+            "REMOVED": "{count, plural, one {# Bild entfernt} other {# Bilder entfernt}}",
+            "UNSURE": "{count, plural, one {# Bild als unsicher markiert} other {# Bilder als unsicher markiert}}",
+            "PENDING": "{count, plural, one {# Bild wieder offen} other {# Bilder wieder offen}}"
+          },
+          "restored": "{count, plural, one {# Bild wiederhergestellt} other {# Bilder wiederhergestellt}}",
+          "undone": "Rückgängig gemacht",
+          "reviewFailed": "Die Bilder konnten nicht aktualisiert werden."
         }
       },
       "CmoWaitlist": {

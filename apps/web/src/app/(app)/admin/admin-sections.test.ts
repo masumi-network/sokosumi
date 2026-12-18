@@ -13,6 +13,16 @@ describe("getVisibleAdminSections", () => {
     );
   });
 
+  it("lists the reference library under operations", () => {
+    expect(getVisibleAdminSections(false)).toContainEqual(
+      expect.objectContaining({
+        key: "referenceLibrary",
+        href: "/admin/reference-library",
+        group: "operations",
+      }),
+    );
+  });
+
   it("hides only the ad evals link when access is denied", () => {
     const sections = getVisibleAdminSections(false);
 
