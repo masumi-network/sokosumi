@@ -16275,12 +16275,10 @@
         },
         "otherTitle": "Alle weiteren Empfehlungen",
         "firstWave": {
-          "title": "Erste Welle",
+          "title": "Prioritätsplan",
           "progress": "{done} von {total} erledigt"
         },
         "focusFilter": {
-          "active": "Gefiltert nach {lever}",
-          "clear": "Filter zurücksetzen",
           "emptyTitle": "Keine offenen Aktionen für {lever}",
           "emptyBody": "Alle Empfehlungen in dieser Kategorie sind bereits erledigt oder verworfen.",
           "showAll": "Alle Aktionen anzeigen",
@@ -16307,6 +16305,8 @@
             "other": "Seitenkorrekturen"
           },
           "pageFilterLabel": "Aktionen nach Seite filtern",
+          "focusFilterLabel": "Schwerpunkt",
+          "allFocusAreas": "Alle Schwerpunkte",
           "allPages": "Alle Seiten",
           "stillOpenBadge": "Noch offen",
           "furtherActions": "{count, plural, one {# weitere Aktion} other {# weitere Aktionen}}",
@@ -17139,6 +17139,10 @@
           "impressions": "{count, plural, one {{value} Impression} other {{value} Impressionen}}",
           "clicks": "{count, plural, one {{value} Klick} other {{value} Klicks}}"
         },
+        "stepReasons": {
+          "highPriority": "Hohe Priorität",
+          "quickFix": "Schnell erledigt"
+        },
         "priorityName": "Priorität im Plan",
         "priority": {
           "high": "Hoch",
@@ -17239,6 +17243,9 @@
           "onHold": "zurückgestellt",
           "actionCount": "{count, plural, =0 {keine offenen Aktionen} one {# Aktion} other {# Aktionen}}"
         },
+        "followPlan": "Folge dem Plan unten, Schritt für Schritt.",
+        "strategyLabel": "Die Strategie",
+        "nextSteps": "Deine nächsten Schritte",
         "executiveSummary": "Kurzfassung",
         "why": {
           "found": "Was das Audit gefunden hat",

@@ -377,6 +377,22 @@ export interface SeoPlanMessageStep extends PlanStep {
   state: "done" | "started" | "open";
 }
 
+/**
+ * Why a step is in the plan, as short tags: the worker rated it high, or every action behind it is low effort.
+ * Both come from the audit's own data; a step with neither shows no tag.
+ */
+export function seoPlanStepReasons(
+  step: Pick<SeoPlanMessageStep, "priority" | "actions">,
+): ("highPriority" | "quickFix")[] {
+  return [
+    step.priority === "high" ? ("highPriority" as const) : null,
+    step.actions.length > 0 &&
+    step.actions.every((action) => action.effort === "low")
+      ? ("quickFix" as const)
+      : null,
+  ].filter((reason) => reason !== null);
+}
+
 function seoPlanStepTarget(
   report: Pick<Report, "id" | "auditPlanAudience">,
   stepIndex: number,
