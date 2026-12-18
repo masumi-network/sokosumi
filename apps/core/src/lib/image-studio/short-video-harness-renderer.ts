@@ -42,7 +42,7 @@ export interface ShortVideoBeatSpec {
   kicker?: string | null;
   /** Where the beat's headline sits; defaults to `"top"` on talking heads so faces stay uncovered. */
   captionPosition?: "top" | "bottom" | null;
-  /** Whether to show the brand logo badge on this beat; defaults `false` on raw UGC beats (`talking_character_clip`, `character_pose`, `ai_video_clip`) and `true` on product proof beats. */
+  /** Whether to show the brand logo badge on this beat; defaults `false` on raw UGC beats (`talking_character_clip`, `ai_video_clip`) and `true` on product proof beats. */
   showLogo?: boolean | null;
   /** Art-directed prompt for `studio_scene` beats (strictly wordless scene). */
   scenePrompt?: string | null;
@@ -58,7 +58,7 @@ export interface ShortVideoBeatSpec {
   siteAsset?: string | null;
   /** Optional vertical scroll start position (`0.0` = top of mobile page, `0.4` = 40% down) for tall portrait `site_capture` beats. */
   scrollStartPct?: number | null;
-  /** Registered Brand Cast pose filename (e.g. `char-candid.png` or `char-full-body.png`) for `character_pose`. */
+  /** Deprecated; rejected in Reels. Retained only to fail loudly if passed. */
   poseAsset?: string | null;
   /** Full 1080x1920 static HTML document for `html_card` beats. */
   html?: string | null;
@@ -95,7 +95,6 @@ export interface RenderShortVideoBeatsInput {
    * the talking beats were sent to HeyGen to cut lip-sync cost in half.
    */
   talkingCharacterClips?: ReadonlyMap<number, Buffer>;
-  portraitPng?: Buffer;
   /** Word-level timestamps from ElevenLabs for synced mobile captions. */
   wordTimings?: readonly { word: string; start: number; end: number }[];
   /** Measured duration of `voiceoverAudio` in seconds (used for audio-sync auditing). */
@@ -209,13 +208,13 @@ export function auditShortVideoAudioSync(input: {
         findings.push({
           severity: "p0",
           code: "talking_beat_silent",
-          message: `Beat ${i + 1} (talking_character_clip, ${startSec}-${endSec}s) has ZERO spoken words inside it (speech ends at ${speechEnd.toFixed(2)}s). Switch this beat to character_pose or site_capture, or move it inside the spoken timeline.`,
+          message: `Beat ${i + 1} (talking_character_clip, ${startSec}-${endSec}s) has ZERO spoken words inside it (speech ends at ${speechEnd.toFixed(2)}s). Switch this beat to ai_video_clip, site_capture, studio_scene, or move it inside the spoken timeline.`,
         });
-      } else if (silentTalkingSec > 0.45) {
+      } else if (silentTalkingSec > 0.2) {
         findings.push({
           severity: "p0",
           code: "talking_beat_overshoots_speech",
-          message: `Beat ${i + 1} (talking_character_clip, ${startSec}-${endSec}s) extends ${silentTalkingSec.toFixed(2)}s past the end of voiceover (${speechEnd.toFixed(2)}s), which makes the presenter appear silent/frozen. Shorten Beat ${i + 1} to end at <= ${speechEnd.toFixed(1)}s or switch it to character_pose/html_card.`,
+          message: `Beat ${i + 1} (talking_character_clip, ${startSec}-${endSec}s) extends ${silentTalkingSec.toFixed(2)}s past the end of voiceover (${speechEnd.toFixed(2)}s), which makes the presenter appear silent/frozen. Shorten Beat ${i + 1} to end at <= ${speechEnd.toFixed(1)}s or switch it to ai_video_clip/site_capture/html_card.`,
         });
       }
     }
@@ -792,8 +791,8 @@ function buildSiteCaptureBeatHtml(input: {
   }
   .bezel {
     flex: 1 1 auto;
-    min-height: 360px;
-    max-height: 540px;
+    min-height: 440px;
+    max-height: 760px;
     border-radius: 28px;
     overflow: hidden;
     border: 2px solid rgba(255, 255, 255, 0.16);
@@ -1016,7 +1015,7 @@ async function renderWebsiteVideoClip(input: {
     Number.isFinite(input.startSec) && input.startSec > 0 ? input.startSec : 0;
   const shouldLoop = input.loop !== false;
   const runClip = async (seekSec: number) => {
-    const scaleCrop = `scale=${SHORT_VIDEO_WIDTH}:${SHORT_VIDEO_HEIGHT}:force_original_aspect_ratio=increase,crop=${SHORT_VIDEO_WIDTH}:${SHORT_VIDEO_HEIGHT},fps=${SHORT_VIDEO_FPS},setpts=PTS-STARTPTS${shouldLoop ? "" : ",tpad=stop_mode=clone:stop_duration=1.0"}`;
+    const scaleCrop = `scale=${SHORT_VIDEO_WIDTH}:${SHORT_VIDEO_HEIGHT}:force_original_aspect_ratio=increase,crop=${SHORT_VIDEO_WIDTH}:${SHORT_VIDEO_HEIGHT},fps=${SHORT_VIDEO_FPS},setpts=PTS-STARTPTS${shouldLoop ? "" : ",tpad=stop_mode=clone:stop_duration=0.08"}`;
     const args = ["-y", "-protocol_whitelist", "file"];
     if (shouldLoop) {
       args.push("-stream_loop", "-1");
@@ -1151,7 +1150,7 @@ export async function renderShortVideoBeats(
   try {
     const renderedBeats: RenderedShortBeat[] = [];
     let talkingVideoPath: string | null = null;
-    if (input.talkingCharacterVideo) {
+    if (input.talkingCharacterVideo?.byteLength) {
       talkingVideoPath = path.join(workDir, "talking-character-master.mp4");
       await writeFile(talkingVideoPath, input.talkingCharacterVideo);
     }
@@ -1169,10 +1168,12 @@ export async function renderShortVideoBeats(
       const talkingClipPath = perBeatClip?.byteLength
         ? path.join(workDir, `talking-beat-${index + 1}.mp4`)
         : talkingVideoPath;
-      const renderedKind =
-        beat.kind === "talking_character_clip" && !talkingClipPath
-          ? "character_pose"
-          : beat.kind;
+      if (beat.kind === "talking_character_clip" && !talkingClipPath) {
+        throw new Error(
+          `Beat ${index + 1} (talking_character_clip) has no lip-sync clip or Brand Cast video. Replace it with ai_video_clip, website_video_clip, site_capture, or studio_scene instead of a still portrait.`,
+        );
+      }
+      const renderedKind = beat.kind;
       const hash = beatCacheKey(
         {
           ...beat,
@@ -1197,9 +1198,7 @@ export async function renderShortVideoBeats(
       let costUsd = 0;
       let modelUsed: string | undefined;
       const isRawUgcBeat =
-        beat.kind === "talking_character_clip" ||
-        beat.kind === "character_pose" ||
-        beat.kind === "ai_video_clip";
+        beat.kind === "talking_character_clip" || beat.kind === "ai_video_clip";
       const showLogoForBeat =
         beat.showLogo !== undefined && beat.showLogo !== null
           ? beat.showLogo
@@ -1208,7 +1207,6 @@ export async function renderShortVideoBeats(
       const overlayWanted =
         beat.kind === "ai_video_clip" ||
         beat.kind === "talking_character_clip" ||
-        beat.kind === "character_pose" ||
         beat.kind === "studio_scene" ||
         beat.kind === "website_video_clip";
       let overlayPath: string | undefined;
@@ -1223,9 +1221,7 @@ export async function renderShortVideoBeats(
           Boolean(input.wordTimings && input.wordTimings.length > 0);
         const captionPosition =
           beat.captionPosition ??
-          (beat.kind === "talking_character_clip" ||
-          beat.kind === "character_pose" ||
-          hasSubtitles
+          (beat.kind === "talking_character_clip" || hasSubtitles
             ? "top"
             : "bottom");
         const overlayHtml = buildOverlayHtml({
@@ -1288,39 +1284,9 @@ export async function renderShortVideoBeats(
           loop: false,
         });
       } else if (renderedKind === "character_pose") {
-        const fallback = beat.kind === "talking_character_clip";
-        const poseName = fallback
-          ? Object.keys(input.assets).find((name) =>
-              /^char-[a-z0-9-]+\.png$/.test(name),
-            )
-          : beat.poseAsset?.trim();
-        const poseBytes =
-          (fallback ? input.portraitPng : undefined) ??
-          (poseName ? input.assets[poseName] : undefined);
-        if (!poseBytes) {
-          throw new Error(
-            fallback
-              ? `Beat ${index + 1} has no lip-sync clip or Brand Cast portrait. Use another beat or register a character pose.`
-              : `Character pose asset "${poseName}" is not registered.`,
-          );
-        }
-        const resized = await sharp(poseBytes)
-          .resize(SHORT_VIDEO_WIDTH, SHORT_VIDEO_HEIGHT, {
-            fit: "cover",
-            position: "top",
-          })
-          .png()
-          .toBuffer();
-        const posePath = path.join(workDir, `beat-${index + 1}-pose.png`);
-        await writeFile(posePath, resized);
-        await renderKenBurnsClip({
-          workDir,
-          imagePath: posePath,
-          outputPath: clipPath,
-          durationSec,
-          zoomDirection: index % 2 === 0 ? "in" : "out",
-          overlayPath,
-        });
+        throw new Error(
+          `Beat ${index + 1} (character_pose) is disabled in Reels. Use talking_character_clip, ai_video_clip, website_video_clip, or site_capture so the presenter never appears as a frozen still photograph.`,
+        );
       } else if (beat.kind === "website_video_clip") {
         const assetName = beat.videoAsset?.trim() ?? "";
         const videoBytes = input.videoAssets?.[assetName];

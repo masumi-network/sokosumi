@@ -64,6 +64,7 @@ import {
   generateShortVideoHeyGenClips,
   type HeyGenClip,
   loadHarnessBrandVideos,
+  planHeyGenClips,
 } from "./cmo-short-video-audio.service";
 
 describe("cmo-short-video-audio.service", () => {
@@ -125,6 +126,20 @@ describe("cmo-short-video-audio.service", () => {
       expect(submitToQueueMock).toHaveBeenCalledTimes(2);
       expect(fetchQueueResultMock).toHaveBeenCalledTimes(2);
       expect(downloadMediaMock).toHaveBeenCalledTimes(3);
+      expect(runFfmpegMock).toHaveBeenCalledWith(
+        expect.arrayContaining(["-af", "apad"]),
+        expect.any(Object),
+      );
+      const sliceArgs = runFfmpegMock.mock.calls[0]?.[0] as string[];
+      expect(sliceArgs.indexOf("-t")).toBeGreaterThan(sliceArgs.indexOf("-i"));
+      const endBeatPlan = planHeyGenClips({
+        voiceoverMp3: input.voiceoverMp3,
+        voiceoverDurationSec: 10,
+        talkingWindows: [{ beatIndex: 2, startSec: 7, durationSec: 3 }],
+        clipCache: new Map(),
+      });
+      const endSlice = [...endBeatPlan.windows.values()][0]!;
+      expect(endSlice.sliceDur).toBeCloseTo(3.45, 2);
     } finally {
       vi.useRealTimers();
     }

@@ -476,7 +476,7 @@ describe("cmo-short-video-harness.service", () => {
       mp4: Buffer.from("static"),
       posterPng: png,
       contactSheetPng: png,
-      beats: [{ kind: "character_pose" }, ...draft.beats.slice(1)],
+      beats: [{ kind: "site_capture" }, ...draft.beats.slice(1)],
       durationSeconds: 12,
       audioSyncAudit: { beats: [], findings: [] },
     });
@@ -679,7 +679,11 @@ describe("cmo-short-video-harness.service", () => {
       .mockResolvedValue({ talkingCharacterClips: clips });
     agentGenerateMock.mockImplementationOnce(async (cfg) => {
       await cfg.tools.draft_video_script.execute(draft);
-      for (let cut = 1; cut <= 3; cut++) {
+      const missingClipCut = (await cfg.tools.render_short_video.execute({
+        review: "Attempt 1 with missing HeyGen clip",
+      })) as { error?: string };
+      expect(missingClipCut.error).toContain("Beat 1");
+      for (let cut = 1; cut <= 2; cut++) {
         await cfg.tools.render_short_video.execute({
           review: "Update overlays",
         });
@@ -702,17 +706,14 @@ describe("cmo-short-video-harness.service", () => {
       },
       prepareAudioAndCharacter: prepare,
     });
-    expect(result.manifest.renders).toBe(3);
+    expect(result.manifest.renders).toBe(2);
     expect(prepare).toHaveBeenCalledTimes(2);
-    expect(renderShortVideoBeatsMock.mock.calls[0]?.[0]).toMatchObject({
-      portraitPng,
-      talkingCharacterClips: new Map(),
-    });
+    expect(renderShortVideoBeatsMock).toHaveBeenCalledTimes(2);
     expect(
-      renderShortVideoBeatsMock.mock.calls[1]?.[0].talkingCharacterClips,
+      renderShortVideoBeatsMock.mock.calls[0]?.[0].talkingCharacterClips,
     ).toEqual(clips);
     expect(
-      renderShortVideoBeatsMock.mock.calls[2]?.[0].talkingCharacterClips,
+      renderShortVideoBeatsMock.mock.calls[1]?.[0].talkingCharacterClips,
     ).toEqual(clips);
   });
 
@@ -831,12 +832,12 @@ describe("cmo-short-video-harness.service", () => {
     });
 
     // Previous behavior, now limited to non-blocking warnings:
-    // timeoutMs = 80s (< PASS2_MIN_REMAINING_SEC = 95s) simulates tight Lambda budget
-    // after Pass 1; even when Claude review flags a p0, prepareStep must force
-    // finalize_video and finalize_video must accept the audio-sync-clean cut.
+    // timeoutMs = 50s (< PASS2_MIN_REMAINING_MS = 95s, > CLAUDE_REVIEW_MIN_REMAINING_SEC = 35s)
+    // simulates tight Lambda budget after Pass 1; when reviewers only report warnings,
+    // prepareStep must force finalize_video and finalize_video must accept the audio-sync-clean cut.
     const result = await runShortVideoPieceHarness({
       ...input,
-      timeoutMs: 80_000,
+      timeoutMs: 50_000,
       reviewFinalVideo: false,
       reviewCreative: async () => ({
         modelId: "anthropic/claude-sonnet-4-6",
@@ -978,7 +979,7 @@ describe("cmo-short-video-harness.service", () => {
     );
   });
 
-  it("strips optional asset: prefixes on siteAsset, poseAsset, and videoAsset refs during script drafting", async () => {
+  it("strips optional asset: prefixes on siteAsset and videoAsset refs during script drafting", async () => {
     const mp4 = Buffer.from("mp4-asset-prefix-ok");
     const poster = await tinyPng("#0d0d0d");
     const sheet = await tinyPng("#1a1a1a");
@@ -1045,9 +1046,10 @@ describe("cmo-short-video-harness.service", () => {
             siteAsset: "asset:site-1.png",
           },
           {
-            kind: "character_pose",
+            kind: "studio_scene",
             durationSec: 3,
-            poseAsset: "asset:char-pose-1.png",
+            scenePrompt:
+              "Close-up hands packing an order at a sunny wooden table.",
           },
           {
             kind: "html_card",
@@ -1080,7 +1082,6 @@ describe("cmo-short-video-harness.service", () => {
       verifiedFacts: ["CMO plans, writes, designs and schedules social posts."],
       assets: {
         "site-1.png": await tinyPng("#111111"),
-        "char-pose-1.png": await tinyPng("#222222"),
       },
       videoAssets: { "video-1.mp4": Buffer.from("mp4-source") },
       renderer: mockRenderer,
@@ -1090,7 +1091,127 @@ describe("cmo-short-video-harness.service", () => {
 
     expect(result.script.beats[0]?.videoAsset).toBe("video-1.mp4");
     expect(result.script.beats[1]?.siteAsset).toBe("site-1.png");
-    expect(result.script.beats[2]?.poseAsset).toBe("char-pose-1.png");
+    expect(result.script.beats[2]?.kind).toBe("studio_scene");
     expect(result.mp4).toEqual(mp4);
+  });
+
+  it("rejects static character_pose presenter photos in Reel scripts", async () => {
+    const { input, draft } = await shortVideoFixture();
+    agentGenerateMock.mockImplementationOnce(async (cfg) => {
+      const drafted = (await cfg.tools.draft_video_script!.execute({
+        ...draft,
+        beats: [
+          {
+            kind: "character_pose",
+            durationSec: 3,
+            poseAsset: "char-mara-candid.png",
+          },
+          ...draft.beats.slice(1),
+        ],
+      })) as { audit: string[] };
+      expect(
+        drafted.audit.some((line) => line.includes("character_pose")),
+      ).toBe(true);
+      await cfg.tools.draft_video_script!.execute(draft);
+      await cfg.tools.render_short_video!.execute({ review: "Clean cut" });
+      await cfg.tools.inspect_visual!.execute({ render: "cut-1.mp4" });
+      await cfg.tools.finalize_video!.execute({
+        rationale: "Live motion only.",
+        review: "Clean.",
+      });
+    });
+
+    const out = await runShortVideoPieceHarness({
+      ...input,
+      assets: {
+        ...input.assets,
+        "char-mara-candid.png": await tinyPng("#333333"),
+      },
+    });
+    expect(out.script.beats.every((b) => b.kind !== "character_pose")).toBe(
+      true,
+    );
+  });
+
+  it("fails render_short_video loudly when a talking beat has no lip-sync clip instead of rendering a still portrait", async () => {
+    const { input, draft } = await shortVideoFixture();
+    const prepareAudioAndCharacter = vi.fn().mockResolvedValue({
+      talkingCharacterClips: new Map(),
+      musicAudio: null,
+      costUsd: 0,
+    });
+
+    agentGenerateMock.mockImplementationOnce(async (cfg) => {
+      await cfg.tools.draft_video_script!.execute({
+        ...draft,
+        beats: [
+          { kind: "talking_character_clip", durationSec: 3 },
+          ...draft.beats.slice(1),
+        ],
+      });
+      const failedRender = (await cfg.tools.render_short_video!.execute({
+        review: "Attempt 1",
+      })) as { error?: string };
+      expect(failedRender.error).toContain("Beat 1");
+      expect(failedRender.error).toContain("still photo");
+      expect(renderShortVideoBeatsMock).not.toHaveBeenCalled();
+
+      await cfg.tools.render_short_video!.execute({
+        beats: draft.beats,
+        review: "Replaced missing talking beat with moving B-roll",
+      });
+      await cfg.tools.inspect_visual!.execute({ render: "cut-1.mp4" });
+      const finalized = (await cfg.tools.finalize_video!.execute({
+        rationale: "Swapped unavailable lip-sync beat cleanly.",
+        review: "No frozen presenter.",
+      })) as { finalized?: boolean };
+      expect(finalized.finalized).toBe(true);
+    });
+
+    const out = await runShortVideoPieceHarness({
+      ...input,
+      talkingCharacterVideo: undefined,
+      brandCharacter: {
+        id: "mara",
+        name: "Mara",
+        role: "Founder",
+        vibe: "direct",
+        voice: "nova",
+        portraitPng: await tinyPng("#444444"),
+      },
+      prepareVoiceover: async () => ({
+        voiceoverAudio: Buffer.from("vo"),
+        durationSeconds: 11,
+        wordTimings: [{ word: "Skip", start: 0.1, end: 0.5 }],
+        sentenceTimings: [{ start: 0, end: 11, text: draft.voiceover }],
+        costUsd: 0.01,
+      }),
+      prepareAudioAndCharacter,
+    });
+    expect(out.manifest.renders).toBe(1);
+    expect(out.script.beats[0]?.kind).not.toBe("talking_character_clip");
+  });
+
+  it("fails inspect_visual immediately when remaining time is below the required reviewer threshold", async () => {
+    const { input, draft } = await shortVideoFixture();
+    const reviewCreative = vi.fn();
+    agentGenerateMock.mockImplementationOnce(async (cfg) => {
+      await cfg.tools.draft_video_script!.execute(draft);
+      await cfg.tools.render_short_video!.execute({ review: "Cut 1" });
+      await cfg.tools.inspect_visual!.execute({ render: "cut-1.mp4" });
+    });
+
+    await expect(
+      runShortVideoPieceHarness({
+        ...input,
+        timeoutMs: 30_000,
+        reviewFinalVideo: false,
+        reviewCreative,
+      }),
+    ).rejects.toMatchObject({
+      name: "CreativeHarnessRunError",
+      message: expect.stringContaining("ran out of time"),
+    });
+    expect(reviewCreative).not.toHaveBeenCalled();
   });
 });

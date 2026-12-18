@@ -113,10 +113,12 @@ export async function sliceAudioWindowMp3(
       [
         "-ss",
         Math.max(0, startSec).toFixed(2),
-        "-t",
-        Math.max(1.2, durationSec).toFixed(2),
         "-i",
         inPath,
+        "-af",
+        "apad",
+        "-t",
+        Math.max(1.2, durationSec).toFixed(2),
         "-acodec",
         "libmp3lame",
         "-b:a",
@@ -202,10 +204,7 @@ export function planHeyGenClips(input: {
       0,
       Math.min(win.startSec, Math.max(0, input.voiceoverDurationSec - 1.2)),
     );
-    const sliceDur = Math.min(
-      win.durationSec + 0.25,
-      Math.max(1.2, input.voiceoverDurationSec - safeStart),
-    );
+    const sliceDur = Math.max(1.2, win.durationSec + 0.45);
     const key = `${audioHash}:${safeStart.toFixed(2)}:${sliceDur.toFixed(2)}`;
     const existing = windows.get(key);
     if (existing) {
@@ -306,7 +305,7 @@ export async function generateShortVideoHeyGenClips(input: {
           {
             message: "Skipped failed Brand Cast HeyGen lip-sync clip for beat",
             why: "Audio slice, fal upload, or HeyGen render threw",
-            fix: "Short video renderer falls back to portrait motion or alternate beat.",
+            fix: "HeyGen clip omitted for this beat; short video harness will retry or replace the beat.",
           },
           { failure: messageSafeErrorFields(error) },
         );
