@@ -16,6 +16,7 @@ import {
 } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
 import { getEnv } from "@/config/env";
+import { cmoProjectName } from "@/helpers/cmo-project-name";
 import {
   hasCmoVipEmailAccess,
   hasCmoVipTableAccess,
@@ -116,11 +117,6 @@ const CMO_ONBOARDING_ROUTE: PresetRoute = {
   capabilities: [...RESEARCH_PART_TOOLS, "read_brand_brain", "read_file"],
   reason: "CMO onboarding: learn the business and build the Brand Brain.",
 };
-
-/** The Project's name in Sokosumi: "CMO.xyz · Acme". */
-export function cmoProjectName(businessName: string): string {
-  return `CMO.xyz · ${businessName}`.slice(0, 120);
-}
 
 /** The Cuso channel's name in Sokosumi: "Cuso - acme.io". */
 export function cmoChannelName(businessName: string): string {

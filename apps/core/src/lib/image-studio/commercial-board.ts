@@ -108,11 +108,10 @@ export function commercialEdit(seconds: CommercialLength) {
           ["obstacle", 84, 8],
           ["hero", 66, 45],
           ["detail", 84, 12],
-          ["demo", 90, 0],
-          ["proof", 90, 0],
+          ["demo", 120, 0],
+          ["proof", 120, 0],
           ["payoff", 108, 6],
-          ["demo", 66, 0],
-          ["card", 90, 0],
+          ["card", 96, 0],
         ];
   let end = 0;
   const timeline = cuts.map(([source, frames, inFrame]) => {

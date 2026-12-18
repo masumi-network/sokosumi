@@ -17,7 +17,7 @@ Install engines once with `pnpm --filter web exec playwright install chromium we
 - **Mock nothing you measure.** `setup.browser.ts` loads `globals.css`. Open the real Radix popover or dialog and await `animation.finished`; read real keyframes. No layout or animation mocks, no fixture server, no retries.
 - **Stub only what cannot run in a browser**, such as a server action that imports Node `crypto`. Browsers seal module namespaces, so use `vi.mock(path, { spy: true })` and keep the module's other exports real.
 - **External requests fail the test.** Setup blocks every other origin and fails on any blocked request. Serve a picture through a command in `vitest.browser.config.mts`.
-- **Wait on a condition** (`findByRole`, `expect.poll`, `animation.finished`), never a sleep or a `force: true` action. `scripts/ci/__tests__/web-e2e.test.ts` rejects one-line `waitForTimeout` and `setTimeout(resolve, ms)` sleeps and `force: true` in Playwright action options; review catches other shapes. A test whose subject is time passing (a stream of renders during a slide, a grace period after touch) marks its sleep with `// elapsed-time: <reason>` on the line above.
+- **Wait on a condition** (`findByRole`, `expect.poll`, `animation.finished`), never a sleep or a `force: true` action. `scripts/ci/__tests__/web-e2e.test.ts` rejects one-line `waitForTimeout` and `setTimeout(resolve, ms)` sleeps and `force: true` in Playwright action options; review catches other shapes. A sleep whose subject is time passing (renders during a slide, a grace period after touch, a click guard with no visible end) is marked `// elapsed-time: <reason>` on the line above.
 - **Converting keeps every assertion.** Same cases, viewports, locales and exact matches; an exact `getByText` that becomes a regex or a narrower disabled check is a weaker test.
 - **Types.** Keep `vitest/browser` imports in files covered by `tsconfig.browser.json`. Loading those types before jest-dom rejects `toHaveTextContent(/re/)` with TS2345. Web's `typecheck` checks both projects separately.
 - **Runner.** Web's Vitest is a separate pnpm variant (its peers include the browser provider). Scripts load `vitest/node` from Web: the root runner with Web's matchers broke `rejects.toThrow` in happy-dom.
@@ -46,7 +46,11 @@ The signed-in pair checks rendered screens. Router prefetch, loading shell timin
 
 An overlay that intercepts a click (the subscription toast over New project) is a product finding: name it in the PR. Pressing Enter instead keeps the journey green and hides the overlap users hit.
 
-The local stack lacks Vercel analytics scripts and working Ably credentials. Disposable users also have no Gravatar. The fixture checks console errors and browser 5xx responses, except for the analytics script 404 and MIME errors, avatar 404 and Ably auth 502 with its console messages. Every HTTP 500 fails.
+Sign-up, the Soko Bot's first chat and three chat journeys run the same way: `onboarding.spec.ts` and `chat-*.spec.ts`. Onboarding reads the emailed code from the disposable database (`createSeededMailbox`). Its stack needs `SOKO_BOT_ENABLED=true`, `SOKO_BOT_RUNTIME_ADAPTER=in-memory` and any `COMPOSIO_API_KEY`; without a key setup silently skips **Give <bot> your inbox and calendar**. Set `owner` with `test.use` to name the seeded user, activate the Organization or add a teammate (`teammatePage`). Only `sokosumi.com` Task links become cards in chat, so a `localhost` link proves nothing about the card read.
+
+On a local stack, check that `apps/web/.env` and `apps/core/.env` do not name a remote database before starting it: `pnpm env:bootstrap` can copy one from the main checkout.
+
+The local stack lacks Vercel analytics scripts and working Ably credentials. Disposable users also have no Gravatar. The fixture checks console errors and browser 5xx responses, except for the analytics script 404 and MIME errors, avatar 404 and Ably auth 502 with its console messages. Every HTTP 500 fails. Journeys with many document loads use `collectPageErrors`, which leaves out the hydration error below 1024px.
 
 ## Run existing Vitest journeys
 

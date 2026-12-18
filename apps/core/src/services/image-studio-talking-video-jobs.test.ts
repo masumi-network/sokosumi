@@ -3102,4 +3102,73 @@ describe("commercial production", () => {
       undefined,
     );
   });
+
+  it("strips the internal CMO.xyz prefix from the commercial on-screen brand", async () => {
+    projectFindUniqueMock.mockResolvedValue({
+      id: "project-1",
+      name: "CMO.xyz · nmkr.io",
+      websiteUrl: "https://nmkr.io/",
+      logo: null,
+      designMdUrl: null,
+      studioBrandLook: { colors: ["#11f250"], fonts: ["Inter"] },
+      contextMd: null,
+      brandBrain: null,
+    });
+
+    await createCommercialVideoJob(request);
+
+    expect(filmMocks.renderCommercial.mock.calls[0]?.[0]).toMatchObject({
+      brand: "nmkr.io",
+    });
+  });
+
+  it("derives the 30s commercial narration limit from the 21.5s payoff start", async () => {
+    timeSpokenWordsMock.mockResolvedValueOnce([
+      { text: "Twenty", start: 0.1, end: 20.5 },
+    ]);
+    speakVoiceoverMock.mockResolvedValueOnce({
+      bytes: new Uint8Array([1, 2, 3]),
+      costUsd: 0.01,
+      durationSeconds: 20.5,
+      sentences: [],
+    });
+
+    await createCommercialVideoJob({ ...request, durationSeconds: 30 });
+    expect(filmMocks.renderCommercial).toHaveBeenCalledOnce();
+
+    const logged = expectCoreLog(
+      "warn",
+      "An image generation failed before it was sent",
+    );
+    timeSpokenWordsMock.mockResolvedValueOnce([
+      { text: "Too", start: 0.1, end: 21.6 },
+    ]);
+    speakVoiceoverMock.mockResolvedValueOnce({
+      bytes: new Uint8Array([1, 2, 3]),
+      costUsd: 0.01,
+      durationSeconds: 21.6,
+      sentences: [],
+    });
+
+    const rejected = await createCommercialVideoJob({
+      ...request,
+      durationSeconds: 30,
+      idempotencyKey: "commercial:too-long-01",
+    });
+    expect(rejected).toMatchObject({
+      status: "FAILED",
+      failureReason: "voice_unavailable",
+    });
+    expect(logged[0]?.event.imageJobs).toEqual([
+      expect.objectContaining({
+        id: "job-1",
+        failureReason: "voice_unavailable",
+        commercialErrorCode: "narration_too_long",
+        commercialPrep: {
+          stage: "voice_limit",
+          code: "narration_too_long",
+        },
+      }),
+    ]);
+  });
 });
