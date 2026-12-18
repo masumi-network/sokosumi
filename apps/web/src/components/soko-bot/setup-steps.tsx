@@ -1,7 +1,8 @@
 "use client";
 
+import { Bot } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { Ref } from "react";
+import { type Ref, useState } from "react";
 import { BotFace } from "@/components/soko-bot/bot-face";
 import { cn } from "@/lib/utils";
 
@@ -55,8 +56,8 @@ export function SokoBotSetupSteps({ current }: { current: 1 | 2 | 3 }) {
 }
 
 /**
- * The top of every setup step: the bot's face in one place (an empty disc
- * until a picture is picked), then the step's heading and hint.
+ * The top of every setup step: the bot's face in one place (a disc with a bot
+ * icon until a picture is picked), then the step's heading and hint.
  */
 export function SokoBotSetupHeader({
   imageUrl = null,
@@ -81,20 +82,17 @@ export function SokoBotSetupHeader({
 }) {
   return (
     <header className="flex flex-col items-center gap-4 text-center">
-      {faceless ? null : imageUrl || seed ? (
+      {faceless ? null : imageUrl ? (
+        <SetupFacePicture key={imageUrl} imageUrl={imageUrl} />
+      ) : seed ? (
         <BotFace
-          imageUrl={imageUrl}
-          seed={seed ?? ""}
+          imageUrl={null}
+          seed={seed}
           orbSize={192}
-          className={cn("size-24 rounded-full", imageUrl && "border")}
+          className="size-24 rounded-full"
         />
       ) : (
-        <span
-          className={cn(
-            "bg-muted size-24 rounded-full",
-            loading && "animate-pulse",
-          )}
-        />
+        <EmptyFaceDisc loading={loading} />
       )}
       <div className="flex flex-col gap-2">
         <h1
@@ -107,5 +105,43 @@ export function SokoBotSetupHeader({
         <p className="text-muted-foreground text-sm text-pretty">{hint}</p>
       </div>
     </header>
+  );
+}
+
+// A bare grey disc read as a picture that failed to load.
+function EmptyFaceDisc({ loading = false }: { loading?: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "bg-muted text-muted-foreground flex size-24 items-center justify-center rounded-full",
+        loading && "animate-pulse",
+      )}
+    >
+      <Bot className="size-10" strokeWidth={1.5} />
+    </span>
+  );
+}
+
+/** The bot icon disc holds the spot until the picture loads, then it fades in. */
+function SetupFacePicture({ imageUrl }: { imageUrl: string }) {
+  const [loaded, setLoaded] = useState(false);
+  return (
+    <span className="relative size-24">
+      <EmptyFaceDisc />
+      <img
+        // A cached picture can finish before hydration, so onLoad never fires.
+        ref={(image) => {
+          if (image?.complete && image.naturalWidth > 0) setLoaded(true);
+        }}
+        src={imageUrl}
+        alt=""
+        onLoad={() => setLoaded(true)}
+        className={cn(
+          "absolute inset-0 size-24 rounded-full border object-cover transition-opacity duration-300 motion-reduce:transition-none",
+          loaded ? "opacity-100" : "opacity-0",
+        )}
+      />
+    </span>
   );
 }

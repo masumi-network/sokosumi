@@ -16,14 +16,22 @@ export function getFileNameFromUrl(url: string): string | null {
   }
 }
 
-export function buildFaviconCandidates(rawUrl: string): string[] {
+/**
+ * Favicon URLs to try in order. `siteOnly` keeps to the site's own files:
+ * Google's service answers a missing icon with a stock globe, not an error.
+ */
+export function buildFaviconCandidates(
+  rawUrl: string,
+  { siteOnly = false }: { siteOnly?: boolean } = {},
+): string[] {
   try {
     const u = new URL(rawUrl);
     const base = `${u.protocol}//${u.hostname}`;
     const host = u.hostname;
+    const own = [`${base}/favicon.ico`, `${base}/favicon.png`];
+    if (siteOnly) return own;
     return [
-      `${base}/favicon.ico`,
-      `${base}/favicon.png`,
+      ...own,
       `https://www.google.com/s2/favicons?domain=${host}&sz=64`,
       `https://icons.duckduckgo.com/ip3/${host}.ico`,
     ];

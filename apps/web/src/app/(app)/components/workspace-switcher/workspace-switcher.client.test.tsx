@@ -102,7 +102,14 @@ function trigger(placement: "sidebar" | "drawer" | "top-bar") {
 function menuItems(): string[] {
   return within(screen.getByRole("menu"))
     .getAllByRole("menuitem")
-    .map((item) => item.textContent ?? "");
+    .map((item) => {
+      // What a screen reader hears: the logo's initial is decorative.
+      const copy = item.cloneNode(true) as HTMLElement;
+      for (const hidden of copy.querySelectorAll('[aria-hidden="true"]')) {
+        hidden.remove();
+      }
+      return copy.textContent ?? "";
+    });
 }
 
 describe("WorkspaceSwitcherProvider", () => {
