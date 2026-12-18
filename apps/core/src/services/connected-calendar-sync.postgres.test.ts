@@ -1358,7 +1358,12 @@ describe.runIf(enabled)("connected calendar sync", () => {
 
     it("syncs a notified calendar once after the wait, and a burst is one read", async () => {
       provider.set(connection, [event("a")]);
-      const { followed, sleeps } = notified();
+      // The wait ends once the whole burst is in, as the real 10 s wait does.
+      let burstIn = () => {};
+      const burst = new Promise<void>((resolve) => {
+        burstIn = resolve;
+      });
+      const { followed, sleeps } = notified(true, () => burst);
       await followed.sync(UNTIMED);
       announceMeetingsChanged.mockClear();
       provider.set(connection, [event("a", { title: "Moved" })]);
@@ -1375,6 +1380,7 @@ describe.runIf(enabled)("connected calendar sync", () => {
       expect(
         await followed.noteChange(composioAccountId, "googlecalendar"),
       ).toBe(false);
+      burstIn();
       await vi.waitFor(async () =>
         expect(await titles()).toEqual([["a", "Moved"]]),
       );
