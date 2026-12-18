@@ -1,4 +1,5 @@
 import {
+  getSokoBotIntegrationProvider,
   isSokoBotEmailProvider,
   SOKO_BOT_SANDBOX_CAPABILITIES,
 } from "@sokosumi/soko-bot";
@@ -19,6 +20,8 @@ import { proactiveGate } from "@/services/soko-bot-proactive.service";
 const DAYS = 30;
 
 export interface SokoBotAutomationCheck {
+  /** Stable per check (`schedule:<id>`, `integration:<provider>`); names can repeat. */
+  id: string;
   /** `standup`, `weekly-wrap`, `mail`, or `schedule` for an owner's own. */
   key: string;
   name: string;
@@ -161,6 +164,7 @@ export async function sokoBotAutomationChecks(
       where: { sokoBotId, enabled: true },
       orderBy: { nextRunAt: "asc" },
       select: {
+        id: true,
         name: true,
         systemKey: true,
         lastRunAt: true,
@@ -169,7 +173,7 @@ export async function sokoBotAutomationChecks(
     }),
     prisma.sokoBotIntegration.findMany({
       where: { sokoBotId, status: "ACTIVE" },
-      select: { provider: true, cursor: true, lastIngestAt: true },
+      select: { provider: true, name: true, cursor: true, lastIngestAt: true },
     }),
     prisma.sokoBotTurn.findFirst({
       where: { sokoBotId, source: { in: ["SCHEDULE", "EVENT", "INGEST"] } },
@@ -179,6 +183,7 @@ export async function sokoBotAutomationChecks(
   ]);
 
   const items: SokoBotAutomationCheck[] = schedules.map((schedule) => ({
+    id: `schedule:${schedule.id}`,
     key: schedule.systemKey ?? "schedule",
     name: schedule.name,
     lastRunAt: schedule.lastRunAt?.toISOString() ?? null,
@@ -186,7 +191,18 @@ export async function sokoBotAutomationChecks(
     late: schedule.nextRunAt.getTime() < now - CHECK_GRACE_MS,
   }));
 
-  for (const integration of integrations) {
+  // The owner knows "Google Calendar", not the toolkit id.
+  function appName(integration: (typeof integrations)[number]): string {
+    return (
+      integration.name ??
+      getSokoBotIntegrationProvider(integration.provider)?.name ??
+      integration.provider
+    );
+  }
+  const apps = [...integrations].sort((a, b) =>
+    appName(a).localeCompare(appName(b)),
+  );
+  for (const integration of apps) {
     const cursor =
       integration.cursor && typeof integration.cursor === "object"
         ? (integration.cursor as Record<string, unknown>)
@@ -196,8 +212,10 @@ export async function sokoBotAutomationChecks(
       (typeof cursor.lastIngestAt === "string" ? cursor.lastIngestAt : null);
     const isMail = isSokoBotEmailProvider(integration.provider);
     items.push({
+      // A bot connects each provider once.
+      id: `integration:${integration.provider}`,
       key: isMail ? "mail" : "calendar",
-      name: integration.provider,
+      name: appName(integration),
       lastRunAt,
       nextRunAt: null,
       // Mail is pulled hourly by the ingest cron. A calendar is read by the

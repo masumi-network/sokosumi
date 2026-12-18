@@ -20,6 +20,7 @@ describe("AutomationChecks", () => {
           lastSelfStartedAt: "2026-11-08T08:00:00Z",
           items: [
             {
+              id: "schedule:standup",
               key: "standup",
               name: "Daily stand-up",
               lastRunAt: "2026-11-08T07:00:00Z",
@@ -34,5 +35,28 @@ describe("AutomationChecks", () => {
     for (const call of relativeTime.mock.calls as unknown as unknown[][]) {
       expect(call[1]).toBe(NOW);
     }
+  });
+
+  // The test console guard fails on React's duplicate-key warning.
+  it("keeps two checks with the same name apart", () => {
+    const check = {
+      key: "mail",
+      name: "Mail",
+      lastRunAt: null,
+      nextRunAt: null,
+      late: false,
+    };
+    const { getAllByText } = render(
+      <AutomationChecks
+        checks={{
+          lastSelfStartedAt: null,
+          items: [
+            { ...check, id: "integration:gmail" },
+            { ...check, id: "integration:outlook" },
+          ],
+        }}
+      />,
+    );
+    expect(getAllByText("Mail")).toHaveLength(2);
   });
 });

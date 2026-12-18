@@ -45,13 +45,13 @@ describe("sokoBotAutomationChecks", () => {
     expect(checks.items).toEqual([
       expect.objectContaining({
         key: "mail",
-        name: "gmail",
+        name: "Gmail",
         lastRunAt: recent.toISOString(),
         late: false,
       }),
       expect.objectContaining({
         key: "calendar",
-        name: "googlecalendar",
+        name: "Google Calendar",
         lastRunAt: recent.toISOString(),
         late: false,
       }),
@@ -70,6 +70,97 @@ describe("sokoBotAutomationChecks", () => {
     expect(checks.items.map((item) => [item.key, item.late])).toEqual([
       ["mail", true],
       ["calendar", false],
+    ]);
+  });
+
+  it("names each app as the owner knows it, not by its id", async () => {
+    integrationFindManyMock.mockResolvedValue([
+      { provider: "github", name: "GitHub", cursor: null, lastIngestAt: null },
+      { provider: "outlook", name: null, cursor: null, lastIngestAt: null },
+      { provider: "someapp", name: null, cursor: null, lastIngestAt: null },
+    ]);
+
+    const checks = await sokoBotAutomationChecks("bot-1");
+
+    expect(checks.items.map((item) => item.name)).toEqual([
+      "GitHub",
+      "Outlook",
+      "someapp",
+    ]);
+  });
+
+  it("lists connected apps by name, A to Z, after the schedules", async () => {
+    scheduleFindManyMock.mockResolvedValue([
+      {
+        id: "sched-1",
+        name: "Zebra report",
+        systemKey: null,
+        lastRunAt: null,
+        nextRunAt: new Date("2026-12-07T09:00:00Z"),
+      },
+    ]);
+    integrationFindManyMock.mockResolvedValue([
+      {
+        provider: "twitter",
+        name: "Twitter",
+        cursor: null,
+        lastIngestAt: null,
+      },
+      {
+        provider: "linkedin",
+        name: "LinkedIn",
+        cursor: null,
+        lastIngestAt: null,
+      },
+      {
+        provider: "googlecalendar",
+        name: null,
+        cursor: null,
+        lastIngestAt: null,
+      },
+      { provider: "github", name: "GitHub", cursor: null, lastIngestAt: null },
+    ]);
+
+    const checks = await sokoBotAutomationChecks("bot-1");
+
+    expect(checks.items.map((item) => item.name)).toEqual([
+      "Zebra report",
+      "GitHub",
+      "Google Calendar",
+      "LinkedIn",
+      "Twitter",
+    ]);
+  });
+
+  it("gives each check an id that does not depend on its name", async () => {
+    scheduleFindManyMock.mockResolvedValue([
+      {
+        id: "sched-1",
+        name: "Notes",
+        systemKey: null,
+        lastRunAt: null,
+        nextRunAt: new Date(Date.now() + 60_000),
+      },
+      {
+        id: "sched-2",
+        name: "Notes",
+        systemKey: null,
+        lastRunAt: null,
+        nextRunAt: new Date(Date.now() + 60_000),
+      },
+    ]);
+    integrationFindManyMock.mockResolvedValue([
+      { provider: "gmail", name: "Mail", cursor: null, lastIngestAt: null },
+      { provider: "outlook", name: "Mail", cursor: null, lastIngestAt: null },
+    ]);
+
+    const checks = await sokoBotAutomationChecks("bot-1");
+
+    expect(checks.items.map((item) => item.id)).toEqual([
+      "schedule:sched-1",
+      "schedule:sched-2",
+      "integration:gmail",
+      "integration:outlook",
     ]);
   });
 });
