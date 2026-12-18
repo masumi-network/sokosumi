@@ -77,7 +77,7 @@ test("a user opens an agent's profile from the gallery", async ({
   // Gutter: measured from the main content area, not the window, so an open
   // sidebar cannot stand in for the page's own margin.
   const title = page.getByRole("heading", { level: 1, name: agent.name });
-  await expect(title).toBeVisible({ timeout: 30_000 });
+  await expect(title).toBeVisible();
   const mainBox = (await page.locator("main[data-app-main]").boundingBox())!;
   const titleBox = (await title.boundingBox())!;
   expect(titleBox.x - mainBox.x).toBeGreaterThanOrEqual(GUTTER);
