@@ -88,6 +88,7 @@ import {
   cmoPieceSlides,
   cmoPieceTakesStyle,
   listCmoMediaJobs,
+  SHORT_VIDEO_HARNESS_MIN_H1_BUDGET_MS,
 } from "@/services/cmo-media-maker.service";
 import {
   cmoMonthCalendarDue,
@@ -2499,6 +2500,18 @@ export function retryOwedCmoScopes(
   harnessChain?: CreativeHarnessChainBudget,
 ): Promise<void> {
   return serializeCmoPass(cuso.sokoBotId, async () => {
+    // Checked after the pass lock: a chain too short to start a video would
+    // skip it, and acknowledging the scope then would lose it. It stays owed
+    // for the next sync.
+    if (
+      harnessChain &&
+      harnessChain.startedAtMs +
+        (harnessChain.lambdaBudgetMs ?? CREATIVE_HARNESS_LAMBDA_BUDGET_MS) -
+        Date.now() <
+        SHORT_VIDEO_HARNESS_MIN_H1_BUDGET_MS
+    ) {
+      return;
+    }
     const prefix = owedPrefix(cuso.sokoBotId);
     const owed = await prisma.syncMetadata.findMany({
       where: {
@@ -2710,8 +2723,20 @@ function syncStepFailed<T>(fallback: T, step: string): (error: unknown) => T {
 export async function syncCmoProduction(
   shouldContinue: () => boolean = () => true,
   now: Date = new Date(),
+  invocation: { startedAtMs: number; deadlineMs?: number } = {
+    startedAtMs: Date.now(),
+  },
 ): Promise<{ checked: number; skipped: number }> {
-  const syncStartedAtMs = Date.now();
+  // Harness work runs past the sweep, so its budget starts with the request
+  // (before teardown) and ends no later than the sync's own deadline.
+  const harnessChain: CreativeHarnessChainBudget = {
+    startedAtMs: invocation.startedAtMs,
+    localJobsStarted: 0,
+    lambdaBudgetMs: Math.min(
+      CREATIVE_HARNESS_SYNC_LAMBDA_BUDGET_MS,
+      (invocation.deadlineMs ?? Infinity) - invocation.startedAtMs,
+    ),
+  };
   await pauseSeoAuditsOfEndedCusos();
   // A hiring strategy left short gets its next finish turn (or its fit).
   await import("@/services/cmo-strategy.service")
@@ -2743,11 +2768,6 @@ export async function syncCmoProduction(
       await keepCmoRhythmsWithRunner(cuso);
       // The retry shares the sync budget: without it a retried scope gets a fresh 240s
       // window that ignores how much of this 800s sync is already spent.
-      const harnessChain = {
-        startedAtMs: syncStartedAtMs,
-        localJobsStarted: 0,
-        lambdaBudgetMs: CREATIVE_HARNESS_SYNC_LAMBDA_BUDGET_MS,
-      };
       await serializeCmoPass(cuso.sokoBotId, async () => {
         await advanceCmoProduction(cuso, undefined, { harnessChain });
       });

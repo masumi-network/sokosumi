@@ -2906,29 +2906,59 @@ describe("syncCmoProduction", () => {
     expect(scopedRuns()).toHaveLength(1);
   });
 
-  it("gives a retried scope the sync's harness budget, not a fresh 240s one", async () => {
-    expectCoreLog("warn", "CMO production did not start");
-    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
-    vi.mocked(findCusoForBot).mockRejectedValueOnce(new Error("down"));
-    await kickCmoProduction("bot-1", { onlyForEntryIds: ["entry-1"] });
-    await Promise.all(vi.mocked(waitUntil).mock.calls.map(([work]) => work));
-    listCusos.mockResolvedValue([cuso([post({ id: "entry-1" })])]);
-    advanceMedia.mockClear();
+  describe("a retried scope's harness budget", () => {
     const syncAt = new Date(NOW.getTime() + 300_000);
-    vi.setSystemTime(syncAt);
-    await syncCmoProduction(() => true, syncAt);
-    // The sync pass, then the retried scope.
-    expect(advanceMedia).toHaveBeenCalledTimes(2);
-    for (const [context] of advanceMedia.mock.calls) {
-      expect(context.harnessChain).toEqual({
+    async function owe() {
+      expectCoreLog("warn", "CMO production did not start");
+      vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      vi.mocked(findCusoForBot).mockRejectedValueOnce(new Error("down"));
+      await kickCmoProduction("bot-1", { onlyForEntryIds: ["entry-1"] });
+      await Promise.all(vi.mocked(waitUntil).mock.calls.map(([work]) => work));
+      listCusos.mockResolvedValue([cuso([post({ id: "entry-1" })])]);
+      advanceMedia.mockClear();
+      vi.setSystemTime(syncAt);
+    }
+
+    it("starts with the request, not the sweep, and ends by the sync deadline", async () => {
+      await owe();
+      // Teardown took 150s; the sync's own deadline is 500s from now.
+      await syncCmoProduction(() => true, syncAt, {
+        startedAtMs: syncAt.getTime() - 150_000,
+        deadlineMs: syncAt.getTime() + 500_000,
+      });
+      // The sync pass, then the retried scope, on one chain.
+      expect(advanceMedia).toHaveBeenCalledTimes(2);
+      for (const [context] of advanceMedia.mock.calls) {
+        expect(context.harnessChain).toEqual({
+          startedAtMs: syncAt.getTime() - 150_000,
+          localJobsStarted: 0,
+          lambdaBudgetMs: 650_000,
+        });
+      }
+    });
+
+    it("stays owed when too little remains to start a video, and the next sync runs it", async () => {
+      await owe();
+      // 500s in: 180s of the 680s budget left, under the 200s a video needs.
+      await syncCmoProduction(() => true, syncAt, {
+        startedAtMs: syncAt.getTime() - 500_000,
+      });
+      expect(advanceMedia).toHaveBeenCalledTimes(1);
+      advanceMedia.mockClear();
+      await syncCmoProduction(() => true, syncAt);
+      expect(advanceMedia).toHaveBeenCalledTimes(2);
+      expect(advanceMedia.mock.calls[1]?.[0].harnessChain).toMatchObject({
         startedAtMs: syncAt.getTime(),
-        localJobsStarted: 0,
         lambdaBudgetMs: CREATIVE_HARNESS_SYNC_LAMBDA_BUDGET_MS,
       });
-    }
+      advanceMedia.mockClear();
+      // Retried once: nothing is owed after it.
+      await syncCmoProduction(() => true, syncAt);
+      expect(advanceMedia).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("points Cuso's rhythms at his runner once the hirer left", async () => {
