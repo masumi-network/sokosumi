@@ -17244,6 +17244,8 @@
           "actionCount": "{count, plural, =0 {no open actions} one {# action} other {# actions}}"
         },
         "followPlan": "Follow the plan below, step by step.",
+        "strategyLabel": "The strategy",
+        "nextSteps": "Your next steps",
         "executiveSummary": "Executive summary",
         "why": {
           "found": "What the audit found",
