@@ -12,6 +12,9 @@ import {
   chat,
   messages,
   overview,
+  PROPOSAL_STATES,
+  type ProposalState,
+  proposalOverview,
   quietOverview,
   seo,
 } from "./fixtures";
@@ -406,6 +409,7 @@ interface FixtureAppProps {
    * busy: a full month, five or six posts a day.
    * quiet: no posts yet, nothing that needs the owner, a long business name.
    * upgraded: Cuso was just moved onto a newer version.
+   * proposal…: the chat's strategy card in each of its states.
    */
   state?:
     | "empty"
@@ -418,7 +422,8 @@ interface FixtureAppProps {
     | "busy"
     | "quiet"
     | "upgraded"
-    | "planning";
+    | "planning"
+    | ProposalState;
 }
 
 const loadCompetitorsForever = () => new Promise<null>(() => {});
@@ -471,8 +476,10 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
   const showAds = ["ads", "budget", "pictures", "calendar", "results"].includes(
     view,
   );
-  const shown =
-    state === "quiet"
+  const proposal = PROPOSAL_STATES.find((known) => known === state);
+  const shown = proposal
+    ? { overview: proposalOverview(proposal), messages }
+    : state === "quiet"
       ? { overview: quietOverview, messages }
       : view === "chat"
         ? chat

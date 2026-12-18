@@ -5,24 +5,6 @@ import { channelInfo, formatMedia } from "./channels";
 
 type Entry = NonNullable<CmoOverview["strategy"]>["calendar"][number];
 
-/** How the calendar marks an entry; the legend uses the same kinds. */
-export type CalendarKind = "post" | "ad" | "article" | "news";
-
-export function calendarKind(
-  entry: Pick<Entry, "format" | "channel">,
-): CalendarKind {
-  const group = channelInfo(entry.channel)?.group;
-  if (group === "ads") return "ad";
-  if (group === "email") return "news";
-  if (group === "search") return "article";
-  if (group === "social") return "post";
-  const text = `${entry.format} ${entry.channel}`.toLowerCase();
-  if (/\bad\b|ads|sponsored/.test(text)) return "ad";
-  if (/newsletter|email/.test(text)) return "news";
-  if (/article|blog|seo|website/.test(text)) return "article";
-  return "post";
-}
-
 /**
  * Social networks Cuso posts to once connected. On TikTok each video waits
  * for the owner's own confirmation.
@@ -135,16 +117,6 @@ export function planWeeks(
     if (weeks.length >= 6) break;
   }
   return weeks;
-}
-
-/** "27 Oct to 21 Nov": the days the plan covers. */
-export function planRange(calendar: Pick<Entry, "date">[]): string | null {
-  const dates = calendar.map((entry) => entry.date).sort();
-  const first = dates[0];
-  const last = dates.at(-1);
-  if (!first || !last) return null;
-  const short = { day: "numeric", month: "short" } as const;
-  return `${formatDay(first, short)} to ${formatDay(last, short)}`;
 }
 
 /** A channel id as people write it: "linkedin" reads "LinkedIn". */
