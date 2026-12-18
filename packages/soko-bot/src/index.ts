@@ -76,6 +76,14 @@ export {
   summarizeReplayRun,
 } from "./decision-receipts.js";
 export {
+  MEMORY_WRITE_RULE,
+  SOKO_BOT_RULES_TO_CHECK_HEADING,
+  SOKO_BOT_UNSEEN_RULE_REVIEWS,
+  SOKO_BOT_UNSEEN_RULES_HEADING,
+  sokoBotCheckedDreamPrompt,
+  sokoBotDreamChecksRules,
+} from "./dream.js";
+export {
   getSokoBotIntegrationProvider,
   isSokoBotEmailProvider,
   SOKO_BOT_INTEGRATION_PROVIDERS,
@@ -98,10 +106,20 @@ export {
   containsSokoBotSensitiveMaterial,
   createEmptySokoBotMemory,
   parseSokoBotMemory,
+  parseSokoBotRule,
   redactSokoBotSensitiveText,
   renderSokoBotMemory,
+  renderSokoBotRule,
+  type SokoBotMemory,
+  type SokoBotRuleEvidence,
   sanitizeSokoBotMemoryMarkdown,
+  settleSokoBotRuleEvidence,
   sokoBotMemoryNotKept,
+  sokoBotRulesToCheck,
+  sokoBotRuleTexts,
+  trustedSokoBotRules,
+  unseenSokoBotRules,
+  withoutSokoBotRuleEvidence,
 } from "./memory.js";
 export {
   assertDirectOwnerScheduleEdit,
@@ -173,6 +191,8 @@ export {
   isRetiredSokoBotSystemSchedule,
   isSokoBotSilentAnswer,
   SOKO_BOT_BRIEF_FORMAT,
+  SOKO_BOT_GOAL_OWNERS,
+  SOKO_BOT_GOAL_OWNERS_SHARED,
   SOKO_BOT_PROACTIVE_RULES,
   SOKO_BOT_SYSTEM_SCHEDULES,
   sokoBotSystemSchedulePrompt,

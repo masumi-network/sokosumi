@@ -30,6 +30,7 @@ import { isCmoSeoReportCase } from "./eval-cmo-seo-report";
 import { isCmoTrendCase } from "./eval-cmo-trends";
 import { CMO_CORRECTION_CASE_ID } from "./eval-cmo-variety";
 import { CONTEXT_ON_DEMAND_SCENARIOS } from "./eval-context-on-demand";
+import { DREAM_SCENARIOS } from "./eval-dream";
 import { MEETING_PREP_SCENARIO } from "./eval-meeting-prep";
 import {
   MOVE_TO_TASK_SCHEDULE_SCENARIO,
@@ -247,6 +248,11 @@ export const EVAL_CASES: readonly EvalCase[] = [
     kind: "standup",
     setup: "week",
   },
+  ...DREAM_SCENARIOS.map((scenario) =>
+    scenario.cusoRhythm
+      ? scenarioCase(scenario, "cmo", "Memory")
+      : scenarioCase(scenario, "soko-bot", "Memory"),
+  ),
   ...CMO_EVAL_CASES,
   ...CMO_SCENARIOS.map((scenario) =>
     isCompetitorEvalCase(scenario.id)

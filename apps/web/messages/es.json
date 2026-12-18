@@ -12799,6 +12799,7 @@
         "size": "Tamaño",
         "updated": "Actualizada",
         "show": "Mostrar notas",
+        "confirmed": "confirmada {count}×",
         "empty": "Aún no hay memoria.",
         "reset": "Restablecer",
         "resetTitle": "¿Restablecer la memoria?",

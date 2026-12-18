@@ -10,6 +10,7 @@ import {
   composeCusoPersona,
   cusoToolDescription,
 } from "../cmo-texts.js";
+import { MEMORY_WRITE_RULE } from "../dream.js";
 import { composeSokoBotPersona, type SokoBotPersona } from "../persona.js";
 import {
   isSokoBotCmoCapability,
@@ -83,6 +84,7 @@ import { cmoV37 } from "./cmo-v37.js";
 import { cmoV38 } from "./cmo-v38.js";
 import { cmoV39 } from "./cmo-v39.js";
 import { cmoV40 } from "./cmo-v40.js";
+import { cmoV41 } from "./cmo-v41.js";
 import { readsContextOnDemand } from "./context-on-demand-skills.js";
 import {
   BUILD_ON_RESULT_RULE,
@@ -148,6 +150,7 @@ import { v42 } from "./v42.js";
 import { v43 } from "./v43.js";
 import { v44 } from "./v44.js";
 import { v45 } from "./v45.js";
+import { v46 } from "./v46.js";
 
 /** Newest last. To iterate, add `vN.ts` and append it here. */
 export const SOKO_BOT_VERSIONS: readonly SokoBotVersion[] = [
@@ -196,6 +199,7 @@ export const SOKO_BOT_VERSIONS: readonly SokoBotVersion[] = [
   v43,
   v44,
   v45,
+  v46,
 ];
 export const DEFAULT_SOKO_BOT_VERSION_ID = "v42";
 
@@ -240,6 +244,7 @@ export const SOKO_BOT_PRODUCT_VERSIONS: readonly SokoBotVersion[] = [
   cmoV38,
   cmoV39,
   cmoV40,
+  cmoV41,
   ...CMO_MODEL_TRIALS,
 ];
 /** The Cuso version a new hire starts on. */
@@ -580,6 +585,7 @@ export function composeSystemPrompt(
     ...(version.declineOptionsV2 ? [DECLINE_OPTIONS_V2_RULE] : []),
     ...(version.buildOnResult ? [BUILD_ON_RESULT_RULE] : []),
     ...(version.ownerCloseoutHygiene ? [OWNER_CLOSEOUT_HYGIENE_RULE] : []),
+    ...(version.dreamChecks ? [MEMORY_WRITE_RULE] : []),
     ...(version.leanCloseoutAndGrounding
       ? [LEAN_CLOSEOUT_AND_GROUNDING_RULE]
       : []),

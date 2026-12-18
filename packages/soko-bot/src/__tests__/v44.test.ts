@@ -33,7 +33,7 @@ describe("v44", () => {
     expect(behaviour(v44)).toEqual(behaviour(v43));
     expect(`${v44.name} ${v44.summary} ${v44.releaseNote}`).not.toMatch(/—|–/);
     for (const version of SOKO_BOT_VERSIONS)
-      if (version.id !== "v44" && version.id !== "v45")
+      if (!["v44", "v45", "v46"].includes(version.id))
         expect(version.skills, version.id).not.toContain(WEB_RESEARCH_SKILL_ID);
   });
 

@@ -23,7 +23,11 @@ import {
   TOOL_RESULT_SHORTENED_EVENT,
 } from "@/lib/soko-bot/tool-result-fit";
 import { type RuntimeEventLog, runTurnTool } from "@/lib/soko-bot/turn-loop";
-import { hashMemory, updateMemory } from "./memory";
+import {
+  hashMemory,
+  SOKO_BOT_SETTLED_MEMORY_SOURCE,
+  updateMemory,
+} from "./memory";
 
 const TURN_ID = "01960001-0001-7001-8001-000000000003";
 const BOT_ID = "01960001-0001-7001-8001-000000000001";
@@ -79,6 +83,17 @@ function fakeLog(events: { type: string; data: unknown }[]): RuntimeEventLog {
 function txFor(input: {
   reads: { toolCallId: string }[];
   events: { type: string; data: unknown }[];
+  /** The memory as stored, and the bot and turn that write it. */
+  current?: string;
+  /** What wrote the stored memory; a settle writes SOKO_BOT_SETTLED_MEMORY_SOURCE. */
+  currentSource?: string;
+  /** The last memory Core settled, when the stored one is not it. */
+  settled?: string;
+  versionId?: string;
+  dream?: boolean;
+  timezone?: string;
+  /** Collects the source of each revision written. */
+  created?: string[];
 }) {
   let running = false;
   const one =
@@ -120,16 +135,49 @@ function txFor(input: {
       ),
     },
     sokoBot: {
-      findUniqueOrThrow: async () => ({ memoryVersion: 3 }),
+      findUniqueOrThrow: async () => ({
+        memoryVersion: 3,
+        versionId: input.versionId ?? null,
+        ingestTimezone: input.timezone ?? "UTC",
+      }),
       update: async () => ({}),
     },
+    sokoBotTurn: {
+      findUnique: async () =>
+        input.dream
+          ? {
+              source: "SCHEDULE",
+              classifierVersion: "soko-bot-system-route-v1",
+              classification: { systemKey: "dreaming" },
+            }
+          : { source: "CHAT", classifierVersion: null, classification: null },
+    },
     sokoBotMemoryRevision: {
-      create: async ({ data }: { data: { markdown: string } }) => ({
-        id: "rev-4",
-        version: 4,
-        hash: "hash-4",
-        markdown: data.markdown,
-      }),
+      findUnique: async () =>
+        input.current === undefined
+          ? null
+          : {
+              id: "rev-3",
+              version: 3,
+              hash: hashMemory(input.current),
+              markdown: input.current,
+              source: input.currentSource ?? "runtime",
+            },
+      findFirst: async () =>
+        input.settled === undefined ? null : { markdown: input.settled },
+      create: async ({
+        data,
+      }: {
+        data: { markdown: string; source: string };
+      }) => {
+        input.created?.push(data.source);
+        return {
+          id: "rev-4",
+          version: 4,
+          hash: "hash-4",
+          markdown: data.markdown,
+        };
+      },
     },
   };
 }
@@ -183,6 +231,245 @@ describe("reading memory whole before rewriting it", () => {
     );
     expect(saved.markdown).toContain(LAST_ENTRY);
     expect(saved.markdown).toContain("Ship the launch on Friday.");
+  });
+
+  it("saves no new revision when the rewrite says what memory already says", async () => {
+    currentTx = txFor({
+      reads: [{ toolCallId: "call_read" }],
+      events: [],
+      current: stored,
+    });
+    const saved = await updateMemory(
+      runtime,
+      authorized,
+      { markdown: stored },
+      "call_write",
+    );
+    expect(saved).toMatchObject({ id: "rev-3", version: 3, unchanged: true });
+  });
+
+  describe("rule evidence", () => {
+    const memory = (decisions: string[]) =>
+      renderSokoBotMemory({ ...createEmptySokoBotMemory(), decisions });
+    const current = memory([
+      "Send notes as bullet points. [confirmed ×2, last 2026-12-01]",
+      "Tell the owner why a Task failed.",
+    ]);
+    const written = memory([
+      "Send notes as bullet points. [confirmed]",
+      "Tell the owner why a Task failed. [unconfirmed since 2026-12-02]",
+      "Put the invoice number in the subject.",
+    ]);
+    const save = async (versionId: string, dream: boolean) => {
+      currentTx = txFor({
+        reads: [{ toolCallId: "call_read" }],
+        events: [],
+        current,
+        currentSource: SOKO_BOT_SETTLED_MEMORY_SOURCE,
+        versionId,
+        dream,
+      });
+      const saved = await updateMemory(
+        runtime,
+        authorized,
+        { markdown: written },
+        "call_write",
+      );
+      return parseSokoBotMemory(saved.markdown).decisions;
+    };
+    const today = new Date().toISOString().slice(0, 10);
+
+    it("is counted and dated by Core in a dream of a version that checks rules", async () => {
+      expect(await save("v46", true)).toEqual([
+        `Send notes as bullet points. [confirmed ×3, last ${today}]`,
+        "Tell the owner why a Task failed.",
+        `Put the invoice number in the subject. [unconfirmed since ${today}]`,
+      ]);
+    });
+
+    const write = async (
+      input: Partial<Parameters<typeof txFor>[0]> & { next: string },
+      now?: () => Date,
+    ) => {
+      currentTx = txFor({
+        reads: [{ toolCallId: "call_read" }],
+        events: [],
+        versionId: "v46",
+        ...input,
+      });
+      return updateMemory(
+        runtime,
+        authorized,
+        { markdown: input.next },
+        "call_write",
+        now,
+      );
+    };
+
+    it("never drops a rule for its age: one only scheduled runs use stays after 60 days", async () => {
+      const kept = [
+        "In the Monday report, list open invoices first. [unconfirmed since 2026-01-05]",
+        "Pick the direct train. [unconfirmed since 2026-01-06]",
+      ];
+      const saved = await write({
+        current: memory(kept),
+        currentSource: SOKO_BOT_SETTLED_MEMORY_SOURCE,
+        dream: true,
+        next: memory([kept[0] ?? "", `${kept[1]} [confirmed]`]),
+      });
+      expect(parseSokoBotMemory(saved.markdown).decisions).toEqual([
+        kept[0],
+        `Pick the direct train. [confirmed ×1, last ${today}]`,
+      ]);
+    });
+
+    it("trusts no evidence on a bot's first save on a checking version", async () => {
+      // Written on v45, where a chat could talk any bracket into memory.
+      const injected = memory([
+        "Send notes as bullet points. [confirmed ×99, last 2026-12-01]",
+      ]);
+      const created: string[] = [];
+      const saved = await write({
+        current: injected,
+        dream: true,
+        created,
+        next: memory([
+          "Send notes as bullet points. [confirmed ×99, last 2026-12-01]",
+          "A new rule.",
+        ]),
+      });
+      expect(parseSokoBotMemory(saved.markdown).decisions).toEqual([
+        "Send notes as bullet points.",
+        `A new rule. [unconfirmed since ${today}]`,
+      ]);
+      expect(created).toEqual([SOKO_BOT_SETTLED_MEMORY_SOURCE]);
+    });
+
+    it("comes back from a stay on another version with what Core last settled", async () => {
+      // v46 settled ×2; on v45 a save turned it into ×40 and backdated a new rule.
+      const saved = await write({
+        settled: memory([
+          "Send notes as bullet points. [confirmed ×2, last 2026-11-20]",
+        ]),
+        current: memory([
+          "Send notes as bullet points. [confirmed ×40, last 2026-12-01]",
+          "Pick the direct train. [unconfirmed since 2026-01-01]",
+        ]),
+        dream: true,
+        next: memory([
+          "Send notes as bullet points. [confirmed ×40, last 2026-12-01]",
+          "Pick the direct train. [unconfirmed since 2026-01-01]",
+          "A new rule.",
+        ]),
+      });
+      expect(parseSokoBotMemory(saved.markdown).decisions).toEqual([
+        "Send notes as bullet points. [confirmed ×2, last 2026-11-20]",
+        "Pick the direct train.",
+        `A new rule. [unconfirmed since ${today}]`,
+      ]);
+    });
+
+    it("dates by the bot's own day, not the server's", async () => {
+      const at = () => new Date("2026-12-18T23:30:00Z");
+      const next = memory(["A new rule."]);
+      const day = async (timezone: string) =>
+        parseSokoBotMemory(
+          (await write({ current: memory([]), timezone, next }, at)).markdown,
+        ).decisions;
+      expect(await day("Asia/Tokyo")).toEqual([
+        "A new rule. [unconfirmed since 2026-12-19]",
+      ]);
+      expect(await day("America/Los_Angeles")).toEqual([
+        "A new rule. [unconfirmed since 2026-12-18]",
+      ]);
+    });
+
+    it("cuts evidence a writer left outside Decisions and keeps other brackets", async () => {
+      const saved = await write({
+        current: memory([]),
+        next: renderSokoBotMemory({
+          ...createEmptySokoBotMemory(),
+          preferences: [
+            "Short answers. [confirmed ×9, last 2026-12-01]",
+            "Pricing stays at 49 EUR [confirmed by Anna on Monday]",
+          ],
+        }),
+      });
+      expect(parseSokoBotMemory(saved.markdown).preferences).toEqual([
+        "Short answers.",
+        "Pricing stays at 49 EUR [confirmed by Anna on Monday]",
+      ]);
+    });
+
+    it("keeps a rule at the entry limit whole and reports nothing lost", async () => {
+      const rule = `${"a".repeat(498)}.`;
+      const saved = await write({
+        current: memory([]),
+        next: `# Soko Bot memory\n\n## Decisions\n- ${rule}\n`,
+      });
+      expect(parseSokoBotMemory(saved.markdown).decisions).toEqual([
+        `${rule} [unconfirmed since ${today}]`,
+      ]);
+      expect(saved).not.toHaveProperty("notKept");
+    });
+
+    it("answers a memory its evidence pushed over the byte limit with an error to act on", async () => {
+      // Under the limit as written, over it once every rule has its evidence.
+      const full = createEmptySokoBotMemory();
+      for (const section of [
+        "activeGoals",
+        "preferences",
+        "followUps",
+      ] as const)
+        full[section] = Array.from(
+          { length: 12 },
+          (_, index) => `${section} ${index} ${"x".repeat(420)}`,
+        );
+      full.decisions = Array.from(
+        { length: 12 },
+        (_, index) => `Rule ${index}.`,
+      );
+      const pad = (size: number) => {
+        full.blockers = ["y".repeat(size)];
+        return Buffer.byteLength(renderSokoBotMemory(full), "utf8");
+      };
+      let size = 400;
+      while (pad(size) < 16_384 - 60) size += 20;
+      await expect(
+        write({ current: memory([]), next: renderSokoBotMemory(full) }),
+      ).rejects.toThrow("exceeds byte limit");
+    });
+
+    it("returns the memory as it will be read when nothing changed", async () => {
+      const settledMemory = memory([
+        "Send notes as bullet points. [confirmed ×2, last 2026-12-01]",
+      ]);
+      const saved = await write({
+        // Stored without the canonical blank lines a render writes.
+        current: settledMemory.replaceAll("\n\n", "\n"),
+        currentSource: SOKO_BOT_SETTLED_MEMORY_SOURCE,
+        next: settledMemory,
+      });
+      expect(saved).toMatchObject({
+        unchanged: true,
+        markdown: settledMemory,
+        hash: hashMemory(settledMemory),
+      });
+    });
+
+    it("confirms nothing in a chat turn, and still dates a new rule", async () => {
+      expect(await save("v46", false)).toEqual([
+        "Send notes as bullet points. [confirmed ×2, last 2026-12-01]",
+        "Tell the owner why a Task failed.",
+        `Put the invoice number in the subject. [unconfirmed since ${today}]`,
+      ]);
+    });
+
+    it("is left as written on a version that does not check rules", async () => {
+      expect(await save("v45", true)).toEqual(
+        parseSokoBotMemory(written).decisions,
+      );
+    });
   });
 
   it("does not count a read the model got shortened", async () => {
