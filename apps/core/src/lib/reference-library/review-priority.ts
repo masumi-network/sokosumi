@@ -51,7 +51,7 @@ const MAX_ASPECT = 2.5;
 
 /** A vision model's words for a scan of a page, a photo of a print, or a damaged sheet. */
 const DOUBT_WORDS =
-  /\b(photograph of|book spread|damaged|torn|faded|stained|blank|blurry|watermark|stamp)\b/i;
+  /\b(photograph of|book spread|damaged|torn|faded|stained|blank|blurry|watermark(s|ed)?|stamp(s|ed)?)\b/i;
 
 function inLoop(row: ReviewScanRow): boolean {
   return (

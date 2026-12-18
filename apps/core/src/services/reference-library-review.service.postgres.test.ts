@@ -269,6 +269,12 @@ describe.skipIf(!enabled)("listing review cards", () => {
         reviewStatus: "REMOVED",
         reviewedBy: { id: reviewer.id, name: "Alexa" },
       });
+      // Restoring the page's last card does not end the list.
+      await reviewReferenceImages({
+        userId: reviewer.id,
+        ids: [ids[4] ?? ""],
+        status: "PENDING",
+      });
       const next = await listReferenceImagesForReview({
         status: "REMOVED",
         kind,

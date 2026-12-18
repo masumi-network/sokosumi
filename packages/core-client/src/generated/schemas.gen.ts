@@ -9298,7 +9298,7 @@ export const AdminReferenceImageSchema = {
         reviewFlags: {
             type: 'array',
             items: {
-                type: 'string'
+                $ref: '#/components/schemas/ReferenceImageReviewFlag'
             }
         },
         reviewStatus: {
@@ -9355,16 +9355,6 @@ export const AdminReferenceImageSchema = {
     ]
 } as const;
 
-export const ReferenceImageReviewStatusSchema = {
-    type: 'string',
-    enum: [
-        'PENDING',
-        'KEPT',
-        'UNSURE',
-        'REMOVED'
-    ]
-} as const;
-
 export const ReferenceImageReviewFlagSchema = {
     type: 'string',
     enum: [
@@ -9375,8 +9365,17 @@ export const ReferenceImageReviewFlagSchema = {
         'unknown_era',
         'no_suits',
         'duplicate_source'
-    ],
-    description: 'Only images the priority scan flagged with this.'
+    ]
+} as const;
+
+export const ReferenceImageReviewStatusSchema = {
+    type: 'string',
+    enum: [
+        'PENDING',
+        'KEPT',
+        'UNSURE',
+        'REMOVED'
+    ]
 } as const;
 
 export const AdminReferenceImageClaimBodySchema = {

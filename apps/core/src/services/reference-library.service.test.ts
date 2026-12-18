@@ -1,3 +1,4 @@
+import { PrismaRaw as Prisma } from "@sokosumi/database/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const prisma = vi.hoisted(() => ({
@@ -98,9 +99,10 @@ describe("the reference bar", () => {
   it("offers only clearly usable prints that are not mostly text", async () => {
     await findStyleReferences({ about: "a launch poster" }, embed as never);
     const [sql, ...values] = prisma.$queryRaw.mock.calls[0] ?? [];
-    const text = (sql as string[]).join("?");
-    expect(text).toContain('"usable" >= ?');
-    expect(values).toContain(4);
-    expect(text).toContain(`"textAmount" <> 'lots'`);
+    const query = new Prisma.Sql(sql as string[], values);
+    expect(query.sql).toContain('"usable" >= ?');
+    expect(query.values).toContain(4);
+    expect(query.sql).toContain(`"textAmount" <> 'lots'`);
+    expect(query.sql).toContain(`"reviewStatus" <> 'REMOVED'`);
   });
 });

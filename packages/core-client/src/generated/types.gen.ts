@@ -2208,7 +2208,7 @@ export type AdminReferenceImage = {
     textAmount: string;
     usable: number;
     reviewPriority: number;
-    reviewFlags: Array<string>;
+    reviewFlags: Array<ReferenceImageReviewFlag>;
     reviewStatus: ReferenceImageReviewStatus;
     reviewedAt: Date | null;
     reviewedBy: {
@@ -2217,18 +2217,6 @@ export type AdminReferenceImage = {
     } | null;
 };
 
-export const ReferenceImageReviewStatus = {
-    PENDING: 'PENDING',
-    KEPT: 'KEPT',
-    UNSURE: 'UNSURE',
-    REMOVED: 'REMOVED'
-} as const;
-
-export type ReferenceImageReviewStatus = typeof ReferenceImageReviewStatus[keyof typeof ReferenceImageReviewStatus];
-
-/**
- * Only images the priority scan flagged with this.
- */
 export const ReferenceImageReviewFlag = {
     IN_USE: 'in_use',
     LOW_RES: 'low_res',
@@ -2239,10 +2227,16 @@ export const ReferenceImageReviewFlag = {
     DUPLICATE_SOURCE: 'duplicate_source'
 } as const;
 
-/**
- * Only images the priority scan flagged with this.
- */
 export type ReferenceImageReviewFlag = typeof ReferenceImageReviewFlag[keyof typeof ReferenceImageReviewFlag];
+
+export const ReferenceImageReviewStatus = {
+    PENDING: 'PENDING',
+    KEPT: 'KEPT',
+    UNSURE: 'UNSURE',
+    REMOVED: 'REMOVED'
+} as const;
+
+export type ReferenceImageReviewStatus = typeof ReferenceImageReviewStatus[keyof typeof ReferenceImageReviewStatus];
 
 export type AdminReferenceImageClaimBody = {
     limit?: number;
@@ -30639,6 +30633,14 @@ export type ListAdminReferenceImagesData = {
     path?: never;
     query?: {
         /**
+         * The previous page's nextCursor: the last card's place in the order, so a card reviewed since does not end the list.
+         */
+        cursor?: string;
+        /**
+         * Images per page (default 24, max 100).
+         */
+        limit?: number;
+        /**
          * Review status to list (default PENDING). Pending cards come in review order, the others newest review first.
          */
         status?: ReferenceImageReviewStatus & unknown;
@@ -30653,15 +30655,7 @@ export type ListAdminReferenceImagesData = {
         /**
          * Only images the priority scan flagged with this.
          */
-        flag?: ReferenceImageReviewFlag;
-        /**
-         * Image id from the previous page's nextCursor.
-         */
-        cursor?: string;
-        /**
-         * Images per page (default 24, max 100).
-         */
-        limit?: number;
+        flag?: ReferenceImageReviewFlag & unknown;
     };
     url: '/admin/reference-images';
 };

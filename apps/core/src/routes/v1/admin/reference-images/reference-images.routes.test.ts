@@ -1,4 +1,4 @@
-import type { PrismaRaw as Prisma } from "@sokosumi/database/client";
+import { PrismaRaw as Prisma } from "@sokosumi/database/client";
 import { createMiddleware } from "hono/factory";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -105,6 +105,7 @@ function row(id: string, patch: Record<string, unknown> = {}) {
     textAmount: "little",
     usable: 4,
     reviewPriority: 1,
+    reviewOrder: 7,
     reviewFlags: ["low_res"],
     reviewStatus: "PENDING",
     reviewedAt: null,
@@ -163,7 +164,7 @@ describe("admin reference images", () => {
       answer([row(IMAGE_1), row(IMAGE_2), row(IMAGE_3)], 57);
 
       const response = await buildApp().request(
-        `/reference-images?priority=1&kind=poster&flag=low_res&limit=2&cursor=${IMAGE_1}`,
+        `/reference-images?priority=1&kind=poster&flag=low_res&limit=2&cursor=1.5.${IMAGE_1}`,
       );
 
       expect(response.status).toBe(200);
@@ -178,23 +179,24 @@ describe("admin reference images", () => {
         reviewedBy: null,
       });
       expect(body.data[0]).not.toHaveProperty("pathname");
+      expect(body.data[0]).not.toHaveProperty("reviewOrder");
       expect(body.data[0]).not.toHaveProperty("embedding");
       expect(body.meta.pagination).toMatchObject({
         total: 57,
-        nextCursor: IMAGE_2,
+        nextCursor: `1.7.${IMAGE_2}`,
         limit: 2,
       });
       const page = pageQuery();
       expect(flat(page)).toContain(`image."reviewStatus" = 'PENDING'`);
       expect(flat(page)).toContain(
-        `(image."reviewPriority", image."reviewOrder", image."id") > (SELECT "reviewPriority", "reviewOrder", "id"`,
+        `(image."reviewPriority", image."reviewOrder", image."id") > (?::int, ?::int, ?::uuid)`,
       );
       expect(flat(page)).toContain(
         `ORDER BY image."reviewPriority", image."reviewOrder", image."id" LIMIT`,
       );
       expect(flat(page)).not.toContain("embedding");
       expect(page?.values).toEqual(
-        expect.arrayContaining([1, "poster", "low_res", IMAGE_1, 3]),
+        expect.arrayContaining([1, "poster", "low_res", 5, IMAGE_1, 3]),
       );
       expect(countQuery()?.values).toEqual(
         expect.arrayContaining([1, "poster", "low_res"]),
@@ -221,7 +223,7 @@ describe("admin reference images", () => {
       );
 
       const response = await buildApp().request(
-        `/reference-images?status=REMOVED&cursor=${IMAGE_3}`,
+        `/reference-images?status=REMOVED&cursor=1766052000000.${IMAGE_3}`,
       );
 
       expect(response.status).toBe(200);
@@ -237,10 +239,15 @@ describe("admin reference images", () => {
       });
       const page = pageQuery();
       expect(page?.values).toEqual(
-        expect.arrayContaining(["REMOVED", IMAGE_3, 25]),
+        expect.arrayContaining([
+          "REMOVED",
+          new Date(1766052000000),
+          IMAGE_3,
+          25,
+        ]),
       );
       expect(flat(page)).toContain(
-        `(image."reviewedAt", image."id") < (SELECT "reviewedAt", "id"`,
+        `(image."reviewedAt", image."id") < (?::timestamp, ?::uuid)`,
       );
       expect(flat(page)).toContain(
         `ORDER BY image."reviewedAt" DESC, image."id" DESC LIMIT`,
@@ -252,7 +259,12 @@ describe("admin reference images", () => {
       ["a priority out of range", "priority=5"],
       ["an unknown flag", "flag=ugly"],
       ["a page over 100", "limit=101"],
-      ["a cursor that is not an id", "cursor=abc"],
+      ["a cursor that is no place in a list", "cursor=abc"],
+      ["a bare id as cursor", `cursor=${IMAGE_1}`],
+      [
+        "a pending card's cursor on the removed list",
+        `status=REMOVED&cursor=1.5.${IMAGE_1}`,
+      ],
     ])("answers 422 for %s", async (_name, query) => {
       const response = await buildApp().request(`/reference-images?${query}`);
       expect(response.status).toBe(422);
@@ -331,6 +343,29 @@ describe("admin reference images", () => {
   });
 
   describe("claim", () => {
+    it("leases cards to the caller with their image URLs", async () => {
+      mocks.queryRaw.mockResolvedValue([row(IMAGE_1), row(IMAGE_2)]);
+      const response = await buildApp().request("/reference-images/claim", {
+        ...json({ limit: 2, kind: "poster" }),
+        method: "POST",
+      });
+      expect(response.status).toBe(200);
+      const body = await response.json();
+      expect(body.data.map((card: { id: string }) => card.id)).toEqual([
+        IMAGE_1,
+        IMAGE_2,
+      ]);
+      expect(body.data[1].imageUrl).toBe(
+        `https://blob.example/library/posters/${IMAGE_2}.jpg?sig=1`,
+      );
+      const [strings, ...values] = mocks.queryRaw.mock.calls[0] ?? [];
+      const claim = new Prisma.Sql(strings as string[], values);
+      expect(claim.sql).toContain("FOR UPDATE SKIP LOCKED");
+      expect(claim.values).toEqual(
+        expect.arrayContaining(["admin-1", [1, 2, 3], "poster", 2]),
+      );
+    });
+
     it.each([
       ["a claim over 50", { limit: 51 }],
       ["an unknown priority", { priorities: [5] }],

@@ -59,6 +59,7 @@ describe("reviewPriority", () => {
     ["doubt_words", { technique: "offset print, faded colours" }],
     ["doubt_words", { layout: "a book spread across two pages" }],
     ["doubt_words", { description: "A torn label with a WATERMARK." }],
+    ["doubt_words", { description: "A label stamped twice, watermarked." }],
     ["unknown_era", { era: "unknown" }],
     ["unknown_era", { era: " " }],
     ["no_suits", { suits: [] }],

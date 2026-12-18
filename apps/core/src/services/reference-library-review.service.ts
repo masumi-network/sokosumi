@@ -5,28 +5,30 @@
  * (`findStyleReferences`) and the picture checks; any other status keeps it in.
  */
 
-import type { ReferenceImageReviewStatus } from "@sokosumi/database";
+import { ReferenceImageReviewStatus } from "@sokosumi/database";
 import { PrismaRaw as Prisma } from "@sokosumi/database/client";
 import { sharedTable, sharedType } from "@sokosumi/database/sql-tables";
 
 import { getEnv } from "@/config/env";
+import { unprocessableEntity } from "@/helpers/error";
 import { readCursorPage } from "@/helpers/pagination";
 import { privateBlobReadUrls } from "@/lib/blob-read-url";
 import prisma from "@/lib/db/prisma";
-import {
-  MIN_USABLE,
-  type ReviewFlag,
-} from "@/lib/reference-library/review-priority";
+import type { ReviewFlag } from "@/lib/reference-library/review-priority";
 import type {
   AdminReferenceImage,
   AdminReferenceImageSummary,
 } from "@/schemas/admin-reference-image.schema";
+import { IN_AGENT_LOOP } from "@/services/reference-library.service";
 
 const IMAGE_URL_VALID_MS = 30 * 60_000;
-const STATUSES = ["PENDING", "KEPT", "UNSURE", "REMOVED"] as const;
+const STATUSES = Object.values(ReferenceImageReviewStatus);
 const PRIORITIES = [1, 2, 3, 4] as const;
 
-type CardRow = Omit<AdminReferenceImage, "imageUrl"> & { pathname: string };
+type CardRow = Omit<AdminReferenceImage, "imageUrl"> & {
+  pathname: string;
+  reviewOrder: number;
+};
 
 /**
  * A card's columns, for a query that names the image `image` and joins its
@@ -37,7 +39,7 @@ const CARD_COLUMNS = Prisma.sql`
   image."title", image."maker", image."date", image."source", image."credit",
   image."kind", image."era", image."description", image."technique",
   image."textAmount", image."usable", image."reviewPriority",
-  COALESCE(image."reviewFlags", '{}') AS "reviewFlags",
+  image."reviewOrder", COALESCE(image."reviewFlags", '{}') AS "reviewFlags",
   image."reviewStatus"::text AS "reviewStatus", image."reviewedAt",
   CASE WHEN reviewer."id" IS NULL THEN NULL
     ELSE json_build_object('id', reviewer."id", 'name', reviewer."name")
@@ -56,17 +58,43 @@ async function toCards(rows: CardRow[]): Promise<AdminReferenceImage[]> {
         IMAGE_URL_VALID_MS,
       )
     : [];
-  return rows.map(({ pathname: _pathname, ...row }, at) => ({
-    ...row,
-    imageUrl: urls[at] ?? null,
-  }));
+  return rows.map(
+    ({ pathname: _pathname, reviewOrder: _order, ...row }, at) => ({
+      ...row,
+      imageUrl: urls[at] ?? null,
+    }),
+  );
+}
+
+/**
+ * Where a page starts: the last card's own sort key, carried in the cursor,
+ * so a card reviewed, restored or undone since does not move or end the list.
+ */
+function reviewCursor(card: CardRow): string {
+  return card.reviewStatus === "PENDING"
+    ? `${card.reviewPriority}.${card.reviewOrder}.${card.id}`
+    : `${card.reviewedAt?.getTime() ?? 0}.${card.id}`;
+}
+
+function afterCursor(pending: boolean, cursor: string) {
+  const parts = cursor.split(".");
+  const id = parts.at(-1);
+  if (pending && parts.length === 3) {
+    return Prisma.sql`AND (image."reviewPriority", image."reviewOrder", image."id") >
+      (${Number(parts[0])}::int, ${Number(parts[1])}::int, ${id}::uuid)`;
+  }
+  if (!pending && parts.length === 2) {
+    return Prisma.sql`AND (image."reviewedAt", image."id") <
+      (${new Date(Number(parts[0]))}::timestamp, ${id}::uuid)`;
+  }
+  throw unprocessableEntity("This cursor belongs to another status's list.");
 }
 
 /**
  * One page of a status. Pending cards come in review order, through the
- * partial index on pending rows; reviewed ones newest review first. The page
- * after a cursor starts past the cursor row's own sort key (a row comparison
- * the index can range-scan), not Prisma's cursor, which scans the table.
+ * partial index on pending rows; reviewed ones newest review first. A page
+ * starts past the cursor's sort key (a row comparison the index can
+ * range-scan), not at Prisma's cursor, which scans the table.
  */
 export function listReferenceImagesForReview(query: {
   status: ReferenceImageReviewStatus;
@@ -90,23 +118,20 @@ export function listReferenceImagesForReview(query: {
       AND (${priority}::int IS NULL OR image."reviewPriority" = ${priority}::int)
       AND (${kind}::text IS NULL OR image."kind" = ${kind}::text)
       AND (${flag}::text IS NULL OR ${flag}::text = ANY(image."reviewFlags"))`;
-  const after = (cursor: string) =>
-    pending
-      ? Prisma.sql`AND (image."reviewPriority", image."reviewOrder", image."id") >
-          (SELECT "reviewPriority", "reviewOrder", "id" FROM ${table} WHERE "id" = ${cursor}::uuid)`
-      : Prisma.sql`AND (image."reviewedAt", image."id") <
-          (SELECT "reviewedAt", "id" FROM ${table} WHERE "id" = ${cursor}::uuid)`;
+  const after = query.cursor
+    ? afterCursor(pending, query.cursor)
+    : Prisma.empty;
   const order = pending
     ? Prisma.sql`ORDER BY image."reviewPriority", image."reviewOrder", image."id"`
     : Prisma.sql`ORDER BY image."reviewedAt" DESC, image."id" DESC`;
   return readCursorPage(query, {
-    read: (take, cursor) =>
+    read: (take) =>
       prisma.$queryRaw<CardRow[]>(Prisma.sql`
         SELECT ${CARD_COLUMNS}
         FROM ${table} AS image
         ${reviewerJoin()}
         ${where}
-        ${cursor ? after(cursor) : Prisma.empty}
+        ${after}
         ${order}
         LIMIT ${take}`),
     count: () =>
@@ -114,6 +139,7 @@ export function listReferenceImagesForReview(query: {
         .$queryRaw<{ count: number }[]>(Prisma.sql`
           SELECT count(*)::int AS count FROM ${table} AS image ${where}`)
         .then(([row]) => row?.count ?? 0),
+    encodeNextCursor: reviewCursor,
     mapPage: toCards,
   });
 }
@@ -134,7 +160,7 @@ export async function claimReferenceImagesForReview(input: {
   const priorities = [...(input.priorities ?? [1, 2, 3])];
   const kind = input.kind ?? null;
   const table = sharedTable("reference_image");
-  const pending = Prisma.sql`
+  const pendingCards = Prisma.sql`
     "reviewStatus" = 'PENDING'
     AND "reviewPriority" = ANY(${priorities}::int[])
     AND (${kind}::text IS NULL OR "kind" = ${kind}::text)`;
@@ -146,7 +172,7 @@ export async function claimReferenceImagesForReview(input: {
     WITH own AS (
       SELECT "id", true AS own, "reviewPriority", "reviewOrder"
       FROM ${table}
-      WHERE ${pending}
+      WHERE ${pendingCards}
         AND "reviewClaimedById" = ${input.userId}
         AND "reviewClaimedAt" >= now() - interval '15 minutes'
       ORDER BY "reviewPriority", "reviewOrder", "id"
@@ -155,7 +181,7 @@ export async function claimReferenceImagesForReview(input: {
     ), free AS (
       SELECT "id", false AS own, "reviewPriority", "reviewOrder"
       FROM ${table}
-      WHERE ${pending}
+      WHERE ${pendingCards}
         AND ("reviewClaimedAt" IS NULL
           OR "reviewClaimedAt" < now() - interval '15 minutes')
       ORDER BY "reviewPriority", "reviewOrder", "id"
@@ -206,12 +232,8 @@ export async function reviewReferenceImages(input: {
 
 type StatusCounts = Record<ReferenceImageReviewStatus, number>;
 
-const noCounts = (): StatusCounts => ({
-  PENDING: 0,
-  KEPT: 0,
-  UNSURE: 0,
-  REMOVED: 0,
-});
+const noCounts = (): StatusCounts =>
+  Object.fromEntries(STATUSES.map((status) => [status, 0])) as StatusCounts;
 
 /** How far the review is, and how often each priority's reviewed cards were removed. */
 export async function summarizeReferenceImageReview(): Promise<AdminReferenceImageSummary> {
@@ -225,10 +247,7 @@ export async function summarizeReferenceImageReview(): Promise<AdminReferenceIma
   >`
     SELECT "reviewPriority" AS priority, "reviewStatus"::text AS status,
       count(*)::int AS count,
-      (count(*) FILTER (
-        WHERE "embedding" IS NOT NULL AND "usable" >= ${MIN_USABLE}
-          AND "textAmount" <> 'lots' AND "reviewStatus" <> 'REMOVED'
-      ))::int AS "inLoop"
+      (count(*) FILTER (WHERE ${IN_AGENT_LOOP}))::int AS "inLoop"
     FROM ${sharedTable("reference_image")}
     GROUP BY 1, 2`;
   const byStatus = noCounts();
@@ -238,7 +257,6 @@ export async function summarizeReferenceImageReview(): Promise<AdminReferenceIma
   let total = 0;
   let inLoop = 0;
   for (const row of rows) {
-    if (!STATUSES.includes(row.status)) continue;
     total += row.count;
     inLoop += row.inLoop;
     byStatus[row.status] += row.count;

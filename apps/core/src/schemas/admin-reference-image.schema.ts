@@ -3,6 +3,7 @@ import { ReferenceImageReviewStatus } from "@sokosumi/database";
 
 import { dateTimeSchema } from "@/helpers/datetime";
 import { REVIEW_FLAGS } from "@/lib/reference-library/review-priority";
+import { cursorPaginationQuerySchema } from "@/schemas/pagination.schema";
 
 export const referenceImageReviewStatusSchema = z
   .enum(ReferenceImageReviewStatus)
@@ -14,50 +15,59 @@ export const referenceImageReviewFlagSchema = z
 
 const reviewPrioritySchema = z.coerce.number().int().min(1).max(4);
 
-export const adminReferenceImageListQuerySchema = z.object({
-  status: referenceImageReviewStatusSchema.default("PENDING").openapi({
-    param: { name: "status", in: "query" },
-    description:
-      "Review status to list (default PENDING). Pending cards come in review order, the others newest review first.",
-  }),
-  priority: reviewPrioritySchema.optional().openapi({
-    param: { name: "priority", in: "query" },
-    description:
-      "Only this review priority: 1 review first .. 4 out of the agent loop.",
-  }),
-  kind: z
-    .string()
-    .min(1)
-    .max(40)
-    .optional()
-    .openapi({
-      param: { name: "kind", in: "query" },
-      description: "Only this kind of print, e.g. poster.",
+/**
+ * A list cursor: a pending card's `<priority>.<order>.<id>`, a reviewed
+ * card's `<reviewedAt ms>.<id>` (`listReferenceImagesForReview`).
+ */
+const REVIEW_CURSOR =
+  /^(\d+\.){1,2}[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export const adminReferenceImageListQuerySchema =
+  cursorPaginationQuerySchema.extend({
+    status: referenceImageReviewStatusSchema.default("PENDING").openapi({
+      param: { name: "status", in: "query" },
+      description:
+        "Review status to list (default PENDING). Pending cards come in review order, the others newest review first.",
     }),
-  flag: referenceImageReviewFlagSchema.optional().openapi({
-    param: { name: "flag", in: "query" },
-    description: "Only images the priority scan flagged with this.",
-  }),
-  cursor: z
-    .string()
-    .uuid()
-    .optional()
-    .openapi({
-      param: { name: "cursor", in: "query" },
-      description: "Image id from the previous page's nextCursor.",
+    priority: reviewPrioritySchema.optional().openapi({
+      param: { name: "priority", in: "query" },
+      description:
+        "Only this review priority: 1 review first .. 4 out of the agent loop.",
     }),
-  limit: z.coerce
-    .number()
-    .int()
-    .min(1)
-    .max(100)
-    .default(24)
-    .openapi({
-      param: { name: "limit", in: "query" },
-      description: "Images per page (default 24, max 100).",
-      example: 24,
+    kind: z
+      .string()
+      .min(1)
+      .max(40)
+      .optional()
+      .openapi({
+        param: { name: "kind", in: "query" },
+        description: "Only this kind of print, e.g. poster.",
+      }),
+    flag: referenceImageReviewFlagSchema.optional().openapi({
+      param: { name: "flag", in: "query" },
+      description: "Only images the priority scan flagged with this.",
     }),
-});
+    cursor: z
+      .string()
+      .regex(REVIEW_CURSOR)
+      .optional()
+      .openapi({
+        param: { name: "cursor", in: "query" },
+        description:
+          "The previous page's nextCursor: the last card's place in the order, so a card reviewed since does not end the list.",
+      }),
+    limit: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(100)
+      .default(24)
+      .openapi({
+        param: { name: "limit", in: "query" },
+        description: "Images per page (default 24, max 100).",
+        example: 24,
+      }),
+  });
 
 export const adminReferenceImageSchema = z
   .object({
@@ -78,7 +88,7 @@ export const adminReferenceImageSchema = z
     textAmount: z.string(),
     usable: z.number().int(),
     reviewPriority: z.number().int(),
-    reviewFlags: z.array(z.string()),
+    reviewFlags: z.array(referenceImageReviewFlagSchema),
     reviewStatus: referenceImageReviewStatusSchema,
     reviewedAt: dateTimeSchema.nullable(),
     reviewedBy: z.object({ id: z.string(), name: z.string() }).nullable(),
