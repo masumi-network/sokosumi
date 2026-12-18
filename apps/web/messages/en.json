@@ -16275,7 +16275,7 @@
         },
         "otherTitle": "All other recommendations",
         "firstWave": {
-          "title": "First wave",
+          "title": "Priority plan",
           "progress": "{done} of {total} done"
         },
         "focusFilter": {
@@ -17138,6 +17138,10 @@
           "pagesOf": "{pages, number} of {sitePages, plural, one {# page} other {# pages}}",
           "impressions": "{count, plural, one {{value} impression} other {{value} impressions}}",
           "clicks": "{count, plural, one {{value} click} other {{value} clicks}}"
+        },
+        "stepReasons": {
+          "highPriority": "High priority",
+          "quickFix": "Quick fix"
         },
         "priorityName": "Plan priority",
         "priority": {

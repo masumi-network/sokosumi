@@ -14,6 +14,7 @@ import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { buildFaviconCandidates } from "@/lib/utils/url";
+import type { SeoTab } from "../seo-query";
 import { seoActionsByLever } from "./seo-action-counts";
 import { seoAuditName } from "./seo-audit-name";
 import { SeoAgentOrb } from "./seo-chat-turn";
@@ -250,6 +251,12 @@ export function SeoPlanBriefBubble({
     onNavigateToActions?.();
   };
 
+  const handleOpenTab = (tab: SeoTab) => {
+    void model.setFilters({ tab });
+    onNavigateToActions?.();
+  };
+  const actionsByLever = seoActionsByLever(model, message, reportText);
+
   const controls = compact ? undefined : planControls;
   // A quiet inline control in the kicker line: the full label is its name and its tooltip.
   const compareLabel = previousDateLabel
@@ -383,12 +390,6 @@ export function SeoPlanBriefBubble({
                 >
                   {headline}
                 </h3>
-                {/* The thesis says where the plan goes; this line hands over to the steps under it. */}
-                {!supportingLead && message.steps.length > 0 ? (
-                  <p className="text-muted-foreground max-w-prose text-sm leading-relaxed">
-                    {ui("planMessage.followPlan")}
-                  </p>
-                ) : null}
                 {supportingLead ? (
                   <p className="text-muted-foreground max-w-prose text-sm leading-relaxed break-words">
                     {supportingLead}
@@ -413,6 +414,22 @@ export function SeoPlanBriefBubble({
                     ) : null}
                   </>
                 )}
+                {/* Right under the thesis: the facts it rests on. */}
+                {executiveSummary ? (
+                  <SeoPlanWhy
+                    part="found"
+                    message={message}
+                    actionsByLever={actionsByLever}
+                    onOpenTab={handleOpenTab}
+                    onOpenLever={handleOpenCategoryActions}
+                  />
+                ) : null}
+                {/* The thesis says where the plan goes; this line hands over to the steps under it. */}
+                {!supportingLead && message.steps.length > 0 ? (
+                  <p className="text-muted-foreground max-w-prose text-sm leading-relaxed">
+                    {ui("planMessage.followPlan")}
+                  </p>
+                ) : null}
                 {planComparison && previousDateLabel ? (
                   <p
                     data-testid="seo-plan-compare-summary"
@@ -488,16 +505,10 @@ export function SeoPlanBriefBubble({
                 {executiveSummary ? (
                   <div className="border-border mt-5 border-t pt-5">
                     <SeoPlanWhy
+                      part="focus"
                       message={message}
-                      actionsByLever={seoActionsByLever(
-                        model,
-                        message,
-                        reportText,
-                      )}
-                      onOpenTab={(tab) => {
-                        void model.setFilters({ tab });
-                        onNavigateToActions?.();
-                      }}
+                      actionsByLever={actionsByLever}
+                      onOpenTab={handleOpenTab}
                       onOpenLever={handleOpenCategoryActions}
                     />
                   </div>

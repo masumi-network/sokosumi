@@ -10037,9 +10037,10 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   );
   expect(
     bubbleSteps.getAllByRole("listitem").map((item) => item.textContent),
-  ).toEqual(["1Give the page one price", "2Read the next audit"]);
+    // The first step is backed by low-effort actions only: its tag says why it is in the plan.
+  ).toEqual(["1Give the page one priceQuick fix", "2Read the next audit"]);
   const stepButton = bubbleSteps.getByRole("button", {
-    name: "Give the page one price",
+    name: "Give the page one price Quick fix",
   });
   await user.click(stepButton);
   const stepDialog = await screen.findByRole("dialog");
@@ -10517,14 +10518,12 @@ it("shows the brief and strategic posture on Agent, and rates and dismisses Firs
   );
   renderWorkspace(workspace);
   const card = within(await screen.findByRole("region", { name: "Strategy" }));
-  // The thesis leads. The chat keeps a short summary: the top three steps, and a way to the rest on Actions.
+  // The thesis leads. The chat keeps a short summary: up to seven steps, and a way to the rest on Actions.
   expect(card.getByText("One price first, then the guides.")).toBeVisible();
   expect(
     within(card.getByTestId("seo-plan-bubble-steps")).getAllByRole("listitem"),
-  ).toHaveLength(3);
-  expect(card.getByTestId("seo-plan-more-steps")).toHaveTextContent(
-    "2 more steps in Actions",
-  );
+  ).toHaveLength(5);
+  expect(card.queryByTestId("seo-plan-more-steps")).toBeNull();
   expect(card.queryByRole("list", { name: "Key signals" })).toBeNull();
   expect(card.queryByTestId("seo-plan-posture")).toBeNull();
   // Opening Actions reveals every First wave step in the plan's order and numbering.

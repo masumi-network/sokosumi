@@ -11,6 +11,7 @@ import { SeoActionTaskButton } from "./seo-action-finding";
 import {
   type SeoPlanMessageModel,
   seoPlanExcerpt,
+  seoPlanStepReasons,
 } from "./seo-plan-message-model";
 import { SeoPageText, SeoPriority, SeoSeverity } from "./seo-shared";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
@@ -200,6 +201,9 @@ export function SeoPlanStep({
                   worst issue the step fixes is the check's own: it shows only on an unrated step, so a row has one mark. */}
               {step.priority ? (
                 <SeoPriority priority={step.priority} labelled />
+              ) : null}
+              {seoPlanStepReasons(step).includes("quickFix") ? (
+                <span>{ui("planMessage.stepReasons.quickFix")}</span>
               ) : null}
               {scope ? (
                 <span
