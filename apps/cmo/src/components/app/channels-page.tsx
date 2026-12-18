@@ -130,8 +130,13 @@ export function ChannelsPage({
     setPending(provider);
     setError(null);
     startTransition(async () => {
-      const result =
-        replaceId && change ? await change(replaceId) : await connect(provider);
+      const result = await (replaceId && change
+        ? change(replaceId)
+        : connect(provider)
+      ).catch(() => ({
+        url: null,
+        error: "Could not start connecting. Try again.",
+      }));
       if (result.url) {
         window.location.assign(result.url);
         return;

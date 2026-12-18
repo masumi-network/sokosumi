@@ -14,6 +14,7 @@
 
 **They expect**
 
+- A refresh keeps your typed URL and leaves the last audit visible if the new one cannot load.
 - Exact text to paste, not advice, with what it replaces.
 - Numbers with their source, nothing invented.
 - To see whether it worked: positions and clicks going up.

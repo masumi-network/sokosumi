@@ -783,7 +783,16 @@ it("expands Comments on Today to load full history, filter by status and channel
   const tiktokChip = [
     ...container.querySelectorAll<HTMLButtonElement>(".cmts-filters .chip"),
   ].find((btn) => btn.textContent?.trim() === "TikTok");
+  loadComments.mockRejectedValueOnce(new Error("network"));
   await act(async () => tiktokChip?.click());
+  expect(container.querySelectorAll(".cmts-row")).toHaveLength(0);
+  expect(container.textContent).not.toContain("0 comments");
+  expect(container.textContent).not.toContain("No comments match");
+  const retryFilter = [...container.querySelectorAll("button")].find(
+    (btn) => btn.textContent?.trim() === "Try again",
+  );
+  expect(retryFilter).toBeDefined();
+  await act(async () => retryFilter?.click());
   expect(loadComments).toHaveBeenLastCalledWith({
     limit: 50,
     status: "owner",

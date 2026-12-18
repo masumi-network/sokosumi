@@ -1,7 +1,7 @@
 import type { CmoOverview } from "@sokosumi/core-client";
 import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { planWeeks } from "../../lib/calendar";
 import { cmoBilling, cmoStrategyVersion } from "../../test-fixtures/cmo";
@@ -26,6 +26,8 @@ import { PlanStep, planTabAfterKey } from "./plan-step";
 import { SiteStep } from "./site-step";
 import { onboardingStep, type SitePhase } from "./step";
 import { StepMarkers } from "./step-markers";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 type Strategy = NonNullable<CmoOverview["strategy"]>;
 type Brain = NonNullable<CmoOverview["brandBrain"]>;
@@ -121,6 +123,20 @@ describe("pre-hire Site", () => {
     expect(html).toContain('name="testCopyOf" value="project-source"');
     expect(html).toContain("Test copy.");
     expect(html).not.toContain('name="organizationId"');
+  });
+
+  it("requires a deliberate new organization choice when existing ones cannot load", () => {
+    const html = renderToStaticMarkup(
+      <Onboarding
+        organizations={null}
+        onboard={async () => ({ attempt: 0, websiteUrl: "", errors: {} })}
+      />,
+    );
+    expect(html).toContain("We couldn’t load your organizations.");
+    expect(html).toContain("Try again");
+    const option = html.match(/<input[^>]*name="organizationId"[^>]*>/)?.[0];
+    expect(option).toContain("required");
+    expect(option).not.toContain("checked");
   });
 
   it("asks where Cuso goes, with a new organization selected", () => {

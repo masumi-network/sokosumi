@@ -47,6 +47,17 @@ describe("useOnboardingReturnNotice (CMO)", () => {
     expect(window.location.pathname).toBe("/");
   });
 
+  it("preserves the preview stage and theme when a fixture mounts", async () => {
+    const fixture = "/design-system/onboarding/subscribe?theme=dark";
+    window.history.replaceState(null, "", fixture);
+    function Probe() {
+      useOnboardingReturnNotice(false, "project-1");
+      return null;
+    }
+    await act(async () => root.render(<Probe />));
+    expect(window.location.pathname + window.location.search).toBe(fixture);
+  });
+
   it("keeps Polar's checkout return query intact when returnedFromCheckout is true", async () => {
     window.history.replaceState(null, "", "/?checkout=ok");
 

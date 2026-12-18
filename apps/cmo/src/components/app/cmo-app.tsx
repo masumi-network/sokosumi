@@ -105,7 +105,7 @@ import {
 } from "./share-dialog";
 import { Sidebar } from "./sidebar";
 import { type ChangePlan, type OpenPortal } from "./subscription-card";
-import { TabBar } from "./tab-bar";
+import { PhoneAccount, TabBar } from "./tab-bar";
 import { TodayPage } from "./today-page";
 import { UpgradeNotice } from "./upgrade-notice";
 import {
@@ -267,6 +267,7 @@ export interface CmoAppActions extends AdActions, SeoActions {
   subscribe: StartTopUp;
   /** A tester continues without a subscription; a refusal comes back as text. */
   skipSubscription: () => Promise<{ error: string | null }>;
+  loadPlans?: () => Promise<CmoSubscriptionPlan[] | null>;
   /** Owners and admins: another tier of the interval, and Polar's portal. */
   changePlan: ChangePlan;
   openPortal: OpenPortal;
@@ -297,7 +298,7 @@ interface CmoAppProps {
   /** Why the measurement connection that sent the founder back did not finish. */
   measureError?: string | null;
   /** The CMO plans, for Settings' plan change; empty unless the viewer manages billing. */
-  plans?: CmoSubscriptionPlan[];
+  plans?: CmoSubscriptionPlan[] | null;
   /** The person has another Cuso, for the sidebar's "Your Cusos". */
   manyCusos?: boolean;
   /** The person may hire another Cuso (CMO is invite-only for now). */
@@ -448,6 +449,9 @@ export function CmoApp({
         ? "account"
         : requested;
   const [searchOpen, setSearchOpen] = useState(false);
+  const [chatSearch, setChatSearch] = useState<"loading" | "ready" | "failed">(
+    "ready",
+  );
   const { count, read: rememberRead } = useChatUnread(overview, viewerId);
   const unread = chatOpen ? 0 : count;
   const searchOpenRef = useLatestRef(searchOpen);
@@ -599,6 +603,9 @@ export function CmoApp({
           queuedView.current ??= explicitView;
           return;
         }
+        if (activeView === "chat" && !polling) {
+          setChatSearch(state?.overview && state.messages ? "ready" : "failed");
+        }
         if (!state?.overview) return;
         const next = withHeldMonth(state.overview, startedOverview);
         const calendarRevision =
@@ -745,6 +752,8 @@ export function CmoApp({
   const [draft, setDraft] = useState("");
   const [sending, startSending] = useTransition();
   const [sendFailed, setSendFailed] = useState(false);
+  const [unsent, setUnsent] = useState<string[]>([]);
+  const [suggested, setSuggested] = useState<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const suggestRow = useRef<HTMLDivElement>(null);
   // Shortest first, so the short ones share a row and the set keeps to two
@@ -765,6 +774,7 @@ export function CmoApp({
   function openSearch() {
     if (searchOpen) return;
     setSearchOpen(true);
+    setChatSearch("loading");
     void runRefresh("chat");
   }
   useEventListener("document", "keydown", (event) => {
@@ -853,10 +863,11 @@ export function CmoApp({
     (text: string) => {
       // Over the page it was asked from, not the chat's own page.
       showChat(true, chatFull);
-      setDraft(text);
+      if (text && draft.trim() && text !== draft) setSuggested(text);
+      else if (text) setDraft(text);
       window.setTimeout(() => input.current?.focus(), 0);
     },
-    [chatFull, showChat],
+    [chatFull, showChat, draft],
   );
 
   // Core writes Polar's answer before the change returns, so the card reads
@@ -946,6 +957,7 @@ export function CmoApp({
     if (!content || sendingNow.current) return;
     setChatTarget(null);
     setDraft("");
+    setSuggested(null);
     setSendFailed(false);
     const sentAt = new Date().toISOString();
     setPending({
@@ -975,8 +987,12 @@ export function CmoApp({
         }
         setAwaitingReply(stored?.createdAt ?? sentAt);
       } catch {
-        setDraft(content);
-        setSendFailed(true);
+        if (input.current?.value) {
+          setUnsent((previous) => [...previous, content]);
+        } else {
+          setDraft((current) => current || content);
+          setSendFailed(true);
+        }
       } finally {
         sendingNow.current = false;
         setPending(null);
@@ -1057,6 +1073,7 @@ export function CmoApp({
             open={searchOpen}
             overview={overview}
             thread={thread}
+            chatSearch={chatSearch}
             webOrigin={webOriginOf(overview)}
             newsletter={actions.newsletter}
             onClose={() => setSearchOpen(false)}
@@ -1089,12 +1106,20 @@ export function CmoApp({
                 <button
                   type="button"
                   className="button button-small phonebar-share"
+                  aria-label="Share"
                   onClick={openShare}
                 >
                   <Gift size={14} aria-hidden="true" />
                   <span>Share</span>
                 </button>
               ) : null}
+              <PhoneAccount
+                view={view}
+                onSelect={go}
+                manyCusos={manyCusos}
+                onConnectAgent={() => setConnectAgentOpen(true)}
+                signOut={actions.signOut}
+              />
             </header>
             {month &&
             month.stage !== "paused" &&
@@ -1467,6 +1492,7 @@ export function CmoApp({
                           signOut={actions.signOut}
                           topUp={topUp}
                           plans={plans}
+                          loadPlans={actions.loadPlans}
                           changePlan={changePlan}
                           openPortal={actions.openPortal}
                           subscribe={actions.subscribe}
@@ -1554,6 +1580,53 @@ export function CmoApp({
                   </button>
                 ))}
               </div>
+              {suggested ? (
+                <div className="cf" role="status">
+                  <span>
+                    {suggested === MARKETING_COUNCIL_STRATEGY_PROMPT
+                      ? "Add the council request to your draft?"
+                      : "Add this request to your draft?"}
+                  </span>
+                  <button
+                    className="button button-small"
+                    type="button"
+                    onClick={() => {
+                      setDraft((current) =>
+                        [current, suggested].filter(Boolean).join("\n\n"),
+                      );
+                      setSuggested(null);
+                      input.current?.focus();
+                    }}
+                  >
+                    Add request
+                  </button>
+                  <button
+                    className="button button-ghost button-small"
+                    type="button"
+                    onClick={() => setSuggested(null)}
+                  >
+                    Keep draft
+                  </button>
+                </div>
+              ) : null}
+              {unsent.length > 0 ? (
+                <div className="cf" role="alert">
+                  <span>Your earlier message didn’t send.</span>
+                  <button
+                    type="button"
+                    className="button button-secondary button-small"
+                    onClick={() => {
+                      setDraft((current) =>
+                        [unsent[0], current].filter(Boolean).join("\n\n"),
+                      );
+                      setUnsent((previous) => previous.slice(1));
+                      input.current?.focus();
+                    }}
+                  >
+                    Insert unsent text
+                  </button>
+                </div>
+              ) : null}
               {sendFailed ? (
                 <p className="note" role="alert">
                   Your message didn't send. Try again.
@@ -1568,7 +1641,13 @@ export function CmoApp({
                   placeholder={`Ask ${AGENT_NAME} anything, or tell him what to change`}
                   onChange={(event) => setDraft(event.target.value)}
                   onKeyDown={(event) => {
-                    if (event.key === "Enter" && !event.shiftKey) send(event);
+                    if (
+                      event.key === "Enter" &&
+                      !event.shiftKey &&
+                      !event.nativeEvent.isComposing &&
+                      event.nativeEvent.keyCode !== 229
+                    )
+                      send(event);
                   }}
                 />
                 <div className="composer-bar">
@@ -1606,12 +1685,9 @@ export function CmoApp({
             />
           ) : null}
           <TabBar
-            onConnectAgent={() => setConnectAgentOpen(true)}
             view={chatFull ? "chat" : view}
             onSelect={go}
             needs={todayAttention(overview).count}
-            manyCusos={manyCusos}
-            signOut={actions.signOut}
           />
         </div>
       </CmoPathBaseContext.Provider>

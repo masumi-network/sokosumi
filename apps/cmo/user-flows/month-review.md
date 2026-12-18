@@ -14,6 +14,7 @@
 
 **They expect**
 
+- When all posts are ready, Today says so even if work is still running. A newer revision blocks saving an older edit and keeps the text available to compare.
 - One clear answer to "is this working?", with real numbers.
 - A short decision, not a report to study.
 - Their changes show up in the new month.

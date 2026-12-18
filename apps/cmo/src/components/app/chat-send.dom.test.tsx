@@ -69,7 +69,7 @@ function render(
   );
 }
 
-function type(text: string) {
+function type(text: string, composing = false) {
   const box = host.querySelector<HTMLTextAreaElement>(".composer textarea");
   if (!box) throw new Error("No composer");
   act(() => {
@@ -82,7 +82,11 @@ function type(text: string) {
   });
   act(() => {
     box.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        isComposing: composing,
+      }),
     );
   });
   return box;
@@ -288,6 +292,27 @@ it("puts a message that did not send back in the box, and out of the thread", as
   expect(box.value).toBe("Post about the launch");
   expect(thread()).not.toContain("Post about the launch");
   expect(host.textContent).toContain("Your message didn't send. Try again.");
+});
+
+it("keeps the next draft when a delayed send fails", async () => {
+  const sending = later<CusoMessage | null>();
+  render(cmoOverview(), { sendMessage: () => sending.promise });
+  type("First message");
+  const box = type("Next draft");
+  await act(async () => sending.fail(new Error("down")));
+  expect(box.value).toBe("Next draft");
+  const recover = [...host.querySelectorAll("button")].find(
+    (button) => button.textContent === "Insert unsent text",
+  );
+  act(() => recover?.click());
+  expect(box.value).toBe("First message\n\nNext draft");
+});
+
+it("does not send Enter used to accept a composition", () => {
+  const sendMessage = vi.fn();
+  render(cmoOverview(), { sendMessage });
+  expect(type("東京", true).value).toBe("東京");
+  expect(sendMessage).not.toHaveBeenCalled();
 });
 
 it("reads the app in one call, and never starts a read while one is still out", async () => {
