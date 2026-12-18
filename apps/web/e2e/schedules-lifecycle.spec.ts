@@ -45,6 +45,13 @@ test("a user creates, runs, pauses, edits and ends a Schedule", async ({
   test.setTimeout(90_000);
   const errors = collectPageErrors(page);
 
+  const now = new Date();
+  await page.clock.setFixedTime(now);
+  const initialDay = new Intl.DateTimeFormat("en-US", {
+    weekday: "long",
+    timeZone: "America/Los_Angeles",
+  }).format(now);
+
   await page.goto("/schedules");
   await rejectNonEssentialCookies(page);
 
@@ -70,8 +77,8 @@ test("a user creates, runs, pauses, edits and ends a Schedule", async ({
   await expect(property(page, "Ends")).toHaveText("After 3 runs");
   await expectNoSidewaysScroll(page);
 
-  // Derive the expected weekday independently from the browser clock in the
-  // configured timezone so a wrong default day fails this assertion.
+  // Compare against the fixed instant captured before navigation so the check
+  // cannot drift across midnight in Los Angeles while a wrong default still fails.
   const weekdays = [
     "Sunday",
     "Monday",
@@ -81,12 +88,6 @@ test("a user creates, runs, pauses, edits and ends a Schedule", async ({
     "Friday",
     "Saturday",
   ];
-  const initialDay = await page.evaluate(() =>
-    new Intl.DateTimeFormat("en-US", {
-      weekday: "long",
-      timeZone: "America/Los_Angeles",
-    }).format(new Date()),
-  );
   await expect(property(page, "Repeats")).toContainText(
     `Weekly (${initialDay}, 9:00 AM)`,
   );
