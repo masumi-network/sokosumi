@@ -46,7 +46,7 @@
     const firstName = (data.name || "Friend").trim();
     const inviterName = (data.invitedBy || "Patrick Tobler").trim();
     const inviterFirst = inviterName.split(/\s+/)[0] || inviterName;
-    const role = (data.inviterRole || "Co-founder, CMO.XYZ").trim();
+    const role = (data.inviterRole || "Founder, CMO.XYZ").trim();
 
     els.inviterFace.src = data.inviterAvatar || "/assets/patrick-tobler.webp";
     els.inviterFace.alt = inviterName;
@@ -107,7 +107,7 @@
       renderInvite({
         name: "Alex",
         invitedBy: "Patrick Tobler",
-        inviterRole: "Co-founder, CMO.XYZ",
+        inviterRole: "Founder, CMO.XYZ",
         inviterAvatar: "/assets/patrick-tobler.webp",
         vipNote: "",
         totalWaitlist: 412,

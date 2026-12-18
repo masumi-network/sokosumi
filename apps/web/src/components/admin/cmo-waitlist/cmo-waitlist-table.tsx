@@ -95,7 +95,7 @@ export function CmoWaitlistTable({
           id: entry.id,
           status: AdminCmoWaitlistStatus.VIP_INVITED,
           invitedBy: entry.invitedBy || defaultInviterName || "Patrick Tobler",
-          inviterRole: entry.inviterRole || "Co-founder, CMO.XYZ",
+          inviterRole: entry.inviterRole || "Founder, CMO.XYZ",
           inviterAvatar: entry.inviterAvatar || "/assets/patrick-tobler.webp",
           generateVipToken: !entry.vipToken,
         },

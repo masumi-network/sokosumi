@@ -18,7 +18,7 @@ const {
 
 const DEFAULT_INVITER = {
   name: "Patrick Tobler",
-  role: "Co-founder, CMO.XYZ",
+  role: "Founder, CMO.XYZ",
   avatar: "/assets/patrick-tobler.webp",
 };
 

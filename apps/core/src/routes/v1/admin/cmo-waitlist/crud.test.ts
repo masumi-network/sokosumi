@@ -242,7 +242,7 @@ describe("admin cmo-waitlist routes", () => {
         website: "founder.io",
         status: "vip_invited",
         invitedBy: "Patrick Tobler",
-        inviterRole: "Co-founder, CMO.XYZ",
+        inviterRole: "Founder, CMO.XYZ",
       }),
     });
 
