@@ -502,6 +502,22 @@ describe("AvatarStudio", () => {
     vi.restoreAllMocks();
   });
 
+  // Five eyes do not fit a phone's row: a wrapped track read as two controls.
+  // An even, balanced grid sized by the longest label keeps the rows one set.
+  it("lays the choices out as a balanced grid sized by the longest label", () => {
+    render(
+      withIntl(
+        <AvatarStudio code={formatAvatarCode(fox)} onChange={vi.fn()} />,
+      ),
+    );
+    const eyes = screen.getByRole("radiogroup", { name: "Eyes" });
+    expect(eyes.className).toMatch(/(^|\s)choice-grid(\s|$)/);
+    // "Original", the longest label, is eight characters; five choices, three a row.
+    expect(eyes.style.getPropertyValue("--longest-choice")).toBe("8");
+    expect(eyes.style.getPropertyValue("--choices")).toBe("5");
+    expect(eyes.style.getPropertyValue("--half-choices")).toBe("3");
+  });
+
   it("changes the preview state without touching the look", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();

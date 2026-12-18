@@ -1,5 +1,6 @@
 import type { ChatRoom } from "@sokosumi/core-client";
 import { act, cleanup, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   clearMembershipVisibleRoomsSnapshot,
@@ -22,9 +23,11 @@ vi.mock("@/components/chat/organization-chat-list.client", () => ({
   OrganizationChatList: ({
     rooms,
     paintOnly,
+    directFooter,
   }: {
     rooms: ChatRoom[];
     paintOnly?: boolean;
+    directFooter?: ReactNode;
   }) => (
     <div
       data-testid="paint-only-list"
@@ -39,6 +42,7 @@ vi.mock("@/components/chat/organization-chat-list.client", () => ({
           {room.name}
         </a>
       ))}
+      {directFooter}
     </div>
   ),
 }));
@@ -137,8 +141,12 @@ describe("ChatChatsPageSkeletonHost", () => {
 
     await act(async () => render(<ChatChatsPageSkeletonHost />));
 
-    expect(screen.getByTestId("personal-assistant-nav")).toBeTruthy();
-    expect(screen.getByTestId("paint-only-list")).toBeTruthy();
+    // Painted where the streamed page puts it: in the list's Direct messages.
+    expect(
+      screen
+        .getByTestId("paint-only-list")
+        .contains(screen.getByTestId("personal-assistant-nav")),
+    ).toBe(true);
   });
 
   it("omits Personal Assistant chrome when session flag is unset", async () => {

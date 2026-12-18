@@ -16,7 +16,6 @@ import {
 } from "@/components/chat/personal-assistant-chrome-store";
 import { applyRoomReadOverlays } from "@/components/chat/room-read-overlay";
 import { Sheet } from "@/components/ui/sheet";
-import { SidebarSeparator } from "@/components/ui/sidebar";
 import { cn } from "@/lib/utils";
 
 function getClientSnapshot(): MembershipVisibleRoomsSnapshot | null {
@@ -42,8 +41,9 @@ function getPersonalAssistantServerSnapshot(): boolean {
  *
  * Uses OrganizationChatList in `paintOnly` mode so section headers and row
  * trailing chrome match the streamed page (no Ably/polls). When Personal
- * Assistant was shown this session (beta), paint that row + separator too so
- * soft-nav back does not jump when RSC lands (SOK-903). Snapshot paint is
+ * Assistant was shown this session (beta), paint that row in Direct messages
+ * too, where the page puts it, so soft-nav back does not jump when RSC lands
+ * (SOK-903). Snapshot paint is
  * non-interactive (`inert` + pointer-events-none) so focus/taps during the
  * flash cannot open create/menus or follow room links.
  */
@@ -75,12 +75,6 @@ export function ChatChatsPageSkeletonHost() {
           "pointer-events-none",
         )}
       >
-        {personalAssistantVisible ? (
-          <>
-            <PersonalAssistantNav />
-            <SidebarSeparator className="-mt-px" />
-          </>
-        ) : null}
         <OrganizationChatList
           rooms={rooms}
           archivedRooms={[]}
@@ -89,6 +83,11 @@ export function ChatChatsPageSkeletonHost() {
           isOrgOwnerOrAdmin={false}
           dismissSheetOnNavigate={false}
           paintOnly
+          directFooter={
+            personalAssistantVisible ? (
+              <PersonalAssistantNav nested />
+            ) : undefined
+          }
         />
       </div>
     </Sheet>

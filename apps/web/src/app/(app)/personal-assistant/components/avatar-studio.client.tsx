@@ -27,6 +27,7 @@ import { Shuffle } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { RadioGroup as RadioGroupPrimitive } from "radix-ui";
 import {
+  type CSSProperties,
   type ReactNode,
   useCallback,
   useMemo,
@@ -134,6 +135,7 @@ function Options<T extends string>({
   labelOf: (option: T) => string;
   isDisabled?: (option: T) => boolean;
 }) {
+  const longest = Math.max(...options.map((option) => labelOf(option).length));
   return (
     <Group label={label}>
       <ToggleGroup
@@ -142,14 +144,23 @@ function Options<T extends string>({
         aria-label={label}
         // A single group deselects on a second press; a look always has a value.
         onValueChange={(next) => next && onChange(next as T)}
-        className="flex-wrap"
+        // Choices that do not fit one row wrap as an even grid (3 + 2, not a
+        // ragged second row that reads as another control): see
+        // `choice-grid` in globals.css.
+        style={
+          {
+            "--longest-choice": longest,
+            "--choices": options.length,
+            "--half-choices": Math.ceil(options.length / 2),
+          } as CSSProperties
+        }
+        className="choice-grid grid w-full"
       >
         {options.map((option) => (
           <ToggleGroupItem
             key={option}
             value={option}
             disabled={isDisabled(option)}
-            className="flex-none"
           >
             {labelOf(option)}
           </ToggleGroupItem>

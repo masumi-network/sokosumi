@@ -17,3 +17,15 @@ export function useIsMobileMedia(): boolean | undefined {
 export function useIsMobile() {
   return !!useIsMobileMedia();
 }
+
+/**
+ * Tailwind `md` exactly as CSS applies it. `48rem` follows the browser's
+ * default font size (a 20px default puts it at 960px), which the pixel query
+ * above does not; use this when a decision must agree with `md:` classes.
+ */
+export const MD_UP_MEDIA_QUERY = "(min-width: 48rem)";
+
+/** At or above Tailwind `md`; `undefined` during SSR/hydration. */
+export function useIsMdUpMedia(): boolean | undefined {
+  return useMediaQuery(MD_UP_MEDIA_QUERY, undefined);
+}
