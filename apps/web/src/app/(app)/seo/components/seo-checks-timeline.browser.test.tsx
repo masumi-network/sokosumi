@@ -567,14 +567,11 @@ describe("SEO Checks timeline & brief layout", () => {
           "ol li button[aria-pressed]",
         ) ?? [],
       );
-      const minStopPadTop = stopButtons.reduce((min, btn) => {
-        const pad = Number.parseFloat(getComputedStyle(btn).paddingTop);
-        return Math.min(min, pad);
-      }, Number.POSITIVE_INFINITY);
-      const minStopPadBottom = stopButtons.reduce((min, btn) => {
-        const pad = Number.parseFloat(getComputedStyle(btn).paddingBottom);
-        return Math.min(min, pad);
-      }, Number.POSITIVE_INFINITY);
+      // A stop is a pill that centres its content: its height is its tap target, not its padding.
+      const minStopHeight = stopButtons.reduce(
+        (min, btn) => Math.min(min, btn.getBoundingClientRect().height),
+        Number.POSITIVE_INFINITY,
+      );
       const maxDotLineDelta = Array.from(
         checks?.querySelectorAll<HTMLLIElement>("ol > li") ?? [],
       ).reduce((max, item) => {
@@ -589,7 +586,7 @@ describe("SEO Checks timeline & brief layout", () => {
         const dotMid = dotRect.top + dotRect.height / 2;
         return Math.max(max, Math.abs(lineMid - dotMid));
       }, 0);
-      // A tag sits in a top corner of its stop: inside it, clear of the dot and of the other tag.
+      // A tag sits in its stop's line: inside the stop, clear of the dot and of the other tag.
       const box = (el: Element) => el.getBoundingClientRect();
       const meet = (a: DOMRect, b: DOMRect) =>
         a.left < b.right &&
@@ -600,7 +597,7 @@ describe("SEO Checks timeline & brief layout", () => {
       const tagClashes = stopButtons.flatMap((btn) => {
         const dot = btn.querySelector(":scope > span.rounded-full");
         const found = Array.from(
-          btn.querySelectorAll(":scope > span.absolute.top-2"),
+          btn.querySelectorAll(":scope > [data-stop-tag]"),
         ).map(box);
         tags += found.length;
         const stop = box(btn);
@@ -617,8 +614,7 @@ describe("SEO Checks timeline & brief layout", () => {
         tagClashes,
         overflow,
         checksHeight: Math.round(checksRect?.height ?? 0),
-        minStopPadTop,
-        minStopPadBottom,
+        minStopHeight,
         maxDotLineDelta,
         inlineBatchTables: checks?.querySelectorAll("table").length ?? 0,
         hasScorecard: Boolean(
@@ -634,8 +630,7 @@ describe("SEO Checks timeline & brief layout", () => {
       expect(metrics.overflow).toBeLessThanOrEqual(0);
       expect(metrics.tags).toBe(4);
       expect(metrics.tagClashes).toEqual([]);
-      expect(metrics.minStopPadTop).toBeGreaterThanOrEqual(10);
-      expect(metrics.minStopPadBottom).toBeGreaterThanOrEqual(10);
+      expect(metrics.minStopHeight).toBeGreaterThanOrEqual(28);
       expect(metrics.maxDotLineDelta).toBeLessThanOrEqual(1.5);
       expect(metrics.inlineBatchTables).toBe(0);
       expect(metrics.hasScorecard).toBe(false);

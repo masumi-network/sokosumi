@@ -83,8 +83,9 @@ export function SeoRunsLine({
     <ol
       ref={line}
       role="list"
+      // Positioned, so a stop's screen-reader text scrolls inside the line and does not widen the page.
       // On a phone the line scrolls sideways in itself, without a scroll track. The days come in from the oldest. A wide line hides the track too: it shares its row with the summary, and its edges fade where a day is cut.
-      className="app-scrollbar stagger scroll-edge-x flex min-w-0 flex-[1_1_28rem] overflow-x-auto px-0.5 py-1 text-sm supports-[animation-timeline:scroll()]:[scrollbar-width:none]"
+      className="app-scrollbar stagger scroll-edge-x relative flex min-w-0 flex-[1_1_28rem] overflow-x-auto px-0.5 py-1 text-sm supports-[animation-timeline:scroll()]:[scrollbar-width:none]"
       onKeyDown={(event) => {
         if (
           event.key !== "ArrowLeft" &&
@@ -245,7 +246,10 @@ export function SeoRunsLine({
                   </span>
                 )}
                 {actionChange?.newCount ? (
-                  <span className={cn(TAG_CLASS, "text-foreground")}>
+                  <span
+                    data-stop-tag
+                    className={cn(TAG_CLASS, "text-foreground")}
+                  >
                     <span aria-hidden>
                       {t("runs.actionsNew", { count: actionChange.newCount })}
                     </span>
@@ -257,7 +261,10 @@ export function SeoRunsLine({
                   </span>
                 ) : null}
                 {actionChange?.solvedCount ? (
-                  <span className={cn(TAG_CLASS, "text-status-success")}>
+                  <span
+                    data-stop-tag
+                    className={cn(TAG_CLASS, "text-status-success")}
+                  >
                     <span aria-hidden>
                       {t("runs.actionsSolved", {
                         count: actionChange.solvedCount,
