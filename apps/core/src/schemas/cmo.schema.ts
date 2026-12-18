@@ -1328,6 +1328,12 @@ export const cmoOverviewSchema = z
         z.object({
           reviewerName: z.string(),
           approvedAt: dateTimeSchema,
+          edited: z
+            .literal(true)
+            .optional()
+            .describe(
+              "The reviewer changed the post's words before approving.",
+            ),
         }),
       )
       .optional()

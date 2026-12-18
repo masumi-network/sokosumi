@@ -62,6 +62,13 @@ describe("AlexaApprovedBadge on CMO Calendar", () => {
     );
   });
 
+  it("says she edited the post when she changed its words", async () => {
+    await act(async () => root.render(<AlexaApprovedBadge edited />));
+    expect(container.textContent).toBe(
+      "Alexa-Approved · Edited by our human CMO",
+    );
+  });
+
   it("shows Alexa-Approved badge on approved calendar cards and in the open sheet", async () => {
     const firstEntry = overview.strategy?.calendar.find(
       (entry) => entry.status === "scheduled" && entry.draft,

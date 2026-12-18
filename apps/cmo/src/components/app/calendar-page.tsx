@@ -1389,7 +1389,11 @@ function PieceCard({
   return humanApproval ? (
     <>
       {card}
-      <AlexaApprovedBadge reviewerName={humanApproval.reviewerName} compact />
+      <AlexaApprovedBadge
+        reviewerName={humanApproval.reviewerName}
+        edited={humanApproval.edited}
+        compact
+      />
     </>
   ) : (
     card

@@ -3099,6 +3099,9 @@ export const AdminCmoReviewHumanReviewSchema = {
             ],
             maxLength: 400
         },
+        edited: {
+            type: 'boolean'
+        },
         requestedRevision: {
             type: 'integer',
             minimum: 0
@@ -54204,6 +54207,9 @@ export const SocialPostSchema = {
                             ],
                             maxLength: 400
                         },
+                        edited: {
+                            type: 'boolean'
+                        },
                         requestedRevision: {
                             type: 'integer',
                             minimum: 0
@@ -81659,6 +81665,13 @@ export const CmoOverviewSchema = {
                         type: 'string',
                         format: 'date-time',
                         example: '2021-01-01T00:00:00.000Z'
+                    },
+                    edited: {
+                        type: 'boolean',
+                        enum: [
+                            true
+                        ],
+                        description: 'The reviewer changed the post\'s words before approving.'
                     }
                 },
                 required: [
@@ -85290,6 +85303,13 @@ export const CmoCalendarSchema = {
                         type: 'string',
                         format: 'date-time',
                         example: '2021-01-01T00:00:00.000Z'
+                    },
+                    edited: {
+                        type: 'boolean',
+                        enum: [
+                            true
+                        ],
+                        description: 'The reviewer changed the post\'s words before approving.'
                     }
                 },
                 required: [

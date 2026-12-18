@@ -634,6 +634,7 @@ export type AdminCmoReviewHumanReview = {
     reviewerName: string;
     reviewedAt: string;
     note?: string | null;
+    edited?: boolean;
     requestedRevision?: number;
     requestedTarget?: 'copy' | 'visual' | 'both';
 };
@@ -13744,6 +13745,7 @@ export type SocialPost = {
             reviewerName: string;
             reviewedAt: string;
             note?: string | null;
+            edited?: boolean;
             requestedRevision?: number;
             requestedTarget?: 'copy' | 'visual' | 'both';
         } | null;
@@ -18984,6 +18986,10 @@ export type CmoOverview = {
         [key: string]: {
             reviewerName: string;
             approvedAt: Date;
+            /**
+             * The reviewer changed the post's words before approving.
+             */
+            edited?: true;
         };
     };
     /**
@@ -20032,6 +20038,10 @@ export type CmoCalendar = {
         [key: string]: {
             reviewerName: string;
             approvedAt: Date;
+            /**
+             * The reviewer changed the post's words before approving.
+             */
+            edited?: true;
         };
     };
     production: CmoProduction;
