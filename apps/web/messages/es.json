@@ -17393,6 +17393,17 @@
         "checkStartedNow": "Iniciada ahora mismo.",
         "checkRequested": "Solicitada {when}.",
         "checkRequestedNow": "Solicitada ahora mismo.",
+        "stage": {
+          "reading": "Leyendo tus páginas",
+          "search": "Revisando los resultados de búsqueda",
+          "review": "Evaluando tus páginas",
+          "site": "Revisando tu sitio",
+          "competition": "Comparando sitios similares",
+          "opportunities": "Buscando mejoras",
+          "plan": "Planificando los próximos pasos",
+          "report": "Preparando tu informe",
+          "delivery": "Guardando tu informe"
+        },
         "checkRunningBadge": "Comprobación en curso",
         "checkFailed": "La última comprobación no terminó. Iníciala de nuevo.",
         "checkEnded": "La comprobación terminó.",

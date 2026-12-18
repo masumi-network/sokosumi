@@ -17393,6 +17393,17 @@
         "checkStartedNow": "Gerade gestartet.",
         "checkRequested": "Angefordert {when}.",
         "checkRequestedNow": "Gerade angefordert.",
+        "stage": {
+          "reading": "Seiten werden gelesen",
+          "search": "Suchergebnisse werden geprüft",
+          "review": "Seiten werden ausgewertet",
+          "site": "Website wird geprüft",
+          "competition": "Ähnliche Websites werden verglichen",
+          "opportunities": "Verbesserungen werden ermittelt",
+          "plan": "Nächste Schritte werden geplant",
+          "report": "Bericht wird erstellt",
+          "delivery": "Bericht wird gespeichert"
+        },
         "checkRunningBadge": "Prüfung läuft",
         "checkFailed": "Die letzte Prüfung wurde nicht abgeschlossen. Starte sie erneut.",
         "checkEnded": "Die Prüfung ist beendet.",
