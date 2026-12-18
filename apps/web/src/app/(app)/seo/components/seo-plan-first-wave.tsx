@@ -103,7 +103,12 @@ export function SeoPlanFirstWave({
           <ol
             role="list"
             aria-label={ui("planMessage.steps")}
-            className="border-border border-t"
+            className={cn(
+              "border-border border-t",
+              // The card's own edge closes the list: a last rule above empty padding reads as a stray line.
+              !(canEdit && visibleDismissed.length > 0) &&
+                "[&>li:last-child]:border-b-0",
+            )}
           >
             {visibleSteps.map((step, index) => {
               const highlighted = stepMatchesHighlight(step);

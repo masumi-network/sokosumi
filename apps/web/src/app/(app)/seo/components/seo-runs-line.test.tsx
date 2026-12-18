@@ -74,7 +74,7 @@ function newestStop(diff: RunDiff, kind: Run["kind"] = "audit_full") {
       now={new Date("2026-12-09T09:00:00Z")}
     >
       <SeoResultMessagesProvider messages={en.App.Seo}>
-        <SeoRuns model={model} shown startCompact={false} />
+        <SeoRuns model={model} shown />
       </SeoResultMessagesProvider>
     </NextIntlClientProvider>,
   );

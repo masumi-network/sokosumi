@@ -169,6 +169,15 @@
   /* A loading Button's bar: sweeps out past one edge, then back out past the other. */
   --animate-button-loading-sweep: button-loading-sweep 1.1s ease-in-out infinite
     alternate;
+  /* A Find field that opens from its icon: it grows out of the icon's 2rem to its own width. */
+  --animate-find-open: find-open 200ms var(--ease-out-strong);
+
+  @keyframes find-open {
+    from {
+      width: 2rem;
+      opacity: 0;
+    }
+  }
 
   @keyframes button-loading-sweep {
     from {

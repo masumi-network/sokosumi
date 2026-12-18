@@ -2,7 +2,7 @@
 
 import type { ProjectSeoAction } from "@sokosumi/core-client";
 import { seoIssueKey } from "@sokosumi/utils";
-import { ArrowRight, Play, Plug, Plus, X } from "lucide-react";
+import { ArrowRight, ChevronUp, Play, Plug, Plus, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Fragment, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -13,7 +13,9 @@ import {
   type SeoFixesQueue,
   seoFixesQueueOnPage,
   seoFixesQueueUrlGroups,
+  seoIsContentAction,
   seoIsContentEvidence,
+  seoIsContentFinding,
   seoQueueCategoryCounts,
 } from "./seo-action-counts";
 import {
@@ -150,7 +152,10 @@ export function SeoActionsUnified({
 
   // Decide which slices render for the active category.
   const showPlan = shows("plan");
-  const worklistActions = shows("other") ? onPage.remainingActions : [];
+  // A saved action or an open issue about the page's content is content work; the rest are page fixes.
+  const worklistActions = onPage.remainingActions.filter((action) =>
+    shows(seoIsContentAction(onPage, action) ? "content" : "other"),
+  );
   // A related search or page suggestion is content work; the other recommendations are page fixes.
   const worklistEvidence = onPage.evidence.filter((item) =>
     shows(seoIsContentEvidence(item) ? "content" : "other"),
@@ -158,11 +163,15 @@ export function SeoActionsUnified({
   const hasDismissedWorklist =
     dismissedActions.length > 0 || dismissedEvidence.length > 0;
   const worklistFindings: SeoWorklistFindingItem[] = [
-    ...(shows("other") ? onPage.unplanned : []).map((finding) => ({
-      kind: "finding" as const,
-      key: `unplanned:${seoIssueKey(finding)}`,
-      finding,
-    })),
+    ...onPage.unplanned
+      .filter((finding) =>
+        shows(seoIsContentFinding(finding) ? "content" : "other"),
+      )
+      .map((finding) => ({
+        kind: "finding" as const,
+        key: `unplanned:${seoIssueKey(finding)}`,
+        finding,
+      })),
     ...(shows("earlier") ? onPage.earlier : []).map((finding) => ({
       kind: "finding" as const,
       key: `earlier:${seoIssueKey(finding)}`,
@@ -391,6 +400,24 @@ export function SeoActionsUnified({
               {t("actions.queue.furtherActions", { count: restCount })}
             </SeoFoldSummary>
             {worklist}
+            {/* A long list ends far from its head: the reader closes it where the reading ends. */}
+            <div className="px-1">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={(event) => {
+                  const fold = event.currentTarget.closest("details");
+                  if (!fold) return;
+                  fold.open = false;
+                  const head = fold.querySelector("summary");
+                  head?.focus({ preventScroll: true });
+                  head?.scrollIntoView({ block: "nearest" });
+                }}
+              >
+                {t("overview.showLess")}
+                <ChevronUp />
+              </Button>
+            </div>
           </details>
         ) : (
           worklist

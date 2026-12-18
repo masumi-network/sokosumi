@@ -16,10 +16,7 @@ import {
 } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoAgentFigures } from "./seo-agent-figures";
-import {
-  SeoAgentGraphics,
-  seoAgentGraphicAvailable,
-} from "./seo-agent-graphics";
+import { SeoAgentGraphics } from "./seo-agent-graphics";
 import {
   type SeoAgentBrief,
   type SeoAgentStep,
@@ -53,7 +50,6 @@ import {
   seoRunDiffView,
 } from "./seo-run-diff-model";
 import { seoRunDays, seoRunsDateCheck, seoRunsRow } from "./seo-runs-model";
-import { SeoSearchPerformance } from "./seo-search-performance";
 import { SeoCheckRunning, SeoSetupCard } from "./seo-setup";
 import {
   seoCheckRunning,
@@ -140,6 +136,21 @@ function SeoAgentPanel({
         )
       : undefined;
   const traffic = auditReport ? null : seoSearchTraffic(model.data.metrics);
+  // The plan's row of figures keeps its clicks figure: the audit's own Search Console window, when it has one.
+  const auditTotals = auditReport?.propertyTotals;
+  const figureTraffic =
+    auditReport &&
+    auditTotals?.clicks != null &&
+    auditTotals.impressions != null
+      ? {
+          clicks: auditTotals.clicks,
+          impressions: auditTotals.impressions,
+          period: {
+            from: new Date(auditReport.from).toISOString().slice(0, 10),
+            to: new Date(auditReport.to).toISOString().slice(0, 10),
+          },
+        }
+      : traffic;
   const rarelyShown = Boolean(
     traffic && seoRarelyShown(traffic.impressions, traffic.period),
   );
@@ -370,16 +381,6 @@ function SeoAgentPanel({
         </Button>
       </div>
     ) : null;
-  const planDiff = message ? runDiffFold(selectedPlan.report?.id) : null;
-  const graphic = seoAgentGraphicAvailable(model);
-  const hasSearchSummary = Boolean(
-    planDiff ||
-      auditReport?.propertyTotals ||
-      numbers.keywords ||
-      numbers.searches ||
-      traffic,
-  );
-  const hasPlanFigures = Boolean(hasSearchSummary || graphic);
   // A missing Analytics connection is a notice of the tab, not a row of its results: it stands before the gray
   // holder, on the page background, with a gap of its own. The line is one mounted instance in one place: a
   // state change re-skins it, it never moves, so its status node, its focus handoff and an approval in flight
@@ -418,16 +419,16 @@ function SeoAgentPanel({
             model={model}
             message={message}
             titleRef={verdict}
+            // In the chat the plan is a short summary: its search numbers are one row of figures, each opening
+            // the tab that holds the full view. The test diff stays under View details of the checks card.
             searchFigures={
-              hasPlanFigures ? (
-                <SeoSearchPerformance
-                  model={model}
-                  auditReport={auditReport}
-                  traffic={traffic}
-                  periodId={periodId}
-                  planDiff={planDiff}
-                />
-              ) : null
+              <SeoAgentFigures
+                model={model}
+                traffic={figureTraffic}
+                periodId={periodId}
+                trafficLead={false}
+                layout="tiles"
+              />
             }
             pdf={
               selectedPlan.report?.sourceTaskId ? (
