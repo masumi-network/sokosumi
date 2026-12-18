@@ -4,6 +4,7 @@ import { sharedTable, sharedType } from "@sokosumi/database/sql-tables";
 import type { SokoBotCalendarEvent } from "@sokosumi/soko-bot";
 import { v7 as uuidv7 } from "uuid";
 
+import { enqueueMeetingsChanged } from "@/helpers/calendar-invalidation";
 import prisma from "@/lib/db/prisma";
 import {
   type ActiveIntegration,
@@ -229,19 +230,46 @@ export async function claimConnections(options: {
  * Deletes the copy of every connection that may no longer be kept: not
  * active (the provider revoked or expired the grant), on an archived or
  * deleted bot, whose owner left the workspace, or whose owner is no longer
- * among `owners`. Returns how many connections it cleared.
+ * among `owners`. Returns how many connections it cleared, and the
+ * workspaces that lost events, each with its invalidation queued.
  */
-export async function sweepUnstorable(owners: SyncOwners): Promise<number> {
-  // The events go with their sync row.
-  return prisma.$executeRaw`
-    DELETE FROM ${sharedTable("connected_calendar_sync")} s
-    WHERE NOT EXISTS (
-      SELECT 1
-      FROM ${sharedTable("soko_bot_integration")} i
-      ${connectionJoin()}
-      WHERE i.id = s."integrationId" AND ${storable()} AND ${ownedBy(owners)}
-    )
-  `;
+export async function sweepUnstorable(
+  owners: SyncOwners,
+): Promise<{ cleared: number; workspaceIds: string[] }> {
+  return prisma.$transaction(async (tx) => {
+    // The events go with their sync row; the outer SELECT still sees them.
+    const gone = await tx.$queryRaw<
+      { workspaceId: string; hadEvents: boolean }[]
+    >`
+      WITH gone AS (
+        DELETE FROM ${sharedTable("connected_calendar_sync")} s
+        WHERE NOT EXISTS (
+          SELECT 1
+          FROM ${sharedTable("soko_bot_integration")} i
+          ${connectionJoin()}
+          WHERE i.id = s."integrationId" AND ${storable()} AND ${ownedBy(owners)}
+        )
+        RETURNING s."integrationId"
+      )
+      SELECT
+        b."workspaceId",
+        EXISTS (
+          SELECT 1 FROM ${sharedTable("connected_calendar_event")} e
+          WHERE e."integrationId" = gone."integrationId" AND e."deletedAt" IS NULL
+        ) AS "hadEvents"
+      FROM gone
+      JOIN ${sharedTable("soko_bot_integration")} i ON i.id = gone."integrationId"
+      JOIN ${sharedTable("soko_bot")} b ON b.id = i."sokoBotId"
+    `;
+    const workspaceIds = [
+      ...new Set(
+        gone.filter((row) => row.hadEvents).map((row) => row.workspaceId),
+      ),
+    ];
+    for (const workspaceId of workspaceIds)
+      await enqueueMeetingsChanged(tx, workspaceId);
+    return { cleared: gone.length, workspaceIds };
+  });
 }
 
 /**
@@ -502,14 +530,17 @@ export async function saveSync(
         leaseId: null,
       },
     });
-    return written + gone > 0 || connection.syncedAt === null;
+    const changed = written + gone > 0 || connection.syncedAt === null;
+    if (changed) await enqueueMeetingsChanged(tx, connection.workspaceId);
+    return changed;
   });
 }
 
 /**
  * Records a failed sync and backs off, under the run's lease. A `revoked`
- * grant also deletes the copy at once; any other failure keeps it. `false`
- * when the lease was lost and nothing was written.
+ * grant also deletes the copy at once; any other failure keeps it. Whether
+ * what a Calendar shows changed, with its invalidation queued; `false` when
+ * the lease was lost and nothing was written.
  */
 export async function recordSyncFailure(
   connection: ClaimedConnection,
@@ -539,7 +570,10 @@ export async function recordSyncFailure(
           : {}),
       },
     });
-    return true;
+    // A revoked copy is gone; a first read that failed is now unreadable.
+    const changed = failure.revoked || connection.syncedAt === null;
+    if (changed) await enqueueMeetingsChanged(tx, connection.workspaceId);
+    return changed;
   });
 }
 

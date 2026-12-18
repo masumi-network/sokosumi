@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/node";
+import type { Prisma } from "@sokosumi/database";
 import { sharedFunction } from "@sokosumi/database/sql-tables";
 
 import prisma from "@/lib/db/prisma";
@@ -26,18 +27,29 @@ export async function deliverCalendarInvalidationsNow(
 }
 
 /**
- * Tells every open Calendar of the workspace that its meetings changed, so it
- * reads them again. Meetings are not stored, so no row change triggers this;
- * it goes through the same outbox as one.
+ * Queues "the meetings changed" for the workspace's open Calendars. Meetings
+ * have no database trigger, so whoever writes their stored copy calls this in
+ * the same transaction: a change is never committed without its message.
  */
-export async function announceMeetingsChanged(
+export async function enqueueMeetingsChanged(
+  db: Pick<Prisma.TransactionClient, "$executeRaw">,
   workspaceId: string,
 ): Promise<void> {
-  await prisma.$executeRaw`
+  await db.$executeRaw`
     SELECT ${sharedFunction("enqueue_calendar_invalidation")}(
       ${workspaceId}::uuid, NULL, NULL, ${JSON.stringify({ kind: "meetings_changed" })}::jsonb
     )
   `;
+}
+
+/**
+ * Tells every open Calendar of the workspace to read its meetings again, for
+ * a change that wrote no row (a live read landing).
+ */
+export async function announceMeetingsChanged(
+  workspaceId: string,
+): Promise<void> {
+  await enqueueMeetingsChanged(prisma, workspaceId);
   await deliverCalendarInvalidationsNow(workspaceId);
 }
 
