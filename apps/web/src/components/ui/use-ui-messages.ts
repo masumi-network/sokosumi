@@ -25,6 +25,16 @@ const FALLBACK_UI_MESSAGES = {
   loadingCalendar: "Loading calendar",
   connections: "Connections",
   format: "Format",
+  markdownBold: "Bold (Cmd+B)",
+  markdownItalic: "Italic (Cmd+I)",
+  markdownCode: "Code",
+  markdownLink: "Link",
+  markdownHeading: "Heading",
+  markdownBulletList: "Bullet list",
+  markdownNumberedList: "Numbered list",
+  markdownClearFormatting: "Clear formatting",
+  markdownEnterDetails: "Enter details…",
+  markdownEnterUrl: "Enter URL:",
 } as const;
 
 export type UiMessageKey = keyof typeof FALLBACK_UI_MESSAGES;

@@ -2,6 +2,7 @@
 
 import type { EnterpriseContractActivationBlocker } from "@sokosumi/core-client";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { toast } from "sonner";
 import { ActivationBlockerAlert } from "@/components/admin/enterprise-contracts/activation-blocker-alert";
@@ -26,6 +27,7 @@ interface ActivateContractDialogProps {
 export function ActivateContractDialog({
   contractId,
 }: ActivateContractDialogProps) {
+  const t = useTranslations("App.Admin.EnterpriseContracts.Activate");
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [paymentReference, setPaymentReference] = useState("");
@@ -61,11 +63,11 @@ export function ActivateContractDialog({
           return;
         }
 
-        toast.error(result.error.message ?? "Failed to activate contract");
+        toast.error(result.error.message ?? t("error"));
         return;
       }
 
-      toast.success("Contract activated");
+      toast.success(t("success"));
       setOpen(false);
       resetState();
       router.refresh();
@@ -85,27 +87,24 @@ export function ActivateContractDialog({
       }}
     >
       <DialogTrigger asChild>
-        <Button>Activate contract</Button>
+        <Button>{t("title")}</Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Activate contract</DialogTitle>
-          <DialogDescription>
-            Activates the draft contract and creates the initial entitlement
-            buckets.
-          </DialogDescription>
+          <DialogTitle>{t("title")}</DialogTitle>
+          <DialogDescription>{t("description")}</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="activate-paymentReference">
-              Payment reference (optional)
+              {t("paymentReferenceLabel")}
             </Label>
             <Input
               id="activate-paymentReference"
               value={paymentReference}
               onChange={(event) => setPaymentReference(event.target.value)}
-              placeholder="Wire transfer ID, PO number, etc."
+              placeholder={t("paymentReferencePlaceholder")}
             />
           </div>
 
@@ -124,14 +123,10 @@ export function ActivateContractDialog({
             onClick={() => setOpen(false)}
             disabled={isSubmitting}
           >
-            Cancel
+            {t("cancel")}
           </Button>
-          <Button
-            type="button"
-            onClick={handleActivate}
-            disabled={isSubmitting}
-          >
-            Activate
+          <Button type="button" onClick={handleActivate} loading={isSubmitting}>
+            {t("submit")}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -22,7 +22,17 @@
       "loading": "Loading",
       "loadingCalendar": "Loading calendar",
       "connections": "Connections",
-      "format": "Format"
+      "format": "Format",
+      "markdownBold": "Bold (Cmd+B)",
+      "markdownItalic": "Italic (Cmd+I)",
+      "markdownCode": "Code",
+      "markdownLink": "Link",
+      "markdownHeading": "Heading",
+      "markdownBulletList": "Bullet list",
+      "markdownNumberedList": "Numbered list",
+      "markdownClearFormatting": "Clear formatting",
+      "markdownEnterDetails": "Enter details…",
+      "markdownEnterUrl": "Enter URL:"
     },
     "ContactMention": {
       "merged": "This contact has been merged.",
@@ -6859,7 +6869,24 @@
           "organizationRequired": "Select an organization"
         },
         "Detail": {
-          "noExpiry": "No expiry"
+          "metaTitle": "Enterprise contract",
+          "metaDescription": "Enterprise contract detail",
+          "editDraft": "Edit draft",
+          "contractDetails": "Contract details",
+          "creditsPerMonth": "Credits per month",
+          "creditsAmount": "{credits} credits",
+          "seats": "Seats",
+          "periods": "Periods",
+          "oneTimeCredits": "One-time credits",
+          "oneTimeExpires": "One-time expires",
+          "noExpiry": "No expiry",
+          "paymentReference": "Payment reference",
+          "externalReference": "External reference",
+          "activatedAt": "Activated at",
+          "canceledAt": "Canceled at",
+          "contractEnds": "Contract ends",
+          "notes": "Notes",
+          "materializedPeriods": "Materialized periods"
         },
         "ChangeCredits": {
           "title": "Change credits per month",
@@ -6870,6 +6897,63 @@
           "submit": "Save",
           "success": "Credits per month updated",
           "error": "Failed to update credits per month"
+        },
+        "backToList": "Back to list",
+        "New": {
+          "title": "New enterprise contract",
+          "metaDescription": "Create a draft enterprise contract",
+          "description": "Creates a draft contract. Activation happens from the detail page.",
+          "draftDetails": "Draft details"
+        },
+        "Edit": {
+          "metaTitle": "Edit enterprise contract",
+          "metaDescription": "Edit a draft enterprise contract",
+          "title": "Edit draft contract",
+          "description": "Only draft contracts can be edited.",
+          "backToDetail": "Back to detail"
+        },
+        "Periods": {
+          "empty": "No periods to display.",
+          "periodStart": "Period start",
+          "periodEnd": "Period end",
+          "creditsToGrant": "Credits to grant",
+          "seats": "Seats",
+          "status": "Status"
+        },
+        "Activate": {
+          "title": "Activate contract",
+          "description": "Activates the draft contract and creates the initial entitlement buckets.",
+          "paymentReferenceLabel": "Payment reference (optional)",
+          "paymentReferencePlaceholder": "Wire transfer ID, PO number, etc.",
+          "cancel": "Cancel",
+          "submit": "Activate",
+          "success": "Contract activated",
+          "error": "Failed to activate contract"
+        },
+        "Blocker": {
+          "title": "Activation blocked",
+          "subscriptionId": "Subscription ID",
+          "stripeSubscription": "Stripe subscription",
+          "plan": "Plan",
+          "scope": "Scope"
+        },
+        "Cancel": {
+          "trigger": "Cancel contract",
+          "title": "Cancel active contract",
+          "description": "This marks the contract as canceled. Existing entitlements follow the current lifecycle rules in Core.",
+          "keepActive": "Keep active",
+          "success": "Contract canceled",
+          "error": "Failed to cancel contract"
+        },
+        "Preview": {
+          "title": "Preview schedule",
+          "activationTimeLabel": "Hypothetical activation time",
+          "activationTimeHelper": "Required. The preview uses this go-live time; it is not defaulted to now.",
+          "submit": "Preview schedule",
+          "activatedAt": "Activated at",
+          "contractEnds": "Contract ends",
+          "missingDate": "Choose an activation date before previewing the schedule.",
+          "error": "Failed to preview schedule"
         }
       },
       "Invoices": {
@@ -10129,7 +10213,7 @@
           "description": "Your authorization code has been successfully exchanged for an access token.",
           "accessToken": "Access token",
           "refreshToken": "Refresh token",
-          "expiresIn": "Expires In",
+          "expiresIn": "Expires in",
           "seconds": "seconds",
           "scope": "Scope",
           "idToken": "ID token",
@@ -10151,7 +10235,8 @@
           "missingCodeVerifier": "Please enter the code verifier",
           "missingCredentials": "Client ID is required. Leave Client secret empty for public clients.",
           "invalidIssuer": "The iss value in the URL does not match this site's authorization server. Use the callback URL returned by the authorization response without modifying query parameters.",
-          "tokenExchangeFailed": "Failed to exchange authorization code for token"
+          "tokenExchangeFailed": "Failed to exchange authorization code for token",
+          "copyFailed": "Failed to copy to clipboard"
         },
         "clientIdLabel": "Client ID",
         "clientIdPlaceholder": "Enter your OAuth client ID",
