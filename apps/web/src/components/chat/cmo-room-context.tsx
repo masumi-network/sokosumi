@@ -103,8 +103,9 @@ export function CmoRoomProvider({
         `/api/chat/cmo/${encodeURIComponent(projectId)}`,
         { signal, credentials: "same-origin", cache: "no-store" },
       );
-      if (!response.ok)
-        return { overview: null, work: [] as CmoChatWorkItem[] };
+      if (!response.ok) {
+        throw new Error(`Failed to load CMO room (${response.status})`);
+      }
       const payload = (await response.json()) as CmoRoomApiPayload;
       return {
         overview: payload.data?.overview ?? null,

@@ -35,6 +35,11 @@ export function MetaGrid({ items, columns = 3, className }: MetaGridProps) {
         <div key={item.label} className="min-w-0 space-y-0.5">
           <dt className="text-muted-foreground text-xs">{item.label}</dt>
           <dd
+            title={
+              typeof item.value === "string" || typeof item.value === "number"
+                ? String(item.value)
+                : undefined
+            }
             className={cn(
               "text-foreground truncate text-sm",
               item.mono && "font-mono text-xs",

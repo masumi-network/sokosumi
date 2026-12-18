@@ -149,9 +149,10 @@ function MotionHighlightItem({
   value,
   className,
   transition,
-  disabled = false,
+  disabled,
   activeClassName,
   exitDelay,
+  onClick,
   ...props
 }: MotionHighlightItemProps) {
   const itemId = React.useId();
@@ -171,7 +172,7 @@ function MotionHighlightItem({
   const childValue =
     id ?? value ?? element.props?.["data-value"] ?? element.props?.id ?? itemId;
   const isActive = activeValue === childValue;
-  const isDisabled = disabled === undefined ? contextDisabled : disabled;
+  const isDisabled = disabled ?? contextDisabled ?? false;
   const itemTransition = transition ?? contextTransition;
 
   const localRef = React.useRef<HTMLDivElement>(null);
@@ -196,8 +197,10 @@ function MotionHighlightItem({
       ? {}
       : {
           onClick: (e: React.MouseEvent<HTMLDivElement>) => {
-            setActiveValue(childValue);
-            element.props.onClick?.(e);
+            onClick?.(e);
+            if (!e.defaultPrevented) {
+              setActiveValue(childValue);
+            }
           },
         };
 

@@ -296,4 +296,42 @@ describe("FilterDropdownMenu", () => {
     await user.keyboard("{Enter}");
     expect(onChange).toHaveBeenCalledWith("COMPLETED");
   });
+
+  it("exposes aria-expanded on mobile sections and resets expanded state when the sheet closes", async () => {
+    const user = userEvent.setup();
+    render(
+      <FilterDropdownMenu
+        buttonLabel="Filter"
+        searchPlaceholder="Search..."
+        emptyResultsLabel="No results"
+        sections={[
+          {
+            id: "status",
+            label: "Status",
+            icon: Folder,
+            value: null,
+            onChange: vi.fn(),
+            options: [{ value: "done", label: "Done" }],
+          },
+        ]}
+      />,
+    );
+
+    const mobileTrigger = screen.getByLabelText("Filter");
+    await user.click(mobileTrigger);
+
+    const sectionButton = screen.getByRole("button", { name: /^Status/ });
+    expect(sectionButton).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(sectionButton);
+    expect(sectionButton).toHaveAttribute("aria-expanded", "true");
+
+    await user.click(screen.getByRole("button", { name: /close/i }));
+    await user.click(mobileTrigger);
+
+    expect(screen.getByRole("button", { name: /^Status/ })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+  });
 });

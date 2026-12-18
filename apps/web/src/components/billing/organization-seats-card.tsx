@@ -4,7 +4,7 @@ import type { OrganizationSubscriptionSeats } from "@sokosumi/core-client";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -73,8 +73,16 @@ export function OrganizationSeatsCard({
   );
   const formatter = useFormatter();
   const committedSeats = scheduledReduction?.seats ?? currentSeats;
+  const syncKey = `${organizationId}:${committedSeats}`;
+  const [prevSyncKey, setPrevSyncKey] = useState(syncKey);
   const [targetSeats, setTargetSeats] = useState<number | null>(committedSeats);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
+
+  if (prevSyncKey !== syncKey) {
+    setPrevSyncKey(syncKey);
+    setTargetSeats(committedSeats);
+    setIsDialogOpen(false);
+  }
 
   const validTargetSeats =
     targetSeats !== null && targetSeats >= resolveMinimumOrganizationSeats()
@@ -200,6 +208,7 @@ function SeatChangeDialogContent({
   const formatter = useFormatter();
   const router = useRouter();
   const [isUpdating, setIsUpdating] = useState(false);
+  const isUpdatingRef = useRef(false);
 
   const preview = useQuery({
     gcTime: 0,
@@ -245,6 +254,11 @@ function SeatChangeDialogContent({
   }
 
   async function handleConfirm() {
+    if (isUpdatingRef.current) {
+      return;
+    }
+
+    isUpdatingRef.current = true;
     setIsUpdating(true);
     try {
       const result = await updateOrganizationSubscriptionSeats({
@@ -264,6 +278,7 @@ function SeatChangeDialogContent({
     } catch (error) {
       onError(toActionRejectionError(error));
     } finally {
+      isUpdatingRef.current = false;
       setIsUpdating(false);
       onClose();
       // After a failure too: Core can charge for added seats and then fail on

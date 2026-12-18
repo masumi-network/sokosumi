@@ -26,18 +26,18 @@ const SeatManagementContext = createContext<SeatManagementContextValue>({
 });
 
 interface SeatOptimisticState {
-  pendingAssignCount: number;
-  pendingUnassignCount: number;
+  seatDelta: number;
   optimisticallyAssignedMemberIds: Set<string>;
   optimisticallyUnassignedMemberIds: Set<string>;
+  reassignedFromUnassignedMemberIds: Set<string>;
 }
 
 function createInitialOptimisticState(): SeatOptimisticState {
   return {
-    pendingAssignCount: 0,
-    pendingUnassignCount: 0,
+    seatDelta: 0,
     optimisticallyAssignedMemberIds: new Set(),
     optimisticallyUnassignedMemberIds: new Set(),
+    reassignedFromUnassignedMemberIds: new Set(),
   };
 }
 
@@ -45,20 +45,19 @@ function computeUnusedSeats(
   serverUnusedSeats: number,
   state: SeatOptimisticState,
 ): number {
-  return Math.max(
-    0,
-    serverUnusedSeats - state.pendingAssignCount + state.pendingUnassignCount,
-  );
+  return Math.max(0, serverUnusedSeats + state.seatDelta);
 }
 
 export function SeatManagementContextProvider({
   children,
   showSeatManagement,
   unusedSeats: serverUnusedSeats,
+  serverAssignedMemberIds,
 }: {
   children: ReactNode;
   showSeatManagement: boolean;
   unusedSeats: number;
+  serverAssignedMemberIds?: readonly string[];
 }) {
   const [optimisticState, setOptimisticState] = useState<SeatOptimisticState>(
     createInitialOptimisticState,
@@ -70,11 +69,14 @@ export function SeatManagementContextProvider({
   // stale.
   const latestOptimisticStateRef = useLatestRef(optimisticState);
   const latestServerUnusedSeatsRef = useLatestRef(serverUnusedSeats);
-  const [syncedServerUnusedSeats, setSyncedServerUnusedSeats] =
-    useState(serverUnusedSeats);
+  const serverStateKey = `${serverUnusedSeats}:${
+    serverAssignedMemberIds ? [...serverAssignedMemberIds].sort().join(",") : ""
+  }`;
+  const [syncedServerStateKey, setSyncedServerStateKey] =
+    useState(serverStateKey);
 
-  if (serverUnusedSeats !== syncedServerUnusedSeats) {
-    setSyncedServerUnusedSeats(serverUnusedSeats);
+  if (serverStateKey !== syncedServerStateKey) {
+    setSyncedServerStateKey(serverStateKey);
     setOptimisticState(createInitialOptimisticState());
   }
 
@@ -110,13 +112,25 @@ export function SeatManagementContextProvider({
       return false;
     }
 
-    updateOptimisticState((current) => ({
-      ...current,
-      pendingAssignCount: current.pendingAssignCount + 1,
-      optimisticallyAssignedMemberIds: new Set(
-        current.optimisticallyAssignedMemberIds,
-      ).add(memberId),
-    }));
+    updateOptimisticState((current) => {
+      const wasUnassigned =
+        current.optimisticallyUnassignedMemberIds.has(memberId);
+      const nextAssigned = new Set(current.optimisticallyAssignedMemberIds);
+      nextAssigned.add(memberId);
+      const nextUnassigned = new Set(current.optimisticallyUnassignedMemberIds);
+      nextUnassigned.delete(memberId);
+      const nextReassigned = new Set(current.reassignedFromUnassignedMemberIds);
+      if (wasUnassigned) {
+        nextReassigned.add(memberId);
+      }
+
+      return {
+        seatDelta: current.seatDelta - 1,
+        optimisticallyAssignedMemberIds: nextAssigned,
+        optimisticallyUnassignedMemberIds: nextUnassigned,
+        reassignedFromUnassignedMemberIds: nextReassigned,
+      };
+    });
     return true;
   }
 
@@ -128,22 +142,40 @@ export function SeatManagementContextProvider({
 
       const nextAssigned = new Set(prev.optimisticallyAssignedMemberIds);
       nextAssigned.delete(memberId);
+      const nextUnassigned = new Set(prev.optimisticallyUnassignedMemberIds);
+      const nextReassigned = new Set(prev.reassignedFromUnassignedMemberIds);
+      if (nextReassigned.delete(memberId)) {
+        nextUnassigned.add(memberId);
+      }
       return {
-        ...prev,
-        pendingAssignCount: Math.max(0, prev.pendingAssignCount - 1),
+        seatDelta: prev.seatDelta + 1,
         optimisticallyAssignedMemberIds: nextAssigned,
+        optimisticallyUnassignedMemberIds: nextUnassigned,
+        reassignedFromUnassignedMemberIds: nextReassigned,
       };
     });
   }
 
   function notifySeatUnassigned(memberId: string): void {
-    updateOptimisticState((prev) => ({
-      ...prev,
-      pendingUnassignCount: prev.pendingUnassignCount + 1,
-      optimisticallyUnassignedMemberIds: new Set(
-        prev.optimisticallyUnassignedMemberIds,
-      ).add(memberId),
-    }));
+    updateOptimisticState((prev) => {
+      if (prev.optimisticallyUnassignedMemberIds.has(memberId)) {
+        return prev;
+      }
+
+      const nextAssigned = new Set(prev.optimisticallyAssignedMemberIds);
+      nextAssigned.delete(memberId);
+      const nextUnassigned = new Set(prev.optimisticallyUnassignedMemberIds);
+      nextUnassigned.add(memberId);
+      const nextReassigned = new Set(prev.reassignedFromUnassignedMemberIds);
+      nextReassigned.delete(memberId);
+
+      return {
+        seatDelta: prev.seatDelta + 1,
+        optimisticallyAssignedMemberIds: nextAssigned,
+        optimisticallyUnassignedMemberIds: nextUnassigned,
+        reassignedFromUnassignedMemberIds: nextReassigned,
+      };
+    });
   }
 
   return (

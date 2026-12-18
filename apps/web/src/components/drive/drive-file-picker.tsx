@@ -13,7 +13,7 @@ import { useState } from "react";
 import { useDebouncedCallback } from "use-debounce";
 import { useDriveOrganizationName } from "@/components/drive/use-drive-organization-name";
 import { SearchFieldIcon } from "@/components/search-field-icon";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -24,6 +24,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useUiMessages } from "@/components/ui/use-ui-messages";
 import { getEnvPublicConfig } from "@/config/env.public";
 import { canUseNextImageSrc } from "@/config/next-image";
 import { useSession } from "@/lib/auth/auth.client";
@@ -66,10 +67,30 @@ function DriveFilePickerWorkspace({
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("");
   const [currentFolder, setCurrentFolder] = useState("");
+  const [prevOpen, setPrevOpen] = useState(open);
 
   const debouncedSetSearchQuery = useDebouncedCallback((value: string) => {
     setDebouncedSearchQuery(value);
   }, getEnvPublicConfig().NEXT_PUBLIC_KEYBOARD_INPUT_DEBOUNCE_TIME);
+
+  if (prevOpen !== open) {
+    setPrevOpen(open);
+    if (!open) {
+      setSearchQuery("");
+      setDebouncedSearchQuery("");
+      setCurrentFolder("");
+    }
+  }
+
+  function handleOpenChange(nextOpen: boolean) {
+    if (!nextOpen) {
+      debouncedSetSearchQuery.cancel();
+      setSearchQuery("");
+      setDebouncedSearchQuery("");
+      setCurrentFolder("");
+    }
+    onOpenChange(nextOpen);
+  }
 
   function handleSearchChange(value: string) {
     setSearchQuery(value);
@@ -77,14 +98,14 @@ function DriveFilePickerWorkspace({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
         onCloseAutoFocus={onCloseAutoFocus}
-        className="max-w-2xl min-w-0 overflow-hidden"
+        className="max-h-[90dvh] max-w-2xl min-w-0 overflow-hidden"
       >
         <DriveFilePickerContent
           open={open}
-          onOpenChange={onOpenChange}
+          onOpenChange={handleOpenChange}
           onSelect={onSelect}
           imageOptions={imageOptions}
           searchQuery={searchQuery}
@@ -118,6 +139,7 @@ function DriveFilePickerContent({
   onFolderChange,
 }: DriveFilePickerContentProps) {
   const t = useTranslations("App.Drive");
+  const tUi = useUiMessages();
   const formatter = useFormatter();
   const { data: session } = useSession();
   const activeOrganizationId = session?.session.activeOrganizationId ?? null;
@@ -280,11 +302,19 @@ function DriveFilePickerContent({
 
         <div className="mt-4 min-w-0 w-full">
           {error ? (
-            <div className="text-destructive text-center py-8 text-sm">
-              {error}
+            <div className="flex min-h-[min(400px,50dvh)] flex-col items-center justify-center gap-3 py-8 text-center">
+              <p className="text-destructive text-sm">{error}</p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void itemsQuery.refetch()}
+              >
+                {tUi("retry")}
+              </Button>
             </div>
           ) : loading ? (
-            <div className="min-h-[400px]">
+            <div className="min-h-[min(400px,50dvh)]">
               <div className="space-y-1">
                 {Array.from({ length: 5 }).map((_, i) => (
                   <div
@@ -301,13 +331,16 @@ function DriveFilePickerContent({
               </div>
             </div>
           ) : pickableItems.length === 0 ? (
-            <div className="text-muted-foreground flex min-h-[400px] items-center justify-center text-center text-sm">
+            <div className="text-muted-foreground flex min-h-[min(400px,50dvh)] items-center justify-center text-center text-sm">
               {searchQuery
                 ? t("noMatchTitle")
                 : (imageOptions?.emptyMessage ?? t("pickerEmptyMessage"))}
             </div>
           ) : (
-            <ScrollArea className="h-[400px] pr-4 min-w-0 w-full" shrinkContent>
+            <ScrollArea
+              className="h-[min(400px,50dvh)] pr-4 min-w-0 w-full"
+              shrinkContent
+            >
               <div className="space-y-1">
                 {pickableItems.map((item) => {
                   const itemKey =

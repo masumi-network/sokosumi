@@ -8,7 +8,6 @@ import {
   type RefObject,
   Suspense,
   useCallback,
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -18,6 +17,7 @@ import { PageListSearchContext } from "@/components/page-list-search";
 import { PageSearchActions } from "@/components/page-search-actions";
 import { PageSearchField } from "@/components/page-search-field";
 import { Button } from "@/components/ui/button";
+import { usePageSearchToolbarReset } from "@/hooks/effects/use-page-search-toolbar-reset";
 import { usePageTextFind } from "@/hooks/effects/use-page-text-find";
 import { cn } from "@/lib/utils";
 
@@ -132,7 +132,7 @@ function SearchToolbar({
 }: ToolbarProps) {
   const t = useTranslations("App.PageSearch");
   // The toolbar resets on navigation. Keep the route children mounted for the persistent chat shell.
-  useEffect(() => () => setQuery(""), [setQuery]);
+  usePageSearchToolbarReset(() => setQuery(""));
   const find = usePageTextFind(content, lists ? "" : query);
   const finding = !lists && Boolean(query.trim());
   const controls = (
