@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -37,25 +37,34 @@ export function AdminSokoBotDangerZone({
   const router = useRouter();
   const [confirmation, setConfirmation] = useState("");
   const [pending, startTransition] = useTransition();
+  const busyRef = useRef(false);
   const expected = ownerEmail ?? sokoBotId;
   const armed = confirmation.trim().toLowerCase() === expected.toLowerCase();
 
   function handleDelete() {
+    if (busyRef.current || pending || !armed) return;
+    busyRef.current = true;
     startTransition(async () => {
-      const result = await deleteAdminSokoBotAction({ input: { sokoBotId } });
-      if (!result.ok) {
-        toast.error(result.error.message ?? t("error"));
-        return;
+      try {
+        const result = await deleteAdminSokoBotAction({ input: { sokoBotId } });
+        if (!result.ok) {
+          toast.error(result.error.message ?? t("error"));
+          return;
+        }
+        toast.success(
+          result.value.outcome === "deleted"
+            ? t("deleted")
+            : t("tombstoned", {
+                tasks: result.value.retained.tasks,
+                messages: result.value.retained.chatMessages,
+              }),
+        );
+        router.push(ADMIN_SOKO_BOTS_ROUTE);
+      } catch {
+        toast.error(t("error"));
+      } finally {
+        busyRef.current = false;
       }
-      toast.success(
-        result.value.outcome === "deleted"
-          ? t("deleted")
-          : t("tombstoned", {
-              tasks: result.value.retained.tasks,
-              messages: result.value.retained.chatMessages,
-            }),
-      );
-      router.push(ADMIN_SOKO_BOTS_ROUTE);
     });
   }
 
@@ -80,6 +89,7 @@ export function AdminSokoBotDangerZone({
             id="admin-delete-confirmation"
             value={confirmation}
             onChange={(event) => setConfirmation(event.target.value)}
+            disabled={pending}
             autoComplete="off"
             spellCheck={false}
             className="max-w-sm"

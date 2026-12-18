@@ -776,6 +776,40 @@ describe.skipIf(!enabled)(
       expect(await posts(hire.versionId)).toBe(STARTER_POSTS);
     });
 
+    it("goes on at once after writes that added posts, however many there were", async () => {
+      const hire = await seedCuso({ byCore: true });
+      answerEvery(
+        (prompt) => prompt.includes("· x post") || prompt.includes("· x reply"),
+      );
+      await runCmoMonthCalendar(hire.cuso, hire.versionId, "steady");
+      const partial = await stored(hire.versionId);
+      expect(partial.monthWriter).toMatchObject({ attempts: 1, stalled: 0 });
+      // The record a month held before Core counted writes without a post:
+      // three short writes that each added posts, the last a minute ago.
+      await setWriter(hire.versionId, {
+        state: "writing",
+        level: "steady",
+        attempts: CMO_MONTH_CALENDAR_ATTEMPTS,
+        startedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+        endedAt: new Date(Date.now() - 60_000).toISOString(),
+        error: "21 posts not written",
+      });
+      expect((await production(hire.cuso)).status).toMatchObject({
+        state: "planning",
+        retryAt: null,
+      });
+      answerEvery();
+      expect(
+        await runCmoMonthCalendar(hire.cuso, hire.versionId, "steady"),
+      ).toBe(true);
+      expect((await stored(hire.versionId)).monthWriter).toMatchObject({
+        state: "written",
+        attempts: CMO_MONTH_CALENDAR_ATTEMPTS + 1,
+        stalled: 0,
+      });
+      expect(await posts(hire.versionId)).toBe(STARTER_POSTS);
+    });
+
     it("tries a failing write again, then every three hours, and never leaves the month dead", async () => {
       const hire = await seedCuso({ byCore: true });
       expectCoreLog("warn", "Core's write of a CMO month failed", 2);
@@ -797,9 +831,10 @@ describe.skipIf(!enabled)(
       expect(failed.monthWriter).toMatchObject({
         state: "writing",
         attempts: CMO_MONTH_CALENDAR_ATTEMPTS,
+        stalled: CMO_MONTH_CALENDAR_ATTEMPTS,
         error: "Error",
       });
-      // Its tries ran out: the next waits, the owner still reads "planning".
+      // Its tries ran out: the next waits, and the owner reads until when.
       answerEvery();
       expect(
         await runCmoMonthCalendar(
@@ -809,7 +844,9 @@ describe.skipIf(!enabled)(
           new Date(now),
         ),
       ).toBe(false);
-      expect((await production(hire.cuso)).status.state).toBe("planning");
+      const waiting = (await production(hire.cuso)).status;
+      expect(waiting.state).toBe("planning");
+      expect(Date.parse(waiting.retryAt ?? "")).toBeGreaterThan(Date.now());
       expect(
         await runCmoMonthCalendar(
           hire.cuso,
@@ -828,6 +865,7 @@ describe.skipIf(!enabled)(
         state: "writing",
         level: "steady",
         attempts: CMO_MONTH_CALENDAR_MAX_ATTEMPTS - 1,
+        stalled: CMO_MONTH_CALENDAR_MAX_ATTEMPTS - 1,
         startedAt: new Date(Date.now() - 4 * 3_600_000).toISOString(),
         endedAt: new Date(Date.now() - 4 * 3_600_000 + 60_000).toISOString(),
       });
@@ -863,6 +901,7 @@ describe.skipIf(!enabled)(
         state: "writing",
         level: "steady",
         attempts: CMO_MONTH_CALENDAR_MAX_ATTEMPTS,
+        stalled: CMO_MONTH_CALENDAR_MAX_ATTEMPTS,
         startedAt: new Date(Date.now() - 60 * 60_000).toISOString(),
         endedAt: new Date(Date.now() - 4 * 3_600_000).toISOString(),
       });

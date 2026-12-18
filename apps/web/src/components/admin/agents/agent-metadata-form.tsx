@@ -7,9 +7,20 @@ import type {
 } from "@sokosumi/core-client";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { ExpandableMarkdown } from "@/components/expandable-markdown";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -178,6 +189,11 @@ export function AgentMetadataForm({ agentId, detail }: AgentMetadataFormProps) {
   const [resolved, setResolved] = useState(detail.resolved);
   const [hasOverride, setHasOverride] = useState(detail.override !== null);
   const [isPending, startTransition] = useTransition();
+  const [pendingAction, setPendingAction] = useState<"save" | "clear" | null>(
+    null,
+  );
+  const [clearOpen, setClearOpen] = useState(false);
+  const busyRef = useRef(false);
 
   function updateField<K extends keyof OverrideFormState>(
     key: K,
@@ -187,41 +203,68 @@ export function AgentMetadataForm({ agentId, detail }: AgentMetadataFormProps) {
   }
 
   function handleSave() {
+    if (busyRef.current || isPending) {
+      return;
+    }
     const examples = parseExamples(form.examples);
     if (examples === null) {
       toast.error(t("examplesInvalid"));
       return;
     }
 
+    busyRef.current = true;
+    setPendingAction("save");
     startTransition(async () => {
-      const result = await patchAdminAgentMetadataOverrideAction({
-        agentId,
-        body: buildPatchBody(form),
-      });
-      if (!result.ok) {
-        toast.error(result.error.message ?? t("saveError"));
-        return;
+      try {
+        const result = await patchAdminAgentMetadataOverrideAction({
+          agentId,
+          body: buildPatchBody(form),
+        });
+        if (!result.ok) {
+          toast.error(result.error.message ?? t("saveError"));
+          return;
+        }
+        setForm(toFormState(result.value));
+        setResolved(result.value.resolved);
+        setHasOverride(result.value.override !== null);
+        toast.success(t("saveSuccess"));
+        router.refresh();
+      } catch {
+        toast.error(t("saveError"));
+      } finally {
+        busyRef.current = false;
+        setPendingAction(null);
       }
-      setForm(toFormState(result.value));
-      setResolved(result.value.resolved);
-      setHasOverride(result.value.override !== null);
-      toast.success(t("saveSuccess"));
-      router.refresh();
     });
   }
 
   function handleClearAll() {
+    if (busyRef.current || isPending) {
+      return;
+    }
+    busyRef.current = true;
+    setPendingAction("clear");
     startTransition(async () => {
-      const result = await deleteAdminAgentMetadataOverrideAction({ agentId });
-      if (!result.ok) {
-        toast.error(result.error.message ?? t("clearError"));
-        return;
+      try {
+        const result = await deleteAdminAgentMetadataOverrideAction({
+          agentId,
+        });
+        if (!result.ok) {
+          toast.error(result.error.message ?? t("clearError"));
+          return;
+        }
+        setForm(toFormState(result.value));
+        setHasOverride(false);
+        setResolved(result.value.resolved);
+        setClearOpen(false);
+        toast.success(t("clearSuccess"));
+        router.refresh();
+      } catch {
+        toast.error(t("clearError"));
+      } finally {
+        busyRef.current = false;
+        setPendingAction(null);
       }
-      setForm(toFormState(result.value));
-      setHasOverride(false);
-      setResolved(result.value.resolved);
-      toast.success(t("clearSuccess"));
-      router.refresh();
     });
   }
 
@@ -328,16 +371,55 @@ export function AgentMetadataForm({ agentId, detail }: AgentMetadataFormProps) {
           </div>
 
           <div className="flex flex-wrap gap-3 border-t pt-4">
-            <Button onClick={handleSave} disabled={isPending}>
+            <Button
+              onClick={handleSave}
+              loading={pendingAction === "save"}
+              disabled={isPending && pendingAction !== "save"}
+            >
               {t("save")}
             </Button>
-            <Button
-              variant="outline"
-              onClick={handleClearAll}
-              disabled={isPending || !hasOverride}
+            <AlertDialog
+              open={clearOpen}
+              onOpenChange={(nextOpen) => {
+                if (busyRef.current || isPending) return;
+                setClearOpen(nextOpen);
+              }}
             >
-              {t("clearAll")}
-            </Button>
+              <AlertDialogTrigger asChild disabled={isPending || !hasOverride}>
+                <Button
+                  variant="outline"
+                  loading={pendingAction === "clear"}
+                  disabled={
+                    !hasOverride || (isPending && pendingAction !== "clear")
+                  }
+                >
+                  {t("clearAll")}
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>{t("clearConfirm.title")}</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    {t("clearConfirm.description")}
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel disabled={isPending}>
+                    {t("clearConfirm.cancel")}
+                  </AlertDialogCancel>
+                  <AlertDialogAction
+                    loading={pendingAction === "clear"}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      handleClearAll();
+                    }}
+                    className="bg-semantic-destructive-solid text-semantic-destructive-foreground hover:bg-destructive-hover"
+                  >
+                    {t("clearConfirm.confirm")}
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
           </div>
         </div>
       </section>

@@ -32,7 +32,15 @@
       "markdownNumberedList": "Numbered list",
       "markdownClearFormatting": "Clear formatting",
       "markdownEnterDetails": "Enter details…",
-      "markdownEnterUrl": "Enter URL:"
+      "markdownEnterUrl": "Enter URL:",
+      "fileUploadStatusError": "Error: {error}",
+      "fileUploadStatusUploading": "Uploading: {progress}% complete",
+      "fileUploadStatusSuccess": "Upload complete",
+      "fileUploadStatusIdle": "Ready to upload",
+      "removeFile": "Remove file",
+      "retry": "Retry",
+      "imageCopied": "Image copied",
+      "imageCopyFailed": "Failed to copy image"
     },
     "ContactMention": {
       "merged": "This contact has been merged.",
@@ -90,7 +98,8 @@
         "objects": "Objects",
         "symbols": "Symbols",
         "flags": "Flags"
-      }
+      },
+      "categoriesLabel": "Emoji categories"
     },
     "ReauthDialog": {
       "confirm": "Confirm",
@@ -146,7 +155,14 @@
         "errorMessage": "Failed to submit rating",
         "selectRating": "Please select a rating",
         "star": "{count} star",
-        "percentage": "{percentage}%"
+        "percentage": "{percentage}%",
+        "Errors": {
+          "unauthorized": "You must be logged in to rate an agent",
+          "notEligible": "You must complete at least one job with this agent before rating",
+          "agentNotFound": "Agent not found",
+          "invalidRating": "Rating must be an integer between 1 and 5",
+          "invalidInput": "Comment must be 1000 characters or less"
+        }
       },
       "Reviews": {
         "customerReviews": "Customer reviews",
@@ -155,7 +171,11 @@
         "readMore": "Read more",
         "showLess": "Show less",
         "Pagination": {
-          "page": "Page {page} of {totalPages}"
+          "page": "Page {page} of {totalPages}",
+          "firstPage": "Go to first page",
+          "previousPage": "Go to previous page",
+          "nextPage": "Go to next page",
+          "lastPage": "Go to last page"
         }
       },
       "AgentDetail": {
@@ -543,7 +563,8 @@
               "jobNotFound": "Job not found",
               "unauthorized": "You must be job owner to request a refund"
             }
-          }
+          },
+          "maximizeDescription": "Expanded view of the job result"
         },
         "AwaitingInput": {
           "title": "Awaiting input",
@@ -1505,7 +1526,8 @@
       "resumeSuccess": "Resumed {name}.",
       "resumeError": "Could not resume Coworker.",
       "revokeSuccess": "Revoked grant for {name}.",
-      "revokeError": "Could not revoke Coworker grant."
+      "revokeError": "Could not revoke Coworker grant.",
+      "invalidCapError": "Credit caps must be non-negative numbers or left empty."
     }
   },
   "Join": {
@@ -6866,7 +6888,8 @@
           "createError": "Failed to create contract",
           "updateError": "Failed to update contract",
           "missingContract": "Missing contract",
-          "organizationRequired": "Select an organization"
+          "organizationRequired": "Select an organization",
+          "invalidNumbers": "Enter valid whole numbers meeting the minimum requirements."
         },
         "Detail": {
           "metaTitle": "Enterprise contract",
@@ -7395,7 +7418,13 @@
           "roleUpdateSuccess": "Role updated.",
           "seatAssignSuccess": "Seat assigned.",
           "seatUnassignSuccess": "Seat unassigned.",
-          "removeSuccess": "Member removed."
+          "removeSuccess": "Member removed.",
+          "removeConfirm": {
+            "title": "Remove member",
+            "description": "Remove {name} ({email}) from this organization?",
+            "cancel": "Cancel",
+            "confirm": "Remove member"
+          }
         }
       },
       "Tasks": {
@@ -7668,6 +7697,12 @@
             "authorImage": "Author image",
             "icon": "Icon",
             "noImage": "No image"
+          },
+          "clearConfirm": {
+            "title": "Clear all metadata overrides",
+            "description": "Remove all custom metadata overrides and revert this agent to its registry values?",
+            "cancel": "Cancel",
+            "confirm": "Clear all"
           }
         },
         "Registry": {
@@ -8196,7 +8231,12 @@
           "stepDone": "done",
           "stepFailed": "failed",
           "previousRun": "Previous run",
-          "batchProgress": "Running {done} of {total}"
+          "batchProgress": "Running {done} of {total}",
+          "historyLoadError": "Failed to load lab runs",
+          "retryHistory": "Retry",
+          "switchVersionError": "Failed to switch to {version}",
+          "triggerTaskEvent": "Coworker sets the newest delegated task to {status}: “{comment}”",
+          "triggerIngest": "Self-started {beat} turn from the connected mail and calendar."
         },
         "StandupSwitch": {
           "stateRunning": "Team stand-ups run where organizations turned them on.",
@@ -8293,7 +8333,9 @@
             "cost": "Per 1,000",
             "after": "After the reply: “{reply}”",
             "want": "Expected"
-          }
+          },
+          "verdictError": "err",
+          "seconds": "{value} s"
         },
         "Daily": {
           "title": "Last {days} days, UTC",
@@ -8335,7 +8377,8 @@
           "tabActive": "Live",
           "tabArchived": "Archived",
           "descriptionArchived": "Soft-archived matched channels. Restore one to make it live again.",
-          "emptyArchived": "No archived matched channels."
+          "emptyArchived": "No archived matched channels.",
+          "retry": "Retry"
         },
         "Create": {
           "title": "Create matched channel",
@@ -8467,6 +8510,12 @@
           "saveFailed": "Couldn't save the campaign",
           "deleteFailed": "Couldn't delete the campaign",
           "started": "Campaign started"
+        },
+        "DeleteConfirm": {
+          "title": "Delete campaign",
+          "description": "Delete the scheduled badge campaign for {feature}?",
+          "cancel": "Cancel",
+          "confirm": "Delete"
         }
       },
       "Experiments": {
@@ -9215,7 +9264,8 @@
           "tools": "Tools, in order",
           "toolFailed": "failed",
           "thisRun": "This run, repeat {repeat}",
-          "before": "Daily run of {when}"
+          "before": "Daily run of {when}",
+          "turn": "turn {id}"
         },
         "labLink": "Try one scenario on your own bot"
       },
@@ -9335,7 +9385,8 @@
           "workspaces": "Workspace:",
           "allWorkspaces": "All workspaces",
           "channels": "Channel:",
-          "allChannels": "All channels"
+          "allChannels": "All channels",
+          "resetFilters": "Reset filters"
         },
         "actions": {
           "approve": "Approve",
@@ -9437,6 +9488,12 @@
           "copied": "Link copied to clipboard",
           "copyFailed": "Could not copy link",
           "actionFailed": "Action failed"
+        },
+        "ArchiveConfirm": {
+          "title": "Archive waitlist entry",
+          "description": "Archive {email} from the CMO waitlist?",
+          "cancel": "Cancel",
+          "confirm": "Archive"
         }
       }
     },
@@ -11268,7 +11325,9 @@
         "roomMenu": "Chat actions for {name}",
         "actionFailed": "Could not update this chat. Try again.",
         "archiveHint": "Hides the channel for everyone. Restore it later from Archived in the sidebar.",
-        "archiveButton": "Archive"
+        "archiveButton": "Archive",
+        "restoreRoom": "Restore {name}",
+        "reorderMoved": "{name} moved to position {position} of {total}"
       },
       "Metadata": {
         "title": "Chat",
@@ -11444,7 +11503,8 @@
         "remove": "Remove {name}",
         "chipLabel": "Skill: {name}",
         "previewKicker": "Skill from skills.sh, sent to the agents this message reaches",
-        "viewOnSkillsSh": "View on skills.sh"
+        "viewOnSkillsSh": "View on skills.sh",
+        "retry": "Try again"
       },
       "Reactions": {
         "add": "Add reaction",
@@ -12105,13 +12165,16 @@
         "tool_heading": "Heading",
         "tool_indent": "Indent",
         "tool_quote": "Quote",
-        "accessory": "Formatting"
+        "accessory": "Formatting",
+        "uploadFailed": "Could not upload image."
       },
       "breadcrumb": "Files",
       "formatting": "Formatting",
       "source": "Source",
       "titleLabel": "Document title",
-      "renameFailed": "Could not rename"
+      "renameFailed": "Could not rename",
+      "reloadFailed": "Could not reload the latest version.",
+      "copyFailed": "Could not copy to clipboard."
     },
     "Drive": {
       "breadcrumbNavLabel": "Files folder navigation",
@@ -12736,6 +12799,7 @@
         "size": "Size",
         "updated": "Updated",
         "show": "Show notes",
+        "confirmed": "confirmed {count}×",
         "empty": "No memory yet.",
         "reset": "Reset",
         "resetTitle": "Reset memory?",
@@ -16212,12 +16276,10 @@
         },
         "otherTitle": "All other recommendations",
         "firstWave": {
-          "title": "First wave",
+          "title": "Priority plan",
           "progress": "{done} of {total} done"
         },
         "focusFilter": {
-          "active": "Filtered by {lever}",
-          "clear": "Clear filter",
           "emptyTitle": "No open {lever} actions",
           "emptyBody": "All recommendations in this category are already handled or dismissed.",
           "showAll": "Show all actions",
@@ -16244,6 +16306,8 @@
             "other": "Page fixes"
           },
           "pageFilterLabel": "Filter actions by page",
+          "focusFilterLabel": "Focus area",
+          "allFocusAreas": "All focus areas",
           "allPages": "All pages",
           "stillOpenBadge": "Still open",
           "furtherActions": "{count, plural, one {# more action} other {# more actions}}",
@@ -17076,6 +17140,10 @@
           "impressions": "{count, plural, one {{value} impression} other {{value} impressions}}",
           "clicks": "{count, plural, one {{value} click} other {{value} clicks}}"
         },
+        "stepReasons": {
+          "highPriority": "High priority",
+          "quickFix": "Quick fix"
+        },
         "priorityName": "Plan priority",
         "priority": {
           "high": "High",
@@ -17174,12 +17242,15 @@
           "title": "Plan focus areas",
           "summary": "{areas, plural, one {# focus area} other {# focus areas}} · {signals, plural, one {# signal} other {# signals}}",
           "onHold": "on hold",
-          "notInPlan": "not in this plan"
+          "actionCount": "{count, plural, =0 {no open actions} one {# action} other {# actions}}"
         },
+        "followPlan": "Follow the plan below, step by step.",
+        "strategyLabel": "The strategy",
+        "nextSteps": "Your next steps",
         "executiveSummary": "Executive summary",
         "why": {
           "found": "What the audit found",
-          "focus": "More actions by focus area"
+          "focus": "Actions by focus area"
         }
       },
       "reportPlan": {
@@ -18979,7 +19050,8 @@
           "max": "{name} must be at most {value}",
           "format": "{name} must be a {value}",
           "pickDate": "Pick a date",
-          "pickDateTime": "Pick date & time"
+          "pickDateTime": "Pick date & time",
+          "timeLabel": "{name} time"
         },
         "Password": {
           "show": "Show password",

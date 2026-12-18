@@ -188,7 +188,7 @@ export default function DataTable<TData extends RowData>({
               </TableRow>
             ))}
           </TableHeader>
-          <TableBody key={`table-body-${rowModel.rows?.length ?? 0}`}>
+          <TableBody>
             {rowModel.rows?.length ? (
               renderedRows
             ) : (

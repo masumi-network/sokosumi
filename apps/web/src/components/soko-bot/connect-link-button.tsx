@@ -24,19 +24,25 @@ export function ConnectLinkButton({
   const Logo = SOKO_BOT_PROVIDER_LOGOS[target.provider];
 
   async function connect() {
+    if (pending) return;
     setPending(true);
-    // Loaded on click: every message renders through Markdown, and only this
-    // button needs the connect action.
-    const { startSokoBotConnect } = await import(
-      "@/lib/soko-bot/start-integration-connect"
-    );
-    const error = await startSokoBotConnect(target.provider, {
-      botId: target.botId,
-      returnTo: `${window.location.pathname}${window.location.search}`,
-    });
-    if (error) {
+    try {
+      // Loaded on click: every message renders through Markdown, and only this
+      // button needs the connect action.
+      const { startSokoBotConnect } = await import(
+        "@/lib/soko-bot/start-integration-connect"
+      );
+      const error = await startSokoBotConnect(target.provider, {
+        botId: target.botId,
+        returnTo: `${window.location.pathname}${window.location.search}`,
+      });
+      if (error) {
+        setPending(false);
+        toast.error(error.message ?? t("error"));
+      }
+    } catch {
       setPending(false);
-      toast.error(error.message ?? t("error"));
+      toast.error(t("error"));
     }
   }
 

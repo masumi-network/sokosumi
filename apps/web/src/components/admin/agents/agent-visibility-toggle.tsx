@@ -2,7 +2,7 @@
 
 import { AgentEntryType, AgentStatus } from "@sokosumi/core-client";
 import { useTranslations } from "next-intl";
-import { useId, useState, useTransition } from "react";
+import { useId, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -30,21 +30,34 @@ export function AgentVisibilityToggle({
   const id = useId();
   const [isShown, setIsShown] = useState(initialIsShown);
   const [isPending, startTransition] = useTransition();
+  const busyRef = useRef(false);
 
   function onCheckedChange(next: boolean) {
+    if (busyRef.current || isPending) {
+      return;
+    }
+    busyRef.current = true;
     startTransition(async () => {
-      const result = await setAdminAgentShownAction({
-        agentId,
-        isShown: next,
-      });
-      if (!result.ok) {
-        toast.error(result.error.message ?? t("error"));
-        return;
+      try {
+        const result = await setAdminAgentShownAction({
+          agentId,
+          isShown: next,
+        });
+        if (!result.ok) {
+          toast.error(result.error.message ?? t("error"));
+          return;
+        }
+        setIsShown(result.value.registry.isShown);
+        toast.success(
+          result.value.registry.isShown
+            ? t("shownSuccess")
+            : t("hiddenSuccess"),
+        );
+      } catch {
+        toast.error(t("error"));
+      } finally {
+        busyRef.current = false;
       }
-      setIsShown(result.value.registry.isShown);
-      toast.success(
-        result.value.registry.isShown ? t("shownSuccess") : t("hiddenSuccess"),
-      );
     });
   }
 

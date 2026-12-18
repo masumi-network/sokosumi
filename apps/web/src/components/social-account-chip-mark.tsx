@@ -31,8 +31,13 @@ export function AccountChipMark({
   avatarUrl: string | null;
   provider: ProjectSocialConnection["provider"];
 }) {
-  const [photoReady, setPhotoReady] = useState(false);
-  const showPhoto = Boolean(avatarUrl) && photoReady;
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
+  const [prevAvatarUrl, setPrevAvatarUrl] = useState(avatarUrl);
+  if (avatarUrl !== prevAvatarUrl) {
+    setPrevAvatarUrl(avatarUrl);
+    setLoadedUrl(null);
+  }
+  const showPhoto = Boolean(avatarUrl) && loadedUrl === avatarUrl;
 
   if (!avatarUrl) {
     return (
@@ -52,7 +57,7 @@ export function AccountChipMark({
           alt=""
           data-testid="social-post-account-photo"
           onLoadingStatusChange={(status) => {
-            setPhotoReady(status === "loaded");
+            setLoadedUrl(status === "loaded" ? avatarUrl : null);
           }}
           src={avatarUrl}
         />

@@ -264,6 +264,15 @@ first — only step 1 is free.
   returns before it takes its lock or reads anything. Previews settle instead by
   reconciliation: reading a project's studio state or asking the agent to check
   a generation polls fal for that project's open jobs.
+- **Temp directory.** An instance's temp directory is 500 MB and outlives an
+  invocation. Chromium and ffmpeg unpack into it once, and every media job
+  works in a `core-job-*` directory beside them (`apps/core/src/lib/temp-space.ts`).
+  A job removes its directory when it ends and sweeps leftovers older than 15
+  minutes before it starts. A job that finds no room logs `temp_space` with
+  `freeBytes` and is retried: an unsent video goes back to reservations, a
+  paid one is settled again by the sweep, and a harness run does not lose one
+  of its tries. If `temp_space` repeats on fresh instances, something
+  unpacked there grew.
 - **Webhook.** Core registers a fal callback at its own public origin
   (`/webhooks/fal/image-jobs`) whenever that origin is `https` and not
   localhost. Registering it is not the same as fal being able to deliver it:

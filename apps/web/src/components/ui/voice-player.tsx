@@ -40,26 +40,44 @@ interface Waveform {
 // Rows remount while the timeline scrolls; decode each file once per page.
 const waveforms = new Map<string, Promise<Waveform | null>>();
 
-async function decodeWaveform(src: string): Promise<Waveform | null> {
+type DecodeWaveformResult =
+  | { status: "ok"; waveform: Waveform }
+  | { status: "unsupported" }
+  | { status: "transient-error" };
+
+async function decodeWaveform(src: string): Promise<DecodeWaveformResult> {
+  let bytes: ArrayBuffer | null;
   try {
     const response = await fetch(src);
-    const bytes = response.ok
-      ? await readAtMost(response, WAVEFORM_MAX_BYTES)
-      : null;
-    if (!bytes) return null;
+    if (!response.ok) {
+      return {
+        status: response.status >= 500 ? "transient-error" : "unsupported",
+      };
+    }
+    bytes = await readAtMost(response, WAVEFORM_MAX_BYTES);
+  } catch {
+    return { status: "transient-error" };
+  }
+  if (!bytes) return { status: "unsupported" };
+  try {
     const audio = await new OfflineAudioContext(
       1,
       1,
       WAVEFORM_SAMPLE_RATE,
     ).decodeAudioData(bytes);
-    if (audio.duration > WAVEFORM_MAX_SECONDS) return null;
+    if (audio.duration > WAVEFORM_MAX_SECONDS) {
+      return { status: "unsupported" };
+    }
     return {
-      peaks: voiceWaveformPeaks(audio.getChannelData(0), WAVEFORM_BARS),
-      duration: audio.duration,
+      status: "ok",
+      waveform: {
+        peaks: voiceWaveformPeaks(audio.getChannelData(0), WAVEFORM_BARS),
+        duration: audio.duration,
+      },
     };
   } catch {
-    // Cannot fetch or decode here (format, network): no waveform, never a made-up one.
-    return null;
+    // Cannot decode here (format): no waveform, never a made-up one.
+    return { status: "unsupported" };
   }
 }
 
@@ -71,7 +89,16 @@ function useWaveform(src: string, enabled: boolean): Waveform | null {
     let cancelled = false;
     let pending = waveforms.get(src);
     if (!pending) {
-      pending = decodeWaveform(src);
+      const request = decodeWaveform(src).then((result) => {
+        if (result.status === "transient-error") {
+          if (waveforms.get(src) === request) {
+            waveforms.delete(src);
+          }
+          return null;
+        }
+        return result.status === "ok" ? result.waveform : null;
+      });
+      pending = request;
       waveforms.set(src, pending);
     }
     void pending.then((value) => {
@@ -104,15 +131,20 @@ export interface VoicePlayerProps {
  * decoded file (a plain track when it cannot be decoded), speed and download,
  * with the message's transcript under it.
  */
-export function VoicePlayer({
+export function VoicePlayer(props: VoicePlayerProps) {
+  const src = stripForcedDownloadParam(props.url);
+  return <VoicePlayerInner key={src} {...props} src={src} />;
+}
+
+function VoicePlayerInner({
   url,
+  src,
   fileName,
   className,
   transcript,
   onSaveTranscript,
-}: VoicePlayerProps) {
+}: VoicePlayerProps & { src: string }) {
   const t = useTranslations("Components.VoicePlayer");
-  const src = stripForcedDownloadParam(url);
   const audioRef = useRef<HTMLAudioElement>(null);
   const [started, setStarted] = useState(false);
   const waveform = useWaveform(src, started);

@@ -77,6 +77,7 @@ export function DatetimeInput({
       <Popover>
         <PopoverTrigger asChild>
           <Button
+            id={id}
             type="button"
             variant="outline"
             className="w-full justify-start"
@@ -118,7 +119,9 @@ export function DatetimeInput({
         id={`${id}-time`}
         type="time"
         value={timeString}
+        disabled={field.disabled}
         onChange={(e) => handleTimeChange(e.target.value)}
+        aria-label={t("timeLabel", { name: jobInputSchema.name })}
         aria-describedby={controlProps?.["aria-describedby"]}
         aria-invalid={controlProps?.["aria-invalid"]}
       />

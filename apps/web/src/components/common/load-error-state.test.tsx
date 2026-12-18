@@ -20,11 +20,13 @@ describe("LoadErrorState", () => {
     );
 
     const failed = screen.getByTestId("failed");
-    expect(failed).toHaveAttribute("role", "alert");
+    expect(failed).not.toHaveAttribute("role", "alert");
+    const alert = within(failed).getByRole("alert");
     expect(
-      within(failed).getByRole("heading", { name: "Couldn't load accounts" }),
+      within(alert).getByRole("heading", { name: "Couldn't load accounts" }),
     ).toBeVisible();
-    expect(within(failed).getByText(props.description)).toBeVisible();
+    expect(within(alert).getByText(props.description)).toBeVisible();
+    expect(within(alert).queryByRole("button")).not.toBeInTheDocument();
     expect(within(failed).getByText(props.description)).toHaveClass(
       "text-muted-foreground",
       "text-balance",

@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -49,12 +49,16 @@ export function FreeCreditForm() {
   const [expiryDaysInput, setExpiryDaysInput] = useState("");
   const [referenceNoteInput, setReferenceNoteInput] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   const orgLabels = buildComboboxLabels(tOrg);
   const userLabels = buildComboboxLabels(tUser);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submittingRef.current || isSubmitting) {
+      return;
+    }
 
     const targetId = targetType === "user" ? selectedUser?.id : selectedOrg?.id;
     if (!targetId) {
@@ -78,6 +82,7 @@ export function FreeCreditForm() {
 
     const referenceNote = referenceNoteInput.trim() || null;
 
+    submittingRef.current = true;
     setIsSubmitting(true);
     try {
       const result = await grantFreeCreditsAction({
@@ -98,7 +103,10 @@ export function FreeCreditForm() {
       setReferenceNoteInput("");
       setSelectedOrg(null);
       setSelectedUser(null);
+    } catch {
+      toast.error(t("Form.grantError"));
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   }
@@ -110,16 +118,19 @@ export function FreeCreditForm() {
         <Tabs
           value={targetType}
           onValueChange={(value) => {
+            if (isSubmitting) return;
             setTargetType(value as FreeCreditTargetType);
             setSelectedOrg(null);
             setSelectedUser(null);
           }}
         >
           <TabsList>
-            <TabsTrigger value="organization">
+            <TabsTrigger value="organization" disabled={isSubmitting}>
               {t("Form.Tabs.organization")}
             </TabsTrigger>
-            <TabsTrigger value="user">{t("Form.Tabs.user")}</TabsTrigger>
+            <TabsTrigger value="user" disabled={isSubmitting}>
+              {t("Form.Tabs.user")}
+            </TabsTrigger>
           </TabsList>
         </Tabs>
         {targetType === "organization" ? (
@@ -139,6 +150,7 @@ export function FreeCreditForm() {
               </span>
             )}
             labels={orgLabels}
+            disabled={isSubmitting}
           />
         ) : (
           <AsyncSearchCombobox<AdminUserOption>
@@ -157,6 +169,7 @@ export function FreeCreditForm() {
               </span>
             )}
             labels={userLabels}
+            disabled={isSubmitting}
           />
         )}
       </div>
@@ -173,6 +186,7 @@ export function FreeCreditForm() {
             step={1}
             value={creditsInput}
             onChange={(event) => setCreditsInput(event.target.value)}
+            disabled={isSubmitting}
             required
           />
           <p className="text-muted-foreground text-xs">
@@ -189,6 +203,7 @@ export function FreeCreditForm() {
             value={expiryDaysInput}
             onChange={(event) => setExpiryDaysInput(event.target.value)}
             placeholder={t("Form.expiryPlaceholder")}
+            disabled={isSubmitting}
           />
           <p className="text-muted-foreground text-xs">
             {t("Form.expiryHelper")}
@@ -205,6 +220,7 @@ export function FreeCreditForm() {
           placeholder={t("Form.referenceNotePlaceholder")}
           rows={3}
           maxLength={500}
+          disabled={isSubmitting}
         />
         <p className="text-muted-foreground text-xs">
           {t("Form.referenceNoteHelper")}

@@ -7,6 +7,8 @@ import { StarRating } from "@/components/agents/star-rating";
 import { TimeAgo } from "@/components/time-ago";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
+import { cn } from "@/lib/utils";
 
 const COMMENT_TRUNCATE_LENGTH = 60;
 
@@ -33,7 +35,7 @@ export function RatingListItem({ rating }: RatingListItemProps) {
       : rating.comment;
 
   return (
-    <div className="bg-card-background border-border rounded-lg border px-3 py-3">
+    <div className={cn(HOLDER_ITEM_CLASS, "px-3 py-3")}>
       <div className="flex items-start gap-4">
         <Avatar className="size-6 shrink-0 self-start">
           <AvatarImage src={rating.user.image ?? undefined} />
@@ -57,7 +59,6 @@ export function RatingListItem({ rating }: RatingListItemProps) {
               <p
                 className="text-foreground text-sm"
                 style={{
-                  wordBreak: "break-all",
                   overflowWrap: "anywhere",
                   whiteSpace: "normal",
                 }}

@@ -153,6 +153,7 @@ export function UnreadThreadsList({
             type="button"
             size="sm"
             variant="outline"
+            loading={query.isFetching}
             onClick={() => void query.refetch()}
           >
             {t("retry")}

@@ -39,6 +39,7 @@ export function MatchedChannelsHub() {
   const [nameDirty, setNameDirty] = useState(false);
   const [channelSlug, setChannelSlug] = useState("");
   const [isCreating, setIsCreating] = useState(false);
+  const creatingRef = useRef(false);
 
   const channelsQuery = useQuery({
     queryKey: ["admin", "matched-channels", listStatus],
@@ -94,6 +95,9 @@ export function MatchedChannelsHub() {
 
   async function handleCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (creatingRef.current || isCreating) {
+      return;
+    }
 
     const slug = sanitizeChannelSlug(channelSlug);
     if (!slug) {
@@ -101,6 +105,7 @@ export function MatchedChannelsHub() {
       return;
     }
 
+    creatingRef.current = true;
     setIsCreating(true);
     try {
       const name = channelName.trim();
@@ -124,7 +129,10 @@ export function MatchedChannelsHub() {
       setChannelSlug("");
       router.push(`/admin/matched-channels/${result.value.id}`);
       router.refresh();
+    } catch {
+      toast.error(t("Create.error"));
     } finally {
+      creatingRef.current = false;
       setIsCreating(false);
     }
   }
@@ -134,6 +142,23 @@ export function MatchedChannelsHub() {
 
   const channelListPanel = isLoadingChannels ? (
     <p className="text-muted-foreground text-sm">{t("List.loading")}</p>
+  ) : channelsQuery.isError ? (
+    <div className="flex flex-wrap items-center gap-3">
+      <p className="text-destructive text-sm">
+        {channelsQuery.error instanceof Error
+          ? channelsQuery.error.message
+          : t("listError")}
+      </p>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        loading={channelsQuery.isFetching}
+        onClick={() => void channelsQuery.refetch()}
+      >
+        {t("List.retry")}
+      </Button>
+    </div>
   ) : channels.length === 0 ? (
     <p className="text-muted-foreground text-sm">{emptyMessage}</p>
   ) : (
@@ -213,6 +238,7 @@ export function MatchedChannelsHub() {
                     onChange={(event) => handleSlugChange(event.target.value)}
                     maxLength={CHANNEL_SLUG_MAX_LENGTH}
                     required
+                    disabled={isCreating}
                     placeholder={t("Create.slugPlaceholder")}
                     className="pl-7"
                     autoComplete="off"
@@ -231,6 +257,7 @@ export function MatchedChannelsHub() {
                   value={channelName}
                   onChange={(event) => handleNameChange(event.target.value)}
                   maxLength={CHANNEL_NAME_MAX}
+                  disabled={isCreating}
                   placeholder={t("Create.namePlaceholder")}
                   autoComplete="off"
                 />

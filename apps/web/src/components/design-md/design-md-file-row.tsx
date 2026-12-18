@@ -54,7 +54,7 @@ interface DesignMdFileRowProps {
   isRemoving: boolean;
   labels: DesignMdFileRowLabels;
   onRegenerateClick: () => void;
-  onRemove: () => void;
+  onRemove: () => void | Promise<boolean | void>;
   previewUrl: null | string;
   title: string;
   websiteSource?: null | string;
@@ -75,8 +75,16 @@ export function DesignMdFileRow({
 }: DesignMdFileRowProps) {
   const [isRemoveDialogOpen, setIsRemoveDialogOpen] = useState(false);
 
+  function handleRemoveDialogOpenChange(nextOpen: boolean) {
+    if (!nextOpen && isRemoving) return;
+    setIsRemoveDialogOpen(nextOpen);
+  }
+
   return (
-    <AlertDialog open={isRemoveDialogOpen} onOpenChange={setIsRemoveDialogOpen}>
+    <AlertDialog
+      open={isRemoveDialogOpen}
+      onOpenChange={handleRemoveDialogOpenChange}
+    >
       <div className="hover:bg-accent focus-within:border-ring relative flex items-start gap-3 rounded-lg border p-4 transition-[color,background-color,border-color,transform]">
         <a
           href={designMdUrl}
@@ -169,8 +177,17 @@ export function DesignMdFileRow({
           </AlertDialogCancel>
           <AlertDialogAction
             loading={isRemoving}
-            onClick={() => {
-              onRemove();
+            onClick={async (event) => {
+              event.preventDefault();
+              if (isRemoving) return;
+              try {
+                const removed = await onRemove();
+                if (removed !== false) {
+                  setIsRemoveDialogOpen(false);
+                }
+              } catch {
+                // Keep dialog open on failure so the user can retry or cancel.
+              }
             }}
           >
             {labels.confirmRemove}

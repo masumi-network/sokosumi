@@ -1,7 +1,7 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { captionFontsDir, runFfmpeg } from "@/lib/ffmpeg";
+import { dropJobTempDir, takeJobTempDir } from "@/lib/temp-space";
 import {
   type CommercialBrief,
   commercialEdit,
@@ -244,7 +244,7 @@ export async function renderCommercial(
   master?: Master,
   onStage?: (stage: CommercialRenderStage) => void,
 ) {
-  const cwd = await mkdtemp(join(tmpdir(), "commercial-"));
+  const cwd = await takeJobTempDir("commercial");
   try {
     const { aspectRatio, durationSeconds: seconds } = input.brief;
     const timeline = commercialEdit(seconds);
@@ -481,6 +481,6 @@ export async function renderCommercial(
     }
     return await readFile(file);
   } finally {
-    await rm(cwd, { recursive: true, force: true });
+    await dropJobTempDir(cwd);
   }
 }

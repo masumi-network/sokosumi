@@ -6,6 +6,7 @@ import {
   type Dispatch,
   type FormEvent,
   type SetStateAction,
+  useRef,
   useState,
 } from "react";
 import { toast } from "sonner";
@@ -32,13 +33,35 @@ type BulkInviteResultRow = {
   status: "sent" | "failed";
 };
 
-export default function OrganizationBulkInviteModal({
+export default function OrganizationBulkInviteModal(
+  props: OrganizationBulkInviteModalProps,
+) {
+  const [wasOpen, setWasOpen] = useState(props.open);
+  const [sessionKey, setSessionKey] = useState(0);
+
+  if (props.open !== wasOpen) {
+    setWasOpen(props.open);
+    if (props.open) {
+      setSessionKey((count) => count + 1);
+    }
+  }
+
+  return (
+    <OrganizationBulkInviteModalContent
+      key={`${props.organizationId}-${sessionKey}`}
+      {...props}
+    />
+  );
+}
+
+function OrganizationBulkInviteModalContent({
   open,
   onOpenChange,
   organizationId,
 }: OrganizationBulkInviteModalProps) {
   const t = useTranslations("Components.Organizations.BulkInviteModal");
   const router = useRouter();
+  const submitInFlightRef = useRef(false);
   const [rawEmails, setRawEmails] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [results, setResults] = useState<BulkInviteResultRow[]>([]);
@@ -51,7 +74,7 @@ export default function OrganizationBulkInviteModal({
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
-    if (isSubmitting) return;
+    if (isSubmitting || submitInFlightRef.current) return;
     if (!nextOpen) {
       handleClose();
       return;
@@ -61,6 +84,8 @@ export default function OrganizationBulkInviteModal({
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (submitInFlightRef.current || !rawEmails.trim()) return;
+    submitInFlightRef.current = true;
     setIsSubmitting(true);
     setResults([]);
 
@@ -102,6 +127,7 @@ export default function OrganizationBulkInviteModal({
     } catch (_error) {
       toast.error(t("error"));
     } finally {
+      submitInFlightRef.current = false;
       setIsSubmitting(false);
     }
   };
@@ -127,7 +153,12 @@ export default function OrganizationBulkInviteModal({
               />
               <p className="text-muted-foreground text-sm">{t("hint")}</p>
             </div>
-            <Button type="submit" className="w-full" loading={isSubmitting}>
+            <Button
+              type="submit"
+              className="w-full"
+              disabled={!rawEmails.trim()}
+              loading={isSubmitting}
+            >
               {t("submit")}
             </Button>
           </form>

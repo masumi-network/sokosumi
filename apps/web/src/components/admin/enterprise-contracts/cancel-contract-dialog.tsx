@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -28,8 +28,16 @@ export function CancelContractDialog({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+
+  function handleOpenChange(nextOpen: boolean) {
+    if (submittingRef.current || isSubmitting) return;
+    setOpen(nextOpen);
+  }
 
   async function handleCancel() {
+    if (submittingRef.current || isSubmitting) return;
+    submittingRef.current = true;
     setIsSubmitting(true);
     try {
       const result = await cancelEnterpriseContractAction({ id: contractId });
@@ -41,17 +49,20 @@ export function CancelContractDialog({
       toast.success(t("success"));
       setOpen(false);
       router.refresh();
+    } catch {
+      toast.error(t("error"));
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
         <Button variant="destructive">{t("trigger")}</Button>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent showCloseButton={!isSubmitting}>
         <DialogHeader>
           <DialogTitle>{t("title")}</DialogTitle>
           <DialogDescription>{t("description")}</DialogDescription>

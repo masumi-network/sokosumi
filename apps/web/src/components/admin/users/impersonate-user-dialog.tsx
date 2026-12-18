@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { ReasonField } from "@/components/admin/reason-field";
@@ -37,8 +37,12 @@ export function ImpersonateUserDialog({
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   function handleOpenChange(nextOpen: boolean) {
+    if (submittingRef.current || isSubmitting) {
+      return;
+    }
     setOpen(nextOpen);
     if (!nextOpen) {
       setReason("");
@@ -46,10 +50,14 @@ export function ImpersonateUserDialog({
   }
 
   async function handleStart() {
+    if (submittingRef.current || isSubmitting) {
+      return;
+    }
     const trimmedReason = reason.trim();
     if (!trimmedReason) {
       return;
     }
+    submittingRef.current = true;
     setIsSubmitting(true);
     try {
       const result = await startImpersonation({
@@ -62,7 +70,10 @@ export function ImpersonateUserDialog({
       }
       // Full reload: the session switched under every client cache.
       window.location.assign("/");
+    } catch {
+      toast.error(t("startError"));
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   }
@@ -76,7 +87,7 @@ export function ImpersonateUserDialog({
           {t("trigger")}
         </Button>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent showCloseButton={!isSubmitting}>
         <DialogHeader>
           <DialogTitle>{t("title")}</DialogTitle>
           <DialogDescription>
@@ -89,12 +100,13 @@ export function ImpersonateUserDialog({
           value={reason}
           onChange={setReason}
           placeholder={t("reasonPlaceholder")}
+          disabled={isSubmitting}
         />
         <DialogFooter>
           <Button
             type="button"
             variant="outline"
-            onClick={() => setOpen(false)}
+            onClick={() => handleOpenChange(false)}
             disabled={isSubmitting}
           >
             {t("cancel")}
@@ -102,7 +114,8 @@ export function ImpersonateUserDialog({
           <Button
             type="button"
             onClick={handleStart}
-            disabled={isSubmitting || !reason.trim()}
+            loading={isSubmitting}
+            disabled={!reason.trim()}
           >
             {t("start")}
           </Button>

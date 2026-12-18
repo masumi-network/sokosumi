@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { describe, expect, it } from "vitest";
@@ -44,4 +44,41 @@ describe("TimezoneLabel", () => {
       expect(await screen.findByRole("tooltip")).toHaveTextContent(full);
     },
   );
+
+  it("toggles the tooltip on touch tap where hover is none", async () => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query === "(hover: none)",
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia;
+
+    try {
+      render(
+        <NextIntlClientProvider locale="en" messages={{}} timeZone="UTC">
+          <TimezoneLabel timeZone="Europe/Prague" at={AT} variant="short" />
+        </NextIntlClientProvider>,
+      );
+
+      const label = screen.getByRole("button", { name: "GMT+2" });
+      fireEvent.pointerDown(label, { pointerType: "touch" });
+      fireEvent.pointerUp(label, { pointerType: "touch" });
+      fireEvent.click(label);
+      expect(await screen.findByRole("tooltip")).toHaveTextContent(
+        "Central European Summer Time (Prague)",
+      );
+
+      fireEvent.pointerDown(label, { pointerType: "touch" });
+      fireEvent.pointerUp(label, { pointerType: "touch" });
+      fireEvent.click(label);
+      expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
 });

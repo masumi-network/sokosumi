@@ -176,9 +176,10 @@ describe("triageMail", () => {
   });
 
   it("marks mail a saved rule asks the bot to act on, only when Jev is sure", async () => {
+    // Jev gets the rule, not the evidence the nightly review keeps on it.
     memoryMock.mockResolvedValue({
       markdown:
-        "# Soko Bot memory\n\n## Decisions\n\n- Save invoice attachments into Finance/Invoices.\n",
+        "# Soko Bot memory\n\n## Decisions\n\n- Save invoice attachments into Finance/Invoices. [confirmed ×3, last 2026-12-18]\n",
     });
     evaluateMock.mockResolvedValue({
       answers: {

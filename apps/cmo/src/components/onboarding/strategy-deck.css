@@ -45,10 +45,10 @@
   width: 100%;
   min-height: 36px;
   padding: 6px 10px;
-  border: var(--line-width) solid var(--clear);
+  border: var(--line-width) solid var(--border);
   border-radius: var(--radius);
-  background: none;
-  color: var(--muted);
+  background: var(--card);
+  color: var(--foreground);
   font: inherit;
   font-size: 0.8125rem;
   font-weight: 500;
@@ -62,14 +62,10 @@
 
 .ob-deck-tab:hover:not(:disabled) {
   border-color: var(--control-line-strong);
-  background: var(--card);
-  color: var(--foreground);
 }
 
 .ob-deck-tab[aria-current="step"] {
   border-color: var(--control-line-strong);
-  background: var(--card);
-  color: var(--foreground);
   font-weight: 600;
 }
 
@@ -95,8 +91,8 @@
   height: 22px;
   border: var(--line-width) solid var(--border);
   border-radius: var(--radius-mark);
-  background: var(--card);
-  color: var(--muted);
+  background: var(--surface);
+  color: inherit;
   font-size: 0.6875rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -550,7 +546,7 @@
 
 .ob-deck-funnel-steps {
   display: grid;
-  gap: 22px;
+  gap: 0;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -560,9 +556,19 @@
   max-width: none;
 }
 
+/* A step is a ruled row with room around it, so the pointer has a target. */
 .ob-deck-funnel-step {
   display: grid;
   gap: 4px;
+  padding: 12px 0;
+}
+
+.ob-deck-funnel-step + .ob-deck-funnel-step {
+  border-top: var(--line-width) solid var(--border);
+}
+
+.ob-deck-funnel-step:first-child {
+  padding-top: 0;
 }
 
 .ob-deck-funnel-step-head {
@@ -573,7 +579,7 @@
 }
 
 .ob-deck-funnel-step-name {
-  font-size: 0.875rem;
+  font-size: 1rem;
   font-weight: 600;
 }
 
@@ -712,26 +718,37 @@
   color: var(--muted);
 }
 
+/* What the plan leaves out closes the slide under a rule: the network struck
+   through in one column, the reason beside it. */
 .ob-deck-leftout {
   display: grid;
-  gap: 6px;
-  padding-top: 4px;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: var(--line-width) solid var(--border);
 }
 
 .ob-deck-leftout-list {
   display: grid;
-  gap: 4px;
+  gap: 6px;
   margin: 0;
   padding: 0;
   color: var(--muted);
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   line-height: 1.45;
   list-style: none;
+}
+
+.ob-deck-leftout-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 7.5rem) minmax(0, 1fr);
+  column-gap: 16px;
 }
 
 .ob-deck-leftout-list strong {
   color: var(--foreground);
   font-weight: 600;
+  text-decoration: line-through;
+  text-decoration-color: var(--muted);
 }
 
 /* Slide 06: Examples & tracking */

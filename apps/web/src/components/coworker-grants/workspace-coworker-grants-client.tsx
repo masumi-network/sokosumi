@@ -6,7 +6,7 @@ import {
 } from "@sokosumi/core-client";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import {
   Card,
@@ -44,25 +44,50 @@ export function WorkspaceCoworkerGrantsClient({
   const router = useRouter();
   const [policy, setPolicy] =
     useState<ThirdPartyCoworkerTaskPolicy>(initialPolicy);
+  const [syncedInitialPolicy, setSyncedInitialPolicy] =
+    useState<ThirdPartyCoworkerTaskPolicy>(initialPolicy);
   const [isPending, startTransition] = useTransition();
+  const isSubmittingRef = useRef(false);
+
+  if (syncedInitialPolicy !== initialPolicy) {
+    setSyncedInitialPolicy(initialPolicy);
+    if (!isSubmittingRef.current) {
+      setPolicy(initialPolicy);
+    }
+  }
 
   function handlePolicyChange(nextPolicy: ThirdPartyCoworkerTaskPolicy) {
-    if (!canEdit || nextPolicy === policy) return;
+    if (
+      !canEdit ||
+      isPending ||
+      isSubmittingRef.current ||
+      nextPolicy === policy
+    ) {
+      return;
+    }
     const previous = policy;
+    isSubmittingRef.current = true;
     setPolicy(nextPolicy);
     startTransition(async () => {
-      const result = await updateWorkspaceThirdPartyPolicyAction({
-        workspaceId,
-        organizationSlug,
-        thirdPartyCoworkerTaskPolicy: nextPolicy,
-      });
-      if (!result.ok) {
+      try {
+        const result = await updateWorkspaceThirdPartyPolicyAction({
+          workspaceId,
+          organizationSlug,
+          thirdPartyCoworkerTaskPolicy: nextPolicy,
+        });
+        if (!result.ok) {
+          setPolicy(previous);
+          toast.error(t("policySaveError"));
+          return;
+        }
+        toast.success(t("policySaveSuccess"));
+        router.refresh();
+      } catch {
         setPolicy(previous);
         toast.error(t("policySaveError"));
-        return;
+      } finally {
+        isSubmittingRef.current = false;
       }
-      toast.success(t("policySaveSuccess"));
-      router.refresh();
     });
   }
 

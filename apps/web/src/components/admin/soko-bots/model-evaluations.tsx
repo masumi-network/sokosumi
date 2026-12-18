@@ -15,16 +15,23 @@ import {
 } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 
+type Formatter = Awaited<ReturnType<typeof getFormatter>>;
+
 function ratio(value: number, of: number): string {
   return of > 0 ? `${value}/${of}` : "–";
 }
 
-function percent(value: number, of: number): string {
-  return of > 0 ? `${Math.round((value / of) * 100)}%` : "–";
+function percent(value: number, of: number, format: Formatter): string {
+  return of > 0
+    ? format.number(value / of, { style: "percent", maximumFractionDigits: 0 })
+    : "–";
 }
 
-function seconds(ms: number): string {
-  return `${(ms / 1000).toFixed(1)} s`;
+function formatSeconds(ms: number, format: Formatter): string {
+  return format.number(ms / 1000, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
 }
 
 /** The provider prefix is noise in a table of one role's candidates. */
@@ -82,7 +89,13 @@ function Disagreements({
   );
 }
 
-function VerdictRun({ values }: { values: (string | null)[] }) {
+function VerdictRun({
+  values,
+  errorLabel,
+}: {
+  values: (string | null)[];
+  errorLabel: string;
+}) {
   return (
     <span className="font-mono text-xs tabular-nums">
       {values.map((value, index) => (
@@ -95,7 +108,7 @@ function VerdictRun({ values }: { values: (string | null)[] }) {
             value === "fail" && "text-semantic-destructive",
           )}
         >
-          {value ?? "err"}
+          {value ?? errorLabel}
         </span>
       ))}
     </span>
@@ -174,10 +187,17 @@ async function JudgeRun({
                     {ratio(row.errors, row.calls)}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
-                    {`$${row.costPerCallUsd.toFixed(3)}`}
+                    {format.number(row.costPerCallUsd, {
+                      style: "currency",
+                      currency: "USD",
+                      minimumFractionDigits: 3,
+                      maximumFractionDigits: 3,
+                    })}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
-                    {seconds(row.medianMs)}
+                    {t("seconds", {
+                      value: formatSeconds(row.medianMs, format),
+                    })}
                   </TableCell>
                 </TableRow>
               ))}
@@ -209,7 +229,10 @@ async function JudgeRun({
                     {shortModel(model)}
                   </dt>
                   <dd>
-                    <VerdictRun values={verdicts} />
+                    <VerdictRun
+                      values={verdicts}
+                      errorLabel={t("verdictError")}
+                    />
                   </dd>
                 </div>
               ))}
@@ -276,7 +299,7 @@ async function RouterRun({
                   </div>
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
-                  {`${percent(row.correct, row.calls)} · ${ratio(row.correct, row.calls)}`}
+                  {`${percent(row.correct, row.calls, format)} · ${ratio(row.correct, row.calls)}`}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
                   {ratio(row.alwaysRight, row.cases)}
@@ -293,13 +316,18 @@ async function RouterRun({
                   {row.underGrants}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
-                  {seconds(row.medianMs)}
+                  {t("seconds", { value: formatSeconds(row.medianMs, format) })}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
-                  {seconds(row.p90Ms)}
+                  {t("seconds", { value: formatSeconds(row.p90Ms, format) })}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
-                  {`$${row.costPer1kUsd.toFixed(2)}`}
+                  {format.number(row.costPer1kUsd, {
+                    style: "currency",
+                    currency: "USD",
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}
                 </TableCell>
               </TableRow>
             ))}
@@ -329,7 +357,10 @@ async function RouterRun({
                     {shortModel(classifier)}
                   </dt>
                   <dd>
-                    <VerdictRun values={outcomes} />
+                    <VerdictRun
+                      values={outcomes}
+                      errorLabel={t("verdictError")}
+                    />
                   </dd>
                 </div>
               ))}

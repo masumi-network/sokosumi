@@ -125,4 +125,49 @@ describe("VoicePlayer", () => {
       "Draft",
     );
   });
+
+  it("evicts transient fetch failures so a later play retries decoding", async () => {
+    const src = url();
+    vi.mocked(fetch)
+      .mockRejectedValueOnce(new TypeError("offline"))
+      .mockResolvedValueOnce(new Response(new Uint8Array([1, 2, 3])));
+    decodeAudioData.mockResolvedValue({
+      duration: 5,
+      getChannelData: () => new Float32Array(80).fill(0.5),
+    });
+
+    const first = render(<VoicePlayer url={src} fileName="Retry.m4a" />);
+    fireEvent.click(screen.getByRole("button", { name: "play Retry.m4a" }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId("voice-player-bar")).not.toBeInTheDocument();
+    first.unmount();
+
+    render(<VoicePlayer url={src} fileName="Retry.m4a" />);
+    fireEvent.click(screen.getByRole("button", { name: "play Retry.m4a" }));
+    await waitFor(() =>
+      expect(screen.getAllByTestId("voice-player-bar")).toHaveLength(40),
+    );
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("resets playback and waveform state when url changes", async () => {
+    decodeAudioData.mockResolvedValue({
+      duration: 6,
+      getChannelData: () => new Float32Array(80).fill(0.5),
+    });
+
+    const firstUrl = `${url()}?v=1`;
+    const secondUrl = `${url()}?v=2`;
+    const { rerender } = render(
+      <VoicePlayer url={firstUrl} fileName="One.m4a" />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "play One.m4a" }));
+    await waitFor(() =>
+      expect(screen.getAllByTestId("voice-player-bar")).toHaveLength(40),
+    );
+
+    rerender(<VoicePlayer url={secondUrl} fileName="Two.m4a" />);
+    expect(screen.queryByTestId("voice-player-bar")).not.toBeInTheDocument();
+    expect(screen.getByRole("slider")).toHaveAttribute("aria-valuemax", "0");
+  });
 });

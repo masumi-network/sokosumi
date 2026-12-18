@@ -93,7 +93,14 @@ export function PageSearchField({
         onChange={(event) => onValueChange(event.target.value)}
         onKeyDown={(event) => {
           onKeyDown?.(event);
-          if (!event.defaultPrevented && event.key === "Escape" && value) {
+          if (
+            event.defaultPrevented ||
+            event.nativeEvent.isComposing ||
+            event.keyCode === 229
+          ) {
+            return;
+          }
+          if (event.key === "Escape" && value) {
             event.preventDefault();
             clear();
           }

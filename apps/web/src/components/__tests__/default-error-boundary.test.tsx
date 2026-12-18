@@ -95,4 +95,16 @@ describe("DefaultErrorBoundary", () => {
     expect(screen.getByText("healthy")).toBeTruthy();
     expect(captureException).not.toHaveBeenCalled();
   });
+
+  it("renders the default error fallback with role='alert'", () => {
+    expectConsole("error", "[default-error-boundary]");
+    expectConsole("error", "");
+    render(
+      <DefaultErrorBoundary>
+        <Boom message="boom" />
+      </DefaultErrorBoundary>,
+    );
+
+    expect(screen.getByRole("alert")).toBeTruthy();
+  });
 });

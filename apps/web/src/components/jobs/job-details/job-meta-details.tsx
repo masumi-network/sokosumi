@@ -45,7 +45,7 @@ export function JobMetaDetails({ job, projectName }: JobMetaDetailsProps) {
           </KeyValueRow>
         ) : null}
 
-        {projectName ? (
+        {projectName && job.projectId ? (
           <KeyValueRow label={t("project")}>
             <Link
               href={`/projects/${job.projectId}`}

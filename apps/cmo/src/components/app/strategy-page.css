@@ -1,0 +1,265 @@
+/* The strategy page is typeset: an outline in the margin, one open page and a ruled target.
+   The element in the selector lifts every rule here over the deck's own, whichever file loads last. */
+main .plan {
+  --surface: var(--card);
+  --pick: var(--warn);
+
+  & .ob-plan-body {
+    container-type: inline-size;
+  }
+
+  & .ob-budget {
+    container-type: inline-size;
+  }
+
+  & .sc-budget .ob-tabs button[aria-pressed="true"]::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border: var(--line-width) solid var(--control-line-strong);
+    background: var(--pick);
+  }
+
+  & .ob-deck-tab {
+    min-height: 40px;
+  }
+
+  & .ob-deck-rail {
+    min-width: 0;
+  }
+
+  & .ob-deck-tab:focus-visible {
+    outline-offset: -3px;
+    outline-color: currentColor;
+  }
+
+  & :is(.ob-deck-rail-label, .ob-deck-kicker, .ob-deck-box-label) {
+    color: var(--foreground);
+  }
+
+  & :is(.ob-deck-thesis-text, .ob-deck-icp-name) {
+    font-weight: 600;
+    text-wrap: pretty;
+  }
+
+  & .ob-deck-tab:not([aria-current]):hover {
+    border-color: var(--line);
+    background: var(--week-hover);
+  }
+
+  & .sc-budget-question {
+    font-size: 1rem;
+    font-weight: 700;
+  }
+
+  &
+    :is(
+      .ob-deck-rail,
+      .ob-deck-stage,
+      .ob-deck-thesis,
+      .ob-deck-icp,
+      .ob-deck-offer-hero,
+      .ob-deck-box,
+      .ob-deck-tier,
+      .ob-deck-metric
+    ) {
+    padding: 0;
+    border: 0;
+  }
+
+  & .ob-deck-rail {
+    align-self: start;
+  }
+
+  & :is(.ob-deck-rail-label, .ob-deck-kicker) {
+    border-top: var(--line-width) solid var(--line);
+    padding: 12px 0 0;
+  }
+
+  & .ob-deck-kicker {
+    flex: 1;
+  }
+
+  & .ob-deck-tabs {
+    gap: 0;
+  }
+
+  & .ob-deck-tab {
+    border-color: transparent;
+    border-radius: 0;
+    border-bottom-color: var(--border);
+    padding-inline: 6px;
+  }
+
+  /* The open chapter is set in ink, the way a contents page marks its place. */
+  & .ob-deck-tab[aria-current="step"] {
+    border-bottom-color: var(--line);
+    font-weight: 700;
+  }
+
+  & .ob-deck-num {
+    border-radius: 50%;
+    border-color: var(--line);
+    background: none;
+  }
+
+  & .ob-deck-tabs .ob-deck-tab[aria-current="step"] .ob-deck-num {
+    border-color: var(--strip);
+    background: var(--strip);
+    color: var(--strip-foreground);
+  }
+
+  /* The goal above is the page title. A slide title sits one clear step under it. */
+  & .ob-deck-title {
+    letter-spacing: var(--tracking-heading);
+  }
+
+  & .ob-deck-thesis-text {
+    max-width: 36em;
+    font-weight: 500;
+  }
+
+  & .ob-deck-outcome {
+    border-radius: 0;
+    border-inline: 0;
+    padding-inline: 0;
+    border-color: var(--line);
+  }
+
+  & .ob-deck-grid-2 {
+    gap: 24px 0;
+  }
+
+  /* Two columns share one hairline between them, like a set page. Stacked, they need none. */
+  @media (min-width: 769px) {
+    & .ob-deck-grid-2 > .ob-deck-box + .ob-deck-box {
+      padding-inline-start: 24px;
+      border-inline-start: var(--line-width) solid var(--border);
+      border-radius: 0;
+    }
+
+    & .ob-deck-grid-2 > .ob-deck-box:has(+ .ob-deck-box) {
+      padding-inline-end: 24px;
+    }
+  }
+
+  & .ob-deck-box-head {
+    min-height: 24px;
+  }
+
+  & .ob-deck-box {
+    gap: 14px;
+    padding-block: 8px;
+    line-height: 1.55;
+  }
+
+  & .ob-deck-emphasis {
+    font-size: 1rem;
+    font-weight: 700;
+    line-height: 1.3;
+  }
+
+  & .ob-deck-foot {
+    padding-top: 12px;
+    border-top: var(--line-width) solid var(--border);
+  }
+
+  /* The mint block is its own ground, so the card around it steps back. */
+  & .ob-checks {
+    padding: 0;
+    border: 0;
+  }
+
+  & .ob-deck-rail-foot {
+    display: none;
+  }
+
+  @container (min-width: 780px) {
+    & .ob-deck {
+      gap: 40px;
+    }
+
+    /* The outline already names the slide, so the page keeps only its rule. */
+    & .ob-deck-head:has(.ob-deck-kicker:only-child) {
+      display: none;
+    }
+
+    & .ob-deck-stage {
+      padding-top: 16px;
+      border-top: var(--line-width) solid var(--line);
+      border-radius: 0;
+    }
+  }
+
+  & .ob-deck-outcome-row {
+    align-items: baseline;
+    font-size: 1rem;
+    font-weight: 600;
+  }
+
+  /* The target is set like the outcome's name, underlined in green. Today's
+     number is the same size beside it, only quieter. */
+  & .ob-deck-outcome .ob-deck-pill-ok {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-weight: 900;
+    text-decoration: underline var(--ok) 3px;
+    text-underline-offset: 5px;
+  }
+
+  & .ob-deck-outcome-values {
+    align-items: baseline;
+    font: inherit;
+  }
+
+  & .ob-deck-outcome-values .ob-small {
+    font: inherit;
+    font-weight: 500;
+  }
+
+  /* Nothing on the page is a card, so every line starts on the same edge. */
+  & .ob-deck-ch-rows {
+    border-inline: 0;
+    border-radius: 0;
+    background: none;
+  }
+
+  & .ob-deck-ch-row {
+    padding-inline: 0;
+  }
+
+  & :is(.ob-deck-example, .ob-deck-fix, .ob-deck-ladder-step, .ob-deck-pillar) {
+    padding-inline: 0;
+    border-width: var(--line-width) 0 0;
+    border-radius: 0;
+    background: none;
+  }
+}
+
+/* Keep the choice and editable amount together beside the explanation. */
+@container (min-width: 700px) {
+  main .plan .ob-budget .sc-budget:has(.ob-tabs) {
+    grid-template-columns: minmax(0, 1fr) minmax(324px, 42%);
+    column-gap: 32px;
+    align-items: start;
+    & > p {
+      grid-column: 1;
+    }
+    & > .ob-tabs {
+      grid-column: 2;
+      grid-row: 1;
+    }
+    & > .ob-tabs ~ * {
+      grid-column: 2;
+    }
+    & > .ob-tabs + * {
+      grid-row: 2;
+    }
+    & > .ob-tabs + p + form {
+      grid-row: 3;
+    }
+  }
+}

@@ -2,13 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Check, ChevronsUpDown, X } from "lucide-react";
-import {
-  type KeyboardEvent,
-  type MouseEvent,
-  type ReactNode,
-  useId,
-  useState,
-} from "react";
+import { type ReactNode, useId, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -60,6 +54,14 @@ type ComboboxLabelTranslator = (
  */
 export function buildComboboxLabels(
   t: ComboboxLabelTranslator,
+  overrides: Partial<AsyncSearchComboboxLabels> & { clear: string },
+): AsyncSearchComboboxLabels & { clear: string };
+export function buildComboboxLabels(
+  t: ComboboxLabelTranslator,
+  overrides?: Partial<AsyncSearchComboboxLabels>,
+): AsyncSearchComboboxLabels;
+export function buildComboboxLabels(
+  t: ComboboxLabelTranslator,
   overrides?: Partial<AsyncSearchComboboxLabels>,
 ): AsyncSearchComboboxLabels {
   return {
@@ -73,7 +75,7 @@ export function buildComboboxLabels(
   };
 }
 
-interface AsyncSearchComboboxProps<T> {
+interface AsyncSearchComboboxBaseProps<T> {
   /** The currently selected option (the caller owns it so the trigger label
    * renders without a fetch-by-id round trip), or null when none is selected. */
   value: T | null;
@@ -83,14 +85,24 @@ interface AsyncSearchComboboxProps<T> {
   getKey: (option: T) => string;
   renderOption: (option: T) => ReactNode;
   getTriggerLabel: (option: T) => string;
-  labels: AsyncSearchComboboxLabels;
-  /** When true, shows an inline clear control on the trigger when a value is set. */
-  allowClear?: boolean;
   disabled?: boolean;
   id?: string;
   /** Id of the element that describes the trigger, such as its help text. */
   "aria-describedby"?: string;
 }
+
+type AsyncSearchComboboxProps<T> = AsyncSearchComboboxBaseProps<T> &
+  (
+    | {
+        /** When true, shows a sibling clear button next to the trigger when a value is set. */
+        allowClear: true;
+        labels: AsyncSearchComboboxLabels & { clear: string };
+      }
+    | {
+        allowClear?: false;
+        labels: AsyncSearchComboboxLabels;
+      }
+  );
 
 export function AsyncSearchCombobox<T>({
   value,
@@ -161,60 +173,52 @@ export function AsyncSearchCombobox<T>({
   const showIdle = query.trim().length === 0;
   const showEmpty =
     !showLoading && !hasError && !showIdle && results.length === 0;
-  const showInlineClear = Boolean(allowClear && value);
+  const showInlineClear = Boolean(allowClear && value && !disabled);
 
-  function handleClearSelection(event: MouseEvent | KeyboardEvent) {
-    event.preventDefault();
-    event.stopPropagation();
+  function handleClearSelection() {
+    if (disabled) return;
     onChange(null);
   }
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
-      <PopoverTrigger asChild>
-        <Button
-          id={id}
-          type="button"
-          variant="outline"
-          role="combobox"
-          aria-expanded={open}
-          aria-describedby={describedBy}
-          disabled={disabled}
-          className="w-full min-w-0 justify-between gap-2 overflow-hidden font-normal"
-        >
-          <span
-            className={cn(
-              "min-w-0 truncate",
-              !value && "text-muted-foreground",
-            )}
-            title={value ? getTriggerLabel(value) : undefined}
+      <div className="flex w-full min-w-0 items-center gap-1.5">
+        <PopoverTrigger asChild>
+          <Button
+            id={id}
+            type="button"
+            variant="outline"
+            role="combobox"
+            aria-expanded={open}
+            aria-describedby={describedBy}
+            disabled={disabled}
+            className="min-w-0 flex-1 justify-between gap-2 overflow-hidden font-normal"
           >
-            {value ? getTriggerLabel(value) : labels.placeholder}
-          </span>
-          {showInlineClear ? (
             <span
-              role="button"
-              tabIndex={0}
-              aria-label={labels.clear ?? "Clear selection"}
-              className="text-muted-foreground hover:text-foreground focus-visible:ring-ring shrink-0 rounded-sm opacity-70 transition-opacity hover:opacity-100 focus-visible:ring-2 focus-visible:outline-none"
-              onPointerDown={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-              }}
-              onClick={handleClearSelection}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  handleClearSelection(event);
-                }
-              }}
+              className={cn(
+                "min-w-0 truncate",
+                !value && "text-muted-foreground",
+              )}
+              title={value ? getTriggerLabel(value) : undefined}
             >
-              <X className="size-4" />
+              {value ? getTriggerLabel(value) : labels.placeholder}
             </span>
-          ) : (
             <ChevronsUpDown className="size-4 shrink-0 opacity-50" />
-          )}
-        </Button>
-      </PopoverTrigger>
+          </Button>
+        </PopoverTrigger>
+        {showInlineClear ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            aria-label={labels.clear}
+            onClick={handleClearSelection}
+            className="text-muted-foreground hover:text-foreground size-10 shrink-0 md:size-8"
+          >
+            <X className="size-4" />
+          </Button>
+        ) : null}
+      </div>
       <PopoverContent
         className="w-(--radix-popover-trigger-width) p-0"
         align="start"

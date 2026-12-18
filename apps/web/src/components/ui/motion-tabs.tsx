@@ -9,6 +9,7 @@ import {
   type HTMLMotionProps,
 } from "motion/react";
 
+import { useLatestRef } from "@/hooks/effects/use-latest-ref";
 import { cn } from "@/lib/utils";
 import {
   MotionHighlight,
@@ -16,6 +17,7 @@ import {
 } from "@/components/ui/motion-highlight";
 
 type TabsContextType<T extends string> = {
+  baseId: string;
   activeValue: T;
   handleValueChange: (value: T) => void;
   registerTrigger: (value: T, node: HTMLElement | null) => void;
@@ -67,12 +69,16 @@ function Tabs<T extends string = string>({
   className,
   ...props
 }: TabsProps<T>) {
+  const baseId = React.useId();
   const [activeValue, setActiveValue] = React.useState<T | undefined>(
     defaultValue ?? undefined,
   );
   const triggersRef = React.useRef(new Map<string, HTMLElement>());
   const initialSet = React.useRef(false);
   const isControlled = value !== undefined;
+  const isControlledRef = useLatestRef(isControlled);
+  const activeValueRef = useLatestRef(activeValue);
+  const onValueChangeRef = useLatestRef(onValueChange);
 
   React.useEffect(() => {
     if (
@@ -88,26 +94,42 @@ function Tabs<T extends string = string>({
     }
   }, [activeValue, isControlled]);
 
-  const registerTrigger = (value: string, node: HTMLElement | null) => {
-    if (node) {
-      triggersRef.current.set(value, node);
+  const registerTrigger = React.useCallback(
+    (tabValue: string, node: HTMLElement | null) => {
+      if (node) {
+        triggersRef.current.set(tabValue, node);
 
-      if (!isControlled && activeValue === undefined && !initialSet.current) {
-        setActiveValue(value as T);
-        initialSet.current = true;
+        if (
+          !isControlledRef.current &&
+          activeValueRef.current === undefined &&
+          !initialSet.current
+        ) {
+          setActiveValue(tabValue as T);
+          initialSet.current = true;
+        }
+      } else {
+        triggersRef.current.delete(tabValue);
       }
-    } else {
-      triggersRef.current.delete(value);
-    }
-  };
+    },
+    [isControlledRef, activeValueRef],
+  );
 
-  const handleValueChange = (val: T) => {
-    if (!isControlled) setActiveValue(val);
-    else onValueChange?.(val);
-  };
+  const handleValueChange = React.useCallback(
+    (val: T) => {
+      if (!isControlledRef.current) setActiveValue(val);
+      else onValueChangeRef.current?.(val);
+    },
+    [isControlledRef, onValueChangeRef],
+  );
 
   const getTabValues = React.useCallback(() => {
-    return Array.from(triggersRef.current.keys()) as T[];
+    return Array.from(triggersRef.current.entries())
+      .sort(([, a], [, b]) =>
+        a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING
+          ? -1
+          : 1,
+      )
+      .map(([tabValue]) => tabValue as T);
   }, []);
 
   const getTriggerElement = React.useCallback((val: T) => {
@@ -117,6 +139,7 @@ function Tabs<T extends string = string>({
   return (
     <TabsContext.Provider
       value={{
+        baseId,
         activeValue: (value ?? activeValue)!,
         handleValueChange,
         registerTrigger,
@@ -191,9 +214,12 @@ function TabsTrigger({
   children,
   className,
   disabled,
+  onClick,
+  onKeyDown,
   ...props
 }: TabsTriggerProps) {
   const {
+    baseId,
     activeValue,
     handleValueChange,
     registerTrigger,
@@ -211,13 +237,17 @@ function TabsTrigger({
     return () => registerTrigger(value, null);
   }, [value, registerTrigger]);
 
-  const handleClick = () => {
-    if (disabled) return;
+  const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+    onClick?.(e);
+    if (disabled || e.defaultPrevented) return;
     handleValueChange(value);
   };
 
   const handleKeyDown = React.useCallback(
     (e: React.KeyboardEvent<HTMLButtonElement>) => {
+      onKeyDown?.(e);
+      if (e.defaultPrevented) return;
+
       const tabValues = getTabValues();
       const currentIndex = tabValues.indexOf(value);
 
@@ -277,10 +307,12 @@ function TabsTrigger({
         }
       }
     },
-    [value, getTabValues, getTriggerElement, handleValueChange],
+    [value, getTabValues, getTriggerElement, handleValueChange, onKeyDown],
   );
 
   const isActive = activeValue === value;
+  const triggerId = `${baseId}-tab-${value}`;
+  const panelId = `${baseId}-panel-${value}`;
 
   return (
     <MotionHighlightItem
@@ -291,6 +323,9 @@ function TabsTrigger({
       <motion.button
         ref={localRef}
         type="button"
+        id={triggerId}
+        aria-controls={panelId}
+        {...props}
         data-slot="tabs-trigger"
         role="tab"
         aria-selected={isActive}
@@ -303,7 +338,6 @@ function TabsTrigger({
           "ring-offset-background focus-visible:ring-ring z-1 inline-flex size-full cursor-pointer items-center justify-center rounded-sm px-2 py-1 text-sm font-medium whitespace-nowrap transition-transform focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50 data-[state=active]:text-foreground",
           className,
         )}
-        {...props}
       >
         {children}
       </motion.button>
@@ -350,9 +384,21 @@ function TabsContents({
   const panelWidthPercent = 100 / slideCount;
   const translatePercent = -(activeIndex * panelWidthPercent);
 
+  const slideEntries = childrenArray.map((child, index) => {
+    const slideKey =
+      React.isValidElement<{ value?: string }>(child) &&
+      typeof child.props.value === "string"
+        ? child.props.value
+        : String(index);
+    return { child, slideKey };
+  });
+  const slideSignature = slideEntries.map((entry) => entry.slideKey).join("\0");
+
   const slideRefs = React.useRef<(HTMLDivElement | null)[]>([]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies(slideSignature): re-apply inert/aria-hidden whenever slides are added, removed, or reordered
   React.useEffect(() => {
+    slideRefs.current.length = slideEntries.length;
     slideRefs.current.forEach((el, index) => {
       if (!el) return;
       const isInactive = index !== activeIndex;
@@ -364,7 +410,7 @@ function TabsContents({
         el.removeAttribute("aria-hidden");
       }
     });
-  }, [activeIndex]);
+  }, [activeIndex, slideSignature, slideEntries.length]);
 
   return (
     <div
@@ -378,9 +424,9 @@ function TabsContents({
         animate={{ x: `${translatePercent}%` }}
         transition={resolvedTransition}
       >
-        {childrenArray.map((child, index) => (
+        {slideEntries.map(({ child, slideKey }, index) => (
           <div
-            key={index}
+            key={slideKey}
             ref={(el) => {
               slideRefs.current[index] = el;
             }}
@@ -402,17 +448,20 @@ type TabsContentProps = HTMLMotionProps<"div"> & {
 
 function TabsContent({
   children,
-  // Names the panel for callers; kept off the DOM.
-  value: _value,
+  value,
   className,
   ...props
 }: TabsContentProps) {
+  const { baseId } = useTabs();
+
   return (
     <motion.div
+      id={`${baseId}-panel-${value}`}
+      aria-labelledby={`${baseId}-tab-${value}`}
+      {...props}
       role="tabpanel"
       data-slot="tabs-content"
       className={cn("h-full overflow-hidden", className)}
-      {...props}
     >
       {children}
     </motion.div>

@@ -336,6 +336,7 @@ export function registerCmoMcpPrimitivesSurface(
         limit: z.number().int().min(1).max(50).default(20),
       }),
       annotations: {
+        title: "Read performance results, posts, post metrics, and comments",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -509,6 +510,8 @@ export function registerCmoMcpPrimitivesSurface(
         limit: z.number().int().min(1).max(50).default(20),
       }),
       annotations: {
+        title:
+          "Inspect brand media, generated pictures, and Studio render jobs",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -632,7 +635,7 @@ export function registerCmoMcpPrimitivesSurface(
     {
       title: "Generate an image, graphic, video, short video, or commercial",
       description:
-        "Triggers CMO Studio's render farm directly without waiting in Cuso chat (charges credits on successful delivery; requires an active subscription/credits and a stable caller idempotencyKey). Poll completion with cuso_wait(target='media_job', jobId=...).",
+        "Triggers CMO Studio's render farm directly without waiting in Cuso chat (charges credits on successful delivery; requires an active subscription/credits and a stable caller idempotencyKey). Returns a jobId to wait on until the render is delivered.",
       inputSchema: z.object({
         projectId: z.string().uuid(),
         mode: z.enum([
@@ -767,6 +770,7 @@ export function registerCmoMcpPrimitivesSurface(
         maxCredits: z.number().finite().positive().max(10_000).optional(),
       }),
       annotations: {
+        title: "Generate an image, graphic, video, short video, or commercial",
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: true,
@@ -1020,7 +1024,7 @@ export function registerCmoMcpPrimitivesSurface(
     {
       title: "Create a standalone social post or X thread for human approval",
       description:
-        "Creates an original social post (single post, media post, X thread, or quote post) directly from the MCP client using optional delivered Studio assets. Per ADR 0077, all agent-created posts enter NEEDS_APPROVAL and require cuso_draft_manage(action='approve') before publishing.",
+        "Creates an original social post (single post, media post, X thread, or quote post) directly from the MCP client using optional delivered Studio assets. Per ADR 0077, all agent-created posts enter NEEDS_APPROVAL and need the owner's approval before publishing.",
       inputSchema: z.object({
         projectId: z.string().uuid(),
         provider: socialProviderSchema.default("x"),
@@ -1064,6 +1068,7 @@ export function registerCmoMcpPrimitivesSurface(
         linkInPost: z.boolean().optional(),
       }),
       annotations: {
+        title: "Create a standalone social post or X thread for human approval",
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: false,
@@ -1220,6 +1225,8 @@ export function registerCmoMcpPrimitivesSurface(
           ),
       }),
       annotations: {
+        title:
+          "Read ad accounts, campaigns, campaign details, and search reviews",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -1336,6 +1343,8 @@ export function registerCmoMcpPrimitivesSurface(
         index: z.number().int().nonnegative().optional(),
       }),
       annotations: {
+        title:
+          "Manage paused ad campaigns, pause active spend, or request approval",
         readOnlyHint: false,
         destructiveHint: true,
         idempotentHint: false,
@@ -1632,6 +1641,7 @@ export function registerCmoMcpPrimitivesSurface(
           ),
       }),
       annotations: {
+        title: "Read newsletter state, issue preview HTML, or issue analytics",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -1755,6 +1765,8 @@ export function registerCmoMcpPrimitivesSurface(
         timezone: z.string().min(1).max(80).optional(),
       }),
       annotations: {
+        title:
+          "Configure newsletter, draft issues, test-send, or request send approval",
         readOnlyHint: false,
         destructiveHint: true,
         idempotentHint: false,

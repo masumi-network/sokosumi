@@ -2,6 +2,7 @@
 
 import type { Job } from "@sokosumi/core-client";
 import { SokosumiJobStatus } from "@sokosumi/core-client";
+import { QueryClientContext } from "@tanstack/react-query";
 import {
   ExternalLink,
   HandCoins,
@@ -11,7 +12,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { useState } from "react";
+import { useContext, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -31,11 +32,18 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import type { ActionError } from "@/lib/actions/errors/action-error";
+import { useCoreNetwork } from "@/contexts/core-network-context";
+import { useInterval } from "@/hooks/effects/use-interval";
+import {
+  type ActionError,
+  toActionRejectionError,
+} from "@/lib/actions/errors/action-error";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
 import { JobErrorCode } from "@/lib/actions/errors/error-codes/job";
 import { requestRefundJob } from "@/lib/actions/job/action";
+import { PREPROD } from "@/lib/network/network-choice";
 import { cn } from "@/lib/utils";
+import { getJobQueryKey } from "@/queries/jobs";
 
 /**
  * Core `Job` narrowed to the paid variant the refund flow renders (mirrors the
@@ -147,8 +155,11 @@ function RefundErrorButton({
   t: IntlTranslation<"Components.Jobs.JobDetails.Output.Refund">;
 }) {
   return (
-    <button
-      className="text-semantic-destructive flex items-center gap-1.5 text-sm transition-opacity press hover:opacity-80"
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="text-semantic-destructive hover:opacity-80 h-auto gap-1.5 px-2 py-1 text-sm"
       onClick={onRetry}
       disabled={isLoading}
     >
@@ -158,7 +169,7 @@ function RefundErrorButton({
         <RefreshCw className="size-3.5" />
       )}
       <span>{t("error")}</span>
-    </button>
+    </Button>
   );
 }
 
@@ -180,9 +191,8 @@ function makeTitleAndDescription(
   job: PaidJob,
   t: IntlTranslation<"Components.Jobs.JobDetails.Output.Refund">,
   formatter: IntlDateFormatter,
+  isEnabled: boolean,
 ) {
-  const isEnabled = isRefundEnabled(job);
-
   if (job.status === SokosumiJobStatus.FAILED && job.submitResultTime != null) {
     // For failed jobs, use submitResultTime as the unlock time for refunds
     const submitResultTimeFormatted = formatter.dateTime(
@@ -233,8 +243,11 @@ function makeTitleAndDescription(
  * @param job - The job object containing status and relevant timestamps.
  * @returns True if refund is currently enabled, false otherwise.
  */
-function isRefundEnabled(job: PaidJob): boolean {
-  const now = new Date();
+function isRefundEnabled(job: PaidJob, nowMs: number | null): boolean {
+  if (nowMs === null) {
+    return false;
+  }
+  const now = new Date(nowMs);
   switch (job.status) {
     case SokosumiJobStatus.FAILED:
       return (
@@ -249,18 +262,47 @@ function isRefundEnabled(job: PaidJob): boolean {
   }
 }
 
+function getJobSyncKey(job: PaidJob): string {
+  const updatedAt =
+    job.updatedAt instanceof Date
+      ? job.updatedAt.getTime()
+      : String(job.updatedAt);
+  return `${job.id}:${job.status}:${updatedAt}`;
+}
+
 export default function RequestRefundButton({
   initialJob,
   className,
 }: RequestRefundButtonProps) {
   const t = useTranslations("Components.Jobs.JobDetails.Output.Refund");
   const router = useRouter();
+  const network = useCoreNetwork();
+  const queryClient = useContext(QueryClientContext);
 
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<ActionError | null>();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [nowMs, setNowMs] = useState<number | null>(null);
+  const isSubmittingRef = useRef(false);
   const formatter = useFormatter();
-  const [job, setJob] = useState(initialJob);
+
+  const initialJobSyncKey = getJobSyncKey(initialJob);
+  const [submittedJob, setSubmittedJob] = useState<{
+    syncKey: string;
+    job: PaidJob;
+  } | null>(null);
+  const job =
+    submittedJob && submittedJob.syncKey === initialJobSyncKey
+      ? submittedJob.job
+      : initialJob;
+
+  useInterval(
+    () => {
+      setNowMs(Date.now());
+    },
+    STATUS_CONFIGS[job.status] ? null : 30_000,
+    { immediate: true, resetKey: initialJobSyncKey },
+  );
 
   const statusConfig = STATUS_CONFIGS[job.status];
   if (statusConfig) {
@@ -279,57 +321,98 @@ export default function RequestRefundButton({
     );
   }
 
-  const { title, description } = makeTitleAndDescription(job, t, formatter);
+  const refundEnabled = isRefundEnabled(job, nowMs);
+  const { title, description } = makeTitleAndDescription(
+    job,
+    t,
+    formatter,
+    refundEnabled,
+  );
 
-  const handleRefundRequest = async (job: PaidJob) => {
+  const handleRefundRequest = async (targetJob: PaidJob) => {
+    if (isSubmittingRef.current) {
+      return;
+    }
+
+    isSubmittingRef.current = true;
     setIsLoading(true);
     setError(null);
 
-    const result = await requestRefundJob({
-      jobId: job.id,
-    });
-    if (result.ok) {
-      setJob(
-        (currentJob) =>
-          ({
-            ...currentJob,
-            ...result.value.job,
-          }) as PaidJob,
-      );
-    } else {
-      switch (result.error.code) {
-        case CommonErrorCode.UNAUTHENTICATED:
-          toast.error(t("Errors.unauthenticated"), {
-            action: {
-              label: t("Errors.unauthenticatedAction"),
-              onClick: () => {
-                router.push(`/signin`);
+    const queryKey = getJobQueryKey(targetJob.id, network);
+    try {
+      const result = await requestRefundJob({
+        jobId: targetJob.id,
+      });
+      if (result.ok) {
+        const updatedJob = {
+          ...targetJob,
+          ...result.value.job,
+        } as PaidJob;
+        setSubmittedJob({
+          syncKey: initialJobSyncKey,
+          job: updatedJob,
+        });
+        if (
+          network !== PREPROD ||
+          queryClient?.getQueryState(queryKey)?.status === "success"
+        ) {
+          queryClient?.setQueryData<Job>(queryKey, (currentJob) =>
+            currentJob
+              ? {
+                  ...currentJob,
+                  ...result.value.job,
+                }
+              : currentJob,
+          );
+        }
+        void queryClient?.invalidateQueries({ queryKey });
+      } else {
+        switch (result.error.code) {
+          case CommonErrorCode.UNAUTHENTICATED:
+            toast.error(t("Errors.unauthenticated"), {
+              action: {
+                label: t("Errors.unauthenticatedAction"),
+                onClick: () => {
+                  router.push(`/signin`);
+                },
               },
-            },
-          });
-          break;
-        case JobErrorCode.JOB_NOT_FOUND:
-          toast.error(t("Errors.jobNotFound"));
-          break;
-        case CommonErrorCode.UNAUTHORIZED:
-          toast.error(t("Errors.unauthorized"));
-          break;
-        case CommonErrorCode.INTERNAL_SERVER_ERROR:
-          toast.error(t("error"));
-          break;
-        default:
-          toast.error(t("error"));
-          break;
+            });
+            break;
+          case JobErrorCode.JOB_NOT_FOUND:
+            toast.error(t("Errors.jobNotFound"));
+            break;
+          case CommonErrorCode.UNAUTHORIZED:
+            toast.error(t("Errors.unauthorized"));
+            break;
+          case CommonErrorCode.INTERNAL_SERVER_ERROR:
+            toast.error(t("error"));
+            break;
+          default:
+            toast.error(t("error"));
+            break;
+        }
+        setError(result.error);
       }
-      setError(result.error);
+    } catch (caughtError) {
+      toast.error(t("error"));
+      setError(toActionRejectionError(caughtError));
+    } finally {
+      isSubmittingRef.current = false;
+      setIsLoading(false);
+      setIsDialogOpen(false);
     }
-    setIsLoading(false);
-    setIsDialogOpen(false);
   };
 
   const handleRetry = () => {
     setError(null);
     setIsDialogOpen(true);
+  };
+
+  const handleDialogOpenChange = (open: boolean) => {
+    if (isLoading) {
+      return;
+    }
+    setIsDialogOpen(open);
   };
 
   if (error) {
@@ -343,14 +426,17 @@ export default function RequestRefundButton({
       <TooltipProvider>
         <Tooltip>
           <TooltipTrigger asChild>
-            <span tabIndex={!isRefundEnabled(job) ? 0 : undefined}>
-              <AlertDialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+            <span tabIndex={!refundEnabled ? 0 : undefined}>
+              <AlertDialog
+                open={isDialogOpen}
+                onOpenChange={handleDialogOpenChange}
+              >
                 <AlertDialogTrigger
                   asChild
-                  disabled={isLoading || !isRefundEnabled(job)}
+                  disabled={isLoading || !refundEnabled}
                 >
                   <ButtonBase
-                    disabled={!isRefundEnabled(job)}
+                    disabled={!refundEnabled}
                     loading={isLoading}
                     className={className}
                   >
@@ -358,7 +444,13 @@ export default function RequestRefundButton({
                     {t("request")}
                   </ButtonBase>
                 </AlertDialogTrigger>
-                <AlertDialogContent>
+                <AlertDialogContent
+                  onEscapeKeyDown={(event) => {
+                    if (isLoading) {
+                      event.preventDefault();
+                    }
+                  }}
+                >
                   <AlertDialogHeader>
                     <AlertDialogTitle>{t("confirmTitle")}</AlertDialogTitle>
                     <AlertDialogDescription>
@@ -377,8 +469,16 @@ export default function RequestRefundButton({
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>
-                    <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
-                    <AlertDialogAction onClick={() => handleRefundRequest(job)}>
+                    <AlertDialogCancel disabled={isLoading}>
+                      {t("cancel")}
+                    </AlertDialogCancel>
+                    <AlertDialogAction
+                      loading={isLoading}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        void handleRefundRequest(job);
+                      }}
+                    >
                       {t("confirm")}
                     </AlertDialogAction>
                   </AlertDialogFooter>
@@ -389,7 +489,9 @@ export default function RequestRefundButton({
           <TooltipContent>
             <div className="space-y-1">
               <h4 className="text-sm font-medium">{title}</h4>
-              <p className="text-muted-foreground text-xs">{description}</p>
+              <p className="text-secondary-foreground text-xs opacity-80">
+                {description}
+              </p>
             </div>
           </TooltipContent>
         </Tooltip>

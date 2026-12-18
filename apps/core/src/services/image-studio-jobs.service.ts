@@ -263,6 +263,7 @@ import {
 } from "@/lib/safe-error-fields";
 import { BrowserBusy, withBrowser } from "@/lib/site-capture";
 import { speakVoiceover } from "@/lib/soko-bot/voiceover";
+import { isDiskFull } from "@/lib/temp-space";
 import {
   type ImageStudioRoute,
   readImageStudioRoute,
@@ -390,10 +391,12 @@ const OUTAGE_ERROR_NAMES = new Set([
 
 /**
  * Whether a harness run stopped because a dependency was down or full (a
- * busy browser, a spent AI budget, a provider answering 429 or 5xx), not
- * because its own work failed a review or ran out of time.
+ * busy browser, a spent AI budget, a provider answering 429 or 5xx, an
+ * instance whose temp directory is full), not because its own work failed a
+ * review or ran out of time.
  */
 export function isHarnessOutage(error: unknown): boolean {
+  if (isDiskFull(error)) return true;
   let current = error;
   for (let depth = 0; depth < 5 && current instanceof Error; depth++) {
     if (OUTAGE_ERROR_NAMES.has(safeErrorName(current))) return true;
@@ -5594,8 +5597,9 @@ async function storeTalkingVideoSitePage(
     );
     return stored.pathname;
   } catch (error) {
-    // No browser came free: capacity, retried later, not a site to go without.
-    if (error instanceof BrowserBusy) throw error;
+    // No browser came free, or no room to unpack one: the instance's
+    // condition, retried later, not a site to go without.
+    if (error instanceof BrowserBusy || isDiskFull(error)) throw error;
     return null;
   }
 }
@@ -5819,10 +5823,11 @@ async function prepareAndSend(
       );
     } catch (error) {
       if (error instanceof SubmissionClosed) throw error;
-      // Sources are read before the first paid call, so a busy browser
-      // defers the video unpaid; past a paid call it fails as before.
+      // Sources are read before the first paid call, so a busy browser or a
+      // full temp directory defers the video unpaid; past a paid call it
+      // fails as before.
       const deferred =
-        error instanceof BrowserBusy
+        error instanceof BrowserBusy || isDiskFull(error)
           ? await returnToReservations(job.id)
           : null;
       if (deferred) return deferred;
@@ -7119,6 +7124,7 @@ type SettlementDeferReason =
   | "access_unavailable"
   | "asset_already_attached"
   | "browser_busy"
+  | "disk_full"
   | "launch_film_pending";
 
 function warnSettlementDeferred(
@@ -8084,7 +8090,7 @@ async function storeLiveMedia(
   // Capacity or a film still being made, not a broken video: keep the
   // delivery and let the sweep settle it later, as a refused settlement is.
   const deferVideo = async (
-    reason: "browser_busy" | "launch_film_pending",
+    reason: "browser_busy" | "disk_full" | "launch_film_pending",
     also: Record<string, unknown> = {},
   ) => {
     await keepRefusedMedia(
@@ -8376,6 +8382,8 @@ async function storeLiveMedia(
       if (error instanceof VideoReviewError)
         return endVideo({ reviewError: error });
       if (error instanceof BrowserBusy) return deferVideo("browser_busy");
+      // Paid footage is kept: the edit runs again once the instance has room.
+      if (isDiskFull(error)) return deferVideo("disk_full");
       // Its launch cut failed late: the ordinary edit is the next settlement's.
       if (error instanceof LaunchFilmPending)
         return deferVideo("launch_film_pending", {

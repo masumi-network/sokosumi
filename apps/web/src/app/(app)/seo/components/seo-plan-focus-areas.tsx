@@ -11,22 +11,18 @@ import {
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
+import { seoMoreActionsByLever } from "./seo-action-counts";
 import { SeoActionDialog } from "./seo-agent-steps";
-import { currentDiscoveryResult } from "./seo-audit-discovery";
 import { seoOverviewModel } from "./seo-overview-model";
 import { SeoPlanInsights } from "./seo-plan-brief";
 import {
   type SeoPlanLeverKey,
   type SeoPlanLeverSummary,
   type SeoPlanMessageModel,
-  seoActionLever,
-  seoEvidenceLever,
-  seoStepLeverMap,
 } from "./seo-plan-message-model";
 import { SeoPlanPosture } from "./seo-plan-posture";
 import { SeoPlanStepDialog } from "./seo-plan-step-dialog";
 import { seoSiteUrl } from "./seo-shared";
-import { seoWorklistEvidence } from "./seo-worklist-evidence";
 import type { useSelectedSeoPlan } from "./use-selected-seo-plan";
 import { type SeoWorkspaceModel, seoActionKey } from "./use-seo-workspace";
 
@@ -62,38 +58,7 @@ export function SeoPlanFocusAreas({
   const jumpingRef = useRef(false);
 
   const overview = seoOverviewModel(model.data);
-  const stepLeverByActionKey = seoStepLeverMap(message);
-  const searchResult = currentDiscoveryResult(
-    model.data,
-    Boolean(model.filters.pageId || model.filters.scopeId),
-  );
-  const worklistEvidence = seoWorklistEvidence(
-    model.data,
-    searchResult,
-    overview.actions,
-    reportText,
-    model.reviewDismissals,
-  );
-  const moreActionsByLever: Partial<Record<SeoPlanLeverKey, number>> = {};
-  for (const action of overview.actions) {
-    if (
-      action.status === "implemented" ||
-      action.status === "verified" ||
-      message.linkedActionKeys.has(seoActionKey(action))
-    ) {
-      continue;
-    }
-    const lever = seoActionLever(
-      action,
-      model.data.findings,
-      stepLeverByActionKey,
-    );
-    moreActionsByLever[lever] = (moreActionsByLever[lever] ?? 0) + 1;
-  }
-  for (const item of worklistEvidence) {
-    const lever = seoEvidenceLever(item);
-    moreActionsByLever[lever] = (moreActionsByLever[lever] ?? 0) + 1;
-  }
+  const moreActionsByLever = seoMoreActionsByLever(model, message, reportText);
   const inspectedAction = inspectedActionKey
     ? model.data.actions.find(
         (action) => seoActionKey(action) === inspectedActionKey,

@@ -593,4 +593,104 @@ describe("ReauthDialog", () => {
     expect(xSvg).toHaveClass("size-5");
     expect(xSvg).toHaveAttribute("viewBox", "0 0 24 24");
   });
+
+  it("clears stale password and error after succeeding via email code and reopening", async () => {
+    mockSignInEmail.mockResolvedValue({
+      data: null,
+      error: { message: "Invalid password" },
+    });
+    const onOpenChange = vi.fn();
+    const onReauthenticated = vi.fn();
+
+    const { rerender } = render(
+      <ReauthDialog
+        accounts={[passwordAccount]}
+        onOpenChange={onOpenChange}
+        onReauthenticated={onReauthenticated}
+        open
+      />,
+    );
+
+    const user = userEvent.setup();
+    await user.type(
+      screen.getByTestId("reauth-field-currentPassword"),
+      "wrong-pw",
+    );
+    await user.click(screen.getByRole("button", { name: "confirm" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Invalid password",
+    );
+
+    await user.click(screen.getByRole("button", { name: "continueWithEmail" }));
+    await user.type(
+      await screen.findByRole("textbox", { name: "codeLabel" }),
+      "042917",
+    );
+    await waitFor(() => {
+      expect(onReauthenticated).toHaveBeenCalledTimes(1);
+    });
+
+    rerender(
+      <ReauthDialog
+        accounts={[passwordAccount]}
+        onOpenChange={onOpenChange}
+        onReauthenticated={onReauthenticated}
+        open={false}
+      />,
+    );
+    rerender(
+      <ReauthDialog
+        accounts={[passwordAccount]}
+        onOpenChange={onOpenChange}
+        onReauthenticated={onReauthenticated}
+        open
+      />,
+    );
+
+    expect(screen.getByTestId("reauth-field-currentPassword")).toHaveValue("");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("ignores in-flight email code completion if the dialog closes before it resolves", async () => {
+    let resolveOtp!: (value: { data: object; error: null }) => void;
+    mockSignInEmailCode.mockReturnValue(
+      new Promise((resolve) => {
+        resolveOtp = resolve;
+      }),
+    );
+    const onOpenChange = vi.fn();
+    const onReauthenticated = vi.fn();
+
+    const { rerender } = render(
+      <ReauthDialog
+        accounts={[]}
+        onOpenChange={onOpenChange}
+        onReauthenticated={onReauthenticated}
+        open
+      />,
+    );
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "continueWithEmail" }));
+    await user.type(
+      await screen.findByRole("textbox", { name: "codeLabel" }),
+      "042917",
+    );
+    expect(mockSignInEmailCode).toHaveBeenCalledOnce();
+
+    rerender(
+      <ReauthDialog
+        accounts={[]}
+        onOpenChange={onOpenChange}
+        onReauthenticated={onReauthenticated}
+        open={false}
+      />,
+    );
+
+    await act(async () => {
+      resolveOtp({ data: {}, error: null });
+    });
+
+    expect(onReauthenticated).not.toHaveBeenCalled();
+  });
 });

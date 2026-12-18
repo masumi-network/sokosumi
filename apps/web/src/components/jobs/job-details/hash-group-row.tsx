@@ -105,25 +105,21 @@ export function HashGroupRow({
   return (
     <Accordion type="single" collapsible className="w-full">
       <AccordionItem value={`${direction}-hash`} className="w-full border-0">
-        <AccordionTrigger className="items-center px-0 py-0">
-          <div
-            className={cn("flex h-9 w-full items-center gap-4", rowClassName)}
-          >
-            <span className="text-muted-foreground text-xs font-medium break-all md:col-span-1">
-              {label}
-            </span>
-            <div className="text-muted-foreground flex items-center gap-1 text-xs">
-              <div>
-                <CopyableValue
-                  value={externalHash ?? hash}
-                  renderButtonAsChild
-                  shouldStopPropagation
-                />
-              </div>
-              {verificationBadge}
-            </div>
+        <div
+          className={cn("flex min-h-9 w-full items-center gap-4", rowClassName)}
+        >
+          <div className="min-w-0 flex-1">
+            <AccordionTrigger className="items-center px-0 py-0">
+              <span className="text-muted-foreground text-xs font-medium break-all">
+                {label}
+              </span>
+            </AccordionTrigger>
           </div>
-        </AccordionTrigger>
+          <div className="text-muted-foreground flex shrink-0 items-center gap-1 text-xs">
+            <CopyableValue value={externalHash ?? hash} />
+            {verificationBadge}
+          </div>
+        </div>
         <AccordionContent className="px-0">
           <div className="text-muted-foreground flex items-center gap-2 text-xs">
             <span className="break-all">{tLabelExternal}</span>

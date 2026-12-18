@@ -12,7 +12,7 @@ import {
   Repeat,
   Sun,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useContext, useMemo, useState } from "react";
 import { AGENT_NAME } from "../../lib/agent";
 import { foldCopies, formatDay, planWeeks } from "../../lib/calendar";
 import { formatMedia } from "../../lib/channels";
@@ -21,6 +21,8 @@ import {
   describeStageMeasure,
   isUnmeasuredText,
 } from "../../lib/strategy";
+import { pagePath } from "../../lib/views";
+import { CmoPathBaseContext, CmoProjectIdContext } from "../app/view-link";
 import { brandStyle, Section } from "../brand-profile";
 import { businessDisplayName } from "../business-mark";
 import { ChannelIcon } from "../channel-icon";
@@ -87,6 +89,11 @@ interface PlanPanelProps {
  * the plan".
  */
 export function PlanPanel({ overview, strategy, onAsk }: PlanPanelProps) {
+  // Only the signed-in app with an approved plan has an SEO page to open.
+  const projectId = useContext(CmoProjectIdContext);
+  const pathBase = useContext(CmoPathBaseContext);
+  const seoHref =
+    projectId && !onAsk ? pagePath("seo", projectId, pathBase) : undefined;
   const stages = strategy.funnel ?? [];
   // A few example posts say nothing about the month's shares yet.
   const examples = calendarIsExamples(strategy);
@@ -161,7 +168,7 @@ export function PlanPanel({ overview, strategy, onAsk }: PlanPanelProps) {
         </div>
       ) : null}
       <Section title={`Where ${AGENT_NAME} works`} wide>
-        <ChannelPlan strategy={strategy} />
+        <ChannelPlan strategy={strategy} seoHref={seoHref} />
       </Section>
       <Everything strategy={strategy} />
     </div>

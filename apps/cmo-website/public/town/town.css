@@ -500,11 +500,11 @@ dialog {
   margin: auto;
 }
 dialog {
-  --rail: 348px;
-  --width: clamp(372px, calc(94dvh - 376px), 496px);
+  --rail: clamp(340px, calc(94vw - 480px), 400px);
+  --width: clamp(372px, calc(94dvh - 376px), 560px);
   container: feed / inline-size;
   width: min(94vw, calc(var(--rail) + var(--width)));
-  height: min(880px, 94dvh);
+  height: min(940px, 94dvh);
   max-width: none;
   max-height: none;
   padding: 0;
@@ -526,11 +526,21 @@ dialog::backdrop,
   background: #17131b80;
   backdrop-filter: blur(4px);
 }
-@media (min-width: 1500px) and (min-height: 1200px) {
-  dialog { zoom: 1.2; }
+/* Each step keeps the zoomed dialog inside 94% of the smallest window it applies to. */
+@media (min-width: 1240px) and (min-height: 1150px) {
+  dialog { zoom: 1.15; }
 }
-@media (min-width: 2200px) and (min-height: 1540px) {
+@media (min-width: 1400px) and (min-height: 1300px) {
+  dialog { zoom: 1.3; }
+}
+@media (min-width: 1600px) and (min-height: 1500px) {
   dialog { zoom: 1.5; }
+}
+@media (min-width: 1850px) and (min-height: 1750px) {
+  dialog { zoom: 1.75; }
+}
+@media (min-width: 2100px) and (min-height: 2000px) {
+  dialog { zoom: 2; }
 }
 dialog[data-brand="foldaway"] {
   --brand: #de2929;
@@ -558,12 +568,20 @@ dialog[data-brand="studio"] {
   gap: 8px;
   padding: 17px 21px 17px 25px;
 }
+.heading {
+  min-width: 0;
+}
 .modal-nav h2 {
   font-size: 29px;
   line-height: 1.08;
   letter-spacing: -0.05em;
   min-width: 0;
   font-weight: 780;
+}
+.sub {
+  margin-top: 3px;
+  font-size: 14px;
+  color: var(--muted);
 }
 .switcher {
   gap: 9px;
@@ -993,61 +1011,88 @@ summary svg {
 .intro {
   display: flex;
   flex-direction: column;
-  padding: 23px 23px 16px;
+  padding: 24px 26px 18px;
   min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
   border-right: var(--border);
 }
 #goal,
 #busy {
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1.4;
   text-wrap: pretty;
 }
 #goal {
-  margin: 11px 0 18px;
+  margin: 12px 0 18px;
 }
 #busy {
-  margin: 5px 0 17px;
+  margin-top: 10px;
+  font-size: 14px;
   color: var(--muted);
 }
-.period h2 {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.period,
+.channels {
+  border-top: var(--border);
+  padding-top: 16px;
+}
+.period {
+  padding-bottom: 14px;
+}
+.lead {
   font-size: 17px;
   letter-spacing: -0.035em;
   font-weight: 690;
-  border-top: var(--border);
-  padding-top: 15px;
 }
-.period span {
-  font-size: 13px;
-  letter-spacing: -0.015em;
-  margin-left: auto;
-  border-radius: 5px;
-  background: #f0f0f1;
+.swap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: stretch;
+  gap: 8px;
+  margin-top: 10px;
+}
+.swap p {
+  position: relative;
+  display: grid;
+  align-content: center;
+  padding: 11px 13px 12px;
+  border-radius: 10px;
+  background: #f3f3f4;
   color: #5a5a60;
-  padding: 2px 7px;
+  font-size: 13px;
+  line-height: 1.3;
 }
-#volume {
+.swap b {
+  font-size: 34px;
+  line-height: 1.08;
+  letter-spacing: -0.05em;
+  font-weight: 780;
+  font-variant-numeric: tabular-nums;
+}
+.swap .after {
   background: #ffadff;
   color: var(--ink);
 }
 .tiny {
-  height: 30px;
-  width: 30px;
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  height: 34px;
+  width: 34px;
   stroke: none;
   fill: initial;
   visibility: visible;
 }
 .arrow {
-  display: none;
+  align-self: center;
+  color: #8a8a90;
 }
 .performance {
-  margin: 1px 0 15px;
+  margin-bottom: 16px;
 }
-.performance small,
-.note {
+.performance small {
+  display: block;
+  margin-top: 8px;
   font-size: 12px;
   color: var(--muted);
 }
@@ -1055,7 +1100,6 @@ summary svg {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
-  margin-top: 9px;
 }
 .totals button {
   display: grid;
@@ -1101,8 +1145,7 @@ summary svg {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 4px 7px;
-  border-top: var(--border);
-  padding-top: 14px;
+  margin-top: 8px;
 }
 .platforms button {
   height: 43px;
@@ -1132,10 +1175,6 @@ summary svg {
 }
 .platforms [data-feed="x"] svg {
   padding: 1px;
-}
-.note {
-  margin-top: auto;
-  padding-top: 10px;
 }
 #comparison {
   min-height: 0;
@@ -1677,24 +1716,41 @@ summary svg {
     background: #343438;
   }
 }
-@media (max-height: 875px) {
+@media (max-height: 930px) {
   .modal-nav {
     padding-block: 11px;
   }
   .intro {
-    padding: 15px 20px 12px;
+    padding: 15px 22px 12px;
   }
-  .period h2 {
-    padding-top: 10px;
+  .period,
+  .channels {
+    padding-top: 11px;
   }
   #goal {
     margin: 8px 0 11px;
   }
   #busy {
-    margin: 4px 0 10px;
+    margin-top: 7px;
+  }
+  .period {
+    padding-bottom: 10px;
+  }
+  .swap {
+    margin-top: 7px;
+  }
+  .swap p {
+    padding-block: 7px 8px;
+  }
+  .swap b {
+    font-size: 28px;
+  }
+  .tiny {
+    height: 28px;
+    width: 28px;
   }
   .platforms {
-    padding-top: 9px;
+    margin-top: 5px;
     gap: 2px 6px;
   }
   .platforms button {
@@ -1703,8 +1759,8 @@ summary svg {
   .performance {
     margin-bottom: 11px;
   }
-  .totals {
-    margin-top: 6px;
+  .performance small {
+    margin-top: 5px;
   }
   .totals button {
     padding: 7px 10px;
@@ -1716,20 +1772,17 @@ summary svg {
     height: 27px;
     margin-top: 1px;
   }
-  .note {
-    padding-top: 6px;
-  }
 }
 @media (max-height: 736px) {
-  .note {
-    display: none;
-  }
   #goal,
   #busy {
     font-size: 13px;
   }
-  .period h2 {
+  .lead {
     font-size: 16px;
+  }
+  .sub {
+    display: none;
   }
   .intro {
     padding-block: 12px;
@@ -1745,6 +1798,12 @@ summary svg {
     font-size: 18px;
   }
 }
+/* The story line gives way first when the rail is short or narrow: the two numbers already tell it. */
+@media (min-width: 741px) and (max-width: 900px), (min-height: 607px) and (max-height: 800px) {
+  #busy {
+    display: none;
+  }
+}
 @media (max-height: 690px) {
   #goal {
     display: none;
@@ -1755,8 +1814,12 @@ summary svg {
   .platforms button {
     height: 34px;
   }
-  .period h2 {
+  .period,
+  .channels {
     padding-top: 7px;
+  }
+  .period {
+    padding-bottom: 8px;
   }
   .totals button {
     grid-template-columns: 1fr 1fr;
@@ -1805,11 +1868,16 @@ summary svg {
   #close {
     margin-left: 0;
   }
+  .sub {
+    display: block;
+    margin-top: 1px;
+    font-size: 12.5px;
+  }
   .count,
   .profile,
   #goal,
   .tiny,
-  .note {
+  .lead {
     display: none;
   }
   dialog .intro {
@@ -1819,48 +1887,48 @@ summary svg {
     padding: 0;
     min-width: 0;
   }
+  .period,
+  .channels {
+    border: 0;
+    padding-top: 0;
+  }
   .period {
-    display: grid;
-    grid-template-columns: 1fr auto 1fr;
-    align-items: center;
-    gap: 7px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
     padding: 0 14px;
   }
-  .period h2 {
-    padding-top: 0;
+  .swap {
+    gap: 6px;
     margin: 0;
-    border: 0;
-    font-size: 14px;
   }
-  .period span {
-    font-size: 13px;
-    margin-left: 0;
-    padding: 2px 6px;
+  .swap p {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+    padding: 5px 9px;
+    border-radius: 8px;
+    font-size: 12.5px;
   }
-  .after {
-    justify-self: end;
-  }
-  .arrow {
-    display: block;
-    width: 18px;
-    color: #777;
+  .swap b {
+    font-size: 19px;
+    line-height: 1.2;
   }
   #busy {
-    grid-column: 1/-1;
-    grid-row: 1;
+    order: -1;
     font-size: 13px;
     margin: 0;
     line-height: 1.35;
   }
   .performance {
     padding: 0 13px;
-    margin: 4px 0 6px;
+    margin: 7px 0 6px;
   }
   .performance small {
+    margin-top: 4px;
     font-size: 10.5px;
   }
   .totals {
-    margin-top: 3px;
     gap: 7px;
   }
   .totals button {
@@ -1889,8 +1957,7 @@ summary svg {
     grid-template-columns: repeat(10, minmax(0, 1fr));
     padding: 0 6px;
     gap: 0;
-    border: 0;
-    margin-bottom: -1px;
+    margin: 0 0 -1px;
   }
   .platforms button {
     padding: 0;
@@ -1961,13 +2028,16 @@ summary svg {
   .period {
     padding-inline: 10px;
   }
-  .period h2 {
-    font-size: 13px;
-    gap: 4px;
+  .swap {
+    gap: 3px;
   }
-  .period span {
-    font-size: 12px;
-    padding: 2px 4px;
+  .swap p {
+    padding-inline: 7px;
+    gap: 4px;
+    font-size: 11.5px;
+  }
+  .swap b {
+    font-size: 16px;
   }
   .performance {
     padding-inline: 9px;
@@ -1985,7 +2055,8 @@ summary svg {
 }
 @media (max-height: 705px) {
   @container feed (max-width:669px) {
-    #busy {
+    #busy,
+    .sub {
       display: none;
     }
     .performance {

@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -25,6 +25,7 @@ interface InvoiceDeleteButtonProps {
   status: InvoiceStatus | null;
   variant?: "outline" | "destructive";
   size?: "default" | "sm";
+  disabled?: boolean;
   onDeleted?: () => void;
   redirectToList?: boolean;
 }
@@ -38,6 +39,7 @@ export function InvoiceDeleteButton({
   status,
   variant = "outline",
   size = "sm",
+  disabled = false,
   onDeleted,
   redirectToList = false,
 }: InvoiceDeleteButtonProps) {
@@ -45,12 +47,24 @@ export function InvoiceDeleteButton({
   const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const deletingRef = useRef(false);
 
   if (!isDeletableStatus(status)) {
     return null;
   }
 
+  function handleOpenChange(nextOpen: boolean) {
+    if (deletingRef.current || isDeleting) {
+      return;
+    }
+    setIsOpen(nextOpen);
+  }
+
   async function handleDelete() {
+    if (deletingRef.current || isDeleting) {
+      return;
+    }
+    deletingRef.current = true;
     setIsDeleting(true);
     try {
       const result = await deleteAdminInvoiceAction({ invoiceId });
@@ -64,15 +78,23 @@ export function InvoiceDeleteButton({
       if (redirectToList) {
         router.push("/admin/invoices");
       }
+    } catch {
+      toast.error(t("deleteError"));
     } finally {
+      deletingRef.current = false;
       setIsDeleting(false);
     }
   }
 
   return (
-    <AlertDialog open={isOpen} onOpenChange={setIsOpen}>
-      <AlertDialogTrigger asChild disabled={isDeleting}>
-        <Button variant={variant} size={size} loading={isDeleting}>
+    <AlertDialog open={isOpen} onOpenChange={handleOpenChange}>
+      <AlertDialogTrigger asChild disabled={disabled || isDeleting}>
+        <Button
+          variant={variant}
+          size={size}
+          disabled={disabled}
+          loading={isDeleting}
+        >
           {t("delete")}
         </Button>
       </AlertDialogTrigger>
@@ -88,7 +110,10 @@ export function InvoiceDeleteButton({
             {t("cancel")}
           </AlertDialogCancel>
           <AlertDialogAction
-            onClick={handleDelete}
+            onClick={(event) => {
+              event.preventDefault();
+              void handleDelete();
+            }}
             loading={isDeleting}
             className="bg-semantic-destructive-solid text-semantic-destructive-foreground hover:bg-destructive-hover"
           >

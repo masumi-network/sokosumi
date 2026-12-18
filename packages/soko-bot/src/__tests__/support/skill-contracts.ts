@@ -73,6 +73,15 @@ export const KNOWN_LIVE_CONTRACT_DRIFT: Readonly<Record<string, string>> = {
     "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v40",
   "check1b:cmo-v40:skill:cmo-newsletter:read_writing_skill":
     "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v40",
+  // cmo-v41 is cmo-v40 with a dream that checks rules: the same four.
+  "check1b:cmo-v41:systemPrompt:read_writing_skill":
+    "cmo-v41 keeps cmo-v33's systemPrompt; skillIndexSection aliases read_writing_skill to read_skill",
+  "check1b:cmo-v41:skill:cmo-production-picked:read_writing_skill":
+    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v41",
+  "check1b:cmo-v41:skill:cmo-competitor-ads:read_writing_skill":
+    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v41",
+  "check1b:cmo-v41:skill:cmo-newsletter:read_writing_skill":
+    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v41",
 };
 
 /** Tool-like snake_case verb prefixes used to spot misspelled/removed tool names in backticks. */

@@ -1133,6 +1133,57 @@ describe("website brand visuals", () => {
       lookRevision: 2,
     });
   });
+
+  // A save handler returns early while any brand-kit work is pending, so its
+  // button must say so. An enabled one swallows the click.
+  it("disables saving the look while the website logo is still saving", async () => {
+    const save = Promise.withResolvers<{ logo: string }>();
+    mocks.saveWebsiteLogo.mockClear().mockReturnValueOnce(save.promise);
+    mocks.prepareWebsiteDraft.mockResolvedValueOnce({
+      brandCopy: null,
+      products: null,
+      visual: {
+        logo: "https://blob.example/project/wordmark.png",
+        colors: ["#000000"],
+        fonts: [],
+      },
+    });
+    mocks.loadBrandKit.mockResolvedValueOnce({
+      logo: null,
+      colors: [],
+      fonts: [],
+      summary: "",
+      tone: "",
+      audience: [],
+      approvedLines: [],
+      version: null,
+      lookRevision: 0,
+    });
+    mount("https://ceramics.example");
+    fireEvent.click(screen.getByRole("button", { name: "prepare" }));
+    const review = await screen.findByRole("button", {
+      name: "WebsiteDraft.reviewBrand",
+    });
+    await waitFor(() => expect(review).toBeEnabled());
+    fireEvent.click(review);
+    const useLogo = await screen.findByRole("button", {
+      name: "BrandKit.useWebsiteLogo",
+    });
+    await waitFor(() => expect(useLogo).toBeEnabled());
+    const saveLook = screen.getByRole("button", { name: "BrandKit.saveLook" });
+    await waitFor(() => expect(saveLook).toBeEnabled());
+    fireEvent.click(useLogo);
+    try {
+      await waitFor(() => expect(saveLook).toBeDisabled());
+    } finally {
+      // A failed assertion must not leave the transition pending for later tests.
+      await act(async () =>
+        save.resolve({ logo: "https://blob.example/project/wordmark.png" }),
+      );
+    }
+    await screen.findByText("BrandKit.logoSaved");
+    await waitFor(() => expect(saveLook).toBeEnabled());
+  });
 });
 
 describe("templates once there are images", () => {

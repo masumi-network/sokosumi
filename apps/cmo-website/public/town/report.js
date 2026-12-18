@@ -115,7 +115,7 @@ export function createReport({ item, business, find, modal, feeds, tabs, showFee
   }
 
   function showTotals() {
-    find("#volume").textContent = stats.posts + " posts";
+    find("#volume").textContent = stats.posts;
     find("#volume").title =
       stats.perFeed +
       " posts each on Instagram, X, LinkedIn and Facebook, plus " +

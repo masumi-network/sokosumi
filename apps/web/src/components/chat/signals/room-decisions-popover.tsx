@@ -143,8 +143,19 @@ function DecisionsList({
           <Skeleton className="h-10 w-full" />
           <Skeleton className="h-10 w-full" />
         </div>
-      ) : query.isError ? (
-        <p className="text-muted-foreground px-2 pb-2 text-sm">{t("error")}</p>
+      ) : query.isError && decisions.length === 0 ? (
+        <div className="flex flex-col items-start gap-2 px-2 pb-2">
+          <p className="text-muted-foreground text-sm">{t("error")}</p>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            loading={query.isFetching}
+            onClick={() => void query.refetch()}
+          >
+            {t("retry")}
+          </Button>
+        </div>
       ) : decisions.length === 0 ? (
         <p className="text-muted-foreground px-2 pb-2 text-sm text-pretty">
           {t("Decisions.empty")}
@@ -181,8 +192,22 @@ function DecisionsList({
           ))}
         </ul>
       )}
-      {query.hasNextPage ? (
+      {query.isFetchNextPageError ? (
+        <div className="mt-1 flex items-center justify-between gap-2 px-2 py-1">
+          <p className="text-muted-foreground text-xs">{t("error")}</p>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            loading={query.isFetchingNextPage}
+            onClick={() => void query.fetchNextPage()}
+          >
+            {t("retry")}
+          </Button>
+        </div>
+      ) : query.hasNextPage ? (
         <Button
+          type="button"
           variant="ghost"
           size="sm"
           className="mt-1 w-full"

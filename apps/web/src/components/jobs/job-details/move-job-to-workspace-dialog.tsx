@@ -1,9 +1,11 @@
 "use client";
 
 import type { MemberWithOrganization } from "@sokosumi/core-client";
+import { QueryClientContext } from "@tanstack/react-query";
 import { User } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useState, useTransition } from "react";
+import { useContext, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { buildWorkspaceMoveTargets } from "@/app/tasks/components/workspace-move-targets";
 import { OrganizationLogo } from "@/components/organizations/organization-logo";
@@ -19,8 +21,10 @@ import {
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { useCoreNetwork } from "@/contexts/core-network-context";
 import { moveJobToWorkspace } from "@/lib/actions/job/action";
 import { cn } from "@/lib/utils";
+import { getJobQueryKey } from "@/queries/jobs";
 
 interface MoveJobToWorkspaceDialogProps {
   agentId: string;
@@ -51,6 +55,9 @@ export function MoveJobToWorkspaceDialog({
   personalWorkspaceLabel,
 }: MoveJobToWorkspaceDialogProps) {
   const t = useTranslations("Components.Jobs.JobDetails.Header.Actions");
+  const router = useRouter();
+  const network = useCoreNetwork();
+  const queryClient = useContext(QueryClientContext);
   const [selectedValue, setSelectedValue] = useState<string>("");
   const [isPending, startTransition] = useTransition();
 
@@ -75,10 +82,11 @@ export function MoveJobToWorkspaceDialog({
   );
 
   const handleSubmit = () => {
-    if (!selectedOption) {
+    if (!selectedOption || isPending) {
       return;
     }
 
+    const queryKey = getJobQueryKey(jobId, network);
     startTransition(async () => {
       try {
         await moveJobToWorkspace({
@@ -86,7 +94,10 @@ export function MoveJobToWorkspaceDialog({
           jobId,
           organizationId: selectedOption.organizationId,
         });
+        await queryClient?.invalidateQueries({ queryKey });
+        router.refresh();
         toast.success(t("moveToWorkspaceSuccess"));
+        setSelectedValue("");
         onOpenChange(false);
       } catch (error) {
         const message =
@@ -99,6 +110,10 @@ export function MoveJobToWorkspaceDialog({
   };
 
   const handleOpenChange = (value: boolean) => {
+    if (isPending) {
+      return;
+    }
+
     onOpenChange(value);
     if (!value) {
       setSelectedValue("");
@@ -107,7 +122,13 @@ export function MoveJobToWorkspaceDialog({
 
   return (
     <AlertDialog open={open} onOpenChange={handleOpenChange}>
-      <AlertDialogContent>
+      <AlertDialogContent
+        onEscapeKeyDown={(event) => {
+          if (isPending) {
+            event.preventDefault();
+          }
+        }}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>{t("moveToWorkspaceTitle")}</AlertDialogTitle>
           <AlertDialogDescription>
@@ -116,6 +137,7 @@ export function MoveJobToWorkspaceDialog({
         </AlertDialogHeader>
 
         <RadioGroup
+          disabled={isPending}
           value={selectedValue}
           onValueChange={setSelectedValue}
           className="gap-2 py-2"
@@ -126,6 +148,7 @@ export function MoveJobToWorkspaceDialog({
               htmlFor={`job-workspace-${option.id}`}
               className={cn(
                 "flex cursor-pointer items-center gap-3 rounded-md border p-3 transition-colors",
+                isPending && "pointer-events-none opacity-60",
                 selectedValue === option.id
                   ? "border-foreground bg-muted"
                   : "border-border press hover:bg-card-background",

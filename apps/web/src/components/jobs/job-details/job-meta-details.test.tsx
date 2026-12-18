@@ -151,4 +151,15 @@ describe("JobMetaDetails", () => {
     expect(screen.getByText("1,500")).toBeInTheDocument();
     expect(screen.queryByText(/preprod/)).not.toBeInTheDocument();
   });
+
+  it("omits the project link when projectId is missing", () => {
+    render(
+      <JobMetaDetails
+        job={createJob({ projectId: null })}
+        projectName="Orphan Project"
+      />,
+    );
+
+    expect(screen.queryByText("Orphan Project")).not.toBeInTheDocument();
+  });
 });

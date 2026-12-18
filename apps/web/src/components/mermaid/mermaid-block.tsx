@@ -54,6 +54,12 @@ const MermaidDiagram = memo(function MermaidDiagram({
   }>();
   const copyStatus = copyResult?.source === source ? copyResult.status : null;
   const [zoom, setZoom] = useState(1);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [prevSource, setPrevSource] = useState(source);
+  if (prevSource !== source) {
+    setPrevSource(source);
+    setZoom(1);
+  }
   const error = overLimit ? "tooMany" : mermaidSourceError(source);
 
   const { result, setResult } = useMermaidDiagramRender({
@@ -114,14 +120,22 @@ const MermaidDiagram = memo(function MermaidDiagram({
         <Button type="button" variant="outline" size="sm" onClick={handleCopy}>
           {t("copy")}
         </Button>
-        {complete && !error && !current?.failed && (
-          <Dialog>
+        {(dialogOpen || (complete && !error && !current?.failed)) && (
+          <Dialog
+            open={dialogOpen}
+            onOpenChange={(nextOpen) => {
+              setDialogOpen(nextOpen);
+              if (!nextOpen) {
+                setZoom(1);
+              }
+            }}
+          >
             <DialogTrigger asChild>
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={!url}
+                disabled={!url || Boolean(error) || Boolean(current?.failed)}
                 className="transition-none"
               >
                 {t("enlarge")}
@@ -138,7 +152,7 @@ const MermaidDiagram = memo(function MermaidDiagram({
                   type="button"
                   variant="outline"
                   onClick={() => setZoom(Math.max(0.5, zoom - 0.25))}
-                  disabled={zoom <= 0.5}
+                  disabled={!url || Boolean(current?.failed) || zoom <= 0.5}
                 >
                   {t("zoomOut")}
                 </Button>
@@ -146,7 +160,7 @@ const MermaidDiagram = memo(function MermaidDiagram({
                   type="button"
                   variant="outline"
                   onClick={() => setZoom(Math.min(3, zoom + 0.25))}
-                  disabled={zoom >= 3}
+                  disabled={!url || Boolean(current?.failed) || zoom >= 3}
                 >
                   {t("zoomIn")}
                 </Button>
@@ -159,21 +173,34 @@ const MermaidDiagram = memo(function MermaidDiagram({
                   </Button>
                 </DialogClose>
               </div>
-              <div
-                role="group"
-                aria-label={t("title")}
-                tabIndex={0}
-                className="app-scrollbar max-h-[60dvh] overflow-auto overscroll-contain rounded border border-border p-3 focus-visible:outline-2 focus-visible:outline-ring"
-              >
-                <img
-                  onError={() => setResult({ source, dark, failed: true })}
-                  src={url}
-                  alt={t("alt")}
-                  className="max-w-none"
-                  style={{ zoom }}
-                />
-              </div>
-              {sourceDisclosure(copyStatus === "copyFailed")}
+              {current?.failed || error || !url ? (
+                <p
+                  role="status"
+                  className="text-muted-foreground rounded border border-border p-3 text-sm"
+                >
+                  {status ? t(status) : t("failed")}
+                </p>
+              ) : (
+                <div
+                  role="group"
+                  aria-label={t("title")}
+                  tabIndex={0}
+                  className="app-scrollbar max-h-[60dvh] overflow-auto overscroll-contain rounded border border-border p-3 focus-visible:outline-2 focus-visible:outline-ring"
+                >
+                  <img
+                    onError={() => setResult({ source, dark, failed: true })}
+                    src={url}
+                    alt={t("alt")}
+                    className="max-w-none"
+                    style={{ zoom }}
+                  />
+                </div>
+              )}
+              {sourceDisclosure(
+                Boolean(error) ||
+                  Boolean(current?.failed) ||
+                  copyStatus === "copyFailed",
+              )}
               <p role="status" className="text-sm">
                 {copyStatus ? t(copyStatus) : ""}
               </p>

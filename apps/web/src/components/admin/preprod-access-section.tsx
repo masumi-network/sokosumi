@@ -58,6 +58,7 @@ export function PreprodAccessSection({
   const [announced, setAnnounced] = useState("");
   const [failure, setFailure] = useState<ActionError | null>(null);
   const [isPending, startTransition] = useTransition();
+  const submittingRef = useRef(false);
 
   const titleId = `${id}-title`;
 
@@ -69,7 +70,7 @@ export function PreprodAccessSection({
   }
 
   function handleOpenChange(open: boolean) {
-    if (open || isPending) {
+    if (open || isPending || submittingRef.current) {
       return;
     }
     setRequested(null);
@@ -88,6 +89,9 @@ export function PreprodAccessSection({
   }
 
   function handleConfirm(enabled: boolean) {
+    if (isPending || submittingRef.current) {
+      return;
+    }
     const trimmedReason = reason.trim();
     if (!trimmedReason) {
       const message = t("dialog.reasonRequired");
@@ -103,28 +107,33 @@ export function PreprodAccessSection({
     }
     setReasonError(undefined);
     setFailure(null);
+    submittingRef.current = true;
     startTransition(async () => {
-      let result: Awaited<ReturnType<typeof setAdminPreprodAccessAction>>;
       try {
-        result = await setAdminPreprodAccessAction({
-          target,
-          enabled,
-          reason: trimmedReason,
-        });
-      } catch {
-        // The answer is lost and Core may have switched it: read again. An
-        // answered action already rendered the page again itself.
-        setFailure({ code: CommonErrorCode.INTERNAL_SERVER_ERROR });
-        await refreshPageData();
-        return;
+        let result: Awaited<ReturnType<typeof setAdminPreprodAccessAction>>;
+        try {
+          result = await setAdminPreprodAccessAction({
+            target,
+            enabled,
+            reason: trimmedReason,
+          });
+        } catch {
+          // The answer is lost and Core may have switched it: read again. An
+          // answered action already rendered the page again itself.
+          setFailure({ code: CommonErrorCode.INTERNAL_SERVER_ERROR });
+          await refreshPageData();
+          return;
+        }
+        if (!result.ok) {
+          setFailure(result.error);
+          return;
+        }
+        setRequested(null);
+        setReason("");
+        toast.success(t("saved", { enabled: String(result.value.enabled) }));
+      } finally {
+        submittingRef.current = false;
       }
-      if (!result.ok) {
-        setFailure(result.error);
-        return;
-      }
-      setRequested(null);
-      setReason("");
-      toast.success(t("saved", { enabled: String(result.value.enabled) }));
     });
   }
 
@@ -252,6 +261,7 @@ export function PreprodAccessSection({
                 value={reason}
                 onChange={handleReasonChange}
                 error={reasonError}
+                disabled={isPending}
               />
               <p role="status" className="sr-only">
                 {announced}

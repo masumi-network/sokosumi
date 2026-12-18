@@ -450,21 +450,25 @@ export function ChatRoomSidebarRow({
   async function handleConfirmLeave() {
     if (isLeaving) return;
     setIsLeaving(true);
-    const result = await leaveRoomAction(room.id);
-    setIsLeaving(false);
+    try {
+      const result = await leaveRoomAction(room.id);
+      if (!result.ok) {
+        toast.error(result.error.message || tActions("actionFailed"));
+        setLeaveConfirmOpen(false);
+        return;
+      }
 
-    if (!result.ok) {
-      toast.error(result.error.message || tActions("actionFailed"));
+      toast.success(tActions("leaveSuccess", { name: label }));
       setLeaveConfirmOpen(false);
-      return;
-    }
-
-    toast.success(tActions("leaveSuccess", { name: label }));
-    setLeaveConfirmOpen(false);
-    notifyOrganizationChatRoomsChanged({ removedRoomId: room.id });
-    if (isActive) {
-      // Land on chat home / list (`/chat` — mobile list; desktop redirects).
-      router.replace(CHAT_CHATS_LIST_PATH);
+      notifyOrganizationChatRoomsChanged({ removedRoomId: room.id });
+      if (isActive) {
+        // Land on chat home / list (`/chat` — mobile list; desktop redirects).
+        router.replace(CHAT_CHATS_LIST_PATH);
+      }
+    } catch {
+      toast.error(tActions("actionFailed"));
+    } finally {
+      setIsLeaving(false);
     }
   }
 

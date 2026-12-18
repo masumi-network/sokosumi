@@ -5,7 +5,7 @@ import { COWORKER_IMAGE_MAX_SIZE_BYTES } from "@sokosumi/utils";
 import { Bot } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { toast } from "sonner";
 import { OrganizationLogoUploadField } from "@/components/organizations/organization-logo-upload-field";
 import { Button } from "@/components/ui/button";
@@ -81,6 +81,7 @@ export function CoworkerDisplayForm({
   const [isSavingText, setIsSavingText] = useState(false);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [isRemovingImage, setIsRemovingImage] = useState(false);
+  const isMutatingRef = useRef(false);
 
   const isFormBusy = isSavingText || isUploadingImage || isRemovingImage;
   const isDisabled = disabled || isFormBusy;
@@ -101,6 +102,11 @@ export function CoworkerDisplayForm({
     setName(saved.name);
     setCaption(toFieldValue(saved.caption));
     setDescription(toFieldValue(saved.description));
+    setImageValue(toImageDisplayValue(saved.image));
+  }
+
+  function applySavedImage(saved: Coworker) {
+    setBaseline((current) => ({ ...current, image: saved.image }));
     setImageValue(toImageDisplayValue(saved.image));
   }
 
@@ -128,10 +134,11 @@ export function CoworkerDisplayForm({
 
   async function handleImageSelect(files: File[]) {
     const file = files[0];
-    if (!file || isDisabled) {
+    if (!file || isDisabled || isMutatingRef.current) {
       return;
     }
 
+    isMutatingRef.current = true;
     setPendingImageFiles(files);
     setIsUploadingImage(true);
     try {
@@ -149,24 +156,28 @@ export function CoworkerDisplayForm({
           return;
         }
 
-        applySavedCoworker(result.value.coworker);
+        applySavedImage(result.value.coworker);
         if (result.value.imageError) {
           toast.error(t("errors.imageSaveFailed"));
         } else {
           toast.success(t("success.imageSaved"));
         }
       });
+    } catch {
+      toast.error(t("errors.imageSaveFailed"));
     } finally {
+      isMutatingRef.current = false;
       setPendingImageFiles([]);
       setIsUploadingImage(false);
     }
   }
 
   async function handleRemoveImage() {
-    if (!imageValue || isDisabled) {
+    if (!imageValue || isDisabled || isMutatingRef.current) {
       return;
     }
 
+    isMutatingRef.current = true;
     setIsRemovingImage(true);
     try {
       await runDisplayMutation(async () => {
@@ -182,21 +193,24 @@ export function CoworkerDisplayForm({
           return;
         }
 
-        applySavedCoworker(result.value.coworker);
+        applySavedImage(result.value.coworker);
         if (result.value.imageError) {
           toast.error(t("errors.imageSaveFailed"));
         } else {
           toast.success(t("success.imageRemoved"));
         }
       });
+    } catch {
+      toast.error(t("errors.imageSaveFailed"));
     } finally {
+      isMutatingRef.current = false;
       setIsRemovingImage(false);
     }
   }
 
   async function handleDisplaySubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (isDisabled) {
+    if (isDisabled || isMutatingRef.current) {
       return;
     }
 
@@ -230,6 +244,7 @@ export function CoworkerDisplayForm({
       return;
     }
 
+    isMutatingRef.current = true;
     setIsSavingText(true);
     try {
       await runDisplayMutation(async () => {
@@ -254,7 +269,10 @@ export function CoworkerDisplayForm({
           toast.success(t("success.saved"));
         }
       });
+    } catch {
+      toast.error(t("errors.saveFailed"));
     } finally {
+      isMutatingRef.current = false;
       setIsSavingText(false);
     }
   }
@@ -333,14 +351,15 @@ export function CoworkerDisplayForm({
             <Button type="submit" disabled={isDisabled} loading={isSavingText}>
               {t("saveChanges")}
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              asChild
-              disabled={isDisabled}
-            >
-              <Link href={cancelHref}>{t("cancel")}</Link>
-            </Button>
+            {isDisabled ? (
+              <Button type="button" variant="outline" disabled>
+                {t("cancel")}
+              </Button>
+            ) : (
+              <Button type="button" variant="outline" asChild>
+                <Link href={cancelHref}>{t("cancel")}</Link>
+              </Button>
+            )}
           </div>
         </form>
       </CardContent>

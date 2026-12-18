@@ -5,7 +5,7 @@ import type {
   CmoTikTokCreator,
   TikTokPostSettings,
 } from "@sokosumi/core-client";
-import { Clock } from "lucide-react";
+import { ChevronDown, Clock, Maximize2, Minimize2 } from "lucide-react";
 import { useCallback, useId, useState, useTransition } from "react";
 import { useLoaded } from "../../hooks/effects/use-loaded";
 import { AGENT_NAME } from "../../lib/agent";
@@ -154,11 +154,13 @@ const TIKTOK_MUSIC_URL =
 function TikTokConfirm({
   draft,
   actions,
+  compact,
   pending,
   post,
 }: {
   draft: Draft;
   actions: DraftActions;
+  compact: boolean;
   pending: boolean;
   post: (settings: TikTokSettings) => void;
 }) {
@@ -219,7 +221,7 @@ function TikTokConfirm({
     ["duet", "Allow Duet", creator.duet_disabled],
     ["stitch", "Allow Stitch", creator.stitch_disabled],
   ] as const;
-  return (
+  const confirmation = (
     <fieldset className="tiktok-confirm" disabled={pending}>
       <legend>Post to TikTok</legend>
       <p>
@@ -286,6 +288,15 @@ function TikTokConfirm({
       </span>
     </fieldset>
   );
+  if (!compact) return confirmation;
+  return (
+    <details className="draft-review">
+      <summary className="button button-small">
+        Review <ChevronDown size={14} aria-hidden="true" />
+      </summary>
+      {confirmation}
+    </details>
+  );
 }
 
 /**
@@ -296,15 +307,18 @@ function TikTokConfirm({
 export function DraftPost({
   draft,
   actions,
+  compact = false,
   canApprove = true,
   timeZone,
 }: {
+  compact?: boolean;
   canApprove?: boolean;
   timeZone?: string;
   draft: Draft;
   actions: DraftActions;
 }) {
   const [pending, startTransition] = useTransition();
+  const [expanded, setExpanded] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [editRevision, setEditRevision] = useState<number | null>(null);
   const editing = editRevision !== null;
@@ -339,9 +353,26 @@ export function DraftPost({
         <DraftState draft={draft} canApprove={canApprove} timeZone={timeZone} />
       </div>
       <div className="cb">
-        {draft.media.map((media) => (
-          <MadeMedia key={media.url} media={media} />
-        ))}
+        {draft.media.map((media) => {
+          if (!compact || media.kind === "video") {
+            return <MadeMedia key={media.url} media={media} />;
+          }
+          const large = expanded === media.url;
+          const Icon = large ? Minimize2 : Maximize2;
+          return (
+            <button
+              key={media.url}
+              type="button"
+              className="draft-picture"
+              aria-label={`${large ? "Shrink" : "Enlarge"} ${media.name}`}
+              aria-expanded={large}
+              onClick={() => setExpanded(large ? null : media.url)}
+            >
+              <MadeMedia media={media} />
+              <Icon size={16} aria-hidden="true" />
+            </button>
+          );
+        })}
         {editing ? (
           <div className="field">
             {changed ? (
@@ -416,6 +447,7 @@ export function DraftPost({
         <div className="cf">
           {tikTok ? (
             <TikTokConfirm
+              compact={compact}
               draft={draft}
               actions={actions}
               pending={pending}
@@ -460,7 +492,13 @@ export function DraftPost({
           >
             Decline
           </button>
-          {tikTok ? null : (
+          {tikTok ? (
+            compact && (
+              <span className="note">
+                TikTok asks you to confirm each video before posting.
+              </span>
+            )
+          ) : (
             <span className="note">
               {planned ? (
                 <>

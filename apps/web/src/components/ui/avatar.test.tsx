@@ -165,4 +165,20 @@ describe("Avatar image load", () => {
       restore();
     }
   });
+
+  it("renders fallback immediately when delayMs changes to undefined before firing", () => {
+    const { rerender } = render(
+      <Avatar>
+        <AvatarFallback delayMs={500}>AD</AvatarFallback>
+      </Avatar>,
+    );
+    expect(screen.queryByText("AD")).not.toBeInTheDocument();
+
+    rerender(
+      <Avatar>
+        <AvatarFallback delayMs={undefined}>AD</AvatarFallback>
+      </Avatar>,
+    );
+    expect(screen.getByText("AD")).toBeInTheDocument();
+  });
 });

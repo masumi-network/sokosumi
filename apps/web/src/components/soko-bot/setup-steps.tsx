@@ -92,7 +92,7 @@ export function SokoBotSetupHeader({
         <span
           className={cn(
             "bg-muted size-24 rounded-full",
-            loading && "animate-pulse",
+            loading && "motion-safe:animate-pulse",
           )}
         />
       )}

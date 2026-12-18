@@ -152,6 +152,35 @@ describe("liveMonthGeneration", () => {
     expect(live?.detail).not.toMatch(/\b6 posts\b/);
   });
 
+  it("says when he tries again while planning waits between tries", () => {
+    const overview = cmoOverview({
+      ...approved,
+      timeZone: "UTC",
+      strategy: {
+        ...cmoStrategy,
+        monthWriter: { state: "writing", attempts: 3, stalled: 3 },
+      },
+      production: {
+        ...production,
+        state: "planning",
+        retryAt: "2026-12-18T22:34:00.000Z",
+      },
+    });
+    const live = liveMonthGeneration(
+      overview,
+      new Date("2026-12-18T19:40:00Z"),
+    );
+    expect(live).toMatchObject({
+      stage: "planning",
+      title: "Planning is taking longer",
+      countLabel: "tries again at 22:34",
+      percent: null,
+    });
+    expect(live?.detail).toBe(
+      "He couldn't plan every post yet. He tries the rest again at 22:34. You can close this tab; we'll email you as soon as all your posts are ready.",
+    );
+  });
+
   it("keeps showing active production for the approved strategy even when a newer unapproved draft exists", () => {
     const newerDraft = cmoStrategyVersion(null);
     const overview = cmoOverview({

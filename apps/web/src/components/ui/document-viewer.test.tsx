@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DocumentViewer } from "./document-viewer";
@@ -450,6 +450,32 @@ describe("DocumentViewer", () => {
           screen.getByText("This document couldn't be loaded."),
         ).toBeInTheDocument(),
       );
+      expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    });
+
+    it("retries fetching text content when Retry is clicked", async () => {
+      vi.mocked(global.fetch)
+        .mockResolvedValueOnce({ ok: false } as Response)
+        .mockResolvedValueOnce({
+          ok: true,
+          text: () => Promise.resolve("Recovered content"),
+        } as Response);
+
+      render(
+        <DocumentViewer
+          open
+          onOpenChange={vi.fn()}
+          url="https://blob.example.com/notes.md"
+          fileName="notes.md"
+          kind="text"
+        />,
+      );
+
+      const retryButton = await screen.findByRole("button", { name: "Retry" });
+      fireEvent.click(retryButton);
+
+      expect(await screen.findByText(/Recovered content/)).toBeInTheDocument();
+      expect(global.fetch).toHaveBeenCalledTimes(2);
     });
   });
 });

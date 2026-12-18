@@ -137,7 +137,9 @@ function AvatarFallback({
     return () => window.clearTimeout(timerId);
   }, [delayMs]);
 
-  if (!canRender) {
+  const visible = delayMs === undefined || canRender;
+
+  if (!visible) {
     return null;
   }
 

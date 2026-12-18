@@ -419,6 +419,7 @@ export function CalendarPage({
           {overview.drafts.map((draft) => (
             <div key={draft.id} id={"waiting-draft-" + draft.id}>
               <DraftPost
+                compact
                 draft={draft}
                 actions={drafts}
                 canApprove={overview.viewerCanApprove}
@@ -1295,10 +1296,12 @@ function PieceCard({
     formatHasVideo(entry.channel, entry.format);
   const words = excerpt(entry);
   // On X the card shows the post as the timeline will; a video keeps its frame.
+  // LinkedIn and Facebook posts show as their feeds do.
+  const tone = channelTone(entry.channel);
+  const postNetwork =
+    tone === "x" || tone === "linkedin" || tone === "facebook" ? tone : null;
   const asPost =
-    channelTone(entry.channel) === "x" &&
-    Boolean(words) &&
-    media?.kind !== "video";
+    postNetwork !== null && Boolean(words) && media?.kind !== "video";
   const metricsLine =
     entry.status === "published"
       ? postCardMetricsLine(
@@ -1308,7 +1311,7 @@ function PieceCard({
   const humanApproval =
     overview.humanApprovals?.[entry.socialPostId ?? entry.id] ??
     overview.humanApprovals?.[entry.id];
-  return (
+  const card = (
     <button
       type="button"
       className={open ? "cal-card card-focus" : "cal-card"}
@@ -1316,8 +1319,13 @@ function PieceCard({
     >
       {entry.searchAd ? (
         <SearchAdThumb overview={overview} ad={entry.searchAd} />
-      ) : asPost ? (
-        <XPostThumb overview={overview} words={words} picture={picture} />
+      ) : asPost && postNetwork ? (
+        <XPostThumb
+          overview={overview}
+          network={postNetwork}
+          words={words}
+          picture={picture}
+        />
       ) : !visual && words ? (
         <span
           className={`cal-thumb cal-words net-${channelTone(entry.channel)}`}
@@ -1383,14 +1391,20 @@ function PieceCard({
         {metricsLine ? (
           <span className="cal-metrics num">{metricsLine}</span>
         ) : null}
-        {humanApproval ? (
-          <AlexaApprovedBadge
-            reviewerName={humanApproval.reviewerName}
-            compact
-          />
-        ) : null}
       </span>
     </button>
+  );
+  return humanApproval ? (
+    <>
+      {card}
+      <AlexaApprovedBadge
+        reviewerName={humanApproval.reviewerName}
+        edited={humanApproval.edited}
+        compact
+      />
+    </>
+  ) : (
+    card
   );
 }
 

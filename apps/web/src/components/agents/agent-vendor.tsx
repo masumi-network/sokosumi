@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -28,8 +28,30 @@ export function AgentVendor({
   alt: string;
   size?: LogoSize;
 }) {
-  const [ratio, setRatio] = useState<number | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [imageState, setImageState] = useState<{
+    logo: string | null;
+    ratio: number | null;
+    failed: boolean;
+  }>({ logo, ratio: null, failed: false });
+
+  const ratio = imageState.logo === logo ? imageState.ratio : null;
+  const failed = imageState.logo === logo ? imageState.failed : false;
+
+  const handleImageRef = useCallback(
+    (image: HTMLImageElement | null) => {
+      if (!image || !image.complete || image.naturalHeight <= 0) {
+        return;
+      }
+      const nextRatio = image.naturalWidth / image.naturalHeight;
+      setImageState((prev) =>
+        prev.logo === logo && prev.ratio === nextRatio && !prev.failed
+          ? prev
+          : { logo, ratio: nextRatio, failed: false },
+      );
+    },
+    [logo],
+  );
+
   // A logo that never loads falls back to the name, so the line is never empty.
   if (!logo || failed) {
     return <span className="min-w-0 truncate">{label}</span>;
@@ -37,6 +59,8 @@ export function AgentVendor({
   const height = ratio ? logoHeight(ratio, size) : LOGO_SIZE[size].min;
   return (
     <Image
+      key={logo}
+      ref={handleImageRef}
       src={logo}
       alt={alt}
       width={LOGO_SIZE[size].maxWidth}
@@ -45,10 +69,14 @@ export function AgentVendor({
       onLoad={(event) => {
         const image = event.currentTarget;
         if (image.naturalHeight > 0) {
-          setRatio(image.naturalWidth / image.naturalHeight);
+          setImageState({
+            logo,
+            ratio: image.naturalWidth / image.naturalHeight,
+            failed: false,
+          });
         }
       }}
-      onError={() => setFailed(true)}
+      onError={() => setImageState({ logo, ratio: null, failed: true })}
       style={{ height, maxWidth: LOGO_SIZE[size].maxWidth }}
       className={cn(LOGO_CLASS, !ratio && "opacity-0")}
     />

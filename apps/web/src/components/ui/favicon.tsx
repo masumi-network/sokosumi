@@ -17,7 +17,7 @@ export interface FaviconProps
 export function Favicon(props: FaviconProps) {
   const { sources, alt, size = 32, className, fallback = null, ...imgProps } =
     props;
-  if (!sources?.length) return null;
+  if (!sources?.length) return <>{fallback}</>;
 
   const sourcesKey = sources.join("|");
   return (

@@ -81,6 +81,11 @@ export function SokoBotFleetTable({
   const [kind, setKind] = useState<FleetKind>("all");
   const [showDormant, setShowDormant] = useState(false);
   const [showEvals, setShowEvals] = useState(false);
+  const [listScope, setListScope] = useState<{
+    kind: FleetKind;
+    evals: boolean;
+    query: string;
+  }>({ kind: "all", evals: false, query: "" });
   const dormantSwitchId = useId();
   const evalsSwitchId = useId();
   const [isPending, startTransition] = useTransition();
@@ -94,21 +99,32 @@ export function SokoBotFleetTable({
     const requestId = ++latestRequestId.current;
     setRequestedQuery(query);
     startTransition(async () => {
-      const result = await listAdminSokoBotsAction({
-        query: query.trim() || undefined,
-        limit,
-        kind: nextKind,
-        evals: withEvals ? "include" : "exclude",
-      });
-      if (requestId !== latestRequestId.current) return;
-      if (!result.ok) {
-        // A failed search ends the preview: the last rows show unfiltered.
+      try {
+        const result = await listAdminSokoBotsAction({
+          query: query.trim() || undefined,
+          limit,
+          kind: nextKind,
+          evals: withEvals ? "include" : "exclude",
+        });
+        if (requestId !== latestRequestId.current) return;
+        if (!result.ok) {
+          // A failed search ends the preview: the last rows show unfiltered.
+          setListQuery(query);
+          toast.error(result.error.message ?? t("loadError"));
+          return;
+        }
+        setList(result.value);
         setListQuery(query);
-        toast.error(result.error.message ?? t("loadError"));
-        return;
+        setListScope({
+          kind: nextKind,
+          evals: withEvals,
+          query: query.trim(),
+        });
+      } catch {
+        if (requestId !== latestRequestId.current) return;
+        setListQuery(query);
+        toast.error(t("loadError"));
       }
-      setList(result.value);
-      setListQuery(query);
     });
   };
   const runSearch = useDebouncedCallback(
@@ -159,6 +175,7 @@ export function SokoBotFleetTable({
           value={kind}
           onValueChange={(next) => {
             if (!isFleetKind(next)) return;
+            runSearch.cancel();
             setKind(next);
             reload(search, next);
           }}
@@ -189,6 +206,7 @@ export function SokoBotFleetTable({
             id={evalsSwitchId}
             checked={showEvals}
             onCheckedChange={(checked) => {
+              runSearch.cancel();
               setShowEvals(checked);
               reload(search, kind, checked);
             }}
@@ -201,10 +219,20 @@ export function SokoBotFleetTable({
           </Label>
         </div>
         {/* Deleting all Cusos never takes the eval lanes' Cusos with them. */}
-        {kind === "cmo" && !showEvals && !search.trim() && list.total > 0 ? (
+        {!isPending &&
+        kind === "cmo" &&
+        !showEvals &&
+        !search.trim() &&
+        listScope.kind === "cmo" &&
+        !listScope.evals &&
+        listScope.query === "" &&
+        list.total > 0 ? (
           <AdminDeleteAllCusos
             count={list.total}
-            onDeleted={() => reload("", "cmo")}
+            onDeleted={() => {
+              runSearch.cancel();
+              reload("", "cmo", false);
+            }}
           />
         ) : null}
       </div>

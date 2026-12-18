@@ -49,25 +49,33 @@ export function useRoomInvitationActions({
     }
     setRespondingInvitation(invitation.id);
     startInviteResponseTransition(async () => {
-      const result = await acceptChatRoomInvitationAction(invitation.id);
-      if (!result.ok) {
+      try {
+        const result = await acceptChatRoomInvitationAction(invitation.id);
+        if (!result.ok) {
+          toast.error(result.error.message || tExternal("acceptError"));
+          return;
+        }
+        toast.success(
+          tExternal("acceptSuccess", { name: invitation.roomName }),
+        );
+        // Drop pending and upsert rooms in the same tick so External does not
+        // unmount between the last invite and the joined guest room.
+        const requestRevision = beginRoomAttentionRefresh();
+        const roomsResult = await listOrganizationChatRoomsAction().catch(
+          () => null,
+        );
+        setPendingRows((current) =>
+          current.filter((row) => row.id !== invitation.id),
+        );
+        if (roomsResult?.ok) {
+          replaceAllRooms(roomsResult.value.rooms, requestRevision);
+        }
+        router.push(`/chat/rooms/${invitation.roomId}`);
+      } catch {
+        toast.error(tExternal("acceptError"));
+      } finally {
         setRespondingInvitation(null);
-        toast.error(result.error.message || tExternal("acceptError"));
-        return;
       }
-      toast.success(tExternal("acceptSuccess", { name: invitation.roomName }));
-      // Drop pending and upsert rooms in the same tick so External does not
-      // unmount between the last invite and the joined guest room.
-      const requestRevision = beginRoomAttentionRefresh();
-      const roomsResult = await listOrganizationChatRoomsAction();
-      setRespondingInvitation(null);
-      setPendingRows((current) =>
-        current.filter((row) => row.id !== invitation.id),
-      );
-      if (roomsResult.ok) {
-        replaceAllRooms(roomsResult.value.rooms, requestRevision);
-      }
-      router.push(`/chat/rooms/${invitation.roomId}`);
     });
   }
 
@@ -157,6 +165,7 @@ export function ExternalRoomsSection({
             return (
               <SidebarMenuItem key={invitation.id}>
                 <div
+                  role="group"
                   aria-label={invitationLabel}
                   className="text-tertiary-foreground dark:text-muted-foreground flex w-full items-start gap-2 px-2 py-1.5"
                 >

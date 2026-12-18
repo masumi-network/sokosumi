@@ -1,9 +1,9 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Browser, Page } from "puppeteer-core";
 import type { OverlayOptions } from "sharp";
 import { runFfmpeg } from "@/lib/ffmpeg";
+import { dropJobTempDir, takeJobTempDir } from "@/lib/temp-space";
 import { loadFallbackFontRule } from "./creative-harness-renderer";
 import {
   LAUNCH_FPS,
@@ -199,7 +199,7 @@ export async function renderLaunchPart(
 ): Promise<Uint8Array> {
   const name = launchPartName(scene, frames);
   if (!name) throw new Error(`Scene ${scene.id} has nothing to render`);
-  const cwd = await mkdtemp(join(tmpdir(), "launch-part-"));
+  const cwd = await takeJobTempDir("launch-part");
   const { page, close } = await openScene(
     browser,
     scene,
@@ -246,7 +246,7 @@ export async function renderLaunchPart(
     return await readFile(join(cwd, name));
   } finally {
     await close();
-    await rm(cwd, { recursive: true, force: true });
+    await dropJobTempDir(cwd);
   }
 }
 
@@ -331,7 +331,7 @@ export async function launchPreviewSheet(
   const { ensureBundledFontconfig } = await import("@/lib/fontconfig");
   ensureBundledFontconfig();
   const fontRule = await loadFallbackFontRule();
-  const cwd = await mkdtemp(join(tmpdir(), "launch-preview-"));
+  const cwd = await takeJobTempDir("launch-preview");
   try {
     for (const [take, bytes] of Object.entries(takes))
       await writeFile(join(cwd, `take-${take}.mp4`), bytes);
@@ -400,7 +400,7 @@ export async function launchPreviewSheet(
       .jpeg({ quality: 82 })
       .toBuffer();
   } finally {
-    await rm(cwd, { recursive: true, force: true });
+    await dropJobTempDir(cwd);
   }
 }
 
@@ -498,7 +498,7 @@ export async function assembleLaunchFilm(input: {
   /** The whole cut's time limit; a settlement gives less than the default. */
   timeoutMs?: number;
 }): Promise<Uint8Array> {
-  const cwd = await mkdtemp(join(tmpdir(), "launch-film-"));
+  const cwd = await takeJobTempDir("launch-film");
   const deadline = Date.now() + (input.timeoutMs ?? ASSEMBLY_TIMEOUT_MS);
   const read = async (name: string) =>
     typeof input.parts === "function"
@@ -650,7 +650,7 @@ export async function assembleLaunchFilm(input: {
     await verifyVideoMaster(file, input.seconds, LAUNCH_FPS);
     return await readFile(file);
   } finally {
-    await rm(cwd, { recursive: true, force: true });
+    await dropJobTempDir(cwd);
   }
 }
 

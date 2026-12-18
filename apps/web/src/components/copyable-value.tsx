@@ -102,7 +102,7 @@ export function CopyableValue({
     >
       {valueNode}
       <Button
-        type="button"
+        type={renderButtonAsChild ? undefined : "button"}
         variant="ghost"
         size="icon"
         onClick={handleButtonClick}
@@ -117,7 +117,7 @@ export function CopyableValue({
         onKeyDown={renderButtonAsChild ? handleKeyDown : undefined}
       >
         {renderButtonAsChild ? (
-          <span role="button" tabIndex={0} className="inline-flex size-9">
+          <span role="button" tabIndex={0} className="inline-flex">
             {icon}
           </span>
         ) : (

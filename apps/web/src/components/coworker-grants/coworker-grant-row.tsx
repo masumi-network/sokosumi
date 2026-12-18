@@ -53,12 +53,19 @@ interface CoworkerGrantRowProps {
   canEdit: boolean;
 }
 
-function parseNullableNumber(value: string): number | null {
+type CapParseResult = { ok: true; value: number | null } | { ok: false };
+
+function parseCapInput(value: string): CapParseResult {
   const trimmed = value.trim();
-  if (!trimmed) return null;
-  const parsed = Number.parseFloat(trimmed);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+  if (!trimmed) return { ok: true, value: null };
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return { ok: false };
+  }
+  return { ok: true, value: parsed };
 }
+
+type PendingGrantAction = "save" | "pause" | "revoke" | null;
 
 function toInputString(value: number | null): string {
   return value === null ? "" : String(value);
@@ -74,6 +81,8 @@ export function CoworkerGrantRow({
   const formatter = useFormatter();
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const [pendingAction, setPendingAction] = useState<PendingGrantAction>(null);
+  const pendingActionRef = useRef<PendingGrantAction>(null);
   const [isExpanded, setIsExpanded] = useState(false);
 
   const [scopes, setScopes] = useState<CoworkerGrantScope[]>(grant.scopes);
@@ -92,6 +101,33 @@ export function CoworkerGrantRow({
   const [defaultTaskMax, setDefaultTaskMax] = useState(() =>
     toInputString(grant.defaultTaskMaxCredits),
   );
+  const [capError, setCapError] = useState(false);
+
+  const grantSignature = JSON.stringify({
+    spendPolicy: grant.spendPolicy,
+    scopes: grant.scopes,
+    maxPerChargeCredits: grant.maxPerChargeCredits,
+    maxDailyCredits: grant.maxDailyCredits,
+    maxMonthlyCredits: grant.maxMonthlyCredits,
+    defaultTaskMaxCredits: grant.defaultTaskMaxCredits,
+  });
+  const [syncedSignature, setSyncedSignature] = useState(grantSignature);
+  if (syncedSignature !== grantSignature) {
+    setSyncedSignature(grantSignature);
+    setScopes(grant.scopes);
+    setSpendPolicy(grant.spendPolicy);
+    setMaxPerCharge(toInputString(grant.maxPerChargeCredits));
+    setMaxDaily(toInputString(grant.maxDailyCredits));
+    setMaxMonthly(toInputString(grant.maxMonthlyCredits));
+    setDefaultTaskMax(toInputString(grant.defaultTaskMaxCredits));
+    setCapError(false);
+  }
+
+  const parsedMaxPerCharge = parseCapInput(maxPerCharge);
+  const parsedMaxDaily = parseCapInput(maxDaily);
+  const parsedMaxMonthly = parseCapInput(maxMonthly);
+  const parsedDefaultTaskMax = parseCapInput(defaultTaskMax);
+  const isActionBusy = isPending || pendingAction !== null;
 
   const revokeDialogRef = useRef<HTMLDialogElement>(null);
   const revokeTitleId = useId();
@@ -121,6 +157,7 @@ export function CoworkerGrantRow({
     setMaxDaily(toInputString(grant.maxDailyCredits));
     setMaxMonthly(toInputString(grant.maxMonthlyCredits));
     setDefaultTaskMax(toInputString(grant.defaultTaskMaxCredits));
+    setCapError(false);
   }
 
   function toggleScope(scope: CoworkerGrantScope) {
@@ -146,48 +183,85 @@ export function CoworkerGrantRow({
   }
 
   function handleSave() {
+    if (pendingActionRef.current !== null || isActionBusy) return;
+    if (
+      !parsedMaxPerCharge.ok ||
+      !parsedMaxDaily.ok ||
+      !parsedMaxMonthly.ok ||
+      !parsedDefaultTaskMax.ok
+    ) {
+      setCapError(true);
+      toast.error(t("invalidCapError"));
+      return;
+    }
+
+    setCapError(false);
+    pendingActionRef.current = "save";
+    setPendingAction("save");
     startTransition(async () => {
-      const result = await upsertWorkspaceCoworkerGrantAction({
-        workspaceId,
-        coworkerId: grant.coworkerId,
-        organizationSlug,
-        status: "GRANTED",
-        scopes,
-        spendPolicy,
-        maxPerChargeCredits: parseNullableNumber(maxPerCharge),
-        maxDailyCredits: parseNullableNumber(maxDaily),
-        maxMonthlyCredits: parseNullableNumber(maxMonthly),
-        defaultTaskMaxCredits: parseNullableNumber(defaultTaskMax),
-      });
-      if (!result.ok) {
+      try {
+        const result = await upsertWorkspaceCoworkerGrantAction({
+          workspaceId,
+          coworkerId: grant.coworkerId,
+          organizationSlug,
+          status: "GRANTED",
+          scopes,
+          spendPolicy,
+          maxPerChargeCredits: parsedMaxPerCharge.value,
+          maxDailyCredits: parsedMaxDaily.value,
+          maxMonthlyCredits: parsedMaxMonthly.value,
+          defaultTaskMaxCredits: parsedDefaultTaskMax.value,
+        });
+        if (!result.ok) {
+          toast.error(t("saveError"));
+          return;
+        }
+        setMaxPerCharge(toInputString(parsedMaxPerCharge.value));
+        setMaxDaily(toInputString(parsedMaxDaily.value));
+        setMaxMonthly(toInputString(parsedMaxMonthly.value));
+        setDefaultTaskMax(toInputString(parsedDefaultTaskMax.value));
+        toast.success(t("saveSuccess", { name: grant.coworker.name }));
+        router.refresh();
+      } catch {
         toast.error(t("saveError"));
-        return;
+      } finally {
+        pendingActionRef.current = null;
+        setPendingAction(null);
       }
-      toast.success(t("saveSuccess", { name: grant.coworker.name }));
-      router.refresh();
     });
   }
 
   function handlePauseToggle() {
+    if (pendingActionRef.current !== null || isActionBusy) return;
+    const wasPaused = isPaused;
+    pendingActionRef.current = "pause";
+    setPendingAction("pause");
     startTransition(async () => {
-      const action = isPaused
-        ? resumeWorkspaceCoworkerGrantAction
-        : pauseWorkspaceCoworkerGrantAction;
-      const result = await action({
-        workspaceId,
-        coworkerId: grant.coworkerId,
-        organizationSlug,
-      });
-      if (!result.ok) {
-        toast.error(isPaused ? t("resumeError") : t("pauseError"));
-        return;
+      try {
+        const action = wasPaused
+          ? resumeWorkspaceCoworkerGrantAction
+          : pauseWorkspaceCoworkerGrantAction;
+        const result = await action({
+          workspaceId,
+          coworkerId: grant.coworkerId,
+          organizationSlug,
+        });
+        if (!result.ok) {
+          toast.error(wasPaused ? t("resumeError") : t("pauseError"));
+          return;
+        }
+        toast.success(
+          wasPaused
+            ? t("resumeSuccess", { name: grant.coworker.name })
+            : t("pauseSuccess", { name: grant.coworker.name }),
+        );
+        router.refresh();
+      } catch {
+        toast.error(wasPaused ? t("resumeError") : t("pauseError"));
+      } finally {
+        pendingActionRef.current = null;
+        setPendingAction(null);
       }
-      toast.success(
-        isPaused
-          ? t("resumeSuccess", { name: grant.coworker.name })
-          : t("pauseSuccess", { name: grant.coworker.name }),
-      );
-      router.refresh();
     });
   }
 
@@ -196,6 +270,7 @@ export function CoworkerGrantRow({
   }
 
   function closeRevokeDialog() {
+    if (pendingActionRef.current === "revoke") return;
     const dialog = revokeDialogRef.current;
     if (!dialog) return;
     dialog.returnValue = "";
@@ -205,19 +280,35 @@ export function CoworkerGrantRow({
   }
 
   function handleRevokeConfirm() {
-    closeRevokeDialog();
+    if (pendingActionRef.current !== null || isActionBusy) return;
+    pendingActionRef.current = "revoke";
+    setPendingAction("revoke");
     startTransition(async () => {
-      const result = await revokeWorkspaceCoworkerGrantAction({
-        workspaceId,
-        coworkerId: grant.coworkerId,
-        organizationSlug,
-      });
-      if (!result.ok) {
+      try {
+        const result = await revokeWorkspaceCoworkerGrantAction({
+          workspaceId,
+          coworkerId: grant.coworkerId,
+          organizationSlug,
+        });
+        if (!result.ok) {
+          toast.error(t("revokeError"));
+          return;
+        }
+        const dialog = revokeDialogRef.current;
+        if (dialog) {
+          dialog.returnValue = "";
+          if (dialog.open) {
+            dialog.close();
+          }
+        }
+        toast.success(t("revokeSuccess", { name: grant.coworker.name }));
+        router.refresh();
+      } catch {
         toast.error(t("revokeError"));
-        return;
+      } finally {
+        pendingActionRef.current = null;
+        setPendingAction(null);
       }
-      toast.success(t("revokeSuccess", { name: grant.coworker.name }));
-      router.refresh();
     });
   }
 
@@ -287,7 +378,8 @@ export function CoworkerGrantRow({
               type="button"
               variant="outline"
               size="sm"
-              disabled={isPending}
+              loading={pendingAction === "pause"}
+              disabled={isActionBusy && pendingAction !== "pause"}
               onClick={handlePauseToggle}
             >
               {isPaused ? (
@@ -322,7 +414,7 @@ export function CoworkerGrantRow({
 
       {isExpanded ? (
         <div className="border-border space-y-5 border-t px-4 py-4">
-          <fieldset className="space-y-2" disabled={!canEdit || isPending}>
+          <fieldset className="space-y-2" disabled={!canEdit || isActionBusy}>
             <legend className="text-foreground text-xs font-medium">
               {t("spendPolicyHeading")}
             </legend>
@@ -366,7 +458,7 @@ export function CoworkerGrantRow({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  disabled={isPending}
+                  disabled={isActionBusy}
                   onClick={applySuggestedCaps}
                   className="h-7 px-2 text-xs tabular-nums"
                 >
@@ -388,9 +480,13 @@ export function CoworkerGrantRow({
                   inputMode="decimal"
                   min="0"
                   step="any"
-                  disabled={!canEdit || isPending}
+                  aria-invalid={!parsedMaxPerCharge.ok || undefined}
+                  disabled={!canEdit || isActionBusy}
                   value={maxPerCharge}
-                  onChange={(event) => setMaxPerCharge(event.target.value)}
+                  onChange={(event) => {
+                    setMaxPerCharge(event.target.value);
+                    setCapError(false);
+                  }}
                   placeholder={t("capNonePlaceholder")}
                   className="h-8 text-xs tabular-nums"
                 />
@@ -404,9 +500,13 @@ export function CoworkerGrantRow({
                   inputMode="decimal"
                   min="0"
                   step="any"
-                  disabled={!canEdit || isPending}
+                  aria-invalid={!parsedMaxDaily.ok || undefined}
+                  disabled={!canEdit || isActionBusy}
                   value={maxDaily}
-                  onChange={(event) => setMaxDaily(event.target.value)}
+                  onChange={(event) => {
+                    setMaxDaily(event.target.value);
+                    setCapError(false);
+                  }}
                   placeholder={t("capNonePlaceholder")}
                   className="h-8 text-xs tabular-nums"
                 />
@@ -420,9 +520,13 @@ export function CoworkerGrantRow({
                   inputMode="decimal"
                   min="0"
                   step="any"
-                  disabled={!canEdit || isPending}
+                  aria-invalid={!parsedMaxMonthly.ok || undefined}
+                  disabled={!canEdit || isActionBusy}
                   value={maxMonthly}
-                  onChange={(event) => setMaxMonthly(event.target.value)}
+                  onChange={(event) => {
+                    setMaxMonthly(event.target.value);
+                    setCapError(false);
+                  }}
                   placeholder={t("capNonePlaceholder")}
                   className="h-8 text-xs tabular-nums"
                 />
@@ -436,17 +540,26 @@ export function CoworkerGrantRow({
                   inputMode="decimal"
                   min="0"
                   step="any"
-                  disabled={!canEdit || isPending}
+                  aria-invalid={!parsedDefaultTaskMax.ok || undefined}
+                  disabled={!canEdit || isActionBusy}
                   value={defaultTaskMax}
-                  onChange={(event) => setDefaultTaskMax(event.target.value)}
+                  onChange={(event) => {
+                    setDefaultTaskMax(event.target.value);
+                    setCapError(false);
+                  }}
                   placeholder={t("capNonePlaceholder")}
                   className="h-8 text-xs tabular-nums"
                 />
               </label>
             </div>
+            {capError ? (
+              <p className="text-semantic-destructive text-xs" role="alert">
+                {t("invalidCapError")}
+              </p>
+            ) : null}
           </div>
 
-          <fieldset className="space-y-2" disabled={!canEdit || isPending}>
+          <fieldset className="space-y-2" disabled={!canEdit || isActionBusy}>
             <legend className="text-foreground text-xs font-medium">
               {t("scopesHeading")}
             </legend>
@@ -469,7 +582,7 @@ export function CoworkerGrantRow({
                     <input
                       type="checkbox"
                       checked={checked}
-                      disabled={disabledByTier || !canEdit || isPending}
+                      disabled={disabledByTier || !canEdit || isActionBusy}
                       onChange={() => toggleScope(scope)}
                       className="mt-0.5"
                     />
@@ -495,7 +608,7 @@ export function CoworkerGrantRow({
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={isPending || isRevoked}
+                disabled={isActionBusy || isRevoked}
                 onClick={openRevokeDialog}
                 className="text-semantic-destructive"
               >
@@ -509,7 +622,7 @@ export function CoworkerGrantRow({
                     type="button"
                     variant="ghost"
                     size="sm"
-                    disabled={isPending}
+                    disabled={isActionBusy}
                     onClick={resetForm}
                   >
                     {t("discard")}
@@ -519,8 +632,10 @@ export function CoworkerGrantRow({
                   type="button"
                   variant="primary"
                   size="sm"
-                  disabled={!isDirty || isPending}
-                  loading={isPending}
+                  loading={pendingAction === "save"}
+                  disabled={
+                    !isDirty || (isActionBusy && pendingAction !== "save")
+                  }
                   onClick={handleSave}
                 >
                   {t("saveChanges")}
@@ -534,6 +649,11 @@ export function CoworkerGrantRow({
       <dialog
         ref={revokeDialogRef}
         aria-labelledby={revokeTitleId}
+        onCancel={(event) => {
+          if (pendingActionRef.current === "revoke") {
+            event.preventDefault();
+          }
+        }}
         onClose={() => {
           if (revokeDialogRef.current) {
             revokeDialogRef.current.returnValue = "";
@@ -559,6 +679,7 @@ export function CoworkerGrantRow({
               variant="outline"
               size="sm"
               autoFocus
+              disabled={pendingAction === "revoke"}
               onClick={closeRevokeDialog}
             >
               {t("cancel")}
@@ -567,8 +688,8 @@ export function CoworkerGrantRow({
               type="button"
               variant="destructive"
               size="sm"
-              disabled={isPending}
-              loading={isPending}
+              loading={pendingAction === "revoke"}
+              disabled={isActionBusy && pendingAction !== "revoke"}
               onClick={handleRevokeConfirm}
             >
               {t("revokeConfirm")}

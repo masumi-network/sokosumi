@@ -7,8 +7,10 @@ import type {
 import { CheckCircle2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { useEventListener } from "@/hooks/effects/use-event-listener";
+import { useScheduledTimeout } from "@/hooks/effects/use-scheduled-timeout";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
 import { upgradePersonalSubscription } from "@/lib/actions/subscription/action";
 import { fireGTMEvent } from "@/lib/gtm-events";
@@ -43,6 +45,20 @@ export function PersonalSubscriptionSection({
   const [pendingPlan, setPendingPlan] = useState<SubscriptionPlanName | null>(
     null,
   );
+  const isUpgradingRef = useRef(false);
+  const redirectFallbackTimer = useScheduledTimeout();
+
+  function releaseUpgradeLock() {
+    redirectFallbackTimer.cancel();
+    isUpgradingRef.current = false;
+    setPendingPlan(null);
+  }
+
+  useEventListener("window", "pageshow", (event) => {
+    if (event.persisted) {
+      releaseUpgradeLock();
+    }
+  });
 
   const statusMessage = status === "cancel" ? t("statusCancel") : null;
 
@@ -69,6 +85,12 @@ export function PersonalSubscriptionSection({
   }, [cancellationDate, t]);
 
   async function handlePlanAction(plan: PaidSubscriptionPlanName) {
+    if (isUpgradingRef.current) {
+      return;
+    }
+
+    isUpgradingRef.current = true;
+    let redirecting = false;
     setPendingPlan(plan);
     try {
       const result = await upgradePersonalSubscription({
@@ -101,13 +123,19 @@ export function PersonalSubscriptionSection({
       if (result.value.mode === "redirect") {
         fireGTMEvent.beginCheckout({ plan });
         window.location.href = result.value.url;
+        redirecting = true;
+        redirectFallbackTimer.schedule(releaseUpgradeLock, 10_000);
         return;
       }
 
       toast.success(t("statusSuccess"));
       router.refresh();
+    } catch {
+      toast.error(t("Errors.general"));
     } finally {
-      setPendingPlan(null);
+      if (!redirecting) {
+        releaseUpgradeLock();
+      }
     }
   }
 

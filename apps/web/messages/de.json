@@ -32,7 +32,15 @@
       "markdownNumberedList": "Nummerierte Liste",
       "markdownClearFormatting": "Formatierung entfernen",
       "markdownEnterDetails": "Details eingeben…",
-      "markdownEnterUrl": "URL eingeben:"
+      "markdownEnterUrl": "URL eingeben:",
+      "fileUploadStatusError": "Fehler: {error}",
+      "fileUploadStatusUploading": "Wird hochgeladen: {progress}% abgeschlossen",
+      "fileUploadStatusSuccess": "Upload abgeschlossen",
+      "fileUploadStatusIdle": "Bereit zum Hochladen",
+      "removeFile": "Datei entfernen",
+      "retry": "Erneut versuchen",
+      "imageCopied": "Bild kopiert",
+      "imageCopyFailed": "Bild konnte nicht kopiert werden"
     },
     "ContactMention": {
       "merged": "Dieser Kontakt wurde zusammengeführt.",
@@ -90,7 +98,8 @@
         "objects": "Objekte",
         "symbols": "Symbole",
         "flags": "Flaggen"
-      }
+      },
+      "categoriesLabel": "Emoji-Kategorien"
     },
     "ReauthDialog": {
       "confirm": "Bestätigen",
@@ -146,7 +155,14 @@
         "errorMessage": "Bewertung konnte nicht übermittelt werden",
         "selectRating": "Bitte wähle eine Bewertung aus",
         "star": "{count} Stern",
-        "percentage": "{percentage}%"
+        "percentage": "{percentage}%",
+        "Errors": {
+          "unauthorized": "Du musst angemeldet sein, um einen Agent zu bewerten",
+          "notEligible": "Du musst mindestens einen Job mit diesem Agent abschließen, bevor du ihn bewerten kannst",
+          "agentNotFound": "Agent nicht gefunden",
+          "invalidRating": "Die Bewertung muss eine ganze Zahl zwischen 1 und 5 sein",
+          "invalidInput": "Der Kommentar darf höchstens 1000 Zeichen lang sein"
+        }
       },
       "Reviews": {
         "customerReviews": "Kundenbewertungen",
@@ -155,7 +171,11 @@
         "readMore": "Mehr lesen",
         "showLess": "Weniger anzeigen",
         "Pagination": {
-          "page": "Seite {page} von {totalPages}"
+          "page": "Seite {page} von {totalPages}",
+          "firstPage": "Zur ersten Seite",
+          "previousPage": "Zur vorherigen Seite",
+          "nextPage": "Zur nächsten Seite",
+          "lastPage": "Zur letzten Seite"
         }
       },
       "AgentDetail": {
@@ -527,7 +547,8 @@
           "showLess": "Show less",
           "rawResponse": "Raw response",
           "listTruncated": "Showing the first {shown} of {total}. The raw response has all of them.",
-          "rawResponseSize": "{size} KB"
+          "rawResponseSize": "{size} KB",
+          "maximizeDescription": "Erweiterte Ansicht des Job-Ergebnisses"
         },
         "AwaitingInput": {
           "title": "Input erforderlich",
@@ -1505,7 +1526,8 @@
       "resumeSuccess": "{name} fortgesetzt.",
       "resumeError": "Coworker konnte nicht fortgesetzt werden.",
       "revokeSuccess": "Freigabe für {name} widerrufen.",
-      "revokeError": "Coworker-Freigabe konnte nicht widerrufen werden."
+      "revokeError": "Coworker-Freigabe konnte nicht widerrufen werden.",
+      "invalidCapError": "Kreditlimits müssen nicht-negative Zahlen sein oder leer bleiben."
     }
   },
   "Join": {
@@ -6797,7 +6819,8 @@
           "createError": "Vertrag konnte nicht erstellt werden",
           "updateError": "Vertrag konnte nicht aktualisiert werden",
           "missingContract": "Vertrag fehlt",
-          "organizationRequired": "Wählen Sie eine Organisation aus"
+          "organizationRequired": "Wählen Sie eine Organisation aus",
+          "invalidNumbers": "Gib gültige ganze Zahlen ein, die den Mindestanforderungen entsprechen."
         },
         "Detail": {
           "metaTitle": "Enterprise-Vertrag",
@@ -7183,7 +7206,13 @@
           "roleUpdateSuccess": "Rolle aktualisiert.",
           "seatAssignSuccess": "Seat zugewiesen.",
           "seatUnassignSuccess": "Seat entfernt.",
-          "removeSuccess": "Mitglied entfernt."
+          "removeSuccess": "Mitglied entfernt.",
+          "removeConfirm": {
+            "title": "Mitglied entfernen",
+            "description": "{name} ({email}) aus dieser Organisation entfernen?",
+            "cancel": "Abbrechen",
+            "confirm": "Mitglied entfernen"
+          }
         }
       },
       "Invoices": {
@@ -7551,6 +7580,12 @@
             "authorImage": "Autorenbild",
             "icon": "Icon",
             "noImage": "Kein Bild"
+          },
+          "clearConfirm": {
+            "title": "Alle Metadaten-Überschreibungen zurücksetzen",
+            "description": "Alle benutzerdefinierten Metadaten-Überschreibungen entfernen und diesen Agent auf seine Registry-Werte zurücksetzen?",
+            "cancel": "Abbrechen",
+            "confirm": "Alle zurücksetzen"
           }
         },
         "Registry": {
@@ -8127,7 +8162,12 @@
           "stepDone": "fertig",
           "stepFailed": "fehlgeschlagen",
           "previousRun": "Vorheriger Durchlauf",
-          "batchProgress": "{done} von {total} werden ausgeführt"
+          "batchProgress": "{done} von {total} werden ausgeführt",
+          "historyLoadError": "Lab-Durchläufe konnten nicht geladen werden",
+          "retryHistory": "Erneut versuchen",
+          "switchVersionError": "Wechsel zu {version} fehlgeschlagen",
+          "triggerTaskEvent": "Coworker setzt die neueste delegierte Aufgabe auf {status}: „{comment}“",
+          "triggerIngest": "Selbst gestarteter {beat}-Zug aus verknüpfter E-Mail und Kalender."
         },
         "StandupSwitch": {
           "stateRunning": "Team-Stand-ups laufen, wo Organisationen sie eingeschaltet haben.",
@@ -8224,7 +8264,9 @@
             "cost": "Pro 1.000",
             "after": "Nach der Antwort: „{reply}“",
             "want": "Erwartet"
-          }
+          },
+          "verdictError": "Fehler",
+          "seconds": "{value} s"
         },
         "Daily": {
           "title": "Letzte {days} Tage, UTC",
@@ -8266,7 +8308,8 @@
           "tabActive": "Aktiv",
           "tabArchived": "Archiviert",
           "descriptionArchived": "Soft-archivierte Matched Channels. Stelle einen wieder her, um ihn erneut live zu schalten.",
-          "emptyArchived": "Keine archivierten Matched Channels."
+          "emptyArchived": "Keine archivierten Matched Channels.",
+          "retry": "Erneut versuchen"
         },
         "Create": {
           "title": "Matched Channel erstellen",
@@ -8398,6 +8441,12 @@
           "saveFailed": "Kampagne konnte nicht gespeichert werden",
           "deleteFailed": "Kampagne konnte nicht gelöscht werden",
           "started": "Kampagne gestartet"
+        },
+        "DeleteConfirm": {
+          "title": "Kampagne löschen",
+          "description": "Die geplante Badge-Kampagne für {feature} löschen?",
+          "cancel": "Abbrechen",
+          "confirm": "Löschen"
         }
       },
       "Experiments": {
@@ -9146,7 +9195,8 @@
           "tools": "Tools, in order",
           "toolFailed": "failed",
           "thisRun": "This run, repeat {repeat}",
-          "before": "Daily run of {when}"
+          "before": "Daily run of {when}",
+          "turn": "Zug {id}"
         },
         "labLink": "Try one scenario on your own bot"
       },
@@ -9266,7 +9316,8 @@
           "workspaces": "Workspace:",
           "allWorkspaces": "Alle Workspaces",
           "channels": "Kanal:",
-          "allChannels": "Alle Kanäle"
+          "allChannels": "Alle Kanäle",
+          "resetFilters": "Filter zurücksetzen"
         },
         "actions": {
           "approve": "Freigeben",
@@ -9368,6 +9419,12 @@
           "copied": "Link in Zwischenablage kopiert",
           "copyFailed": "Link konnte nicht kopiert werden",
           "actionFailed": "Aktion fehlgeschlagen"
+        },
+        "ArchiveConfirm": {
+          "title": "Wartelisteneintrag archivieren",
+          "description": "{email} aus der CMO-Warteliste archivieren?",
+          "cancel": "Abbrechen",
+          "confirm": "Archivieren"
         }
       }
     },
@@ -11268,7 +11325,9 @@
         "roomMenu": "Chat-Aktionen für {name}",
         "actionFailed": "Dieser Chat konnte nicht aktualisiert werden. Bitte erneut versuchen.",
         "archiveHint": "Blendet den Kanal für alle aus. Später unter Archiviert in der Seitenleiste wiederherstellen.",
-        "archiveButton": "Archivieren"
+        "archiveButton": "Archivieren",
+        "restoreRoom": "{name} wiederherstellen",
+        "reorderMoved": "{name} an Position {position} von {total} verschoben"
       },
       "Metadata": {
         "title": "Chat",
@@ -11444,7 +11503,8 @@
         "remove": "{name} entfernen",
         "chipLabel": "Skill: {name}",
         "previewKicker": "Skill von skills.sh, geht an die Agenten, die diese Nachricht erreicht",
-        "viewOnSkillsSh": "Auf skills.sh ansehen"
+        "viewOnSkillsSh": "Auf skills.sh ansehen",
+        "retry": "Erneut versuchen"
       },
       "Reactions": {
         "add": "Add reaction",
@@ -12105,13 +12165,16 @@
         "tool_heading": "Überschrift",
         "tool_indent": "Einrücken",
         "tool_quote": "Zitat",
-        "accessory": "Formatierung"
+        "accessory": "Formatierung",
+        "uploadFailed": "Bild konnte nicht hochgeladen werden."
       },
       "breadcrumb": "Dateien",
       "formatting": "Formatierung",
       "source": "Quelltext",
       "titleLabel": "Dokumenttitel",
-      "renameFailed": "Umbenennen fehlgeschlagen"
+      "renameFailed": "Umbenennen fehlgeschlagen",
+      "reloadFailed": "Die neueste Version konnte nicht neu geladen werden.",
+      "copyFailed": "Konnte nicht in die Zwischenablage kopiert werden."
     },
     "Drive": {
       "breadcrumbNavLabel": "Dateien-Ordner-Navigation",
@@ -12736,6 +12799,7 @@
         "size": "Größe",
         "updated": "Aktualisiert",
         "show": "Notizen anzeigen",
+        "confirmed": "{count}× bestätigt",
         "empty": "Noch kein Gedächtnis.",
         "reset": "Zurücksetzen",
         "resetTitle": "Gedächtnis zurücksetzen?",
@@ -16212,12 +16276,10 @@
         },
         "otherTitle": "Alle weiteren Empfehlungen",
         "firstWave": {
-          "title": "Erste Welle",
+          "title": "Prioritätsplan",
           "progress": "{done} von {total} erledigt"
         },
         "focusFilter": {
-          "active": "Gefiltert nach {lever}",
-          "clear": "Filter zurücksetzen",
           "emptyTitle": "Keine offenen Aktionen für {lever}",
           "emptyBody": "Alle Empfehlungen in dieser Kategorie sind bereits erledigt oder verworfen.",
           "showAll": "Alle Aktionen anzeigen",
@@ -16244,6 +16306,8 @@
             "other": "Seitenkorrekturen"
           },
           "pageFilterLabel": "Aktionen nach Seite filtern",
+          "focusFilterLabel": "Schwerpunkt",
+          "allFocusAreas": "Alle Schwerpunkte",
           "allPages": "Alle Seiten",
           "stillOpenBadge": "Noch offen",
           "furtherActions": "{count, plural, one {# weitere Aktion} other {# weitere Aktionen}}",
@@ -17076,6 +17140,10 @@
           "impressions": "{count, plural, one {{value} Impression} other {{value} Impressionen}}",
           "clicks": "{count, plural, one {{value} Klick} other {{value} Klicks}}"
         },
+        "stepReasons": {
+          "highPriority": "Hohe Priorität",
+          "quickFix": "Schnell erledigt"
+        },
         "priorityName": "Priorität im Plan",
         "priority": {
           "high": "Hoch",
@@ -17174,12 +17242,15 @@
           "title": "Schwerpunkte des Plans",
           "summary": "{areas, plural, one {# Schwerpunkt} other {# Schwerpunkte}} · {signals, plural, one {# Signal} other {# Signale}}",
           "onHold": "zurückgestellt",
-          "notInPlan": "nicht in diesem Plan"
+          "actionCount": "{count, plural, =0 {keine offenen Aktionen} one {# Aktion} other {# Aktionen}}"
         },
+        "followPlan": "Folge dem Plan unten, Schritt für Schritt.",
+        "strategyLabel": "Die Strategie",
+        "nextSteps": "Deine nächsten Schritte",
         "executiveSummary": "Kurzfassung",
         "why": {
           "found": "Was das Audit gefunden hat",
-          "focus": "Weitere Aktionen nach Schwerpunkt"
+          "focus": "Aktionen nach Schwerpunkt"
         }
       },
       "reportPlan": {
@@ -18979,7 +19050,8 @@
           "max": "{name} darf maximal {value} betragen",
           "format": "{name} muss ein/eine {value} sein",
           "pickDate": "Datum auswählen",
-          "pickDateTime": "Datum und Uhrzeit auswählen"
+          "pickDateTime": "Datum und Uhrzeit auswählen",
+          "timeLabel": "{name} Uhrzeit"
         },
         "Password": {
           "show": "Passwort anzeigen",

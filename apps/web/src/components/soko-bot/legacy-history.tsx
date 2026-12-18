@@ -74,9 +74,11 @@ export async function LegacyHistory({
                   {message.content}
                 </Markdown>
               ) : (
-                <p className="whitespace-pre-wrap text-sm">{message.content}</p>
+                <p className="whitespace-pre-wrap break-words text-sm">
+                  {message.content}
+                </p>
               )}
-              {steps > 0 || duration || (diagnostics && message.kind) ? (
+              {steps > 0 || duration || diagnostics ? (
                 <div className="flex flex-wrap items-center gap-2">
                   {steps > 0 ? (
                     <StatusBadge tone="neutral">

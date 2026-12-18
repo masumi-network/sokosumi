@@ -36,18 +36,20 @@ export default async function AdminSokoBotsPage({
     typeof params.qualityVersion === "string"
       ? params.qualityVersion.trim() || undefined
       : undefined;
-  const [t, list, quality, availability, fleetDays] = await Promise.all([
+  const [t, list, quality, fetchedAvailability, fleetDays] = await Promise.all([
     getTranslations("App.Admin.SokoBots"),
     adminSokoBotService.list({ limit: FLEET_PAGE_LIMIT }),
     adminSokoBotService.quality({ versionId: qualityVersion }),
-    adminSokoBotService.getAvailability().catch(() => ({
-      disabled: false,
-      disabledAt: null,
-      disabledReason: null,
-      standupPaused: false,
-    })),
+    adminSokoBotService.getAvailability().catch(() => null),
     adminSokoBotService.fleetDays(FLEET_DAYS).catch(() => null),
   ]);
+  const availabilityUnavailable = fetchedAvailability === null;
+  const availability = fetchedAvailability ?? {
+    disabled: false,
+    disabledAt: null,
+    disabledReason: null,
+    standupPaused: false,
+  };
   const selectedVersionId = quality.versions.some(
     (version) => version.versionId === qualityVersion,
   )
@@ -64,9 +66,15 @@ export default async function AdminSokoBotsPage({
             </h1>
             <p className="text-muted-foreground text-sm">{t("description")}</p>
             {availability.disabled ? null : (
-              <SokoBotKillSwitch initial={availability} />
+              <SokoBotKillSwitch
+                initial={availability}
+                disabled={availabilityUnavailable}
+              />
             )}
-            <StandupPauseSwitch initial={availability} />
+            <StandupPauseSwitch
+              initial={availability}
+              disabled={availabilityUnavailable}
+            />
           </div>
           <div className="flex gap-2">
             <Button asChild variant="outline" size="sm">

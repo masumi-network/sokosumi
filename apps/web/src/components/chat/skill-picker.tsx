@@ -104,16 +104,17 @@ export function SkillPickerPanel({
 
   useFocusWhen(inputRef, true, { deferToFrame: true });
 
-  const { data, isPending, isError, isPlaceholderData } = useQuery({
-    queryKey: chatQueryKeys.skills(debouncedQuery),
-    queryFn: async () => {
-      const skills = await fetchChatSkills(debouncedQuery);
-      if (!skills) throw new Error("Skills unavailable");
-      return skills;
-    },
-    staleTime: 5 * 60_000,
-    placeholderData: (previous) => previous,
-  });
+  const { data, isPending, isFetching, isError, isPlaceholderData, refetch } =
+    useQuery({
+      queryKey: chatQueryKeys.skills(debouncedQuery),
+      queryFn: async () => {
+        const skills = await fetchChatSkills(debouncedQuery);
+        if (!skills) throw new Error("Skills unavailable");
+        return skills;
+      },
+      staleTime: 5 * 60_000,
+      placeholderData: (previous) => previous,
+    });
   const items = data ?? [];
   // Enter picks only from results for what is typed, not the previous query's.
   const resultsMatchQuery =
@@ -158,9 +159,18 @@ export function SkillPickerPanel({
             {t("loading")}
           </p>
         ) : isError && items.length === 0 ? (
-          <p className="text-muted-foreground px-2 py-6 text-center text-sm">
-            {t("unavailable")}
-          </p>
+          <div className="flex flex-col items-center gap-2 px-2 py-6 text-center">
+            <p className="text-muted-foreground text-sm">{t("unavailable")}</p>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              loading={isFetching}
+              onClick={() => void refetch()}
+            >
+              {t("retry")}
+            </Button>
+          </div>
         ) : items.length === 0 ? (
           <p className="text-muted-foreground px-2 py-6 text-center text-sm">
             {t("noResults")}

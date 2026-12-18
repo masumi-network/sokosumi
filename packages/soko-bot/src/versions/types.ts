@@ -160,6 +160,13 @@ export interface SokoBotVersion {
    */
   ownerCloseoutHygiene?: true;
   /**
+   * The nightly dream tests saved rules against what happened before it adds
+   * any, and each rule carries its evidence (`dream.ts`), which Core counts
+   * and dates on every memory save (`settleSokoBotRuleEvidence`); appends
+   * `MEMORY_WRITE_RULE` to the static system prompt.
+   */
+  dreamChecks?: true;
+  /**
    * Appends `LEAN_CLOSEOUT_AND_GROUNDING_RULE` to the static system prompt and
    * enables lean draft-approval closeouts, multi-post unconfirmed-account batch
    * guards, and strict source-grounding and fit-reasoning discipline without

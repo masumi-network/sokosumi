@@ -152,7 +152,7 @@ export function monthStatus(
   overview: CmoOverview,
   now: Date = new Date(),
 ): MonthStatus | null {
-  return liveMonthGeneration(overview) ?? pausedMonth(overview, now);
+  return liveMonthGeneration(overview, now) ?? pausedMonth(overview, now);
 }
 
 function pausedMonth(overview: CmoOverview, now: Date): PausedMonth | null {
@@ -213,6 +213,7 @@ export interface LiveMonthGeneration {
  */
 export function liveMonthGeneration(
   overview: CmoOverview,
+  now: Date = new Date(),
 ): LiveMonthGeneration | null {
   if (!monthUnderWay(overview)) return null;
 
@@ -234,6 +235,19 @@ export function liveMonthGeneration(
       (plan ? cmoMonthFloor(plan.channels, production.level).total : 0) ||
       production.floor?.promised ||
       0;
+    // Core's tries added nothing and it waits before the next: say so, and
+    // when, so a long wait never reads as work under way.
+    if (production.state === "planning" && production.retryAt) {
+      const when = retryWhen(production.retryAt, overview.timeZone, now);
+      return {
+        stage: "planning",
+        title: "Planning is taking longer",
+        detail: `He couldn't plan every post yet. He tries the rest again ${when}. You can close this tab; we'll email you as soon as all your posts are ready.`,
+        percent: null,
+        countLabel: `tries again ${when}`,
+        hasVisuals: true,
+      };
+    }
     return {
       stage: "planning",
       title: "Planning your month, topic by topic",

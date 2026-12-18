@@ -8,7 +8,6 @@ import {
   type ResultVerificationOptions,
 } from "@sokosumi/masumi/hash";
 import { AlertCircle, CheckCheck, Loader2, X } from "lucide-react";
-import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useMemo } from "react";
 import {
@@ -199,13 +198,19 @@ function JobVerificationBadgeBase({
     <span className="inline-flex items-center self-center">
       <Tooltip>
         <TooltipTrigger asChild>
-          <span
-            role="img"
+          <a
+            href={siteConfig.links.decisionLoggingDocs}
+            target="_blank"
+            rel="noopener noreferrer"
             aria-label={label}
-            className={cn("inline-flex items-center", className)}
             aria-busy={isPending}
+            className={cn(
+              "focus-visible:ring-ring inline-flex items-center rounded-sm outline-hidden focus-visible:ring-2",
+              className,
+            )}
           >
             <Icon
+              aria-hidden="true"
               className={cn(
                 "size-4",
                 colorClass,
@@ -214,17 +219,9 @@ function JobVerificationBadgeBase({
                   : undefined,
               )}
             />
-          </span>
+          </a>
         </TooltipTrigger>
-        <TooltipContent>
-          <Link
-            href={siteConfig.links.decisionLoggingDocs}
-            target="_blank"
-            rel="noreferrer noopener"
-          >
-            {label}
-          </Link>
-        </TooltipContent>
+        <TooltipContent>{label}</TooltipContent>
       </Tooltip>
     </span>
   );

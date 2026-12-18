@@ -3,7 +3,7 @@
 import type { CoworkerWorkspaceAccess } from "@sokosumi/core-client";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   AsyncSearchCombobox,
@@ -56,13 +56,14 @@ export function CoworkerEarlyAccessForm({
     null,
   );
   const [isGranting, setIsGranting] = useState(false);
+  const grantingRef = useRef(false);
 
   const orgLabels = buildComboboxLabels(tOrg);
   const userLabels = buildComboboxLabels(tUser);
 
   async function handleGrant(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (disabled || isGranting) {
+    if (disabled || grantingRef.current || isGranting) {
       return;
     }
 
@@ -72,6 +73,7 @@ export function CoworkerEarlyAccessForm({
       return;
     }
 
+    grantingRef.current = true;
     setIsGranting(true);
     try {
       const result = await grantAdminCoworkerEarlyAccessAction({
@@ -89,7 +91,10 @@ export function CoworkerEarlyAccessForm({
       setSelectedUser(null);
       toast.success(t("success"));
       router.refresh();
+    } catch {
+      toast.error(t("error"));
     } finally {
+      grantingRef.current = false;
       setIsGranting(false);
     }
   }

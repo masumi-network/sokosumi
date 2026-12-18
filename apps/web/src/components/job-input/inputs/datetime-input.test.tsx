@@ -41,9 +41,10 @@ describe("DatetimeInput", () => {
       ),
     );
 
-    expect(
-      screen.getByRole("button", { name: "pickDateTime" }),
-    ).toBeInTheDocument();
+    const trigger = screen.getByRole("button", { name: "Start at *" });
+    expect(trigger).toBeInTheDocument();
+    expect(trigger).toHaveTextContent("pickDateTime");
+    expect(screen.getByLabelText("timeLabel")).toBeInTheDocument();
   });
 
   it("formats the date half with next-intl instead of the runtime locale", async () => {
@@ -69,8 +70,8 @@ describe("DatetimeInput", () => {
       ),
     );
 
-    expect(
-      screen.getByRole("button", { name: "formatted-date" }),
-    ).toBeInTheDocument();
+    const trigger = screen.getByRole("button", { name: "Start at *" });
+    expect(trigger).toBeInTheDocument();
+    expect(trigger).toHaveTextContent("formatted-date");
   });
 });

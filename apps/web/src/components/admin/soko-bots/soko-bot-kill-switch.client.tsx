@@ -4,7 +4,7 @@ import type { SokoBotAvailability } from "@sokosumi/core-client";
 import { Power, PowerOff } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useId, useState, useTransition } from "react";
+import { useId, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -29,35 +29,56 @@ import { setSokoBotAvailabilityAction } from "@/lib/actions/admin-soko-bots/acti
  */
 export function SokoBotKillSwitch({
   initial,
+  disabled = false,
 }: {
   initial: SokoBotAvailability;
+  disabled?: boolean;
 }) {
   const t = useTranslations("App.Admin.SokoBots.KillSwitch");
   const router = useRouter();
   const reasonId = useId();
   const [availability, setAvailability] = useState(initial);
+  const [prevInitial, setPrevInitial] = useState(initial);
   const [confirming, setConfirming] = useState(false);
   const [reason, setReason] = useState("");
   const [pending, startTransition] = useTransition();
+  const busyRef = useRef(false);
 
-  function toggle(disabled: boolean) {
+  if (
+    prevInitial.disabled !== initial.disabled ||
+    prevInitial.disabledReason !== initial.disabledReason ||
+    prevInitial.standupPaused !== initial.standupPaused
+  ) {
+    setPrevInitial(initial);
+    setAvailability(initial);
+  }
+
+  function toggle(nextDisabled: boolean) {
+    if (disabled || busyRef.current || pending) return;
+    busyRef.current = true;
     startTransition(async () => {
-      const result = await setSokoBotAvailabilityAction({
-        input: {
-          disabled,
-          ...(reason.trim() ? { reason: reason.trim() } : {}),
-        },
-      });
-      if (!result.ok) {
-        toast.error(result.error.message ?? t("error"));
-        return;
+      try {
+        const result = await setSokoBotAvailabilityAction({
+          input: {
+            disabled: nextDisabled,
+            ...(reason.trim() ? { reason: reason.trim() } : {}),
+          },
+        });
+        if (!result.ok) {
+          toast.error(result.error.message ?? t("error"));
+          return;
+        }
+        setAvailability(result.value);
+        setConfirming(false);
+        setReason("");
+        toast.success(nextDisabled ? t("disabled") : t("enabled"));
+        // The page places the two states differently; let it re-render.
+        router.refresh();
+      } catch {
+        toast.error(t("error"));
+      } finally {
+        busyRef.current = false;
       }
-      setAvailability(result.value);
-      setConfirming(false);
-      setReason("");
-      toast.success(disabled ? t("disabled") : t("enabled"));
-      // The page places the two states differently; let it re-render.
-      router.refresh();
     });
   }
 
@@ -72,7 +93,12 @@ export function SokoBotKillSwitch({
             })}
           </p>
         </div>
-        <Button size="sm" loading={pending} onClick={() => toggle(false)}>
+        <Button
+          size="sm"
+          disabled={disabled}
+          loading={pending}
+          onClick={() => toggle(false)}
+        >
           <Power aria-hidden className="size-4" />
           {t("enable")}
         </Button>
@@ -91,6 +117,7 @@ export function SokoBotKillSwitch({
         <Button
           variant="link"
           size="sm"
+          disabled={disabled}
           className="text-muted-foreground hover:text-foreground h-auto p-0 text-xs"
           onClick={() => setConfirming(true)}
         >
@@ -100,9 +127,11 @@ export function SokoBotKillSwitch({
 
       <Dialog
         open={confirming}
-        onOpenChange={(open) => !pending && setConfirming(open)}
+        onOpenChange={(open) =>
+          !pending && !busyRef.current && setConfirming(open)
+        }
       >
-        <DialogContent>
+        <DialogContent showCloseButton={!pending}>
           <DialogHeader>
             <DialogTitle>{t("confirmTitle")}</DialogTitle>
             <DialogDescription>{t("confirmDescription")}</DialogDescription>
@@ -112,6 +141,7 @@ export function SokoBotKillSwitch({
             <Input
               id={reasonId}
               value={reason}
+              disabled={pending}
               onChange={(event) => setReason(event.target.value)}
               placeholder={t("reasonPlaceholder")}
             />

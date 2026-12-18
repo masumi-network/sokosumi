@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { InputFieldSchemaType } from "@sokosumi/masumi/schemas";
 import type React from "react";
-import { useRef } from "react";
+import { useMemo, useRef } from "react";
 import { type SubmitHandler, useForm } from "react-hook-form";
 
 import { Form } from "@/components/ui/form";
@@ -39,7 +39,16 @@ export interface JobInputsFormBuilderProps {
   onValuesChange?: (values: JobInputsFormSchemaType) => void;
 }
 
-export function JobInputsFormBuilder({
+export function JobInputsFormBuilder(props: JobInputsFormBuilderProps) {
+  const schemaKey = useMemo(
+    () => JSON.stringify(props.inputFields),
+    [props.inputFields],
+  );
+
+  return <JobInputsFormBuilderContent key={schemaKey} {...props} />;
+}
+
+function JobInputsFormBuilderContent({
   inputFields,
   defaultValues,
   onSubmit,
@@ -82,27 +91,25 @@ export function JobInputsFormBuilder({
             console.error("Job input submission failed:", error);
           });
         }}
-        className="flex flex-1 flex-col"
+        className={cn("flex flex-1 flex-col gap-6", className)}
       >
-        <fieldset
-          disabled={isDisabled}
-          className={cn("flex flex-1 flex-col gap-6", className)}
-        >
+        <fieldset disabled={isDisabled} className="flex flex-1 flex-col">
           <div className="flex-1 space-y-6">
             {inputFields.map((jobInputSchema) => (
               <JobInput
                 key={jobInputSchema.id}
                 form={form}
                 jobInputSchema={jobInputSchema}
+                disabled={disabled}
               />
             ))}
           </div>
-          {renderFooter({
-            isSubmitting,
-            isValid,
-            reset: form.reset,
-          })}
         </fieldset>
+        {renderFooter({
+          isSubmitting,
+          isValid,
+          reset: form.reset,
+        })}
       </form>
     </Form>
   );

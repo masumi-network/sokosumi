@@ -349,6 +349,7 @@ interface ListedTool {
   description?: string;
   inputSchema?: { type?: string };
   annotations?: {
+    title?: string;
     readOnlyHint?: boolean;
     destructiveHint?: boolean;
     idempotentHint?: boolean;
@@ -362,6 +363,17 @@ interface ToolCallRpcResponse {
     content: Array<{ type: string; text: string }>;
   };
   error?: { code: number; message: string };
+}
+
+/** Every `description` string anywhere in a JSON Schema. */
+function collectSchemaDescriptions(schema: unknown): string[] {
+  if (Array.isArray(schema)) return schema.flatMap(collectSchemaDescriptions);
+  if (!schema || typeof schema !== "object") return [];
+  return Object.entries(schema).flatMap(([key, value]) =>
+    key === "description" && typeof value === "string"
+      ? [value]
+      : collectSchemaDescriptions(value),
+  );
 }
 
 async function rpcCall<T>(
@@ -567,6 +579,45 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
         /sokosumi/i,
       );
     }
+  });
+
+  // Claude's connector directory flags a tool without `annotations.title`.
+  it("titles every tool in its annotations, matching its human title", async () => {
+    const { data } = await rpcCall<{ result: { tools: ListedTool[] } }>(null, {
+      method: "tools/list",
+      params: {},
+    });
+    expect(data.result.tools).toHaveLength(EXPECTED_TOOL_NAMES.length);
+    for (const tool of data.result.tools) {
+      expect(tool.annotations?.title, tool.name).toBe(tool.title);
+    }
+  });
+
+  // Directory policy: a tool's description, and each of its parameter
+  // descriptions, talks only about that tool. Cross-tool guidance lives in
+  // the server instructions and the `skill://cuso/...` skills.
+  it("never names another tool in a tool or parameter description", async () => {
+    const { data } = await rpcCall<{
+      result: {
+        tools: Array<
+          ListedTool & { inputSchema?: unknown; outputSchema?: unknown }
+        >;
+      };
+    }>(null, { method: "tools/list", params: {} });
+    const mentions: string[] = [];
+    for (const tool of data.result.tools) {
+      const texts = [
+        tool.description ?? "",
+        ...collectSchemaDescriptions(tool.inputSchema),
+        ...collectSchemaDescriptions(tool.outputSchema),
+      ];
+      for (const text of texts) {
+        for (const name of text.match(/cuso_[a-z_]+/g) ?? []) {
+          if (name !== tool.name) mentions.push(`${tool.name} → ${name}`);
+        }
+      }
+    }
+    expect(mentions).toEqual([]);
   });
 
   it("dispatches all 43 registered tools with valid schemas through JSON-RPC without crashes", async () => {
@@ -1232,7 +1283,6 @@ describe("CMO.xyz views (MCP Apps, ADR 0083 and 0088)", () => {
     );
     expect(show?._meta?.ui?.resourceUri).toBe(CMO_MCP_UI.today.uri);
     expect(show?.annotations?.readOnlyHint).toBe(true);
-    expect(show?.description).toContain("cuso_get_status");
     // UI belongs to the show tool only: the data twin stays plain.
     expect(
       list.data.result.tools.find((tool) => tool.name === "cuso_get_status"),

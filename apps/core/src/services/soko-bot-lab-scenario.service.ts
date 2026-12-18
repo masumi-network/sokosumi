@@ -1,6 +1,7 @@
 import {
   SOKO_BOT_SYSTEM_SCHEDULES,
   type SokoBotScenario,
+  sokoBotSystemSchedulePrompt,
 } from "@sokosumi/soko-bot";
 import {
   delegationJobReadInclude,
@@ -17,6 +18,7 @@ import { sokoBotControlPlane } from "@/services/soko-bot-control-plane.service";
 import { buildIngestDeltaMessageForBot } from "@/services/soko-bot-ingest.service";
 import { simulateSokoBotTaskEvent } from "@/services/soko-bot-lab.service";
 import { buildSystemBeatMessage } from "@/services/soko-bot-proactive.service";
+import { checkedDreamPrompt } from "@/services/soko-bot-scheduled-beat.service";
 
 /**
  * Starting and reading a behaviour scenario's turn, shared by the headless
@@ -54,6 +56,11 @@ async function reconciled(started: {
   return started.turnId;
 }
 
+function labDreamPrompt(): string | null {
+  const dream = SOKO_BOT_SYSTEM_SCHEDULES.find((s) => s.key === "dreaming");
+  return dream ? sokoBotSystemSchedulePrompt(dream, false) : null;
+}
+
 export async function startLabScenarioTurn(
   scenario: LabScenario,
   owner: LabScenarioOwner,
@@ -69,6 +76,7 @@ export async function startLabScenarioTurn(
         workspaceId: true,
         ingestTimezone: true,
         followWholeBoard: true,
+        versionId: true,
       },
     });
     const beat = scenario.trigger.beat;
@@ -83,9 +91,15 @@ export async function startLabScenarioTurn(
                 workspaceId: bot.workspaceId,
                 ingestTimezone: bot.ingestTimezone,
                 followWholeBoard: bot.followWholeBoard,
+                versionId: bot.versionId,
               },
               key: beat,
               prompt:
+                // The dream as the schedule sends it, goal owners included.
+                (beat === "dreaming"
+                  ? (checkedDreamPrompt({ ...bot, userId: owner.bot.userId }) ??
+                    labDreamPrompt())
+                  : null) ??
                 SOKO_BOT_SYSTEM_SCHEDULES.find((s) => s.key === beat)?.prompt ??
                 "Daily stand-up.",
               now: new Date(),

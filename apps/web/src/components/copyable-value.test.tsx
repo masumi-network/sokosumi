@@ -75,4 +75,14 @@ describe("CopyableValue", () => {
 
     expect(screen.getByTestId("copy-icon")).toBeInTheDocument();
   });
+
+  it("omits type='button' and size-9 when rendering the trigger asChild", () => {
+    render(<CopyableValue value="org-slug" renderButtonAsChild />);
+
+    const trigger = screen.getByRole("button", { name: "Copy" });
+    expect(trigger.tagName).toBe("SPAN");
+    expect(trigger).not.toHaveAttribute("type");
+    expect(trigger).not.toHaveClass("size-9");
+    expect(trigger).toHaveClass("size-10");
+  });
 });

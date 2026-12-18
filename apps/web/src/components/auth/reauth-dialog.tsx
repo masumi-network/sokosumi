@@ -4,7 +4,7 @@ import type { Account } from "@sokosumi/utils";
 import { Mail } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { EmailCodeForm } from "@/components/auth/email-code-form";
 import { useAuthCaptcha } from "@/components/auth-captcha";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useLatestRef } from "@/hooks/effects/use-latest-ref";
 import { authClient, useSession } from "@/lib/auth/auth.client";
 import {
   discardRetiredAblyRealtimeClientAfterSignIn,
@@ -73,6 +74,22 @@ export function ReauthDialog({
     message: string;
   } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submitInFlightRef = useRef(false);
+  const [wasOpen, setWasOpen] = useState(open);
+  const [sessionId, setSessionId] = useState(0);
+
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    setSessionId((id) => id + 1);
+    if (open) {
+      setPassword("");
+      setError(null);
+      setEmailCodeSentAt(null);
+    }
+  }
+
+  const openRef = useLatestRef(open);
+  const sessionIdRef = useLatestRef(sessionId);
 
   // Empty until `useSession` resolves, which is why Confirm stays disabled.
   const email = session?.user.email ?? "";
@@ -104,7 +121,7 @@ export function ReauthDialog({
     !hasPasswordAccount && socialProviders.length === 0 && !canUseEmailCode;
 
   const handleOpenChange = (nextOpen: boolean) => {
-    if (isSubmitting) {
+    if (isSubmitting || submitInFlightRef.current) {
       return;
     }
 
@@ -119,6 +136,9 @@ export function ReauthDialog({
 
   const handlePasswordSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (submitInFlightRef.current) return;
+    const requestSessionId = sessionIdRef.current;
+    submitInFlightRef.current = true;
     setIsSubmitting(true);
     setError(null);
 
@@ -134,6 +154,10 @@ export function ReauthDialog({
         }),
       );
 
+      if (!openRef.current || sessionIdRef.current !== requestSessionId) {
+        return;
+      }
+
       if (!result) return;
 
       if (result.error) {
@@ -147,19 +171,24 @@ export function ReauthDialog({
         return;
       }
 
-      setPassword("");
       finishReauthentication();
     } catch {
+      if (!openRef.current || sessionIdRef.current !== requestSessionId) {
+        return;
+      }
       setError({ fromPassword: true, message: t("passwordError") });
     } finally {
+      submitInFlightRef.current = false;
       setIsSubmitting(false);
     }
   };
 
   /** Both in-place paths end here: the document stays, the session is new. */
   const finishReauthentication = () => {
-    // A code may have been sent before the viewer chose the password instead.
-    // Leaving its field up would ask for a stale code next time.
+    // Clear password, error, and any pending code field so reopening starts
+    // clean even when a viewer switched paths after a failed attempt.
+    setPassword("");
+    setError(null);
     setEmailCodeSentAt(null);
     // This path keeps the document, so a client the Ably singleton retired
     // for the lost session would outlive the session that lost it.
@@ -169,6 +198,9 @@ export function ReauthDialog({
   };
 
   const handleEmailCodeSend = async () => {
+    if (submitInFlightRef.current) return;
+    const requestSessionId = sessionIdRef.current;
+    submitInFlightRef.current = true;
     setIsSubmitting(true);
     setError(null);
 
@@ -180,6 +212,10 @@ export function ReauthDialog({
           type: "sign-in",
         }),
       );
+
+      if (!openRef.current || sessionIdRef.current !== requestSessionId) {
+        return;
+      }
 
       if (!result) return;
 
@@ -196,23 +232,44 @@ export function ReauthDialog({
 
       setEmailCodeSentAt(Date.now());
     } catch {
+      if (!openRef.current || sessionIdRef.current !== requestSessionId) {
+        return;
+      }
       setError({ fromPassword: false, message: t("emailCodeError") });
     } finally {
+      submitInFlightRef.current = false;
       setIsSubmitting(false);
     }
   };
 
   const handleEmailCodeSubmit = async (code: string) => {
-    const result = await authClient.signIn.emailOtp({ email, otp: code });
-    if (result.error) {
-      return result.error;
+    if (submitInFlightRef.current) {
+      return { message: t("emailCodeError") };
     }
+    const requestSessionId = sessionIdRef.current;
+    submitInFlightRef.current = true;
+    setIsSubmitting(true);
+    try {
+      const result = await authClient.signIn.emailOtp({ email, otp: code });
+      if (!openRef.current || sessionIdRef.current !== requestSessionId) {
+        return undefined;
+      }
+      if (result.error) {
+        return result.error;
+      }
 
-    finishReauthentication();
-    return undefined;
+      finishReauthentication();
+      return undefined;
+    } finally {
+      submitInFlightRef.current = false;
+      setIsSubmitting(false);
+    }
   };
 
   const handleSocialSubmit = async (provider: SocialProvider) => {
+    if (submitInFlightRef.current) return;
+    const requestSessionId = sessionIdRef.current;
+    submitInFlightRef.current = true;
     setIsSubmitting(true);
     setError(null);
 
@@ -221,6 +278,10 @@ export function ReauthDialog({
         provider,
         callbackURL: getAbsoluteAuthRedirectUrl(pathname),
       });
+
+      if (!openRef.current || sessionIdRef.current !== requestSessionId) {
+        return;
+      }
 
       if (result.error) {
         // No terms branch here: Core's after-hook needs a new session, and
@@ -231,10 +292,14 @@ export function ReauthDialog({
         });
       }
     } catch {
+      if (!openRef.current || sessionIdRef.current !== requestSessionId) {
+        return;
+      }
       setError({ fromPassword: false, message: t("socialError") });
     } finally {
       // A successful start navigates away, so this only matters when it does
       // not: without it the dialog stays locked and cannot be closed.
+      submitInFlightRef.current = false;
       setIsSubmitting(false);
     }
   };

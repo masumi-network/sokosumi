@@ -235,7 +235,10 @@ export function deriveCmoMcpStage(overview: CmoOverview): CmoMcpStage {
   return "active";
 }
 
-function nextActionForStage(stage: CmoMcpStage, overview: CmoOverview): string {
+export function nextActionForStage(
+  stage: CmoMcpStage,
+  overview: CmoOverview,
+): string {
   switch (stage) {
     case "awaiting_subscription":
       return "Share the Polar checkout URL with the owner (or call cuso_get_checkout_link) and wait with cuso_wait(target='subscription').";
@@ -252,6 +255,11 @@ function nextActionForStage(stage: CmoMcpStage, overview: CmoOverview): string {
     case "strategy_ready":
       return "Review the strategy and open assumptions with the owner, then call cuso_strategy_approve(strategyId=...) to issue a single-use human approval link.";
     case "producing":
+      if (
+        overview.production.state === "planning" &&
+        overview.production.retryAt
+      )
+        return `Cuso could not plan every post of the month yet and tries the rest again at ${overview.production.retryAt}. Nothing is needed from the owner; call cuso_wait(target='production') after that time.`;
       return "Cuso is writing posts and generating visuals for the month. Call cuso_wait(target='production') or connect channels via cuso_connect_channel.";
     case "active":
       return overview.drafts.length > 0

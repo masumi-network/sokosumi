@@ -1,6 +1,6 @@
 import type { EvalRunListItem } from "@sokosumi/core-client";
 import Link from "next/link";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import {
   HOLDER_CLASS,
   HOLDER_ITEM_CLASS,
@@ -35,6 +35,7 @@ export function EvalTrend({
   runs: EvalRunListItem[];
 }) {
   const t = useTranslations("App.Admin.Evals");
+  const formatter = useFormatter();
   const daily = runs
     .filter(
       (run) =>
@@ -50,7 +51,7 @@ export function EvalTrend({
       <div className="flex items-baseline justify-between gap-2">
         <h2 className="text-sm font-medium">{t(`Suite.${suite}`)}</h2>
         <p className="text-2xl font-semibold tabular-nums">
-          {formatPassRate(latest?.scores[suite]?.passRate)}
+          {formatPassRate(latest?.scores[suite]?.passRate, formatter)}
         </p>
       </div>
       {daily.length === 0 ? (
@@ -71,7 +72,7 @@ export function EvalTrend({
                 <Link
                   href={adminEvalRunHref(run.id)}
                   title={t("trendBarTitle", {
-                    rate: formatPassRate(rate),
+                    rate: formatPassRate(rate, formatter),
                     passed: score?.passed ?? 0,
                     scored: score?.scored ?? 0,
                   })}

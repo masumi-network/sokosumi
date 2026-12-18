@@ -103,25 +103,32 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
     slideTimer.cancel();
     const seq = ++loadSeqRef.current;
     startRefresh(async () => {
-      const result = await fetchAdminCmoReviewQueueAction({
-        input: {
-          limit: 50,
-          ...(projectId ? { projectId } : {}),
-          ...(provider ? { provider } : {}),
-        },
-      });
-      if (seq !== loadSeqRef.current) return;
-      if (!result.ok) {
-        if (showToastOnError) {
-          toast.error(result.error.message || t("loadFailed"));
+      try {
+        const result = await fetchAdminCmoReviewQueueAction({
+          input: {
+            limit: 50,
+            ...(projectId ? { projectId } : {}),
+            ...(provider ? { provider } : {}),
+          },
+        });
+        if (seq !== loadSeqRef.current) return;
+        if (!result.ok) {
+          if (showToastOnError) {
+            toast.error(result.error.message || t("loadFailed"));
+          }
+          return;
         }
-        return;
+        setItems(result.value.items);
+        setTotalPending(result.value.totalPending);
+        setProjects(result.value.projects);
+        setMode("review");
+        setSlideDir(null);
+      } catch {
+        if (seq !== loadSeqRef.current) return;
+        if (showToastOnError) {
+          toast.error(t("loadFailed"));
+        }
       }
-      setItems(result.value.items);
-      setTotalPending(result.value.totalPending);
-      setProjects(result.value.projects);
-      setMode("review");
-      setSlideDir(null);
     });
   }
 
@@ -186,6 +193,8 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
         if (seq === loadSeqRef.current) {
           advanceCard("right", postId, projectId);
         }
+      } catch {
+        toast.error(t("approveFailed"));
       } finally {
         inFlightRef.current = false;
       }
@@ -226,6 +235,8 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
         if (seq === loadSeqRef.current) {
           advanceCard("right", postId, projectId);
         }
+      } catch {
+        toast.error(t("rewriteFailed"));
       } finally {
         inFlightRef.current = false;
       }
@@ -267,6 +278,8 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
         if (seq === loadSeqRef.current) {
           advanceCard("left", postId, projectId);
         }
+      } catch {
+        toast.error(t("regenerateFailed"));
       } finally {
         inFlightRef.current = false;
       }
@@ -283,7 +296,16 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
     loadQueue(selectedProjectId, provider);
   }
 
+  function handleResetFilters() {
+    setSelectedProjectId(null);
+    setSelectedProvider(null);
+    loadQueue(null, null);
+  }
+
   useEventListener("window", "keydown", (event: KeyboardEvent) => {
+    if (event.isComposing || event.keyCode === 229) {
+      return;
+    }
     if (!current || inFlightRef.current || isMutating || slideDir !== null) {
       return;
     }
@@ -391,7 +413,7 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
         {/* Workspace & Channel filter pills */}
         {(projects.length > 0 || selectedProjectId || selectedProvider) && (
           <div className="mt-4 flex flex-col gap-3 border-t border-border pt-4">
-            {projects.length > 0 && (
+            {(projects.length > 0 || selectedProjectId !== null) && (
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-muted-foreground mr-1 text-xs font-medium">
                   {t("filters.workspaces")}
@@ -399,7 +421,8 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
                 <Button
                   type="button"
                   size="sm"
-                  variant={selectedProjectId === null ? "default" : "outline"}
+                  aria-pressed={selectedProjectId === null}
+                  variant={selectedProjectId === null ? "secondary" : "outline"}
                   onClick={() => handleSelectProject(null)}
                 >
                   {t("filters.allWorkspaces")}
@@ -409,9 +432,10 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
                     key={project.projectId}
                     type="button"
                     size="sm"
+                    aria-pressed={selectedProjectId === project.projectId}
                     variant={
                       selectedProjectId === project.projectId
-                        ? "default"
+                        ? "secondary"
                         : "outline"
                     }
                     onClick={() => handleSelectProject(project.projectId)}
@@ -432,7 +456,8 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
               <Button
                 type="button"
                 size="sm"
-                variant={selectedProvider === null ? "default" : "outline"}
+                aria-pressed={selectedProvider === null}
+                variant={selectedProvider === null ? "secondary" : "outline"}
                 onClick={() => handleSelectProvider(null)}
               >
                 {t("filters.allChannels")}
@@ -442,8 +467,9 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
                   key={provider}
                   type="button"
                   size="sm"
+                  aria-pressed={selectedProvider === provider}
                   variant={
-                    selectedProvider === provider ? "default" : "outline"
+                    selectedProvider === provider ? "secondary" : "outline"
                   }
                   onClick={() => handleSelectProvider(provider)}
                 >
@@ -490,7 +516,7 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
                 data-testid="cmo-review-card"
                 className={cn(
                   HOLDER_ITEM_CLASS,
-                  "bg-card relative z-10 overflow-hidden rounded-xl shadow-sm transition-[transform,opacity] duration-200",
+                  "bg-card relative z-10 overflow-hidden rounded-xl shadow-sm transition-[transform,opacity] duration-200 motion-reduce:transition-none motion-reduce:transform-none",
                   slideDir === "right" && "translate-x-16 rotate-2 opacity-0",
                   slideDir === "left" && "-translate-x-16 -rotate-2 opacity-0",
                 )}
@@ -661,7 +687,7 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
                                 aria-pressed={regenTarget === targetOption}
                                 variant={
                                   regenTarget === targetOption
-                                    ? "default"
+                                    ? "secondary"
                                     : "outline"
                                 }
                                 onClick={() => setRegenTarget(targetOption)}
@@ -788,15 +814,27 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
                 {t("emptyDescription")}
               </p>
             </div>
-            <Button
-              type="button"
-              variant="outline"
-              loading={isRefreshing}
-              onClick={() => loadQueue(selectedProjectId, selectedProvider)}
-            >
-              <RefreshCw className="size-4" aria-hidden />
-              {t("checkAgain")}
-            </Button>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {selectedProjectId || selectedProvider ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={isRefreshing}
+                  onClick={handleResetFilters}
+                >
+                  {t("filters.resetFilters")}
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                variant="outline"
+                loading={isRefreshing}
+                onClick={() => loadQueue(selectedProjectId, selectedProvider)}
+              >
+                <RefreshCw className="size-4" aria-hidden />
+                {t("checkAgain")}
+              </Button>
+            </div>
           </div>
         )}
       </section>

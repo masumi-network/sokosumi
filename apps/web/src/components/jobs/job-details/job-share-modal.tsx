@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, Globe, Lock } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -43,10 +43,17 @@ export default function JobShareModal({
   const router = useRouter();
   const queryClient = useQueryClient();
   const [isLoading, setIsLoading] = useState(false);
+  const isSubmittingRef = useRef(false);
   const isClient = useIsClient();
 
-  // Derive share state from job data - these will be reset via handleOnOpenChange
+  const shareSyncKey = `${open ? "1" : "0"}:${job.id}:${job.share?.token ?? ""}:${job.share?.allowSearchIndexing ?? ""}`;
+  const [prevShareSyncKey, setPrevShareSyncKey] = useState(shareSyncKey);
   const [jobShare, setJobShare] = useState<JobShare | null>(job.share ?? null);
+
+  if (prevShareSyncKey !== shareSyncKey) {
+    setPrevShareSyncKey(shareSyncKey);
+    setJobShare(job.share ?? null);
+  }
 
   const link =
     isClient && jobShare?.token
@@ -73,16 +80,12 @@ export default function JobShareModal({
     });
   }
 
-  const handleOnOpenChange = (open: boolean) => {
+  const handleOnOpenChange = (nextOpen: boolean) => {
     if (isLoading) {
       return;
     }
 
-    // When opening the modal, reset state to match current job data
-    if (open) {
-      setJobShare(job.share);
-    }
-    onOpenChange(open);
+    onOpenChange(nextOpen);
   };
 
   function handleShareError(error: unknown, fallback = t("Error.share")) {
@@ -113,10 +116,11 @@ export default function JobShareModal({
   }
 
   const handleTogglePublicShare = async () => {
-    if (jobShare?.token) {
+    if (isSubmittingRef.current || isLoading || jobShare?.token) {
       return;
     }
 
+    isSubmittingRef.current = true;
     setIsLoading(true);
     try {
       const nextJobShare = await coreClient.putJobShare(job.id, {
@@ -127,6 +131,7 @@ export default function JobShareModal({
     } catch (error) {
       handleShareError(error);
     } finally {
+      isSubmittingRef.current = false;
       setIsLoading(false);
     }
   };
@@ -135,10 +140,11 @@ export default function JobShareModal({
     v: boolean | "indeterminate",
   ) => {
     const checked = v === true;
-    if (!jobShare || isLoading) {
+    if (!jobShare || isSubmittingRef.current || isLoading) {
       return;
     }
 
+    isSubmittingRef.current = true;
     setIsLoading(true);
     // The box shows the choice at once and goes back if the save fails.
     const chosen = { ...jobShare, allowSearchIndexing: checked };
@@ -158,15 +164,17 @@ export default function JobShareModal({
       // Say the box went back only when Core did not answer.
       handleShareError(error, answered ? undefined : t("Error.searchIndexing"));
     } finally {
+      isSubmittingRef.current = false;
       setIsLoading(false);
     }
   };
 
   const handleRemoveSharePerJob = async () => {
-    if (!jobShare?.token) {
+    if (isSubmittingRef.current || isLoading || !jobShare?.token) {
       return;
     }
 
+    isSubmittingRef.current = true;
     setIsLoading(true);
     try {
       await coreClient.deleteJobShare(job.id);
@@ -175,6 +183,7 @@ export default function JobShareModal({
     } catch (error) {
       handleShareError(error);
     } finally {
+      isSubmittingRef.current = false;
       setIsLoading(false);
     }
   };
@@ -193,7 +202,14 @@ export default function JobShareModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOnOpenChange}>
-      <DialogContent className="max-h-none w-full max-w-lg! border-none bg-transparent p-0 outline-hidden md:w-[80vw] [&>button]:hidden">
+      <DialogContent
+        onEscapeKeyDown={(event) => {
+          if (isLoading) {
+            event.preventDefault();
+          }
+        }}
+        className="max-h-none w-full max-w-lg! border-none bg-transparent p-0 outline-hidden md:w-[80vw] [&>button]:hidden"
+      >
         <ScrollArea className="max-h-dvh md:max-h-[90dvh]">
           <div className="bg-background min-h-dvh w-full space-y-4 rounded-none p-4 md:min-h-auto md:w-lg md:rounded-xl md:p-8">
             <DialogTitle className="text-xl font-light">
@@ -296,6 +312,7 @@ export default function JobShareModal({
             <div className="flex justify-end">
               <Button
                 variant="secondary"
+                disabled={isLoading}
                 onClick={() => handleOnOpenChange(false)}
               >
                 {t("close")}

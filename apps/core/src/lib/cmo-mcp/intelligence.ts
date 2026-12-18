@@ -351,6 +351,7 @@ export function registerCmoMcpIntelligenceSurface(
         projectId: z.string().uuid(),
       }),
       annotations: {
+        title: "List Trend Radar watched accounts",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -418,6 +419,7 @@ export function registerCmoMcpIntelligenceSurface(
           .describe("Watchlist source ID. Required for action='remove'."),
       }),
       annotations: {
+        title: "Add or remove Trend Radar watched accounts",
         readOnlyHint: false,
         destructiveHint: true,
         idempotentHint: false,
@@ -519,6 +521,7 @@ export function registerCmoMcpIntelligenceSurface(
           ),
       }),
       annotations: {
+        title: "Read Trend Radar breakouts and rising formats",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -575,6 +578,7 @@ export function registerCmoMcpIntelligenceSurface(
         postId: z.string().uuid(),
       }),
       annotations: {
+        title: "Read one Trend Radar breakout post detail",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -631,6 +635,7 @@ export function registerCmoMcpIntelligenceSurface(
         projectId: z.string().uuid(),
       }),
       annotations: {
+        title: "Refresh Trend Radar watchlist accounts",
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: false,
@@ -735,6 +740,7 @@ export function registerCmoMcpIntelligenceSurface(
           ),
       }),
       annotations: {
+        title: "Read tracked competitors or weekly moves",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -813,6 +819,7 @@ export function registerCmoMcpIntelligenceSurface(
           .describe("Tracked competitor ID. Required when action='remove'."),
       }),
       annotations: {
+        title: "Add or remove a tracked competitor",
         readOnlyHint: false,
         destructiveHint: true,
         idempotentHint: false,
@@ -889,6 +896,7 @@ export function registerCmoMcpIntelligenceSurface(
           ),
       }),
       annotations: {
+        title: "Read SEO audit, Search Console, and articles",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -956,6 +964,7 @@ export function registerCmoMcpIntelligenceSurface(
           ),
       }),
       annotations: {
+        title: "Run SEO keyword search or request SEO drafts",
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: false,
@@ -1031,6 +1040,7 @@ export function registerCmoMcpIntelligenceSurface(
         projectId: z.string().uuid(),
       }),
       annotations: {
+        title: "Get Polar billing customer portal link",
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: false,

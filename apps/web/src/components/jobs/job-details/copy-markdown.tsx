@@ -29,11 +29,13 @@ export default function CopyMarkdown({
 
   return (
     <Button
+      type="button"
       variant="ghost"
       size="icon"
       onClick={copyToClipboard}
       className={cn("text-muted-foreground", className)}
       title={t("copy")}
+      aria-label={t("copy")}
     >
       <Copy className="size-4" />
     </Button>

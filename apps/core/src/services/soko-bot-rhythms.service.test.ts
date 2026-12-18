@@ -319,6 +319,103 @@ describe("dreaming", () => {
     expect(await dream()).toEqual({ lines: [], skip: true });
   });
 
+  describe("the rule lists of a dream that checks rules", () => {
+    const rules = {
+      markdown: [
+        "# Soko Bot memory",
+        "## Decisions",
+        "- When posting on X, add three hashtags. [unconfirmed since 2026-09-15]",
+        "- When asked for a summary, keep it short. [unconfirmed since 2026-10-20]",
+        "- When the owner asks for meeting notes, send them as bullet points. [confirmed ×4, last 2026-09-01]",
+        "- A rule from before rules carried evidence.",
+      ].join("\n"),
+    };
+    const chat = turn({
+      userMessage: "Please send me the meeting notes from today.",
+      finalAnswer: "Here are the notes as bullet points.",
+    });
+    /** The chats of the day, and the nights a checked dream ran. */
+    const happened = (reviews: number, chats: unknown[]) =>
+      turnFindManyMock.mockImplementation(
+        async ({ where }: { where: { classifierVersion?: string } }) =>
+          where.classifierVersion
+            ? Array.from({ length: reviews }, (_, index) => ({
+                createdAt: new Date(
+                  Date.parse("2026-09-16T03:00:00.000Z") + index * DAY,
+                ),
+              }))
+            : chats,
+      );
+    const DAY = 24 * 60 * 60 * 1_000;
+    const checked = async () =>
+      await buildRhythmPacket({
+        key: "dreaming",
+        bot: { ...bot, versionId: "v46" },
+        now,
+        dayStart: new Date("2026-11-01T00:00:00.000Z"),
+      });
+
+    it("never wakes a dream for a rule's age alone", async () => {
+      memoryFindFirstMock.mockResolvedValue(rules);
+      happened(40, []);
+      expect(await checked()).toEqual({ lines: [], skip: true });
+    });
+
+    it("lists a rule 30 reviews passed over, and the rules the chats touched", async () => {
+      memoryFindFirstMock.mockResolvedValue(rules);
+      happened(40, [chat]);
+      const text = (await checked()).lines.join("\n");
+      const unseen = text.split("## Rules not seen at work for a long time")[1];
+      expect(unseen).toContain("three hashtags");
+      expect(unseen).not.toContain("keep it short");
+      expect(unseen).not.toContain("meeting notes");
+      expect(unseen).not.toContain("before rules carried evidence");
+      const touched = text
+        .split("## Saved rules the chats may have touched")[1]
+        ?.split("##")[0];
+      expect(touched).toContain("meeting notes, send them as bullet points");
+      expect(touched).not.toContain("hashtags");
+      // Only this bot's completed dreams on a checking version count.
+      const reviews = turnFindManyMock.mock.calls
+        .map(([args]) => args.where)
+        .find((where) => where.classifierVersion);
+      expect(reviews).toMatchObject({
+        source: "SCHEDULE",
+        status: "COMPLETED",
+        classification: { path: ["systemKey"], equals: "dreaming" },
+      });
+      expect(reviews.versionId.in).toEqual(
+        expect.arrayContaining(["v46", "cmo-v41"]),
+      );
+      expect(reviews.versionId.in).not.toContain("v45");
+    });
+
+    it("lists no rule as unseen after an idle gap, whatever the calendar says", async () => {
+      memoryFindFirstMock.mockResolvedValue(rules);
+      // Six weeks since the rule was saved, ten reviews in them.
+      happened(10, [chat]);
+      expect((await checked()).lines.join("\n")).not.toContain(
+        "Rules not seen at work",
+      );
+    });
+
+    it("adds neither list for a version that does not check rules", async () => {
+      memoryFindFirstMock.mockResolvedValue(rules);
+      happened(40, [chat]);
+      const text = (await dream()).lines.join("\n");
+      expect(text).not.toContain("Rules not seen at work");
+      expect(text).not.toContain("Saved rules the chats may have touched");
+    });
+  });
+
+  it("never lists a rule for a memory without evidence", async () => {
+    memoryFindFirstMock.mockResolvedValue({
+      markdown:
+        "# Soko Bot memory\n\n## Decisions\n- When asked for a summary, keep it short.\n",
+    });
+    expect(await dream()).toEqual({ lines: [], skip: true });
+  });
+
   it("sleeps when only scheduled and inbox turns ran, last night's dream included", async () => {
     turnFindManyMock.mockResolvedValue([
       turn({ source: "SCHEDULE", userMessage: "Dreaming." }),

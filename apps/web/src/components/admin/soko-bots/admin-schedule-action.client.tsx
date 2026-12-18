@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useId, useState, useTransition } from "react";
+import { useId, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -41,37 +41,46 @@ export function AdminScheduleAction({
   const [operationId, setOperationId] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [isPending, startTransition] = useTransition();
+  const busyRef = useRef(false);
   const label =
     action === "RETRY_SCHEDULE_RUN" ? t("retryRun") : t("disableSchedule");
 
   function close() {
-    if (isPending) return;
+    if (isPending || busyRef.current) return;
     setOpen(false);
     setOperationId(null);
     setReason("");
   }
 
   function handleConfirm() {
+    if (busyRef.current || isPending) return;
+    busyRef.current = true;
     startTransition(async () => {
-      const result = await performAdminSokoBotAction({
-        input: {
-          sokoBotId,
-          action,
-          targetId,
-          reason: reason.trim(),
-          operationId: operationId ?? newOperationId(),
-        },
-      });
-      if (!result.ok) {
-        // Same operationId on retry keeps Core idempotent.
-        toast.error(result.error.message ?? t("actionError"));
-        return;
+      try {
+        const result = await performAdminSokoBotAction({
+          input: {
+            sokoBotId,
+            action,
+            targetId,
+            reason: reason.trim(),
+            operationId: operationId ?? newOperationId(),
+          },
+        });
+        if (!result.ok) {
+          // Same operationId on retry keeps Core idempotent.
+          toast.error(result.error.message ?? t("actionError"));
+          return;
+        }
+        toast.success(t("actionDone"));
+        setOpen(false);
+        setOperationId(null);
+        setReason("");
+        router.refresh();
+      } catch {
+        toast.error(t("actionError"));
+      } finally {
+        busyRef.current = false;
       }
-      toast.success(t("actionDone"));
-      setOpen(false);
-      setOperationId(null);
-      setReason("");
-      router.refresh();
     });
   }
 
@@ -96,7 +105,7 @@ export function AdminScheduleAction({
           else close();
         }}
       >
-        <DialogContent>
+        <DialogContent showCloseButton={!isPending}>
           <DialogHeader>
             <DialogTitle>{label}</DialogTitle>
             <DialogDescription>{t("actionDescription")}</DialogDescription>
@@ -107,6 +116,7 @@ export function AdminScheduleAction({
               id={reasonId}
               value={reason}
               onChange={(event) => setReason(event.target.value)}
+              disabled={isPending}
               maxLength={500}
               rows={3}
               required

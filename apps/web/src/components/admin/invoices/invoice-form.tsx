@@ -83,6 +83,7 @@ export function InvoiceForm({ prices }: InvoiceFormProps) {
   const [expiryDaysInput, setExpiryDaysInput] = useState("");
   const [priceId, setPriceId] = useState(defaultPriceId);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [billingDetails, setBillingDetails] =
     useState<StripeCustomerBillingDetails | null>(null);
   const [isBillingLoading, setIsBillingLoading] = useState(false);
@@ -137,6 +138,11 @@ export function InvoiceForm({ prices }: InvoiceFormProps) {
         return;
       }
       setBillingDetails(result.value);
+    } catch {
+      if (loadId !== billingLoadIdRef.current) {
+        return;
+      }
+      setBillingLoadError(t("Form.billingLoadError"));
     } finally {
       if (loadId === billingLoadIdRef.current) {
         setIsBillingLoading(false);
@@ -145,6 +151,9 @@ export function InvoiceForm({ prices }: InvoiceFormProps) {
   }
 
   function handleTargetTypeChange(value: string) {
+    if (submittingRef.current || isSubmitting) {
+      return;
+    }
     const nextTargetType = value as InvoiceTargetType;
     setTargetType(nextTargetType);
     clearBillingState();
@@ -175,7 +184,7 @@ export function InvoiceForm({ prices }: InvoiceFormProps) {
   }
 
   function handleRefreshBilling() {
-    if (!selectedTargetId) {
+    if (submittingRef.current || isSubmitting || !selectedTargetId) {
       return;
     }
     void loadRecipientBillingDetails(targetType, selectedTargetId, {
@@ -185,6 +194,9 @@ export function InvoiceForm({ prices }: InvoiceFormProps) {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submittingRef.current || isSubmitting) {
+      return;
+    }
 
     const targetId = targetType === "user" ? selectedUser?.id : selectedOrg?.id;
     if (!targetId) {
@@ -192,8 +204,8 @@ export function InvoiceForm({ prices }: InvoiceFormProps) {
       return;
     }
 
-    if (!hasCompleteBilling) {
-      toast.error(t("Form.billingIncomplete"));
+    if (isBillingLoading || billingLoadError !== null || !hasCompleteBilling) {
+      toast.error(billingLoadError ?? t("Form.billingIncomplete"));
       return;
     }
 
@@ -215,6 +227,7 @@ export function InvoiceForm({ prices }: InvoiceFormProps) {
       return;
     }
 
+    submittingRef.current = true;
     setIsSubmitting(true);
     try {
       const result = await createAdminInvoiceAction({
@@ -230,7 +243,10 @@ export function InvoiceForm({ prices }: InvoiceFormProps) {
       }
       toast.success(t("Form.createSuccess"));
       router.push(`/admin/invoices/${result.value.invoiceId}`);
+    } catch {
+      toast.error(t("Form.createError"));
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   }
@@ -241,10 +257,12 @@ export function InvoiceForm({ prices }: InvoiceFormProps) {
         <Label htmlFor="target">{t("Form.Fields.target")}</Label>
         <Tabs value={targetType} onValueChange={handleTargetTypeChange}>
           <TabsList>
-            <TabsTrigger value="organization">
+            <TabsTrigger value="organization" disabled={isSubmitting}>
               {t("Form.Tabs.organization")}
             </TabsTrigger>
-            <TabsTrigger value="user">{t("Form.Tabs.user")}</TabsTrigger>
+            <TabsTrigger value="user" disabled={isSubmitting}>
+              {t("Form.Tabs.user")}
+            </TabsTrigger>
           </TabsList>
         </Tabs>
         {targetType === "organization" ? (
@@ -264,6 +282,7 @@ export function InvoiceForm({ prices }: InvoiceFormProps) {
               </span>
             )}
             labels={orgLabels}
+            disabled={isSubmitting}
           />
         ) : (
           <AsyncSearchCombobox<AdminUserOption>
@@ -282,6 +301,7 @@ export function InvoiceForm({ prices }: InvoiceFormProps) {
               </span>
             )}
             labels={userLabels}
+            disabled={isSubmitting}
           />
         )}
       </div>
@@ -309,6 +329,7 @@ export function InvoiceForm({ prices }: InvoiceFormProps) {
               size="sm"
               onClick={handleRefreshBilling}
               loading={isBillingLoading}
+              disabled={isSubmitting}
               aria-label={t("Form.billingRefresh")}
             >
               <RefreshCw className="size-4" />
@@ -357,7 +378,11 @@ export function InvoiceForm({ prices }: InvoiceFormProps) {
       <div className="space-y-6">
         <div className="space-y-2">
           <Label htmlFor="price">{t("Form.Fields.price")}</Label>
-          <Select value={priceId} onValueChange={setPriceId}>
+          <Select
+            value={priceId}
+            onValueChange={setPriceId}
+            disabled={isSubmitting}
+          >
             <SelectTrigger id="price" className="w-full">
               <SelectValue placeholder={t("Form.pricePlaceholder")} />
             </SelectTrigger>
@@ -393,6 +418,7 @@ export function InvoiceForm({ prices }: InvoiceFormProps) {
               step={1}
               value={creditsInput}
               onChange={(event) => setCreditsInput(event.target.value)}
+              disabled={isSubmitting}
               required
             />
             <p className="text-muted-foreground text-xs">
@@ -409,6 +435,7 @@ export function InvoiceForm({ prices }: InvoiceFormProps) {
               value={expiryDaysInput}
               onChange={(event) => setExpiryDaysInput(event.target.value)}
               placeholder={t("Form.expiryPlaceholder")}
+              disabled={isSubmitting}
             />
             <p className="text-muted-foreground text-xs">
               {t("Form.expiryHelper")}

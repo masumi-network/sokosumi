@@ -10,6 +10,10 @@ import { useFormatter, useNow, useTranslations } from "next-intl";
 import { useId } from "react";
 import { CatchUpLine } from "@/components/chat/signals/catch-up-line";
 import { POPOVER_ROW_CLASS } from "@/components/ui/popover-row-classes";
+import {
+  matchesMediaQuery,
+  REDUCED_MOTION_MEDIA_QUERY,
+} from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 import { chatRoomMessageHref } from "@/lib/utils/notification-href";
 
@@ -157,9 +161,12 @@ export function CatchUpSummaryBody({
           onSelect={(bucket) => {
             const section = sectionOfBucket(bucket);
             if (!shown.has(section)) return;
-            document
-              .getElementById(sectionId(section))
-              ?.scrollIntoView({ behavior: "smooth", block: "start" });
+            document.getElementById(sectionId(section))?.scrollIntoView({
+              behavior: matchesMediaQuery(REDUCED_MOTION_MEDIA_QUERY)
+                ? "auto"
+                : "smooth",
+              block: "start",
+            });
           }}
         />
         {summary.generatedAt ? (

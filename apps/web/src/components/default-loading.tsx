@@ -1,5 +1,8 @@
+"use client";
+
 import { Loader2 } from "lucide-react";
 
+import { useUiMessages } from "@/components/ui/use-ui-messages";
 import { cn } from "@/lib/utils";
 
 interface DefaultLoadingProps {
@@ -7,8 +10,12 @@ interface DefaultLoadingProps {
 }
 
 export default function DefaultLoading({ className }: DefaultLoadingProps) {
+  const tUi = useUiMessages();
+
   return (
     <div
+      role="status"
+      aria-label={tUi("loading")}
       className={cn(
         "flex h-full min-h-[300px] items-center justify-center",
         className,

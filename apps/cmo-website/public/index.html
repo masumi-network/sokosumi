@@ -588,7 +588,10 @@
     </div>
     <dialog aria-labelledby="title" aria-describedby="goal">
       <div class="modal-nav">
-        <h2 id="title" aria-live="polite"></h2>
+        <div class="heading">
+          <h2 id="title" aria-live="polite"></h2>
+          <p class="sub">An example month with Cuso</p>
+        </div>
         <div class="switcher">
           <button id="prev" aria-label="Previous business" title="Previous business"><svg viewBox="0 0 24 24"><path d="M20 12H4m6-6-6 6 6 6"/></svg></button>
           <span class="count"></span>
@@ -603,20 +606,25 @@
         </div>
         <p id="goal"></p>
         <section class="period" aria-label="Sample 30 days">
-          <h2 class="before">Before Cuso <span>0 posts</span></h2>
+          <h2 class="lead">Posts in a month</h2>
+          <div class="swap">
+            <p class="before"><b>0</b> <span>posts before Cuso</span></p>
+            <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18m-6-6 6 6-6 6"/></svg>
+            <p class="after"><b id="volume"></b> <span>posts with Cuso</span><svg class="tiny" viewBox="-24 52 1949 1949" aria-hidden="true"><use href="#cuso-f-art"/></svg></p>
+          </div>
           <p id="busy"></p>
-          <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18m-6-6 6 6-6 6"/></svg>
-          <h2 class="after">With Cuso <svg class="tiny" viewBox="-24 52 1949 1949" aria-hidden="true"><use href="#cuso-f-art"/></svg><span id="volume"></span></h2>
         </section>
         <div class="performance">
-          <small>Illustrative data · 30 days</small>
           <div class="totals">
             <button data-stat="views" title="Explore views"></button>
             <button data-stat="engagements" title="Explore engagements"></button>
           </div>
+          <small>A made-up business with sample numbers for 30 days</small>
         </div>
-        <div class="platforms" role="group" aria-label="Explore channels"></div>
-        <small class="note">Fictional business and sample results</small>
+        <section class="channels">
+          <h2 class="lead" id="channels-lead">See what Cuso made</h2>
+          <div class="platforms" role="group" aria-labelledby="channels-lead"></div>
+        </section>
       </aside>
       <div id="comparison">
         <div class="feeds" tabindex="0" role="region"></div>

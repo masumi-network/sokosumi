@@ -3308,6 +3308,16 @@ describe("isHarnessOutage", () => {
     }
   });
 
+  it("reads a full temp directory as an outage, not one of the piece's tries", () => {
+    const enospc = Object.assign(new Error("ENOSPC: no space left on device"), {
+      code: "ENOSPC",
+    });
+    expect(isHarnessOutage(enospc)).toBe(true);
+    expect(isHarnessOutage(new Error("render failed", { cause: enospc }))).toBe(
+      true,
+    );
+  });
+
   it("counts a failed review, a timeout and a refused request as a try", () => {
     expect(isHarnessOutage(new Error("stopped without a video"))).toBe(false);
     expect(isHarnessOutage(named("TimeoutError"))).toBe(false);

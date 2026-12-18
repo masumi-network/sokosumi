@@ -170,6 +170,16 @@ export function VendorForm(props: VendorFormProps) {
     }
   }, []);
 
+  const formCleanupRef = useCallback(
+    (_node: HTMLFormElement | null) => {
+      return () => {
+        revokeLogoObjectUrl("light");
+        revokeLogoObjectUrl("dark");
+      };
+    },
+    [revokeLogoObjectUrl],
+  );
+
   const uploadLogo = useCallback(
     async (
       files: File[],
@@ -320,7 +330,7 @@ export function VendorForm(props: VendorFormProps) {
               darkUrl !== logosForCreate.dark) &&
             (lightUrl || darkUrl)
           ) {
-            await patchAdminVendorAction({
+            const patchResult = await patchAdminVendorAction({
               input: {
                 vendorId,
                 name: values.name,
@@ -331,6 +341,9 @@ export function VendorForm(props: VendorFormProps) {
                 },
               },
             });
+            if (!patchResult.ok) {
+              toast.error(patchResult.error.message ?? logoLabels.uploadError);
+            }
           }
         } catch (error) {
           toast.error(
@@ -398,6 +411,8 @@ export function VendorForm(props: VendorFormProps) {
       });
       toast.success(t("saveSuccess"));
       router.refresh();
+    } catch {
+      toast.error(t("saveFailed"));
     } finally {
       setIsSaving(false);
       submitInFlightRef.current = false;
@@ -411,7 +426,7 @@ export function VendorForm(props: VendorFormProps) {
 
   return (
     <Form {...form}>
-      <form onSubmit={handleSubmit} className="space-y-6">
+      <form ref={formCleanupRef} onSubmit={handleSubmit} className="space-y-6">
         <FormField
           control={form.control}
           name="name"
@@ -419,7 +434,7 @@ export function VendorForm(props: VendorFormProps) {
             <FormItem>
               <FormLabel>{t("nameLabel")}</FormLabel>
               <FormControl>
-                <Input {...field} autoComplete="off" />
+                <Input {...field} autoComplete="off" disabled={isSaving} />
               </FormControl>
               <FormMessage />
             </FormItem>
@@ -437,7 +452,7 @@ export function VendorForm(props: VendorFormProps) {
                   {...field}
                   autoComplete="off"
                   readOnly={props.mode === "edit"}
-                  disabled={props.mode === "edit"}
+                  disabled={props.mode === "edit" || isSaving}
                   className={
                     props.mode === "edit" ? "bg-muted dark:bg-muted" : undefined
                   }

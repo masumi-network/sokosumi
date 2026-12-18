@@ -56,7 +56,12 @@ function joinCleanLines(lines: readonly string[]): string {
 export function CmoRoomStrip() {
   const cmoRoom = useCmoRoomContext();
   if (!cmoRoom?.overview) return null;
-  return <CmoRoomStripContent overview={cmoRoom.overview} />;
+  return (
+    <CmoRoomStripContent
+      key={cmoRoom.overview.projectId}
+      overview={cmoRoom.overview}
+    />
+  );
 }
 
 export function CmoRoomStripContent({ overview }: { overview: CmoOverview }) {
@@ -161,8 +166,10 @@ export function CmoRoomStripContent({ overview }: { overview: CmoOverview }) {
               className="bg-muted h-1.5 w-24 overflow-hidden rounded-full sm:w-32"
             >
               <div
-                className="bg-primary h-full rounded-full transition-[width] duration-300"
-                style={{ width: `${isPlanning ? 20 : share}%` }}
+                className="bg-primary size-full origin-left rounded-full transition-transform duration-300 motion-reduce:transition-none"
+                style={{
+                  transform: `scaleX(${(isPlanning ? 20 : share) / 100})`,
+                }}
               />
             </div>
           ) : null}

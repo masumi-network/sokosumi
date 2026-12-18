@@ -62,6 +62,8 @@
   --net-newsletter: #fff0a8;
   --net-seo: #d4f5dc;
   --net-ads: #ffe2c4;
+  /* The ground under anything about paid ads. Text sits on it, so it has a dark value. */
+  --ads-surface: light-dark(#d6f5e6, #0f2e20);
   /*
    * One hard shadow, 3px down and right, no blur. Iris on a button that does
    * something, the same in both themes, and it sinks into it when pressed.
@@ -647,6 +649,11 @@ body:has(.app) .site-header {
 
 form.ads-actions {
   align-items: end;
+}
+
+/* As tall as the field beside it: a 21px line, 10px around it and its two 1px lines. */
+form.ads-actions .button {
+  min-height: 43px;
 }
 
 @media (max-width: 767px) {
@@ -1623,64 +1630,22 @@ textarea:focus {
   font-weight: 600;
 }
 
-/* The chat, set apart above the pages in Cuso's Iris: always there, so it
-   reads as the way to Cuso, not one more page to pick. Iris now stays on
-   his face, aligned with the page labels at the left of the speech bubble. */
+/* The chat, set apart above the pages: always there, so it reads as the way
+   to Cuso, not one more page to pick. A plain row in the strip's ink with the
+   same corners as the pages below; Iris stays on his face, lined up with the
+   page labels. */
 .nav a.nav-chat {
-  position: relative;
-  isolation: isolate;
-  height: 48px;
   margin-block-end: 12px;
-  padding: 0 13px 8px;
+  padding: 0 11px;
   gap: 11px;
-  border: 0;
-  border-radius: 0;
-  background: none;
+  border-color: var(--strip);
+  background: var(--strip);
   color: var(--strip-foreground);
   font-weight: 600;
 }
 
 .nav-chat .cuso-face {
   border: 0;
-}
-
-/* One silhouette keeps the three pixel steps of the tail flush with the bubble. */
-.nav-chat::after {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  background: var(--strip);
-  clip-path: polygon(
-    4px 0,
-    calc(100% - 4px) 0,
-    calc(100% - 4px) 2px,
-    calc(100% - 2px) 2px,
-    calc(100% - 2px) 4px,
-    100% 4px,
-    100% 36px,
-    calc(100% - 2px) 36px,
-    calc(100% - 2px) 38px,
-    calc(100% - 4px) 38px,
-    calc(100% - 4px) 40px,
-    32px 40px,
-    32px 42px,
-    28px 42px,
-    28px 45px,
-    24px 45px,
-    24px 48px,
-    20px 48px,
-    20px 40px,
-    4px 40px,
-    4px 38px,
-    2px 38px,
-    2px 36px,
-    0 36px,
-    0 4px,
-    2px 4px,
-    2px 2px,
-    4px 2px
-  );
 }
 
 .nav-chat[aria-current="page"]::before {
@@ -1702,25 +1667,9 @@ textarea:focus {
   }
 }
 
-.nav a.nav-chat:active {
-  transform: none;
-}
-
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  /* Move the artwork, keeping the hit area still at its edges. */
-  .nav-chat:hover:not(:active) {
-    --chat-lift: -2px -2px;
-  }
-  .nav-chat > *,
-  .nav-chat::before,
-  .nav-chat::after {
-    translate: var(--chat-lift, none);
-    transition: translate 80ms steps(2);
-  }
   .nav-chat .cuso-face {
-    transition:
-      translate 80ms steps(2),
-      transform 180ms cubic-bezier(0.2, 0.9, 0.3, 1.4);
+    transition: transform 180ms cubic-bezier(0.2, 0.9, 0.3, 1.4);
   }
   .nav-chat:is(:hover, :focus-visible) .cuso-face {
     transform: rotate(-10deg) scale(1.12);
@@ -2577,7 +2526,7 @@ button.cuso-says:focus-visible {
   transform-origin: 50% 90%;
 }
 
-/* His face fills the round bubble. The launcher now follows the sidebar’s stepped speech bubble. */
+/* His face fills the round bubble, like his profile picture everywhere else. */
 .chat-bubble-icon,
 .chat-bubble-face {
   place-self: stretch;
@@ -5504,7 +5453,7 @@ dialog.share-dialog::backdrop {
 .cw-card {
   display: grid;
   align-content: start;
-  gap: 10px;
+  gap: 16px;
   padding: 20px;
   border-radius: var(--radius);
   background: var(--surface);
@@ -5545,7 +5494,7 @@ dialog.share-dialog::backdrop {
 }
 
 .cw-you {
-  padding-top: 10px;
+  padding-top: 14px;
   border-top: 1px solid var(--border);
   font-size: 0.875rem;
 }
@@ -5916,10 +5865,92 @@ dialog.share-dialog::backdrop {
 }
 
 .cal-waiting {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  align-items: start;
+  gap: 12px;
+}
+
+.cal-waiting .draft {
+  max-width: none;
+  overflow-wrap: anywhere;
+}
+
+.cal-waiting .cb {
+  flex-flow: row wrap;
   align-items: flex-start;
   gap: 12px;
+}
+
+.cal-waiting .cb > .txt {
+  flex: 1 1 144px;
+  min-width: 0;
+}
+
+.cal-waiting .cb > .field {
+  width: 100%;
+}
+
+.draft-picture {
+  position: relative;
+  width: clamp(80px, 30%, 120px);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface);
+  cursor: zoom-in;
+}
+
+.draft-picture:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 3px;
+}
+
+.draft-picture[aria-expanded="true"] {
+  width: 100%;
+  cursor: zoom-out;
+}
+
+.draft-picture img {
+  width: 100%;
+  max-height: 60vh;
+}
+
+.draft-picture svg {
+  position: absolute;
+  inset-block-end: 4px;
+  inset-inline-end: 4px;
+  color: var(--foreground);
+  background: var(--surface);
+}
+
+.cal-waiting video.draft-media {
+  width: min(100%, 160px);
+}
+
+.draft-review[open] {
+  width: 100%;
+}
+
+.draft-review summary::-webkit-details-marker {
+  display: none;
+}
+
+.draft-review:not([open]) ~ .note {
+  width: 100%;
+}
+
+.draft-review[open] ~ .note {
+  display: none;
+}
+
+.draft-review[open] summary svg {
+  rotate: 180deg;
+}
+
+.draft-review .tiktok-confirm {
+  margin-top: 16px;
+  min-width: 0;
 }
 
 .cal-week-head {
@@ -6145,8 +6176,61 @@ button.cal-card:disabled {
   min-height: 0;
   margin-top: 8px;
   border-radius: var(--radius-mark);
+}
+
+.cal-thumb:not(.post-feed) img.x-post-img {
   outline: 1px solid var(--border);
   outline-offset: -1px;
+}
+
+/* LinkedIn and Facebook as their feeds show a post: the mark sits beside the
+   name and the page under it, the words run the full width, and the picture
+   reaches both edges. */
+.cal-thumb.post-feed {
+  grid-template-rows: 32px minmax(0, auto) minmax(0, 1fr);
+  row-gap: 8px;
+}
+
+.post-feed .x-post-mark {
+  grid-row: 1;
+}
+
+.post-facebook .business-mark {
+  border-radius: 50%;
+}
+
+.post-feed .x-post-who {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  line-height: 1.2;
+}
+
+.post-feed .x-post-who > span {
+  font-size: 0.75rem;
+}
+
+.post-feed .x-post-head {
+  align-items: start;
+}
+
+.post-feed .x-post-text,
+.post-feed .x-post-img {
+  grid-column: 1 / -1;
+}
+
+/* The box's height less the 32px head and the gap under it. */
+.post-feed:not(.x-post-picture) .x-post-text {
+  max-height: round(down, 100cqh - 40px, 1.35em);
+}
+
+.cal-thumb.post-feed img.x-post-img {
+  width: calc(100% + 24px);
+  max-width: none;
+  height: calc(100% + 16px);
+  margin: 0 -12px -16px;
+  border-radius: 0;
+  border-top: 1px solid var(--border);
 }
 
 .cal-thumb img,
@@ -6225,23 +6309,19 @@ button.cal-card:disabled {
   width: fit-content;
 }
 
-.alexa-badge-compact {
-  font-size: 0.6875rem;
-  padding: 2px 7px 2px 3px;
-  gap: 5px;
-}
-
 .alexa-badge-face {
+  --face: 18px;
+
   position: relative;
   display: inline-flex;
-  width: 18px;
-  height: 18px;
+  width: var(--face);
+  height: var(--face);
   flex-shrink: 0;
 }
 
 .alexa-badge-face img {
-  width: 18px;
-  height: 18px;
+  width: 100%;
+  height: 100%;
   border-radius: 50%;
   object-fit: cover;
   border: var(--line-width) solid var(--line);
@@ -6252,8 +6332,8 @@ button.cal-card:disabled {
   position: absolute;
   right: -2px;
   bottom: -2px;
-  width: 11px;
-  height: 11px;
+  width: 60%;
+  height: 60%;
   border-radius: 50%;
   background: var(--ok);
   color: var(--primary-foreground);
@@ -6261,6 +6341,60 @@ button.cal-card:disabled {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+
+.alexa-badge-check svg {
+  width: 70%;
+  height: 70%;
+}
+
+/* On a Calendar card: her face alone, a third of it over the card's top
+   right corner. The words show under it on hover. */
+.cal-grid > li {
+  position: relative;
+}
+
+.alexa-stamp {
+  position: absolute;
+  top: -10px;
+  right: -10px;
+  z-index: 1;
+  display: block;
+  border-radius: 50%;
+  background: var(--card);
+}
+
+.alexa-stamp .alexa-badge-face {
+  --face: 32px;
+
+  display: flex;
+}
+
+.alexa-stamp .alexa-badge-check {
+  width: 14px;
+  height: 14px;
+}
+
+.alexa-stamp-tip {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  padding: 4px 8px;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.alexa-stamp:hover .alexa-stamp-tip,
+.cal-card:focus-visible + .alexa-stamp .alexa-stamp-tip {
+  opacity: 1;
 }
 
 /* A piece still being made: dashed, quiet lines where its words will be. */

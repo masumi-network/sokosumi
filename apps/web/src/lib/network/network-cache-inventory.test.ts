@@ -375,7 +375,11 @@ src/components/jobs/job-details/job-details.tsx#JobDetails|query-wrapper|getJobQ
 src/components/jobs/job-details/job-details.tsx#JobDetails|query|useQuery|1
 src/components/jobs/job-details/job-share-modal.tsx#JobShareModal/syncJobShare|query-client|getQueryState|1
 src/components/jobs/job-details/job-share-modal.tsx#JobShareModal/syncJobShare|query-client|setQueryData|1
+src/components/jobs/job-details/move-job-to-workspace-dialog.tsx#MoveJobToWorkspaceDialog/handleSubmit/<callback>|query-client|invalidateQueries|1
 src/components/jobs/job-details/provide-input.tsx#ProvideInputForm/onSuccess|query-client|invalidateQueries|1
+src/components/jobs/job-details/refund-request.tsx#RequestRefundButton/handleRefundRequest|query-client|getQueryState|1
+src/components/jobs/job-details/refund-request.tsx#RequestRefundButton/handleRefundRequest|query-client|invalidateQueries|1
+src/components/jobs/job-details/refund-request.tsx#RequestRefundButton/handleRefundRequest|query-client|setQueryData|1
 src/components/notifications/notification-waiting-tasks.tsx#NeedsYouTasksRealtimeRefresh/<callback>|query-client|invalidateQueries|1
 src/components/notifications/notification-waiting-tasks.tsx#NotificationWaitingTasks|query-wrapper|useNeedsYouTasks|1
 src/components/notifications/notification-waiting-tasks.tsx#WaitingTaskAnswer/queryFn|query-client|invalidateQueries|1
@@ -1053,6 +1057,8 @@ src/components/chat/signals/room-summary-popover.tsx#RoomSummaryPopover|query-wr
 src/components/chat/signals/room-summary-popover.tsx#useRoomSummary|query|useQuery|1
 src/components/chat/skill-picker.tsx#SkillPickerPanel|query|useQuery|1
 src/components/chat/sticker-picker.tsx#StickerPickerPanel/handleUpload|query-client|cancelQueries|1
+src/components/chat/sticker-picker.tsx#StickerPickerPanel/handleUpload|query-client|getQueryState|1
+src/components/chat/sticker-picker.tsx#StickerPickerPanel/handleUpload|query-client|invalidateQueries|1
 src/components/chat/sticker-picker.tsx#StickerPickerPanel/handleUpload|query-client|setQueryData|1
 src/components/chat/sticker-picker.tsx#StickerPickerPanel|query|useQuery|1
 src/components/chat/unread-threads-list.tsx#UnreadThreadsList|query-wrapper|useUnreadThreadsQuery|1

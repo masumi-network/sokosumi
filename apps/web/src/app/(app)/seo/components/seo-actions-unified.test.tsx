@@ -271,6 +271,14 @@ function UnifiedHarness({
       model={model}
       queue={queue}
       activeFocus={activeFocus}
+      focusCounts={{
+        foundations: 0,
+        content: 0,
+        internal_links: 0,
+        authority: 0,
+        measurement: 0,
+      }}
+      focusTotal={queue.count}
       dismissedActions={queue.overview.dismissedActions}
       dismissedEvidence={[]}
       tracked={false}
@@ -705,7 +713,9 @@ describe("SeoActionsUnified", () => {
     unmount();
 
     renderUnified(buildWorkspace(), { activeFocus: "content" });
-    expect(screen.getByText("Filtered by Content")).toBeVisible();
+    expect(
+      screen.getByRole("combobox", { name: "Focus area" }),
+    ).toHaveTextContent("Content");
     expect(screen.queryByRole("button", { name: /Open Promotion/ })).toBeNull();
   });
 

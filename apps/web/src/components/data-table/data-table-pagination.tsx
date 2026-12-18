@@ -34,6 +34,8 @@ export default function DataTablePagination<TData extends RowData>({
 }: DataTablePaginationProps<TData>) {
   const t = useTranslations("Components.DataTable.Pagination");
   const { pageIndex, pageSize } = table.state.pagination;
+  const totalPages = Math.max(1, table.getPageCount());
+  const currentPage = Math.min(pageIndex + 1, totalPages);
 
   return (
     <div className="flex items-center justify-between px-2">
@@ -54,7 +56,10 @@ export default function DataTablePagination<TData extends RowData>({
                 table.setPageSize(Number(value));
               }}
             >
-              <SelectTrigger className="h-8 w-[70px]">
+              <SelectTrigger
+                aria-label={t("rowsPerPage")}
+                className="h-8 w-[70px]"
+              >
                 <SelectValue placeholder={pageSize} />
               </SelectTrigger>
               <SelectContent side="top">
@@ -69,8 +74,8 @@ export default function DataTablePagination<TData extends RowData>({
         )}
         <div className="flex w-[100px] items-center justify-center text-sm font-medium">
           {t("page", {
-            page: pageIndex + 1,
-            totalPages: table.getPageCount(),
+            page: currentPage,
+            totalPages,
           })}
         </div>
         <div className="flex items-center space-x-2">
@@ -85,7 +90,7 @@ export default function DataTablePagination<TData extends RowData>({
           </Button>
           <Button
             variant="outline"
-            className="size-8 p-0"
+            className="size-10 p-0 md:size-8"
             onClick={() => table.previousPage()}
             disabled={!table.getCanPreviousPage()}
           >
@@ -94,7 +99,7 @@ export default function DataTablePagination<TData extends RowData>({
           </Button>
           <Button
             variant="outline"
-            className="size-8 p-0"
+            className="size-10 p-0 md:size-8"
             onClick={() => table.nextPage()}
             disabled={!table.getCanNextPage()}
           >
@@ -104,7 +109,9 @@ export default function DataTablePagination<TData extends RowData>({
           <Button
             variant="outline"
             className="hidden size-8 p-0 lg:flex"
-            onClick={() => table.setPageIndex(table.getPageCount() - 1)}
+            onClick={() =>
+              table.setPageIndex(Math.max(0, table.getPageCount() - 1))
+            }
             disabled={!table.getCanNextPage()}
           >
             <span className="sr-only">{t("lastPage")}</span>

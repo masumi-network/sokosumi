@@ -35,8 +35,10 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useActiveRef } from "@/hooks/effects/use-active-ref";
 import { useDocumentDraftRestore } from "@/hooks/effects/use-document-draft-restore";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
+import { useScheduledTimeout } from "@/hooks/effects/use-scheduled-timeout";
 import { getBrowserCoreClient } from "@/lib/clients/core.browser.client";
 import {
   clearDraft,
@@ -101,6 +103,15 @@ function download(name: string, type: string, body: string) {
   URL.revokeObjectURL(a.href);
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
 export function DocumentPage(props: Props) {
   const t = useTranslations("App.Documents");
   const router = useRouter();
@@ -111,7 +122,10 @@ export function DocumentPage(props: Props) {
   );
 
   const ext = /\.\w+$/.exec(props.name)?.[0] ?? ".md";
-  const [title, setTitle] = useState(props.name.replace(/\.\w+$/, ""));
+  const initialTitle = props.name.replace(/\.\w+$/, "");
+  const [savedTitle, setSavedTitle] = useState(initialTitle);
+  const [title, setTitle] = useState(initialTitle);
+  const currentFilename = savedTitle + ext;
   const [pathname, setPathname] = useState(props.pathname);
   const [text, setText] = useState(props.initialText);
   // What the editor opens with: a kept copy when there is one.
@@ -130,9 +144,12 @@ export function DocumentPage(props: Props) {
   const [remote, setRemote] = useState<{ text: string; etag: string } | null>(
     null,
   );
+  const activeRef = useActiveRef();
   const editor = useRef<DocumentEditorHandle>(null);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const idle = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const saveTimer = useScheduledTimeout();
+  const idleTimer = useScheduledTimeout();
+  const draftTimer = useScheduledTimeout();
+  const derivedTimer = useScheduledTimeout();
   const dirty = useRef(false);
   const saving = useRef<false | "busy" | "again">(false);
   const conflictRef = useRef(false);
@@ -144,8 +161,6 @@ export function DocumentPage(props: Props) {
   latest.current = { text, etag };
   /** Counts edits, so a save can tell whether more arrived while it ran. */
   const edits = useRef(0);
-  const draftTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const derivedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   // The editor owns the text. Copying it out on every keystroke is O(file),
   // so it is read only when something needs it: a save, a draft, an export.
   const getText = useCallback(
@@ -155,11 +170,15 @@ export function DocumentPage(props: Props) {
   const draft = draftKey(props.id);
 
   useDocumentDraftRestore(draft, props.initialText, (kept) => {
+    latest.current.text = kept.text;
     setText(kept.text);
     setStartText(kept.text);
     editor.current?.setText(kept.text);
     if (kept.savedEtag !== undefined) {
       // Already saved: storage is still answering with the older copy.
+      saveTimer.cancel();
+      draftTimer.cancel();
+      derivedTimer.cancel();
       latest.current.etag = kept.savedEtag;
       setEtag(kept.savedEtag);
       return;
@@ -171,7 +190,8 @@ export function DocumentPage(props: Props) {
   });
 
   const flush = useCallback(async () => {
-    clearTimeout(timer.current);
+    saveTimer.cancel();
+    if (!activeRef.current) return;
     // One save at a time: a second PUT with the same `If-Match` would race
     // the first. The change that arrived meanwhile goes out right after.
     if (saving.current) {
@@ -192,52 +212,58 @@ export function DocumentPage(props: Props) {
         body,
       });
       if (res.response?.status === 409) {
+        if (!activeRef.current) return;
+        setRemote(null);
         setConflict(true);
         setSave("error");
         return;
       }
       if (res.response?.status === 403) {
+        if (!activeRef.current) return;
         setSave("readonly");
         return;
       }
       if (res.response && res.response.status >= 500)
         throw new Error("save failed");
       if (!res.data) throw new Error("save failed");
-      setEtag(res.data.data.entityTag);
-      latest.current.etag = res.data.data.entityTag;
+      const nextEtag = res.data.data.entityTag;
+      latest.current.etag = nextEtag;
       if (edits.current === at) {
         dirty.current = false;
+        void saveDraft(draft, body, nextEtag);
+      }
+      if (!activeRef.current) return;
+      setEtag(nextEtag);
+      if (edits.current === at) {
         setSave("saved");
-        void saveDraft(draft, body, res.data.data.entityTag);
       } else {
         // Typed while the request was out: save again.
-        timer.current = setTimeout(flush, AUTOSAVE_MS);
+        saveTimer.schedule(() => void flush(), AUTOSAVE_MS);
       }
     } catch {
+      if (!activeRef.current) return;
       // Network down: the draft in IndexedDB keeps the text, retried on `online`.
       setSave("offline");
     } finally {
       const again = (saving.current as string) === "again";
       saving.current = false;
-      if (again && !conflictRef.current) void flush();
+      if (again && !conflictRef.current && activeRef.current) void flush();
     }
-  }, [props.id, draft, getText, store, setConflict]);
+  }, [props.id, draft, getText, store, setConflict, saveTimer, activeRef]);
 
   const onChange = useCallback(() => {
     edits.current += 1;
     dirty.current = true;
     setSave("saving");
-    clearTimeout(draftTimer.current);
-    draftTimer.current = setTimeout(
-      () => void saveDraft(draft, getText()),
-      300,
-    );
+    draftTimer.schedule(() => void saveDraft(draft, getText()), 300);
     // Word count and outline follow a moment after typing stops.
-    clearTimeout(derivedTimer.current);
-    derivedTimer.current = setTimeout(() => setText(getText()), 500);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(flush, AUTOSAVE_MS);
-  }, [draft, flush, getText]);
+    derivedTimer.schedule(() => {
+      const current = getText();
+      latest.current.text = current;
+      setText(current);
+    }, 500);
+    saveTimer.schedule(() => void flush(), AUTOSAVE_MS);
+  }, [draft, flush, getText, draftTimer, derivedTimer, saveTimer]);
 
   useEventListener("window", "online", () => dirty.current && void flush());
   useEventListener("window", "beforeunload", (e) => {
@@ -246,9 +272,8 @@ export function DocumentPage(props: Props) {
 
   const onTyping = useCallback(() => {
     setTyping(true);
-    clearTimeout(idle.current);
-    idle.current = setTimeout(() => setTyping(false), 1500);
-  }, []);
+    idleTimer.schedule(() => setTyping(false), 1500);
+  }, [idleTimer]);
 
   const onUpload = useCallback(
     async (file: File) => {
@@ -272,18 +297,16 @@ export function DocumentPage(props: Props) {
       }`,
       { cache: "no-store" },
     );
+    if (!res.ok) {
+      throw new Error(`Failed to fetch remote document (${res.status})`);
+    }
     return { text: await res.text(), etag: res.headers.get("etag") ?? "" };
   }
 
   async function commitTitle(next: string) {
     const name = next.trim();
-    if (
-      !pathname ||
-      props.readOnly ||
-      !name ||
-      name === props.name.replace(/\.\w+$/, "")
-    ) {
-      setTitle(props.name.replace(/\.\w+$/, ""));
+    if (!pathname || props.readOnly || !name || name === savedTitle) {
+      setTitle(savedTitle);
       return;
     }
     try {
@@ -293,10 +316,11 @@ export function DocumentPage(props: Props) {
         throwOnError: true,
       });
       setPathname(res.data.data.pathname);
+      setSavedTitle(name);
       setTitle(name);
       document.title = name + ext;
     } catch {
-      setTitle(props.name.replace(/\.\w+$/, ""));
+      setTitle(savedTitle);
       toast.error(t("renameFailed"));
     }
   }
@@ -346,9 +370,9 @@ export function DocumentPage(props: Props) {
             <span className="truncate text-muted-foreground">
               {t("breadcrumb")}
             </span>
-            {folderTrail.map((segment) => (
+            {folderTrail.map((segment, index) => (
               <span
-                key={segment}
+                key={folderTrail.slice(0, index + 1).join("/")}
                 className="hidden min-w-0 items-center gap-1 sm:inline-flex"
               >
                 <ChevronRight
@@ -389,7 +413,7 @@ export function DocumentPage(props: Props) {
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 onSelect={() =>
-                  download(props.name, "text/markdown", getText())
+                  download(currentFilename, "text/markdown", getText())
                 }
               >
                 {t("exportMarkdown")}
@@ -400,9 +424,9 @@ export function DocumentPage(props: Props) {
                     "react-dom/server"
                   );
                   download(
-                    props.name.replace(/\.\w+$/, "") + ".html",
+                    `${savedTitle}.html`,
                     "text/html",
-                    `<!doctype html><meta charset="utf-8"><title>${props.name}</title><body>${renderToStaticMarkup(<Markdown>{getText()}</Markdown>)}`,
+                    `<!doctype html><meta charset="utf-8"><title>${escapeHtml(currentFilename)}</title><body>${renderToStaticMarkup(<Markdown>{getText()}</Markdown>)}`,
                   );
                 }}
               >
@@ -412,11 +436,12 @@ export function DocumentPage(props: Props) {
                 {t("exportPdf")}
               </DropdownMenuItem>
               <DropdownMenuItem
-                onSelect={() =>
-                  navigator.clipboard
+                onSelect={() => {
+                  void navigator.clipboard
                     .writeText(getText())
                     .then(() => toast.success(t("copied")))
-                }
+                    .catch(() => toast.error(t("copyFailed")));
+                }}
               >
                 {t("copyMarkdown")}
               </DropdownMenuItem>
@@ -431,25 +456,41 @@ export function DocumentPage(props: Props) {
       {conflict && (
         <ConflictBar
           mine={getText}
-          loadTheirs={async () => (remote ?? (await fetchRemote())).text}
-          onReload={async () => {
-            const r = await fetchRemote();
-            setConflict(false);
-            setText(r.text);
-            editor.current?.setText(r.text);
-            setEtag(r.etag);
-            latest.current = r;
-            dirty.current = false;
-            setSave("saved");
-            void clearDraft(draft);
-          }}
-          onKeepMine={async () => {
+          loadTheirs={async () => {
             const r = await fetchRemote();
             setRemote(r);
-            setEtag(r.etag);
-            latest.current.etag = r.etag;
-            setConflict(false);
-            await flush();
+            return r.text;
+          }}
+          onReload={async () => {
+            try {
+              const r = await fetchRemote();
+              saveTimer.cancel();
+              draftTimer.cancel();
+              derivedTimer.cancel();
+              setConflict(false);
+              setRemote(null);
+              latest.current = r;
+              setText(r.text);
+              editor.current?.setText(r.text);
+              setEtag(r.etag);
+              dirty.current = false;
+              setSave("saved");
+              void clearDraft(draft);
+            } catch {
+              toast.error(t("reloadFailed"));
+            }
+          }}
+          onKeepMine={async () => {
+            try {
+              const target = remote ?? (await fetchRemote());
+              setRemote(target);
+              setEtag(target.etag);
+              latest.current.etag = target.etag;
+              setConflict(false);
+              await flush();
+            } catch {
+              toast.error(t("saveFailed"));
+            }
           }}
         />
       )}
@@ -580,8 +621,12 @@ export function DocumentPage(props: Props) {
                 style={{ paddingLeft: 8 + (h.level - 1) * 10 }}
                 onClick={() => {
                   const v = editor.current?.view;
-                  if (!v) return;
-                  const pos = v.state.doc.line(h.line).from;
+                  if (!v || v.state.doc.lines === 0) return;
+                  const targetLine = Math.min(
+                    Math.max(1, h.line),
+                    v.state.doc.lines,
+                  );
+                  const pos = v.state.doc.line(targetLine).from;
                   v.dispatch({
                     selection: { anchor: pos },
                     scrollIntoView: true,
@@ -610,7 +655,7 @@ export function DocumentPage(props: Props) {
           share
             ? {
                 target: { kind: "file", resourceId: props.id },
-                name: props.name,
+                name: currentFilename,
               }
             : null
         }

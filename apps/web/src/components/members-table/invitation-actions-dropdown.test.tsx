@@ -59,4 +59,68 @@ describe("InvitationActionsDropdown", () => {
     expect(toast.success).not.toHaveBeenCalled();
     expect(refreshMock).not.toHaveBeenCalled();
   });
+
+  it("preserves the invitation role when resending", async () => {
+    vi.clearAllMocks();
+    inviteMemberMock.mockResolvedValue({ error: null });
+
+    render(
+      <InvitationActionsModalContextProvider onCancelling={vi.fn()}>
+        <InvitationActionsDropdown
+          me={{ role: MemberRole.OWNER } as OrganizationMembershipSelf}
+          invitation={
+            {
+              id: "invitation-2",
+              email: "admin@example.com",
+              organizationId: "org-1",
+              role: MemberRole.ADMIN,
+            } as PendingInvitation
+          }
+        />
+      </InvitationActionsModalContextProvider>,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "open" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "resend" }));
+
+    await waitFor(() => {
+      expect(inviteMemberMock).toHaveBeenCalledWith({
+        email: "admin@example.com",
+        organizationId: "org-1",
+        role: MemberRole.ADMIN,
+        resend: true,
+      });
+    });
+    expect(toast.success).toHaveBeenCalledWith("resendSuccess");
+  });
+
+  it("shows an error toast when resending rejects with a network error", async () => {
+    vi.clearAllMocks();
+    expectConsole("error", "Failed to resend invitation");
+    inviteMemberMock.mockRejectedValue(new Error("network down"));
+
+    render(
+      <InvitationActionsModalContextProvider onCancelling={vi.fn()}>
+        <InvitationActionsDropdown
+          me={{ role: MemberRole.ADMIN } as OrganizationMembershipSelf}
+          invitation={
+            {
+              id: "invitation-3",
+              email: "guest@example.com",
+              organizationId: "org-1",
+              role: MemberRole.MEMBER,
+            } as PendingInvitation
+          }
+        />
+      </InvitationActionsModalContextProvider>,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "open" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "resend" }));
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith("resendError");
+    });
+    expect(screen.getByRole("button", { name: "open" })).toBeEnabled();
+  });
 });

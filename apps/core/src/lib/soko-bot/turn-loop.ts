@@ -1226,6 +1226,25 @@ async function hasCommittedReplayReceipt(
   return false;
 }
 
+/**
+ * Runtime event keeping the rules a memory save removed, each as it stood
+ * with the reason given: the tool call's own row is cut past 16 KB, and a
+ * wrongly dropped rule must be findable to bring it back.
+ */
+export const MEMORY_RULES_DROPPED_EVENT = "memory.rules_dropped";
+
+function droppedMemoryRules(
+  capability: SokoBotCapability,
+  result: unknown,
+): RuntimeJsonValue | null {
+  if (capability !== "update_memory" || !result || typeof result !== "object")
+    return null;
+  const { dropped } = result as { dropped?: unknown };
+  return Array.isArray(dropped) && dropped.length > 0
+    ? sanitizePersistedValue(dropped)
+    : null;
+}
+
 export async function runTurnTool(input: {
   log: RuntimeEventLog;
   capability: SokoBotCapability;
@@ -1312,6 +1331,11 @@ export async function runTurnTool(input: {
     throw notOpen(capability, error);
   });
   await log.append(runtimeEvent("action.result", { name: capability, callId }));
+  const dropped = droppedMemoryRules(capability, result);
+  if (dropped)
+    await log.append(
+      runtimeEvent(MEMORY_RULES_DROPPED_EVENT, { callId, dropped }),
+    );
   // A script reads the whole result; the model reads one that fits.
   if (input.cite === false) return result;
   const fitted = fitToolResult(capability, result);

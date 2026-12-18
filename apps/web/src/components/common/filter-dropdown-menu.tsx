@@ -122,8 +122,19 @@ export function FilterDropdownMenu({
 
   const isSheetControlled = sheetOpenProp !== undefined;
   const sheetOpen = isSheetControlled ? sheetOpenProp : uncontrolledSheetOpen;
+  const [wasSheetOpen, setWasSheetOpen] = useState(sheetOpen);
+
+  if (sheetOpen !== wasSheetOpen) {
+    setWasSheetOpen(sheetOpen);
+    if (!sheetOpen) {
+      setExpandedSection(null);
+    }
+  }
 
   function setSheetOpen(open: boolean) {
+    if (!open) {
+      setExpandedSection(null);
+    }
     if (!isSheetControlled) {
       setUncontrolledSheetOpen(open);
     }
@@ -204,7 +215,10 @@ export function FilterDropdownMenu({
         <Button
           variant="outline"
           size="sm"
-          className={cn("relative gap-2 sm:hidden", triggerClassName)}
+          className={cn(
+            "relative h-10 min-w-10 gap-2 sm:hidden md:h-8",
+            triggerClassName,
+          )}
           aria-label={triggerLabel}
           onClick={() => setSheetOpen(true)}
         >
@@ -371,8 +385,8 @@ function FilterDropdownMenuOptionList({
       <CommandInput autoFocus placeholder={searchPlaceholder} />
       <CommandList>
         <CommandEmpty>{emptyResultsLabel}</CommandEmpty>
-        {groupFilterOptions(optionItems).map(({ group, options }) => (
-          <FilterOptionGroup key={group ?? ""} heading={group}>
+        {groupFilterOptions(optionItems).map(({ group, options }, index) => (
+          <FilterOptionGroup key={`${group ?? ""}-${index}`} heading={group}>
             {options.map((option) => {
               const isAllOption = option.value === ALL_FILTER_VALUE;
               const isSelected = isAllOption
@@ -570,6 +584,7 @@ function FilterDropdownMenuSectionMobile({
       <FilterDropdownMenuSelectionTooltip option={selectedOption}>
         <button
           type="button"
+          aria-expanded={expanded}
           onClick={onToggle}
           className="focus:bg-accent flex w-full min-w-0 items-center gap-2 overflow-hidden rounded-md px-3 py-3 text-left transition-colors press hover:bg-accent"
         >

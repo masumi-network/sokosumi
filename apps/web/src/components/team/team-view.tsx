@@ -60,6 +60,12 @@ function OrgChart({ team }: { team: Team }) {
   const t = useTranslations("Components.TeamView");
   const [openId, setOpenId] = useState<string | null>(null);
   const open = team.people.find((person) => person.id === openId) ?? null;
+  const [displayedPerson, setDisplayedPerson] = useState<TeamPerson | null>(
+    null,
+  );
+  if (open && displayedPerson !== open) {
+    setDisplayedPerson(open);
+  }
   const { roots, advisors } = teamTree(team);
 
   return (
@@ -118,7 +124,7 @@ function OrgChart({ team }: { team: Team }) {
         }}
       >
         <SheetContent className="w-full overflow-y-auto sm:max-w-lg">
-          {open ? <Profile person={open} /> : null}
+          {displayedPerson ? <Profile person={displayedPerson} /> : null}
         </SheetContent>
       </Sheet>
     </div>

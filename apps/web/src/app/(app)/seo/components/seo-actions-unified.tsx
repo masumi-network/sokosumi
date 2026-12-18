@@ -2,7 +2,7 @@
 
 import type { ProjectSeoAction } from "@sokosumi/core-client";
 import { seoIssueKey } from "@sokosumi/utils";
-import { ArrowRight, ChevronUp, Play, Plug, Plus, X } from "lucide-react";
+import { ArrowRight, ChevronUp, Play, Plug, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Fragment, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -67,6 +67,10 @@ export interface SeoActionsUnifiedProps {
   queue: SeoFixesQueue;
   reportId?: string;
   activeFocus: SeoPlanLeverKey | null;
+  /** The rows of the queue under each focus area, for the focus filter. */
+  focusCounts: Record<SeoPlanLeverKey, number>;
+  /** The rows of the queue with no focus area chosen. */
+  focusTotal: number;
   dismissedActions: ProjectSeoAction[];
   dismissedEvidence: SeoEvidenceAction[];
   tracked: boolean;
@@ -93,6 +97,8 @@ export function SeoActionsUnified({
   queue,
   reportId,
   activeFocus,
+  focusCounts,
+  focusTotal,
   dismissedActions,
   dismissedEvidence,
   tracked,
@@ -311,51 +317,6 @@ export function SeoActionsUnified({
 
   return (
     <div className="space-y-5">
-      {activeFocus ? (
-        <div className={HOLDER_CLASS}>
-          <div
-            data-testid="seo-actions-focus-filter"
-            className={cn(
-              HOLDER_ITEM_CLASS,
-              "flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs",
-            )}
-          >
-            <span className="text-foreground font-medium">
-              {t("actions.focusFilter.active", {
-                lever: t(`planMessage.levers.${activeFocus}`),
-              })}
-            </span>
-            {/* Authority work is getting listed on other sites: the fixes below rarely hold it, Promotion does. */}
-            {activeFocus === "authority" &&
-            promotionCount > 0 &&
-            onOpenPromotion ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="link"
-                onClick={onOpenPromotion}
-                className="me-auto h-7 px-0 text-xs max-sm:min-h-11"
-              >
-                {t("actions.focusFilter.openPromotion", {
-                  count: promotionCount,
-                })}
-                <ArrowRight aria-hidden className="size-3.5" />
-              </Button>
-            ) : null}
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => void model.setFilters?.({ focus: null })}
-              className="h-7 px-2 text-xs max-sm:min-h-11"
-            >
-              <X aria-hidden className="size-3.5" />
-              {t("actions.focusFilter.clear")}
-            </Button>
-          </div>
-        </div>
-      ) : null}
-
       {/* The speed table is on Advanced; here one line says how many pages miss Google's limits. */}
       {speed.hasIssues ? (
         <div className={HOLDER_CLASS}>
@@ -393,7 +354,36 @@ export function SeoActionsUnified({
           totalCount={totalQueueCount}
           selectedPageId={effectivePage?.id ?? null}
           onPage={onPageChange}
+          focusCounts={focusCounts}
+          focusTotal={focusTotal}
+          activeFocus={activeFocus}
+          onFocus={(focus) =>
+            void model.setFilters?.({
+              focus,
+              category: null,
+              actionsPage: null,
+            })
+          }
         />
+        {/* Authority work is getting listed on other sites: the fixes below rarely hold it, Promotion does. */}
+        {activeFocus === "authority" &&
+        promotionCount > 0 &&
+        onOpenPromotion ? (
+          <div className="px-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="link"
+              onClick={onOpenPromotion}
+              className="h-7 px-0 text-xs max-sm:min-h-11"
+            >
+              {t("actions.focusFilter.openPromotion", {
+                count: promotionCount,
+              })}
+              <ArrowRight aria-hidden className="size-3.5" />
+            </Button>
+          </div>
+        ) : null}
 
         {showPlan && hasFirstWave && planMessage ? (
           <SeoPlanFirstWave

@@ -106,11 +106,13 @@ function BrandKitSection({
  * users find it without hovering. The label is its accessible name.
  */
 function LogoTileButton({
+  disabled,
   icon,
   label,
   loading,
   onClick,
 }: {
+  disabled?: boolean;
   icon: ReactNode;
   label: string;
   loading?: boolean;
@@ -121,6 +123,7 @@ function LogoTileButton({
       <TooltipTrigger asChild>
         <Button
           aria-label={label}
+          disabled={disabled}
           loading={loading}
           onClick={onClick}
           size="icon"
@@ -193,6 +196,7 @@ export function StudioBrandKitDialog({
   const [websiteLogoPending, startWebsiteLogoTransition] = useTransition();
   const [websitePending, startWebsiteTransition] = useTransition();
   const [lookPending, startLookTransition] = useTransition();
+  // Save handlers return early on this, so their buttons must be disabled by it.
   const pending =
     assetUploading ||
     assetPending ||
@@ -652,6 +656,7 @@ export function StudioBrandKitDialog({
                       />
                       {websiteUrl && !logoCandidate ? (
                         <LogoTileButton
+                          disabled={pending}
                           icon={<Globe aria-hidden />}
                           label={t("BrandKit.findWebsiteLogo")}
                           loading={websiteLogoPending}
@@ -685,6 +690,7 @@ export function StudioBrandKitDialog({
                         {logoPositionChanged ? (
                           <>
                             <Button
+                              disabled={pending}
                               loading={logoPending}
                               onClick={saveLogoPosition}
                               size="sm"
@@ -717,6 +723,7 @@ export function StudioBrandKitDialog({
                     />
                     <div className="ml-auto flex flex-wrap gap-2">
                       <Button
+                        disabled={pending}
                         loading={websiteLogoPending}
                         onClick={approveWebsiteLogo}
                         size="sm"
@@ -875,7 +882,7 @@ export function StudioBrandKitDialog({
                     {!lookDraft && kit.hasCustomLook ? (
                       <Button
                         loading={lookPending}
-                        disabled={lookMessage === "lookConflict"}
+                        disabled={pending || lookMessage === "lookConflict"}
                         onClick={() => updateLook(null)}
                         size="sm"
                         type="button"
@@ -1001,7 +1008,11 @@ export function StudioBrandKitDialog({
                     </div>
                     <div className="flex justify-end">
                       <Button
-                        disabled={invalidLook || lookMessage === "lookConflict"}
+                        disabled={
+                          pending ||
+                          invalidLook ||
+                          lookMessage === "lookConflict"
+                        }
                         loading={lookPending}
                         onClick={() => updateLook(look)}
                         size="sm"
@@ -1047,6 +1058,7 @@ export function StudioBrandKitDialog({
                 action={
                   websiteUrl ? (
                     <Button
+                      disabled={pending}
                       loading={websitePending}
                       onClick={addWebsiteCopy}
                       size="sm"

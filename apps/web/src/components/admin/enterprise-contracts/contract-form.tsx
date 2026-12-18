@@ -8,7 +8,7 @@ import type {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   AsyncSearchCombobox,
@@ -36,14 +36,20 @@ const MIN_SEATS = 1;
 
 export interface ContractFormValues {
   organizationSlug: string;
-  creditsPerMonth: number;
-  periods: number;
-  seats: number;
+  creditsPerMonth: string;
+  periods: string;
+  seats: string;
   oneTimeCredits: number | null;
   oneTimeExpiresAt: string;
   paymentReference: string;
   notes: string;
   externalReference: string;
+}
+
+interface ParsedContractNumbers {
+  creditsPerMonth: number;
+  periods: number;
+  seats: number;
 }
 
 function toContractDate(value: Date | string | null | undefined): Date | null {
@@ -69,15 +75,38 @@ function formatOneTimeExpiresAtField(
 function toFormValues(contract?: EnterpriseContract): ContractFormValues {
   return {
     organizationSlug: contract?.organizationSlug ?? "",
-    creditsPerMonth: contract?.creditsPerMonth ?? MIN_CREDITS_PER_MONTH,
-    periods: contract?.periods ?? MIN_PERIODS,
-    seats: contract?.seats ?? MIN_SEATS,
+    creditsPerMonth: String(contract?.creditsPerMonth ?? MIN_CREDITS_PER_MONTH),
+    periods: String(contract?.periods ?? MIN_PERIODS),
+    seats: String(contract?.seats ?? MIN_SEATS),
     oneTimeCredits: contract?.oneTimeCredits ?? null,
     oneTimeExpiresAt: formatOneTimeExpiresAtField(contract?.oneTimeExpiresAt),
     paymentReference: contract?.paymentReference ?? "",
     notes: contract?.notes ?? "",
     externalReference: contract?.externalReference ?? "",
   };
+}
+
+function parseRequiredInt(value: string, min: number): number | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const parsed = Number(trimmed);
+  if (!Number.isInteger(parsed) || parsed < min) return null;
+  return parsed;
+}
+
+function parseContractNumbers(
+  values: ContractFormValues,
+): ParsedContractNumbers | null {
+  const creditsPerMonth = parseRequiredInt(
+    values.creditsPerMonth,
+    MIN_CREDITS_PER_MONTH,
+  );
+  const periods = parseRequiredInt(values.periods, MIN_PERIODS);
+  const seats = parseRequiredInt(values.seats, MIN_SEATS);
+  if (creditsPerMonth === null || periods === null || seats === null) {
+    return null;
+  }
+  return { creditsPerMonth, periods, seats };
 }
 
 function parseOptionalNumber(value: string): number | null {
@@ -118,12 +147,13 @@ function resolveOneTimeExpiresAt(
 
 function buildCreateBody(
   values: ContractFormValues,
+  numbers: ParsedContractNumbers,
 ): CreateEnterpriseContractRequest {
   const body: CreateEnterpriseContractRequest = {
     organizationSlug: values.organizationSlug.trim(),
-    creditsPerMonth: values.creditsPerMonth,
-    periods: values.periods,
-    seats: values.seats,
+    creditsPerMonth: numbers.creditsPerMonth,
+    periods: numbers.periods,
+    seats: numbers.seats,
   };
 
   const oneTimeCredits = resolveOneTimeCredits(values);
@@ -150,12 +180,13 @@ function buildCreateBody(
 
 function buildPatchBody(
   values: ContractFormValues,
+  numbers: ParsedContractNumbers,
   originalOneTimeExpiresAt?: Date | string | null,
 ): PatchEnterpriseContractRequest {
   return {
-    creditsPerMonth: values.creditsPerMonth,
-    periods: values.periods,
-    seats: values.seats,
+    creditsPerMonth: numbers.creditsPerMonth,
+    periods: numbers.periods,
+    seats: numbers.seats,
     oneTimeCredits: resolveOneTimeCredits(values),
     oneTimeExpiresAt: resolveOneTimeExpiresAt(values, originalOneTimeExpiresAt),
     paymentReference: values.paymentReference.trim() || null,
@@ -213,6 +244,7 @@ export function ContractForm({
   const [selectedOrganization, setSelectedOrganization] =
     useState<AdminOrganizationOption | null>(initialOrganization);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   const orgLabels = buildComboboxLabels(tOrg);
 
@@ -225,18 +257,28 @@ export function ContractForm({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submittingRef.current || isSubmitting) {
+      return;
+    }
 
     if (mode === "create" && !values.organizationSlug.trim()) {
       toast.error(t("organizationRequired"));
       return;
     }
 
+    const numbers = parseContractNumbers(values);
+    if (!numbers) {
+      toast.error(t("invalidNumbers"));
+      return;
+    }
+
+    submittingRef.current = true;
     setIsSubmitting(true);
 
     try {
       if (mode === "create") {
         const result = await createEnterpriseContractAction({
-          body: buildCreateBody(values),
+          body: buildCreateBody(values, numbers),
         });
         if (!result.ok) {
           toast.error(result.error.message ?? t("createError"));
@@ -255,7 +297,7 @@ export function ContractForm({
 
       const result = await updateEnterpriseContractAction({
         id: contract.id,
-        body: buildPatchBody(values, contract.oneTimeExpiresAt),
+        body: buildPatchBody(values, numbers, contract.oneTimeExpiresAt),
       });
       if (!result.ok) {
         toast.error(result.error.message ?? t("updateError"));
@@ -265,7 +307,10 @@ export function ContractForm({
       toast.success(t("updateSuccess"));
       router.push(`/admin/enterprise-contracts/${contract.id}`);
       router.refresh();
+    } catch {
+      toast.error(mode === "create" ? t("createError") : t("updateError"));
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   }
@@ -296,7 +341,7 @@ export function ContractForm({
               </span>
             )}
             labels={orgLabels}
-            disabled={mode === "edit"}
+            disabled={mode === "edit" || isSubmitting}
           />
         </div>
       </FormSection>
@@ -318,11 +363,9 @@ export function ContractForm({
             step={1}
             value={values.creditsPerMonth}
             onChange={(event) =>
-              updateValue(
-                "creditsPerMonth",
-                Number(event.target.value) || MIN_CREDITS_PER_MONTH,
-              )
+              updateValue("creditsPerMonth", event.target.value)
             }
+            disabled={isSubmitting}
             required
           />
           <p className="text-muted-foreground text-xs">
@@ -337,9 +380,8 @@ export function ContractForm({
             min={MIN_PERIODS}
             step={1}
             value={values.periods}
-            onChange={(event) =>
-              updateValue("periods", Number(event.target.value) || MIN_PERIODS)
-            }
+            onChange={(event) => updateValue("periods", event.target.value)}
+            disabled={isSubmitting}
             required
           />
           <p className="text-muted-foreground text-xs">
@@ -354,9 +396,8 @@ export function ContractForm({
             min={MIN_SEATS}
             step={1}
             value={values.seats}
-            onChange={(event) =>
-              updateValue("seats", Number(event.target.value) || MIN_SEATS)
-            }
+            onChange={(event) => updateValue("seats", event.target.value)}
+            disabled={isSubmitting}
             required
           />
         </div>
@@ -384,6 +425,7 @@ export function ContractForm({
                 parseOptionalNumber(event.target.value),
               )
             }
+            disabled={isSubmitting}
           />
         </div>
         <div className="space-y-2">
@@ -397,6 +439,7 @@ export function ContractForm({
             onChange={(event) =>
               updateValue("oneTimeExpiresAt", event.target.value)
             }
+            disabled={isSubmitting}
           />
           <p className="text-muted-foreground text-xs">
             {t("Fields.oneTimeExpiresAt.helper")}
@@ -421,6 +464,7 @@ export function ContractForm({
             onChange={(event) =>
               updateValue("paymentReference", event.target.value)
             }
+            disabled={isSubmitting}
           />
         </div>
         <div className="space-y-2">
@@ -433,6 +477,7 @@ export function ContractForm({
             onChange={(event) =>
               updateValue("externalReference", event.target.value)
             }
+            disabled={isSubmitting}
           />
         </div>
         <div className="space-y-2">
@@ -442,12 +487,13 @@ export function ContractForm({
             value={values.notes}
             onChange={(event) => updateValue("notes", event.target.value)}
             rows={4}
+            disabled={isSubmitting}
           />
         </div>
       </FormSection>
 
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={isSubmitting}>
+        <Button type="submit" loading={isSubmitting}>
           {mode === "create" ? t("createDraft") : t("saveChanges")}
         </Button>
         <Button type="button" variant="outline" asChild>

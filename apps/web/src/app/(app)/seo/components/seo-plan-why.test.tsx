@@ -31,7 +31,7 @@ const message = {
   ],
 } as unknown as SeoPlanMessageModel;
 
-it("keeps both parts closed until asked for, then opens the tab behind a signal and a focus area's actions", async () => {
+it("shows what the audit found and every focus area with its number of actions", async () => {
   const user = userEvent.setup();
   const onOpenTab = vi.fn();
   const onOpenLever = vi.fn();
@@ -39,30 +39,37 @@ it("keeps both parts closed until asked for, then opens the tab behind a signal 
     <NextIntlClientProvider locale="en" messages={en}>
       <SeoPlanWhy
         message={message}
+        actionsByLever={{
+          foundations: 0,
+          content: 7,
+          internal_links: 0,
+          authority: 1,
+          measurement: 0,
+        }}
         onOpenTab={onOpenTab}
         onOpenLever={onOpenLever}
       />
     </NextIntlClientProvider>,
   );
   const block = within(screen.getByTestId("seo-plan-why"));
-  // Closed until asked for: the first steps stay the first thing to read.
-  expect(screen.queryByText("6 of 251 keywords rank")).toBeNull();
-  expect(block.queryByRole("button", { name: /Authority/ })).toBeNull();
-
-  await user.click(block.getByRole("button", { name: /What the audit found/ }));
-  await user.click(block.getByRole("button", { name: "Keywords" }));
-  expect(onOpenTab).toHaveBeenCalledExactlyOnceWith("keywords");
+  // In view without a click: the signals and the focus areas are one block.
+  expect(block.getByText("6 of 251 keywords rank")).toBeVisible();
   // Backlinks have no tab of their own: the signal shows, with no link.
   expect(block.getByText("110 sites link here")).toBeVisible();
+  await user.click(block.getByRole("button", { name: "Keywords" }));
+  expect(onOpenTab).toHaveBeenCalledExactlyOnceWith("keywords");
 
+  // 3 plan steps and 4 more actions.
+  expect(
+    block.getByRole("button", { name: /Content.*7 actions/ }),
+  ).toBeVisible();
   await user.click(
-    block.getByRole("button", { name: /More actions by focus area/ }),
+    block.getByRole("button", { name: /Authority.*on hold · 1 action/ }),
   );
-  await user.click(block.getByRole("button", { name: /Authority.*on hold/ }));
   expect(onOpenLever).toHaveBeenLastCalledWith("authority");
   // A focus area the plan does not name is listed too, and opens its actions.
   await user.click(
-    block.getByRole("button", { name: /Internal links.*not in this plan/ }),
+    block.getByRole("button", { name: /Internal links.*no open actions/ }),
   );
   expect(onOpenLever).toHaveBeenLastCalledWith("internal_links");
 });

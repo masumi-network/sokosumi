@@ -95,6 +95,7 @@ export function NotificationDataRoomQuestions({
           type="button"
           variant="outline"
           size="sm"
+          loading={isFetching}
           onClick={() => void refetch()}
         >
           {tCenter("retry")}

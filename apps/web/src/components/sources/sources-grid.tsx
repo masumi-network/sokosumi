@@ -31,6 +31,15 @@ export interface SourcesGridProps {
   className?: string;
 }
 
+function isSafeHttpUrl(url: string): boolean {
+  try {
+    const { protocol } = new URL(url);
+    return protocol === "http:" || protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 export function SourcesGrid(props: SourcesGridProps) {
   const { title, blobs = [], links = [], className } = props;
 
@@ -41,27 +50,41 @@ export function SourcesGrid(props: SourcesGridProps) {
         {blobs.map((blob) => (
           <FileItemChip key={blob.id} blob={blob} />
         ))}
-        {links.map((link) => (
-          <a
-            key={link.id}
-            href={link.url}
-            target="_blank"
-            rel="noreferrer noopener"
-            className="press hover:bg-accent focus-visible:ring-ring focus-visible:ring-2 inline-flex w-full max-w-full items-center gap-3 rounded-md border p-2 transition-[color,background-color,border-color,transform] outline-none"
-          >
-            <div className="bg-card-background relative size-4 shrink-0 items-center justify-center overflow-hidden rounded">
-              <Favicon
-                sources={buildFaviconCandidates(link.url)}
-                alt={link.title ?? link.url}
-              />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-sm font-medium">
-                {link.title ?? getHostname(link.url) ?? link.url}
+        {links.map((link) => {
+          const label = link.title ?? getHostname(link.url) ?? link.url;
+          if (!isSafeHttpUrl(link.url)) {
+            return (
+              <div
+                key={link.id}
+                className="inline-flex w-full max-w-full items-center gap-3 rounded-md border p-2"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-medium">{label}</div>
+                </div>
               </div>
-            </div>
-          </a>
-        ))}
+            );
+          }
+
+          return (
+            <a
+              key={link.id}
+              href={link.url}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="press hover:bg-accent focus-visible:ring-ring focus-visible:ring-2 inline-flex w-full max-w-full items-center gap-3 rounded-md border p-2 transition-[color,background-color,border-color,transform] outline-none"
+            >
+              <div className="bg-card-background relative size-4 shrink-0 items-center justify-center overflow-hidden rounded">
+                <Favicon
+                  sources={buildFaviconCandidates(link.url)}
+                  alt={link.title ?? link.url}
+                />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-medium">{label}</div>
+              </div>
+            </a>
+          );
+        })}
       </div>
     </div>
   );

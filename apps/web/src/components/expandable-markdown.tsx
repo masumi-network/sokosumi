@@ -100,39 +100,34 @@ export function ExpandableMarkdown({
           </div>
         </CollapsibleContent>
 
-        {shouldFade ? (
+        {isExpandable ? (
           <div
             className={cn(
-              "pointer-events-none absolute inset-x-0 bottom-0 flex h-12 items-end justify-center bg-linear-to-b from-transparent",
-              fadeClassName ?? "to-background",
+              "flex justify-center",
+              shouldFade
+                ? cn(
+                    "pointer-events-none absolute inset-x-0 bottom-0 h-12 items-end bg-linear-to-b from-transparent",
+                    fadeClassName ?? "to-background",
+                  )
+                : "mt-2",
             )}
           >
             <CollapsibleTrigger asChild>
               <Button
                 type="button"
                 variant="outline"
-                className="bg-popover hover:bg-background pointer-events-auto h-7 rounded-full px-3 text-xs font-semibold"
+                className={cn(
+                  "h-7 rounded-full px-3 text-xs font-semibold",
+                  shouldFade &&
+                    "bg-popover hover:bg-background pointer-events-auto",
+                )}
               >
-                {expandLabel}
+                {open ? collapseLabel : expandLabel}
               </Button>
             </CollapsibleTrigger>
           </div>
         ) : null}
       </div>
-
-      {open && isExpandable ? (
-        <div className="mt-2 flex justify-center">
-          <CollapsibleTrigger asChild>
-            <Button
-              type="button"
-              variant="outline"
-              className="h-7 rounded-full px-3 text-xs font-semibold"
-            >
-              {collapseLabel}
-            </Button>
-          </CollapsibleTrigger>
-        </div>
-      ) : null}
     </Collapsible>
   );
 }

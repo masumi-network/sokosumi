@@ -13,8 +13,18 @@ import {
   Trash2,
 } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -38,6 +48,30 @@ import {
 import { cn } from "@/lib/utils";
 
 type StatusFilter = "all" | AdminCmoWaitlistStatus;
+type PendingActionKind = "promote" | "register" | "boost" | "archive";
+
+const DEFAULT_PATRICK_NAME = "Patrick Tobler";
+const DEFAULT_PATRICK_ROLE = "Co-founder, CMO.XYZ";
+const DEFAULT_PATRICK_AVATAR = "/assets/patrick-tobler.webp";
+
+function resolveVipInviterDefaults(
+  entry: AdminCmoWaitlistEntry,
+  defaultInviterName: string,
+) {
+  const invitedBy =
+    entry.invitedBy?.trim() ||
+    defaultInviterName.trim() ||
+    DEFAULT_PATRICK_NAME;
+  const isPatrick =
+    invitedBy.toLowerCase() === DEFAULT_PATRICK_NAME.toLowerCase();
+  return {
+    invitedBy,
+    inviterRole:
+      entry.inviterRole || (isPatrick ? DEFAULT_PATRICK_ROLE : undefined),
+    inviterAvatar:
+      entry.inviterAvatar || (isPatrick ? DEFAULT_PATRICK_AVATAR : undefined),
+  };
+}
 
 interface CmoWaitlistTableProps {
   entries: AdminCmoWaitlistEntry[];
@@ -60,8 +94,14 @@ export function CmoWaitlistTable({
   const formatter = useFormatter();
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [query, setQuery] = useState("");
-  const [pendingId, setPendingId] = useState<string | null>(null);
+  const [pendingAction, setPendingAction] = useState<{
+    id: string;
+    kind: PendingActionKind;
+  } | null>(null);
+  const [archiveTarget, setArchiveTarget] =
+    useState<AdminCmoWaitlistEntry | null>(null);
   const [isPending, startTransition] = useTransition();
+  const busyRef = useRef(false);
 
   const normalizedQuery = query.trim().toLowerCase();
   const filtered = entries.filter((entry) => {
@@ -88,83 +128,118 @@ export function CmoWaitlistTable({
   }
 
   function handlePromoteVip(entry: AdminCmoWaitlistEntry) {
-    setPendingId(entry.id);
+    if (busyRef.current || isPending) return;
+    busyRef.current = true;
+    setPendingAction({ id: entry.id, kind: "promote" });
+    const inviter = resolveVipInviterDefaults(entry, defaultInviterName);
     startTransition(async () => {
-      const result = await updateAdminCmoWaitlistEntryAction({
-        input: {
-          id: entry.id,
-          status: AdminCmoWaitlistStatus.VIP_INVITED,
-          invitedBy: entry.invitedBy || defaultInviterName || "Patrick Tobler",
-          inviterRole: entry.inviterRole || "Co-founder, CMO.XYZ",
-          inviterAvatar: entry.inviterAvatar || "/assets/patrick-tobler.webp",
-          generateVipToken: !entry.vipToken,
-        },
-      });
-      setPendingId(null);
-      if (!result.ok) {
-        toast.error(t("Toasts.actionFailed"), {
-          description: result.error.message,
+      try {
+        const result = await updateAdminCmoWaitlistEntryAction({
+          input: {
+            id: entry.id,
+            status: AdminCmoWaitlistStatus.VIP_INVITED,
+            invitedBy: inviter.invitedBy,
+            inviterRole: inviter.inviterRole,
+            inviterAvatar: inviter.inviterAvatar,
+            generateVipToken: !entry.vipToken,
+          },
         });
-        return;
+        if (!result.ok) {
+          toast.error(t("Toasts.actionFailed"), {
+            description: result.error.message,
+          });
+          return;
+        }
+        toast.success(t("Toasts.vipCreated"));
+      } catch {
+        toast.error(t("Toasts.actionFailed"));
+      } finally {
+        busyRef.current = false;
+        setPendingAction(null);
       }
-      toast.success(t("Toasts.vipCreated"));
     });
   }
 
   function handleMarkRegistered(entry: AdminCmoWaitlistEntry) {
-    setPendingId(entry.id);
+    if (busyRef.current || isPending) return;
+    busyRef.current = true;
+    setPendingAction({ id: entry.id, kind: "register" });
     startTransition(async () => {
-      const result = await updateAdminCmoWaitlistEntryAction({
-        input: {
-          id: entry.id,
-          status: AdminCmoWaitlistStatus.REGISTERED,
-        },
-      });
-      setPendingId(null);
-      if (!result.ok) {
-        toast.error(t("Toasts.actionFailed"), {
-          description: result.error.message,
+      try {
+        const result = await updateAdminCmoWaitlistEntryAction({
+          input: {
+            id: entry.id,
+            status: AdminCmoWaitlistStatus.REGISTERED,
+          },
         });
-        return;
+        if (!result.ok) {
+          toast.error(t("Toasts.actionFailed"), {
+            description: result.error.message,
+          });
+          return;
+        }
+        toast.success(t("Toasts.updated"));
+      } catch {
+        toast.error(t("Toasts.actionFailed"));
+      } finally {
+        busyRef.current = false;
+        setPendingAction(null);
       }
-      toast.success(t("Toasts.updated"));
     });
   }
 
   function handleBoost25(entry: AdminCmoWaitlistEntry) {
-    setPendingId(entry.id);
+    if (busyRef.current || isPending) return;
+    busyRef.current = true;
+    setPendingAction({ id: entry.id, kind: "boost" });
     startTransition(async () => {
-      const result = await updateAdminCmoWaitlistEntryAction({
-        input: {
-          id: entry.id,
-          bonusSpots: entry.bonusSpots + 25,
-        },
-      });
-      setPendingId(null);
-      if (!result.ok) {
-        toast.error(t("Toasts.actionFailed"), {
-          description: result.error.message,
+      try {
+        const result = await updateAdminCmoWaitlistEntryAction({
+          input: {
+            id: entry.id,
+            bonusSpots: entry.bonusSpots + 25,
+          },
         });
-        return;
+        if (!result.ok) {
+          toast.error(t("Toasts.actionFailed"), {
+            description: result.error.message,
+          });
+          return;
+        }
+        toast.success(t("Toasts.updated"));
+      } catch {
+        toast.error(t("Toasts.actionFailed"));
+      } finally {
+        busyRef.current = false;
+        setPendingAction(null);
       }
-      toast.success(t("Toasts.updated"));
     });
   }
 
-  function handleArchive(entry: AdminCmoWaitlistEntry) {
-    setPendingId(entry.id);
+  function handleConfirmArchive() {
+    if (!archiveTarget || busyRef.current || isPending) return;
+    const entry = archiveTarget;
+    busyRef.current = true;
+    setPendingAction({ id: entry.id, kind: "archive" });
     startTransition(async () => {
-      const result = await deleteAdminCmoWaitlistEntryAction({
-        input: { id: entry.id },
-      });
-      setPendingId(null);
-      if (!result.ok) {
-        toast.error(t("Toasts.actionFailed"), {
-          description: result.error.message,
+      try {
+        const result = await deleteAdminCmoWaitlistEntryAction({
+          input: { id: entry.id },
         });
-        return;
+        if (!result.ok) {
+          toast.error(t("Toasts.actionFailed"), {
+            description: result.error.message,
+          });
+          return;
+        }
+        setArchiveTarget(null);
+        toast.success(t("Toasts.archived"));
+      } catch {
+        toast.error(t("Toasts.actionFailed"));
+      } finally {
+        busyRef.current = false;
+        setPendingAction(null);
       }
-      toast.success(t("Toasts.archived"));
     });
   }
 
@@ -231,7 +306,10 @@ export function CmoWaitlistTable({
                 </TableRow>
               ) : (
                 filtered.map((entry) => {
-                  const rowBusy = isPending && pendingId === entry.id;
+                  const isRowPending = (kind: PendingActionKind) =>
+                    isPending &&
+                    pendingAction?.id === entry.id &&
+                    pendingAction.kind === kind;
                   return (
                     <TableRow key={entry.id}>
                       <TableCell className="whitespace-nowrap">
@@ -361,8 +439,8 @@ export function CmoWaitlistTable({
                                 type="button"
                                 size="sm"
                                 variant="outline"
-                                loading={rowBusy}
-                                disabled={isPending}
+                                loading={isRowPending("promote")}
+                                disabled={isPending && !isRowPending("promote")}
                                 onClick={() => handlePromoteVip(entry)}
                               >
                                 <Ticket className="mr-1 size-4" />
@@ -372,7 +450,8 @@ export function CmoWaitlistTable({
                                 type="button"
                                 size="sm"
                                 variant="ghost"
-                                disabled={isPending}
+                                loading={isRowPending("boost")}
+                                disabled={isPending && !isRowPending("boost")}
                                 onClick={() => handleBoost25(entry)}
                               >
                                 <ArrowUp className="mr-1 size-4" />
@@ -386,7 +465,8 @@ export function CmoWaitlistTable({
                               type="button"
                               size="sm"
                               variant="ghost"
-                              disabled={isPending}
+                              loading={isRowPending("register")}
+                              disabled={isPending && !isRowPending("register")}
                               onClick={() => handleMarkRegistered(entry)}
                             >
                               <CheckCircle2 className="mr-1 size-4" />
@@ -398,8 +478,9 @@ export function CmoWaitlistTable({
                             size="icon"
                             className="size-10 md:size-8"
                             variant="ghost"
-                            disabled={isPending}
-                            onClick={() => handleArchive(entry)}
+                            loading={isRowPending("archive")}
+                            disabled={isPending && !isRowPending("archive")}
+                            onClick={() => setArchiveTarget(entry)}
                             aria-label={t("Table.archive")}
                           >
                             <Trash2 className="size-4" />
@@ -414,6 +495,43 @@ export function CmoWaitlistTable({
           </Table>
         </div>
       </div>
+      <AlertDialog
+        open={archiveTarget !== null}
+        onOpenChange={(open) => {
+          if (busyRef.current || isPending) return;
+          if (!open) setArchiveTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          {archiveTarget ? (
+            <>
+              <AlertDialogHeader>
+                <AlertDialogTitle>{t("ArchiveConfirm.title")}</AlertDialogTitle>
+                <AlertDialogDescription>
+                  {t("ArchiveConfirm.description", {
+                    email: archiveTarget.email,
+                  })}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel disabled={isPending}>
+                  {t("ArchiveConfirm.cancel")}
+                </AlertDialogCancel>
+                <AlertDialogAction
+                  loading={isPending && pendingAction?.kind === "archive"}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    handleConfirmArchive();
+                  }}
+                  className="bg-semantic-destructive-solid text-semantic-destructive-foreground hover:bg-destructive-hover"
+                >
+                  {t("ArchiveConfirm.confirm")}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </>
+          ) : null}
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   );
 }

@@ -18,7 +18,7 @@ interface Item {
   label: string;
 }
 
-const labels: AsyncSearchComboboxLabels = {
+const labels: AsyncSearchComboboxLabels & { clear: string } = {
   placeholder: "Select an item",
   searchPlaceholder: "Search items…",
   loading: "Searching…",
@@ -32,7 +32,7 @@ function renderCombobox(
   overrides: Partial<React.ComponentProps<typeof AsyncSearchCombobox<Item>>>,
 ) {
   const onChange = vi.fn();
-  const props = {
+  const baseProps = {
     value: null,
     onChange,
     search: vi.fn(async () => []),
@@ -40,8 +40,11 @@ function renderCombobox(
     getTriggerLabel: (item: Item) => item.label,
     renderOption: (item: Item) => <span>{item.label}</span>,
     labels,
+  };
+  const props = {
+    ...baseProps,
     ...overrides,
-  } satisfies React.ComponentProps<typeof AsyncSearchCombobox<Item>>;
+  } as React.ComponentProps<typeof AsyncSearchCombobox<Item>>;
   render(<AsyncSearchCombobox<Item> {...props} />, {
     wrapper: TestQueryProvider,
   });
@@ -167,6 +170,17 @@ describe("AsyncSearchCombobox", () => {
 
     expect(onChange).toHaveBeenCalledWith(null);
     expect(screen.queryByPlaceholderText("Search items…")).toBeNull();
+  });
+
+  it("hides the clear control when disabled", () => {
+    renderCombobox({
+      allowClear: true,
+      disabled: true,
+      value: { id: "1", label: "Chosen" },
+    });
+
+    expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+    expect(screen.getByRole("combobox")).toBeDisabled();
   });
 
   it("fails with the error label instead of pausing when offline", async () => {

@@ -8,9 +8,9 @@
 2. Once Cuso writes upcoming social posts across live CMO workspaces, they appear in `/admin/cmo-review` ordered soonest-scheduled first, filterable by workspace or channel.
 3. For each post card, Alexa chooses one of three actions (or uses keyboard shortcuts `A`/`→`, `E`, `R`/`←`):
    - **Approve:** marks the post `Alexa-Approved` and advances immediately to the next card.
-   - **Rewrite:** edits the post copy inline, syncs the strategy calendar draft, and marks the post `Alexa-Approved` in one step.
+   - **Rewrite:** edits the post copy inline, syncs the strategy calendar draft, and marks the post `Alexa-Approved` in one step. When she changed the words or the first comment, the owner's badge reads `Edited by our human CMO` instead of `Reviewed by our human CMO`, until the post is regenerated.
    - **Regenerate:** picks Copy, Visual, or Both with an optional one-line direction note and kicks scoped CMO production to remake it.
-4. On the owner's CMO Calendar (card and open piece sheet) and on Sokosumi Web's project Social Posts view, every post Alexa approved displays the circular `Alexa-Approved` avatar badge (`Alexa-Approved · Reviewed by our CMO`).
+4. On the owner's CMO Calendar (her face over the card's top right corner, the words on hover; spelled out in the open piece sheet) and on Sokosumi Web's project Social Posts view, every post Alexa approved displays the circular `Alexa-Approved` avatar badge (`Alexa-Approved · Reviewed by our human CMO`).
 
 **They expect**
 

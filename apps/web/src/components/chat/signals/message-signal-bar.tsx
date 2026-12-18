@@ -145,8 +145,12 @@ export function MessageSignalBar({
 }: MessageSignalBarProps) {
   const t = useTranslations("App.Channels.Signals");
   const format = useFormatter();
-  // The answer to a correction, until the room's next read brings it.
-  const [override, setOverride] = useState<ChatMessageSignal | null>(null);
+  // The answer to a correction, scoped to the message.signal snapshot it came
+  // from so newer realtime/refetch updates are never shadowed.
+  const [overrideState, setOverrideState] = useState<{
+    base: ChatRoomMessage["signal"];
+    value: ChatMessageSignal | null;
+  } | null>(null);
   const [isSaving, startSaving] = useTransition();
   const wizard = useOptionalNewTaskWizard();
   const touch = useMediaQuery("(hover: none)");
@@ -169,7 +173,10 @@ export function MessageSignalBar({
   // Where focus goes after a removal: a row control that outlives the bar,
   // which goes with its last chip.
   const restoreRef = useRef<HTMLElement | null>(null);
-  const signal = override ?? message.signal ?? null;
+  const signal =
+    overrideState && overrideState.base === message.signal
+      ? overrideState.value
+      : (message.signal ?? null);
   if (!signal) return null;
   const chips = signalChips(signal, currentUserId);
   const loopClosed = signal.loopClosedAt != null;
@@ -184,13 +191,22 @@ export function MessageSignalBar({
       toast.error(t("error"));
       return;
     }
-    setOverride(result.value.signal ?? null);
+    setOverrideState({
+      base: message.signal,
+      value: result.value.signal ?? null,
+    });
   }
 
   function correct(tags: readonly ChatSignalTag[], applies: boolean) {
     startSaving(async () => {
-      for (const tag of tags) {
-        applyResult(await correctChatSignalTagAction(message.id, tag, applies));
+      try {
+        for (const tag of tags) {
+          applyResult(
+            await correctChatSignalTagAction(message.id, tag, applies),
+          );
+        }
+      } catch {
+        toast.error(t("error"));
       }
     });
   }
@@ -251,7 +267,11 @@ export function MessageSignalBar({
         void setChatSignalLoopAction(message.id, {
           closed: true,
           taskId,
-        }).then(applyResult);
+        })
+          .then(applyResult)
+          .catch(() => {
+            toast.error(t("error"));
+          });
       },
     });
   }
@@ -297,7 +317,7 @@ export function MessageSignalBar({
       {folds ? (
         <button
           type="button"
-          className="bg-muted text-muted-foreground h-6 shrink-0 rounded-md px-1.5 text-xs font-medium tabular-nums @3xl:hidden"
+          className="hit-area bg-muted text-muted-foreground h-6 shrink-0 rounded-md px-1.5 text-xs font-medium tabular-nums @3xl:hidden"
           onClick={() => setExpanded(true)}
         >
           +{foldedCount}
@@ -421,7 +441,7 @@ function SignalChip({
         aria-haspopup="dialog"
         title={label}
         disabled={disabled}
-        className={cn(chipClass, "press pe-1.5 disabled:opacity-50")}
+        className={cn(chipClass, "hit-area press pe-1.5 disabled:opacity-50")}
         onClick={(event) => onOpen(event.currentTarget)}
       >
         <Icon className="size-3 shrink-0" aria-hidden />
@@ -699,6 +719,12 @@ function TagEditorLists({
   );
 }
 
+type HandOffSuggestionsState =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "error" }
+  | { status: "loaded"; items: ChatSignalRoutingSuggestion[] };
+
 /** A work request's hand-off: fitting Coworkers, read when it opens. */
 function HandOffPopover({
   messageId,
@@ -712,18 +738,35 @@ function HandOffPopover({
   const t = useTranslations("App.Channels.Signals");
   const format = useFormatter();
   const [open, setOpen] = useState(false);
-  const [suggestions, setSuggestions] = useState<
-    ChatSignalRoutingSuggestion[] | null
-  >(null);
-  const [isLoading, startLoading] = useTransition();
+  const [state, setState] = useState<HandOffSuggestionsState>({
+    status: "idle",
+  });
+  const inFlightRef = useRef(false);
+
+  function loadSuggestions() {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    setState({ status: "loading" });
+    void suggestChatCoworkersAction(messageId)
+      .then((result) => {
+        if (!result.ok) {
+          setState({ status: "error" });
+          return;
+        }
+        setState({ status: "loaded", items: result.value });
+      })
+      .catch(() => {
+        setState({ status: "error" });
+      })
+      .finally(() => {
+        inFlightRef.current = false;
+      });
+  }
 
   function handleOpenChange(next: boolean) {
     setOpen(next);
-    if (next && suggestions === null) {
-      startLoading(async () => {
-        const result = await suggestChatCoworkersAction(messageId);
-        setSuggestions(result.ok ? result.value : []);
-      });
+    if (next && (state.status === "idle" || state.status === "error")) {
+      loadSuggestions();
     }
   }
 
@@ -743,7 +786,7 @@ function HandOffPopover({
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-72 p-2">
-        {isLoading || suggestions === null ? (
+        {state.status === "idle" || state.status === "loading" ? (
           <p className="text-muted-foreground flex items-center gap-2 px-2 py-1.5 text-sm">
             <Loader2
               className="size-3.5 animate-spin motion-reduce:animate-none"
@@ -751,9 +794,36 @@ function HandOffPopover({
             />
             {t("findingCoworkers")}
           </p>
+        ) : state.status === "error" ? (
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center justify-between gap-2 px-2 py-1">
+              <p className="text-muted-foreground text-sm">{t("error")}</p>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={loadSuggestions}
+              >
+                {t("retry")}
+              </Button>
+            </div>
+            <button
+              type="button"
+              className={cn(
+                POPOVER_ROW_CLASS,
+                "text-foreground w-full px-2 py-1.5 text-start text-sm font-medium",
+              )}
+              onClick={() => {
+                setOpen(false);
+                onPick();
+              }}
+            >
+              {t("createTask")}
+            </button>
+          </div>
         ) : (
           <ul className="flex flex-col">
-            {suggestions.map((suggestion) => (
+            {state.items.map((suggestion) => (
               <li key={suggestion.coworkerId}>
                 <button
                   type="button"
@@ -784,7 +854,7 @@ function HandOffPopover({
                 </button>
               </li>
             ))}
-            {suggestions.length === 0 ? (
+            {state.items.length === 0 ? (
               <li className="text-muted-foreground px-2 py-1.5 text-sm">
                 {t("noCoworkerFits")}
               </li>

@@ -51,37 +51,55 @@ export function OrganizationList({ initialPage }: OrganizationListProps) {
   // The query the shown rows belong to; lags activeQuery until the result lands.
   const [rowsQuery, setRowsQuery] = useState("");
   const [isPending, startTransition] = useTransition();
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
   const latestRequestId = useRef(0);
 
   function fetchPage(query: string, cursor?: string) {
     const requestId = ++latestRequestId.current;
     if (!cursor) {
       setActiveQuery(query);
+      setIsLoadingMore(false);
+    } else {
+      setIsLoadingMore(true);
     }
     startTransition(async () => {
-      const result = await listAdminOrganizationsAction({
-        query: query.trim() || undefined,
-        cursor,
-      });
-      if (requestId !== latestRequestId.current) {
-        return;
+      try {
+        const result = await listAdminOrganizationsAction({
+          query: query.trim() || undefined,
+          cursor,
+        });
+        if (requestId !== latestRequestId.current) {
+          return;
+        }
+        if (!result.ok) {
+          // A failed search ends the preview: the last rows show unfiltered.
+          if (!cursor) setRowsQuery(query);
+          toast.error(result.error.message ?? t("loadError"));
+          return;
+        }
+        if (!cursor) {
+          setRowsQuery(query);
+        }
+        setOrganizations((current) =>
+          cursor
+            ? [...current, ...result.value.organizations]
+            : result.value.organizations,
+        );
+        setTotal(result.value.total);
+        setNextCursor(result.value.nextCursor);
+      } catch {
+        if (requestId !== latestRequestId.current) {
+          return;
+        }
+        if (!cursor) {
+          setRowsQuery(query);
+        }
+        toast.error(t("loadError"));
+      } finally {
+        if (requestId === latestRequestId.current) {
+          setIsLoadingMore(false);
+        }
       }
-      if (!result.ok) {
-        // A failed search ends the preview: the last rows show unfiltered.
-        if (!cursor) setRowsQuery(query);
-        toast.error(result.error.message ?? t("loadError"));
-        return;
-      }
-      if (!cursor) {
-        setRowsQuery(query);
-      }
-      setOrganizations((current) =>
-        cursor
-          ? [...current, ...result.value.organizations]
-          : result.value.organizations,
-      );
-      setTotal(result.value.total);
-      setNextCursor(result.value.nextCursor);
     });
   }
 
@@ -96,9 +114,10 @@ export function OrganizationList({ initialPage }: OrganizationListProps) {
   }
 
   function handleLoadMore() {
-    if (!nextCursor) {
+    if (!nextCursor || isPending) {
       return;
     }
+    debouncedSearch.cancel();
     fetchPage(activeQuery, nextCursor);
   }
 
@@ -130,7 +149,7 @@ export function OrganizationList({ initialPage }: OrganizationListProps) {
         </p>
       </div>
 
-      {shownOrganizations.length === 0 ? (
+      {!searching && shownOrganizations.length === 0 ? (
         <p className="text-muted-foreground text-sm">{t("empty")}</p>
       ) : (
         <div className={HOLDER_CLASS}>
@@ -212,7 +231,8 @@ export function OrganizationList({ initialPage }: OrganizationListProps) {
           <Button
             variant="outline"
             onClick={handleLoadMore}
-            disabled={isPending}
+            loading={isLoadingMore}
+            disabled={isPending && !isLoadingMore}
           >
             {t("loadMore")}
           </Button>

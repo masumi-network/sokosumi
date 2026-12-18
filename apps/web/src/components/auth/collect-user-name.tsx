@@ -2,7 +2,8 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useTranslations } from "next-intl";
-import { useForm } from "react-hook-form";
+import { useMemo } from "react";
+import { type UseFormReturn, useForm } from "react-hook-form";
 import { toast } from "sonner";
 
 import { FirstAndLastNameFields } from "@/components/auth/first-and-last-name-fields";
@@ -15,6 +16,46 @@ import {
   type FirstAndLastNameFormType,
   firstAndLastNameFormSchema,
 } from "@/lib/schemas/account";
+
+export interface CollectUserNameFieldsProps {
+  disabled?: boolean;
+  form: UseFormReturn<FirstAndLastNameFormType>;
+  needsName: boolean;
+}
+
+export function CollectUserNameFields({
+  disabled,
+  form,
+  needsName,
+}: CollectUserNameFieldsProps) {
+  if (!needsName) {
+    return null;
+  }
+  return (
+    <Form {...form}>
+      <FirstAndLastNameFields
+        control={form.control}
+        testIdPrefix="collect-user"
+        disabled={disabled}
+      />
+    </Form>
+  );
+}
+
+function createBoundNameFields(
+  form: UseFormReturn<FirstAndLastNameFormType>,
+  needsName: boolean,
+) {
+  return function NameFields({ disabled }: { disabled?: boolean }) {
+    return (
+      <CollectUserNameFields
+        disabled={disabled}
+        form={form}
+        needsName={needsName}
+      />
+    );
+  };
+}
 
 export function useCollectUserName(
   initialName: string,
@@ -53,20 +94,10 @@ export function useCollectUserName(
     return saved;
   }
 
-  function NameFields({ disabled }: { disabled?: boolean }) {
-    if (!needsName) {
-      return null;
-    }
-    return (
-      <Form {...form}>
-        <FirstAndLastNameFields
-          control={form.control}
-          testIdPrefix="collect-user"
-          disabled={disabled}
-        />
-      </Form>
-    );
-  }
+  const NameFields = useMemo(
+    () => createBoundNameFields(form, needsName),
+    [form, needsName],
+  );
 
   return { needsName, persistIfNeeded, NameFields };
 }

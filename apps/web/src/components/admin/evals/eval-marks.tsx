@@ -3,7 +3,7 @@ import type {
   EvalResultStatus,
   EvalRun,
 } from "@sokosumi/core-client";
-import { useTranslations } from "next-intl";
+import { type NumberFormatOptions, useTranslations } from "next-intl";
 import { GITHUB_REPOSITORY_URL } from "@/lib/constants/admin-evals";
 import { cn } from "@/lib/utils";
 
@@ -76,6 +76,7 @@ export function EvalHistoryStrip({ history }: { history: (number | null)[] }) {
     );
   return (
     <span
+      role="img"
       className="inline-flex h-4 items-end gap-0.5"
       aria-label={t("historyLabel", { count: history.length })}
     >
@@ -96,10 +97,22 @@ export function EvalHistoryStrip({ history }: { history: (number | null)[] }) {
   );
 }
 
-export function formatPassRate(rate: number | null | undefined): string {
-  return rate === null || rate === undefined
-    ? "–"
-    : `${Math.round(rate * 100)}%`;
+interface NumberFormatter {
+  number: (value: number, options?: NumberFormatOptions) => string;
+}
+
+export function formatPassRate(
+  rate: number | null | undefined,
+  formatter?: NumberFormatter,
+): string {
+  if (rate === null || rate === undefined) return "–";
+  const options: NumberFormatOptions = {
+    style: "percent",
+    maximumFractionDigits: 0,
+  };
+  return formatter
+    ? formatter.number(rate, options)
+    : new Intl.NumberFormat(undefined, options).format(rate);
 }
 
 /** The PR number linked to the PR, else the short commit, else nothing to link. */
@@ -133,7 +146,20 @@ export function EvalCommitRef({
   return <span className="text-muted-foreground">–</span>;
 }
 
-export function formatCost(usd: number | null | undefined): string {
+export function formatCost(
+  usd: number | null | undefined,
+  formatter?: NumberFormatter,
+): string {
   if (usd === null || usd === undefined) return "–";
-  return usd < 0.01 && usd > 0 ? "<$0.01" : `$${usd.toFixed(2)}`;
+  const options: NumberFormatOptions = {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  };
+  const formatUsd = (value: number) =>
+    formatter
+      ? formatter.number(value, options)
+      : new Intl.NumberFormat(undefined, options).format(value);
+  return usd < 0.01 && usd > 0 ? `<${formatUsd(0.01)}` : formatUsd(usd);
 }

@@ -10037,9 +10037,10 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   );
   expect(
     bubbleSteps.getAllByRole("listitem").map((item) => item.textContent),
-  ).toEqual(["1Give the page one price", "2Read the next audit"]);
+    // The first step is backed by low-effort actions only: its tag says why it is in the plan.
+  ).toEqual(["1Give the page one priceQuick fix", "2Read the next audit"]);
   const stepButton = bubbleSteps.getByRole("button", {
-    name: "Give the page one price",
+    name: "Give the page one price Quick fix",
   });
   await user.click(stepButton);
   const stepDialog = await screen.findByRole("dialog");
@@ -10281,13 +10282,11 @@ it.each([true, false])(
     ).toBeNull();
     expect(block.getByText("Rewrite the whole template")).toBeVisible();
     expect(block.getByText("It touches every page.")).toBeVisible();
-    // The summary lists its focus areas in a closed part under the steps; the full reasons live on the Actions tab.
-    const why = within(block.getByTestId("seo-plan-why"));
-    await user.click(
-      why.getByRole("button", { name: /More actions by focus area/ }),
-    );
+    // The summary lists its focus areas under the steps; the full reasons live on the Actions tab.
     expect(
-      why.getByRole("button", { name: /Authority.*on hold/ }),
+      within(block.getByTestId("seo-plan-why")).getByRole("button", {
+        name: /Authority.*on hold/,
+      }),
     ).toBeVisible();
     const fold = await openPlanFocusAreas(user);
     if (!chatAvailable) {
@@ -10519,14 +10518,12 @@ it("shows the brief and strategic posture on Agent, and rates and dismisses Firs
   );
   renderWorkspace(workspace);
   const card = within(await screen.findByRole("region", { name: "Strategy" }));
-  // The thesis leads. The chat keeps a short summary: the top three steps, and a way to the rest on Actions.
+  // The thesis leads. The chat keeps a short summary: up to seven steps, and a way to the rest on Actions.
   expect(card.getByText("One price first, then the guides.")).toBeVisible();
   expect(
     within(card.getByTestId("seo-plan-bubble-steps")).getAllByRole("listitem"),
-  ).toHaveLength(3);
-  expect(card.getByTestId("seo-plan-more-steps")).toHaveTextContent(
-    "2 more steps in Actions",
-  );
+  ).toHaveLength(5);
+  expect(card.queryByTestId("seo-plan-more-steps")).toBeNull();
   expect(card.queryByRole("list", { name: "Key signals" })).toBeNull();
   expect(card.queryByTestId("seo-plan-posture")).toBeNull();
   // Opening Actions reveals every First wave step in the plan's order and numbering.
@@ -12043,7 +12040,9 @@ describe("SEO strategy brief follow-up interactions", () => {
     // Start on Actions with an unrelated focus filter active, open the floating chat sheet,
     // verify multi-pass step comparison doesn't invert badges, and verify "Open actions" clears focus.
     renderWorkspace(workspace, "?tab=actions&focus=content");
-    await screen.findByText(/Filtered by Content/);
+    expect(
+      await screen.findByRole("combobox", { name: "Focus area" }),
+    ).toHaveTextContent("Content");
     await user.click(screen.getByRole("button", { name: "Ask the SEO agent" }));
     const sheet = within(
       await screen.findByRole("dialog", { name: "Ask the SEO agent" }),
@@ -12055,7 +12054,9 @@ describe("SEO strategy brief follow-up interactions", () => {
 
     await user.click(sheet.getByRole("button", { name: "Open actions" }));
     await waitFor(() =>
-      expect(screen.queryByText(/Filtered by Content/)).toBeNull(),
+      expect(
+        screen.getByRole("combobox", { name: "Focus area" }),
+      ).toHaveTextContent("All focus areas"),
     );
   });
 });

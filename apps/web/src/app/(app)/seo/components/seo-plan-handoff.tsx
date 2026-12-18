@@ -1,23 +1,24 @@
 "use client";
 
-import { ArrowRight, Check } from "lucide-react";
+import { ArrowRight, Check, ListChecks } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useId } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import type {
-  SeoPlanLeverKey,
-  SeoPlanMessageModel,
-  SeoPlanStepDiffStatus,
+import {
+  type SeoPlanLeverKey,
+  type SeoPlanMessageModel,
+  type SeoPlanStepDiffStatus,
+  seoPlanStepReasons,
 } from "./seo-plan-message-model";
 import { STATE_KEY } from "./seo-plan-step";
 
-const BUBBLE_STEP_LIMIT = 3;
+const BUBBLE_STEP_LIMIT = 7;
 
 type SeoPlanStepItem = SeoPlanMessageModel["steps"][number];
 
 /**
- * The plan's top three priority steps in the bubble, with their progress and the one way to the Actions tab. Each step opens
+ * The plan's top seven priority steps in the bubble, each with why it is in the plan, with their progress and the one way to the Actions tab. Each step opens
  * its details. The narrow chat sheet keeps the summary row only: its steps live on the Actions tab.
  */
 export function SeoPlanHandoff({
@@ -116,6 +117,7 @@ export function SeoPlanHandoff({
             onClick={onOpenActions}
             className="max-w-full shrink-0 max-sm:min-h-10"
           >
+            <ListChecks aria-hidden className="size-3.5" />
             {ui("planMessage.handoff.openActions")}
             <ArrowRight aria-hidden className="size-3.5" />
           </Button>
@@ -143,6 +145,7 @@ export function SeoPlanHandoff({
                 ? null
                 : ui(`actions.${STATE_KEY[step.state]}`),
             ].filter((tag): tag is string => tag !== null);
+            const reasons = done ? [] : seoPlanStepReasons(step);
             return (
               <li key={step.index}>
                 <button
@@ -172,6 +175,21 @@ export function SeoPlanHandoff({
                     )}
                   >
                     {step.action}
+                    {reasons.length > 0 ? (
+                      <span
+                        lang={undefined}
+                        className="mt-1.5 flex flex-wrap gap-1.5"
+                      >
+                        {reasons.map((reason) => (
+                          <span
+                            key={reason}
+                            className="bg-muted text-muted-foreground rounded-full px-2 py-0.5 text-xs font-normal whitespace-nowrap"
+                          >
+                            {ui(`planMessage.stepReasons.${reason}`)}
+                          </span>
+                        ))}
+                      </span>
+                    ) : null}
                   </span>
                   {tags.length > 0 ? (
                     <span
@@ -193,15 +211,18 @@ export function SeoPlanHandoff({
       ) : null}
       {moreStepsLink ? (
         <Button
-          size="sm"
-          variant="ghost"
+          variant="primary"
           onClick={onOpenActions}
           data-testid="seo-plan-more-steps"
           // A long label wraps on a narrow screen instead of widening the page.
-          className="-ms-2 h-auto min-h-8 max-w-full text-start whitespace-normal max-sm:min-h-11"
+          className="group/more mt-4 h-auto min-h-10 max-w-full gap-2.5 px-4 py-2 text-start whitespace-normal has-[>svg]:px-4 max-sm:min-h-11"
         >
+          <ListChecks aria-hidden className="size-4" />
           {ui("planMessage.handoff.moreSteps", { count: hiddenStepCount })}
-          <ArrowRight aria-hidden className="size-3.5" />
+          <ArrowRight
+            aria-hidden
+            className="size-4 transition-transform duration-150 group-hover/more:translate-x-0.5 motion-reduce:transition-none rtl:rotate-180"
+          />
         </Button>
       ) : null}
     </div>

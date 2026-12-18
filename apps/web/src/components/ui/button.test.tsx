@@ -3,6 +3,13 @@ import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import messages from "@/../messages/en.json";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
   ButtonLoadingAnnouncer,
@@ -105,6 +112,47 @@ describe("Button loading", () => {
     expect(
       link.querySelector('[data-slot="button-loading-bar"]'),
     ).not.toBeNull();
+  });
+
+  it("blocks the slotted child onClick while loading with asChild", () => {
+    const childOnClick = vi.fn();
+    render(
+      <Button asChild loading>
+        <button type="button" onClick={childOnClick}>
+          <span>Delete</span>
+        </button>
+      </Button>,
+    );
+
+    const button = screen.getByRole("button", { name: "Delete" });
+    fireEvent.click(button);
+    fireEvent.click(screen.getByText("Delete"));
+    expect(childOnClick).not.toHaveBeenCalled();
+  });
+
+  it("blocks AlertDialogAction onClick and keeps the dialog open while loading", () => {
+    const onConfirm = vi.fn();
+    const onOpenChange = vi.fn();
+    render(
+      <AlertDialog open onOpenChange={onOpenChange}>
+        <AlertDialogContent>
+          <AlertDialogTitle>Delete item</AlertDialogTitle>
+          <AlertDialogDescription>Cannot be undone.</AlertDialogDescription>
+          <AlertDialogAction loading onClick={onConfirm}>
+            Delete
+          </AlertDialogAction>
+        </AlertDialogContent>
+      </AlertDialog>,
+    );
+
+    const button = screen.getByRole("button", { name: "Delete" });
+    expect(button).not.toHaveAttribute("disabled");
+    expect(button).toHaveAttribute("aria-disabled", "true");
+
+    fireEvent.click(button);
+
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalled();
   });
 });
 

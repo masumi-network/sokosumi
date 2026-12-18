@@ -12,6 +12,16 @@ import {
   buildComboboxLabels,
 } from "@/components/admin/async-search-combobox";
 import { PreprodAccessSection } from "@/components/admin/preprod-access-section";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -70,6 +80,12 @@ export function OrganizationDetailPanel({
   const formatter = useFormatter();
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const [pendingAction, setPendingAction] = useState<
+    "add" | "loadMore" | "member" | "remove" | null
+  >(null);
+  const actionBusyRef = useRef(false);
+  const [memberToRemove, setMemberToRemove] =
+    useState<AdminOrganizationMemberOverviewItem | null>(null);
   const [members, setMembers] = useState<AdminOrganizationMemberOverviewItem[]>(
     initialMembersPage.members,
   );
@@ -87,23 +103,39 @@ export function OrganizationDetailPanel({
 
   function fetchMembersPage(cursor?: string) {
     const requestId = ++latestMembersRequestId.current;
+    if (cursor) {
+      setPendingAction("loadMore");
+    }
     startTransition(async () => {
-      const result = await listAdminOrganizationMembersAction({
-        slug: detail.organization.slug,
-        cursor,
-      });
-      if (requestId !== latestMembersRequestId.current) {
-        return;
+      try {
+        const result = await listAdminOrganizationMembersAction({
+          slug: detail.organization.slug,
+          cursor,
+        });
+        if (requestId !== latestMembersRequestId.current) {
+          return;
+        }
+        if (!result.ok) {
+          toast.error(result.error.message ?? t("members.loadError"));
+          return;
+        }
+        setMembers((current) =>
+          cursor ? [...current, ...result.value.members] : result.value.members,
+        );
+        setMemberTotal(result.value.total);
+        setNextCursor(result.value.nextCursor);
+      } catch {
+        if (requestId !== latestMembersRequestId.current) {
+          return;
+        }
+        toast.error(t("members.loadError"));
+      } finally {
+        if (cursor && requestId === latestMembersRequestId.current) {
+          setPendingAction((current) =>
+            current === "loadMore" ? null : current,
+          );
+        }
       }
-      if (!result.ok) {
-        toast.error(result.error.message ?? t("members.loadError"));
-        return;
-      }
-      setMembers((current) =>
-        cursor ? [...current, ...result.value.members] : result.value.members,
-      );
-      setMemberTotal(result.value.total);
-      setNextCursor(result.value.nextCursor);
     });
   }
 
@@ -113,7 +145,7 @@ export function OrganizationDetailPanel({
   }
 
   function handleLoadMore() {
-    if (!nextCursor) {
+    if (!nextCursor || isPending || actionBusyRef.current) {
       return;
     }
     fetchMembersPage(nextCursor);
@@ -122,15 +154,30 @@ export function OrganizationDetailPanel({
   function runMemberAction(
     action: () => Promise<ActionResultDto<void, ActionError>>,
     successMessage: string,
+    kind: "add" | "member" | "remove" = "member",
+    onSuccess?: () => void,
   ) {
+    if (actionBusyRef.current || isPending) {
+      return;
+    }
+    actionBusyRef.current = true;
+    setPendingAction(kind);
     startTransition(async () => {
-      const result = await action();
-      if (!result.ok) {
-        toast.error(result.error.message ?? t("memberActionError"));
-        return;
+      try {
+        const result = await action();
+        if (!result.ok) {
+          toast.error(result.error.message ?? t("memberActionError"));
+          return;
+        }
+        toast.success(successMessage);
+        onSuccess?.();
+        refresh();
+      } catch {
+        toast.error(t("memberActionError"));
+      } finally {
+        actionBusyRef.current = false;
+        setPendingAction(null);
       }
-      toast.success(successMessage);
-      refresh();
     });
   }
 
@@ -140,14 +187,34 @@ export function OrganizationDetailPanel({
       return;
     }
 
+    const userId = selectedUser.id;
     runMemberAction(
       () =>
         addAdminOrganizationMemberAction({
           slug: detail.organization.slug,
-          userId: selectedUser.id,
+          userId,
           role: selectedRole,
         }),
       t("addMember.success"),
+      "add",
+      () => setSelectedUser(null),
+    );
+  }
+
+  function handleConfirmRemove() {
+    if (!memberToRemove) {
+      return;
+    }
+    const memberId = memberToRemove.id;
+    runMemberAction(
+      () =>
+        removeAdminOrganizationMemberAction({
+          slug: detail.organization.slug,
+          memberId,
+        }),
+      t("removeSuccess"),
+      "remove",
+      () => setMemberToRemove(null),
     );
   }
 
@@ -250,6 +317,7 @@ export function OrganizationDetailPanel({
                   { clear: t("addMember.combobox.clear") },
                 )}
                 allowClear
+                disabled={isPending}
               />
             </div>
             <Select
@@ -257,6 +325,7 @@ export function OrganizationDetailPanel({
               onValueChange={(value) =>
                 setSelectedRole(value as "owner" | "admin" | "member")
               }
+              disabled={isPending}
             >
               <SelectTrigger className="w-32" aria-label={t("members.role")}>
                 <SelectValue />
@@ -275,7 +344,8 @@ export function OrganizationDetailPanel({
             </Select>
             <Button
               onClick={handleAddMember}
-              disabled={isPending || !selectedUser}
+              loading={pendingAction === "add"}
+              disabled={!selectedUser || (isPending && pendingAction !== "add")}
             >
               {t("addMember.submit")}
             </Button>
@@ -345,12 +415,14 @@ export function OrganizationDetailPanel({
                             variant="ghost"
                             size="icon"
                             aria-label={t("members.actions")}
+                            disabled={isPending}
                           >
                             <Ellipsis className="size-4" />
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
                           <DropdownMenuItem
+                            disabled={isPending}
                             onClick={() =>
                               runMemberAction(
                                 () =>
@@ -366,6 +438,7 @@ export function OrganizationDetailPanel({
                             {t("actions.makeOwner")}
                           </DropdownMenuItem>
                           <DropdownMenuItem
+                            disabled={isPending}
                             onClick={() =>
                               runMemberAction(
                                 () =>
@@ -381,6 +454,7 @@ export function OrganizationDetailPanel({
                             {t("actions.makeAdmin")}
                           </DropdownMenuItem>
                           <DropdownMenuItem
+                            disabled={isPending}
                             onClick={() =>
                               runMemberAction(
                                 () =>
@@ -398,6 +472,7 @@ export function OrganizationDetailPanel({
                           {showSeatManagement ? (
                             member.seatAssignedAt ? (
                               <DropdownMenuItem
+                                disabled={isPending}
                                 onClick={() =>
                                   runMemberAction(
                                     () =>
@@ -415,6 +490,7 @@ export function OrganizationDetailPanel({
                               </DropdownMenuItem>
                             ) : (
                               <DropdownMenuItem
+                                disabled={isPending}
                                 onClick={() =>
                                   runMemberAction(
                                     () =>
@@ -432,16 +508,8 @@ export function OrganizationDetailPanel({
                           ) : null}
                           <DropdownMenuItem
                             variant="destructive"
-                            onClick={() =>
-                              runMemberAction(
-                                () =>
-                                  removeAdminOrganizationMemberAction({
-                                    slug: detail.organization.slug,
-                                    memberId: member.id,
-                                  }),
-                                t("removeSuccess"),
-                              )
-                            }
+                            disabled={isPending}
+                            onClick={() => setMemberToRemove(member)}
                           >
                             {t("actions.remove")}
                           </DropdownMenuItem>
@@ -460,13 +528,53 @@ export function OrganizationDetailPanel({
             <Button
               variant="outline"
               onClick={handleLoadMore}
-              disabled={isPending}
+              loading={pendingAction === "loadMore"}
+              disabled={isPending && pendingAction !== "loadMore"}
             >
               {t("members.loadMore")}
             </Button>
           </div>
         ) : null}
       </section>
+
+      <AlertDialog
+        open={memberToRemove !== null}
+        onOpenChange={(nextOpen) => {
+          if (actionBusyRef.current || isPending) return;
+          if (!nextOpen) setMemberToRemove(null);
+        }}
+      >
+        <AlertDialogContent>
+          {memberToRemove ? (
+            <>
+              <AlertDialogHeader>
+                <AlertDialogTitle>{t("removeConfirm.title")}</AlertDialogTitle>
+                <AlertDialogDescription>
+                  {t("removeConfirm.description", {
+                    name: memberToRemove.user.name,
+                    email: memberToRemove.user.email,
+                  })}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel disabled={isPending}>
+                  {t("removeConfirm.cancel")}
+                </AlertDialogCancel>
+                <AlertDialogAction
+                  loading={pendingAction === "remove"}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    handleConfirmRemove();
+                  }}
+                  className="bg-semantic-destructive-solid text-semantic-destructive-foreground hover:bg-destructive-hover"
+                >
+                  {t("removeConfirm.confirm")}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </>
+          ) : null}
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

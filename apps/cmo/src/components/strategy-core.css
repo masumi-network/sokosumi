@@ -79,6 +79,66 @@
   color: var(--foreground);
 }
 
+/* Pointing at a slice or at its step lights the pair and quiets the rest, in
+   this funnel and the deck's. The label would otherwise take the pointer. */
+:is(.sc-slice-label, .ob-deck-funnel-slice-label) {
+  pointer-events: none;
+}
+
+@media (hover: hover) {
+  :is(.sc-segment, .sc-stage, .ob-deck-funnel-step) {
+    transition: opacity 120ms ease-out;
+  }
+
+  :is(.sc-funnel-wrap, .ob-deck-funnel):has(
+      :is(.sc-segment, .sc-stage, .ob-deck-funnel-step):hover
+    )
+    :is(.sc-segment, .sc-stage, .ob-deck-funnel-step) {
+    opacity: 0.35;
+  }
+
+  :is(.sc-funnel-wrap, .ob-deck-funnel):has(
+      :is(.sc-segment, .sc-stage, .ob-deck-funnel-step):nth-child(1):hover
+    )
+    :is(.sc-segment, .sc-stage, .ob-deck-funnel-step):nth-child(1) {
+    opacity: 1;
+  }
+
+  :is(.sc-funnel-wrap, .ob-deck-funnel):has(
+      :is(.sc-segment, .sc-stage, .ob-deck-funnel-step):nth-child(2):hover
+    )
+    :is(.sc-segment, .sc-stage, .ob-deck-funnel-step):nth-child(2) {
+    opacity: 1;
+  }
+
+  :is(.sc-funnel-wrap, .ob-deck-funnel):has(
+      :is(.sc-segment, .sc-stage, .ob-deck-funnel-step):nth-child(3):hover
+    )
+    :is(.sc-segment, .sc-stage, .ob-deck-funnel-step):nth-child(3) {
+    opacity: 1;
+  }
+
+  :is(.sc-funnel-wrap, .ob-deck-funnel):has(
+      :is(.sc-segment, .sc-stage, .ob-deck-funnel-step):nth-child(4):hover
+    )
+    :is(.sc-segment, .sc-stage, .ob-deck-funnel-step):nth-child(4) {
+    opacity: 1;
+  }
+
+  :is(.sc-funnel-wrap, .ob-deck-funnel):has(
+      :is(.sc-segment, .sc-stage, .ob-deck-funnel-step):nth-child(5):hover
+    )
+    :is(.sc-segment, .sc-stage, .ob-deck-funnel-step):nth-child(5) {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.sc-segment, .sc-stage, .ob-deck-funnel-step) {
+    transition: none;
+  }
+}
+
 .sc-funnel {
   display: grid;
   margin: 0;
@@ -272,6 +332,13 @@
   border: var(--line-width) solid var(--field-line);
   border-radius: var(--radius);
   background: var(--card);
+}
+
+/* The button beside the amount is as tall as the field and set in its size. */
+.sc-budget-form .button {
+  min-height: 44px;
+  padding-inline: 16px;
+  font-size: 0.875rem;
 }
 
 .sc-budget-input input {

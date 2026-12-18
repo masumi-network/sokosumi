@@ -24,7 +24,7 @@ export default function ExampleDetailThumbnail({
         className,
       )}
     >
-      <div className="m-4">
+      <div className="w-full min-w-0 p-4">
         <h3 className="line-clamp-2 w-full text-center text-sm font-medium">
           {name}
         </h3>

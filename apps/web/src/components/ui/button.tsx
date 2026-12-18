@@ -61,6 +61,7 @@ function Button({
   loading = false,
   disabled,
   onClick,
+  onClickCapture,
   children,
   ...props
 }: React.ComponentProps<"button"> &
@@ -92,6 +93,7 @@ function Button({
       disabled={loading ? undefined : disabled}
       aria-busy={loading || props["aria-busy"] || undefined}
       aria-disabled={loading || props["aria-disabled"]}
+      onClickCapture={loading ? preventActivation : onClickCapture}
       onClick={loading ? preventActivation : onClick}
     >
       <SlotPrimitive.Slottable>{children}</SlotPrimitive.Slottable>

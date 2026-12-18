@@ -31,35 +31,45 @@ export function UserProfileAvatar({
     size === "sm" ? "size-5" : size === "md" ? "size-6" : "size-8";
   const userName = name.trim();
 
-  const avatarContent = (
-    <span className={cn("inline-flex", className)}>
-      <Avatar className={cn(sizeClass, "shrink-0")}>
-        {resolvedImage ? (
-          <AvatarImage
-            src={resolvedImage}
-            alt={userName || "User"}
-            className="object-cover"
-            onError={(event) => {
-              event.currentTarget.style.display = "none";
-            }}
-          />
-        ) : null}
-        <AvatarFallback className="bg-muted text-2xs font-medium">
-          {userName.slice(0, 1).toUpperCase() || (
-            <User className="size-3" aria-hidden />
-          )}
-        </AvatarFallback>
-      </Avatar>
-    </span>
+  const avatar = (
+    <Avatar className={cn(sizeClass, "shrink-0")}>
+      {resolvedImage ? (
+        <AvatarImage
+          src={resolvedImage}
+          alt={userName}
+          className="object-cover"
+          onError={(event) => {
+            event.currentTarget.style.display = "none";
+          }}
+        />
+      ) : null}
+      <AvatarFallback className="bg-muted text-2xs font-medium">
+        {userName.slice(0, 1).toUpperCase() || (
+          <User className="size-3" aria-hidden />
+        )}
+      </AvatarFallback>
+    </Avatar>
   );
 
-  if (!showTooltip) {
-    return avatarContent;
+  if (!showTooltip || !userName) {
+    return <span className={cn("inline-flex", className)}>{avatar}</span>;
   }
 
   return (
     <Tooltip>
-      <TooltipTrigger asChild>{avatarContent}</TooltipTrigger>
+      <TooltipTrigger asChild>
+        <span
+          tabIndex={0}
+          role="img"
+          aria-label={userName}
+          className={cn(
+            "focus-visible:ring-ring inline-flex rounded-full outline-hidden focus-visible:ring-2",
+            className,
+          )}
+        >
+          {avatar}
+        </span>
+      </TooltipTrigger>
       <TooltipContent side="top" sideOffset={6}>
         {userName}
       </TooltipContent>

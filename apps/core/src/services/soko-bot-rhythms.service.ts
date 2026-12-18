@@ -3,7 +3,19 @@ import type {
   SokoBotCalendarEvent,
   SokoBotInboxMessage,
 } from "@sokosumi/soko-bot";
-import { parseSokoBotMemory, upcomingFollowUps } from "@sokosumi/soko-bot";
+import {
+  getSokoBotVersion,
+  parseSokoBotMemory,
+  parseSokoBotRule,
+  SOKO_BOT_PRODUCT_VERSIONS,
+  SOKO_BOT_RULES_TO_CHECK_HEADING,
+  SOKO_BOT_UNSEEN_RULE_REVIEWS,
+  SOKO_BOT_UNSEEN_RULES_HEADING,
+  SOKO_BOT_VERSIONS,
+  sokoBotRulesToCheck,
+  unseenSokoBotRules,
+  upcomingFollowUps,
+} from "@sokosumi/soko-bot";
 import {
   createNetworkScope,
   type NetworkDb,
@@ -11,6 +23,7 @@ import {
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { failOpen } from "@/lib/fail-open";
+import { PRESET_VERSION } from "@/lib/soko-bot/classifier";
 import {
   foreignTasksBlock,
   memoryTasks,
@@ -38,7 +51,11 @@ import {
 const HOUR_MS = 60 * 60 * 1_000;
 const DAY_MS = 24 * HOUR_MS;
 /** A bot a rhythm runs for; a shared bot (`userId: null`) needs its scope. */
-export type RhythmBot = ActivityStatsBot & { ingestTimezone: string };
+export type RhythmBot = ActivityStatsBot & {
+  ingestTimezone: string;
+  /** Set where the packet depends on the version (the dream's rule lists). */
+  versionId?: string | null;
+};
 
 export interface RhythmPacket {
   lines: string[];
@@ -432,6 +449,74 @@ async function staleMemoryLines(bot: RhythmBot, now: Date): Promise<string[]> {
   return lines;
 }
 
+const CHECKED_DREAM_VERSION_IDS = [
+  ...SOKO_BOT_VERSIONS,
+  ...SOKO_BOT_PRODUCT_VERSIONS,
+]
+  .filter((version) => version.dreamChecks)
+  .map((version) => version.id);
+
+/**
+ * For a dream that checks rules (`dreamChecks`): the saved rules whose words
+ * turn up in the day's chats, to test first, and the unconfirmed rules many
+ * reviews have passed over. A review counts only when this bot's checked
+ * dream ran that night, so idle weeks and time on another version age
+ * nothing. They never start a dream: a rule's age is no material.
+ */
+async function ruleCheckLines(
+  bot: RhythmBot,
+  said: readonly string[],
+): Promise<string[]> {
+  if (!getSokoBotVersion(bot.versionId ?? null).dreamChecks) return [];
+  const markdown = await latestMemory(bot);
+  if (!markdown) return [];
+  const { decisions } = parseSokoBotMemory(markdown);
+  const waiting = decisions.flatMap((entry) => {
+    const { evidence } = parseSokoBotRule(entry);
+    return evidence?.state === "unconfirmed" ? [evidence.since] : [];
+  });
+  const oldest = waiting.toSorted()[0];
+  const reviews = oldest
+    ? await prisma.sokoBotTurn.findMany({
+        where: {
+          sokoBotId: bot.id,
+          source: "SCHEDULE",
+          status: "COMPLETED",
+          versionId: { in: CHECKED_DREAM_VERSION_IDS },
+          classifierVersion: PRESET_VERSION,
+          classification: { path: ["systemKey"], equals: "dreaming" },
+          createdAt: { gte: new Date(`${oldest}T00:00:00Z`) },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 400,
+        select: { createdAt: true },
+      })
+    : [];
+  const localDate = new Intl.DateTimeFormat("en-CA", {
+    timeZone: bot.ingestTimezone,
+  });
+  const unseen = unseenSokoBotRules(
+    decisions,
+    reviews.map((turn) => localDate.format(turn.createdAt)),
+    SOKO_BOT_UNSEEN_RULE_REVIEWS,
+  );
+  const toCheck = sokoBotRulesToCheck(decisions, said);
+  const lines: string[] = [];
+  if (toCheck.length > 0)
+    lines.push(
+      SOKO_BOT_RULES_TO_CHECK_HEADING,
+      ...toCheck.map((entry) => `- ${entry}`),
+      "",
+    );
+  if (unseen.length > 0)
+    lines.push(
+      SOKO_BOT_UNSEEN_RULES_HEADING,
+      ...unseen.map((entry) => `- ${entry}`),
+      "",
+    );
+  return lines;
+}
+
 // Schedules are Mainnet's: CMO, rhythms and evals read Mainnet's schedule tables.
 function mainnetSchedules(): NetworkDb {
   const scope = createNetworkScope("mainnet");
@@ -664,6 +749,15 @@ export async function dreaming(
   );
 
   lines.push(...stale);
+  lines.push(
+    ...(await ruleCheckLines(
+      bot,
+      chats.flatMap((turn) => [
+        chatTurnRequest(turn.userMessage),
+        turn.finalAnswer ?? "",
+      ]),
+    )),
+  );
   return { lines, skip: false };
 }
 

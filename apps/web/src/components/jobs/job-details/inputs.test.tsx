@@ -262,4 +262,30 @@ describe("JobDetailsInputs", () => {
     expect(screen.getByText("yes")).toBeInTheDocument();
     expect(screen.getByText("no")).toBeInTheDocument();
   });
+
+  it("handles JSON null raw input without crashing", () => {
+    render(<JobDetailsInputs input="null" inputSchema={null} />);
+
+    expect(screen.getByText("none")).toBeInTheDocument();
+  });
+
+  it("preserves string option arrays for multiselect fields", () => {
+    const input = JSON.stringify({
+      channels: ["Email", "Slack"],
+    });
+    const inputSchema = JSON.stringify({
+      input_data: [
+        {
+          id: "channels",
+          type: "option",
+          name: "Channels",
+          data: { values: ["Email", "Slack", "SMS"] },
+        },
+      ],
+    });
+
+    render(<JobDetailsInputs input={input} inputSchema={inputSchema} />);
+
+    expect(screen.getByText("Email, Slack")).toBeInTheDocument();
+  });
 });

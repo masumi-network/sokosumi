@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import {
@@ -34,26 +34,43 @@ export function AdminDeleteAllCusos({
   const [open, setOpen] = useState(false);
   const [confirmation, setConfirmation] = useState("");
   const [pending, startTransition] = useTransition();
+  const busyRef = useRef(false);
   const armed = confirmation.trim() === String(count);
 
-  function handleDelete() {
-    startTransition(async () => {
-      const result = await deleteAllAdminCusosAction({ input: { count } });
-      if (!result.ok) {
-        toast.error(result.error.message ?? t("error"));
-        return;
-      }
-      const { deleted, failed } = result.value;
-      if (failed > 0) toast.error(t("partly", { deleted, failed }));
-      else toast.success(t("deleted", { count: deleted }));
-      setOpen(false);
+  function handleOpenChange(nextOpen: boolean) {
+    if (pending || busyRef.current) return;
+    setOpen(nextOpen);
+    if (!nextOpen) {
       setConfirmation("");
-      onDeleted();
+    }
+  }
+
+  function handleDelete() {
+    if (busyRef.current || pending || !armed) return;
+    busyRef.current = true;
+    startTransition(async () => {
+      try {
+        const result = await deleteAllAdminCusosAction({ input: { count } });
+        if (!result.ok) {
+          toast.error(result.error.message ?? t("error"));
+          return;
+        }
+        const { deleted, failed } = result.value;
+        if (failed > 0) toast.error(t("partly", { deleted, failed }));
+        else toast.success(t("deleted", { count: deleted }));
+        setOpen(false);
+        setConfirmation("");
+        onDeleted();
+      } catch {
+        toast.error(t("error"));
+      } finally {
+        busyRef.current = false;
+      }
     });
   }
 
   return (
-    <AlertDialog open={open} onOpenChange={setOpen}>
+    <AlertDialog open={open} onOpenChange={handleOpenChange}>
       <AlertDialogTrigger asChild>
         <Button variant="destructive" size="sm">
           {t("button", { count })}
@@ -72,6 +89,7 @@ export function AdminDeleteAllCusos({
             id="admin-delete-all-cusos"
             value={confirmation}
             onChange={(event) => setConfirmation(event.target.value)}
+            disabled={pending}
             inputMode="numeric"
             autoComplete="off"
           />
