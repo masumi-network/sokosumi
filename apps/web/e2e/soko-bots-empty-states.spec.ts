@@ -21,16 +21,20 @@ async function openSokoBots(page: Page, size: string) {
       .getByRole("link", { name: "Chats" })
       .click();
   }
-  // The tablet layout keeps the sidebar behind a toggle.
-  const showSidebar = page.getByRole("button", { name: "Show sidebar" });
-  if (size === "tablet" && (await showSidebar.isVisible())) {
-    await showSidebar.click();
+  // The tablet layout keeps the sidebar behind a toggle; wait for either the
+  // toggle or the link to settle before branching.
+  const sokoBotsLink = page
+    .getByRole("link", { name: "Soko Bots", exact: true })
+    .first();
+  if (size === "tablet") {
+    const showSidebar = page.getByRole("button", { name: "Show sidebar" });
+    await sokoBotsLink.or(showSidebar).first().waitFor();
+    if (await showSidebar.isVisible()) {
+      await showSidebar.click();
+    }
   }
   // The Soko Bots row opens the team's page at /agents.
-  await page
-    .getByRole("link", { name: "Soko Bots", exact: true })
-    .first()
-    .click();
+  await sokoBotsLink.click();
   await expect(page).toHaveURL(/\/agents$/);
 }
 
@@ -56,10 +60,12 @@ test("new organization sees helpful empty states on Soko Bots", async ({
   await expect(page).toHaveURL(/\/soko-bots\/[^/]+$/);
   await expect(page.getByRole("heading", { name: "Schedules" })).toBeVisible();
   await expect(page.getByText("Next disabled")).toHaveCount(0);
-  expect(
-    await page.getByText("Off", { exact: true }).count(),
-    '"Off" on the switched-off schedules',
-  ).toBeGreaterThan(0);
+  const schedules = page.locator("section", {
+    has: page.getByRole("heading", { name: "Schedules" }),
+  });
+  await expect(
+    schedules.getByText("Off", { exact: true }).first(),
+  ).toBeVisible();
 
   await page.getByRole("switch", { name: "Advanced" }).click();
   await page.getByRole("button", { name: "Archive" }).click();

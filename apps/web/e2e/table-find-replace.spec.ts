@@ -1,11 +1,6 @@
 import { expect } from "@playwright/test";
 
-import {
-  collectPageErrors,
-  expectNoSidewaysScroll,
-  test,
-  touchBelowDesktop,
-} from "./fixtures.ts";
+import { collectPageErrors, test, touchBelowDesktop } from "./fixtures.ts";
 import { rejectNonEssentialCookies } from "./sign-up.ts";
 
 /**
@@ -25,10 +20,7 @@ const CSV = [
   "ΟΣ,Ana Lima",
 ].join("\n");
 
-test.use({
-  ...touchBelowDesktop,
-  owner: { organization: true },
-});
+test.use(touchBelowDesktop);
 
 test("a user replaces a value across a table and undoes it", async ({
   signedInPage: page,
@@ -105,6 +97,13 @@ test("a user replaces a value across a table and undoes it", async ({
   ).toBeVisible();
   await page.keyboard.press("Escape");
 
-  await expectNoSidewaysScroll(page);
+  expect(
+    await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
+    ),
+    "the page overflows horizontally",
+  ).toBe(0);
   expect(errors).toEqual([]);
 });

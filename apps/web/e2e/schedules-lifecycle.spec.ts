@@ -70,7 +70,8 @@ test("a user creates, runs, pauses, edits and ends a Schedule", async ({
   await expect(property(page, "Ends")).toHaveText("After 3 runs");
   await expectNoSidewaysScroll(page);
 
-  // Weekly schedules default to today's weekday in the browser timezone.
+  // Derive the expected weekday independently from the browser clock in the
+  // configured timezone so a wrong default day fails this assertion.
   const weekdays = [
     "Sunday",
     "Monday",
@@ -80,12 +81,17 @@ test("a user creates, runs, pauses, edits and ends a Schedule", async ({
     "Friday",
     "Saturday",
   ];
-  const initialDay = (await property(page, "Repeats").innerText()).match(
-    /Weekly \(([^,]+), 9:00 AM\)/,
-  )?.[1];
-  expect(initialDay, "initial weekly day is shown").toBeTruthy();
+  const initialDay = await page.evaluate(() =>
+    new Intl.DateTimeFormat("en-US", {
+      weekday: "long",
+      timeZone: "America/Los_Angeles",
+    }).format(new Date()),
+  );
+  await expect(property(page, "Repeats")).toContainText(
+    `Weekly (${initialDay}, 9:00 AM)`,
+  );
   const addedDay = initialDay === "Thursday" ? "Friday" : "Thursday";
-  const expectedDays = [initialDay!, addedDay]
+  const expectedDays = [initialDay, addedDay]
     .sort((a, b) => weekdays.indexOf(a) - weekdays.indexOf(b))
     .join(", ");
 
