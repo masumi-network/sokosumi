@@ -842,7 +842,7 @@ export function isCmoTextPieceHarnessEligible(
 }
 
 /** Minimum remaining Lambda budget to launch a first Short Video Harness attempt (`h1`). */
-export const SHORT_VIDEO_HARNESS_MIN_H1_BUDGET_MS = 200_000;
+const SHORT_VIDEO_HARNESS_MIN_H1_BUDGET_MS = 200_000;
 /** Minimum remaining Lambda budget to launch a retry Short Video Harness attempt (`h2`, requires 800s sync). */
 const SHORT_VIDEO_HARNESS_MIN_H2_BUDGET_MS = 360_000;
 

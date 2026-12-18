@@ -13,8 +13,6 @@ const CMO_PRODUCTION_SYNC_LOCK_KEY = "cmo-production-sync";
  */
 export default function mount(app: Hono) {
   app.get("/cmo-production", async (c) => {
-    // The invocation's clock: harness budgets count teardown time too.
-    const startedAtMs = Date.now();
     return await handleSyncRequest(
       c,
       CMO_PRODUCTION_SYNC_LOCK_KEY,
@@ -23,11 +21,7 @@ export default function mount(app: Hono) {
         const testCopies = await tearDownExpiredTestCopies(
           context.shouldContinue,
         );
-        const result = await syncCmoProduction(
-          context.shouldContinue,
-          undefined,
-          { startedAtMs, deadlineMs: context.deadlineMs },
-        );
+        const result = await syncCmoProduction(context.shouldContinue);
         context.log.set({ result, testCopies });
         context.reportWork({ done: result.checked, failed: result.skipped });
       },
