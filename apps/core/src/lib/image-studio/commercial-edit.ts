@@ -270,7 +270,9 @@ export async function renderCommercial(
       },
       input.story.hook,
       {
-        text: [input.card?.text ?? input.brand, input.story.cta].join("  ·  "),
+        text: [input.card?.text || input.brand, input.story.cta]
+          .filter(Boolean)
+          .join("  ·  "),
         dark: input.card?.dark ?? true,
       },
       { ...layout, text: { ...layout.text, label: 48 } },

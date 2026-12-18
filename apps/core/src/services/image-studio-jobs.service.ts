@@ -36,6 +36,7 @@ import pLimit from "p-limit";
 import type { z } from "zod";
 import { LIMITS } from "@/config/constants";
 import { getBetterAuthPublicBaseUrl, getEnv } from "@/config/env";
+import { projectBrandName } from "@/helpers/cmo-project-name";
 import { DriveFileDownloadError } from "@/helpers/drive-file-download";
 import {
   badRequest,
@@ -3472,7 +3473,7 @@ async function commercialSources(
   });
   const page = shapePagePathname(settings);
   return {
-    brand: project.name,
+    brand: projectBrandName(project.name),
     pictures: await Promise.all(
       settings.picturePathnames.map((p) =>
         readAssetBytes(p, LIMITS.IMAGE_STUDIO_MAX_ASSET_BYTES),
@@ -6602,7 +6603,8 @@ async function makeShortVideo(
           endCard: project ? await loadTalkingVideoEndCard(project) : null,
           brandName:
             storyboard && project
-              ? (siteAddress(project.websiteUrl) ?? project.name)
+              ? (siteAddress(project.websiteUrl) ??
+                projectBrandName(project.name))
               : "",
         })),
       loadStudioBrand(job.projectId),

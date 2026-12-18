@@ -159,4 +159,24 @@ describe("cmo-strategy-share.service", () => {
       "Budget what a launch costs and keeps.",
     );
   });
+
+  it("strips the internal CMO.xyz prefix when project.name is used as fallback without websiteUrl", async () => {
+    findFirstMock.mockResolvedValueOnce({ id: STRATEGY_ID });
+    const { token } = await createCmoStrategyShare(PROJECT_ID);
+
+    findFirstMock.mockResolvedValueOnce({
+      id: STRATEGY_ID,
+      createdAt: new Date("2026-12-07T12:00:00.000Z"),
+      approvedAt: null,
+      plan: VALID_PLAN,
+      project: {
+        name: "CMO.xyz · nmkr.io",
+        websiteUrl: null,
+        brandBrain: null,
+      },
+    });
+
+    const shared = await readSharedCmoStrategy(token);
+    expect(shared?.businessName).toBe("nmkr.io");
+  });
 });

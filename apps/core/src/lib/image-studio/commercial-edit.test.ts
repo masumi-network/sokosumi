@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
@@ -135,5 +135,66 @@ describe("commercial plates", () => {
       "render_fonts",
       "render_ffmpeg",
     ]);
+  });
+
+  it("renders a 30s preview starting demo at 11.5s without a post-payoff demo cut or leading card separator", async () => {
+    const validPng = await sharp({
+      create: { width: 400, height: 300, channels: 3, background: "#2244aa" },
+    })
+      .png()
+      .toBuffer();
+
+    const runPreview = async (brand: string) => {
+      vi.mocked(captionFontsDir).mockResolvedValueOnce("/tmp/fonts");
+      let captionsAss = "";
+      let ffmpegArgs: string[] = [];
+      vi.mocked(runFfmpeg).mockImplementationOnce(async (args, options) => {
+        ffmpegArgs = args;
+        const out = args.at(-1);
+        if (options?.cwd) {
+          captionsAss = await readFile(
+            join(options.cwd, "captions.ass"),
+            "utf8",
+          );
+          if (out) await writeFile(join(options.cwd, out), Buffer.from("mp4"));
+        }
+      });
+      const out = await renderCommercial({
+        brand,
+        colors: ["#2244aa"],
+        pictures: [validPng, validPng, validPng, validPng],
+        page: null,
+        card: null,
+        brief: briefSchema.parse({
+          prompt: "Show live analytics",
+          aspectRatio: "9:16",
+          durationSeconds: 30,
+        }),
+        story: baseStory,
+      });
+      return { out, captionsAss, ffmpegArgs };
+    };
+
+    const branded = await runPreview("nmkr.io");
+    expect(branded.out.toString()).toBe("mp4");
+    expect(branded.ffmpegArgs.join(" ")).toContain(
+      "[v8][v9]concat=n=10:v=1:a=0",
+    );
+    expect(branded.ffmpegArgs.join(" ")).toContain("[8:v]trim=end_frame=108");
+    expect(branded.captionsAss).toContain(
+      "Dialogue: 1,0:00:11.50,0:00:16.50,Label,,0,0,0,,nmkr.io",
+    );
+    expect(branded.captionsAss).toContain(
+      "Dialogue: 1,0:00:16.50,0:00:21.50,Label,,0,0,0,,Live analytics",
+    );
+    expect(branded.captionsAss).toContain(
+      "Dialogue: 1,0:00:26.00,0:00:30.00,Card,,0,0,0,,nmkr.io · Try it today",
+    );
+
+    const blankBrand = await runPreview("");
+    expect(blankBrand.captionsAss).toContain(
+      "Dialogue: 1,0:00:26.00,0:00:30.00,Card,,0,0,0,,Try it today",
+    );
+    expect(blankBrand.captionsAss).not.toContain("· Try it today");
   });
 });

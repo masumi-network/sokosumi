@@ -3102,4 +3102,23 @@ describe("commercial production", () => {
       undefined,
     );
   });
+
+  it("strips the internal CMO.xyz prefix from the commercial on-screen brand", async () => {
+    projectFindUniqueMock.mockResolvedValue({
+      id: "project-1",
+      name: "CMO.xyz · nmkr.io",
+      websiteUrl: "https://nmkr.io/",
+      logo: null,
+      designMdUrl: null,
+      studioBrandLook: { colors: ["#11f250"], fonts: ["Inter"] },
+      contextMd: null,
+      brandBrain: null,
+    });
+
+    await createCommercialVideoJob(request);
+
+    expect(filmMocks.renderCommercial.mock.calls[0]?.[0]).toMatchObject({
+      brand: "nmkr.io",
+    });
+  });
 });
