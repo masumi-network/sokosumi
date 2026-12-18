@@ -276,6 +276,38 @@ it("says a post X paused is retrying, and never asks the owner to raise a cap", 
   expect(sheet).not.toMatch(/cap/i);
 });
 
+it("says a post held for a reconnect is waiting, not retrying or failed", async () => {
+  const notSent =
+    "X needs reconnecting in Channels. This post goes out after you reconnect.";
+  const calendar = (overview.strategy?.calendar ?? []).map((entry) =>
+    entry.title === "Inside the test stand"
+      ? { ...entry, status: "scheduled" as const, notSent }
+      : entry,
+  );
+  const strategy = overview.strategy
+    ? { ...overview.strategy, calendar }
+    : null;
+  await act(async () =>
+    root.render(
+      <CalendarPage
+        overview={{ ...overview, strategy, approvedStrategy: strategy }}
+        drafts={drafts()}
+        onAsk={async () => {}}
+      />,
+    ),
+  );
+  const card = [...container.querySelectorAll("button.cal-card")].find(
+    (button) => button.textContent?.includes("Inside the test stand"),
+  );
+  expect(card?.textContent).toContain("Waiting for a reconnect");
+  expect(card?.textContent).not.toContain("Retrying");
+  expect(card?.textContent).not.toContain("Didn't go out");
+  await press("Inside the test stand");
+  expect(container.querySelector(".sheet")?.textContent ?? "").toContain(
+    `Waiting. ${notSent}`,
+  );
+});
+
 it("counts the month once: the line under the title says only how far it is", async () => {
   await render(drafts());
   const line = container.querySelector(".cal-head .note")?.textContent ?? "";

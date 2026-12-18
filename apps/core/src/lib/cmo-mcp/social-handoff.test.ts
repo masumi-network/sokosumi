@@ -148,6 +148,7 @@ vi.mock("@/lib/db/prisma", () => {
       },
     },
     socialPost: {
+      findMany: async () => [],
       updateMany: async () => ({ count: 0 }),
     },
     project: {

@@ -1,4 +1,5 @@
 import type { Prisma, SocialPostStatus } from "@sokosumi/database";
+import { SOCIAL_POST_MIN_SCHEDULE_LEAD_MS } from "@sokosumi/utils";
 import {
   ComposioConfigError,
   deleteProjectSocialConnectionIntent,
@@ -806,6 +807,8 @@ export async function finalizeProjectSocialConnection(
         },
       });
 
+      await releasePostsAwaitingReconnect(tx, connection.id, now);
+
       await tx.projectSocialConnectionAudit.create({
         data: {
           projectSocialConnectionId: connection.id,
@@ -849,6 +852,56 @@ export async function finalizeProjectSocialConnection(
   await deleteSocialAccountAvatarIfOwned(replacedAvatarUrl, input.projectId);
 
   return summary;
+}
+
+/** A post planned longer ago than this is left for the person, not sent late. */
+export const AWAITING_RECONNECT_MAX_AGE_MS = 3 * 24 * 60 * 60_000;
+/** The first waiting post goes out this long after the reconnect. */
+export const AWAITING_RECONNECT_LEAD_MS = 15 * 60_000;
+/** Waiting posts go out this far apart on the account. */
+export const AWAITING_RECONNECT_SPACING_MS = 30 * 60_000;
+
+/**
+ * Posts that waited for this account's new sign-in: the publisher held them
+ * as scheduled while the connection needed a reconnect. Each whose time has
+ * passed moves to a new time, in its planned order and spaced apart, so the
+ * publisher sends it instead of calling it missed. One planned more than
+ * `AWAITING_RECONNECT_MAX_AGE_MS` ago keeps its time and is marked missed for
+ * the person to publish or reschedule.
+ */
+async function releasePostsAwaitingReconnect(
+  tx: Prisma.TransactionClient,
+  socialConnectionId: string,
+  now: Date,
+): Promise<void> {
+  const waiting = await tx.socialPost.findMany({
+    where: {
+      socialConnectionId,
+      status: "SCHEDULED",
+      scheduledAt: {
+        gte: new Date(now.getTime() - AWAITING_RECONNECT_MAX_AGE_MS),
+        lte: new Date(now.getTime() + SOCIAL_POST_MIN_SCHEDULE_LEAD_MS),
+      },
+    },
+    select: { id: true },
+    orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
+  });
+  for (const [index, post] of waiting.entries()) {
+    await tx.socialPost.updateMany({
+      where: { id: post.id, status: "SCHEDULED" },
+      data: {
+        scheduledAt: new Date(
+          now.getTime() +
+            AWAITING_RECONNECT_LEAD_MS +
+            index * AWAITING_RECONNECT_SPACING_MS,
+        ),
+        nextAttemptAt: null,
+        attemptCount: 0,
+        lastError: null,
+        revision: { increment: 1 },
+      },
+    });
+  }
 }
 
 /** The post statuses a finished replace hands over to the new account. */
