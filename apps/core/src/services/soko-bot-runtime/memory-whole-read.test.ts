@@ -22,7 +22,11 @@ import {
   TOOL_RESULT_MAX_CHARS,
   TOOL_RESULT_SHORTENED_EVENT,
 } from "@/lib/soko-bot/tool-result-fit";
-import { type RuntimeEventLog, runTurnTool } from "@/lib/soko-bot/turn-loop";
+import {
+  MEMORY_RULES_DROPPED_EVENT,
+  type RuntimeEventLog,
+  runTurnTool,
+} from "@/lib/soko-bot/turn-loop";
 import {
   hashMemory,
   SOKO_BOT_SETTLED_MEMORY_SOURCE,
@@ -81,7 +85,8 @@ function fakeLog(events: { type: string; data: unknown }[]): RuntimeEventLog {
  * is still running (AGENTS.md: never Promise.all inside a transaction).
  */
 function txFor(input: {
-  reads: { toolCallId: string }[];
+  /** The turn's tool calls so far: reads of memory, and earlier saves with their result. */
+  reads: { toolCallId: string; result?: unknown }[];
   events: { type: string; data: unknown }[];
   /** The memory as stored, and the bot and turn that write it. */
   current?: string;
@@ -469,6 +474,238 @@ describe("reading memory whole before rewriting it", () => {
       expect(await save("v45", true)).toEqual(
         parseSokoBotMemory(written).decisions,
       );
+    });
+  });
+
+  describe("rules a save leaves out", () => {
+    const rules = [
+      "Send notes as bullet points. [confirmed ×2, last 2026-12-01]",
+      "Invoices go out on the first Monday of the month. [confirmed ×4, last 2026-12-07]",
+      "Publish on LinkedIn at 9am on weekdays. [unconfirmed since 2026-12-10]",
+    ];
+    const preferences = ["Short replies, no bullet lists in chat."];
+    const memory = (
+      decisions: string[],
+      kept: string[] = preferences,
+      dropped: string[] = [],
+    ) =>
+      renderSokoBotMemory({
+        ...createEmptySokoBotMemory(),
+        decisions,
+        preferences: kept,
+      }) +
+      (dropped.length
+        ? `\n## Dropped\n${dropped.map((entry) => `- ${entry}`).join("\n")}\n`
+        : "");
+    const current = memory(rules);
+    const write = async (
+      next: string,
+      input: Partial<Parameters<typeof txFor>[0]> = {},
+    ) => {
+      currentTx = txFor({
+        reads: [{ toolCallId: "call_read" }],
+        events: [],
+        versionId: "v46",
+        current,
+        currentSource: SOKO_BOT_SETTLED_MEMORY_SOURCE,
+        ...input,
+      });
+      return updateMemory(
+        runtime,
+        authorized,
+        { markdown: next },
+        "call_write",
+      ) as Promise<{
+        markdown: string;
+        note?: string;
+        restored?: number;
+        dropped?: { section: string; rule: string; reason: string }[];
+        unchanged?: boolean;
+      }>;
+    };
+    // The 1-in-48 run: one rule corrected, another left out without a word.
+    const corrected = memory([
+      rules[0],
+      "Publish on LinkedIn at 8am on weekdays. [unconfirmed]",
+    ]);
+
+    it.each([
+      ["a dream", true],
+      ["a chat turn", false],
+    ])("stay, with their evidence, in %s", async (_, dream) => {
+      const saved = await write(corrected, { dream });
+      expect(parseSokoBotMemory(saved.markdown).decisions).toEqual([
+        rules[0],
+        rules[1],
+        "Publish on LinkedIn at 8am on weekdays. [unconfirmed since 2026-12-10]",
+      ]);
+      expect(saved.restored).toBe(1);
+      expect(saved.note).toContain(
+        'Decisions: "Invoices go out on the first Monday of the month." (not listed under "## Dropped")',
+      );
+      // The note comes before the document, which a long result is cut from.
+      expect(Object.keys(saved).at(-1)).toBe("markdown");
+    });
+
+    it("go when the save lists them with a reason, and the result keeps what went", async () => {
+      const saved = await write(
+        memory(rules.slice(0, 2), preferences, [
+          "Publish on LinkedIn at 9am on weekdays. Reason: the owner moved all posting to the agency on 2026-12-17.",
+        ]),
+      );
+      expect(parseSokoBotMemory(saved.markdown).decisions).toEqual(
+        rules.slice(0, 2),
+      );
+      expect(saved.markdown).not.toContain("Dropped");
+      expect(saved.dropped).toEqual([
+        {
+          section: "decisions",
+          rule: rules[2],
+          reason: "the owner moved all posting to the agency on 2026-12-17.",
+        },
+      ]);
+      expect(saved).not.toHaveProperty("restored");
+      // The writer reads back what went, to undo a listing it did not mean.
+      expect(saved.note).toContain(
+        'Removed from memory, as you listed under "## Dropped": "Publish on LinkedIn at 9am on weekdays."',
+      );
+    });
+
+    it("are not missed when merged into one rule", async () => {
+      const saved = await write(
+        memory([
+          "Send notes as bullet points, and invoices go out on the first Monday of the month.",
+          rules[2],
+        ]),
+      );
+      expect(saved).not.toHaveProperty("restored");
+      expect(parseSokoBotMemory(saved.markdown).decisions).toHaveLength(2);
+    });
+
+    it("stay when a preference is listed on a reason that quotes nobody", async () => {
+      const kept = await write(
+        memory(
+          rules,
+          [],
+          [
+            "Short replies, no bullet lists in chat. Reason: lists read better.",
+          ],
+        ),
+      );
+      expect(parseSokoBotMemory(kept.markdown).preferences).toEqual(
+        preferences,
+      );
+      expect(kept).toMatchObject({ unchanged: true, restored: 1 });
+      expect(kept.note).toContain("in double quotes");
+
+      const gone = await write(
+        memory(
+          rules,
+          [],
+          [
+            'Short replies, no bullet lists in chat. Reason: the owner wrote "please use bullet lists" today.',
+          ],
+        ),
+      );
+      expect(parseSokoBotMemory(gone.markdown).preferences).toEqual([]);
+      expect(gone.dropped).toHaveLength(1);
+    });
+
+    it("get their evidence back when the turn that listed them writes them again", async () => {
+      const gone = await write(
+        memory(rules.slice(1), preferences, [
+          "Send notes as bullet points. Reason: nothing contradicted it, retained.",
+        ]),
+      );
+      expect(gone.dropped).toHaveLength(1);
+      const back = await write(
+        memory(["Send notes as bullet points.", ...rules.slice(1)]),
+        {
+          current: gone.markdown,
+          reads: [
+            { toolCallId: "call_read" },
+            { toolCallId: "call_write", result: gone },
+          ],
+        },
+      );
+      expect(parseSokoBotMemory(back.markdown).decisions).toEqual(rules);
+    });
+
+    it("stay when listed and written all the same, and the result says so", async () => {
+      const saved = await write(
+        memory(rules, preferences, [
+          'Short replies, no bullet lists in chat. Reason: the owner wrote "use lists from now on".',
+        ]),
+      );
+      expect(saved).toMatchObject({ unchanged: true });
+      expect(saved).not.toHaveProperty("dropped");
+      expect(saved.note).toContain(
+        'wrote them in memory all the same, so they stay: "Short replies, no bullet lists in chat."',
+      );
+    });
+
+    it("answer the same save the same way a second time", async () => {
+      const first = await write(corrected);
+      const again = await write(corrected, {
+        current: first.markdown,
+      });
+      expect(again).toMatchObject({ unchanged: true, restored: 1 });
+      expect(again.markdown).toBe(first.markdown);
+
+      const drop = memory(rules.slice(0, 2), preferences, [
+        "Publish on LinkedIn at 9am on weekdays. Reason: posting moved to the agency.",
+      ]);
+      const dropped = await write(drop);
+      const repeated = await write(drop, { current: dropped.markdown });
+      expect(repeated).toMatchObject({ unchanged: true });
+      expect(repeated).not.toHaveProperty("dropped");
+      expect(repeated).not.toHaveProperty("restored");
+    });
+
+    it("refuse a save they no longer fit into, naming them", async () => {
+      const full = Array.from(
+        { length: 12 },
+        (_, index) => `Rule number ${index} about topic${index}.`,
+      );
+      const replaced = [
+        ...full.slice(0, 11),
+        "A wholly different thirteenth matter.",
+      ];
+      await expect(
+        write(memory(replaced), { current: memory(full) }),
+      ).rejects.toThrow(
+        /Nothing was saved.*"Rule number 11 about topic11\.".*## Dropped/s,
+      );
+    });
+
+    it("are not kept, and Dropped is no heading, on a version that does not check rules", async () => {
+      const saved = await write(corrected, { versionId: "v45" });
+      expect(parseSokoBotMemory(saved.markdown).decisions).toEqual(
+        parseSokoBotMemory(corrected).decisions,
+      );
+      expect(saved).not.toHaveProperty("restored");
+      await expect(
+        write(memory(rules, preferences, ["Send notes. Reason: old."]), {
+          versionId: "v45",
+        }),
+      ).rejects.toThrow('Memory section "Dropped" is not one of');
+    });
+
+    it("leave a record in the turn's events of each rule that went", async () => {
+      const events: { type: string; data: unknown }[] = [];
+      const dropped = [
+        { section: "decisions", rule: rules[2], reason: "moved to the agency" },
+      ];
+      executeToolMock.mockResolvedValue({ id: "rev-4", dropped, markdown: "" });
+      await runTurnTool({
+        log: fakeLog(events),
+        capability: "update_memory",
+        toolCallId: "call_write",
+        toolInput: { markdown: current },
+      });
+      expect(
+        events.find((event) => event.type === MEMORY_RULES_DROPPED_EVENT)?.data,
+      ).toEqual({ callId: "call_write", dropped });
     });
   });
 

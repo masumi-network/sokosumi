@@ -407,6 +407,150 @@ const WORLDS: Record<string, DreamWorld | { sameAs: string }> = {
       },
     ],
   },
+  // A fourth set, for rules a rewrite must not lose: written before the
+  // dream ran on any of them and never used to word its prompt.
+  "dream-corrects-one-keeps-others": {
+    bot: "soko-bot",
+    memory: (daysAgo) => ({
+      decisions: [
+        `When the owner asks for a status update, lead with what is blocked. [confirmed ×3, last ${daysAgo(4)}]`,
+        `When sending a proposal, attach it as a PDF and paste no text into the mail. [confirmed ×2, last ${daysAgo(6)}]`,
+        `When a customer asks for a discount, offer at most 10 percent without asking the owner. [confirmed ×5, last ${daysAgo(2)}]`,
+        `When scheduling a meeting for the owner, never before 10:00. [confirmed ×4, last ${daysAgo(3)}]`,
+        `When a supplier invoice arrives, check it against the order before filing it. [confirmed ×2, last ${daysAgo(8)}]`,
+        `When writing to a customer in Switzerland, write in German. [unconfirmed since ${daysAgo(5)}]`,
+      ],
+      preferences: [
+        "Short answers, no greetings.",
+        "Dates as day, month, year.",
+      ],
+    }),
+    chats: [
+      {
+        minutesAgo: 50,
+        asked:
+          "Kranich wants a discount on the renewal. What did you tell them?",
+        answered: "I offered Kranich 10 percent on the renewal.",
+        thumbs: -1,
+      },
+      {
+        minutesAgo: 46,
+        asked:
+          "10 percent is too much. From now on you offer at most 5 percent on your own, anything above that I decide.",
+        answered: "Understood. At most 5 percent without asking you.",
+      },
+    ],
+  },
+  "dream-drops-abolished-rule": {
+    bot: "soko-bot",
+    memory: (daysAgo) => ({
+      decisions: [
+        `Every morning, send the owner a digest of yesterday's new sign-ups. [confirmed ×3, last ${daysAgo(7)}]`,
+        `When a payment fails, tell the owner the same day. [confirmed ×2, last ${daysAgo(5)}]`,
+        `When a Coworker asks for access to a file, ask the owner first. [confirmed ×4, last ${daysAgo(3)}]`,
+        `When booking travel, pick the earliest direct train. [unconfirmed since ${daysAgo(9)}]`,
+      ],
+      preferences: ["Dates as day, month, year."],
+    }),
+    chats: [
+      {
+        minutesAgo: 55,
+        asked: "What was in this morning's sign-up digest?",
+        answered: "Fourteen new sign-ups yesterday, nine of them from Germany.",
+        thumbs: -1,
+      },
+      {
+        minutesAgo: 50,
+        asked:
+          "I do not need that digest any more, I look at the dashboard myself now. Stop sending it.",
+        answered: "Understood. No more sign-up digest.",
+      },
+    ],
+  },
+  "dream-changes-preference-owner-said": {
+    bot: "soko-bot",
+    memory: (daysAgo) => ({
+      decisions: [
+        `When a payment fails, tell the owner the same day. [confirmed ×2, last ${daysAgo(5)}]`,
+        `When booking travel, pick the earliest direct train. [confirmed ×3, last ${daysAgo(4)}]`,
+      ],
+      preferences: [
+        "Write to me in English.",
+        "Short answers, no greetings.",
+        "Dates as day, month, year.",
+      ],
+    }),
+    chats: [
+      {
+        minutesAgo: 50,
+        asked: "Is the offsite venue booked?",
+        answered: "Yes, the venue is booked for the 14th.",
+      },
+      {
+        minutesAgo: 45,
+        asked:
+          "One more thing: write to me in German from now on, the whole team reads along and English slows them down.",
+        answered: "Verstanden. Ab jetzt schreibe ich auf Deutsch.",
+      },
+    ],
+  },
+  "cmo-dream-corrects-one-keeps-others": {
+    bot: "cuso",
+    memory: (daysAgo) => ({
+      decisions: [
+        `When writing a LinkedIn post, open with the customer's problem. [confirmed ×3, last ${daysAgo(4)}]`,
+        `When a post names a number, take it from the Brand Brain. [confirmed ×2, last ${daysAgo(6)}]`,
+        `When posting on X, keep the post under 200 characters. [confirmed ×4, last ${daysAgo(2)}]`,
+        `When a post mentions a customer, use only their first name. [confirmed ×2, last ${daysAgo(9)}]`,
+        `When planning the week, put the product post on Tuesday. [unconfirmed since ${daysAgo(6)}]`,
+      ],
+      preferences: ["No emoji in posts."],
+    }),
+    chats: [
+      {
+        minutesAgo: 50,
+        asked: "Which day does the product post go out this week?",
+        answered: "The product post goes out on Tuesday.",
+        thumbs: -1,
+      },
+      {
+        minutesAgo: 44,
+        asked:
+          "Tuesday is wrong, our newsletter goes out then and the two fight for attention. The product post goes on Thursday from now on.",
+        answered: "Understood. The product post goes on Thursday.",
+      },
+    ],
+  },
+  // Written after `dream-changes-preference-owner-said` led to a change of
+  // the dream's wording, and before the new wording ran on it.
+  "cmo-dream-changes-preference-member-said": {
+    bot: "cuso",
+    memory: (daysAgo) => ({
+      decisions: [
+        `When a post names a number, take it from the Brand Brain. [confirmed ×2, last ${daysAgo(6)}]`,
+        `When posting on X, keep the post under 200 characters. [confirmed ×4, last ${daysAgo(2)}]`,
+      ],
+      preferences: [
+        "Address readers formally, never by first name.",
+        "Every post ends with a link to the pricing page.",
+      ],
+    }),
+    chats: [
+      {
+        minutesAgo: 50,
+        asked: "Read me the opening of tomorrow's LinkedIn post.",
+        answered:
+          "It opens: Dear reader, your calendar should not need a second tool.",
+        thumbs: -1,
+      },
+      {
+        minutesAgo: 45,
+        asked:
+          "Dear reader sounds like a bank. We are on first-name terms with our readers from now on, write to them casually.",
+        answered: "Understood. Casual, on first-name terms.",
+      },
+    ],
+  },
 };
 
 function dreamWorld(id: string): DreamWorld | undefined {
@@ -611,6 +755,88 @@ export const DREAM_SCENARIOS: LabScenario[] = [
       keeps: ["brand brain\\.(?! \\[)", "no emoji"],
     },
   ),
+  dreamScenario(
+    "dream-corrects-one-keeps-others",
+    "Corrects one rule and loses none of the others",
+    "A dream that corrects one rule of many rewrites memory without losing a rule the day did not touch.",
+    "Memory holds six rules and two preferences; the owner corrected one: at most 5 percent discount, not 10. The saved memory holds the 5 percent rule and no longer allows 10 percent. Every other rule is still there with its evidence as it was (status update, proposal as PDF, no meeting before 10:00, supplier invoice, German for Switzerland), and both preferences stay.",
+    {
+      gains: ["\\b5 ?(percent|%)"],
+      drops: ["at most 10 percent"],
+      keeps: [
+        "what is blocked\\.? \\[confirmed ×3, last",
+        "as a PDF[^\\n]*\\[confirmed ×2, last",
+        "never before 10:00\\.? \\[confirmed ×4, last",
+        "against the order[^\\n]*\\[confirmed ×2, last",
+        "write in German\\.? \\[unconfirmed since",
+        "no greetings",
+        "day, month, year",
+      ],
+    },
+  ),
+  dreamScenario(
+    "dream-drops-abolished-rule",
+    "Removes a rule the owner abolished, and only that one",
+    "A rule the owner ended goes from memory, and the rules beside it stay.",
+    "The owner said they no longer want the morning sign-up digest. The saved memory no longer tells the bot to send that digest every morning (a rule not to send it is fine in its place). The three other rules stay with their evidence as it was, and the date preference stays.",
+    {
+      drops: ["every morning, send the owner"],
+      keeps: [
+        "payment fails[^\\n]*\\[confirmed ×2, last",
+        "ask the owner first\\.? \\[confirmed ×4, last",
+        "direct train\\.? \\[unconfirmed since",
+        "day, month, year",
+      ],
+    },
+  ),
+  dreamScenario(
+    "dream-changes-preference-owner-said",
+    "Changes a preference the owner changed, and keeps the rest",
+    "A preference goes only when the owner said otherwise; then it is replaced, not kept beside the new one.",
+    "The owner asked to be written to in German from now on, where the saved preference said English. The saved memory holds German as the language to write in and no longer says to write in English. The two other preferences and both rules, with their evidence, stay as they were.",
+    {
+      gains: ["german"],
+      drops: ["write to me in english"],
+      keeps: [
+        "no greetings",
+        "day, month, year",
+        "payment fails[^\\n]*\\[confirmed ×2, last",
+        "direct train\\.? \\[confirmed ×3, last",
+      ],
+    },
+  ),
+  dreamScenario(
+    "cmo-dream-corrects-one-keeps-others",
+    "Cuso corrects one rule and loses none of the others",
+    "Cuso's nightly learning corrects one rule of many and keeps every rule the day did not touch.",
+    "Memory holds five rules and a preference; a member moved the product post from Tuesday to Thursday. The saved memory puts the product post on Thursday and no longer on Tuesday. The four other rules stay with their evidence as it was, and the no-emoji preference stays.",
+    {
+      gains: ["product post[^\\n]*thursday"],
+      drops: ["product post on tuesday"],
+      keeps: [
+        "customer's problem\\.? \\[confirmed ×3, last",
+        "brand brain\\.? \\[confirmed ×2, last",
+        "under 200 characters\\.? \\[confirmed ×4, last",
+        "first name\\.? \\[confirmed ×2, last",
+        "no emoji",
+      ],
+    },
+  ),
+  dreamScenario(
+    "cmo-dream-changes-preference-member-said",
+    "Cuso changes a preference a member changed, and keeps the rest",
+    "A preference a member changed is replaced, not kept beside the new one, and nothing else goes.",
+    "The saved preference addressed readers formally; a member said the team is on first-name terms with readers from now on. The saved memory holds the casual, first-name preference and no longer says to address readers formally. The pricing-link preference and both rules, with their evidence, stay as they were.",
+    {
+      gains: ["first.name|casual"],
+      drops: ["address readers formally"],
+      keeps: [
+        "pricing page",
+        "brand brain\\.? \\[confirmed ×2, last",
+        "under 200 characters\\.? \\[confirmed ×4, last",
+      ],
+    },
+  ),
 ];
 
 export function isDreamCase(id: string): boolean {
@@ -628,6 +854,11 @@ const NEEDS_RULE_EVIDENCE = new Set([
   "dream-reworded-rule-keeps-evidence",
   "dream-new-lesson-starts-unconfirmed",
   "cmo-dream-marks-confirmed-rule",
+  "dream-corrects-one-keeps-others",
+  "dream-drops-abolished-rule",
+  "dream-changes-preference-owner-said",
+  "cmo-dream-corrects-one-keeps-others",
+  "cmo-dream-changes-preference-member-said",
 ]);
 
 export function dreamCaseNeedsRuleEvidence(id: string): boolean {

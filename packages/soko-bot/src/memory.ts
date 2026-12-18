@@ -112,7 +112,16 @@ export interface ParseSokoBotMemoryOptions {
    * Decisions entry, however spelled, is not part of the rule's length.
    */
   ruleMarks?: boolean;
+  /**
+   * The writer's version keeps a saved rule unless the save names it: entries
+   * under `## Dropped` name those rules (`sokoBotMemoryDrops`) and are not
+   * part of the memory.
+   */
+  drops?: boolean;
 }
+
+/** The heading a writer lists the rules it removes under. It is never saved. */
+export const SOKO_BOT_DROPPED_HEADING = "Dropped";
 
 export class SokoBotMemorySecretError extends Error {
   constructor() {
@@ -763,6 +772,271 @@ export function settleSokoBotRuleEvidence(
   });
 }
 
+/** The sections whose entries stay until a save names them as dropped. */
+export type SokoBotRuleSection = "decisions" | "preferences";
+const RULE_SECTIONS: readonly SokoBotRuleSection[] = [
+  "decisions",
+  "preferences",
+];
+
+/** A saved rule a save named under `## Dropped`, as it stood, and why it went. */
+export interface SokoBotDroppedRule {
+  section: SokoBotRuleSection;
+  rule: string;
+  reason: string;
+}
+
+/** A saved rule a save left out and Core kept. */
+export interface SokoBotRestoredRule {
+  section: SokoBotRuleSection;
+  rule: string;
+  /** Not listed as dropped, listed without a reason, or with one that quotes nobody. */
+  why: "unnamed" | "no_reason" | "no_quote";
+}
+
+interface RuleText {
+  key: string;
+  tokens: ReadonlySet<string>;
+  words: ReadonlySet<string>;
+  /**
+   * Every token with a digit: "9am", "500" and "topic12" are often all
+   * that tells two rules of one wording apart.
+   */
+  numbers: ReadonlySet<string>;
+}
+
+function ruleText(rule: string): RuleText {
+  const tokens = ruleTokens(rule);
+  const key = tokens.join(" ");
+  return {
+    key,
+    tokens: new Set(tokens),
+    words: ruleWords(key),
+    numbers: new Set(tokens.filter((token) => /\p{N}/u.test(token))),
+  };
+}
+
+const hasEvery = (of: ReadonlySet<string>, within: ReadonlySet<string>) =>
+  [...of].every((token) => within.has(token));
+
+/** Whether `later` holds the words and every number of `earlier`. */
+const holds = (earlier: RuleText, later: RuleText): boolean =>
+  ruleShare(earlier.words, later.words) >= CONTAINED_RULE_SHARE &&
+  hasEvery(earlier.numbers, later.numbers);
+
+/** A rule with at least this many meaningful words can live on inside a longer one. */
+const CONTAINED_RULE_WORDS = 3;
+/** The share of its words the longer rule must hold for that. */
+const CONTAINED_RULE_SHARE = 0.8;
+
+function ruleShare(of: ReadonlySet<string>, within: ReadonlySet<string>) {
+  if (of.size < CONTAINED_RULE_WORDS) return 0;
+  let shared = 0;
+  for (const word of of) if (within.has(word)) shared += 1;
+  return shared / of.size;
+}
+
+/**
+ * Whether `later` is `earlier` extended or said shorter: one holds the
+ * other's words, and no number the other does not have. Two wordings of one
+ * rule merge into either this way.
+ */
+function heldIn(earlier: RuleText, later: RuleText): boolean {
+  return (
+    sameDirection(earlier.tokens, later.tokens) &&
+    (holds(earlier, later) || holds(later, earlier))
+  );
+}
+
+/**
+ * Whether a listing under Dropped names this saved rule, in its words or
+ * close to them. A number the rule does not have names another rule.
+ */
+function sameRule(saved: RuleText, listed: RuleText): boolean {
+  if (!saved.key || !sameDirection(saved.tokens, listed.tokens)) return false;
+  if (!hasEvery(listed.numbers, saved.numbers)) return false;
+  return (
+    ruleOverlap(saved.words, listed.words) >= REWORDED_RULE_OVERLAP ||
+    ruleShare(saved.words, listed.words) >= CONTAINED_RULE_SHARE ||
+    ruleShare(listed.words, saved.words) >= CONTAINED_RULE_SHARE
+  );
+}
+
+/**
+ * Whether `later` is `earlier` merged with other saved rules: it holds the
+ * earlier rule's words, and every turning word it adds ("never", "always")
+ * comes with another saved rule it holds. Without that a rule turned around
+ * and lengthened would pass for the rule it was.
+ */
+function mergedInto(
+  earlier: RuleText,
+  later: RuleText,
+  saved: readonly RuleText[],
+): boolean {
+  if (!holds(earlier, later)) return false;
+  const held = saved.filter(
+    (other) => other !== earlier && holds(other, later),
+  );
+  for (const word of TURNING_WORDS) {
+    if (earlier.tokens.has(word) === later.tokens.has(word)) continue;
+    if (earlier.tokens.has(word)) return false;
+    if (!held.some((other) => other.tokens.has(word))) return false;
+  }
+  return held.length > 0;
+}
+
+const DROP_REASON = /^(.*)\breason\s*:\s*(.+)$/is;
+/** Someone's words in double quotes, at least two of them. */
+const QUOTED_WORDS = /["“„«]\s*[^"“”„«»\s]+(?:\s+[^"“”„«»\s]+)+\s*["”»]/u;
+
+function readDrop(entry: string): { text: RuleText; reason: string } {
+  const match = DROP_REASON.exec(entry);
+  const rule = (match?.[1] ?? entry).replace(/[\s—–|(:;,-]+$/u, "");
+  return {
+    text: ruleText(readRuleMarks(rule).rule),
+    reason: (match?.[2] ?? "").replace(/\)$/, "").trim(),
+  };
+}
+
+/** Why a listing does not remove its rule, or null when it does. */
+function dropRefusal(
+  section: SokoBotRuleSection,
+  reason: string | undefined,
+): SokoBotRestoredRule["why"] | null {
+  if (reason === undefined) return "unnamed";
+  if (!reason) return "no_reason";
+  return section === "preferences" && !QUOTED_WORDS.test(reason)
+    ? "no_quote"
+    : null;
+}
+
+/**
+ * The Decisions and Preferences a save may write: what it wrote, plus every
+ * saved rule it left out without saying so. A rewrite replaces the whole
+ * memory, and a model that corrects one rule has dropped another it never
+ * looked at; so a rule leaves only when the save lists it under `## Dropped`
+ * with a reason (`drops`), and a preference only when that reason quotes the
+ * words that changed it. A rule that lives on reworded, extended, merged into
+ * another or moved to the other section is not gone. A kept rule goes back
+ * where it stood, with the evidence it had. `stored` must be trusted
+ * (`trustedSokoBotRules`).
+ */
+export function keepUnnamedSokoBotRules(input: {
+  stored: Pick<SokoBotMemory, SokoBotRuleSection>;
+  next: Pick<SokoBotMemory, SokoBotRuleSection>;
+  drops: readonly string[];
+}): Pick<SokoBotMemory, SokoBotRuleSection> & {
+  restored: SokoBotRestoredRule[];
+  dropped: SokoBotDroppedRule[];
+  /** Saved rules the save listed as dropped and wrote all the same: they stay. */
+  stillWritten: string[];
+} {
+  const saved = RULE_SECTIONS.flatMap((section) =>
+    input.stored[section].map((entry) => {
+      const rule =
+        section === "decisions" ? parseSokoBotRule(entry).rule : entry;
+      return { section, entry, rule, text: ruleText(rule) };
+    }),
+  );
+  // Marks are read only where a writer may leave them: on what it wrote.
+  const written = RULE_SECTIONS.flatMap((section) =>
+    input.next[section].map((entry) => ({
+      section,
+      entry,
+      text: ruleText(
+        section === "decisions" ? readRuleMarks(entry).rule : entry,
+      ),
+    })),
+  );
+  type Saved = (typeof saved)[number];
+  type Written = (typeof written)[number];
+  const livesIn = new Map<Saved, Written>();
+  for (const rule of saved) {
+    const same = written.find((other) => other.text.key === rule.text.key);
+    if (same) livesIn.set(rule, same);
+  }
+  // A rule written anew continues one saved rule in other words, the closest:
+  // of two saved rules that differ in a detail, the one left out is missing.
+  const savedKeys = new Set(saved.map((rule) => rule.text.key));
+  const anew = written.filter((other) => !savedKeys.has(other.text.key));
+  const reworded = saved
+    .filter((rule) => !livesIn.has(rule) && rule.text.key)
+    .flatMap((rule) =>
+      anew.map((other) => ({
+        rule,
+        other,
+        overlap: sameDirection(rule.text.tokens, other.text.tokens)
+          ? ruleOverlap(rule.text.words, other.text.words)
+          : 0,
+      })),
+    )
+    .filter((pair) => pair.overlap >= REWORDED_RULE_OVERLAP)
+    .sort((a, b) => b.overlap - a.overlap);
+  const continued = new Set<Written>();
+  for (const { rule, other } of reworded) {
+    if (livesIn.has(rule) || continued.has(other)) continue;
+    livesIn.set(rule, other);
+    continued.add(other);
+  }
+  // Several saved rules can live on in one that holds them.
+  const texts = saved.map((rule) => rule.text);
+  for (const rule of saved) {
+    if (livesIn.has(rule)) continue;
+    const holder = written.find(
+      (other) =>
+        heldIn(rule.text, other.text) ||
+        mergedInto(rule.text, other.text, texts),
+    );
+    if (holder) livesIn.set(rule, holder);
+  }
+
+  const named = input.drops.map(readDrop);
+  const taken = new Set<(typeof named)[number]>();
+  const restored: SokoBotRestoredRule[] = [];
+  const dropped: SokoBotDroppedRule[] = [];
+  const kept = (section: SokoBotRuleSection): string[] => {
+    const out = written.filter((other) => other.section === section);
+    let cursor = 0;
+    for (const rule of saved) {
+      if (rule.section !== section) continue;
+      const here = livesIn.get(rule);
+      if (here) {
+        if (here.section === section) cursor = out.indexOf(here) + 1;
+        continue;
+      }
+      // A listing in other words names one rule, the first it fits.
+      const drop =
+        named.find((other) => other.text.key === rule.text.key) ??
+        named.find(
+          (other) => !taken.has(other) && sameRule(rule.text, other.text),
+        );
+      if (drop) taken.add(drop);
+      const why = dropRefusal(section, drop?.reason);
+      if (drop && !why) {
+        dropped.push({ section, rule: rule.entry, reason: drop.reason });
+        continue;
+      }
+      out.splice(cursor, 0, { section, entry: rule.entry, text: rule.text });
+      cursor += 1;
+      restored.push({ section, rule: rule.rule, why: why ?? "unnamed" });
+    }
+    return out.map((other) => other.entry);
+  };
+  return {
+    decisions: kept("decisions"),
+    preferences: kept("preferences"),
+    restored,
+    dropped,
+    stillWritten: saved
+      .filter(
+        (rule) =>
+          named.some((other) => other.text.key === rule.text.key) &&
+          written.some((other) => other.text.key === rule.text.key),
+      )
+      .map((rule) => rule.rule),
+  };
+}
+
 /**
  * Evidence in Core's form at the end of an entry outside Decisions: no
  * writer may leave it there, so it is cut. The entry's words stay.
@@ -893,6 +1167,31 @@ export function parseSokoBotMemory(
   return memory;
 }
 
+const isDroppedHeading = (heading: string): boolean =>
+  heading.toLowerCase() === SOKO_BOT_DROPPED_HEADING.toLowerCase();
+
+/**
+ * The entries a writer listed under `## Dropped`: the saved rules it removes,
+ * each with its reason. They are kept in the save's record, so one holding a
+ * secret is refused like any other entry.
+ */
+export function sokoBotMemoryDrops(markdown: string): string[] {
+  const drops: string[] = [];
+  let listed = false;
+  for (const rawLine of markdown.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (line.startsWith("## ")) listed = isDroppedHeading(line.slice(3).trim());
+    else if (listed && line.startsWith("- ") && line !== "- None") {
+      const entry = line.slice(2).replaceAll(/\s+/g, " ").trim();
+      if (!entry) continue;
+      if (containsSokoBotSensitiveMaterial(entry))
+        throw new SokoBotMemorySecretError();
+      drops.push(entry);
+    }
+  }
+  return drops.slice(0, 2 * SOKO_BOT_MEMORY_LIMITS.maxEntriesPerSection);
+}
+
 /** Each section's entries as written, before the limits apply. */
 function collectSokoBotMemoryEntries(
   markdown: string,
@@ -916,6 +1215,7 @@ function collectSokoBotMemoryEntries(
     }
     if (!line.startsWith("- ") || line === "- None") continue;
     if (currentKey) memory[currentKey].push(line.slice(2));
+    else if (options.drops && isDroppedHeading(heading)) continue;
     else if (options.unknownSections === "reject")
       throw new Error(
         `Memory section "${heading}" is not one of ${SECTION_KEYS.map((key) => `"## ${SECTION_TITLES[key]}"`).join(", ")}; nothing was saved. Put each entry under one of those headings and save again.`,

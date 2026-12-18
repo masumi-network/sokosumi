@@ -8,11 +8,13 @@ import {
   sokoBotCheckedDreamPrompt,
 } from "../dream.js";
 import {
+  keepUnnamedSokoBotRules,
   parseSokoBotMemory,
   parseSokoBotRule,
   renderSokoBotMemory,
   renderSokoBotRule,
   settleSokoBotRuleEvidence,
+  sokoBotMemoryDrops,
   sokoBotMemoryNotKept,
   sokoBotRulesToCheck,
   sokoBotRuleTexts,
@@ -447,6 +449,213 @@ describe("evidence Core settles on a save", () => {
   });
 });
 
+describe("rules a save may remove", () => {
+  const stored = {
+    decisions: [
+      "Post on LinkedIn at 9am on weekdays. [confirmed ×3, last 2026-12-10]",
+      "Invoices go out on the first Monday of the month. [confirmed ×2, last 2026-12-01]",
+      "Never mention pricing in public replies. [unconfirmed since 2026-12-12]",
+    ],
+    preferences: ["Short replies, no bullet lists in chat."],
+  };
+  const keep = (
+    next: Partial<typeof stored>,
+    drops: string[] = [],
+  ): ReturnType<typeof keepUnnamedSokoBotRules> =>
+    keepUnnamedSokoBotRules({
+      stored,
+      next: { decisions: [], preferences: stored.preferences, ...next },
+      drops,
+    });
+
+  it("puts back a rule a save left out, where it stood and with its evidence", () => {
+    const kept = keep({
+      decisions: [
+        "Post on LinkedIn at 8am on weekdays. [unconfirmed]",
+        stored.decisions[2],
+      ],
+    });
+    expect(kept.decisions).toEqual([
+      "Post on LinkedIn at 8am on weekdays. [unconfirmed]",
+      stored.decisions[1],
+      stored.decisions[2],
+    ]);
+    expect(kept.restored).toEqual([
+      {
+        section: "decisions",
+        rule: "Invoices go out on the first Monday of the month.",
+        why: "unnamed",
+      },
+    ]);
+    expect(kept.dropped).toEqual([]);
+  });
+
+  it("lets a rule go when the save lists it with a reason", () => {
+    const kept = keep({ decisions: stored.decisions.slice(0, 2) }, [
+      "Never mention pricing in public replies. [unconfirmed since 2026-12-12] Reason: the owner posted the price list publicly on 2026-12-17.",
+    ]);
+    expect(kept.decisions).toEqual(stored.decisions.slice(0, 2));
+    expect(kept.restored).toEqual([]);
+    expect(kept.dropped).toEqual([
+      {
+        section: "decisions",
+        rule: stored.decisions[2],
+        reason: "the owner posted the price list publicly on 2026-12-17.",
+      },
+    ]);
+  });
+
+  it("reads a listing in other words, and keeps a rule listed without a reason", () => {
+    const reworded = keep({ decisions: stored.decisions.slice(0, 2) }, [
+      "Never mention pricing in any public replies — reason: price list is public now",
+    ]);
+    expect(reworded.dropped).toHaveLength(1);
+    const bare = keep({ decisions: stored.decisions.slice(0, 2) }, [
+      "Never mention pricing in public replies.",
+    ]);
+    expect(bare.decisions).toEqual(stored.decisions);
+    expect(bare.restored).toEqual([
+      {
+        section: "decisions",
+        rule: "Never mention pricing in public replies.",
+        why: "no_reason",
+      },
+    ]);
+  });
+
+  it("counts a reworded, extended or merged rule as kept", () => {
+    const kept = keep({
+      decisions: [
+        "On weekdays, post on LinkedIn at 9am.",
+        "Invoices go out on the first Monday of the month, and never mention pricing in public replies.",
+      ],
+    });
+    expect(kept.restored).toEqual([]);
+    expect(kept.decisions).toHaveLength(2);
+  });
+
+  it("does not take a rule turned around for the rule it was", () => {
+    const kept = keep({
+      decisions: [
+        stored.decisions[0],
+        stored.decisions[1],
+        "Always mention pricing in public replies.",
+      ],
+    });
+    expect(kept.restored.map(({ rule }) => rule)).toEqual([
+      "Never mention pricing in public replies.",
+    ]);
+  });
+
+  it("follows a rule moved to the other section", () => {
+    const kept = keep({
+      decisions: stored.decisions.slice(0, 2),
+      preferences: [
+        ...stored.preferences,
+        "Never mention pricing in public replies.",
+      ],
+    });
+    expect(kept.restored).toEqual([]);
+    expect(kept.decisions).toEqual(stored.decisions.slice(0, 2));
+  });
+
+  it("drops a preference only on a reason that quotes someone", () => {
+    const unquoted = keep({ decisions: stored.decisions, preferences: [] }, [
+      "Short replies, no bullet lists in chat. Reason: the owner seems to like lists now.",
+    ]);
+    expect(unquoted.preferences).toEqual(stored.preferences);
+    expect(unquoted.restored).toEqual([
+      {
+        section: "preferences",
+        rule: "Short replies, no bullet lists in chat.",
+        why: "no_quote",
+      },
+    ]);
+    const quoted = keep({ decisions: stored.decisions, preferences: [] }, [
+      'Short replies, no bullet lists in chat. Reason: the owner wrote "use bullet lists from now on" on 2026-12-17.',
+    ]);
+    expect(quoted.preferences).toEqual([]);
+    expect(quoted.dropped).toHaveLength(1);
+  });
+
+  it("ignores a listing of a rule that is still there or was never saved", () => {
+    const kept = keep({ decisions: stored.decisions }, [
+      "Post on LinkedIn at 9am on weekdays. Reason: moved to 8am.",
+      "Reply within one hour. Reason: never agreed.",
+    ]);
+    expect(kept.decisions).toEqual(stored.decisions);
+    expect(kept.dropped).toEqual([]);
+    expect(kept.restored).toEqual([]);
+  });
+
+  it("misses one of two rules that differ only in a number or a short word", () => {
+    const twins = {
+      decisions: [
+        "Budget cap for search ads is 500 EUR a month.",
+        "Budget cap for social ads is 900 EUR a month.",
+        "Remind the owner of invoice 12 on Monday.",
+        "Remind the owner of invoice 14 on Monday.",
+      ],
+      preferences: [],
+    };
+    const kept = keepUnnamedSokoBotRules({
+      stored: twins,
+      next: {
+        decisions: [twins.decisions[0], twins.decisions[2]],
+        preferences: [],
+      },
+      drops: [],
+    });
+    expect(kept.decisions).toEqual(twins.decisions);
+    expect(kept.restored).toHaveLength(2);
+  });
+
+  it("takes one listing for one rule", () => {
+    const twins = {
+      decisions: [
+        "Send the weekly report to the board on Friday.",
+        "Send the weekly report to the board on Friday morning.",
+      ],
+      preferences: [],
+    };
+    const kept = keepUnnamedSokoBotRules({
+      stored: twins,
+      next: { decisions: [], preferences: [] },
+      drops: [
+        "Send the weekly report to the board on Friday afternoon. Reason: board asked to stop.",
+      ],
+    });
+    expect(kept.dropped).toHaveLength(1);
+    expect(kept.restored).toHaveLength(1);
+  });
+
+  it("reads the Dropped section apart from the memory, and refuses a secret in it", () => {
+    const markdown = [
+      "## Decisions",
+      "- Post on LinkedIn at 9am on weekdays.",
+      "",
+      "## dropped",
+      "- Never mention pricing. Reason: owner said so.",
+      "- None",
+    ].join("\n");
+    expect(sokoBotMemoryDrops(markdown)).toEqual([
+      "Never mention pricing. Reason: owner said so.",
+    ]);
+    expect(
+      parseSokoBotMemory(markdown, { unknownSections: "reject", drops: true })
+        .decisions,
+    ).toEqual(["Post on LinkedIn at 9am on weekdays."]);
+    expect(() =>
+      parseSokoBotMemory(markdown, { unknownSections: "reject" }),
+    ).toThrow(/Dropped|dropped/);
+    expect(() =>
+      sokoBotMemoryDrops(
+        "## Dropped\n- Use key sk-live-1234567890abcdefghijklmnop. Reason: rotated.",
+      ),
+    ).toThrow();
+  });
+});
+
 describe("the checked dream", () => {
   it("is gated to versions that ask for it", () => {
     const flagged = SOKO_BOT_VERSIONS.filter((version) => version.dreamChecks);
@@ -494,6 +703,9 @@ describe("the checked dream", () => {
     expect(personal).toContain("Answer exactly: Nothing to add.");
     // Nothing goes for its age, and no line says otherwise.
     expect(personal).toContain("Never drop a rule because it did not come up");
+    // A removal is named, or Core keeps the rule.
+    expect(personal).toContain('"## Dropped"');
+    expect(MEMORY_WRITE_RULE).toContain('"## Dropped"');
     expect(personal).not.toMatch(/drop every rule/i);
     expect(personal.endsWith(SOKO_BOT_GOAL_OWNERS)).toBe(true);
 
