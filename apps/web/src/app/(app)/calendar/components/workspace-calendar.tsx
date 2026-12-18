@@ -510,15 +510,19 @@ function WorkspaceCalendarView({
               month: "short",
               day: "numeric",
             })
-          : `${day(days[0]!, { month: "short", day: "numeric" })} – ${day(
-              days[days.length - 1]!,
-              {
-                ...(days[0]!.slice(0, 7) === days[days.length - 1]!.slice(0, 7)
-                  ? {}
-                  : { month: "short" }),
-                day: "numeric",
-              },
-            )}`;
+          : `${day(days[0]!, {
+              month: "short",
+              day: "numeric",
+              // Across New Year the first day names its own year.
+              ...(days[0]!.slice(0, 4) === titleYear
+                ? {}
+                : { year: "numeric" }),
+            })} – ${day(days[days.length - 1]!, {
+              ...(days[0]!.slice(0, 7) === days[days.length - 1]!.slice(0, 7)
+                ? {}
+                : { month: "short" }),
+              day: "numeric",
+            })}`;
 
   function openSearch() {
     setSearchOpen(true);
@@ -1193,10 +1197,8 @@ function WorkspaceCalendarView({
   const viewingAs = state.viewAs
     ? people.find((person) => person.id === state.viewAs)
     : null;
-  const filtered =
-    needle !== "" ||
-    shownTypes.length < availableTypes.length ||
-    state.people !== null;
+  // Layers only add to the defaults, so a switched-off one is not a filter.
+  const filtered = needle !== "" || state.people !== null;
 
   const emptyState: ReactNode =
     embed === "leave"
@@ -1426,7 +1428,8 @@ function WorkspaceCalendarView({
           >
             {title}
             {titleYear ? (
-              <span className="text-muted-foreground ms-1.5 font-normal max-md:hidden">
+              <span className="text-muted-foreground font-normal max-md:hidden">
+                {" "}
                 {titleYear}
               </span>
             ) : null}

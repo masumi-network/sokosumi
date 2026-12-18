@@ -798,6 +798,21 @@ describe("WorkspaceCalendar", () => {
     );
   });
 
+  it("shows a new user the how-to-add empty state, not the filter one", () => {
+    renderCalendar("?view=week&timezone=UTC", { items: [] });
+    expect(screen.getByText("empty.nothingComing")).toBeInTheDocument();
+    expect(screen.queryByText("empty.filtered")).toBeNull();
+  });
+
+  it.each([
+    ["2026-12-16", "Dec 14 – 20 2026"],
+    ["2026-12-02", "Nov 30 – Dec 6 2026"],
+    ["2026-12-30", "Dec 28, 2026 – Jan 3 2027"],
+  ])("heads the week of %s with readable dates", (date, heading) => {
+    renderCalendar(`?view=week&timezone=UTC&date=${date}`);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(heading);
+  });
+
   it("says when the browser is offline", () => {
     const online = vi.spyOn(window.navigator, "onLine", "get");
     online.mockReturnValue(false);
