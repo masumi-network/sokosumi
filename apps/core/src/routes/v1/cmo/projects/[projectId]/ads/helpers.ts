@@ -1,5 +1,7 @@
 import { z } from "@hono/zod-openapi";
 
+import { ZernioApiError, ZernioJobFailedError } from "@/clients/zernio.client";
+import { badGateway } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { AD_RANGES, type AdRange } from "@/lib/ads/campaigns";
 import {
@@ -40,6 +42,15 @@ export function rethrowAds(error: unknown): never {
   ) {
     rethrow(error);
   }
+  if (
+    error instanceof ZernioApiError ||
+    error instanceof ZernioJobFailedError ||
+    error instanceof z.ZodError
+  ) {
+    throw badGateway(
+      "Google Ads could not confirm the change. Check status before trying again.",
+    );
+  }
   mapAdsServiceError(error);
 }
 
@@ -56,9 +67,9 @@ export const connectConfig = {
   method: "post" as const,
   tags: ["CMO"],
   description:
-    "Starts connecting the owner's Google Ads or Meta Ads account to Cuso's Project; the owner comes back to returnUrl on CMO.xyz.",
+    "Starts connecting the owner's Meta Ads account to Cuso's Project; the owner comes back to returnUrl on CMO.xyz.",
   request: {
-    params: z.object({ provider: z.enum(["google_ads", "meta_ads"]) }),
+    params: z.object({ provider: z.enum(["meta_ads"]) }),
     body: {
       content: {
         "application/json": {
@@ -164,7 +175,12 @@ export const campaignsConfig = {
                 provider: z.string(),
                 currency: z.string(),
               }),
-              campaigns: z.array(adCampaignSchema),
+              campaigns: z.array(
+                adCampaignSchema.extend({
+                  reviewStatus: z.string().nullable().optional(),
+                  endDate: z.string().nullable().optional(),
+                }),
+              ),
               failed: z.boolean(),
             }),
           ),

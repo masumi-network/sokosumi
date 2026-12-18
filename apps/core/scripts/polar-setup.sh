@@ -248,6 +248,7 @@ CATALOG=(
 # customer: look up, create, copy billing), customer sessions (portal link),
 # subscriptions (read, change plan, revoke), products (catalog), orders.
 TOKEN_SCOPES=(
+  "checkouts:read"
   "checkouts:write"
   "customers:write"
   "customer_sessions:write"
@@ -261,6 +262,8 @@ TOKEN_SCOPES=(
 WEBHOOK_EVENTS=(
   "order.paid"
   "order.refunded"
+  "dispute.created"
+  "dispute.updated"
   "subscription.created"
   "subscription.active"
   "subscription.updated"
@@ -416,6 +419,8 @@ pause "Multiple subscriptions are on? Press Enter"
 product_stage "Polar: three monthly CMO plans" "Monthly"
 product_stage "Polar: three yearly CMO plans" "Yearly"
 product_stage "Polar: three Project top-up packs" "One-time"
+say "Optional Google Ads products are separate from these nine entries."
+say "See Managed Google Ads in docs/agents/core-environment.md for monthly prices and extra purchases."
 
 # ── 6 ─────────────────────────────────────────────────────────────────────
 stage "Polar: access token"

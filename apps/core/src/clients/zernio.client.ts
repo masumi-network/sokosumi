@@ -56,7 +56,7 @@ async function errorCodeOf(response: Response): Promise<string | null> {
 export async function zernioRequest(
   path: string,
   options: {
-    method?: "GET" | "POST" | "DELETE";
+    method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
     body?: unknown;
     signal?: AbortSignal;
     /** Required by v2 on every create and delete; reuse it on a retry. */
@@ -106,11 +106,12 @@ export class ZernioJobFailedError extends Error {
 }
 
 /** Follows a 202 job answer until it ends; throws when it failed. */
-async function waitForZernioJob(
+export async function waitForZernioJob(
   answer: unknown,
   signal?: AbortSignal,
-): Promise<void> {
-  let current = job.parse(answer);
+): Promise<unknown> {
+  let result = answer;
+  let current = job.parse(result);
   for (
     let polls = 0;
     current.status === "queued" || current.status === "running";
@@ -118,11 +119,11 @@ async function waitForZernioJob(
   ) {
     if (polls === 60) throw new ZernioJobFailedError(current.id);
     await delay(2_000, undefined, { signal });
-    current = job.parse(
-      await zernioRequest(`/jobs/${encodeURIComponent(current.id)}`, {
-        signal,
-      }),
-    );
+    result = await zernioRequest(`/jobs/${encodeURIComponent(current.id)}`, {
+      signal,
+    });
+    current = job.parse(result);
   }
   if (current.status === "failed") throw new ZernioJobFailedError(current.id);
+  return result;
 }

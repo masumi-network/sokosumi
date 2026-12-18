@@ -19610,6 +19610,10 @@ export type CmoOnboardingRequest = {
 
 export type CmoSubscriptionPlan = {
     /**
+     * Maximum optional monthly Google Ads budget in USD cents. Choose whole dollars.
+     */
+    maxAdBudgetCents?: number;
+    /**
      * The plan's tier, as its Polar product names it.
      */
     tier: string;
@@ -19663,7 +19667,10 @@ export type CmoAdCampaigns = {
             provider: string;
             currency: string;
         };
-        campaigns: Array<AdCampaign>;
+        campaigns: Array<AdCampaign & {
+            reviewStatus?: string | null;
+            endDate?: string | null;
+        }>;
         failed: boolean;
     }>;
 };
@@ -19672,6 +19679,95 @@ export type CmoAdsFinalized = {
     state: 'connected' | 'none' | 'choose';
     adConnectionId?: string;
     accounts?: Array<AvailableAdAccount>;
+};
+
+export type CmoManagedGoogleState = {
+    status: 'new' | 'email' | 'pending' | 'info' | 'rejected' | 'approved' | 'capacity' | 'provisioning' | 'documents' | 'google' | 'ready' | 'paused' | 'closed' | 'failed' | 'upload';
+    message?: string;
+    budgetPaused?: boolean;
+    question?: string;
+    email?: string;
+    deadline?: string;
+    link?: string;
+    needs?: Array<'representative_id' | 'registration_document'>;
+    upload?: {
+        url: string;
+        token: string;
+        maxBytes: number;
+    };
+    renewal?: {
+        currentCents: number;
+        nextCents: number;
+        planCents: number;
+        renewsAt: string;
+        maxAdBudgetCents: number;
+    };
+    extrasEnabled?: boolean;
+    tracking: boolean;
+    monthlyCapCents: number | null;
+    checkoutUrl?: string;
+    funding?: {
+        balanceCents: number;
+        reservedCents: number;
+        availableCents: number;
+        spendCents: number;
+        holdReason: string | null;
+        updatedAt: string;
+    };
+};
+
+export type CmoManagedGoogleAction = {
+    action: 'refresh';
+} | {
+    action: 'open';
+} | {
+    action: 'resend';
+} | {
+    action: 'email';
+    contactEmail: string;
+} | {
+    action: 'verify';
+    code: string;
+} | {
+    action: 'upload';
+    contentType: 'application/pdf' | 'image/jpeg' | 'image/png';
+} | {
+    action: 'apply';
+    entityType: 'business' | 'individual';
+    legalName: string;
+    country: string;
+    industry: 'ecommerce' | 'software' | 'agency' | 'professional_services' | 'education' | 'hospitality' | 'local_services' | 'media' | 'real_estate' | 'nonprofit' | 'other';
+    vatId?: string;
+    contactName: string;
+    contactEmail: string;
+    registeredAddress?: string;
+    registrationDocument?: string;
+    taxCertificate?: string;
+    acceptFee: true;
+} | {
+    action: 'answer';
+    question: string;
+    note: string;
+    documents?: Array<string>;
+} | {
+    action: 'documents';
+    registeredAddress?: string;
+    registrationDocument?: string;
+    representativeId?: string;
+} | {
+    action: 'renewal';
+    amountCents: number;
+} | {
+    action: 'tracking';
+    enabled: boolean;
+} | {
+    action: 'limit';
+    monthlyCapCents: number;
+} | {
+    action: 'checkout';
+    requestId: string;
+    amountCents: number;
+    returnUrl: string;
 };
 
 export type CmoMetaPreview = {
@@ -19719,7 +19815,7 @@ export type CmoAdReviews = {
         name: string;
         currency: string;
         dailyBudget: number;
-        qualifiedLeads: number;
+        qualifiedLeads: number | null;
         costPerQualifiedLead: number | null;
         terms: Array<{
             clicks: number;
@@ -105130,7 +105226,7 @@ export type ConnectCmoAdsForProjectData = {
     };
     path: {
         projectId: string;
-        provider: 'google_ads' | 'meta_ads';
+        provider: 'meta_ads';
     };
     query?: never;
     url: '/cmo/projects/{projectId}/ads/{provider}/connect';
@@ -105983,6 +106079,126 @@ export type LaunchCmoSearchAdForProjectResponses = {
 };
 
 export type LaunchCmoSearchAdForProjectResponse = LaunchCmoSearchAdForProjectResponses[keyof LaunchCmoSearchAdForProjectResponses];
+
+export type ManageCmoGoogleAdsData = {
+    body: CmoManagedGoogleAction;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/ads/managed-google';
+};
+
+export type ManageCmoGoogleAdsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not an owner or admin
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired, or the ad is unknown
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Refused: over the plan's ad budget, or not ready
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The ads provider failed
+     */
+    502: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Ads are not set up here
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ManageCmoGoogleAdsError = ManageCmoGoogleAdsErrors[keyof ManageCmoGoogleAdsErrors];
+
+export type ManageCmoGoogleAdsResponses = {
+    /**
+     * Google Ads setup for this project
+     */
+    200: {
+        data: CmoManagedGoogleState;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ManageCmoGoogleAdsResponse = ManageCmoGoogleAdsResponses[keyof ManageCmoGoogleAdsResponses];
 
 export type PreviewCmoMetaAdData = {
     body?: never;
@@ -109123,6 +109339,7 @@ export type RefreshCmoTrendsForProjectResponse = RefreshCmoTrendsForProjectRespo
 
 export type StartCmoPlanCheckoutForProjectData = {
     body?: {
+        adBudgetCents?: number;
         interval: 'month' | 'year';
         /**
          * The plan Polar's checkout opens on.

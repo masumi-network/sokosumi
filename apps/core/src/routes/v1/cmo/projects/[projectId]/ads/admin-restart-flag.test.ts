@@ -37,9 +37,10 @@ vi.mock("@/routes/v1/cmo/helpers", async (importOriginal) => ({
 import mountChoose from "./accounts/post";
 import mountStatus from "./campaigns/status/post";
 import mountLaunch from "./launch/post";
+import mountManagedGoogle from "./managed-google/post";
 import mountCreateMeta from "./meta/post";
 
-function createApp(role: string) {
+function createApp(role: string, firstPartyClient = true) {
   const app = new OpenAPIHonoWithAuth();
   app.use("*", async (c, next) => {
     c.set("isAuthenticated", true);
@@ -50,9 +51,11 @@ function createApp(role: string) {
       role,
       authenticationMethod: "oauth",
       oauthClientId: "cmo-oauth-client",
+      firstPartyClient,
     });
     return await next();
   });
+  mountManagedGoogle(app);
   mountChoose(app);
   mountLaunch(app);
   mountCreateMeta(app);
@@ -75,6 +78,27 @@ describe("CMO Ads mutation routes propagate canAdminRestart", () => {
       }),
     );
   });
+
+  it.each([
+    ["managed-google", { action: "limit", monthlyCapCents: 10000 }],
+    ["launch", { entryId: "article" }],
+    ["campaigns/status", { accountId: ID, campaignId: "1", status: "ACTIVE" }],
+  ] as const)(
+    "refuses third-party OAuth for %s even with an admin role",
+    async (path, body) => {
+      const res = await createApp("admin", false).request(
+        `/projects/${PROJECT_ID}/ads/${path}`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        },
+      );
+      expect(res.status).toBe(403);
+      expect(mocks.launchCmoSearchAd).not.toHaveBeenCalled();
+      expect(mocks.setCmoAdCampaignStatus).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([
     [

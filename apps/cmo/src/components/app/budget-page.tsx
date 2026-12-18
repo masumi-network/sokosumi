@@ -6,6 +6,7 @@ import { AGENT_NAME } from "../../lib/agent";
 import { strategyApproved } from "../../lib/strategy";
 import type { View } from "../../lib/views";
 import { money } from "../ads";
+import { ManagedGoogle } from "../managed-google";
 import { SubmitButton } from "../submit-button";
 import type { CmoAppActions } from "./cmo-app";
 import { PageLead } from "./page-lead";
@@ -14,11 +15,13 @@ import { ViewLink } from "./view-link";
 export function BudgetPage({
   overview,
   setAdBudget,
+  managedGoogleAds,
   onChange,
   openView,
 }: {
   overview: CmoOverview;
   setAdBudget: CmoAppActions["setAdBudget"];
+  managedGoogleAds?: CmoAppActions["managedGoogleAds"];
   onChange: (next: CmoOverview) => void;
   openView: (view: View) => void;
 }) {
@@ -31,13 +34,20 @@ export function BudgetPage({
   const [requested, setRequested] = useState(false);
   const [amount, setAmount] = useState<string | null>(null);
   const [billingCode, setBillingCode] = useState("");
+  const [useUsd, setUseUsd] = useState(false);
+  const requestedCurrency = useUsd ? "USD" : currency;
 
   async function request(form: FormData) {
     const monthly = Number(form.get("monthly"));
-    const code = currency ?? String(form.get("currency")).toUpperCase();
+    const code =
+      requestedCurrency ?? String(form.get("currency")).toUpperCase();
     setError(null);
     setRequested(false);
-    if (monthly === latest?.monthly && latest.setByOwner) {
+    if (
+      monthly === latest?.monthly &&
+      latest.setByOwner &&
+      code === latest.currency
+    ) {
       setError("Enter a different monthly amount.");
       return;
     }
@@ -46,6 +56,7 @@ export function BudgetPage({
       if (result.overview) onChange(result.overview);
       if (result.error) setError(result.error);
       else {
+        setUseUsd(false);
         setAmount(null);
         setRequested(true);
       }
@@ -76,8 +87,12 @@ export function BudgetPage({
         </ViewLink>
       </PageLead>
       <div className="page-body">
+        <ManagedGoogle
+          overview={overview}
+          managedGoogleAds={managedGoogleAds}
+        />
         <section className="card ads-panel">
-          <h2>Monthly budget</h2>
+          <h2>Monthly strategy budget</h2>
           {writing ? (
             <p role="status">{AGENT_NAME} is updating your strategy.</p>
           ) : latest && !strategyApproved(overview) ? (
@@ -104,6 +119,20 @@ export function BudgetPage({
                   setRequested(false);
                 }}
               >
+                {currency && currency !== "USD" ? (
+                  <label>
+                    <input
+                      type="checkbox"
+                      name="useUsd"
+                      checked={useUsd}
+                      onChange={(event) => {
+                        setUseUsd(event.target.checked);
+                        setAmount(event.target.checked ? "" : null);
+                      }}
+                    />{" "}
+                    Request a USD strategy budget for Google Ads
+                  </label>
+                ) : null}
                 {!currency ? (
                   <label className="ads-form-field">
                     Billing currency
@@ -114,12 +143,13 @@ export function BudgetPage({
                       required
                       pattern="[A-Za-z]{3}"
                       maxLength={3}
-                      placeholder="EUR"
+                      placeholder="USD"
                     />
                   </label>
                 ) : null}
                 <label className="ads-form-field">
-                  Amount per month{currency ? " (" + currency + ")" : ""}
+                  Amount per month
+                  {requestedCurrency ? " (" + requestedCurrency + ")" : ""}
                   <input
                     type="number"
                     inputMode="decimal"
@@ -153,9 +183,8 @@ export function BudgetPage({
           </div>
         </section>
         <p className="note">
-          You pay Google or Meta directly. When you start an ad, {AGENT_NAME}{" "}
-          checks that the daily budgets together fit within one thirtieth of the
-          approved monthly amount. Actual spend depends on delivery.
+          Your Google Ads balance is separate from your CMO plan. You pay Meta
+          directly.
         </p>
       </div>
     </>

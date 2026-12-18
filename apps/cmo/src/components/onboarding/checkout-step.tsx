@@ -18,6 +18,7 @@ import { CusoVideo } from "../cuso-video";
 import { ShortLegalNotice } from "../legal-notice";
 import { money } from "../strategy-core";
 import { type SkipSubscription, SkipSubscriptionButton } from "../top-up";
+import { CheckoutAdBudget } from "./checkout-ad-budget";
 import { CusoScene, ONBOARDING_CUSO_SIZE } from "./cuso-scene";
 import type { CheckoutPhase } from "./step";
 
@@ -207,6 +208,8 @@ function strategyNetworks(strategy: Strategy | null): string[] {
 }
 
 interface CheckoutStepProps {
+  allowAdBudget?: boolean;
+  adLimit?: number | undefined;
   /** The CMO plans as Core lists them; empty when they could not be read. */
   plans: CmoSubscriptionPlan[];
   phase: CheckoutPhase;
@@ -216,6 +219,7 @@ interface CheckoutStepProps {
   onCheckout: (
     interval: Interval,
     tier: string,
+    adBudgetCents?: number,
   ) => Promise<{ url: string | null; error: string | null }>;
   /** Back from the confirming state to the plans. */
   onShowPlans: () => void;
@@ -238,12 +242,16 @@ export function CheckoutStep({
   onCheckout,
   onShowPlans,
   skip = null,
-  vipFreeMonth = false,
+  vipFreeMonth: eligibleForVip = false,
+  allowAdBudget = false,
+  adLimit,
 }: CheckoutStepProps) {
   // Monthly first so founders are not met with an annual lump sum; yearly is one tap away.
   const [interval, setInterval] = useState<Interval>(() =>
     plans.some((plan) => plan.interval === "month") ? "month" : "year",
   );
+  const [adBudget, setAdBudget] = useState(0);
+  const vipFreeMonth = eligibleForVip && !adBudget;
   const [picked, setPicked] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [opening, startOpening] = useTransition();
@@ -294,6 +302,13 @@ export function CheckoutStep({
   const tier =
     offered.find((plan) => plan.tier === picked)?.tier ?? defaultTier;
   const chosen = offered.find((plan) => plan.tier === tier);
+  const maximum =
+    allowAdBudget && interval === "month" ? (chosen?.maxAdBudgetCents ?? 0) : 0;
+  const invalid =
+    maximum > 0 &&
+    (!Number.isInteger(adBudget / 100) || adBudget < 0 || adBudget > maximum);
+  const selected = maximum && !invalid ? adBudget : 0;
+  const total = (chosen?.priceAmount ?? 0) + selected;
   const yearly = yearlyLabel(plans, vipFreeMonth);
   const networks = strategyNetworks(strategy);
   const months = interval === "year" ? 12 : 1;
@@ -305,7 +320,9 @@ export function CheckoutStep({
     setError(null);
     startOpening(async () => {
       try {
-        const result = await onCheckout(interval, chosenTier);
+        const result = selected
+          ? await onCheckout(interval, chosenTier, selected)
+          : await onCheckout(interval, chosenTier);
         if (result.url) {
           const plan = offered.find(
             (candidate) => candidate.tier === chosenTier,
@@ -384,6 +401,7 @@ export function CheckoutStep({
               type="button"
               aria-pressed={interval === "year"}
               onClick={() => {
+                setAdBudget(0);
                 setInterval("year");
                 track("billing_period_select", { billing_period: "year" });
               }}
@@ -420,6 +438,7 @@ export function CheckoutStep({
                   aria-pressed={plan.tier === tier}
                   className="card ob-plan-option"
                   onClick={() => {
+                    if (!plan.maxAdBudgetCents) setAdBudget(0);
                     setPicked(plan.tier);
                     track("select_item", {
                       item_list_id: `plans_${interval}`,
@@ -558,28 +577,55 @@ export function CheckoutStep({
             })}
           </div>
 
-          {error ? (
-            <p className="alert" role="alert">
-              {error}
+          {chosen && maximum > 0 ? (
+            <CheckoutAdBudget
+              adBudget={adBudget}
+              selected={selected}
+              maximum={maximum}
+              invalid={invalid}
+              planName={tierName(chosen.tier)}
+              planPrice={price(chosen)}
+              total={total}
+              adLimit={adLimit}
+              freeMonthOffer={eligibleForVip}
+              disabled={opening}
+              onChange={setAdBudget}
+            />
+          ) : chosen &&
+            allowAdBudget &&
+            interval === "year" &&
+            monthlyOf(plans, chosen.tier)?.maxAdBudgetCents ? (
+            <p className="note">
+              A monthly Google Ads budget is available with monthly billing
+              only.
             </p>
           ) : null}
-
           {/* On a phone this bar stays on screen while the plans scroll. */}
           <div className="ob-start">
+            {/* Beside the button that was pressed; on a phone it stays in the bar. */}
+            {error ? (
+              <p className="alert" role="alert">
+                {error}
+              </p>
+            ) : null}
             <button
               type="button"
               className="button ob-wide"
-              disabled={opening || !tier}
+              disabled={opening || !tier || invalid}
               onClick={() => tier && checkout(tier)}
             >
               {opening
                 ? "Opening checkout…"
-                : chosen
-                  ? vipFreeMonth
-                    ? `Start ${tierName(chosen.tier)} for ${money(0, chosen.currency.toUpperCase())} today`
-                    : `Start ${tierName(chosen.tier)} for ${price(chosen)} ${chosen.interval === "year" ? "a year" : "a month"}`
-                  : "Continue to payment"}
-              {opening ? null : <ArrowRight size={16} aria-hidden="true" />}
+                : invalid
+                  ? "Check the ad budget above"
+                  : chosen
+                    ? vipFreeMonth
+                      ? `Start ${tierName(chosen.tier)} for ${money(0, chosen.currency.toUpperCase())} today`
+                      : `Start ${tierName(chosen.tier)} for ${selected ? money(total / 100, "USD") : price(chosen)} ${chosen.interval === "year" ? "a year" : "a month"}`
+                    : "Continue to payment"}
+              {opening || invalid ? null : (
+                <ArrowRight size={16} aria-hidden="true" />
+              )}
             </button>
           </div>
           <div className="ob-checkout-trust">

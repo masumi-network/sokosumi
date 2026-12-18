@@ -354,7 +354,7 @@ it("skips loading ad campaigns when disconnected and recovers to empty when load
     />,
   );
   expect(loadAdCampaigns).not.toHaveBeenCalled();
-  expect(host.textContent).toContain("Connect Google Ads or Meta Ads");
+  expect(host.textContent).toContain("Set up Google ads or connect Meta Ads");
 
   await act(async () => {
     root?.render(

@@ -797,10 +797,14 @@ describe("pages", () => {
     expect(page(false)).not.toContain("<b>TikTok</b>");
   });
 
-  it("offers ad accounts to everyone", () => {
+  it("offers Google setup separately from the Meta connection", () => {
     const html = renderToStaticMarkup(
       <ChannelsPage
-        overview={overview({ adProviders: ["google_ads"] })}
+        overview={overview({
+          adProviders: ["google_ads"],
+          viewerCanApprove: true,
+        })}
+        managedGoogleAds={async () => ({ state: null, error: null })}
         compose={() => {}}
         connect={async () => ({ url: null, error: null })}
         connectAds={async () => ({ url: null, error: null })}
@@ -810,7 +814,7 @@ describe("pages", () => {
         onChange={() => {}}
       />,
     );
-    expect(html).toContain("Ad accounts");
+    expect(html).toContain("Managed Google Ads");
     expect(html).toContain("Google Ads");
     expect(html).toMatch(/Meta ads[\s\S]*Connect/);
   });
@@ -891,7 +895,7 @@ describe("search ads", () => {
   it("lets an owner launch once Google Ads is connected", () => {
     expect(render({ adProviders: ["google_ads"] })).toContain("Launch ad");
     expect(render({ adProviders: [] })).toContain(
-      "Connect Google Ads in Channels",
+      "Set up Google ads in Channels",
     );
   });
 
@@ -915,7 +919,7 @@ describe("search ads", () => {
         },
       },
     );
-    expect(html).toContain("Launched in Google Ads");
+    expect(html).toContain("Saved in Google Ads");
     expect(html).toContain("Pause");
   });
 });

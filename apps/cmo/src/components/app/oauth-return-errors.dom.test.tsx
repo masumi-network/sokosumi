@@ -120,7 +120,7 @@ describe("CMO OAuth return errors during hydration", () => {
     ],
     [
       "/channels?ads=none&project=project-1",
-      "That login has no ad account. Create one in Google Ads or Meta, then connect again.",
+      "That login has no ad account. Create one in Meta, then connect again.",
     ],
   ])(
     "keeps the Channels ads return error visible after hydration strips %s",

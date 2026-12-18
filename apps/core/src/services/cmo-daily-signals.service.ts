@@ -1,7 +1,6 @@
 import type { Prisma } from "@sokosumi/database";
 import type { MarketingStrategyPlan } from "@sokosumi/soko-bot";
 import type { AdCampaignDailySeries } from "@/lib/ads/campaigns";
-import { listGoogleCampaignDailyMetrics } from "@/lib/ads/google-ads";
 import { listMetaCampaignDailyMetrics } from "@/lib/ads/meta-ads";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning } from "@/lib/evlog";
@@ -14,6 +13,8 @@ import {
 } from "@/services/cmo-weekly-metrics.service";
 import { parseSocialPostPlanning } from "@/services/marketing-strategy.service";
 import { projectExecutorUserId } from "@/services/project-social-connections.service";
+import { managedReportingAccount } from "./cmo-ad-tuning.service";
+import { listManagedCampaignDailySeries } from "./cmo-managed-campaign.service";
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
@@ -147,7 +148,7 @@ export interface DetectDailyBreakoutWinnersInput {
 export interface DetectDailyAdAnomaliesInput {
   projectId: string;
   now: Date;
-  fetchGoogle?: typeof listGoogleCampaignDailyMetrics;
+  fetchGoogle?: typeof listManagedCampaignDailySeries;
   fetchMeta?: typeof listMetaCampaignDailyMetrics;
 }
 
@@ -799,6 +800,8 @@ export function computeDailyAdAnomalies(input: {
     const yesterdayRow = campaign.days.find((day) => day.date === yesterday);
     if (
       !yesterdayRow ||
+      yesterdayRow.incomplete ||
+      yesterdayRow.conversionsMissing ||
       !Number.isFinite(yesterdayRow.spend) ||
       yesterdayRow.spend <= 0
     ) {
@@ -806,7 +809,11 @@ export function computeDailyAdAnomalies(input: {
     }
 
     const priorRows = campaign.days.filter(
-      (day) => day.date >= priorFrom && day.date <= priorTo,
+      (day) =>
+        !day.incomplete &&
+        !day.conversionsMissing &&
+        day.date >= priorFrom &&
+        day.date <= priorTo,
     );
     const activePriorRows = priorRows.filter(
       (day) =>
@@ -943,54 +950,50 @@ export async function detectDailyAdAnomalies(
   input: DetectDailyAdAnomaliesInput,
   db: Prisma.TransactionClient = prisma,
 ): Promise<DailyAdAnomaly[]> {
-  const accounts = await db.projectAdAccount.findMany({
-    where: {
-      projectId: input.projectId,
-      connection: { status: "active" },
-    },
-    orderBy: [{ provider: "asc" }, { id: "asc" }],
-    select: {
-      id: true,
-      provider: true,
-      externalAccountId: true,
-      name: true,
-      currency: true,
-      connection: {
-        select: {
-          composioConnectedAccountId: true,
-        },
+  const [accounts, managed] = await Promise.all([
+    db.projectAdAccount.findMany({
+      where: {
+        projectId: input.projectId,
+        provider: "meta_ads",
+        connection: { status: "active" },
       },
-    },
-  });
-  if (accounts.length === 0) return [];
+      orderBy: { id: "asc" },
+      select: {
+        id: true,
+        provider: true,
+        externalAccountId: true,
+        name: true,
+        currency: true,
+        connection: { select: { composioConnectedAccountId: true } },
+      },
+    }),
+    managedReportingAccount(db, input.projectId),
+  ]);
 
-  const fetchGoogle = input.fetchGoogle ?? listGoogleCampaignDailyMetrics;
+  const fetchGoogle = input.fetchGoogle ?? listManagedCampaignDailySeries;
   const fetchMeta = input.fetchMeta ?? listMetaCampaignDailyMetrics;
-  const executorUserId = projectExecutorUserId(input.projectId);
+  const sources = accounts
+    .filter((account) => account.provider === "meta_ads")
+    .map((account) => ({
+      ...account,
+      provider: "meta_ads" as const,
+      read: () =>
+        fetchMeta({
+          connectedAccountId: account.connection.composioConnectedAccountId,
+          executorUserId: projectExecutorUserId(input.projectId),
+          adAccountId: account.externalAccountId,
+          currency: account.currency,
+          days: 8,
+          now: input.now,
+        }),
+    }));
+  const google = managed
+    ? [{ ...managed, read: () => fetchGoogle(managed.platformAdAccountId) }]
+    : [];
 
   const perAccount = await Promise.all(
-    accounts.map(async (account) => {
-      if (account.provider !== "google_ads" && account.provider !== "meta_ads")
-        return [];
-      const connected = {
-        connectedAccountId: account.connection.composioConnectedAccountId,
-        executorUserId,
-      };
-      const series = await (account.provider === "google_ads"
-        ? fetchGoogle({
-            ...connected,
-            customerId: account.externalAccountId,
-            days: 8,
-            now: input.now,
-          })
-        : fetchMeta({
-            ...connected,
-            adAccountId: account.externalAccountId,
-            currency: account.currency,
-            days: 8,
-            now: input.now,
-          })
-      ).catch((error) => {
+    [...google, ...sources].map(async (account) => {
+      const series = await account.read().catch((error) => {
         recordCoreWarning(
           {
             operation: "cmo_daily_ad_anomalies",
@@ -1132,7 +1135,7 @@ export function formatDailySignalsPacket(
  */
 export async function buildDailySignalsPacket(
   input: DetectDailyBreakoutWinnersInput & {
-    fetchGoogle?: typeof listGoogleCampaignDailyMetrics;
+    fetchGoogle?: typeof listManagedCampaignDailySeries;
     fetchMeta?: typeof listMetaCampaignDailyMetrics;
   },
   db: Prisma.TransactionClient = prisma,

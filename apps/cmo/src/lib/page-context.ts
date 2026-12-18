@@ -45,7 +45,7 @@ const PAGES: Record<Exclude<View, "chat">, [string, string]> = {
   ],
   channels: [
     "Channels",
-    "the connected social and ad accounts, and the ones still to connect.",
+    "social channels, managed Google ads and the Meta ad connection.",
   ],
   settings: ["Settings", "the account, the plan, credits and preferences."],
   ads: ["Ads", "Google Search and Meta drafts, campaigns and their results."],

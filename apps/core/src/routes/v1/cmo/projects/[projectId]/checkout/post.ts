@@ -2,13 +2,17 @@ import { createRoute, z } from "@hono/zod-openapi";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
-import { requireUserAuthContext } from "@/middleware/auth";
+import {
+  requireFirstPartyUserAuthContext,
+  requireUserAuthContext,
+} from "@/middleware/auth";
 import { rethrow } from "@/routes/v1/cmo/helpers";
 import {
   cmoCheckoutAnalyticsSchema,
   cmoProjectParamsSchema,
   cmoSubscriptionPlanSchema,
 } from "@/schemas/cmo.schema";
+import { maxAdBudgetCents } from "@/services/cmo-catalog.service";
 import { startCmoPlanCheckout } from "@/services/cmo-checkout.service";
 
 const route = createRoute({
@@ -24,6 +28,12 @@ const route = createRoute({
       content: {
         "application/json": {
           schema: z.object({
+            adBudgetCents: z
+              .int()
+              .min(0)
+              .max(maxAdBudgetCents)
+              .multipleOf(100)
+              .optional(),
             interval: cmoSubscriptionPlanSchema.shape.interval,
             tier: cmoSubscriptionPlanSchema.shape.tier
               .optional()
@@ -60,6 +70,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const { userId } = requireUserAuthContext(c.var.authContext);
     const { projectId } = c.req.valid("param");
+    if (c.req.valid("json").adBudgetCents)
+      requireFirstPartyUserAuthContext(c.var.authContext);
     const started = await startCmoPlanCheckout({
       userId,
       projectId,

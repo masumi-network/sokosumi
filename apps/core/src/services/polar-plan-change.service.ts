@@ -4,6 +4,7 @@ import {
   changePolarSubscriptionPlan,
   clearPolarPendingPlanChange,
   createPolarCustomerPortalUrl,
+  getPolarSubscription,
 } from "@/clients/polar.client";
 import { isFirstPartyAppUrl } from "@/config/cors-allow-origin";
 import { serviceUnavailable } from "@/helpers/error";
@@ -65,12 +66,21 @@ export async function changePolarPlan(
   input: CusoTarget & { tier: string },
 ): Promise<{ change: "upgrade" | "downgrade" | "kept" }> {
   const { cuso } = await requireBillingManager(input);
-  const claimedAt = await claimPlanChange(cuso.projectId);
+  return withPlanChangeClaim(cuso.projectId, () =>
+    changeClaimedPlan(cuso, input.tier),
+  );
+}
+
+export async function withPlanChangeClaim<T>(
+  projectId: string,
+  run: () => Promise<T>,
+): Promise<T> {
+  const claimedAt = await claimPlanChange(projectId);
   try {
-    return await changeClaimedPlan(cuso, input.tier);
+    return await run();
   } finally {
     await prisma.polarSubscription.updateMany({
-      where: { projectId: cuso.projectId, planChangeClaimedAt: claimedAt },
+      where: { projectId, planChangeClaimedAt: claimedAt },
       data: { planChangeClaimedAt: null },
     });
   }
@@ -150,7 +160,22 @@ async function changeClaimedPlan(
       "not_allowed",
     );
   }
-  const plans = (await getCmoCatalog()).plans.filter(
+  const catalog = await getCmoCatalog();
+  const combined = catalog.adPlans?.some(
+    (p) => p.productId === subscription.polarProductId,
+  );
+  if (combined) {
+    const live = await getPolarSubscription(subscription.polarSubscriptionId);
+    if (
+      live.product_id !== subscription.polarProductId ||
+      live.pending_update?.units != null
+    )
+      refuse(
+        "Clear the scheduled ad budget change before changing tiers.",
+        "not_allowed",
+      );
+  }
+  const plans = (combined ? (catalog.adPlans ?? []) : catalog.plans).filter(
     (plan) => plan.interval === subscription.interval,
   );
   const current = plans.find(

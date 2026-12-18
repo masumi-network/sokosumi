@@ -1,5 +1,7 @@
 # Setup: Subscribe
 
+On monthly plans with Google Ads budgets, an owner or admin can enter $1 to $2,500 in whole dollars before pressing Start. Leave it blank or choose Skip ad budget for the plan alone. A total line and the button show the combined recurring price before tax. Yearly billing takes no ad budget and says so. This purchase replaces the free month offer and sets the Google Ads limit. Ads still need approval. The full budget is charged even if no ads run. Unused ad credits carry forward.
+
 **Steps**
 
 1. Sees a full-size (176px, matching Strategy and Branding) animated Cuso and the networks the approved month posts on as their logos, a Monthly / Yearly switch that opens on Monthly with Growth pre-selected (Yearly is one tap away with "2 months free", or "2 + 1 months free" when a VIP/referral offer is active), and three equal-width side-by-side plan cards matching `/pricing`: each card pairs its tier description, price a month, billing interval and yearly dollar saving ("Billed monthly", "Yearly saves $1,000"; yearly says "$2,000 billed yearly" and "You save $1,000 a year") above a hairline separating its deliverables: posts a month, AI credits a month, and the 5-item feature checklist from `/pricing`; Growth is marked "Strong start" and Scale "Everything included". No per-piece picture or video counts on this page.

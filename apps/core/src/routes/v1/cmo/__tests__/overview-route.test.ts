@@ -265,6 +265,7 @@ const mockPrisma = vi.hoisted(() => ({
   member: {
     findFirst: vi.fn(async () => null),
   },
+  cmoManagedAds: { findFirst: vi.fn(async () => trackDb(async () => null)) },
   projectAdAccount: {
     findMany: vi.fn(async () => trackDb(async () => [])),
   },

@@ -26,6 +26,7 @@ export const SCREENS = [
   "planning",
   "launch",
   "launch-connected",
+  "spending",
   "subscribe",
   "subscribe-vip",
   "subscribe-confirming",
@@ -259,6 +260,7 @@ export function screenOverview(screen: Screen): CmoOverview {
             : [],
       });
     // Approved, nobody paid yet: the CMO plan checkout (ADR 0068).
+    case "spending":
     case "subscribe":
     case "subscribe-vip":
     case "subscribe-confirming":

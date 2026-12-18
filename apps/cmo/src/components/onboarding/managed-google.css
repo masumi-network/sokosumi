@@ -1,0 +1,91 @@
+.managed-google {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 20px;
+  line-height: 1.4;
+}
+
+.managed-google h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.managed-google .ads-form {
+  grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr));
+  align-items: end;
+}
+
+.managed-google .ads-form-field {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  font-weight: 500;
+}
+
+.managed-google .ads-form-field :is(input, select, textarea) {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+.managed-google fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.managed-google label:has(input:is([type="checkbox"], [type="radio"])) {
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+  padding-block: 4px;
+  cursor: pointer;
+}
+
+.managed-google :is([type="radio"], [type="checkbox"]) {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  flex: none;
+  align-self: flex-start;
+  accent-color: var(--foreground);
+}
+
+.managed-google summary {
+  cursor: pointer;
+  padding-block: 8px;
+}
+
+.managed-google > .ads-actions:empty {
+  display: none;
+}
+
+/* What renews every month and what is bought once are their own decisions:
+   a line parts each from the account's setup between them. */
+.managed-google > .ad-renewal {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.managed-google > .ad-funding {
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+@media (max-width: 767px) {
+  .managed-google .button,
+  .managed-google summary,
+  .managed-google label:has(input:is([type="checkbox"], [type="radio"])) {
+    min-height: 44px;
+  }
+
+  .managed-google label:has(input:is([type="checkbox"], [type="radio"])) {
+    padding-block: 10px;
+  }
+
+  .managed-google form.ads-actions > * {
+    width: 100%;
+  }
+}

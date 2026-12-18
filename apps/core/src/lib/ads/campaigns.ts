@@ -34,6 +34,8 @@ export function completeDaysRange(
 }
 
 export interface AdCampaignDailyMetrics {
+  conversionsMissing?: boolean;
+  incomplete?: boolean;
   /** UTC calendar date (`YYYY-MM-DD`). */
   date: string;
   spend: number;

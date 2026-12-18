@@ -74,7 +74,7 @@ export function formatMedia(
 /** What the owner does for each kind of channel, in one line. */
 export const OWNER_PART: Record<ChannelInfo["owner"], string> = {
   connect: `Connect your account. ${AGENT_NAME} posts for you.`,
-  ad_account: `${AGENT_NAME} writes and designs the ads. You connect your ad account, set the budget and launch them.`,
+  ad_account: `${AGENT_NAME} writes and designs the ads. You set up Google ads or connect Meta, choose a budget and launch each ad.`,
   mailing_list: `${AGENT_NAME} writes every issue, ready to send. Add your mailing list so he writes for the people on it.`,
   publish: `${AGENT_NAME} finds what to improve and writes it ready to paste. You publish it on your site.`,
 };

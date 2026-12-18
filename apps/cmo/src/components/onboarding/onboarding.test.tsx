@@ -17,11 +17,8 @@ import {
 import { Onboarding } from "../onboarding";
 import { feedScreens } from "../phone-feeds";
 import { BrandStep, fixWaitNote } from "./brand-step";
-import {
-  LaunchStep,
-  optionalChannels,
-  strategySocialChannels,
-} from "./launch-step";
+import { optionalChannels, strategySocialChannels } from "./launch-channels";
+import { LaunchStep } from "./launch-step";
 import { PlanStep, planTabAfterKey } from "./plan-step";
 import { SiteStep } from "./site-step";
 import { onboardingStep, type SitePhase } from "./step";
@@ -923,7 +920,7 @@ describe("Plan", () => {
     // Ads cost the owner money, so they stay theirs to change (NMKR, 2026-11-24).
     expect(html).toContain("€200 a month. Some sales");
     expect(html).toMatch(/aria-pressed="true"[^>]*>Yes</);
-    expect(html).toContain("They start once you approve it.");
+    expect(html).toContain("You choose when to launch each ad.");
     for (const live of [
       "Ask for a change",
       "Approve strategy",
@@ -1041,7 +1038,8 @@ describe("Plan", () => {
       },
     });
     expect(html).toContain("Do you want ads?");
-    expect(html).toContain("Ads are extra to your plan");
+    expect(html).toContain("Ads cost extra.");
+    expect(html).toContain("pay Meta directly");
     // The strategy has ads: Yes is picked and the amount can be changed.
     expect(html).toMatch(/aria-pressed="true"[^>]*>Yes</);
     expect(html).toContain('value="200"');
@@ -1129,6 +1127,7 @@ describe("Launch", () => {
     renderToStaticMarkup(
       <LaunchStep
         overview={value}
+        onManageGoogle={() => {}}
         onConnect={async () => ({ url: null, error: null })}
         onConnectAds={async () => ({ url: null, error: null })}
         onGoToday={() => {}}

@@ -92,7 +92,7 @@ function actionsFor(
   return { ...inertOnboardingActions(overview), ...patch };
 }
 
-it("shows Subscribe as the fourth step, before Launch, and starts Polar's checkout", async () => {
+it("shows Subscribe as the fifth step, before Launch, and starts Polar's checkout", async () => {
   const overview = unpaid();
   const startPlanCheckout = vi.fn(async () => ({
     url: "https://polar.sh/checkout/c_1",
@@ -108,7 +108,7 @@ it("shows Subscribe as the fourth step, before Launch, and starts Polar's checko
       />,
     ),
   );
-  expect(currentStep()).toContain("4");
+  expect(currentStep()).toContain("5");
   expect(currentStep()).toContain("Subscribe");
   expect(
     container.querySelector(".ob-checkout .ob-lead .ob-subscribe-cuso"),
@@ -530,4 +530,144 @@ it("skips checkout and opens Launch when approving strategy on an already-subscr
   expect(assign).not.toHaveBeenCalled();
   expect(currentStep()).toContain("Launch");
   expect(text()).not.toContain("Start Growth");
+});
+
+it("offers Google spending before Subscribe and skips it without making a payment or changing the strategy", async () => {
+  const overview = draft({ onboardingStep: "strategy" });
+  const managedGoogleAds = vi.fn(async () => ({
+    state: { status: "new" as const, tracking: false, monthlyCapCents: null },
+    error: null,
+  }));
+  const setAdBudget = vi.fn(async () => ({ overview, error: null }));
+  const startPlanCheckout = vi.fn(async () => ({ url: null, error: null }));
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={overview}
+        messages={[]}
+        plans={cmoPlans}
+        actions={actionsFor(overview, {
+          approveStrategy: async () => unpaid(),
+          managedGoogleAds,
+          setAdBudget,
+          startPlanCheckout,
+        })}
+      />,
+    ),
+  );
+  await press("Approve strategy");
+  expect(currentStep()).toContain("Ad spending");
+  expect(
+    container.querySelector<HTMLInputElement>('[name="tracking"]')?.checked,
+  ).toBe(false);
+  await press("Skip ads for now");
+  expect(currentStep()).toContain("Subscribe");
+  expect(managedGoogleAds.mock.calls).toEqual([[{ action: "refresh" }]]);
+  expect(setAdBudget).not.toHaveBeenCalled();
+  expect(startPlanCheckout).not.toHaveBeenCalled();
+});
+
+it("resumes Google verification from Launch without opening OAuth, while Meta still connects", async () => {
+  const overview = paid();
+  const connectAds = vi.fn(async () => ({ url: null, error: null }));
+  const managedGoogleAds = vi.fn(async () => ({
+    state: {
+      status: "email" as const,
+      tracking: false,
+      monthlyCapCents: 20000,
+      email: "owner@example.org",
+    },
+    error: null,
+  }));
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={overview}
+        messages={[]}
+        actions={actionsFor(overview, { connectAds, managedGoogleAds })}
+      />,
+    ),
+  );
+  await press("Google Ads");
+  expect(currentStep()).toContain("Ad spending");
+  expect(text()).toContain("owner@example.org");
+  expect(connectAds).not.toHaveBeenCalled();
+  await press("Continue to Launch");
+  await press("Facebook & Instagram ads");
+  expect(connectAds).toHaveBeenCalledWith("meta_ads", "onboarding");
+});
+
+it("charges only the explicitly selected monthly ad budget with the plan", async () => {
+  const overview = unpaid({ viewerCanApprove: true });
+  const startPlanCheckout = vi.fn(async () => ({
+    url: "https://polar.sh/checkout/combined",
+    error: null,
+  }));
+  const plans = cmoPlans.map((p) =>
+    p.interval === "month" ? { ...p, maxAdBudgetCents: 250000 } : p,
+  );
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={overview}
+        messages={[]}
+        plans={plans}
+        actions={actionsFor(overview, {
+          startPlanCheckout,
+          managedGoogleAds: vi.fn(),
+        })}
+      />,
+    ),
+  );
+  await press("Growth");
+  // Asked for each time: switching the billing period remounts the field.
+  const budget = () => {
+    const input = container.querySelector<HTMLInputElement>(
+      '[name="monthlyAdBudget"]',
+    );
+    if (!input) throw new Error("Missing monthly ad budget");
+    return input;
+  };
+  expect(budget().value).toBe("");
+  const fill = (value: string) =>
+    act(async () => {
+      const input = budget();
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )?.set?.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  const start = () =>
+    container.querySelector<HTMLButtonElement>(".ob-start button");
+  await fill("2501");
+  expect(start()?.disabled).toBe(true);
+  // The blocked button and the field both say what to fix.
+  expect(start()?.textContent).toBe("Check the ad budget above");
+  expect(budget().getAttribute("aria-invalid")).toBe("true");
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "Enter a whole dollar amount from $0 to $2,500",
+  );
+  await fill("42.5");
+  expect(start()?.disabled).toBe(true);
+  await fill("2500");
+  expect(budget().getAttribute("aria-invalid")).toBe("false");
+  expect(text()).toContain("$3,000 every month before tax");
+  await press("Skip ad budget");
+  expect(text()).not.toContain("every month before tax");
+  expect(start()?.textContent).toContain("Start Growth for $500 a month");
+  await fill("375");
+  // Yearly sells no ad budget: it says so and drops the amount.
+  await press("Yearly");
+  expect(container.querySelector('[name="monthlyAdBudget"]')).toBeNull();
+  expect(text()).toContain("available with monthly billing only");
+  await press("Monthly");
+  expect(budget().value).toBe("");
+  await fill("375");
+  expect(text()).toContain("$875 every month before tax");
+  expect(text()).toContain("You pay the full amount every month");
+  expect(text()).toContain("Unused credits carry forward");
+  expect(start()?.textContent).toContain("Start Growth for $875 a month");
+  await press("Start Growth");
+  expect(startPlanCheckout).toHaveBeenCalledWith("month", "growth", 37500);
 });

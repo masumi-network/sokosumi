@@ -452,9 +452,10 @@ describe("CheckoutStep", () => {
       }),
     });
     await press("Start Growth");
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
-      "This Cuso already has a CMO subscription",
-    );
+    // On the button that was pressed, so a phone's sticky bar keeps it on screen.
+    expect(
+      container.querySelector('.ob-start [role="alert"]')?.textContent,
+    ).toBe("This Cuso already has a CMO subscription");
     expect(assign).not.toHaveBeenCalled();
     expect(cards()).toHaveLength(3);
   });

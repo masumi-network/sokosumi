@@ -736,6 +736,7 @@ model Project {
 
   adConnections     ProjectAdConnection[]
   adAccounts        ProjectAdAccount[]
+  managedAds        CmoManagedAds?
   adMarketProfile   ProjectAdMarketProfile?
   adMarketSnapshots ProjectAdMarketSnapshot[]
   adMarketAdsJob    ProjectAdMarketAdsJob?
