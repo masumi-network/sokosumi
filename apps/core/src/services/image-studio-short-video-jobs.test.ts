@@ -818,6 +818,23 @@ describe("a short's music arriving", () => {
         pictures: [],
       }),
     );
+
+    editShortVideoMock.mockClear();
+    projectFindUniqueMock.mockResolvedValue({
+      name: "CMO.xyz · nmkr.io",
+      websiteUrl: null,
+    });
+    await settleWithMedia(
+      scope,
+      "job-1",
+      "https://v3b.fal.media/files/music.wav",
+    );
+    expect(editShortVideoMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        storyboard: expect.objectContaining({ brandName: "nmkr.io" }),
+        pictures: [],
+      }),
+    );
   });
 
   it("keeps the original fitted images and page for an older short with no storyboard", async () => {
