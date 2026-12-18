@@ -44,8 +44,15 @@ export function usePendingNavigation(): PendingNavigation | null {
         url,
       );
     };
-    return () => {
+    const release = () => {
       window.history.replaceState = replaceState;
+    };
+    // A hard navigation the reader cancels never clears `pending`. It does
+    // fire this, and if the page stays, writes must reach the router again.
+    window.addEventListener("beforeunload", release);
+    return () => {
+      window.removeEventListener("beforeunload", release);
+      release();
     };
   }, [pending]);
 
