@@ -1,8 +1,8 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { VideoShape } from "@sokosumi/utils";
 import { CAPTION_FONT_FAMILY, captionFontsDir, runFfmpeg } from "@/lib/ffmpeg";
+import { dropJobTempDir, takeJobTempDir } from "@/lib/temp-space";
 import { VIDEO_LAYOUTS } from "./video-layout";
 
 const GRAY_PIXELS = 64 * 36;
@@ -288,7 +288,7 @@ export async function matchesProviderAspect(
 }
 
 export async function inspectTake(bytes: Uint8Array, aspect: "9:16" | "16:9") {
-  const cwd = await mkdtemp(path.join(tmpdir(), "commercial-review-"));
+  const cwd = await takeJobTempDir("commercial-review");
   try {
     await writeFile(path.join(cwd, "take.mp4"), bytes);
     await runFfmpeg(
@@ -363,6 +363,6 @@ export async function inspectTake(bytes: Uint8Array, aspect: "9:16" | "16:9") {
       dark,
     };
   } finally {
-    await rm(cwd, { force: true, recursive: true });
+    await dropJobTempDir(cwd);
   }
 }
