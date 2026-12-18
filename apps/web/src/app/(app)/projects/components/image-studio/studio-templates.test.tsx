@@ -1173,8 +1173,14 @@ describe("website brand visuals", () => {
     const saveLook = screen.getByRole("button", { name: "BrandKit.saveLook" });
     await waitFor(() => expect(saveLook).toBeEnabled());
     fireEvent.click(useLogo);
-    await waitFor(() => expect(saveLook).toBeDisabled());
-    save.resolve({ logo: "https://blob.example/project/wordmark.png" });
+    try {
+      await waitFor(() => expect(saveLook).toBeDisabled());
+    } finally {
+      // A failed assertion must not leave the transition pending for later tests.
+      await act(async () =>
+        save.resolve({ logo: "https://blob.example/project/wordmark.png" }),
+      );
+    }
     await screen.findByText("BrandKit.logoSaved");
     await waitFor(() => expect(saveLook).toBeEnabled());
   });
