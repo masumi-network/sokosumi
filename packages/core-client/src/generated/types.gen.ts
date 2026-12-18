@@ -592,6 +592,7 @@ export type AdminCmoReviewQueueItem = {
     title: string;
     pillar: string | null;
     text: string;
+    firstComment?: string | null;
     scheduledAt: Date | null;
     status: SocialPostStatus;
     media: Array<AdminCmoReviewMediaItem>;
@@ -639,13 +640,15 @@ export type AdminCmoReviewHumanReview = {
 export type AdminCmoReviewRewriteResponse = {
     id: string;
     text: string;
+    firstComment?: string | null;
     status: SocialPostStatus;
     revision: number;
     humanReview: AdminCmoReviewHumanReview;
 };
 
 export type AdminCmoReviewRewriteRequest = {
-    text: string;
+    text?: string;
+    firstComment?: string | null;
 };
 
 export type AdminCmoReviewRegenerateResponse = {
@@ -25818,6 +25821,10 @@ export type ListAdminCmoReviewQueueData = {
          * Maximum number of queue items to return (default 50).
          */
         limit?: number;
+        /**
+         * Number of matching queue items to skip before returning results (default 0).
+         */
+        offset?: number | null;
     };
     url: '/admin/cmo-review/queue';
 };

@@ -1,5 +1,9 @@
 import { z } from "@hono/zod-openapi";
 import { socialPostHumanReviewSchema } from "@sokosumi/soko-bot";
+import {
+  SOCIAL_POST_FIRST_COMMENT_MAX,
+  SOCIAL_POST_TEXT_MAX,
+} from "@sokosumi/utils";
 
 import { dateTimeSchema } from "@/helpers/datetime";
 import {
@@ -41,6 +45,17 @@ export const adminCmoReviewQueueQuerySchema = z.object({
       description: "Maximum number of queue items to return (default 50).",
       example: 50,
     }),
+  offset: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .default(0)
+    .openapi({
+      param: { name: "offset", in: "query" },
+      description:
+        "Number of matching queue items to skip before returning results (default 0).",
+      example: 0,
+    }),
 });
 
 export const adminCmoReviewMediaItemSchema = z
@@ -61,6 +76,7 @@ export const adminCmoReviewQueueItemSchema = z
     title: z.string(),
     pillar: z.string().nullable(),
     text: z.string(),
+    firstComment: z.string().nullable().optional(),
     scheduledAt: dateTimeSchema.nullable(),
     status: socialPostStatusSchema,
     media: z.array(adminCmoReviewMediaItemSchema),
@@ -95,14 +111,25 @@ export const adminCmoReviewApproveResponseSchema = z
 
 export const adminCmoReviewRewriteRequestSchema = z
   .object({
-    text: z.string().trim().min(1).max(63_206),
+    text: z.string().trim().min(1).max(SOCIAL_POST_TEXT_MAX).optional(),
+    firstComment: z
+      .string()
+      .trim()
+      .max(SOCIAL_POST_FIRST_COMMENT_MAX)
+      .nullable()
+      .optional(),
   })
+  .refine(
+    (body) => body.text !== undefined || body.firstComment !== undefined,
+    { message: "Provide text or firstComment" },
+  )
   .openapi("AdminCmoReviewRewriteRequest");
 
 export const adminCmoReviewRewriteResponseSchema = z
   .object({
     id: z.string().uuid(),
     text: z.string(),
+    firstComment: z.string().nullable().optional(),
     status: socialPostStatusSchema,
     revision: z.number().int().min(0),
     humanReview: adminCmoReviewHumanReviewSchema,

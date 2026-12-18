@@ -591,6 +591,116 @@ describe("Admin CMO Review routes (Alexa-In-The-Loop)", () => {
     expect(socialPostUpdateManyMock).not.toHaveBeenCalled();
   });
 
+  it("paginates pending queue items with offset and exposes firstComment", async () => {
+    socialPostFindManyMock.mockResolvedValue([
+      {
+        id: POST_1_ID,
+        projectId: PROJECT_1_ID,
+        provider: "x",
+        text: "First pending X post.",
+        firstComment: "Read more at https://example.com/1",
+        scheduledAt: new Date("2026-12-15T10:00:00.000Z"),
+        status: "SCHEDULED",
+        revision: 1,
+        updatedAt: new Date("2026-12-14T10:00:00.000Z"),
+        media: [],
+        planning: { id: "entry-1", title: "First", format: "post" },
+        project: { name: "Acme Labs", websiteUrl: "https://acme.io" },
+      },
+      {
+        id: POST_3_ID,
+        projectId: PROJECT_1_ID,
+        provider: "linkedin",
+        text: "Second pending LinkedIn post.",
+        firstComment: null,
+        scheduledAt: new Date("2026-12-16T10:00:00.000Z"),
+        status: "SCHEDULED",
+        revision: 1,
+        updatedAt: new Date("2026-12-14T10:00:00.000Z"),
+        media: [],
+        planning: { id: "entry-3", title: "Second", format: "post" },
+        project: { name: "Acme Labs", websiteUrl: "https://acme.io" },
+      },
+    ]);
+
+    const app = buildApp();
+    const res = await app.request("/queue?limit=1&offset=1");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      data: {
+        items: Array<{ id: string; firstComment?: string | null }>;
+        totalPending: number;
+      };
+    };
+    expect(body.data.totalPending).toBe(2);
+    expect(body.data.items).toHaveLength(1);
+    expect(body.data.items[0]).toMatchObject({
+      id: POST_3_ID,
+      firstComment: null,
+    });
+  });
+
+  it("supports updating or clearing firstComment and enforces provider comment limits", async () => {
+    const app = buildApp();
+
+    socialPostFindUniqueMock.mockResolvedValueOnce({
+      id: POST_1_ID,
+      provider: "x",
+      text: "Existing X hook.",
+      firstComment: "Old link",
+      status: "SCHEDULED",
+      revision: 3,
+      planning: { id: "entry-1", title: "Hook", format: "post" },
+      marketingStrategyId: null,
+      media: [],
+      socialConnection: { subscriptionType: null },
+    });
+    socialPostUpdateManyMock.mockResolvedValueOnce({ count: 1 });
+
+    const commentOnlyRes = await app.request(`/${POST_1_ID}/rewrite`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ firstComment: "Updated reply link" }),
+    });
+    expect(commentOnlyRes.status).toBe(200);
+    expect(await commentOnlyRes.json()).toMatchObject({
+      data: {
+        id: POST_1_ID,
+        text: "Existing X hook.",
+        firstComment: "Updated reply link",
+        revision: 4,
+        humanReview: { status: "approved", reviewerName: "Alexa" },
+      },
+    });
+    expect(socialPostUpdateManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          firstComment: "Updated reply link",
+          revision: { increment: 1 },
+        }),
+      }),
+    );
+
+    socialPostFindUniqueMock.mockResolvedValueOnce({
+      id: POST_1_ID,
+      provider: "tiktok",
+      text: "TikTok post copy.",
+      firstComment: null,
+      status: "DRAFT",
+      revision: 1,
+      planning: null,
+      marketingStrategyId: null,
+      media: [],
+      socialConnection: null,
+    });
+    const unsupportedRes = await app.request(`/${POST_1_ID}/rewrite`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ firstComment: "Unsupported comment" }),
+    });
+    expect(unsupportedRes.status).toBe(400);
+  });
+
   it("triggers regeneration with note, target, requestedRevision and kicks scoped CMO production", async () => {
     const strategyUpdatedAt = new Date("2026-12-14T09:00:00.000Z");
     socialPostFindUniqueMock.mockResolvedValue({

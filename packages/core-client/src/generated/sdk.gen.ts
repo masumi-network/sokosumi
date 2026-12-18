@@ -233,7 +233,7 @@ export const approveAdminCmoReviewPost = <ThrowOnError extends boolean = false>(
 });
 
 /**
- * Rewrite an upcoming CMO social post's copy and mark it Alexa-Approved in one step (admin only).
+ * Rewrite an upcoming CMO social post's copy or first comment and mark it Alexa-Approved in one step (admin only).
  */
 export const rewriteAdminCmoReviewPost = <ThrowOnError extends boolean = false>(options: Options<RewriteAdminCmoReviewPostData, ThrowOnError>): RequestResult<RewriteAdminCmoReviewPostResponses, RewriteAdminCmoReviewPostErrors, ThrowOnError> => (options.client ?? client).post<RewriteAdminCmoReviewPostResponses, RewriteAdminCmoReviewPostErrors, ThrowOnError>({
     responseTransformer: rewriteAdminCmoReviewPostResponseTransformer,

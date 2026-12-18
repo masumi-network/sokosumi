@@ -393,6 +393,16 @@ export const HELP_GROUPS: readonly HelpGroup[] = [
       "  --suite soko-bot|cmo --cases ID,ID --repeats 1-3 --soko-bot-version V --cuso-version V.",
     ],
   },
+  {
+    name: "cmo-review",
+    summary: "Platform admin: review and approve CMO social posts",
+    notes: [
+      "Requires a platform admin account on the selected Core deployment.",
+      "cmo-review queue [--query projectId=ID] [--query provider=x] [--query limit=N] [--query offset=N]",
+      "cmo-review approve POST_ID | cmo-review rewrite POST_ID --input-json '{...}'",
+      'cmo-review regenerate POST_ID --input-json \'{"target":"copy","note":"..."}\'',
+    ],
+  },
 ];
 
 const GROUP_NAMES = new Set(HELP_GROUPS.map((group) => group.name));

@@ -2947,6 +2947,12 @@ export const AdminCmoReviewQueueItemSchema = {
         text: {
             type: 'string'
         },
+        firstComment: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
         scheduledAt: {
             type: [
                 'string',
@@ -3114,6 +3120,12 @@ export const AdminCmoReviewRewriteResponseSchema = {
         text: {
             type: 'string'
         },
+        firstComment: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
         status: {
             $ref: '#/components/schemas/SocialPostStatus'
         },
@@ -3141,11 +3153,15 @@ export const AdminCmoReviewRewriteRequestSchema = {
             type: 'string',
             minLength: 1,
             maxLength: 63206
+        },
+        firstComment: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 25000
         }
-    },
-    required: [
-        'text'
-    ]
+    }
 } as const;
 
 export const AdminCmoReviewRegenerateResponseSchema = {
