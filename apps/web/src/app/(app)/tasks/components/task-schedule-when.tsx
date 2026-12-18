@@ -201,8 +201,7 @@ function TimeChip({
   const [query, setQuery] = useState("");
   const typed = normalizeTypedTime(query);
   // The list opens at the slot nearest the current time, not at midnight.
-  const nearest =
-    [...TIME_SLOTS].reverse().find((slot) => slot <= value) ?? TIME_SLOTS[0];
+  const nearest = TIME_SLOTS.findLast((slot) => slot <= value) ?? TIME_SLOTS[0];
 
   function pick(time: string) {
     onChange(time);

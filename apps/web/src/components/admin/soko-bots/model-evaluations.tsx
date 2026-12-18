@@ -140,8 +140,8 @@ async function JudgeRun({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {[...run.models]
-              .sort(
+            {run.models
+              .toSorted(
                 (a, b) =>
                   b.matches / Math.max(b.graded, 1) -
                   a.matches / Math.max(a.graded, 1),

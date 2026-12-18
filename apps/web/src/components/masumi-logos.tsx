@@ -45,9 +45,10 @@ function SokosumiIcon({ className, animated = true, ...props }: IconProps) {
       fill="none"
       width={32}
       height={32}
-      aria-label="Sokosumi Icon"
+      aria-label="Sokosumi"
       className={cn(
-        animated && "animate-fade-in animate-rotate-once",
+        animated &&
+          "motion-safe:animate-fade-in motion-safe:animate-rotate-once",
         className,
       )}
       {...props}

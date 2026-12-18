@@ -195,7 +195,7 @@ export function FileDetailView({ resourceId, leading }: FileDetailViewProps) {
 
   if (unavailable || !resource) {
     return (
-      <div className="bg-card-background rounded-lg border p-10 text-center">
+      <div className="bg-card-background rounded-lg p-10 text-center">
         <p className="text-sm font-medium">{t("unavailableTitle")}</p>
         <p className="text-muted-foreground mt-1 text-sm">
           {t("unavailableDescription")}
@@ -240,7 +240,7 @@ export function FileDetailView({ resourceId, leading }: FileDetailViewProps) {
         sizeBytes={resource.sizeBytes}
       />
 
-      <section className="bg-card-background flex flex-col gap-4 rounded-lg border p-4">
+      <section className="bg-card-background flex flex-col gap-4 rounded-lg p-4">
         <div>
           <h2 className="text-sm font-medium">{t("detailProcessing")}</h2>
           <p className="text-muted-foreground mt-1 text-sm">
@@ -455,7 +455,7 @@ export function FileDetailView({ resourceId, leading }: FileDetailViewProps) {
             {t("relatedEmpty")}
           </p>
         ) : (
-          <ul className="divide-border bg-card-background mt-2 divide-y rounded-lg border">
+          <ul className="divide-border bg-card-background mt-2 divide-y rounded-lg">
             {related.map((item) => (
               <li key={item.id} className="flex items-start gap-3 p-3">
                 <span className="mt-0.5 size-5 shrink-0">

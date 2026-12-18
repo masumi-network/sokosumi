@@ -40,7 +40,7 @@ export function CalendarFoldPanel({
   const format = useFormatter();
   const time = useEntryTime(timeZone);
   const total = entries.reduce((sum, entry) => sum + runCount(entry), 0);
-  const sorted = [...entries].sort(
+  const sorted = entries.toSorted(
     (a, b) => a.scheduledAt.getTime() - b.scheduledAt.getTime(),
   );
   return (

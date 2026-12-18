@@ -143,6 +143,9 @@ function SearchToolbar({
         value={query}
         onValueChange={setQuery}
         onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) {
+            return;
+          }
           if (finding && event.key === "Enter") {
             event.preventDefault();
             find.step(event.shiftKey ? -1 : 1);

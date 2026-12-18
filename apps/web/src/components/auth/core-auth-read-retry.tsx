@@ -34,15 +34,16 @@ export function CoreAuthReadRetry({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{title}</CardTitle>
+        <CardTitle>
+          <h1>{title}</h1>
+        </CardTitle>
         <CardDescription>{description}</CardDescription>
       </CardHeader>
       <CardContent>
         <Button
           type="button"
           variant="outline"
-          disabled={isPending}
-          loading={retrying}
+          loading={retrying || isPending}
           onClick={() =>
             onRetry ? onRetry() : startTransition(() => router.refresh())
           }

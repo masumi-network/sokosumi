@@ -175,7 +175,7 @@ function ReadmeCard({
   return (
     <section
       aria-label={t("readmeLabel")}
-      className="bg-card-background flex flex-col gap-3 rounded-lg border p-4"
+      className="bg-card-background flex flex-col gap-3 rounded-lg p-4"
       data-testid="drive-folder-readme"
     >
       <div className="flex items-center justify-between gap-2">

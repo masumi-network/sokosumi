@@ -168,7 +168,7 @@ export function OrganizationDetailPanel({
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
-        <section className="bg-card-background space-y-2 rounded-lg border p-4">
+        <section className="bg-card-background space-y-2 rounded-lg p-4">
           <h2 className="font-medium">{t("billing.title")}</h2>
           <p className="text-sm">
             {t("billing.plan", { plan: detail.billingPlan.plan })}
@@ -204,7 +204,7 @@ export function OrganizationDetailPanel({
           ) : null}
         </section>
 
-        <section className="bg-card-background space-y-2 rounded-lg border p-4">
+        <section className="bg-card-background space-y-2 rounded-lg p-4">
           <h2 className="font-medium">{t("credits.title")}</h2>
           <p className="text-2xl font-semibold tabular-nums">
             {formatter.number(formatCreditsForDisplay(detail.totalCredits))}
@@ -258,7 +258,7 @@ export function OrganizationDetailPanel({
                 setSelectedRole(value as "owner" | "admin" | "member")
               }
             >
-              <SelectTrigger className="w-32">
+              <SelectTrigger className="w-32" aria-label={t("members.role")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

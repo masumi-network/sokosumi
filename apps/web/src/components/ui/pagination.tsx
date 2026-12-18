@@ -1,13 +1,21 @@
+"use client"
+
 import * as React from "react"
 
 import { cn } from "@/lib/utils"
 import { Button, buttonVariants } from "@/components/ui/button"
+import { useUiMessages } from "@/components/ui/use-ui-messages"
 
-function Pagination({ className, ...props }: React.ComponentProps<"nav">) {
+function Pagination({
+  className,
+  "aria-label": ariaLabel,
+  ...props
+}: React.ComponentProps<"nav">) {
+  const t = useUiMessages()
+
   return (
     <nav
-      role="navigation"
-      aria-label="pagination"
+      aria-label={ariaLabel ?? t("pagination")}
       data-slot="pagination"
       className={cn("mx-auto flex w-full justify-center", className)}
       {...props}
@@ -50,7 +58,7 @@ function PaginationLink({
       data-active={isActive}
       className={cn(
         buttonVariants({
-          variant: isActive ? "ghost" : "muted",
+          variant: isActive ? "outline" : "ghost",
           size,
         }),
         className

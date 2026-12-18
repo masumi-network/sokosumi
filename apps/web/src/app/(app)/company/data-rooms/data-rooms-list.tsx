@@ -64,6 +64,7 @@ function roomName(room: DataRoom): string {
 /** Every room of the workspace, newest first, and the way to open one more. */
 export function DataRoomsList({ organizationId }: { organizationId: string }) {
   const t = useTranslations("App.Company.dataRooms");
+  const tError = useTranslations("App.Error");
   const tRoom = useTranslations("App.Drive.DataRoom");
   const format = useFormatter();
   const store: FileStore = { scope: "org", organizationId };
@@ -72,7 +73,7 @@ export function DataRoomsList({ organizationId }: { organizationId: string }) {
     ...splitDriveQueryKey(driveQueryKeys.dataRooms(store)),
     queryFn: ({ signal }) => fetchDataRooms(store, { signal }),
   });
-  const list = [...(rooms.data ?? [])].sort((a, b) =>
+  const list = (rooms.data ?? []).toSorted((a, b) =>
     b.createdAt.localeCompare(a.createdAt),
   );
 
@@ -92,6 +93,24 @@ export function DataRoomsList({ organizationId }: { organizationId: string }) {
             <Skeleton className="h-14 w-full" />
             <Skeleton className="h-14 w-full" />
           </>
+        ) : rooms.isError ? (
+          <EmptyState
+            icon={LockKeyhole}
+            title={tError("title")}
+            description={tError("description")}
+            messageRole="alert"
+            action={
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                loading={rooms.isFetching}
+                onClick={() => void rooms.refetch()}
+              >
+                {tError("tryAgain")}
+              </Button>
+            }
+          />
         ) : list.length === 0 ? (
           <EmptyState
             icon={LockKeyhole}

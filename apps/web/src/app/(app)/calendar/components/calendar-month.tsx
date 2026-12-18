@@ -109,15 +109,26 @@ export function CalendarMonth({
               onClick={() => onOpenDay(day)}
             >
               <div className="mb-0.5 flex flex-row-reverse items-center justify-between pe-0.5 text-xs tabular-nums">
-                <span
+                <button
+                  aria-label={format.dateTime(new Date(`${day}T12:00:00Z`), {
+                    weekday: "long",
+                    month: "long",
+                    day: "numeric",
+                    timeZone: "UTC",
+                  })}
                   className={cn(
-                    "inline-grid size-5 place-items-center",
+                    "hit-area hover:bg-quinary focus-visible:ring-ring inline-grid size-5 place-items-center rounded-full outline-hidden focus-visible:ring-2",
                     today &&
-                      "bg-primary text-primary-foreground rounded-full font-medium",
+                      "bg-primary text-primary-foreground hover:bg-primary font-medium",
                   )}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onOpenDay(day);
+                  }}
+                  type="button"
                 >
                   {Number(day.slice(8, 10))}
-                </span>
+                </button>
                 {!compact && away.length > 0 ? (
                   <span className="flex gap-0.5">
                     {away.map((item) => (

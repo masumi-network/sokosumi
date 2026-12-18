@@ -129,7 +129,7 @@ function ProvideInputForm({
 
   const renderFlatFooter = useCallback(
     (props: FormFooterProps) => {
-      const { isSubmitting: formIsSubmitting, isValid, reset } = props;
+      const { isSubmitting: formIsSubmitting, reset } = props;
 
       return (
         <div className="flex items-end justify-between gap-2">
@@ -139,7 +139,6 @@ function ProvideInputForm({
           <div className="flex items-center gap-2">
             <Button
               type="submit"
-              disabled={!isValid}
               loading={isSubmitting || formIsSubmitting}
               className="items-center justify-between gap-1"
             >
@@ -160,11 +159,7 @@ function ProvideInputForm({
 
   const renderGroupFooter = useCallback(
     (props: FormFooterProps, isLast: boolean, groupIndex: number) => {
-      const {
-        isSubmitting: formIsSubmitting,
-        isValid,
-        reset: formReset,
-      } = props;
+      const { isSubmitting: formIsSubmitting, reset: formReset } = props;
       const isFirst = groupIndex === 0;
 
       return (
@@ -188,7 +183,6 @@ function ProvideInputForm({
             {isLast ? (
               <Button
                 type="submit"
-                disabled={!isValid}
                 loading={isSubmitting || formIsSubmitting}
                 className="items-center justify-between gap-1"
               >
@@ -201,11 +195,7 @@ function ProvideInputForm({
                 )}
               </Button>
             ) : (
-              <Button
-                type="submit"
-                disabled={!isValid}
-                loading={formIsSubmitting}
-              >
+              <Button type="submit" loading={formIsSubmitting}>
                 {tForm("next")}
                 <ArrowRight className="size-4" />
               </Button>

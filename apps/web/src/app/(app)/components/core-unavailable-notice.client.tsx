@@ -26,7 +26,9 @@ export function CoreUnavailableNotice() {
     <div className="mx-auto flex min-h-[80dvh] max-w-4xl items-center justify-center px-4 py-6">
       <Card className="w-full max-w-md">
         <CardHeader>
-          <CardTitle>{t("unavailableTitle")}</CardTitle>
+          <CardTitle>
+            <h1>{t("unavailableTitle")}</h1>
+          </CardTitle>
         </CardHeader>
         <CardContent>
           <p className="text-muted-foreground">{t("unavailableDescription")}</p>

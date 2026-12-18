@@ -132,6 +132,9 @@ export function SkillPickerPanel({
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) {
+              return;
+            }
             if (event.key === "Enter" && firstPickable) {
               event.preventDefault();
               onPick(skillChipFromCatalog(firstPickable));
