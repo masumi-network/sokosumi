@@ -43,7 +43,6 @@ export { resolveBetterAuthPublicBaseUrl } from "./better-auth-public-url.js";
 export type {
   Account,
   Session,
-  SessionRecord,
   SessionUser,
 } from "./better-auth-types.js";
 export {
@@ -200,7 +199,6 @@ export {
   cmoNonStandardPillarProblems,
   cmoPlainWordsLine,
   extractCmoResearchIds,
-  isEnglishCmoContentLanguage,
   stripCmoInternalIds,
 } from "./cmo-plain-words.js";
 export {
