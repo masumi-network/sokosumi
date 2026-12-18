@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
  * `/reset-db mainnet` or `/reset-db all` on a pull request resets
- * the PR's Neon preview branch (`preview/gh-<repo-id>-pr-<number>`) to its parent, then
- * redeploys Core so its Vercel build runs `prisma migrate deploy` on the
- * clean branch. Use it after renaming a migration that the preview database
+ * the PR's Neon preview branch (`preview/gh-<repo-id>-pr-<number>`) to its
+ * parent, clears the Stripe ids the copy carries, then redeploys Core so its
+ * Vercel build runs `prisma migrate deploy` on the clean branch. Use it after renaming a migration that the preview database
  * already applied. `/deploy <networks> --reset-db` does the same reset, then
  * deploys like `/deploy`, without the CMO.XYZ website (it has no database).
  *
@@ -11,11 +11,18 @@
  */
 
 import {
+  clearPendingBranch,
+  stripePendingName,
+} from "../agent-db/clear-stripe-ids.mjs";
+import {
+  assertBranchConnectionUrls,
   assertPreviewBranchResettable,
   findBranchByName,
+  getBranchConnectionUrls,
   isNeonBusy,
   isUnknownNeonOutcome,
   neonErrorReason,
+  renameBranch,
   resetPreviewBranchToParent,
   waitForOperations,
 } from "../agent-db/neon-api.mjs";
@@ -211,9 +218,13 @@ async function runResetCommand(options, command, usage) {
         )) {
           checking = network;
           const neon = { ...config, fetchImpl: fetchWithTimeout };
-          const branch = await neonStep("the branch lookup", () =>
-            findBranchByName(neon, branchName),
-          );
+          // A pending name is a reset or create that has not cleared yet.
+          const branch = await neonStep("the branch lookup", async () => {
+            return (
+              (await findBranchByName(neon, branchName)) ??
+              (await findBranchByName(neon, stripePendingName(branchName)))
+            );
+          });
           if (!branch) {
             throw new Error(
               `No Neon branch \`${branchName}\` in the preview project. Comment ${DEPLOY_EXAMPLES.run} to create it`,
@@ -245,11 +256,22 @@ async function runResetCommand(options, command, usage) {
       // Networks in `reset` finished. The one that failed may be half done:
       // Neon accepted its restore, or the request failed in a way that leaves
       // open whether Neon acted on it. The networks after it did not start.
+      // The branch carries its pending name from before the restore until its
+      // Stripe ids are cleared, so a later `/deploy` clears an unfinished one.
       const reset = [];
       let restoreAccepted = false;
+      let uncleared = false;
       try {
         for (const { network, neon, branch } of targets) {
           restoreAccepted = false;
+          uncleared = false;
+          // Always rename: the prepare step above may have cleared and
+          // renamed a pending copy since the lookup.
+          const pendingName = stripePendingName(branchName);
+          await neonStep("marking the branch for clearing", () =>
+            renameBranch(neon, branch.id, pendingName),
+          );
+          uncleared = true;
           const restored = await neonStep("the restore", () =>
             resetPreviewBranchToParent(neon, branch, { sleep }),
           );
@@ -257,6 +279,17 @@ async function runResetCommand(options, command, usage) {
           await neonStep("waiting for the restore", () =>
             waitForOperations(neon, restored?.operations ?? [], { sleep }),
           );
+          await neonStep("clearing the Stripe ids", async () => {
+            const urls = await getBranchConnectionUrls(neon, branch.id);
+            await assertBranchConnectionUrls(neon, branch, urls);
+            await clearPendingBranch(
+              neon,
+              { ...branch, name: pendingName },
+              urls.databaseUrlUnpooled,
+              branchName,
+            );
+          });
+          uncleared = false;
           reset.push(network);
         }
       } catch (error) {
@@ -268,6 +301,11 @@ async function runResetCommand(options, command, usage) {
         if (reset.length > 0) {
           notes.push(
             `\`${branchName}\` was reset on ${reset.join(", ")} without a ${command.redeploy}. Comment \`${DEPLOY_EXAMPLES.run}\` to run the migrations.`,
+          );
+        }
+        if (uncleared) {
+          notes.push(
+            `\`${branchName}\` on ${failed} is named \`${stripePendingName(branchName)}\` until a reset or \`${DEPLOY_EXAMPLES.run}\` clears its Stripe ids.`,
           );
         }
         const busy = !unfinished && isNeonBusy(error);

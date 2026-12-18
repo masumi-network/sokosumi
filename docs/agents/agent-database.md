@@ -101,7 +101,9 @@ and Neon secrets are present, provision:
    from `NEON_PARENT_BRANCH` (never from another agent branch). For either
    path, provision verifies the child's name, parent, default and protection
    status, and checks both URLs against its read-write endpoint before saving
-   credentials or running migrations.
+   credentials or running migrations. A new branch starts as
+   `cloud-agent-<run-id>-stripe-pending` and gets its name once its Stripe
+   ids are cleared (see "Stripe ids on copies").
 3. Sets Neon `expires_at` to **now + 72 hours** (idle TTL)
 4. Writes:
    - `.agent-db/db.env` (shell-sourceable)
@@ -129,6 +131,35 @@ branch state. On a fresh checkout, `pnpm db:up` releases its new lease and
 plain `pnpm db:down` reports no branch because it has no saved state.
 Check that no other session needs the child, then run `pnpm db:down --force`
 to delete it by run id. Retry `pnpm db:up` once the parent has switched.
+
+## Stripe ids on copies
+
+Agent and preview branches are copies of production, so they carry live
+Stripe customer, subscription and schedule ids. A test key cannot use them
+and a live key can change real customers. `pnpm db:clear:stripe`
+(`scripts/agent-db/clear-stripe-ids.mjs`) sets them to NULL on `user`,
+`organization` and `subscription` in one statement; nothing else changes.
+
+- **When:** only on a new copy (provision, `/deploy` creating
+  `preview/…`) or after `/reset-db`. Reuse and redeploy never clear, so
+  test-mode ids created on a preview stay.
+- **Pending name:** the copy is created, or renamed before the reset, as
+  `<name>-stripe-pending` and gets its final name only after the clear. A
+  failed clear leaves the pending name, so nothing uses the copy and the next
+  provision, `/deploy` or `/reset-db` clears it. Teardown and PR-close
+  cleanup delete pending copies too. A preview deployment that already runs
+  keeps using a reset branch until the redeploy.
+- **Guard (no override):** Neon must name the branch whose read-write
+  endpoint is the URL's host. It must be `cloud-agent-*` or `preview/…`, not
+  default, not protected, with a parent. Local Postgres, the daily review
+  branch, production or a Neon error stop the clear.
+- **Manual:** `node scripts/agent-db/with-db.mjs -- pnpm db:clear:stripe`
+  with `NEON_API_KEY` and `NEON_PROJECT_ID` set.
+- **After clearing:** paid `subscription` rows keep plan, status and period
+  but have no Stripe ids, so seat changes and Stripe-backed actions on them
+  are no-ops and the first checkout creates a new test customer. Calling
+  `/sync/stripe-customers` on a copy creates a customer for every user and
+  organization in the key's Stripe account.
 
 ## Auth fixtures (login)
 

@@ -953,6 +953,7 @@ function queuedNeon(responses) {
       status,
       statusText: String(status),
       text: async () => JSON.stringify(body),
+      json: async () => body,
     };
   };
   return { config: { apiKey: "k", projectId: "proj", fetchImpl }, calls };
@@ -981,34 +982,51 @@ const AGENT_BRANCH = {
   protected: false,
 };
 
+const AGENT_PENDING_BRANCH = {
+  ...AGENT_BRANCH,
+  name: `${AGENT_BRANCH_NAME}-stripe-pending`,
+};
+const AGENT_ENDPOINT = {
+  branch_id: AGENT_BRANCH.id,
+  type: "read_write",
+  host: AGENT_HOST,
+};
+
 function agentProvisionReplies(branch, reused) {
   return [
     [200, { branches: [AGENT_PARENT] }],
     [200, { branches: reused ? [branch] : [] }],
-    ...(reused ? [] : [[201, { branch }]]),
+    ...(reused
+      ? []
+      : [
+          [200, { branches: [] }],
+          [201, { branch }],
+        ]),
     [200, { uri: AGENT_POOLED_URL }],
     [200, { uri: AGENT_URL }],
+  ];
+}
+
+// The clear on a pending copy: owner lookup, branch, SQL, rename.
+function agentClearReplies(branch) {
+  return [
+    [200, { endpoints: [AGENT_ENDPOINT] }],
+    [200, { branch }],
+    [200, { rows: [{ users: 2, organizations: 1, subscriptions: 3 }] }],
+    [200, { branch: AGENT_BRANCH }],
   ];
 }
 
 describe("provisionAgentBranch", () => {
   for (const reused of [false, true]) {
     it(`returns verified URLs for a ${reused ? "reused" : "new"} agent branch`, async () => {
+      const branch = reused ? AGENT_BRANCH : AGENT_PENDING_BRANCH;
       const { config, calls } = queuedNeon([
-        ...agentProvisionReplies(AGENT_BRANCH, reused),
-        [
-          200,
-          {
-            endpoints: [
-              {
-                branch_id: AGENT_BRANCH.id,
-                type: "read_write",
-                host: AGENT_HOST,
-              },
-            ],
-          },
-        ],
-        ...(reused ? [[200, { branch: AGENT_BRANCH }]] : []),
+        ...agentProvisionReplies(branch, reused),
+        [200, { endpoints: [AGENT_ENDPOINT] }],
+        ...(reused
+          ? [[200, { branch: AGENT_BRANCH }]]
+          : agentClearReplies(AGENT_PENDING_BRANCH)),
       ]);
 
       assert.deepEqual(await provisionAgentBranch(config, AGENT_BRANCH_NAME), {
@@ -1017,8 +1035,9 @@ describe("provisionAgentBranch", () => {
         urls: { databaseUrl: AGENT_POOLED_URL, databaseUrlUnpooled: AGENT_URL },
         databaseUrlUnpooledHost: AGENT_HOST,
       });
+      const uriCalls = reused ? 2 : 4;
       assert.deepEqual(
-        calls.slice(reused ? 2 : 3, reused ? 4 : 5).map(({ url }) => {
+        calls.slice(uriCalls, uriCalls + 2).map(({ url }) => {
           const query = new URL(url).searchParams;
           return [query.get("branch_id"), query.get("pooled")];
         }),
@@ -1027,13 +1046,57 @@ describe("provisionAgentBranch", () => {
           [AGENT_BRANCH.id, "false"],
         ],
       );
-      assert.match(
-        calls.at(reused ? -2 : -1).url,
-        /\/branches\/br-agent\/endpoints$/,
-      );
-      if (reused) assert.equal(calls.at(-1).method, "PATCH");
+      assert.match(calls[uriCalls + 2].url, /\/branches\/br-agent\/endpoints$/);
+      if (reused) {
+        assert.equal(calls.at(-1).method, "PATCH");
+        assert.ok(!calls.some(({ url }) => url.endsWith("/sql")));
+      } else {
+        assert.equal(
+          JSON.parse(calls[3].body).branch.name,
+          AGENT_PENDING_BRANCH.name,
+        );
+        assert.equal(calls.at(-2).url, `https://${AGENT_HOST}/sql`);
+        assert.deepEqual(JSON.parse(calls.at(-1).body), {
+          branch: { name: AGENT_BRANCH_NAME },
+        });
+      }
     });
   }
+
+  it("clears a pending copy that an earlier provision left behind", async () => {
+    const { config, calls } = queuedNeon([
+      [200, { branches: [AGENT_PARENT] }],
+      [200, { branches: [] }],
+      [200, { branches: [AGENT_PENDING_BRANCH] }],
+      [200, { uri: AGENT_POOLED_URL }],
+      [200, { uri: AGENT_URL }],
+      [200, { endpoints: [AGENT_ENDPOINT] }],
+      ...agentClearReplies(AGENT_PENDING_BRANCH),
+      [200, { branch: AGENT_BRANCH }],
+    ]);
+
+    assert.equal(
+      (await provisionAgentBranch(config, AGENT_BRANCH_NAME)).reused,
+      true,
+    );
+    assert.equal(calls.filter(({ url }) => url.endsWith("/sql")).length, 1);
+    assert.ok(!calls.some(({ url }) => url.endsWith("/branches")));
+  });
+
+  it("keeps the pending name when clearing fails, so the next run clears again", async () => {
+    const { config, calls } = queuedNeon([
+      ...agentProvisionReplies(AGENT_PENDING_BRANCH, false),
+      [200, { endpoints: [AGENT_ENDPOINT] }],
+      ...agentClearReplies(AGENT_PENDING_BRANCH).slice(0, 2),
+      [500, { message: "boom" }],
+    ]);
+
+    await assert.rejects(
+      () => provisionAgentBranch(config, AGENT_BRANCH_NAME),
+      /Clearing Stripe ids failed \(HTTP 500\)/,
+    );
+    assert.ok(!calls.some(({ method }) => method === "PATCH"));
+  });
 
   for (const [label, branch, reason] of [
     ["default", { ...AGENT_BRANCH, default: true }, /default or protected/],
@@ -1058,9 +1121,9 @@ describe("provisionAgentBranch", () => {
   for (const protectedBranch of [false, true]) {
     it(`preserves the URI error and ${protectedBranch ? "keeps a protected branch" : "deletes the new orphan"}`, async () => {
       const uriError = new Error("connection URI unavailable");
-      const branch = { ...AGENT_BRANCH, protected: protectedBranch };
+      const branch = { ...AGENT_PENDING_BRANCH, protected: protectedBranch };
       const { config, calls } = queuedNeon([
-        ...agentProvisionReplies(branch, false).slice(0, 3),
+        ...agentProvisionReplies(branch, false).slice(0, 4),
         uriError,
         [200, { uri: AGENT_URL }],
         [200, {}],

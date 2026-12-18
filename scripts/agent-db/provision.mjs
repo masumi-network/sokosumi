@@ -3,8 +3,9 @@
  * Provision an ephemeral Neon branch for this Cloud agent run.
  *
  * Forks from NEON_PARENT_BRANCH (default: main), never from another agent branch.
- * Sets expires_at to now+72h. Writes DATABASE_URL / DATABASE_URL_UNPOOLED and
- * applies pending Prisma migrations.
+ * Sets expires_at to now+72h. A new copy clears its Stripe ids before it gets
+ * its final name. Writes DATABASE_URL / DATABASE_URL_UNPOOLED and applies
+ * pending Prisma migrations.
  *
  * Required secrets (Cursor Cloud Runtime Secrets / GitHub Actions):
  *   NEON_API_KEY, NEON_PROJECT_ID
@@ -31,6 +32,7 @@ import {
   writeState,
 } from "./apply-env.mjs";
 import { assertAgentBranchSafety } from "./assert-agent-database.mjs";
+import { clearPendingBranch, stripePendingName } from "./clear-stripe-ids.mjs";
 import {
   agentBranchName,
   expiresAtIso,
@@ -80,20 +82,28 @@ function shouldProvision(env = process.env) {
   return env.CURSOR_AGENT === "1";
 }
 
+// A copy is created under its pending name and gets `branchName` only once
+// its Stripe ids are cleared, so `pending` means "clear before use".
 async function ensureBranch(config, branchName, parent) {
   const existing = await findBranchByName(config, branchName);
   if (existing) {
-    return { branch: existing, reused: true };
+    return { branch: existing, reused: true, pending: false };
+  }
+  const pendingName = stripePendingName(branchName);
+  const leftover = await findBranchByName(config, pendingName);
+  if (leftover) {
+    log(`Resuming ${pendingName}: its Stripe ids were never cleared`);
+    return { branch: leftover, reused: true, pending: true };
   }
 
   log(
-    `Creating branch ${branchName} from parent ${parent.name} (${parent.id})`,
+    `Creating branch ${pendingName} from parent ${parent.name} (${parent.id})`,
   );
 
   let created;
   try {
     created = await createBranch(config, {
-      name: branchName,
+      name: pendingName,
       parentId: parent.id,
       expiresAt: expiresAtIso(),
     });
@@ -101,9 +111,9 @@ async function ensureBranch(config, branchName, parent) {
     // Race: another provision created the same name
     // @ts-expect-error status from neonFetch
     if (error.status === 409 || /already exists/i.test(error.message)) {
-      const raced = await findBranchByName(config, branchName);
+      const raced = await findBranchByName(config, pendingName);
       if (raced) {
-        return { branch: raced, reused: true };
+        return { branch: raced, reused: true, pending: true };
       }
     }
     throw error;
@@ -113,20 +123,25 @@ async function ensureBranch(config, branchName, parent) {
     throw new Error("Neon create branch response missing branch.id");
   }
 
-  return { branch: created.branch, reused: false };
+  return { branch: created.branch, reused: false, pending: true };
 }
 
 export async function provisionAgentBranch(config, branchName) {
   const parent = await resolveParentBranch(config, isAgentBranchName);
-  const { branch, reused } = await ensureBranch(config, branchName, parent);
+  const { branch, reused, pending } = await ensureBranch(
+    config,
+    branchName,
+    parent,
+  );
+  const expectedName = pending ? stripePendingName(branchName) : branchName;
   let urls;
   try {
     urls = await getBranchConnectionUrls(config, branch.id);
   } catch (error) {
     if (!reused) {
       try {
-        assertAgentBranchSafety(branch, branchName, parent.id);
-        warn(`Connection URI failed; deleting orphan branch ${branchName}`);
+        assertAgentBranchSafety(branch, expectedName, parent.id);
+        warn(`Connection URI failed; deleting orphan branch ${expectedName}`);
         await deleteBranch(config, branch.id);
       } catch (cleanupError) {
         warn(`Failed to delete orphan branch: ${cleanupError.message}`);
@@ -135,12 +150,24 @@ export async function provisionAgentBranch(config, branchName) {
     throw error;
   }
 
-  assertAgentBranchSafety(branch, branchName, parent.id);
+  assertAgentBranchSafety(branch, expectedName, parent.id);
   const databaseUrlUnpooledHost = await assertBranchConnectionUrls(
     config,
     branch,
     urls,
   );
+  if (pending) {
+    // A failure leaves the pending name, so the next provision clears again.
+    const cleared = await clearPendingBranch(
+      config,
+      branch,
+      urls.databaseUrlUnpooled,
+      branchName,
+    );
+    log(
+      `Cleared Stripe ids (${cleared.users} users, ${cleared.organizations} organizations, ${cleared.subscriptions} subscriptions); renamed to ${branchName}`,
+    );
+  }
   if (reused) {
     log(`Reusing branch ${branchName} (${branch.id}); refreshing TTL`);
     await refreshBranchExpiration(config, branch.id, {

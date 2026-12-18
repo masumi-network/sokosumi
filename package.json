@@ -56,6 +56,7 @@
     "db:up": "node scripts/agent-db/db.mjs up",
     "db:down": "node scripts/agent-db/db.mjs down",
     "db:status": "node scripts/agent-db/db.mjs status",
+    "db:clear:stripe": "node scripts/agent-db/clear-stripe-ids.mjs",
     "agent-db:provision": "node scripts/agent-db/provision.mjs",
     "agent-db:teardown": "node scripts/agent-db/teardown.mjs",
     "agent-db:seed-auth": "node scripts/agent-db/seed-auth-fixtures.mjs",

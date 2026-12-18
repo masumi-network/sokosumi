@@ -288,10 +288,25 @@ export function previewParentDigest(host) {
     .digest("hex");
 }
 
-export async function branchPlaced(directUrl, { fetchImpl = fetch } = {}) {
+/**
+ * Run one statement over Neon's HTTP SQL endpoint and return its rows.
+ * `directUrl` must be a branch's direct (unpooled) Neon URL. Errors name no
+ * host or credential, because preview replies are public.
+ * @param {string} directUrl
+ * @param {string} query
+ * @param {unknown[]} params
+ * @param {{ fetchImpl?: typeof fetch, label?: string }} [options]
+ * @returns {Promise<Record<string, unknown>[]>}
+ */
+export async function neonSql(
+  directUrl,
+  query,
+  params,
+  { fetchImpl = fetch, label = "Neon SQL" } = {},
+) {
   const direct = parseNeonDatabaseUrl(directUrl);
   if (!direct || direct.error || direct.hostname !== direct.endpointHost)
-    throw new Error("Placement read requires a direct Neon database URL");
+    throw new Error(`${label} requires a direct Neon database URL`);
   const res = await fetchImpl(`https://${direct.hostname}/sql`, {
     method: "POST",
     redirect: "error",
@@ -302,21 +317,42 @@ export async function branchPlaced(directUrl, { fetchImpl = fetch } = {}) {
       "Neon-Raw-Text-Output": "false",
       "Neon-Array-Mode": "false",
     },
-    body: JSON.stringify({
-      query:
-        "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) c.relnamespace WHERE n.nspname OPERATOR(pg_catalog.=) $1 AND c.relname OPERATOR(pg_catalog.=) $2) AS placed",
-      params: ["public", "sokosumi_network_placement"],
-    }),
+    body: JSON.stringify({ query, params }),
   }).catch(() => null);
-  if (!res) throw new Error("Placement read failed");
+  if (!res) throw new Error(`${label} failed`);
   if (res.status !== 200)
-    throw new Error(`Placement read failed (HTTP ${res.status})`);
+    throw new Error(`${label} failed (HTTP ${res.status})`);
   const rows = (await res.json().catch(() => null))?.rows;
-  const placed =
-    Array.isArray(rows) && rows.length === 1 ? rows[0]?.placed : null;
+  if (!Array.isArray(rows))
+    throw new Error(`${label} returned an unexpected response`);
+  return rows;
+}
+
+export async function branchPlaced(directUrl, { fetchImpl = fetch } = {}) {
+  const rows = await neonSql(
+    directUrl,
+    "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) c.relnamespace WHERE n.nspname OPERATOR(pg_catalog.=) $1 AND c.relname OPERATOR(pg_catalog.=) $2) AS placed",
+    ["public", "sokosumi_network_placement"],
+    { fetchImpl, label: "Placement read" },
+  );
+  const placed = rows.length === 1 ? rows[0]?.placed : null;
   if (typeof placed !== "boolean")
     throw new Error("Placement read returned an unexpected response");
   return placed;
+}
+
+/**
+ * Rename a branch. Connection strings stay valid: they name the endpoint.
+ * @param {NeonConfig} config
+ * @param {string} branchId
+ * @param {string} name
+ */
+export async function renameBranch(config, branchId, name) {
+  return neonFetch(
+    config,
+    `/projects/${config.projectId}/branches/${branchId}`,
+    { method: "PATCH", body: JSON.stringify({ branch: { name } }) },
+  );
 }
 
 /**

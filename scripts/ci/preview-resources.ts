@@ -1,4 +1,8 @@
 import {
+  clearPendingBranch,
+  stripePendingName,
+} from "../agent-db/clear-stripe-ids.mjs";
+import {
   assertBranchConnectionUrls,
   assertPreviewBranchResettable,
   branchPlaced,
@@ -254,11 +258,16 @@ async function provisionPreviewResources(
       );
     }
     const expiresAt = new Date(Date.now() + PREVIEW_TTL_MS).toISOString();
+    // A new copy is created under its pending name and gets `name` only once
+    // its Stripe ids are cleared. A pending copy found here was never cleared.
+    const pendingName = stripePendingName(name);
     let branch = await findBranchByName(config, name);
+    const pending = !branch;
+    if (pending) branch = await findBranchByName(config, pendingName);
     if (!branch) {
       try {
         const created = await createBranch(config, {
-          name,
+          name: pendingName,
           parentId: parent.id,
           expiresAt,
         });
@@ -271,10 +280,10 @@ async function provisionPreviewResources(
           error.status !== 409
         )
           throw error;
-        branch = await findBranchByName(config, name);
+        branch = await findBranchByName(config, pendingName);
       }
     }
-    if (!branch?.id || branch.name !== name)
+    if (!branch?.id || branch.name !== (pending ? pendingName : name))
       throw new Error("Neon preview branch is missing");
     assertPreviewBranchResettable(branch);
     if (branch.parent_id !== parent.id)
@@ -282,6 +291,10 @@ async function provisionPreviewResources(
     await refreshBranchExpiration(config, branch.id, { expiresAt });
     const urls = await getBranchConnectionUrls(config, branch.id);
     const branchHost = await assertBranchConnectionUrls(config, branch, urls);
+    if (pending) {
+      // A failure keeps the pending name and writes no Vercel variable.
+      await clearPendingBranch(config, branch, urls.databaseUrlUnpooled, name);
+    }
     const placed = await branchPlaced(urls.databaseUrlUnpooled, config);
     const values: Record<string, string> = {
       DATABASE_URL: urls.databaseUrl,
@@ -379,10 +392,12 @@ export async function cleanupPreviewResources(
   }
   const branches = [];
   for (const { config } of previewNeonConfigs(options, ["mainnet"])) {
-    const branch = await findBranchByName(config, name);
-    if (branch) {
-      assertPreviewBranchResettable(branch);
-      branches.push({ config, branch });
+    for (const owned of [name, stripePendingName(name)]) {
+      const branch = await findBranchByName(config, owned);
+      if (branch) {
+        assertPreviewBranchResettable(branch);
+        branches.push({ config, branch });
+      }
     }
   }
   // Removing deployments first prevents remaining previews from using a deleted DB.

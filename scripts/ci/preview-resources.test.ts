@@ -4,6 +4,7 @@ import path from "node:path";
 import { format } from "node:util";
 import { afterEach, beforeEach, describe, test, vi } from "vitest";
 import { admitDestination } from "../../packages/database/scripts/network-rehearsal/destination.ts";
+import { CLEAR_STRIPE_IDS_SQL } from "../agent-db/clear-stripe-ids.mjs";
 import {
   branchPlaced,
   previewParentDigest,
@@ -18,6 +19,7 @@ import {
   resolvePreviewPullNumber,
 } from "./preview-lifecycle.ts";
 import {
+  cleanupPreviewResources,
   PLACED_PREVIEW_CORE_FAILURE_HINT,
   preparePreviewResources,
   previewNeonConfigs,
@@ -41,12 +43,14 @@ const PREVIEW_DIRECT_URL = `postgresql://role:secret@${PREVIEW_HOST}/db`;
 
 function setup({
   placed = false,
+  clearStatus = 200,
   parentHost = PARENT_HOST,
   sqlHandler,
   parentEndpointHandler,
   envPostHandler,
 }: {
   placed?: boolean;
+  clearStatus?: number;
   parentHost?: string;
   sqlHandler?: (url: URL, init: RequestInit) => Promise<Response> | Response;
   parentEndpointHandler?: (
@@ -94,6 +98,11 @@ function setup({
     });
     const json = (value: unknown) => Response.json(value);
     if (url.host === PREVIEW_HOST && url.pathname === "/sql") {
+      if (body.query === CLEAR_STRIPE_IDS_SQL)
+        return Response.json(
+          { rows: [{ users: 0, organizations: 0, subscriptions: 0 }] },
+          { status: clearStatus },
+        );
       if (sqlHandler) return sqlHandler(url, init);
       return json({ rows: [{ placed }] });
     }
@@ -150,6 +159,14 @@ function setup({
           ],
         });
       }
+      // The Stripe id clear asks which branch owns the preview host.
+      if (/\/projects\/[^/]+\/endpoints$/.test(url.pathname)) {
+        return json({
+          endpoints: [
+            { branch_id: "br-preview", type: "read_write", host: PREVIEW_HOST },
+          ],
+        });
+      }
       if (url.pathname.endsWith("/restore")) return json({ operations: [] });
       const index = branches.findIndex((branch) =>
         url.pathname.endsWith(`/${branch.id}`),
@@ -158,9 +175,13 @@ function setup({
       if (method === "DELETE") branches.splice(index, 1);
       else if (method === "PATCH") {
         assert.deepEqual(Object.keys(body), ["branch"]);
-        assert.equal(typeof body.branch.expires_at, "string");
+        assert.ok(
+          typeof body.branch.expires_at === "string" ||
+            typeof body.branch.name === "string",
+        );
         Object.assign(branches[index], body.branch);
-      } else assert.fail(`Unexpected Neon call ${method} ${url.pathname}`);
+      } else if (method === "GET") return json({ branch: branches[index] });
+      else assert.fail(`Unexpected Neon call ${method} ${url.pathname}`);
       return json({});
     }
     if (url.pathname.endsWith("/env")) {
@@ -295,6 +316,100 @@ test("renewal tolerates native expiry deleting a branch after lookup", async () 
   });
 });
 
+describe("Stripe ids on preview copies", () => {
+  const isClear = (call: { url: URL; body: Record<string, string> }) =>
+    call.url.pathname === "/sql" && call.body.query === CLEAR_STRIPE_IDS_SQL;
+  const isEnvWrite = (call: { url: URL; method: string }) =>
+    call.method === "POST" && call.url.pathname.endsWith("/env");
+
+  test("a new copy is created pending, cleared and renamed before any Vercel write", async () => {
+    const { options, calls, branches } = setup();
+    await preparePreviewResources(options, deployTargets(["mainnet"]));
+    const create = calls.find(
+      (call) =>
+        call.method === "POST" && call.url.pathname.endsWith("/branches"),
+    );
+    assert.equal(
+      (create?.body.branch as unknown as { name: string }).name,
+      "preview/gh-99-pr-7-stripe-pending",
+    );
+    const clear = calls.findIndex(isClear);
+    const rename = calls.findIndex(
+      (call) =>
+        call.method === "PATCH" &&
+        (call.body.branch as unknown as { name?: string }).name ===
+          "preview/gh-99-pr-7",
+    );
+    assert.ok(clear > 0 && rename > clear);
+    assert.ok(rename < calls.findIndex(isEnvWrite));
+    assert.equal(branches[1].name, "preview/gh-99-pr-7");
+  });
+
+  test("a redeploy of a cleared copy does not clear again", async () => {
+    const { options, calls, branches } = setup();
+    branches.push({
+      id: "br-preview",
+      name: "preview/gh-99-pr-7",
+      parent_id: "br-production",
+      default: false,
+      protected: false,
+    });
+    await preparePreviewResources(options, deployTargets(["mainnet"]));
+    assert.ok(!calls.some(isClear));
+  });
+
+  test("a pending copy left by an earlier run is cleared instead of reused as is", async () => {
+    const { options, calls, branches } = setup();
+    branches.push({
+      id: "br-preview",
+      name: "preview/gh-99-pr-7-stripe-pending",
+      parent_id: "br-production",
+      default: false,
+      protected: false,
+    });
+    await preparePreviewResources(options, deployTargets(["mainnet"]));
+    assert.equal(calls.filter(isClear).length, 1);
+    assert.ok(
+      !calls.some(
+        (call) =>
+          call.method === "POST" && call.url.pathname.endsWith("/branches"),
+      ),
+    );
+    assert.equal(branches[1].name, "preview/gh-99-pr-7");
+  });
+
+  test("closing the PR deletes a pending copy too", async () => {
+    const { options, branches } = setup();
+    branches.push({
+      id: "br-preview",
+      name: "preview/gh-99-pr-7-stripe-pending",
+      parent_id: "br-production",
+      default: false,
+      protected: false,
+    });
+    const result = await cleanupPreviewResources(
+      options,
+      deployTargets(["mainnet"]),
+    );
+    assert.equal(result.branches, 1);
+    assert.deepEqual(
+      branches.map((branch) => branch.name),
+      ["main"],
+    );
+  });
+
+  test("a failed clear keeps the pending name and writes no Vercel variable", async () => {
+    const { options, calls, branches, envs } = setup({ clearStatus: 500 });
+    await assert.rejects(
+      preparePreviewResources(options, deployTargets(["mainnet"])),
+      /Clearing Stripe ids failed \(HTTP 500\)/,
+    );
+    assert.equal(branches[1].name, "preview/gh-99-pr-7-stripe-pending");
+    assert.deepEqual(envs, []);
+    assert.ok(!calls.some(isEnvWrite));
+  });
+});
+
 test("/deploy mainnet provisions mainnet before deployment and reuses its DB on the next request", async () => {
   const { options, calls, branches, envs, deployments, pull } = setup();
   const command = {
@@ -391,7 +506,7 @@ for (const pooled of [true, false]) {
         deployTargets(["mainnet"]),
       ),
       new RegExp(
-        `${key} does not match the read-write endpoint of Neon branch "preview/gh-99-pr-7"`,
+        `${key} does not match the read-write endpoint of Neon branch "preview/gh-99-pr-7-stripe-pending"`,
       ),
     );
     assert.deepEqual(envs, []);
@@ -421,7 +536,7 @@ test("provision refuses an endpoint response belonging to another branch", async
       { ...options, neonFetchImpl },
       deployTargets(["mainnet"]),
     ),
-    /Neon branch "preview\/gh-99-pr-7" has no read-write endpoint host/,
+    /Neon branch "preview\/gh-99-pr-7-stripe-pending" has no read-write endpoint host/,
   );
   assert.deepEqual(envs, []);
 });
@@ -1253,13 +1368,16 @@ describe("placed preview copies", () => {
       const unplaced = deployRun(command, { placed: false });
       await unplaced.run();
 
-      const endpointIndex = unplaced.calls.findIndex(
-        ({ url, method }) =>
-          method === "GET" &&
-          url.pathname.endsWith("/branches/br-preview/endpoints"),
-      );
       const firstWriteIndex = unplaced.calls.findIndex(
         ({ url, method }) => method === "POST" && url.pathname.endsWith("/env"),
+      );
+      // A new copy clears its Stripe ids and renames itself first.
+      const endpointIndex = unplaced.calls.findLastIndex(
+        ({ url, method, body }, index) =>
+          index < firstWriteIndex &&
+          ((method === "GET" &&
+            url.pathname.endsWith("/branches/br-preview/endpoints")) ||
+            (method === "PATCH" && typeof body.branch?.name === "string")),
       );
       assert.ok(endpointIndex >= 0 && firstWriteIndex > endpointIndex);
 
