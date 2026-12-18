@@ -1,8 +1,9 @@
 "use client";
 
-import { Cookie } from "lucide-react";
+import { Cookie, Copy } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { ReactElement } from "react";
+import { toast } from "sonner";
 import {
   MobileStackedMenuAction,
   MobileStackedMenuGroup,
@@ -17,6 +18,7 @@ import {
 } from "@/app/components/sidebar/components/account-menu-config";
 import { getDeveloperNavItems } from "@/app/components/sidebar/components/developer-menu-config";
 import { openConsentPreferences } from "@/components/analytics/cookie-banner";
+import { Button } from "@/components/ui/button";
 
 function openExternalUrl(url: string): void {
   if (url.startsWith("mailto:")) {
@@ -56,12 +58,24 @@ export function YouDeveloperStackClient({
 export function YouHelpStackClient(): ReactElement {
   const tCredit = useTranslations("Components.UserAvatar");
 
+  async function copySupportAddress(address: string) {
+    try {
+      await navigator.clipboard.writeText(address);
+      toast.success(tCredit("supportAddressCopied"));
+    } catch {
+      toast.error(tCredit("supportAddressCopyFailed"));
+    }
+  }
+
   return (
     <MobileStackedMenuScreen title={tCredit("help")}>
       <MobileStackedMenuGroup>
         {HELP_LINKS.map((item) => {
           const Icon = item.icon;
-          return (
+          const address = item.url.startsWith("mailto:")
+            ? item.url.slice("mailto:".length)
+            : null;
+          const action = (
             <MobileStackedMenuAction
               key={item.translationKey}
               icon={
@@ -77,7 +91,29 @@ export function YouHelpStackClient(): ReactElement {
               testId={`you-help-${item.translationKey}`}
               onClick={() => openExternalUrl(item.url)}
               chevron={false}
+              detail={address ?? undefined}
             />
+          );
+          if (address === null) return action;
+          // Without a mail app the tap does nothing, so the address is shown
+          // and has its own copy button (reachable by keyboard).
+          return (
+            <div key={item.translationKey} className="flex items-center">
+              <div className="min-w-0 flex-1">{action}</div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={tCredit("copySupportAddress")}
+                title={tCredit("copySupportAddress")}
+                onClick={() => copySupportAddress(address)}
+                // Inset ring: the card clips anything drawn outside the button.
+                className="text-muted-foreground hover:text-foreground size-11 shrink-0 rounded-none focus-visible:ring-inset focus-visible:ring-offset-0 md:size-10"
+                data-testid="you-help-copy-support"
+              >
+                <Copy className="size-4" aria-hidden />
+              </Button>
+            </div>
           );
         })}
       </MobileStackedMenuGroup>

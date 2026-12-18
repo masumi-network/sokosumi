@@ -17,7 +17,7 @@ export default async function YouLegalPage() {
   await connection();
 
   return (
-    <Suspense fallback={<MobileStackedMenuSkeleton />}>
+    <Suspense fallback={<MobileStackedMenuSkeleton rows={6} />}>
       <YouLegalStackClient />
     </Suspense>
   );

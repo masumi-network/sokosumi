@@ -17,7 +17,7 @@ export default async function YouHelpPage() {
   await connection();
 
   return (
-    <Suspense fallback={<MobileStackedMenuSkeleton />}>
+    <Suspense fallback={<MobileStackedMenuSkeleton rows={2} />}>
       <YouHelpStackClient />
     </Suspense>
   );

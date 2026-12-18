@@ -92,7 +92,7 @@ describe("mobile tab destinations Instant Nav contract", () => {
     ] as const) {
       const code = stripComments(readApp(rel));
       expect(code).toMatch(
-        /export\s+default\s+function[\s\S]*?return\s+<\s*MobileStackedMenuSkeleton\s*\/>/,
+        /export\s+default\s+function[\s\S]*?return\s+<\s*MobileStackedMenuSkeleton\b[^>]*\/>/,
       );
     }
   });
