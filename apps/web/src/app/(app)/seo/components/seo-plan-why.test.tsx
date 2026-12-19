@@ -73,3 +73,39 @@ it("shows what the audit found and every focus area with its number of actions",
   );
   expect(onOpenLever).toHaveBeenLastCalledWith("internal_links");
 });
+
+it("folds the signals after the third and opens the rest on request", async () => {
+  const user = userEvent.setup();
+  const facts = ["1 fact", "2 fact", "3 fact", "4 fact", "5 fact"];
+  render(
+    <NextIntlClientProvider locale="en" messages={en}>
+      <SeoPlanWhy
+        message={
+          {
+            ...message,
+            insights: facts.map((fact) => ({
+              source: "backlinks",
+              fact,
+              implication: "",
+            })),
+          } as unknown as SeoPlanMessageModel
+        }
+        actionsByLever={{
+          foundations: 0,
+          content: 0,
+          internal_links: 0,
+          authority: 0,
+          measurement: 0,
+        }}
+        onOpenTab={vi.fn()}
+        onOpenLever={vi.fn()}
+      />
+    </NextIntlClientProvider>,
+  );
+  const block = within(screen.getByTestId("seo-plan-why"));
+  expect(block.getByText("3 fact")).toBeVisible();
+  expect(block.queryByText("4 fact")).not.toBeInTheDocument();
+  await user.click(block.getByRole("button", { name: "Show 2 more signals" }));
+  expect(block.getByText("4 fact")).toBeVisible();
+  expect(block.getByText("5 fact")).toBeVisible();
+});

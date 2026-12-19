@@ -9,6 +9,7 @@ import {
   DEFAULT_SEO_COMPETITOR_FACETS,
   filterAndSortCompetitorSites,
   matchProductCompetitors,
+  nextCompetitorSort,
   seoHost,
   seoSiteOrigin,
 } from "./seo-competitors-model";
@@ -469,6 +470,62 @@ describe("buildProductCompetitorComparison", () => {
       host: "alpha.example",
       trackedInSeo: true,
       bestRank: 2,
+    });
+  });
+});
+
+describe("competitor column sort", () => {
+  const { sites } = competitorSites([
+    row("https://alpha.example/", 3, { backlinks: 5, referringDomains: 2 }),
+    row("https://beta.example/a", 1, { backlinks: 50, referringDomains: 9 }),
+    row("https://beta.example/b", 6),
+    row("https://gamma.example/", null),
+  ]);
+  const hosts = (sortBy: Parameters<typeof nextCompetitorSort>[1]) =>
+    [false, true].map((sortReversed) =>
+      filterAndSortCompetitorSites(sites, {
+        ...DEFAULT_SEO_COMPETITOR_FACETS,
+        sortBy,
+        sortReversed,
+      }).map((site) => site.host),
+    );
+
+  it("sorts every column in both directions and keeps a site with no value last", () => {
+    const [alpha, beta, gamma] = [
+      "alpha.example",
+      "beta.example",
+      "gamma.example",
+    ];
+    expect(hosts("rank")).toEqual([
+      [beta, alpha, gamma],
+      [alpha, beta, gamma],
+    ]);
+    expect(hosts("site")).toEqual([
+      [alpha, beta, gamma],
+      [gamma, beta, alpha],
+    ]);
+    expect(hosts("pages")).toEqual([
+      [beta, alpha, gamma],
+      [alpha, gamma, beta],
+    ]);
+    expect(hosts("backlinks")).toEqual([
+      [beta, alpha, gamma],
+      [alpha, beta, gamma],
+    ]);
+    expect(hosts("domains")).toEqual([
+      [beta, alpha, gamma],
+      [alpha, beta, gamma],
+    ]);
+  });
+
+  it("flips the sorted column on a second click and starts another column in its own direction", () => {
+    const first = nextCompetitorSort(DEFAULT_SEO_COMPETITOR_FACETS, "domains");
+    expect(first).toEqual({ sortBy: "domains", sortReversed: false });
+    const second = nextCompetitorSort(first, "domains");
+    expect(second).toEqual({ sortBy: "domains", sortReversed: true });
+    expect(nextCompetitorSort(second, "site")).toEqual({
+      sortBy: "site",
+      sortReversed: false,
     });
   });
 });

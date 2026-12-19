@@ -676,7 +676,7 @@ it("strips internal strategy-row telemetry and identifies mechanical fallback op
   ).toBe(false);
 });
 
-it("gives the worker's reason only to an action outside the plan whose focus area the plan holds back", () => {
+it("gives an action outside the plan the worker's reason for a held area, and the step count for a held one", () => {
   const held = action("links-1", { lever: "internal_links" });
   const inStep = action("links-2", { lever: "internal_links" });
   const active = action("fix-9", { lever: "foundations" });
@@ -694,5 +694,9 @@ it("gives the worker's reason only to an action outside the plan whose focus are
   };
   expect(
     [held, inStep, active].map((row) => seoActionHeldReason(workspace, row)),
-  ).toEqual(["Already clean.", null, null]);
+  ).toEqual([
+    { kind: "area", why: "Already clean." },
+    null,
+    { kind: "later", steps: 1 },
+  ]);
 });

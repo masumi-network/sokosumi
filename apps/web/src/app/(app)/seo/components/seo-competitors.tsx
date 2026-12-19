@@ -14,6 +14,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
+import { SeoAgentMark } from "./seo-agent-mark";
 import {
   competitorKeywordKey,
   DEFAULT_SEO_COMPETITOR_FACETS,
@@ -575,6 +576,7 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
                                 )
                               }
                             >
+                              <SeoAgentMark className="size-4" />
                               {t("competitors.compare")}
                             </DropdownMenuItem>
                           ) : null}
