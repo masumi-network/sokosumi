@@ -10,6 +10,17 @@ import { SubmitButton } from "../submit-button";
 import type { CmoAppActions } from "./cmo-app";
 import { ViewLink } from "./view-link";
 
+/** Where a requested budget stands: being written, or waiting for approval. */
+export function StrategyBudgetStatus({ overview }: { overview: CmoOverview }) {
+  const latest = overview.strategy?.ads;
+  return overview.work?.kind === "strategy" &&
+    overview.work.status === "running" ? (
+    <p role="status">{AGENT_NAME} is updating your strategy.</p>
+  ) : latest && !strategyApproved(overview) ? (
+    <p>Awaiting approval · {money(latest.monthly, latest.currency)} a month</p>
+  ) : null;
+}
+
 /** The strategy's monthly ad budget, and the form that asks for another. */
 export function StrategyBudget({
   overview,
@@ -25,8 +36,6 @@ export function StrategyBudget({
   const approved = overview.approvedStrategy?.ads;
   const latest = overview.strategy?.ads;
   const currency = latest?.currency ?? approved?.currency;
-  const writing =
-    overview.work?.kind === "strategy" && overview.work.status === "running";
   const [error, setError] = useState<string | null>(null);
   const [requested, setRequested] = useState(false);
   const [amount, setAmount] = useState<string | null>(null);
@@ -67,13 +76,7 @@ export function StrategyBudget({
   return (
     <section className="card ads-panel">
       <h2>Monthly strategy budget</h2>
-      {writing ? (
-        <p role="status">{AGENT_NAME} is updating your strategy.</p>
-      ) : latest && !strategyApproved(overview) ? (
-        <p>
-          Awaiting approval · {money(latest.monthly, latest.currency)} a month
-        </p>
-      ) : null}
+      <StrategyBudgetStatus overview={overview} />
       {!overview.strategy ? (
         <p>{AGENT_NAME} needs to write your strategy first.</p>
       ) : !overview.viewerCanApprove ? (

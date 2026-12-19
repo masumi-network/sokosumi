@@ -755,9 +755,27 @@ export function CmoApp({
   const [suggested, setSuggested] = useState<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const suggestRow = useRef<HTMLDivElement>(null);
+  // A weekly report opened from Results: the chips ask about that report,
+  // while the chat stays open over Results.
+  const [topicId, setTopicId] = useState<string | null>(null);
+  const topic =
+    chatOpen && view === "results"
+      ? overview.updates.find((update) => update.id === topicId)
+      : undefined;
+  const topicLead = topic
+    ? `About the weekly report of ${new Date(topic.at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })} ("${topic.headline}"): `
+    : "";
   // Shortest first, so the short ones share a row and the set keeps to two
   // lines in the panel.
-  const chips = suggestions(overview).sort((a, b) => a.length - b.length);
+  const chips = (
+    topic
+      ? [
+          "What drove these results?",
+          "What should we change next week?",
+          "Which post did best?",
+        ]
+      : suggestions(overview)
+  ).sort((a, b) => a.length - b.length);
   useSuggestRoom(suggestRow, chips.join("\n"));
   const end = useRef<HTMLDivElement>(null);
 
@@ -957,6 +975,7 @@ export function CmoApp({
     setChatTarget(null);
     setDraft("");
     setSuggested(null);
+    setTopicId(null);
     setSendFailed(false);
     const sentAt = new Date().toISOString();
     setPending({
@@ -1001,6 +1020,7 @@ export function CmoApp({
   }
 
   function openUpdate(id: string) {
+    setTopicId(id);
     showChat(true);
     window.setTimeout(
       () =>
@@ -1569,7 +1589,7 @@ export function CmoApp({
                     key={text}
                     type="button"
                     className="chip"
-                    onClick={() => compose(text)}
+                    onClick={() => compose(topicLead + text)}
                   >
                     {text}
                   </button>

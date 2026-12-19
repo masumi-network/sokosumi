@@ -10,7 +10,7 @@ import { AdEntries } from "./ad-entries";
 import { AdsPanel } from "./ads-panel";
 import type { CmoAppActions } from "./cmo-app";
 import { PageLead } from "./page-lead";
-import { StrategyBudget } from "./strategy-budget";
+import { StrategyBudget, StrategyBudgetStatus } from "./strategy-budget";
 import { ViewLink } from "./view-link";
 
 export function AdsPage({
@@ -42,6 +42,13 @@ export function AdsPage({
         }
       />
       <div className="page-body">
+        <AdsPanel
+          overview={overview}
+          actions={actions}
+          onChange={onChange}
+          openView={openView}
+          openEntry={openEntry}
+        />
         <section className="card ads-panel">
           <div className="ads-actions">
             <h2 className="grow">Drafts</h2>
@@ -64,19 +71,19 @@ export function AdsPage({
         <ManagedGoogle
           overview={overview}
           managedGoogleAds={actions.managedGoogleAds}
-        />
-        <StrategyBudget
-          overview={overview}
-          setAdBudget={setAdBudget}
-          onChange={onChange}
-          openView={openView}
-        />
-        <AdsPanel
-          overview={overview}
-          actions={actions}
-          onChange={onChange}
-          openView={openView}
-          openEntry={openEntry}
+          budget={{
+            set: setAdBudget,
+            onChange,
+            status: <StrategyBudgetStatus overview={overview} />,
+            card: (
+              <StrategyBudget
+                overview={overview}
+                setAdBudget={setAdBudget}
+                onChange={onChange}
+                openView={openView}
+              />
+            ),
+          }}
         />
         <WeeklySearch overview={overview} actions={actions} />
         <p className="note">

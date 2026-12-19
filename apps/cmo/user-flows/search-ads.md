@@ -6,7 +6,7 @@ If the list of ad accounts fails, retry the lookup. An empty list means the look
 
 ## Budget and drafts
 
-1. Open **Tools → Ads** and find **Monthly strategy budget** to check the approved monthly amount. Request a change in the billing currency and review the new version in **Strategy**. A draft does not replace the approved budget. Entering zero leaves ads out of the strategy. Pause running campaigns separately.
+1. Open **Tools → Ads** and find **Monthly strategy budget** to check the approved monthly amount. Request a change in the billing currency and review the new version in **Strategy**. A draft does not replace the approved budget. Entering zero leaves ads out of the strategy. Pause running campaigns separately. With a managed Google Ads account and a USD strategy, the Google Ads card replaces that form: **Edit budget and tags** sets the spending limit at once and asks for the same monthly amount in the strategy.
 2. Open **Tools → Ads** or **Results → Manage ads**. Review drafts and check each campaign’s status, daily budget when available, spend, impressions, clicks, click-through rate (CTR) and reported conversions for the last seven days. A linked ad appears once. Owners and admins can pause running campaigns and resume eligible Google campaigns.
 3. In **Tools → Generated content**, choose **Ads** to see Google and Meta ads for the selected month. **All networks** brings pictures back. **Only pictures on posts** excludes ads. **Review ad** opens the Calendar entry. Calendar also has an **Ads** filter across both providers.
 

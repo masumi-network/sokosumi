@@ -8345,9 +8345,10 @@ button.week-more {
   }
 
   /* With a day open, the box's own line runs under the whole week and the
-     picked day is outlined on its sides, on the panel's tint. */
-  .week-wrap:has(> .week-panel[data-picked]) .week-day {
-    border-bottom: var(--line-width) solid var(--line);
+     picked day is outlined on its sides, on the panel's tint. The panel
+     draws the line, so opening a day leaves the cells their height. */
+  .week-panel[data-picked] {
+    border-top: var(--line-width) solid var(--line);
   }
 
   .week .week-day:has(> button.week-date[aria-expanded="true"]) {
@@ -8387,10 +8388,6 @@ button.week-more {
   .week-today:has(> button.week-date[aria-expanded="true"])
     button.week-post:focus-visible {
     outline-color: var(--foreground);
-  }
-
-  .week-day:has(> button.week-date[aria-expanded="true"]) .week-date {
-    font-weight: 600;
   }
 
   .week-day:has(> button.week-date[aria-expanded="true"]) .week-date b,
