@@ -270,6 +270,17 @@ export async function seedChatCoworker(): Promise<{
   return seedPlaywrightChatCoworker();
 }
 
+/** A Project with NEEDS_APPROVAL Social posts (no time, no account). */
+export async function seedSocialDrafts(options: {
+  organizationId: string;
+  ownerEmail: string;
+  projectName?: string;
+  texts?: string[];
+}): Promise<{ projectId: string; projectName: string; postIds: string[] }> {
+  const { seedPlaywrightSocialDrafts } = await import(seedModule);
+  return seedPlaywrightSocialDrafts(options);
+}
+
 /** One completed free Job with the fixed catalog Agent for the seeded owner. */
 export async function seedAgentJob(
   email: string,

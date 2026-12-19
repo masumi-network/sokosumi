@@ -14,15 +14,19 @@ for (const path of ["/signin", "/signup"]) {
 
     const response = await page.goto(path);
     expect(response?.ok(), `${path} status ${response?.status()}`).toBe(true);
+    // Screen readers jump straight to the form through the main landmark.
     const email = page.getByRole("main").getByTestId("auth-field-email");
-    await expect(email).toHaveCount(1);
+    await expect(
+      email,
+      `${path} has no main landmark around the form`,
+    ).toHaveCount(1);
     await expect(email).toBeVisible();
     const overflow = await page.evaluate(
       () =>
         document.documentElement.scrollWidth -
         document.documentElement.clientWidth,
     );
-    expect(overflow).toBe(0);
+    expect(overflow, `${path} overflows by ${overflow}px`).toBe(0);
     expect(errors).toEqual([]);
   });
 }
