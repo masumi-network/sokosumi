@@ -26,7 +26,7 @@ export function coreUrl(baseURL: string | undefined) {
   return core;
 }
 
-async function signIn(
+export async function signIn(
   page: Page,
   baseURL: string,
   { email, password }: Credentials,
