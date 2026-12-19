@@ -2114,6 +2114,13 @@ async function runShortVideoWithRenderer(
     inspected,
     hasLastRender: Boolean(lastRender),
     elapsedMs: Date.now() - runStartedAtMs,
+    blockingIssues: blockingReviewIssues()
+      .slice(0, 6)
+      .map((issue) => issue.slice(0, 300)),
+    craftScore:
+      (lastRender?.reviews.claudeReview ?? previousReview?.claudeReview)
+        ?.craftScore ?? null,
+    bestCraftScore: bestCut?.craftScore ?? null,
   });
 
   const hasApprovedCut = () =>

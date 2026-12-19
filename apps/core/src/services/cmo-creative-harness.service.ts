@@ -258,6 +258,10 @@ export interface CreativeHarnessRunDiagnostics {
   readonly inspected?: boolean;
   readonly hasLastRender?: boolean;
   readonly elapsedMs?: number;
+  /** What the reviewers still blocked on, so a failed run says why. */
+  readonly blockingIssues?: readonly string[];
+  readonly craftScore?: number | null;
+  readonly bestCraftScore?: number | null;
 }
 
 export class CreativeHarnessRunError extends Error {

@@ -840,6 +840,16 @@ describe("cmo-short-video-harness.service", () => {
       if (!ships) {
         await expect(run).rejects.toMatchObject({
           name: "CreativeHarnessRunError",
+          diagnostics: {
+            rendersCount: 3,
+            craftScore,
+            bestCraftScore: null,
+            blockingIssues: [
+              expect.stringContaining(
+                `[claude director p0 ${category}] The spoken opening is flat`,
+              ),
+            ],
+          },
         });
         return;
       }
