@@ -25,7 +25,7 @@
  *                          (pnpm cmo:music-lab with MUSIC_FILM, MUSIC_SCORE):
  *                          the cut checks the score against the times it was
  *                          written to and lays it by them, as production does
- * FILM_SOUND               "off" cuts with the plain mix, as CMO_VIDEO_MUSIC=off
+ * FILM_SOUND               "off" directs and cuts as CMO_VIDEO_MUSIC=off: cuts to the voice, plain mix
  *
  * Beside the film it writes sound.txt (every cut against the measured beat,
  * loudness, voice against music) and mix.png (the mix with parts, beats and
@@ -298,6 +298,7 @@ it.skipIf(!from)("launch film lab", { timeout: 3_600_000 }, async () => {
       deadlineMs: startedAt + invocationMs,
       maxUsd,
       model,
+      onBeat: designed,
     });
     peakMb = Math.max(peakMb, megabytes());
     if (!state) throw new Error("The film's state is gone");

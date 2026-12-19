@@ -105,6 +105,7 @@ async function run(options: {
   calls?: { tool: string; input: unknown }[];
   msLeft?: number;
   maxUsd?: number;
+  onBeat?: boolean;
   store?: ReturnType<typeof memoryStore>;
   withBrowser?: <T>(work: (browser: Browser) => Promise<T>) => Promise<T>;
 }) {
@@ -128,10 +129,18 @@ async function run(options: {
     deadlineMs: NOW + (options.msLeft ?? 275_000),
     maxUsd: options.maxUsd ?? 5,
     model: "openai/gpt-6.2-sol",
+    onBeat: options.onBeat ?? true,
     languageModel: model,
     now: () => clock,
   });
-  return { state, store, seen, saved: await readLaunchState(store) };
+  return {
+    state,
+    store,
+    seen,
+    saved: await readLaunchState(store),
+    /** Everything the director was told, instructions included. */
+    told: JSON.stringify(model.doGenerateCalls.map((call) => call.prompt)),
+  };
 }
 
 beforeEach(() => {
@@ -195,6 +204,28 @@ describe("advanceLaunchFilm", () => {
       at += scene.durationSec;
     }
     expect(at).toBeCloseTo(30, 6);
+  });
+
+  it("cuts to the voice alone, as before the music, when video music is off", async () => {
+    const offBeat = scenes().map((scene, index) => ({
+      ...scene,
+      durationSec: index % 2 ? 1.62 : 1.38,
+    }));
+    const calls = [
+      { tool: "write_scenes", input: { scenes: offBeat } },
+      { tool: "finish", input: { rationale: "On the voice." } },
+    ];
+    const off = await run({ state: {}, calls, onBeat: false });
+    expect(off.state?.scenes.map((scene) => scene.durationSec)).toEqual(
+      offBeat.map((scene) => scene.durationSec),
+    );
+    expect(off.told).not.toMatch(
+      /beat of the music|The music has a fixed beat|beats a minute/,
+    );
+    expect(off.told).toContain("every cut lands on a spoken beat or a breath");
+
+    const on = await run({ state: {}, calls });
+    expect(on.told).toContain("every cut lands on a beat of the music");
   });
 
   it("shows the director why its scenes were refused and counts the scenes it revises", async () => {

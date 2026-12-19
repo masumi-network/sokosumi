@@ -198,7 +198,7 @@ export function launchBeatBlock(seconds: number, spans: LaunchSpans): string {
   return [
     `The music runs at ${LAUNCH_BPM} beats a minute: a beat every ${LAUNCH_BEAT_SECONDS}s from 0.0s, a bar every ${LAUNCH_BAR_SECONDS}s. Cut on the beat: give every scene a length of 0.5, 1, 1.5, 2 ... seconds so each cut falls on a beat; a fast run may use 0.25s steps but no scene is shorter than 0.5s. Cuts off the grid are moved onto it.`,
     `Cut on the beat nearest the word, not on the word itself: the pivot opens at ${beat(spans.pivot.start)}s, the convergence at ${beat(spans.convergence.start)}s and the reveal at ${beat(spans.reveal.start)}s (the music turns at each of these).`,
-    `The logo replaces the reveal line on a beat: at ${(seconds - 2.5).toFixed(1)}s or ${(seconds - 2).toFixed(1)}s. Say where with logoAtSec on the last scene (seconds from that scene's start) so the closing hit lands on it.`,
+    `The logo replaces the reveal line on a beat: at ${(seconds - 2).toFixed(1)}s, where the music's closing hit is written. Say where with logoAtSec on the last scene (seconds from that scene's start) so the closing hit lands on it.`,
     `Sound: the film already puts a hit on the cuts that open the pivot, the convergence and the reveal, a rise into the pivot and the reveal, and an impact under the logo. Leave accent out on almost every scene. Mark "hit" on at most two more cuts the film turns on, "soft" (a light tick) on a few cuts where a word or number snaps in, "none" to keep one of the film's own hits silent.`,
   ].join("\n");
 }
@@ -484,24 +484,55 @@ function lineExpression(points: Points): string {
   return terms.join("+");
 }
 
+/** Where the music turns in the film: the pivot's lift, the convergence's and the closing hit. */
+export interface LaunchMusicMarks {
+  pivot: number;
+  convergence: number;
+  logo: number;
+}
+
+/**
+ * The film's own marks, as cut: the cuts that open the pivot and the
+ * convergence (the spoken times on the beat where no cut is near them) and
+ * the logo's time. The music's fit, its shape and the made sounds all use
+ * these, so the film has one lift and one closing hit.
+ */
+export function launchMusicMarks(
+  scenes: LaunchScene[],
+  spans: LaunchSpans,
+  seconds: number,
+): LaunchMusicMarks {
+  const cuts = launchCutTimes(scenes);
+  const key = launchKeyScenes(scenes, spans);
+  const at = (index: number | null, spoken: number) =>
+    index === null ? round(spoken, LAUNCH_BEAT_SECONDS) : cuts[index]!;
+  return {
+    pivot: at(key.pivot, spans.pivot.start),
+    convergence: at(key.convergence, spans.convergence.start),
+    logo: launchLogoTime(scenes, seconds),
+  };
+}
+
 /**
  * How open and how loud the music is through the film: present from the
  * first frame, opening through the build up, cut to almost nothing for the
  * last half beat before the pivot and slammed back wide on it, pulled back
  * for the problem, a short dip and then full from the convergence, and up
- * front under the closing card.
+ * front on the closing hit.
  */
 export function launchMusicShape(
+  marks: LaunchMusicMarks,
   spans: LaunchSpans,
   seconds: number,
 ): { open: Points; level: Points } {
-  const pivot = round(spans.pivot.start, LAUNCH_BEAT_SECONDS);
+  const pivot = marks.pivot;
   const problem = Math.max(pivot + 0.5, spans.problem.start);
-  const convergence = Math.max(
-    problem + 1,
-    round(spans.convergence.start, LAUNCH_BEAT_SECONDS),
-  );
+  const convergence = Math.max(problem + 1, marks.convergence);
   const voiceEnd = Math.max(convergence + 0.5, spans.reveal.end);
+  const closing = Math.max(
+    voiceEnd + 0.05,
+    Math.min(seconds - 0.5, marks.logo),
+  );
   const build = Math.min(spans.buildUp.start, pivot - 0.6);
   return {
     open: [
@@ -527,7 +558,8 @@ export function launchMusicShape(
       [convergence - 0.03, 0.3],
       [convergence, 1.3],
       [voiceEnd, 1.3],
-      [Math.min(seconds - 1.3, voiceEnd + 0.5), 1.7],
+      ...(closing - 0.3 > voiceEnd ? ([[closing - 0.3, 1.3]] as Points) : []),
+      [closing, 1.7],
     ],
   };
 }

@@ -7,7 +7,9 @@ import {
   launchMusicSchema,
   launchScoreCheck,
   launchScoreInput,
+  launchScoreMarks,
   launchScoreRequest,
+  launchScoreShift,
   launchScoreTimes,
   launchScoreUsd,
   layScoreAsWritten,
@@ -313,9 +315,9 @@ describe("layScoreAsWritten", () => {
     });
   });
 
-  it("moves it at most a quarter beat so its beats fall on the grid, even with an unsure beat", () => {
+  it("moves it at most a quarter beat so its beats fall on the grid, even with a beat a score measures low", () => {
     const late = layScoreAsWritten(
-      grid({ firstBeat: 0.273, confidence: 0 }),
+      grid({ firstBeat: 0.273, confidence: 0.3 }),
       times,
     );
     expect(late.trim).toBeCloseTo(1.273, 6);
@@ -323,9 +325,30 @@ describe("layScoreAsWritten", () => {
     expect(early.trim).toBeCloseTo(1.523, 6);
   });
 
+  it("does not move it by a beat that is noise", () => {
+    expect(
+      layScoreAsWritten(grid({ firstBeat: 0.273, confidence: 0.29 }), times),
+    ).toEqual({ tempo: 1, trim: 1.5, bars: false });
+  });
+
   it("leaves it as written when its tempo is not the asked one", () => {
     expect(layScoreAsWritten(grid({ bpm: 96, firstBeat: 0.2 }), times)).toEqual(
       { tempo: 1, trim: 1.5, bars: false },
     );
+  });
+
+  it("moves it by whole beats so its pivot is on the film's pivot cut", () => {
+    // Written to turn at 10.5 s; the director cut the pivot at 11 s.
+    const shift = launchScoreShift(times, 11);
+    expect(shift).toBe(0.5);
+    expect(layScoreAsWritten(null, times, shift).trim).toBeCloseTo(1, 6);
+    expect(launchScoreMarks(times, shift)).toEqual({
+      pivot: 11,
+      convergence: 19,
+      logo: 28.5,
+    });
+    // No pivot cut, or one too far away: as written.
+    expect(launchScoreShift(times, null)).toBe(0);
+    expect(launchScoreShift(times, 12)).toBe(0);
   });
 });

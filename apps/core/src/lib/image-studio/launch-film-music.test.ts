@@ -12,6 +12,7 @@ import {
   launchLogoTime,
   launchMusicGain,
   launchMusicInput,
+  launchMusicMarks,
   launchMusicShape,
   launchSoundGraph,
   launchSounds,
@@ -240,20 +241,46 @@ describe("fitLaunchMusic", () => {
 });
 
 describe("launchSoundGraph", () => {
-  const shape = launchMusicShape(spans, 30);
+  const shape = launchMusicShape(
+    { pivot: 10.5, convergence: 18.5, logo: 28 },
+    spans,
+    30,
+  );
+  const value = (points: [number, number][], time: number) => {
+    let last = points[0]![1];
+    for (let index = 1; index < points.length; index += 1) {
+      const [from, start] = points[index - 1]!;
+      const [to, end] = points[index]!;
+      if (time >= to) last = end;
+      else if (time > from)
+        return start + ((end - start) * (time - from)) / (to - from);
+    }
+    return last;
+  };
+
+  it("lifts the music on the film's own cuts and its logo, not on the spoken times", () => {
+    // The director cut the pivot a beat late, at 11 s, and put the logo at 27.5 s.
+    const scenes = cutAt([0, 5, 11, 13, 18.5, 22, 27.5]);
+    scenes[6] = { ...scenes[6]!, logoAtSec: 0 };
+    const marks = launchMusicMarks(scenes, spans, 30);
+    expect(marks).toEqual({ pivot: 11, convergence: 18.5, logo: 27.5 });
+    const cut = launchMusicShape(marks, spans, 30);
+    // One near-silence and one slam, on the cut.
+    expect(value(cut.level, 10.35)).toBeGreaterThan(0.5);
+    expect(value(cut.level, 10.85)).toBeLessThan(0.1);
+    expect(value(cut.level, 11)).toBe(1.3);
+    // Up front on the logo, where the impact is.
+    expect(value(cut.level, 27.2)).toBe(1.3);
+    expect(value(cut.level, 27.5)).toBe(1.7);
+    // A film whose cuts are not near the spoken times falls back to them on the beat.
+    expect(launchMusicMarks([html(30)], spans, 30)).toEqual({
+      pivot: 10.5,
+      convergence: 18.5,
+      logo: 28,
+    });
+  });
 
   it("shapes the music by the film's parts", () => {
-    const value = (points: [number, number][], time: number) => {
-      let last = points[0]![1];
-      for (let index = 1; index < points.length; index += 1) {
-        const [from, start] = points[index - 1]!;
-        const [to, end] = points[index]!;
-        if (time >= to) last = end;
-        else if (time > from)
-          return start + ((end - start) * (time - from)) / (to - from);
-      }
-      return last;
-    };
     expect(value(shape.open, 1)).toBeLessThan(0.6);
     expect(value(shape.open, 10.6)).toBe(1);
     expect(value(shape.open, 15)).toBeLessThan(0.75);

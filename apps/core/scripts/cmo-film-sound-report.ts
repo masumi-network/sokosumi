@@ -140,7 +140,7 @@ export async function writeSoundReport(input: {
               seconds,
               musicSeconds: plan.musicSeconds,
               fit: plan.fit,
-              shape: launchMusicShape(spans, seconds),
+              shape: launchMusicShape(plan.marks, spans, seconds),
               gain: plan.gain,
               ...(plan.score ? { once: true } : {}),
             })

@@ -170,6 +170,7 @@ import { filmMusicInput } from "@/lib/image-studio/launch-film-music";
 import {
   LAUNCH_SCORE_ENDPOINT,
   type LaunchMusic,
+  launchMusicSchema,
   launchScoreRequest,
 } from "@/lib/image-studio/launch-film-score";
 import {
@@ -4297,12 +4298,18 @@ async function finishCommercial(
     {
       footage,
       music,
+      // A launch film's music is mastered to carry the film, not to sit under
+      // dialogue: the ordinary edit lays it below its usual bed.
+      ...(film.launchMusic ? { musicVolume: LAUNCH_MUSIC_IN_EDIT_VOLUME } : {}),
       words: settings.words,
       voice: await readAssetBytes(job.voiceBlobPathname),
     },
   );
   return { bytes, durationSeconds: film.brief.durationSeconds };
 }
+
+/** A launch film's music in the ordinary edit: half the edit's bed (0.3), about 6 dB under it. */
+const LAUNCH_MUSIC_IN_EDIT_VOLUME = 0.15;
 
 /** Writing and speaking a launch film's script, inside a commercial's preparation. */
 const LAUNCH_SCRIPT_BUDGET_MS = 120_000;
@@ -4609,6 +4616,7 @@ export async function advanceLaunchFilmJob(
       deadlineMs,
       maxUsd: getEnv().CMO_LAUNCH_FILM_MAX_USD,
       model: CREATIVE_HARNESS_MODEL_ID,
+      onBeat: getEnv().CMO_VIDEO_MUSIC === "on",
     });
     if (state?.failure === LAUNCH_NEVER_REACHED)
       warnLaunchFilm(job.id, LAUNCH_NEVER_REACHED);
@@ -4816,13 +4824,37 @@ async function recordLaunchOutcome(
   lease: string,
   launchFilm: LaunchOutcome & Record<string, unknown>,
 ): Promise<boolean> {
+  const music = launchMusicCost(job.settings);
   const written = await patchSettlementSettings(
     job.settings,
     { id: job.id, settleLeaseOwner: lease },
-    { launchFilm },
+    { launchFilm: { ...launchFilm, ...(music ? { music } : {}) } },
     { settleLeaseAt: new Date() },
   );
   return written.count > 0;
+}
+
+/**
+ * What the film's music cost at fal's list price, beside the director's spend.
+ * Every outcome carries it, so the film, the cut that failed and the ordinary
+ * edit all show it once.
+ */
+function launchMusicCost(settings: Prisma.JsonValue) {
+  const film = readSettingsRecord(settings).film;
+  const asked = launchMusicSchema.safeParse(
+    typeof film === "object" && film !== null && "launchMusic" in film
+      ? film.launchMusic
+      : undefined,
+  ).data;
+  if (!asked) return undefined;
+  return {
+    model:
+      asked.kind === "score"
+        ? LAUNCH_SCORE_ENDPOINT
+        : TALKING_VIDEO_MUSIC_ENDPOINT,
+    usd: asked.usd,
+    ...(asked.after ? { scoreWas: asked.after } : {}),
+  };
 }
 
 /**
@@ -4902,17 +4934,6 @@ async function cutLaunchFilm(
   },
 ): Promise<Uint8Array | null> {
   const cutStartedAt = Date.now();
-  // Beside the director's spend: what the music cost at fal's list price.
-  const musicCost = input.asked
-    ? {
-        model:
-          input.asked.kind === "score"
-            ? LAUNCH_SCORE_ENDPOINT
-            : TALKING_VIDEO_MUSIC_ENDPOINT,
-        usd: input.asked.usd,
-        ...(input.asked.after ? { scoreWas: input.asked.after } : {}),
-      }
-    : undefined;
   // Before the cut, as a talking video's edit is marked: a cut that takes the
   // invocation down with it must not be started again.
   const marked = await recordLaunchOutcome(job, input.lease, {
@@ -4985,7 +5006,6 @@ async function cutLaunchFilm(
       renderMs: state.renderMs,
       cutMs: Date.now() - cutStartedAt,
       sound,
-      ...(musicCost ? { music: musicCost } : {}),
     };
     // The review reads this record: without it the film is not delivered.
     if (!(await recordLaunchOutcome(job, input.lease, delivered)))
@@ -4997,7 +5017,6 @@ async function cutLaunchFilm(
     await recordLaunchOutcome(job, input.lease, {
       cutStartedAt,
       delivered: false,
-      ...(musicCost ? { music: musicCost } : {}),
     }).catch(() => false);
     if (Date.now() - cutStartedAt > LAUNCH_CUT_INLINE_FALLBACK_MS)
       throw new LaunchFilmPending(

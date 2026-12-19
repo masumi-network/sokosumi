@@ -34,6 +34,8 @@ interface Sources {
 interface Master {
   footage: Partial<Record<Take, Uint8Array>>;
   music: Uint8Array;
+  /** Share of full volume for the music; the edit's bed level when left out. */
+  musicVolume?: number;
   voice: Uint8Array;
   words: SpokenWord[];
 }
@@ -430,6 +432,9 @@ export async function renderCommercial(
           music: `${voice + 1}:a`,
           seconds,
           hasVoice: true,
+          ...(master.musicVolume === undefined
+            ? {}
+            : { volume: master.musicVolume }),
         }),
       );
       for (const [index, cut] of cues.entries()) {

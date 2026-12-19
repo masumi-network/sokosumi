@@ -262,13 +262,19 @@ first — only step 1 is free.
   run on production deployments only. Launch films are off unless the
   deployment sets `CMO_LAUNCH_FILM=on`; while off, `/sync/launch-films`
   returns before it takes its lock or reads anything. A launch film's music
-  comes from ElevenLabs Music v2.5 on fal (`elevenlabs/music/v2.5`, about
-  $0.30 a film, not charged to the owner) unless the deployment sets
-  `CMO_LAUNCH_FILM_MUSIC=lyria` (the $0.10 Lyria clip). `CMO_VIDEO_MUSIC=off`
-  returns every video to the music it had before: no score, no tempo, the
-  plain mix. A score fal refuses or fails is replaced once by the Lyria clip
-  and logs "A launch film's score was replaced by a music clip"; what each
-  film's music cost is in the job's `settings.launchFilm.music`. Previews settle instead by
+  is one punchy 120 BPM Lyria clip ($0.10) by default
+  (`CMO_LAUNCH_FILM_MUSIC=lyria`). `CMO_LAUNCH_FILM_MUSIC=structured` opts in
+  to a score from ElevenLabs Music v2.5 on fal (`elevenlabs/music/v2.5`,
+  about $0.30 a film, not charged to the owner), pending a comparison across
+  several brands. Both switches read any case, and an unknown value falls
+  back to the default instead of failing startup. To leave the score, set
+  `CMO_LAUNCH_FILM_MUSIC=lyria`; never revert the code while scores are in
+  flight, as their jobs would then settle on a model Core no longer knows.
+  `CMO_VIDEO_MUSIC=off` returns every video to the music it had before: no
+  score, no tempo, the director cutting to the voice, the plain mix. A score
+  fal refuses or fails is replaced once by the Lyria clip and logs "A launch
+  film's score was replaced by a music clip"; what each film's music cost is
+  in the job's `settings.launchFilm.music`. Previews settle instead by
   reconciliation: reading a project's studio state or asking the agent to check
   a generation polls fal for that project's open jobs.
 - **Temp directory.** An instance's temp directory is 500 MB and outlives an

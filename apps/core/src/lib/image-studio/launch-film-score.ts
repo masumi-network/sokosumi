@@ -6,6 +6,7 @@ import {
   LAUNCH_BEAT_SECONDS,
   LAUNCH_BPM,
   type LaunchMusicFit,
+  type LaunchMusicMarks,
   launchBriefTone,
 } from "./launch-film-music";
 import type { BeatGrid } from "./music-beat";
@@ -26,7 +27,7 @@ export const LAUNCH_SCORE_USD_PER_MINUTE = 0.6;
 /** The model takes no section shorter than this. */
 const MIN_CHUNK_SECONDS = 3;
 const OUTRO_SECONDS = 3;
-/** Where the logo lands when the plan is made: the director is told this beat or the one before. */
+/** Where the logo lands when the plan is made: the director is told this beat. */
 const LOGO_BEFORE_END_SECONDS = 2;
 /** The drop must hold this long before the music pulls back, so it is heard. */
 const MIN_DROP_SECONDS = 3;
@@ -389,20 +390,56 @@ export function launchScoreCheck(
 
 const MAX_SCORE_TEMPO_CORRECTION = 0.04;
 const MIN_SCORE_BEAT_CONFIDENCE = 0.6;
+/**
+ * The least beat confidence whose phase moves a score laid as written. A
+ * score's beat measures low while its sections change, so this is well
+ * under what fitting a clip asks; below it the beat is noise and moves nothing.
+ */
+const MIN_SCORE_PHASE_CONFIDENCE = 0.3;
+
+/**
+ * How far a score is moved so the pivot it was written to falls on the
+ * film's pivot cut (`anchor`): a whole number of beats, as both are on the
+ * beat. Zero with no such cut, or when the cut is too far from where the
+ * score was written to.
+ */
+export function launchScoreShift(
+  times: LaunchScoreTimes,
+  anchor: number | null,
+): number {
+  if (anchor === null) return 0;
+  const shift = anchor - times.pivot;
+  return Math.abs(shift) <= MAX_SCORE_SHIFT_SECONDS ? shift : 0;
+}
+
+/** Where a score moved by `shift` turns in the film, for the mix's shape. */
+export function launchScoreMarks(
+  times: LaunchScoreTimes,
+  shift: number,
+): LaunchMusicMarks {
+  return {
+    pivot: times.pivot + shift,
+    convergence: times.convergence + shift,
+    logo: times.logo + shift,
+  };
+}
 
 /**
  * How a score whose drop was not found is laid: as it was written, starting
- * `lead` into the film, moved at most a quarter beat so the beat measured
- * nearest its start falls on the film's grid. The model's tempo holds while
- * its sections change, which is what the beat's confidence measures, so the
- * phase is used whenever the tempo is near the asked one.
+ * `lead` into the film and moved by `shift` (`launchScoreShift`), then at
+ * most a quarter beat so the beat measured nearest its start falls on the
+ * film's grid. The model's tempo holds while its sections change, so the
+ * phase is used whenever the tempo is near the asked one and the beat is
+ * more than noise.
  */
 export function layScoreAsWritten(
   grid: BeatGrid | null,
   times: LaunchScoreTimes,
+  shift = 0,
 ): LaunchMusicFit {
   const near =
     grid !== null &&
+    grid.confidence >= MIN_SCORE_PHASE_CONFIDENCE &&
     Math.abs(LAUNCH_BPM / grid.bpm - 1) <= MAX_SCORE_TEMPO_CORRECTION;
   const half = LAUNCH_BEAT_SECONDS / 2;
   const phase = near
@@ -410,7 +447,7 @@ export function layScoreAsWritten(
         LAUNCH_BEAT_SECONDS) -
       half
     : 0;
-  return { tempo: 1, trim: phase - times.lead, bars: false };
+  return { tempo: 1, trim: phase - times.lead - shift, bars: false };
 }
 
 /**

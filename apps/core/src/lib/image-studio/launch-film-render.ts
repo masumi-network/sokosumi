@@ -20,10 +20,12 @@ import {
   fitLaunchMusic,
   LAUNCH_BPM,
   type LaunchMusicFit,
+  type LaunchMusicMarks,
   type LaunchSound,
   launchCutTimes,
   launchKeyScenes,
   launchMusicGain,
+  launchMusicMarks,
   launchMusicShape,
   launchSoundGraph,
   launchSounds,
@@ -36,6 +38,8 @@ import {
   type LaunchScoreCheck,
   type LaunchScoreTimes,
   launchScoreCheck,
+  launchScoreMarks,
+  launchScoreShift,
   layScoreAsWritten,
 } from "./launch-film-score";
 import {
@@ -415,6 +419,8 @@ export async function launchPreviewSheet(
 const PLAIN_MIX_RESERVE_MS = 15_000;
 /** The least time worth starting the designed sound with. */
 const DESIGNED_SOUND_MIN_MS = 10_000;
+/** The most the designed sound may take, however much time is left: the plain mix keeps the rest. */
+const DESIGNED_SOUND_MAX_MS = 20_000;
 
 /** Holds the made sounds and the closing music under the peak the loudness pass aims for. */
 const CEILING = "alimiter=limit=0.75:level=disabled";
@@ -427,6 +433,8 @@ export interface LaunchSoundPlan {
   sounds: LaunchSound[];
   /** The cut the music's bar is laid on: the pivot's, else the film's start. */
   anchor: number;
+  /** Where the music turns in the film, which the mix's shape follows. */
+  marks: LaunchMusicMarks;
   /** What the music is multiplied by to sit under this voice. */
   gain: number;
   /**
@@ -464,8 +472,9 @@ export async function launchSoundPlan(input: {
   const pivot = launchKeyScenes(input.scenes, input.spans).pivot;
   const anchor = pivot === null ? 0 : launchCutTimes(input.scenes)[pivot]!;
   // A score whose drop was found is laid with it on the pivot's cut. Any
-  // other score is laid as it was written, starting `lead` into the film:
-  // its sections then fall near the film's parts and the mix shapes it.
+  // other score is laid as it was written, starting `lead` into the film and
+  // moved by whole beats so its pivot is on that cut too. Either way the mix
+  // is shaped where the score turns, so the film has one lift.
   const check = input.score
     ? launchScoreCheck(samples, BEAT_SAMPLE_RATE, input.score)
     : null;
@@ -473,7 +482,12 @@ export async function launchSoundPlan(input: {
     input.score && check?.followed && check.dropAt !== null && pivot !== null
       ? fitLaunchScore(beat, input.score, check.dropAt, anchor)
       : null;
-  const asWritten = input.score ? layScoreAsWritten(beat, input.score) : null;
+  const shift = input.score
+    ? launchScoreShift(input.score, pivot === null ? null : anchor)
+    : 0;
+  const asWritten = input.score
+    ? layScoreAsWritten(beat, input.score, shift)
+    : null;
   return {
     beat,
     fit: scoreFit ?? asWritten ?? fitLaunchMusic(beat, anchor),
@@ -481,6 +495,12 @@ export async function launchSoundPlan(input: {
     musicSeconds: samples.length / BEAT_SAMPLE_RATE,
     sounds: launchSounds(input.scenes, input.seconds, input.spans),
     anchor,
+    marks: input.score
+      ? launchScoreMarks(
+          input.score,
+          scoreFit ? anchor - input.score.pivot : shift,
+        )
+      : launchMusicMarks(input.scenes, input.spans, input.seconds),
     gain: launchMusicGain(
       loudLevelDb(samples, BEAT_SAMPLE_RATE),
       voice && loudLevelDb(voice, BEAT_SAMPLE_RATE),
@@ -529,10 +549,10 @@ export async function assembleLaunchFilm(input: {
     typeof input.parts === "function"
       ? await input.parts(name)
       : (input.parts.get(name) ?? null);
-  const run = (args: string[], reserveMs = 0) =>
+  const run = (args: string[], until = deadline) =>
     runFfmpeg(["-xerror", ...args], {
       cwd,
-      timeoutMs: Math.max(1, deadline - Date.now() - reserveMs),
+      timeoutMs: Math.max(1, until - Date.now()),
     });
   try {
     const list: string[] = [];
@@ -574,7 +594,8 @@ export async function assembleLaunchFilm(input: {
     await writeFile(join(cwd, "voice.mp3"), input.voice);
     const voice = `[1:a]aformat=sample_rates=48000:channel_layouts=stereo,apad,atrim=duration=${input.seconds}[voice]`;
     if (input.music) await writeFile(join(cwd, "music.wav"), input.music);
-    const mux = async (graph: string[], sounds: boolean, reserveMs = 0) => {
+    const file = join(cwd, "film.mp4");
+    const mux = async (graph: string[], sounds: boolean, until = deadline) => {
       await writeFile(join(cwd, "graph.txt"), graph.join(";"));
       await run(
         [
@@ -606,17 +627,22 @@ export async function assembleLaunchFilm(input: {
           "+faststart",
           "film.mp4",
         ],
-        reserveMs,
+        until,
       );
     };
-    // The beat-fitted, shaped sound first; anything wrong with it and the
-    // film gets the plain mix it always had, for which time is kept back.
+    // The beat-fitted, shaped sound first; anything wrong with it, the master
+    // it made included, and the film gets the plain mix it always had, for
+    // which time is kept back.
     let designed = false;
     if (
       input.music &&
       input.sound &&
       deadline - Date.now() > PLAIN_MIX_RESERVE_MS + DESIGNED_SOUND_MIN_MS
     ) {
+      const until = Math.min(
+        deadline - PLAIN_MIX_RESERVE_MS,
+        Date.now() + DESIGNED_SOUND_MAX_MS,
+      );
       try {
         const report = await launchSoundPlan({
           scenes: input.scenes,
@@ -625,7 +651,7 @@ export async function assembleLaunchFilm(input: {
           music: input.music,
           voice: input.voice,
           ...(input.sound.score ? { score: input.sound.score } : {}),
-          timeoutMs: deadline - Date.now() - PLAIN_MIX_RESERVE_MS,
+          timeoutMs: until - Date.now(),
         });
         await writeFile(
           join(cwd, "sounds.wav"),
@@ -641,22 +667,27 @@ export async function assembleLaunchFilm(input: {
               seconds: input.seconds,
               musicSeconds: report.musicSeconds,
               fit: report.fit,
-              shape: launchMusicShape(input.sound.spans, input.seconds),
+              shape: launchMusicShape(
+                report.marks,
+                input.sound.spans,
+                input.seconds,
+              ),
               gain: report.gain,
               ...(report.score ? { once: true } : {}),
             }),
             `[mix]${LOUDNESS},${CEILING}[audio]`,
           ],
           true,
-          PLAIN_MIX_RESERVE_MS,
+          until,
         );
+        await verifyVideoMaster(file, input.seconds, LAUNCH_FPS);
         designed = true;
         input.sound.onPlan?.(report);
       } catch (error) {
         input.sound.onFallback?.(error);
       }
     }
-    if (!designed)
+    if (!designed) {
       await mux(
         input.music
           ? [
@@ -672,8 +703,8 @@ export async function assembleLaunchFilm(input: {
           : [voice, `[voice]${LOUDNESS}[audio]`],
         false,
       );
-    const file = join(cwd, "film.mp4");
-    await verifyVideoMaster(file, input.seconds, LAUNCH_FPS);
+      await verifyVideoMaster(file, input.seconds, LAUNCH_FPS);
+    }
     return await readFile(file);
   } finally {
     await dropJobTempDir(cwd);

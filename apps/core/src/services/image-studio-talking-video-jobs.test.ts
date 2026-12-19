@@ -3559,12 +3559,31 @@ describe("commercial production", () => {
         expect(stored.chargedCents).toBe(convertCreditsToCents(234));
       });
 
-      it("asks for the clip with drive when the deployment picks lyria", async () => {
+      it("asks for the punchy clip under the default, lyria, and lays it below the bed if the ordinary edit stands in", async () => {
         musicEnv({ CMO_LAUNCH_FILM_MUSIC: "lyria" });
         const asked = await untilMusicAsked();
         expect(asked.model).toBe(CLIP);
         expect(asked.input.prompt).toContain("Exactly 120 BPM");
         expect(launchMusic()).toEqual({ kind: "clip", usd: 0.1 });
+
+        expectCoreLog("warn", "A weekly commercial is not a launch film");
+        checkpoint({ status: "failed" });
+        await settleWithMedia(
+          scope,
+          "job-1",
+          "https://v3b.fal.media/files/music.wav",
+          undefined,
+          stored.falRequestId as string,
+        );
+        expect(filmMocks.renderCommercial.mock.lastCall?.[1]).toMatchObject({
+          musicVolume: 0.15,
+        });
+        expect(stored).toMatchObject({
+          status: "SUCCEEDED",
+          settings: {
+            launchFilm: { delivered: false, music: { model: CLIP, usd: 0.1 } },
+          },
+        });
       });
 
       it("asks for the quiet bed, as before, when video music is off", async () => {
@@ -3573,6 +3592,12 @@ describe("commercial production", () => {
         expect(asked.model).toBe(CLIP);
         expect(asked.input.prompt).toMatch(/space for dialogue, no vocals\.$/);
         expect(launchMusic()).toBeUndefined();
+        // Nor is the film cut to a beat the music no longer has.
+        await vi.waitFor(() =>
+          expect(launchMocks.advanceLaunchFilm).toHaveBeenCalled(),
+        );
+        for (const [input] of launchMocks.advanceLaunchFilm.mock.calls)
+          expect(input).toMatchObject({ onBeat: false });
       });
 
       it("asks for the clip when the film's parts make no plan for a score", async () => {
@@ -3725,6 +3750,68 @@ describe("commercial production", () => {
             },
           },
         });
+      });
+
+      it.each([
+        ["the director failed", () => checkpoint({ status: "failed" })],
+        [
+          "cutting the film threw",
+          () => {
+            checkpoint({ status: "ready" });
+            launchMocks.assembleLaunchFilm.mockRejectedValueOnce(
+              new Error("ffmpeg"),
+            );
+          },
+        ],
+      ])(
+        "lays the score under the ordinary edit below its bed when %s, and records its cost",
+        async (_, fail) => {
+          expectCoreLog("warn", "A weekly commercial is not a launch film");
+          await untilMusicAsked();
+          const edits = filmMocks.renderCommercial.mock.calls.length;
+          fail();
+          await settleWithMedia(
+            scope,
+            "job-1",
+            "https://v3b.fal.media/files/score.mp3",
+            undefined,
+            stored.falRequestId as string,
+          );
+          expect(filmMocks.renderCommercial).toHaveBeenCalledTimes(edits + 1);
+          expect(filmMocks.renderCommercial.mock.lastCall?.[1]).toMatchObject({
+            musicVolume: 0.15,
+          });
+          expect(stored).toMatchObject({
+            status: "SUCCEEDED",
+            settings: {
+              launchFilm: {
+                delivered: false,
+                music: { model: SCORE, usd: 0.325 },
+              },
+            },
+          });
+        },
+      );
+
+      it("lays the quiet bed at the edit's own level when video music is off", async () => {
+        musicEnv({ CMO_VIDEO_MUSIC: "off" });
+        expectCoreLog("warn", "A weekly commercial is not a launch film");
+        await untilMusicAsked();
+        checkpoint({ status: "failed" });
+        await settleWithMedia(
+          scope,
+          "job-1",
+          "https://v3b.fal.media/files/music.wav",
+          undefined,
+          stored.falRequestId as string,
+        );
+        expect(
+          filmMocks.renderCommercial.mock.lastCall?.[1].musicVolume,
+        ).toBeUndefined();
+        expect(
+          (stored.settings as { launchFilm: { music?: unknown } }).launchFilm
+            .music,
+        ).toBeUndefined();
       });
     });
 
