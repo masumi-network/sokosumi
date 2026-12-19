@@ -652,6 +652,70 @@ export async function seedPlaywrightChatCoworker() {
 }
 
 /**
+ * Seeds a Project in the user's Organization workspace with `NEEDS_APPROVAL`
+ * Social posts (no time, no account) so bulk-approve journeys run without a
+ * paid bot turn.
+ *
+ * @param {{ organizationId: string, ownerEmail: string, projectName?: string, texts?: string[] }} options
+ */
+export async function seedPlaywrightSocialDrafts({
+  organizationId,
+  ownerEmail,
+  projectName = "E2E Social Launch",
+  texts = [
+    "First post waiting for approval in the launch plan.",
+    "Second post waiting for approval in the launch plan.",
+  ],
+}) {
+  const databaseUrl = playwrightDatabaseUrl();
+  const { default: pg } = await importFromCore("pg");
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    await client.query("BEGIN");
+    const userResult = await client.query(
+      `SELECT id FROM ${sharedTable("user")} WHERE email = $1 LIMIT 1`,
+      [ownerEmail],
+    );
+    const userId = userResult.rows[0]?.id;
+    if (!userId) {
+      throw new Error(`No seeded user found for ${ownerEmail}`);
+    }
+    const workspaceResult = await client.query(
+      `SELECT id FROM ${sharedTable("workspace")} WHERE "organizationId" = $1 LIMIT 1`,
+      [organizationId],
+    );
+    const workspaceId = workspaceResult.rows[0]?.id;
+    if (!workspaceId) {
+      throw new Error(`No workspace found for organization ${organizationId}`);
+    }
+    const projectId = uuidv7();
+    await client.query(
+      `INSERT INTO ${sharedTable("project")} (
+         id, "workspaceId", name, "createdAt", "updatedAt"
+       ) VALUES ($1, $2, $3, NOW(), NOW())`,
+      [projectId, workspaceId, projectName],
+    );
+    const postIds = [];
+    for (const text of texts) {
+      const postId = uuidv7();
+      await client.query(
+        `INSERT INTO "shared"."social_post" (
+           id, "projectId", "workspaceId", provider, text, status,
+           "creatorUserId", "createdAt", "updatedAt"
+         ) VALUES ($1, $2, $3, 'x', $4, 'NEEDS_APPROVAL', $5, NOW(), NOW())`,
+        [postId, projectId, workspaceId, text, userId],
+      );
+      postIds.push(postId);
+    }
+    await client.query("COMMIT");
+    return { projectId, projectName, postIds };
+  } finally {
+    await client.end();
+  }
+}
+
+/**
  * The sign-up code Core stored for this address: a disposable stack sends no
  * email. Core keeps it encrypted with the auth secret (`storeOTP`).
  *
