@@ -552,7 +552,7 @@ export function TableCreateDialog({
           )}
           {sheets.length > 1 && (
             <div className="grid gap-2 sm:col-span-2">
-              <Label htmlFor="table-sheet">{t("sheet")}</Label>
+              <Label htmlFor="table-sheet">{t("sheetLabel")}</Label>
               <select
                 id="table-sheet"
                 className={withEditableTextSize(

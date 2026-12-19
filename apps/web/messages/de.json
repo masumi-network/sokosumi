@@ -13645,6 +13645,7 @@
       "newTable": "Neue Tabelle",
       "openAsTable": "Als Tabelle öffnen",
       "loadingFile": "Datei wird gelesen…",
+      "sheetLabel": "Blatt",
       "sheet": {
         "sum": "Summe {value}",
         "average": "Durchschnitt {value}",

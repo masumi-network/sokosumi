@@ -13645,6 +13645,7 @@
       "newTable": "New table",
       "openAsTable": "Open as table",
       "loadingFile": "Reading the file…",
+      "sheetLabel": "Sheet",
       "sheet": {
         "sum": "Sum {value}",
         "average": "Average {value}",
