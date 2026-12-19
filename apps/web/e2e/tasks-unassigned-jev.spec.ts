@@ -8,11 +8,11 @@ import {
 } from "./fixtures.ts";
 import { rejectNonEssentialCookies } from "./sign-up.ts";
 
-// A new user writes a Task. New task keeps every property and the tag Jev
-// adds in view, wrapped, with "Added by Jev" announced under them. The user
-// leaves it unassigned (a Draft, so nothing runs or costs credits), and the
-// board card and the task page both say "Unassigned" with the picker's person
-// outline.
+// A new user writes a Task. New task keeps every property and the suggested
+// tag in view, wrapped (the legacy "Added by Jev" UI was removed in #8641).
+// The user leaves it unassigned (a Draft, so nothing runs or costs credits),
+// and the board card and the task page both say "Unassigned" with the
+// picker's person outline.
 const TASK = "Plan the Saturday tasting flyer";
 const BRIEF =
   "Write the copy for a printed flyer announcing the Saturday wine and cheese tasting event at the café, with date, time and price.";
@@ -70,12 +70,12 @@ test("New task wraps with Jev's tag in view, and an unassigned Task reads Unassi
   await dialog.getByRole("textbox", { name: "Details" }).fill(BRIEF);
 
   // The suggested tag wraps inside Task properties (the legacy "Added by Jev"
-  // icon/status text was removed when automatic tags moved to the Tags region).
+  // icon/status text was removed in #8641).
   const row = dialog.getByRole("group", { name: "Task properties" });
+  const tagsRegion = row.getByRole("region", { name: "Tags" });
+  await expect(tagsRegion.getByText("Writing", { exact: true })).toBeVisible();
   await expect(
-    row.getByRole("region", { name: "Tags" }).getByText("Writing", {
-      exact: true,
-    }),
+    tagsRegion.getByRole("button", { name: "Remove Writing" }),
   ).toBeVisible();
   await allInside(row, dialog);
   await expectNoSidewaysScroll(page);

@@ -39,7 +39,7 @@ async function openNewTask(
   await page.keyboard.type("Playwright");
   await page.keyboard.press("Enter");
   await expect(
-    newTask.getByRole("combobox", { name: /^Assignee:/ }),
+    newTask.getByRole("combobox", { name: "Assignee: Playwright" }),
   ).toBeVisible();
   if (taskName) {
     await newTask.getByRole("textbox", { name: "Task name" }).fill(taskName);
