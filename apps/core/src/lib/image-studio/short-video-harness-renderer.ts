@@ -538,6 +538,23 @@ export function pickShortVideoLogoAsset(
   return null;
 }
 
+/** How far a full-width opaque band reaches down from the top of an overlay PNG, in pixels. */
+export async function solidBandHeight(png: Buffer): Promise<number> {
+  const { data, info } = await sharp(png)
+    .ensureAlpha()
+    .extractChannel(3)
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const limit = Math.min(info.height, Math.round(SHORT_VIDEO_HEIGHT * 0.6));
+  const columns = [8, Math.floor(info.width / 2), info.width - 8];
+  let height = 0;
+  for (let y = 0; y < limit; y += 1) {
+    if (!columns.every((x) => (data[y * info.width + x] ?? 0) >= 250)) break;
+    height = y + 1;
+  }
+  return height;
+}
+
 /** A panel in the brand's own dark under a phone page, where the subtitles sit. */
 function subtitlePanelBackground(accent: string): string {
   return `linear-gradient(180deg,rgba(8,10,14,0) 0%,rgba(8,10,14,0) 71%,${accent} 71%,${accent} 71.3%,color-mix(in srgb,${accent} 14%,#0b0d12) 71.3%,color-mix(in srgb,${accent} 14%,#0b0d12) 100%)`;
@@ -559,8 +576,9 @@ export function buildOverlayHtml(input: {
   captionPosition?: "top" | "bottom";
   /**
    * Laid over a scrolling phone page: a fading shade left the words on the
-   * page's own text and every reviewer failed it as unreadable. The words get
-   * a solid panel, and the subtitles keep theirs when `subtitlePanel` is set.
+   * page's own text and every reviewer failed it as unreadable, and so did a
+   * box over the page's headline. The words get a solid full-width band the
+   * page starts under, and the subtitles keep their panel when `subtitlePanel` is set.
    */
   onPhonePage?: { subtitlePanel: boolean };
 }): string {
@@ -608,9 +626,11 @@ export function buildOverlayHtml(input: {
       rgba(7, 9, 13, 0.94) 100%
     )`;
 
-  const copyZonePos = topPlacement
-    ? `top: ${safe.top + (input.logoAsset ? 82 : 8)}px;`
-    : `bottom: ${SHORT_VIDEO_HEIGHT - safe.bottom + 24}px;`;
+  const copyZonePos = onPage
+    ? `top: 0; left: 0; width: ${SHORT_VIDEO_WIDTH}px; padding: ${safe.top + (input.logoAsset ? 82 : 8)}px ${safe.left}px 40px;`
+    : topPlacement
+      ? `top: ${safe.top + (input.logoAsset ? 82 : 8)}px;`
+      : `bottom: ${SHORT_VIDEO_HEIGHT - safe.bottom + 24}px;`;
 
   return `<!doctype html>
 <html>
@@ -669,14 +689,12 @@ export function buildOverlayHtml(input: {
       onPage
         ? `
     box-sizing: border-box;
-    padding: 32px 36px;
-    border-radius: 28px;
-    border-top: 6px solid ${input.accent};
-    background: ${panel};
-    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.4);`
+    border-bottom: 6px solid ${input.accent};
+    background: ${panel};`
         : ""
     }
   }
+  .top-bar { z-index: 1; }
   .kicker {
     display: inline-flex;
     align-self: flex-start;
@@ -1249,11 +1267,11 @@ export async function renderShortVideoBeats(
         const hasSubtitles =
           input.subtitles !== false &&
           Boolean(input.wordTimings && input.wordTimings.length > 0);
-        const captionPosition =
-          beat.captionPosition ??
-          (beat.kind === "talking_character_clip" || hasSubtitles
-            ? "top"
-            : "bottom");
+        // Subtitles own the bottom: a script that asked for bottom words put them on the subtitles.
+        const captionPosition = hasSubtitles
+          ? "top"
+          : (beat.captionPosition ??
+            (beat.kind === "talking_character_clip" ? "top" : "bottom"));
         const overlayHtml = buildOverlayHtml({
           kicker: beat.kicker,
           headline: beat.onScreenText,
@@ -1384,7 +1402,7 @@ export async function renderShortVideoBeats(
           // Full-bleed vertical phone capture: scale cleanly to 1080px wide and
           // scroll smoothly down the real mobile UI so every word is giant and
           // phone-readable (never a tiny desktop screenshot shrunk into a box).
-          const { scaledHeight, scaledBuf } = await decodeImage(async () => {
+          let { scaledHeight, scaledBuf } = await decodeImage(async () => {
             const rawScaled = await sharp(siteBytes)
               .resize({ width: SHORT_VIDEO_WIDTH, withoutEnlargement: false })
               .png()
@@ -1412,6 +1430,7 @@ export async function renderShortVideoBeats(
             `beat-${index + 1}-mobile-site.png`,
           );
           let mobileOverlayPath: string | undefined;
+          let pageTopInset = 0;
           if (
             beat.onScreenText?.trim() ||
             beat.subline?.trim() ||
@@ -1439,6 +1458,7 @@ export async function renderShortVideoBeats(
               `beat-${index + 1}-mobile-overlay.png`,
             );
             await writeFile(mobileOverlayPath, ovRendered.png);
+            pageTopInset = await solidBandHeight(ovRendered.png);
           }
           if (!mobileOverlayPath && input.subtitles !== false) {
             // A panel in the brand's own dark under the page for the subtitles: laid over the page they sit on its own words, and a fade reads as the page cut off.
@@ -1455,6 +1475,22 @@ export async function renderShortVideoBeats(
               `beat-${index + 1}-mobile-scrim.png`,
             );
             await writeFile(mobileOverlayPath, scrimRendered.png);
+          }
+          if (pageTopInset > 0) {
+            // The page starts under the words' band instead of behind it: a box over the page's headline cut it into fragments.
+            const inset = pageTopInset;
+            scaledBuf = await decodeImage(
+              () =>
+                sharp(scaledBuf)
+                  .extend({
+                    top: inset,
+                    background: { r: 11, g: 13, b: 18, alpha: 1 },
+                  })
+                  .png()
+                  .toBuffer(),
+              input.abortSignal,
+            );
+            scaledHeight += inset;
           }
           if (scaledHeight >= SHORT_VIDEO_HEIGHT + 80) {
             await writeFile(mobilePath, scaledBuf);
