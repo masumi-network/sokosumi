@@ -8,10 +8,7 @@ import { CreateChannelDialog } from "@/app/chat/components/create-channel-dialog
 import { CreateDirectDialog } from "@/app/chat/components/create-direct-dialog";
 import { useOrganizationChatRoomsChanged } from "@/components/chat/organization-chat-events";
 import { Button } from "@/components/ui/button";
-import {
-  HOLDER_CLASS,
-  HOLDER_ITEM_CLASS,
-} from "@/components/ui/holder-surface";
+import { HOLDER_CLASS } from "@/components/ui/holder-surface";
 import { chatQueryKeys } from "@/queries/chat";
 import type { FirstSteps } from "./catch-up-first-steps";
 
@@ -42,7 +39,10 @@ export function CatchUpEmpty({ firstSteps }: CatchUpEmptyProps) {
 
   return (
     <div className={HOLDER_CLASS}>
-      <div className={HOLDER_ITEM_CLASS}>
+      {/* The panel holds the message on its own, as on Threads: a card would
+          frame nothing. The icon disc is `quinary`, the panel's own colour in
+          dark mode, so it takes the page background. */}
+      <div className="[&_[data-testid=chat-caught-up]>span]:bg-background">
         {firstSteps ? (
           <ChatEmptyState
             icon={Sunrise}
