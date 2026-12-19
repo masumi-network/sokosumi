@@ -652,12 +652,21 @@ describe("native audit chat inference boundary", () => {
         role: "competitor",
         canConfirm: true,
       },
+      {
+        ...measured,
+        id: "weak",
+        url: "https://ambiguous.test/",
+        role: "competitor",
+        source: "search",
+        relevance: "weak_match",
+      },
     ];
     const evidence = JSON.parse(seoChatContext(workspace));
     expect(evidence.totals.competitors).toBe(1);
     expect(evidence.competitors).toMatchObject([
       { url: workspace.pages[0].url, role: "page", backlinks: 30 },
       { url: "https://other.test/", role: "competitor", backlinks: 30 },
+      { url: "https://ambiguous.test/", relevance: "weak_match" },
     ]);
   });
 

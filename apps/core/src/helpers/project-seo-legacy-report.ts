@@ -1,5 +1,8 @@
 import { z } from "@hono/zod-openapi";
-import { seoEditorialKeywordSchema } from "@/schemas/project-seo.schema";
+import {
+  seoCompetitorRelevanceSchema,
+  seoEditorialKeywordSchema,
+} from "@/schemas/project-seo.schema";
 import {
   importedSeoActionRatings,
   seoBodyDraftSchema,
@@ -91,6 +94,7 @@ export const legacySeoReportSchema = z.object({
           .object({
             url: seoUrlSchema,
             source: text,
+            relevance: seoCompetitorRelevanceSchema.optional().catch(undefined),
             rank: nullableNumber,
             keywords: z
               .array(z.object({ keyword: text, position: nullableNumber }))

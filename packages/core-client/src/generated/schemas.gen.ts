@@ -62025,6 +62025,13 @@ export const ProjectSeoCompetitorSchema = {
         source: {
             type: 'string'
         },
+        relevance: {
+            type: 'string',
+            enum: [
+                'weak_match',
+                'same_site'
+            ]
+        },
         rank: {
             type: [
                 'number',
@@ -64565,6 +64572,47 @@ export const ProjectSeoStrategySchema = {
             items: {
                 type: 'object',
                 properties: {
+                    otherRankings: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                pageUrl: {
+                                    type: 'string',
+                                    maxLength: 4096
+                                },
+                                keyword: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: 20000
+                                },
+                                device: {
+                                    type: 'string',
+                                    enum: [
+                                        'mobile',
+                                        'desktop'
+                                    ]
+                                },
+                                rank: {
+                                    type: 'integer',
+                                    exclusiveMinimum: 0
+                                }
+                            },
+                            required: [
+                                'pageUrl',
+                                'keyword',
+                                'device',
+                                'rank'
+                            ]
+                        },
+                        maxItems: 2000
+                    },
+                    disputedIntent: {
+                        type: 'boolean',
+                        enum: [
+                            true
+                        ]
+                    },
                     lead: {
                         type: 'string',
                         maxLength: 20000

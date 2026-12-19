@@ -15926,6 +15926,8 @@
         "emptyBodyOff": "El competidor que añadas se guarda aquí. Sus posiciones y backlinks necesitan datos de búsqueda de pago, que están desactivados en este espacio de trabajo.",
         "add": "Añadir un competidor",
         "suggested": "De los resultados de búsqueda",
+        "weakMatch": "Poca relación con el tema",
+        "sameSite": "Tu propio sitio",
         "confirm": "Confirmar competidor",
         "unconfirm": "Dejar de seguir",
         "rank": "Mejor posición",

@@ -157,6 +157,12 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
     shown.domains ? null : t("competitors.domainsShort"),
   ].filter((label): label is string => label !== null);
   const paidOff = model.data.availableActions.canUsePaidSearchData !== true;
+  const caution = (page: SeoCompetitorSite["lead"]) => {
+    if (!page.relevance || isChosenCompetitor(page)) return null;
+    return page.relevance === "same_site"
+      ? t("competitors.sameSite")
+      : t("competitors.weakMatch");
+  };
   // The numbers of one page, for the lines under a site and in the platform list.
   const facts = (row: SeoCompetitorSite["lead"]) =>
     [
@@ -166,6 +172,7 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
       row.referringDomains === null
         ? null
         : t("competitors.domainsOf", { count: row.referringDomains }),
+      caution(row),
     ]
       .filter(Boolean)
       .join(" · ");
@@ -371,6 +378,7 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
                   (row.canConfirm || row.confirmed);
                 const isRootPage = seoPagePath(row.url, row.url) === "/";
                 const pagesOpen = Boolean(expandedHosts[host]);
+                const warning = caution(row);
                 const orderedKeywords = orderCompetitorKeywords(
                   keywords,
                   effectiveFacets.keyword,
@@ -394,6 +402,9 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
                             label={host}
                           />
                         </span>
+                        {warning && pages.length === 1 ? (
+                          <SeoState>{warning}</SeoState>
+                        ) : null}
                         {mixed && !isChosenCompetitor(row) ? (
                           <SeoState tooltip={t("tooltips.serpSuggested")}>
                             {t("competitors.suggested")}
@@ -412,6 +423,9 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
                               clamp
                               quiet
                             />
+                          ) : null}
+                          {warning && pages.length > 1 ? (
+                            <SeoState>{warning}</SeoState>
                           ) : null}
                           {shownKeywords.map((entry, index) => {
                             const selected =

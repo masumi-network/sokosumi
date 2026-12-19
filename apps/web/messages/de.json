@@ -15926,6 +15926,8 @@
         "emptyBodyOff": "Ein Mitbewerber, den du hinzufügst, wird hier gespeichert. Seine Rankings und Backlinks brauchen kostenpflichtige Suchdaten, die in diesem Workspace aus sind.",
         "add": "Mitbewerber hinzufügen",
         "suggested": "Aus den Suchergebnissen",
+        "weakMatch": "Geringe Themenrelevanz",
+        "sameSite": "Eigene Website",
         "confirm": "Mitbewerber bestätigen",
         "unconfirm": "Nicht mehr verfolgen",
         "rank": "Beste Position",

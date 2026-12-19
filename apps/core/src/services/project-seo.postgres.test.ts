@@ -91,6 +91,7 @@ import {
   SEO_RUN_DIFF_BASELINES,
 } from "./project-seo-run-diff-baselines";
 import { saveProjectSeoBrandTerms } from "./project-seo-settings.service";
+import { SEO_MULTI_PAGE_REPORT_MAX_BYTES } from "./project-seo-store";
 import { acknowledgeSeoReview } from "./seo-action-reviews";
 import { getSeoBrief } from "./seo-audit-brief.service";
 import {
@@ -3289,7 +3290,7 @@ describe.skipIf(!enabled)(
       ).toBe(true);
     });
 
-    it("recovers a failed full audit from its original report above 2 MiB", async () => {
+    it("recovers a full audit at the multi-page byte limit and rejects an extra byte", async () => {
       const task = await prisma.task.create({
         data: {
           name: "Completed full audit",
@@ -3317,7 +3318,10 @@ describe.skipIf(!enabled)(
           },
         },
       });
-      const body = JSON.stringify(legacyReport()).padEnd(3 * 1024 * 1024);
+      const json = JSON.stringify(legacyReport());
+      const body =
+        json +
+        " ".repeat(SEO_MULTI_PAGE_REPORT_MAX_BYTES - Buffer.byteLength(json));
       const file = await prisma.taskFile.create({
         data: {
           taskId: task.id,
@@ -3333,7 +3337,7 @@ describe.skipIf(!enabled)(
       // Enforce the streaming limit even if the stored file size is too small.
       await expect(
         importProjectSeoAudit(actor, input, {
-          fetchImpl: async () => new Response(body.padEnd(8 * 1024 * 1024 + 1)),
+          fetchImpl: async () => new Response(body + " "),
         }),
       ).rejects.toMatchObject({
         message: "The SEO report exceeds the import limit",

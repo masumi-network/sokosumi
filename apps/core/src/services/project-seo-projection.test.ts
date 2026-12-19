@@ -2379,6 +2379,64 @@ describe("stored SEO workspace projections", () => {
     expect(projectSeoProjection(input).findings).toHaveLength(0);
   });
 
+  it("keeps same-site warnings and requires agreement on weak matches per ranking URL", () => {
+    const input = fixture();
+    const raw = legacyReport();
+    const ranked = {
+      ...raw.rankingData.competitors[0],
+      url: "https://rival.example/a",
+      keywords: [{ keyword: "example", position: 2 }],
+    };
+    const weak = { ...ranked, relevance: "weak_match" };
+    const other = { ...weak, url: "https://rival.example/b" };
+    const own = { ...ranked, url: "https://example.test/other" };
+    const payload = parsePublicSeoArtifact({
+      ...raw,
+      rankingData: {
+        ...raw.rankingData,
+        competitors: [
+          weak,
+          ranked,
+          weak,
+          other,
+          other,
+          own,
+          { ...own, relevance: "same_site" },
+          own,
+          { ...weak, source: "owner", url: "https://picked.example/" },
+          { ...ranked, relevance: "same_site", url: "https://picked.example/" },
+          { ...weak, relevance: "future", url: "https://legacy.example/" },
+        ],
+      },
+    });
+    const older = parsePublicSeoArtifact({
+      ...raw,
+      rankingData: {
+        ...raw.rankingData,
+        competitors: [{ ...ranked, url: other.url }],
+      },
+    });
+    input.observations = [
+      observation(input, payload, raw.header.capturedAt),
+      observation(input, older, "2024-01-01T00:00:00.000Z"),
+    ];
+    const { competitors } = projectSeoProjection(input);
+    const byUrl = new Map(competitors.map((row) => [row.url, row]));
+    expect(byUrl.get(ranked.url)).not.toHaveProperty("relevance");
+    expect(byUrl.get(other.url)).toMatchObject({
+      relevance: "weak_match",
+      rank: 2,
+      keywords: ranked.keywords,
+    });
+    expect(byUrl.get(own.url)?.relevance).toBe("same_site");
+    expect(byUrl.get("https://picked.example/")).not.toHaveProperty(
+      "relevance",
+    );
+    expect(byUrl.get("https://legacy.example/")).not.toHaveProperty(
+      "relevance",
+    );
+  });
+
   it("keeps Google redirect candidates unconfirmed and preserves human keyword choices", () => {
     const { input } = actionFixture();
     input.keywords = [

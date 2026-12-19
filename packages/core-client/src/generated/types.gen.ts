@@ -15215,6 +15215,7 @@ export type ProjectSeoCompetitor = {
     role: 'page' | 'competitor';
     confirmed: boolean;
     source: string;
+    relevance?: 'weak_match' | 'same_site';
     rank: number | null;
     backlinks: number | null;
     referringDomains: number | null;
@@ -15670,6 +15671,13 @@ export type ProjectSeoStrategy = {
         other: number;
     };
     groups: Array<{
+        otherRankings?: Array<{
+            pageUrl: string;
+            keyword: string;
+            device: 'mobile' | 'desktop';
+            rank: number;
+        }>;
+        disputedIntent?: true;
         lead: string;
         keywords: Array<string>;
         pageUrl: string | null;
