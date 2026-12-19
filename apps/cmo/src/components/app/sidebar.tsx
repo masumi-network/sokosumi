@@ -117,8 +117,13 @@ export function Sidebar({
           className={view === "chat" ? "nav-chat active" : "nav-chat"}
           aria-current={view === "chat" ? "page" : undefined}
         >
-          <CusoFace size={26} />
-          <span className="nav-label">Chat with {AGENT_NAME}</span>
+          <span className="nav-chat-bubble">
+            <CusoFace size={36} />
+          </span>
+          <span className="nav-label">
+            <span>Chat with {AGENT_NAME}</span>
+            <small>Ask, change, approve</small>
+          </span>
           <ChatCount count={unread} />
         </ViewLink>
         <div className="nav-main">

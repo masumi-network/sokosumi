@@ -74,8 +74,13 @@ export function ChatBubbleFace() {
           </clipPath>
         ))}
       </defs>
-      <circle className="cf-skin" strokeWidth="9" cx="256" cy="256" r="251" />
-      <g transform="translate(12 -16)">
+      <path
+        className="cf-skin"
+        strokeWidth="9"
+        strokeLinejoin="round"
+        d="M64 8H448A56 56 0 0 1 504 64V360A56 56 0 0 1 448 416H212L124 504V416H64A56 56 0 0 1 8 360V64A56 56 0 0 1 64 8Z"
+      />
+      <g transform="translate(0 -36)">
         <g
           className="cf-ink"
           fill="none"

@@ -153,7 +153,6 @@ const pageList = z
 const period = z
   .strictObject({ from: day, to: day })
   .refine((p) => p.from <= p.to, "The period ends before it starts");
-export type SeoDerivedPageList = z.infer<typeof pageList>;
 
 /** The raw Search Console lists of one audit; seo-bot screens the pages and picks each page's evidence query. */
 export const seoDerivedAuditDiscoveryInputSchema = z
