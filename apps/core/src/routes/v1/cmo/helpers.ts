@@ -80,6 +80,7 @@ function mapShellFields(
     presenterSet: overview.presenterSet,
     videoSettings: overview.videoSettings,
     channelReviews: overview.channelReviews,
+    seoReview: overview.seoReview,
     upgrade: overview.upgrade,
     onboardingStep: overview.onboardingStep,
     routines: overview.routines,
