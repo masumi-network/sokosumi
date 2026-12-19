@@ -106,31 +106,16 @@ E2E_BASE_URL=https://<preview-host> pnpm --filter web e2e
 - `chat-csv-to-table.test.ts` skips sign-up when `E2E_STORAGE_STATE` holds a disposable user's storage state, created per run and never committed.
 - Screenshots go to `apps/web/e2e/results/` (gitignored).
 
-Each file stays until the local stack provides what it needs. "Blob" is Vercel Blob (`BLOB_READ_WRITE_TOKEN`); "design key" is `MASUMI_DESIGN_MD_API_KEY`.
+Each file stays until the local stack provides what it needs. "Blob" is Vercel Blob (`BLOB_READ_WRITE_TOKEN`).
 
-| File in `apps/web/e2e/`                   | Journey                                                      | Needs                                                                                 |
-| ----------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
-| `brand-kit.test.ts`                       | Download a Project's brand kit zip                           | Blob                                                                                  |
-| `chat-csv-to-table.test.ts`               | Open a CSV posted in chat as a Table                         | Blob                                                                                  |
-| `data-room-shared-answers.test.ts`        | Share and unshare a data room answer                         | Blob                                                                                  |
-| `drive-combine-pdf.test.ts`               | Combine two PDFs                                             | Blob                                                                                  |
-| `drive-crop-for-social.test.ts`           | Crop a photo for a Story                                     | Blob                                                                                  |
-| `drive-csv-to-table.test.ts`              | Open an uploaded CSV as a Table                              | Blob                                                                                  |
-| `drive-empty-actions.test.ts`             | Empty folder and archived Table actions                      | Blob                                                                                  |
-| `drive-folder-readme.test.ts`             | README shown at the top of a folder                          | Blob                                                                                  |
-| `drive-markdown-download.test.ts`         | Download and export a Markdown file                          | Blob                                                                                  |
-| `drive-recording-transcript.test.ts`      | Transcribe a recording (real model call)                     | Blob                                                                                  |
-| `drive-room-company.test.ts`              | Pinned CSV headers, data room, Company tab, find and replace | Blob                                                                                  |
-| `drive-xlsx-to-table.test.ts`             | Open a workbook sheet as a Table                             | Blob                                                                                  |
-| `home-continue.test.ts`                   | Home lists recently opened items                             | Blob                                                                                  |
-| `organization-design-md.test.ts`          | Edit and discard the Organization `DESIGN.md`                | Blob, design key                                                                      |
-| `project-brand-from-organization.test.ts` | Copy the Organization brand to a Project                     | Blob, design key                                                                      |
-| `projects.test.ts`                        | Upload and edit a Project `DESIGN.md`                        | Blob                                                                                  |
-| `projects-brand-recovery.test.ts`         | Recover from a failed `DESIGN.md` generation                 | Design key                                                                            |
-| `task-attach-table.test.ts`               | Attach a Table copy to a Task                                | Blob                                                                                  |
-| `task-result-document.test.ts`            | Save a Task result as a Document                             | Blob (`POST /v1/drive/files`)                                                         |
-| `task-result-download.test.ts`            | Export a Task result as PDF and Word                         | Redis (`POST /v1/exports/leases` returns 503), Puppeteer Chrome for `/api/export/pdf` |
-| `tiktok-studio.test.ts`                   | TikTok Studio up to the paid step                            | Blob                                                                                  |
+| File in `apps/web/e2e/`        | Journey                               | Needs                                                                                 |
+| ------------------------------ | ------------------------------------- | ------------------------------------------------------------------------------------- |
+| `chat-csv-to-table.test.ts`    | Open a CSV posted in chat as a Table  | Blob                                                                                  |
+| `drive-csv-to-table.test.ts`   | Open an uploaded CSV as a Table       | Blob                                                                                  |
+| `drive-xlsx-to-table.test.ts`  | Open a workbook sheet as a Table      | Blob                                                                                  |
+| `projects.test.ts`             | Upload and edit a Project `DESIGN.md` | Blob                                                                                  |
+| `task-result-document.test.ts` | Save a Task result as a Document      | Blob (`POST /v1/drive/files`)                                                         |
+| `task-result-download.test.ts` | Export a Task result as PDF and Word  | Redis (`POST /v1/exports/leases` returns 503), Puppeteer Chrome for `/api/export/pdf` |
 
 ## Rules for all journeys
 
