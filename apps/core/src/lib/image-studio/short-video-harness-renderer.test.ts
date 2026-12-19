@@ -178,6 +178,32 @@ describe("short-video-harness-renderer logo selection", () => {
     expect(topHtml).not.toContain("bottom: 700px;");
   });
 
+  it("puts words on a phone page on a solid panel and keeps the subtitle panel", () => {
+    const onPage = buildOverlayHtml({
+      headline: "Open Studio at nmkr.io",
+      accent: "#11f250",
+      logoAsset: "logo-dark.png",
+      isFirstBeat: false,
+      captionPosition: "top",
+      onPhonePage: { subtitlePanel: true },
+    });
+    expect(onPage).toContain(
+      "background: color-mix(in srgb, #11f250 14%, #0b0d12);",
+    );
+    expect(onPage).toContain("#11f250 71%");
+    expect(onPage).not.toContain("rgba(7, 9, 13, 0.72) 0%");
+
+    const noSubtitles = buildOverlayHtml({
+      headline: "Open Studio at nmkr.io",
+      accent: "#11f250",
+      logoAsset: null,
+      isFirstBeat: false,
+      onPhonePage: { subtitlePanel: false },
+    });
+    expect(noSubtitles).toContain("background: transparent;");
+    expect(noSubtitles).not.toContain("#11f250 71%");
+  });
+
   it("builds synced word-by-word ASS subtitles with accent highlight and skips excluded CTA ranges", () => {
     const words = wordStarts([
       { text: "M", start: 0.0, end: 0.1 },

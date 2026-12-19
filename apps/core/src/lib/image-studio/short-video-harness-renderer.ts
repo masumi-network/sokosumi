@@ -538,6 +538,11 @@ export function pickShortVideoLogoAsset(
   return null;
 }
 
+/** A panel in the brand's own dark under a phone page, where the subtitles sit. */
+function subtitlePanelBackground(accent: string): string {
+  return `linear-gradient(180deg,rgba(8,10,14,0) 0%,rgba(8,10,14,0) 71%,${accent} 71%,${accent} 71.3%,color-mix(in srgb,${accent} 14%,#0b0d12) 71.3%,color-mix(in srgb,${accent} 14%,#0b0d12) 100%)`;
+}
+
 /**
  * Renders a crisp 1080x1920 safe-zone editorial overlay PNG with transparent
  * background above a bottom-weighted editorial gradient scrim, leaving Reels
@@ -552,8 +557,16 @@ export function buildOverlayHtml(input: {
   logoAsset: ShortVideoLogoAsset | null;
   isFirstBeat: boolean;
   captionPosition?: "top" | "bottom";
+  /**
+   * Laid over a scrolling phone page: a fading shade left the words on the
+   * page's own text and every reviewer failed it as unreadable. The words get
+   * a solid panel, and the subtitles keep theirs when `subtitlePanel` is set.
+   */
+  onPhonePage?: { subtitlePanel: boolean };
 }): string {
   const safe = VIDEO_LAYOUTS["9:16"].safe;
+  const onPage = input.onPhonePage;
+  const panel = `color-mix(in srgb, ${input.accent} 14%, #0b0d12)`;
   const accentInk = pickTextOnColor(input.accent);
   const topPlacement = input.captionPosition === "top";
   const kickerHtml = input.kicker?.trim()
@@ -573,8 +586,12 @@ export function buildOverlayHtml(input: {
       : `<img class="logo" src="asset:${input.logoAsset}" alt="" />`
     : "";
 
-  const frameGradient = topPlacement
-    ? `linear-gradient(
+  const frameGradient = onPage
+    ? onPage.subtitlePanel
+      ? subtitlePanelBackground(input.accent)
+      : "transparent"
+    : topPlacement
+      ? `linear-gradient(
       180deg,
       rgba(7, 9, 13, 0.72) 0%,
       rgba(7, 9, 13, 0.42) 24%,
@@ -582,7 +599,7 @@ export function buildOverlayHtml(input: {
       rgba(7, 9, 13, 0.0) 76%,
       rgba(7, 9, 13, 0.45) 100%
     )`
-    : `linear-gradient(
+      : `linear-gradient(
       180deg,
       rgba(7, 9, 13, 0.42) 0%,
       rgba(7, 9, 13, 0.08) 28%,
@@ -648,7 +665,17 @@ export function buildOverlayHtml(input: {
     ${copyZonePos}
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 16px;${
+      onPage
+        ? `
+    box-sizing: border-box;
+    padding: 32px 36px;
+    border-radius: 28px;
+    border-top: 6px solid ${input.accent};
+    background: ${panel};
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.4);`
+        : ""
+    }
   }
   .kicker {
     display: inline-flex;
@@ -1397,7 +1424,8 @@ export async function renderShortVideoBeats(
               accent,
               logoAsset: beatLogoAsset,
               isFirstBeat: index === 0,
-              captionPosition: beat.captionPosition ?? "top",
+              captionPosition: "top",
+              onPhonePage: { subtitlePanel: input.subtitles !== false },
             });
             const ovRendered = await input.renderer.render({
               width: SHORT_VIDEO_WIDTH,
@@ -1414,7 +1442,7 @@ export async function renderShortVideoBeats(
           }
           if (!mobileOverlayPath && input.subtitles !== false) {
             // A panel in the brand's own dark under the page for the subtitles: laid over the page they sit on its own words, and a fade reads as the page cut off.
-            const scrimHtml = `<!doctype html><html><body style="margin:0;width:${SHORT_VIDEO_WIDTH}px;height:${SHORT_VIDEO_HEIGHT}px;background:linear-gradient(180deg,rgba(8,10,14,0) 0%,rgba(8,10,14,0) 71%,${accent} 71%,${accent} 71.3%,color-mix(in srgb,${accent} 14%,#0b0d12) 71.3%,color-mix(in srgb,${accent} 14%,#0b0d12) 100%);"></body></html>`;
+            const scrimHtml = `<!doctype html><html><body style="margin:0;width:${SHORT_VIDEO_WIDTH}px;height:${SHORT_VIDEO_HEIGHT}px;background:${subtitlePanelBackground(accent)};"></body></html>`;
             const scrimRendered = await input.renderer.render({
               width: SHORT_VIDEO_WIDTH,
               height: SHORT_VIDEO_HEIGHT,
