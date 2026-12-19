@@ -7,7 +7,6 @@ import {
   touchBelowDesktop,
 } from "./fixtures.ts";
 import { rejectNonEssentialCookies } from "./sign-up.ts";
-import { openHome } from "./sign-up-with-soko-bot.ts";
 
 // A new user creates a Soko Bot, leaves setup at the Connect step and opens
 // the app again: the bot's unread welcome is the first Needs you row, it
@@ -15,6 +14,23 @@ import { openHome } from "./sign-up-with-soko-bot.ts";
 // is back. (Skip opens the chat, which reads the welcome on the way.)
 // Each size signs up a new throwaway user; nothing is paid for or connected.
 const BOT = "Pip";
+
+/** Home through the app's own navigation, from anywhere in the app. */
+async function openHome(page: Page, isPhone: boolean) {
+  if (isPhone) {
+    // A phone's chat room hides the tab bar; its Back shows it again.
+    const back = page.getByRole("link", { name: "Back to chats" });
+    if (await back.isVisible()) await back.click();
+    await page
+      .getByRole("navigation", { name: "Main navigation" })
+      .getByRole("link", { name: "Home" })
+      .click();
+  } else {
+    const showSidebar = page.getByRole("button", { name: "Show sidebar" });
+    if (await showSidebar.isVisible()) await showSidebar.click();
+    await page.getByRole("link", { name: "Home", exact: true }).click();
+  }
+}
 
 test.use(touchBelowDesktop);
 
