@@ -675,6 +675,64 @@ const emailThread: CusoMessage = {
   ],
 };
 
+export const PROPOSAL_STATES = [
+  "proposal",
+  "proposal-long",
+  "proposal-member",
+  "proposal-short",
+  "proposal-approved",
+] as const;
+export type ProposalState = (typeof PROPOSAL_STATES)[number];
+
+/**
+ * The strategy card Cuso posts in the chat. A new version waits for the
+ * owner, and its calendar holds only example posts, as it does before Core
+ * writes the month. long: a long goal and seven networks. member: someone who
+ * cannot approve. short: a draft that cannot be approved. approved: the
+ * strategy approved before hiring.
+ */
+export function proposalOverview(state: ProposalState): CmoOverview {
+  const waiting = at("04T13:00:00");
+  const version =
+    state === "proposal-approved"
+      ? { ...cmoStrategyVersion(waiting, waiting), hiredAt: null }
+      : {
+          ...cmoStrategyVersion(null, waiting),
+          hiredAt: at("01T09:10:00"),
+        };
+  const long = state === "proposal-long";
+  const strategy: Plan = {
+    ...plan,
+    calendar: calendar.slice(0, 3),
+    monthWriter: { state: "examples", attempts: 0 },
+    audience: "Product teams of ten to fifty that ship hardware on a deadline",
+    ...(long
+      ? {
+          objective: {
+            ...plan.objective,
+            outcome:
+              "Become the reusable rocket that hardware product teams of ten to fifty people name first when a launch date is at risk",
+          },
+          audience:
+            "Product leads and heads of engineering at hardware companies of ten to fifty people in Germany, Austria and Switzerland who have slipped a launch in the last year",
+          channels: [
+            ...plan.channels,
+            { channel: "youtube", cadence: "1 a week" },
+            { channel: "tiktok", cadence: "2 a week" },
+          ],
+        }
+      : {}),
+  };
+  return {
+    ...overview,
+    ...version,
+    strategy,
+    viewerCanApprove: state !== "proposal-member",
+    strategyShort:
+      state === "proposal-short" ? { planned: 12, promised: 40 } : null,
+  };
+}
+
 /**
  * The chat page's own state: a long German message, to check how the thread
  * wraps, an email thread, and Cuso at work, so the typing row shows above

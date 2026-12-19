@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 
 import { FixtureFrame, previewOnly } from "../../fixture-frame";
 import { FixtureApp } from "../fixture-app";
-import { isView } from "../fixtures";
+import { isView, PROPOSAL_STATES } from "../fixtures";
 
 interface AppViewPageProps {
   params: Promise<{ view: string }>;
@@ -41,7 +41,7 @@ export default async function AppViewPage({
           state === "upgraded" ||
           state === "planning"
             ? state
-            : undefined
+            : PROPOSAL_STATES.find((known) => known === state)
         }
       />
     </FixtureFrame>

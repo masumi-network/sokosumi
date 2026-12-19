@@ -2,16 +2,20 @@
 
 import type { CmoOverview } from "@sokosumi/core-client";
 import type { CmoCompetitorWeek } from "@sokosumi/utils";
+import { ArrowRight } from "lucide-react";
 import { useState, useTransition } from "react";
 import { AGENT_NAME } from "../../lib/agent";
 import { APPROVED_BY_OWNERS } from "../../lib/approvers";
-import { channelLabel, planRange } from "../../lib/calendar";
+import { channelLabel } from "../../lib/calendar";
+import { channelKey } from "../../lib/channels";
 import { strategyApproved } from "../../lib/strategy";
+import { ChannelIcon } from "../channel-icon";
+import "../onboarding/strategy-deck.css";
 import { StatusText } from "../status";
+import { outcomeLine } from "../strategy-reveal";
 import { OutOfCredits, type StartTopUp } from "../top-up";
 import { type DraftActions, MadeByCuso } from "./draft-post";
 import { ExpandableText } from "./expandable-text";
-import { CalendarLegend, MonthCalendar } from "./month-calendar";
 
 type Update = CmoOverview["updates"][number];
 
@@ -201,16 +205,34 @@ export function BrandBrainCard({
   );
 }
 
-const PREVIEW_LABELS = {
-  post: "Post",
-  ad: "Ad",
-  seo: "SEO article",
-  newsletter: "Newsletter",
-} as const;
+type Strategy = NonNullable<CmoOverview["strategy"]>;
 
-/** Ads and newsletters show as previews here; SEO work lives in the SEO tab. */
-const EXECUTABLE_PREVIEWS = new Set(["post", "seo"]);
+/** The strategy in one sentence, when it says more than the goal above it. */
+function thesisLine(strategy: Strategy, goal: string): string | null {
+  return (
+    [strategy.idea?.sentence, strategy.positioning, strategy.summary].find(
+      (line) => line?.trim() && line !== goal,
+    ) ?? null
+  );
+}
 
+/** The networks the strategy runs on, each once, as the deck marks them. */
+function strategyNetworks(strategy: Strategy) {
+  const seen = new Set<string>();
+  return strategy.channels.flatMap(({ channel }) => {
+    const key = channelKey(channel) ?? channel.trim().toLowerCase();
+    if (seen.has(key)) return [];
+    seen.add(key);
+    return [{ key, icon: channelKey(channel) }];
+  });
+}
+
+/**
+ * The strategy deck in small, as Cuso posts it in the chat: the goal, the
+ * strategy in a sentence, who it is for and where it runs. The deck holds the
+ * rest. No dates or calendar: before approval the calendar holds only example
+ * posts, so neither would describe the month.
+ */
 export function StrategyCard({
   overview,
   actions,
@@ -222,94 +244,59 @@ export function StrategyCard({
   const strategy = overview.strategy;
   if (!strategy) return null;
   const approved = strategyApproved(overview);
+  const canApprove = overview.viewerCanApprove && !overview.strategyShort;
+  const goal = outcomeLine(strategy);
+  const thesis = thesisLine(strategy, goal);
+  const networks = strategyNetworks(strategy);
+  const note = approved
+    ? `${AGENT_NAME} runs this strategy and keeps it current.`
+    : overview.strategyShort
+      ? `This strategy promises more than its calendar holds, so it can't be approved. Ask ${AGENT_NAME} for a new one on the Strategy page.`
+      : overview.viewerCanApprove
+        ? null
+        : APPROVED_BY_OWNERS;
   return (
-    <div className="card">
-      <div className="ch">
-        <b>
-          Your strategy
-          {planRange(strategy.calendar)
-            ? ` · ${planRange(strategy.calendar)}`
-            : ""}
-        </b>
-        <span className="sp" />
-        <button
-          type="button"
-          className="button button-ghost button-small"
-          onClick={() => actions.open("strategy")}
-        >
-          Open full
-        </button>
-      </div>
-      <div className="cb">
-        <dl className="kv">
-          <dt>Goal</dt>
-          <dd>{strategy.goals.join(" · ")}</dd>
-          {strategy.audience ? (
-            <>
-              <dt>Audience</dt>
-              <dd>{strategy.audience}</dd>
-            </>
-          ) : null}
-          {strategy.positioning ? (
-            <>
-              <dt>Positioning</dt>
-              <dd>{strategy.positioning}</dd>
-            </>
-          ) : null}
-          <dt>Channels</dt>
-          <dd className="chanrow">
-            {strategy.channels.map((channel) => (
-              <span key={channel.channel} className="tag">
-                {channelLabel(channel.channel)}
-              </span>
-            ))}
-          </dd>
-        </dl>
-        <div>
-          <span className="label">Calendar</span>
-          <div className="stack-sm">
-            <MonthCalendar strategy={strategy} />
-            <CalendarLegend />
-          </div>
+    <div className="card strategy-card">
+      <span className="ob-deck-kicker">Your strategy</span>
+      <h3 className="ob-h1 ob-deck-title">{goal}</h3>
+      {thesis ? (
+        <div className="ob-deck-thesis">
+          <p className="ob-deck-thesis-text">{thesis}</p>
         </div>
-        {strategy.previews && strategy.previews.length > 0 ? (
-          <div>
-            <span className="label">Examples</span>
-            <div className="previews">
-              {strategy.previews.map((preview) => (
-                <div key={preview.kind} className="pv">
-                  <span className="pv-head">
-                    <span className="tag">{PREVIEW_LABELS[preview.kind]}</span>
-                    {EXECUTABLE_PREVIEWS.has(preview.kind) ? null : (
-                      <span className="note">Coming soon</span>
-                    )}
-                  </span>
-                  <b>{preview.title}</b>
-                  <p className="pv-body">{preview.body}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-        ) : null}
-      </div>
-      <div className="cf">
-        {approved ? (
-          <>
-            <StatusText>Approved</StatusText>
-            <span className="note">
-              {AGENT_NAME} runs this strategy and keeps it current.
+      ) : null}
+      {strategy.audience ? (
+        <p className="ob-deck-lead">{strategy.audience}</p>
+      ) : null}
+      {networks.length > 0 ? (
+        <div className="ob-deck-icp-nets">
+          {networks.map(({ key, icon }) => (
+            <span key={key} className="ob-deck-net-chip">
+              {icon ? <ChannelIcon channel={icon} size={14} /> : null}
+              {channelLabel(key)}
             </span>
-          </>
+          ))}
+        </div>
+      ) : null}
+      <div className="strategy-card-actions">
+        {approved ? (
+          <StatusText>Approved</StatusText>
         ) : (
           <>
-            {overview.viewerCanApprove && !overview.strategyShort ? (
+            {canApprove ? (
               <button
                 type="button"
-                className="button button-small"
+                className="button"
                 disabled={pending}
                 onClick={() => startTransition(actions.approve)}
               >
-                {pending ? "Approving" : "Approve strategy"}
+                {pending ? (
+                  "Approving…"
+                ) : (
+                  <>
+                    Approve strategy
+                    <ArrowRight size={16} aria-hidden="true" />
+                  </>
+                )}
               </button>
             ) : null}
             <button
@@ -317,18 +304,19 @@ export function StrategyCard({
               className="button button-secondary button-small"
               onClick={() => actions.compose("")}
             >
-              Change something
+              Ask for a change
             </button>
-            <span className="note">
-              {overview.strategyShort
-                ? `This strategy promises more than its calendar holds, so it can't be approved. Ask ${AGENT_NAME} for a new one on the Strategy page.`
-                : overview.viewerCanApprove
-                  ? `This is the only thing you approve. ${AGENT_NAME} runs the rest.`
-                  : APPROVED_BY_OWNERS}
-            </span>
           </>
         )}
+        <button
+          type="button"
+          className="button button-ghost button-small"
+          onClick={() => actions.open("strategy")}
+        >
+          Open full strategy
+        </button>
       </div>
+      {note ? <p className="note">{note}</p> : null}
     </div>
   );
 }

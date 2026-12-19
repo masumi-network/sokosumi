@@ -3252,12 +3252,6 @@ button.card-focus {
   margin: 0;
 }
 
-.chanrow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
 .stack-sm {
   display: flex;
   flex-direction: column;
@@ -3315,100 +3309,33 @@ video.draft-media {
   aspect-ratio: 9 / 16;
 }
 
-/* The plan's month in the chat's strategy card: a mark a piece. */
-.mini-cal {
+/* The chat's strategy card: the strategy deck in small, in the deck's own
+   type and blocks. No hairlines; the deck holds the rest. */
+.strategy-card {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 4px;
-}
-
-.mini-cal-dow {
-  color: var(--muted);
-  font-size: 0.6875rem;
-  font-weight: 500;
-  text-align: center;
-}
-
-.mini-cal-day {
-  display: flex;
-  flex-wrap: wrap;
-  align-content: flex-start;
-  gap: 2px;
-  min-height: 28px;
-  padding: 4px;
-  border-radius: var(--radius-mark);
-  background: var(--surface);
-}
-
-.mini-cal-day.blank {
-  background: transparent;
-}
-
-.kind-mark {
-  display: inline-block;
-  flex: none;
-  width: 7px;
-  height: 7px;
-}
-
-.kind-post {
-  border-radius: 50%;
-  background: var(--foreground);
-}
-
-.kind-ad {
-  background: var(--muted);
-}
-
-.kind-article {
-  border: var(--line-width) solid var(--line);
-}
-
-.kind-news {
-  border: var(--line-width) solid var(--line);
-  border-radius: 50%;
-}
-
-.plan-legend {
-  display: flex;
-  flex-wrap: wrap;
   gap: 12px;
-  color: var(--muted);
-  font-size: 0.75rem;
+  padding: 20px;
 }
 
-.plan-legend span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+.mbody > .strategy-card,
+.mbody > [id] > .strategy-card {
+  padding: 4px 0;
 }
 
-.previews {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+.strategy-card .ob-deck-thesis {
+  background: var(--card);
 }
 
-.pv {
+.strategy-card-actions {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  font-size: 0.875rem;
-}
-
-.pv-head {
-  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 8px 12px;
+  margin-top: 4px;
 }
 
-.pv-body {
-  color: var(--muted);
-  white-space: pre-wrap;
+.strategy-card > .note {
+  margin: 0;
 }
 
 .list {
@@ -7266,7 +7193,9 @@ button.cal-card.cal-placeholder:hover {
   background: var(--surface);
 }
 
-[class*="net-"]:not(.net-other) {
+/* A class that starts with `net-`, never one that only holds it (the
+   strategy deck's `ob-deck-net-chip` stays in the text colour). */
+:is([class^="net-"], [class*=" net-"]):not(.net-other) {
   color: var(--primary-foreground);
 }
 
