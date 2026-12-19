@@ -9,7 +9,7 @@ import {
   webkit,
 } from "@playwright/test";
 
-import { collectPageErrors, test } from "./fixtures.ts";
+import { collectPageErrors, signIn, test } from "./fixtures.ts";
 import { rejectNonEssentialCookies } from "./sign-up.ts";
 
 /**
@@ -20,7 +20,7 @@ import { rejectNonEssentialCookies } from "./sign-up.ts";
  * - the tab bar never shows over an open room, not for a single frame.
  */
 const ROOM_URL = /\/chat\/rooms\/[^/?]+/;
-const LIST_URL = /\/chat(\/rooms)?$/;
+const LIST_URL = /\/chat\/rooms$/;
 const CHANNEL = "Launch Plans";
 
 const PHONES: Array<{
@@ -71,33 +71,12 @@ const backToChats = (page: Page) =>
 const roomLink = (page: Page) =>
   page.getByRole("link", { name: CHANNEL }).first();
 
-async function signInSeeded(
-  page: Page,
-  baseURL: string,
-  owner: { email: string; password: string },
-  organizationId: string,
-) {
-  const core = new URL(process.env.CORE_APP_BASE_URL ?? "");
-  const post = async (path: string, data: object) => {
-    const response = await page.request.post(new URL(path, core).href, {
-      data,
-      headers: { Origin: baseURL },
-      maxRedirects: 0,
-    });
-    if (!response.ok()) {
-      throw new Error(`Seeded ${path} failed (HTTP ${response.status()})`);
-    }
-  };
-  await post("/auth/sign-in/email", owner);
-  await post("/auth/organization/set-active", { organizationId });
-}
-
 async function openChatsTab(page: Page, baseURL: string) {
   await page
     .getByRole("navigation", { name: "Main navigation" })
     .getByRole("link", { name: "Chats" })
     .click();
-  await expect(page).toHaveURL(new RegExp(`^${baseURL}/chat(/rooms)?$`));
+  await expect(page).toHaveURL(new RegExp(`^${baseURL}/chat/rooms$`));
   await expect(roomLink(page)).toBeVisible();
 }
 
@@ -145,7 +124,7 @@ for (const { name, browserType, device } of PHONES) {
         const shot = (target: Page, step: string) =>
           target.screenshot({ path: `e2e/results/${name}-${step}.png` });
 
-        await signInSeeded(page, baseURL!, seeded.owner, seeded.organizationId);
+        await signIn(page, baseURL!, seeded.owner, seeded.organizationId);
         await page.goto(`${baseURL}/`);
         await rejectNonEssentialCookies(page);
         await page
@@ -181,6 +160,9 @@ for (const { name, browserType, device } of PHONES) {
         // The swipe-back gesture is a history back.
         await page.goBack();
         await expect(page, "swipe back reopened room").not.toHaveURL(ROOM_URL);
+        await expect(
+          page.getByRole("navigation", { name: "Main navigation" }),
+        ).toBeVisible();
         await shot(page, "3-swipe-back-after-back");
         expect(await overlapFrames(page), "tab bar painted over the room").toBe(
           0,

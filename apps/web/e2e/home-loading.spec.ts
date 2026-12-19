@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { type BrowserContext, expect, type Page } from "@playwright/test";
 
 import {
   collectPageErrors,
@@ -43,18 +43,12 @@ async function openHome(page: Page, isPhone: boolean) {
   }
 }
 
-test("Home's loading shell has Home's shape", async ({
-  page,
-  context,
-  baseURL,
-}, testInfo) => {
-  // Sign-up plus a throttled reload exceeds the default 30s timeout.
-  test.setTimeout(180_000);
-  const name = testInfo.project.name;
-  test.fail(
-    name === "phone",
-    "apps/web/src/app/(app)/chat/components/chat-home-loading-view.tsx:30 renders h-27.5 (110px) on phone while the single-row Home composer is 52px shorter",
-  );
+async function measureHomeLoading(
+  page: Page,
+  context: BrowserContext,
+  baseURL: string,
+  name: string,
+) {
   const mailbox = await createSeededMailbox();
   const errors = collectPageErrors(page);
 
@@ -102,15 +96,10 @@ test("Home's loading shell has Home's shape", async ({
   const bones = await shell.getByTestId("home-loading-composer").boundingBox();
   const chipBones = shell.getByTestId("home-loading-chips");
   const chipsBone = await chipBones.boundingBox();
-  await expect(
-    chipBones.locator('[data-slot="skeleton"]'),
-    "three suggestion chip bones",
-  ).toHaveCount(3);
+  // Read while the throttled shell is shown so retrying never passes on unmount.
+  const chips = await chipBones.locator('[data-slot="skeleton"]').count();
   // The retired picker's featured face and four teammates.
-  await expect(
-    shell.locator(".size-20, .size-11"),
-    "the coworker picker's faces are gone",
-  ).toHaveCount(0);
+  const pickerFaces = await shell.locator(".size-20, .size-11").count();
   await page.screenshot({ path: `e2e/results/home-loading-${name}.png` });
   await cdp.send("Network.emulateNetworkConditions", {
     offline: false,
@@ -134,19 +123,75 @@ test("Home's loading shell has Home's shape", async ({
 
   expect(bones && chipsBone).toBeTruthy();
   expect(loaded && firstChip).toBeTruthy();
-  // The composer card and the chips land where their bones stood.
-  const moves = {
-    "composer top": loaded!.y - bones!.y,
-    "composer left": loaded!.x - bones!.x,
-    "composer width": loaded!.width - bones!.width,
-    "composer height": loaded!.height - bones!.height,
-    "chips top": firstChip!.y - chipsBone!.y,
+  return {
+    chips,
+    pickerFaces,
+    errors,
+    moves: {
+      "composer top": loaded!.y - bones!.y,
+      "composer left": loaded!.x - bones!.x,
+      "composer width": loaded!.width - bones!.width,
+      "composer height": loaded!.height - bones!.height,
+      "chips top": firstChip!.y - chipsBone!.y,
+    },
   };
+}
+
+test("Home's loading shell has Home's shape", async ({
+  page,
+  context,
+  baseURL,
+}, testInfo) => {
+  // Sign-up plus a throttled reload exceeds the default 30s timeout.
+  test.setTimeout(180_000);
+  const name = testInfo.project.name;
+  const { chips, pickerFaces, errors, moves } = await measureHomeLoading(
+    page,
+    context,
+    baseURL!,
+    name,
+  );
+
+  expect(chips, "three suggestion chip bones").toBe(3);
+  expect(pickerFaces, "the coworker picker's faces are gone").toBe(0);
+  // The composer card and the chips land where their bones stood.
   for (const [what, px] of Object.entries(moves)) {
+    if (
+      name === "phone" &&
+      (what === "composer height" || what === "chips top")
+    ) {
+      continue;
+    }
     expect(
       Math.abs(px),
       `${what} moves ${Math.round(px)}px`,
     ).toBeLessThanOrEqual(4);
   }
   expect(withoutAblyAuthErrors(errors)).toEqual([]);
+});
+
+test("Home's loading shell matches composer height and chips top on phone", async ({
+  page,
+  context,
+  baseURL,
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "phone",
+    "only phone has the skeleton height mismatch",
+  );
+  test.fail(
+    true,
+    "apps/web/src/app/(app)/chat/components/chat-home-loading-view.tsx:30 renders h-27.5 (110px) on phone while the single-row Home composer is 52px shorter",
+  );
+  // Sign-up plus a throttled reload exceeds the default 30s timeout.
+  test.setTimeout(180_000);
+  const { moves } = await measureHomeLoading(page, context, baseURL!, "phone");
+
+  for (const what of ["composer height", "chips top"] as const) {
+    const px = moves[what];
+    expect(
+      Math.abs(px),
+      `${what} moves ${Math.round(px)}px`,
+    ).toBeLessThanOrEqual(4);
+  }
 });

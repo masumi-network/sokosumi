@@ -47,8 +47,14 @@ test("an empty Coworker chat offers example requests that fill the draft", async
   await composer.pressSequentially("Hi", { delay: 30 });
   await firstPrompt.click();
 
-  await expect(composer).toContainText(/^Hi .{11,}/);
-  await expect(page.getByText("No messages yet")).toBeVisible();
+  await expect(composer, "draft kept").toContainText(/^Hi /);
+  await expect(composer, "prompt added to the draft").toContainText(
+    /^Hi .{11,}/,
+  );
+  await expect(
+    page.getByText("No messages yet"),
+    "nothing was sent",
+  ).toBeVisible();
   await page.screenshot({
     path: `e2e/results/${name}-coworker-first-prompts.png`,
   });
