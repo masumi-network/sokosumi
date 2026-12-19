@@ -79,47 +79,19 @@ export function guardedFetch(
 }
 
 /**
- * `tools/call` went out and failed without the server answering this exact
- * request with a refusal, so the tool may have run.
+ * `tools/call` went out and failed, so the tool may have run. Nothing a
+ * server answers after the send counts as proof it did not; the owner
+ * settles the outcome instead.
  */
 export class McpCallOutcomeUnknownError extends Error {}
 
-/** JSON-RPC errors a server answers before it runs anything. */
-const REFUSED_BEFORE_RUN_CODES = new Set([-32700, -32600, -32601, -32602]);
-
-interface ToolCallState {
-  sent: boolean;
-  refused: boolean;
-}
-
-/**
- * Whether a reply below 500 is a JSON-RPC refusal of request `id`. An
- * event-stream reply is not read here, so it never counts as one.
- */
-async function refusesRequest(response: Response, id: unknown) {
-  if (!response.headers.get("content-type")?.includes("application/json"))
-    return false;
-  const reply: unknown = await response.json().catch(() => null);
-  const { id: replyId, error } = (reply ?? {}) as {
-    id?: unknown;
-    error?: { code?: unknown };
-  };
-  return (
-    id !== undefined &&
-    replyId === id &&
-    typeof error?.code === "number" &&
-    REFUSED_BEFORE_RUN_CODES.has(error.code)
-  );
-}
-
 /**
  * Watches the `tools/call` request; sign-in, metadata and handshake requests
- * share this fetch and run no tool. The call goes out at most once: a
- * connection that never came up sent nothing, and only a refusal of this
- * request below 500 shows the tool did not run. A 401 stops here, because
+ * share this fetch and run no tool. The call goes out at most once, and only
+ * a connection that never came up sent nothing. A 401 stops here, because
  * the client would sign in again and send the call a second time.
  */
-function trackToolCall(fetch: Fetch, call: ToolCallState): Fetch {
+function trackToolCall(fetch: Fetch, call: { sent: boolean }): Fetch {
   return async (input, init) => {
     const body = typeof init?.body === "string" ? init.body : undefined;
     if (!body?.includes('"method":"tools/call"')) return fetch(input, init);
@@ -131,11 +103,6 @@ function trackToolCall(fetch: Fetch, call: ToolCallState): Fetch {
     });
     if (response.status === 401)
       throw new Error("The server answered the tool call with 401");
-    if (response.status < 500)
-      call.refused = await refusesRequest(
-        response.clone(),
-        (JSON.parse(body) as { id?: unknown }).id,
-      );
     return response;
   };
 }
@@ -146,7 +113,7 @@ async function withMcpClient<T>(
   fetch?: Fetch,
 ): Promise<T> {
   const signal = AbortSignal.timeout(MCP_TIMEOUT_MS);
-  const call: ToolCallState = { sent: false, refused: false };
+  const call = { sent: false };
   const client = await createMCPClient({
     name: "sokosumi",
     // A retried write can run twice.
@@ -162,7 +129,7 @@ async function withMcpClient<T>(
   try {
     return await run(client);
   } catch (error) {
-    if (call.sent && !call.refused)
+    if (call.sent)
       throw new McpCallOutcomeUnknownError(
         error instanceof Error ? error.message : String(error),
         { cause: error },

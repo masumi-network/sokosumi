@@ -233,63 +233,11 @@ describe("MCP write whose reply is lost or malformed (SOKOSUMI-CORE-7J)", () => 
     expect(isUncertainToolOutcome(error)).toBe(true);
   });
 
-  /** A JSON-RPC error reply to the request, with this HTTP status. */
-  const rpcError =
-    (status: number, code: number, id?: number) =>
-    (init: Parameters<typeof ssrfSafeFetch>[1]) =>
-      Response.json(
-        {
-          jsonrpc: "2.0",
-          id: id ?? JSON.parse(String(init.body)).id,
-          error: { code, message: "Invalid params" },
-        },
-        { status },
-      );
-
-  it("keeps a write UNKNOWN when a 5xx carries a refusal code", async () => {
-    const error = await run(
-      "run_mcp_tool",
-      "tools/call",
-      rpcError(502, -32602),
-    );
-
-    expect(receipt()).toMatchObject(unknown);
-    expect(isUncertainToolOutcome(error)).toBe(true);
-  });
-
   it("keeps a write UNKNOWN when the server answers a plain 4xx", async () => {
     const error = await run(
       "run_mcp_tool",
       "tools/call",
       new Response("Too many requests", { status: 429 }),
-    );
-
-    expect(receipt()).toMatchObject(unknown);
-    expect(isUncertainToolOutcome(error)).toBe(true);
-  });
-
-  it("refuses a write the server answered with invalid params", async () => {
-    await run("run_mcp_tool", "tools/call", rpcError(400, -32602));
-
-    expect(receipt()).toMatchObject(refused);
-  });
-
-  it("keeps a write UNKNOWN when a refusal answers another request id", async () => {
-    const error = await run(
-      "run_mcp_tool",
-      "tools/call",
-      rpcError(400, -32602, 9999),
-    );
-
-    expect(receipt()).toMatchObject(unknown);
-    expect(isUncertainToolOutcome(error)).toBe(true);
-  });
-
-  it("keeps a write UNKNOWN when the server answers an internal error", async () => {
-    const error = await run(
-      "run_mcp_tool",
-      "tools/call",
-      rpcError(200, -32603),
     );
 
     expect(receipt()).toMatchObject(unknown);
@@ -367,12 +315,24 @@ describe("MCP write whose reply is lost or malformed (SOKOSUMI-CORE-7J)", () => 
     expect(receipt()).toMatchObject(refused);
   });
 
-  it("refuses a write naming a tool the server does not have", async () => {
-    await run("run_mcp_tool", "none", malformed(), "other_tool");
+  it("keeps a write UNKNOWN even when the server answers it with a refusal", async () => {
+    const error = await run("run_mcp_tool", "none", malformed(), "other_tool");
 
-    expect(receipt()).toMatchObject(refused);
+    expect(receipt()).toMatchObject(unknown);
+    expect(isUncertainToolOutcome(error)).toBe(true);
   });
 
+  it("keeps a write UNKNOWN when a refusal for this id is not valid JSON-RPC", async () => {
+    const error = await run("run_mcp_tool", "tools/call", (init) =>
+      Response.json({
+        id: JSON.parse(String(init.body)).id,
+        error: { code: -32602, message: "Invalid params" },
+      }),
+    );
+
+    expect(receipt()).toMatchObject(unknown);
+    expect(isUncertainToolOutcome(error)).toBe(true);
+  });
   it("leaves a write refused when sign-in before the call gets a malformed reply", async () => {
     authProvider.current = {
       tokens: async () => ({ access_token: "old", token_type: "Bearer" }),
