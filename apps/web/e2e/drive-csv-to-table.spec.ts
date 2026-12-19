@@ -48,11 +48,13 @@ test("a new user opens a CSV from Files as a table", async ({
   await expect(create.getByText(/01067/)).toBeVisible();
   await expect(create.getByLabel("Title")).toHaveValue("shops");
   const columnNames = create.getByRole("textbox", { name: "Column name" });
+  await expect(columnNames).toHaveCount(3);
   await expect(columnNames.nth(0)).toHaveValue("Shop");
   await expect(columnNames.nth(1)).toHaveValue("Zip");
   await expect(columnNames.nth(2)).toHaveValue("Orders");
 
   await create.getByRole("button", { name: "Create table" }).click();
+  // Tables moved from /drive/tables/ to /tables/.
   await expect(page).toHaveURL(/\/tables\//);
   const grid = page.getByRole("grid");
   await expect(grid.getByText("Harbour Deli")).toBeVisible();

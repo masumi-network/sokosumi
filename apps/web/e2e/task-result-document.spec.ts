@@ -116,8 +116,8 @@ test("Save as document keeps the result as one editable Document in Files", asyn
   await page.reload();
   const open = await saveAsDocument(page);
   await expect(page.getByText(`Saved “${TASK_NAME}” to Files.`)).toBeVisible();
+  await expect(open).toHaveAttribute("href", /^\/documents\/[^/]+$/);
   const href = await open.getAttribute("href");
-  expect(href ?? "").toMatch(/^\/documents\/[^/]+$/);
 
   // After a reload the action is back; saving again finds the same file.
   await page.reload();
@@ -125,7 +125,7 @@ test("Save as document keeps the result as one editable Document in Files", asyn
   await expect(
     page.getByText(`“${TASK_NAME}” is already in Files.`),
   ).toBeVisible();
-  expect(await again.getAttribute("href"), "second copy").toBe(href);
+  await expect(again, "second copy").toHaveAttribute("href", href!);
 
   await again.click();
   await expect(page).toHaveURL(new RegExp(`${href}$`));
@@ -133,9 +133,7 @@ test("Save as document keeps the result as one editable Document in Files", asyn
   await expect(page.getByText("Saved from the task").first()).toBeVisible();
   await expect(page.getByText("Book 10 customer calls").first()).toBeVisible();
   if (await back.isVisible()) {
-    expect((await back.getAttribute("href")) ?? "").toMatch(
-      new RegExp(`/tasks/${taskId}$`),
-    );
+    await expect(back).toHaveAttribute("href", new RegExp(`/tasks/${taskId}$`));
   }
 
   await expectNoSidewaysScroll(page);

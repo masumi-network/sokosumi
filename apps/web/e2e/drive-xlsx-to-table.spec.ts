@@ -90,10 +90,6 @@ test.use(touchBelowDesktop);
 test("a new user opens one sheet of an Excel file from Files as a table", async ({
   signedInPage: page,
 }) => {
-  test.fail(
-    true,
-    "apps/web/src/app/(app)/drive/tables/table-create-dialog.tsx:555 calls t('sheet') while apps/web/messages/en.json:13648 defines 'sheet' as a nested object, throwing next-intl INSUFFICIENT_PATH in console errors.",
-  );
   const errors = collectPageErrors(page);
 
   await page.goto("/drive?view=workspace");
@@ -117,17 +113,19 @@ test("a new user opens one sheet of an Excel file from Files as a table", async 
 
   await viewer.getByRole("button", { name: "Open as table" }).click();
   const create = page.getByRole("dialog", { name: "New table" });
-  const sheet = create.getByLabel("Sheet");
+  const sheet = create.getByLabel("Sheet", { exact: true });
   await expect(sheet).toBeVisible();
   await expect(create.getByLabel("Title")).toHaveValue("Spring plan");
   await sheet.selectOption({ label: "Deliveries" });
   await expect(create.getByText(/Oskar/)).toBeVisible();
   const columnNames = create.getByRole("textbox", { name: "Column name" });
+  await expect(columnNames).toHaveCount(3);
   await expect(columnNames.nth(0)).toHaveValue("Shop");
   await expect(columnNames.nth(1)).toHaveValue("Boxes");
   await expect(columnNames.nth(2)).toHaveValue("Driver");
 
   await create.getByRole("button", { name: "Create table" }).click();
+  // Tables moved from /drive/tables/ to /tables/.
   await expect(page).toHaveURL(/\/tables\//);
   const grid = page.getByRole("grid");
   await expect(grid.getByText("Oskar")).toBeVisible();

@@ -33,7 +33,7 @@ if (dir) {
     LOCAL_BLOB_HOST,
     readLocalBlob,
     writeLocalBlob,
-  } = await import(localBlobUrl);
+  } = await import("../src/lib/evals/local-blob.ts");
 
   async function localBlobRequest(input, init) {
     const request = new Request(input, init);

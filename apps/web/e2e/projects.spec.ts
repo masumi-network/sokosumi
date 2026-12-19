@@ -89,6 +89,18 @@ test("create a project, reject an empty DESIGN.md, upload and edit DESIGN.md, hi
   expect(saveBox!.y + saveBox!.height).toBeLessThanOrEqual(viewport.height);
 
   if (size === "phone") {
+    // Dismiss any open toast (empty-file error, uploaded, subscription) before
+    // shrinking to landscape so it cannot intercept the Cancel click at 568x320.
+    const notifications = page.getByRole("region", { name: /Notifications/ });
+    const closeToast = notifications
+      .getByRole("button", { name: "Close toast" })
+      .first();
+    await expect(async () => {
+      if (await closeToast.isVisible()) {
+        await closeToast.click();
+      }
+      await expect(closeToast).toBeHidden({ timeout: 500 });
+    }).toPass();
     // A phone held sideways: too short for the editor to fit, so the page
     // scrolls to it, and it still takes text.
     await page.setViewportSize({ width: 568, height: 320 });
@@ -132,7 +144,17 @@ test("create a project, reject an empty DESIGN.md, upload and edit DESIGN.md, hi
   // opens it with the filter kept.
   await openDocument(page, "/projects");
   const card = page.getByRole("article").filter({ hasText: PROJECT });
-  await card.getByRole("button", { name: "More actions" }).press("Enter");
+  const moreActions = card.getByRole("button", { name: "More actions" });
+  await expect(moreActions).toBeVisible();
+  // Wait for hydration: Radix drops the first Enter if pressed before the menu attaches.
+  await expect(async () => {
+    if ((await moreActions.getAttribute("aria-expanded")) !== "true") {
+      await moreActions.press("Enter");
+    }
+    await expect(page.getByRole("menuitem", { name: "Hide" })).toBeVisible({
+      timeout: 1_000,
+    });
+  }).toPass();
   await page.getByRole("menuitem", { name: "Hide" }).press("Enter");
   await card.waitFor({ state: "detached" });
   await page.getByLabel("Filter projects").fill("bakery");
