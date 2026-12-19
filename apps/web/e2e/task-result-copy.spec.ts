@@ -101,6 +101,8 @@ test("Copy puts the result on the clipboard with its formatting", async ({
   expect((await done.json()).data.transactionId, "charged").toBeNull();
 
   await page.reload();
+  // Wait for hydration, or the Copy click is lost.
+  await page.waitForLoadState("networkidle");
   const copy = page
     .getByRole("button", { name: "Copy", exact: true })
     .filter({ visible: true });
