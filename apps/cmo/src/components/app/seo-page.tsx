@@ -5,51 +5,35 @@ import type {
   CmoKeywordSearch,
   CmoMeasurement,
   CmoSeo,
-  CmoSeoEvidence,
-  CmoSeoSuggestion,
 } from "@sokosumi/core-client";
-import { Download, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import { useEventListener } from "../../hooks/effects/use-event-listener";
 import { useInterval } from "../../hooks/effects/use-interval";
 import { AGENT_NAME } from "../../lib/agent";
 import { seoLead } from "../../lib/page-lead";
 import {
-  pageChangeCopy,
-  plainIssueDetail,
-  withoutAuditIds,
-} from "../../lib/seo-copy";
-import {
-  markdownToHtmlDocument,
-  markdownWithFrontmatter,
-  seoExportStem,
-} from "../../lib/seo-export";
+  approvedChanges,
+  liveChanges,
+  measuring,
+  needsOk,
+  openIdeas,
+} from "../../lib/seo-briefing";
+import { plainIssueDetail, withoutAuditIds } from "../../lib/seo-copy";
 import {
   changeText,
-  isSiteFix,
-  NEXT_SHOWN,
   positionChangeText,
   type SeoStep,
-  seoSteps,
   siteFixes,
 } from "../../lib/seo-next";
-import { CopyButton } from "../copy-button";
-import { DraftText } from "../draft-text";
 import { GoogleConnections } from "../google-connections";
 import { LocalDay } from "../local-day";
-import { StatusText } from "../status";
 import { SubmitButton } from "../submit-button";
 import { PageLead } from "./page-lead";
-
-import { BeforeAfter } from "./seo-before-after";
+import { Ideas, OnIt, SiteBuilderHandoff } from "./seo-briefing";
+import { Article, LandingPage, PageChange, type SeoStatus } from "./seo-items";
 import { KeywordSearch, SearchConsoleCard } from "./seo-research";
-import {
-  count,
-  day,
-  intentWords,
-  NOT_KNOWN,
-  pagePath,
-} from "./seo-research-format";
+import { count, day, NOT_KNOWN, pagePath } from "./seo-research-format";
 
 export interface SeoActions {
   loadSeo: () => Promise<CmoSeo | null>;
@@ -59,8 +43,15 @@ export interface SeoActions {
   ) => Promise<{ search: CmoKeywordSearch | null; error: string | null }>;
   setSeoSuggestionStatus: (
     id: string,
-    status: "open" | "done" | "dismissed",
+    status: SeoStatus,
   ) => Promise<string | null>;
+  /** Who puts the approved changes on the site; a null email removes them. */
+  setSiteBuilder: (
+    name: string | null,
+    email: string | null,
+  ) => Promise<string | null>;
+  /** One short email to the site builder, with a link to the approved changes. */
+  sendSeoChangesToBuilder: () => Promise<string | null>;
   /** The owner published a landing page at this address on their site. */
   markLandingPageLive: (
     id: string,
@@ -85,105 +76,17 @@ export interface SeoActions {
 /** What writing one article costs: about $0.015 of model time in the cmo-v12 eval run (1,085 words), at 100 credits a dollar. */
 const ARTICLE_COST = "Each article uses about 2 credits of your plan.";
 
-const SOURCE: Record<CmoSeoEvidence["source"], string> = {
-  keyword_research: "Keyword research",
-  search_console: "Search Console",
-  weekly_audit: "Weekly audit",
-};
-
-/** One number with what it is, for a search or a page. */
-function evidenceText(e: CmoSeoEvidence): string {
-  const on = e.keyword ? ` for "${e.keyword}"` : "";
-  switch (e.metric) {
-    case "searchVolume":
-      return `${e.value} searches a month${on}`;
-    case "difficulty":
-      return `difficulty ${e.value} of 100`;
-    case "intent":
-      return `they want ${intentWords(e.value)}`;
-    case "position":
-      return `${/^\d/.test(e.value) ? "place " : ""}${e.value} on Google${on}`;
-    case "clicks":
-      return `${e.value} clicks${on}`;
-    case "impressions":
-      return `seen ${e.value} times${on}`;
-    case "ctr":
-      return `${e.value} clicked${on}`;
-    case "auditIssue":
-      return `did not pass the check "${withoutAuditIds(e.value)}"`;
-  }
-}
-
-function Evidence({ items }: { items: CmoSeoEvidence[] }) {
-  if (items.length === 0) return null;
-  const groups = new Map<string, CmoSeoEvidence[]>();
-  for (const item of items) {
-    const key = `${SOURCE[item.source]}, ${day(item.observedAt)}`;
-    groups.set(key, [...(groups.get(key) ?? []), item]);
-  }
-  return (
-    <ul className="seo-evidence">
-      {[...groups].map(([source, group]) => (
-        <li key={source} className="note">
-          {group.map(evidenceText).join(" · ")}{" "}
-          <span className="muted">({source})</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function downloadFile(content: string, filename: string, mime: string) {
-  const blob = new Blob([content], { type: `${mime};charset=utf-8` });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  link.click();
-  URL.revokeObjectURL(url);
-}
-
-function DownloadButtons({
-  text,
-  title,
-  keyword,
-}: {
-  text: string;
-  title: string;
-  keyword?: string | null;
-}) {
-  const stem = seoExportStem(title);
-  return (
+/** When the weekly audit runs next; null while it does not run at all. */
+function auditSchedule(audit: CmoSeo["audit"], timeZone: string) {
+  if (audit.status !== "active") return null;
+  return audit.running ? (
+    "Running now. Results show here in a few minutes."
+  ) : audit.nextRunAt ? (
     <>
-      <button
-        type="button"
-        className="button button-secondary button-small"
-        onClick={() =>
-          downloadFile(
-            markdownWithFrontmatter({ title, keyword, markdown: text }),
-            `${stem}.md`,
-            "text/markdown",
-          )
-        }
-      >
-        <Download size={14} aria-hidden="true" />
-        Download Markdown
-      </button>
-      <button
-        type="button"
-        className="button button-secondary button-small"
-        onClick={() =>
-          downloadFile(
-            markdownToHtmlDocument({ title, keyword, markdown: text }),
-            `${stem}.html`,
-            "text/html",
-          )
-        }
-      >
-        <Download size={14} aria-hidden="true" />
-        Download HTML
-      </button>
+      Next audit: <LocalDay at={audit.nextRunAt} serverZone={timeZone} time />.
     </>
+  ) : (
+    "Runs once a week."
   );
 }
 
@@ -191,24 +94,12 @@ function AuditCard({ seo, timeZone }: { seo: CmoSeo; timeZone: string }) {
   const { audit } = seo;
   const latest = audit.latest;
   const schedule =
-    audit.status === "active" ? (
-      audit.running ? (
-        "Running now. Results show here in a few minutes."
-      ) : audit.nextRunAt ? (
-        <>
-          Next audit:{" "}
-          <LocalDay at={audit.nextRunAt} serverZone={timeZone} time />.
-        </>
-      ) : (
-        "Runs once a week."
-      )
-    ) : audit.status === "paused" ? (
-      "Paused until your CMO plan is paid."
-    ) : audit.status === "not_started" ? (
-      `Starts once your plan is active and its credits cover ${audit.creditsPerAudit}.`
-    ) : (
-      "The weekly audit is not available here yet."
-    );
+    auditSchedule(audit, timeZone) ??
+    (audit.status === "paused"
+      ? "Paused until your CMO plan is paid."
+      : audit.status === "not_started"
+        ? `Starts once your plan is active and its credits cover ${audit.creditsPerAudit}.`
+        : "The weekly audit is not available here yet.");
   return (
     <section className="card">
       <h3>Weekly site audit</h3>
@@ -341,302 +232,6 @@ function AuditReadings({
   );
 }
 
-/** A technical fix as the owner forwards it: what, where, and the audit's reasons. */
-function forBuilder(change: CmoSeoSuggestion): string {
-  const copy = pageChangeCopy(change);
-  return [copy.title, change.pageUrl, copy.what, copy.why, copy.detail]
-    .filter(Boolean)
-    .join("\n\n");
-}
-
-function PageChange({
-  change,
-  setStatus,
-}: {
-  change: CmoSeoSuggestion;
-  setStatus: (status: "open" | "done" | "dismissed") => Promise<void>;
-}) {
-  const copy = pageChangeCopy(change);
-  const detail = copy.detail?.split("\n\n") ?? [];
-  // A technical fix keeps the audit's words for whoever builds the site,
-  // one click deeper, and copies whole.
-  const technical = isSiteFix(change) && change.status === "open";
-  if (technical)
-    return (
-      <li className="li seo-item">
-        <div className="grow stack-sm">
-          <b>{copy.title}</b>
-          <span className="note">{pagePath(change.pageUrl)}</span>
-          <div>
-            <CopyButton text={forBuilder(change)} label="Copy for them" />
-          </div>
-          <details>
-            <summary className="note">What it says</summary>
-            {[copy.what, copy.why, ...detail].filter(Boolean).map((part) => (
-              <p key={part} className="note">
-                {part}
-              </p>
-            ))}
-            <Evidence items={change.evidence} />
-          </details>
-        </div>
-        <div className="seo-actions">
-          <form action={() => setStatus("done")}>
-            <SubmitButton className="button button-small">Done</SubmitButton>
-          </form>
-          <button
-            type="button"
-            className="button button-ghost button-small"
-            onClick={() => setStatus("dismissed")}
-          >
-            Skip
-          </button>
-        </div>
-      </li>
-    );
-  return (
-    <li className="li seo-item">
-      <div className="grow stack-sm">
-        <b>{copy.title}</b>
-        <span className="note">{pagePath(change.pageUrl)}</span>
-        {change.newText && change.currentText ? (
-          <BeforeAfter change={change} newText={change.newText} />
-        ) : change.newText ? (
-          <div className="seo-copy">
-            <span className="label">New text</span>
-            <p>{change.newText}</p>
-            <div>
-              <CopyButton text={change.newText} label="Copy" />
-            </div>
-          </div>
-        ) : (
-          <p>{copy.what}</p>
-        )}
-        <p className="note">{copy.why}</p>
-        <details>
-          <summary className="note">More detail</summary>
-          {change.newText ? <p className="note">{copy.what}</p> : null}
-          {detail.map((part) => (
-            <p key={part} className="note">
-              {part}
-            </p>
-          ))}
-          <Evidence items={change.evidence} />
-        </details>
-      </div>
-      <div className="seo-actions">
-        {change.status === "verified" && change.verifiedAt ? (
-          <StatusText>
-            Confirmed by the audit on {day(change.verifiedAt)}
-          </StatusText>
-        ) : change.status === "done" && change.doneAt ? (
-          <>
-            <StatusText>Done {day(change.doneAt)}</StatusText>
-            <span className="note">The next weekly audit checks it.</span>
-            <button
-              type="button"
-              className="button button-ghost button-small"
-              onClick={() => setStatus("open")}
-            >
-              Not done yet
-            </button>
-          </>
-        ) : (
-          <>
-            <form action={() => setStatus("done")}>
-              <SubmitButton className="button button-small">Done</SubmitButton>
-            </form>
-            <button
-              type="button"
-              className="button button-ghost button-small"
-              onClick={() => setStatus("dismissed")}
-            >
-              Skip
-            </button>
-          </>
-        )}
-      </div>
-    </li>
-  );
-}
-
-function Article({
-  article,
-  write,
-  setStatus,
-}: {
-  article: CmoSeoSuggestion;
-  write: () => Promise<void>;
-  setStatus: (status: "open" | "done" | "dismissed") => Promise<void>;
-}) {
-  return (
-    <li className="li seo-item">
-      <div className="grow stack-sm">
-        <b>{article.title}</b>
-        {article.keyword ? (
-          <span className="note">For the search "{article.keyword}"</span>
-        ) : null}
-        <p className="note">{article.why}</p>
-        <details>
-          <summary className="note">
-            {article.draft ? "Read the article" : "Outline and numbers"}
-          </summary>
-          <Evidence items={article.evidence} />
-          <DraftText text={article.draft ?? article.body} />
-        </details>
-      </div>
-      <div className="seo-actions">
-        {article.draft ? (
-          <>
-            <CopyButton text={article.draft} label="Copy" />
-            <DownloadButtons
-              text={article.draft}
-              title={article.title}
-              keyword={article.keyword}
-            />
-          </>
-        ) : (
-          <form action={write}>
-            <SubmitButton className="button button-secondary button-small">
-              Write it
-            </SubmitButton>
-          </form>
-        )}
-        {article.status === "done" ? (
-          <StatusText>Published</StatusText>
-        ) : (
-          <button
-            type="button"
-            className="button button-ghost button-small"
-            onClick={() => setStatus(article.draft ? "done" : "dismissed")}
-          >
-            {article.draft ? "Mark published" : "Skip"}
-          </button>
-        )}
-      </div>
-    </li>
-  );
-}
-
-/** Where a source stands, as its site's name. */
-function sourceSite(url: string): string {
-  return URL.parse(url)?.hostname.replace(/^www\./, "") ?? url;
-}
-
-/**
- * A page for a search that names a competitor: its words to copy, what it
- * says about the competitor with the competitor's own words, and where the
- * owner says it is live.
- */
-function LandingPage({
-  page,
-  markLive,
-  setStatus,
-}: {
-  page: CmoSeoSuggestion;
-  markLive: (url: string) => Promise<void>;
-  setStatus: (status: "open" | "done" | "dismissed") => Promise<void>;
-}) {
-  const live = page.status !== "open" && page.pageUrl;
-  return (
-    <li className="li seo-item">
-      <div className="grow stack-sm">
-        <b>{page.title}</b>
-        {page.keyword ? (
-          <span className="note">For the search "{page.keyword}"</span>
-        ) : null}
-        <p className="note">{page.why}</p>
-        <Evidence items={page.evidence} />
-        <details>
-          <summary className="note">Read the page</summary>
-          <DraftText text={page.draft ?? ""} />
-        </details>
-        {page.sources.length > 0 ? (
-          <details>
-            <summary className="note">
-              What it says about them, and where they say it
-            </summary>
-            <ul className="list">
-              {page.sources.map((source) => (
-                <li key={`${source.sourceUrl}${source.quote}`} className="li">
-                  <span className="grow stack-sm">
-                    <span>{source.text}</span>
-                    <span className="note">
-                      "{source.quote}" (
-                      <a
-                        href={source.sourceUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        {sourceSite(source.sourceUrl)}
-                      </a>
-                      )
-                    </span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </details>
-        ) : null}
-        {live ? null : (
-          <form
-            className="seo-search"
-            action={async (form) => {
-              const url = String(form.get("url") ?? "").trim();
-              if (url) await markLive(url);
-            }}
-          >
-            <input
-              aria-label={`Where "${page.title}" is live`}
-              name="url"
-              type="url"
-              placeholder="https://your-site.com/the-page"
-              maxLength={500}
-              required
-            />
-            <SubmitButton className="button button-small">
-              It's live
-            </SubmitButton>
-          </form>
-        )}
-      </div>
-      <div className="seo-actions">
-        {page.draft ? (
-          <>
-            <CopyButton text={page.draft} label="Copy" />
-            <DownloadButtons
-              text={page.draft}
-              title={page.title}
-              keyword={page.keyword}
-            />
-          </>
-        ) : null}
-        {live ? (
-          <>
-            <StatusText>Live</StatusText>
-            <span className="note">{pagePath(page.pageUrl)}</span>
-            <button
-              type="button"
-              className="button button-ghost button-small"
-              onClick={() => setStatus("open")}
-            >
-              Not live yet
-            </button>
-          </>
-        ) : (
-          <button
-            type="button"
-            className="button button-ghost button-small"
-            onClick={() => setStatus("dismissed")}
-          >
-            Skip
-          </button>
-        )}
-      </div>
-    </li>
-  );
-}
-
 /** The four numbers that say how the site does on Google, with their trend. */
 function GoogleNumbers({ seo }: { seo: CmoSeo }) {
   const { totals, previousTotals: before } = seo.searchConsole;
@@ -689,11 +284,14 @@ const REFRESH_MS = 20_000;
 
 export function SeoPage({
   actions,
+  compose,
   measurement,
   measureError,
   timeZone,
 }: {
   actions: SeoActions;
+  /** Opens the chat with this text in the box. */
+  compose?: (text: string) => void;
   measurement: CmoMeasurement[];
   measureError?: string | null;
   /** The clock Cuso works on, for when the next audit runs. */
@@ -750,12 +348,11 @@ export function SeoPage({
       </>
     );
 
-  const setStatus =
-    (id: string) => async (status: "open" | "done" | "dismissed") => {
-      const error = await actions.setSeoSuggestionStatus(id, status);
-      setNote(error);
-      await refresh();
-    };
+  const setStatus = (id: string) => async (status: SeoStatus) => {
+    const error = await actions.setSeoSuggestionStatus(id, status);
+    setNote(error);
+    await refresh();
+  };
   const ask = async (articleId?: string, write = false) => {
     const error = await actions.askCusoForArticles(articleId, write);
     setNote(
@@ -771,13 +368,17 @@ export function SeoPage({
     await refresh();
   };
   const landingPages = seo.landingPages.filter((p) => p.status !== "dismissed");
-  const steps = seoSteps(seo);
   const fixes = siteFixes(seo);
-  const next = steps.slice(0, NEXT_SHOWN);
-  const later = steps.slice(NEXT_SHOWN);
-  const closed = seo.pageChanges.filter(
-    (c) => c.status === "done" || c.status === "verified",
-  );
+  const { first: next, later } = needsOk(seo);
+  const waiting = next.length + later.length;
+  const approved = approvedChanges(seo);
+  const closed = liveChanges(seo);
+  const builder = seo.siteBuilder;
+  const sendToBuilder = async () => {
+    const error = await actions.sendSeoChangesToBuilder();
+    setNote(error ?? `Sent to ${builder?.name ?? builder?.email ?? "them"}.`);
+    await refresh();
+  };
   const shown = new Set(next.map((step) => step.item.id));
   const articles = seo.articles.filter(
     (a) => a.status !== "dismissed" && !shown.has(a.id),
@@ -795,6 +396,7 @@ export function SeoPage({
         key={item.item.id}
         article={item.item}
         write={() => ask(item.item.id)}
+        writeLabel="Approve and write"
         setStatus={setStatus(item.item.id)}
       />
     );
@@ -831,19 +433,28 @@ export function SeoPage({
             measureError={measureError}
           />
         </section>
-        <GoogleNumbers seo={seo} />
         <section className={next.length > 0 ? "card card-focus" : "card"}>
           <h3>
-            {next.length > 1 ? `Next ${next.length} things to do` : "Next"}
+            {waiting === 0
+              ? "Nothing needs your OK"
+              : waiting === 1
+                ? "1 thing needs your OK"
+                : `${waiting} things need your OK`}
           </h3>
           {next.length === 0 ? (
             <p className="note">
               {fixes.length > 0
-                ? "Nothing for you to write right now. Send the fixes below on."
-                : `Nothing to do right now. The weekly audit and ${AGENT_NAME} add the next change here.`}
+                ? "Nothing for you to decide right now. Send the fixes below on."
+                : `The weekly audit and ${AGENT_NAME} add the next change here.`}
             </p>
           ) : (
-            <ol className="list">{next.map(step)}</ol>
+            <>
+              <p className="muted">
+                Say yes to a change and it waits for your site. {AGENT_NAME}{" "}
+                checks every week that it is live, then measures what it did.
+              </p>
+              <ol className="list">{next.map(step)}</ol>
+            </>
           )}
           {later.length > 0 ? (
             <details>
@@ -851,11 +462,13 @@ export function SeoPage({
               <ul className="list">{later.map(step)}</ul>
             </details>
           ) : null}
-          {closed.length > 0 ? (
-            <details>
-              <summary className="note">Done ({closed.length})</summary>
+        </section>
+        {approved.length > 0 || builder?.email ? (
+          <section className="card">
+            <h3>Approved, not on your site yet</h3>
+            {approved.length > 0 ? (
               <ul className="list">
-                {closed.map((change) => (
+                {approved.map((change) => (
                   <PageChange
                     key={change.id}
                     change={change}
@@ -863,9 +476,52 @@ export function SeoPage({
                   />
                 ))}
               </ul>
-            </details>
-          ) : null}
-        </section>
+            ) : (
+              <p className="note">Nothing is waiting to go on your site.</p>
+            )}
+            {builder ? (
+              <SiteBuilderHandoff
+                builder={builder}
+                count={approved.length}
+                save={async (name, email) => {
+                  const error = await actions.setSiteBuilder(name, email);
+                  if (!error) await refresh();
+                  return error;
+                }}
+                send={sendToBuilder}
+              />
+            ) : null}
+          </section>
+        ) : null}
+        <Ideas
+          ideas={openIdeas(seo)}
+          dismiss={(id) => setStatus(id)("dismissed")}
+          {...(compose && { talk: compose })}
+        />
+        {closed.length > 0 ? (
+          <section className="card">
+            <h3>What it did for you</h3>
+            <p className="muted">
+              Each change is measured against the 28 days before it.
+            </p>
+            <ul className="list">
+              {closed.map((change) => (
+                <PageChange
+                  key={change.id}
+                  change={change}
+                  setStatus={setStatus(change.id)}
+                />
+              ))}
+            </ul>
+          </section>
+        ) : null}
+        <OnIt
+          seo={seo}
+          approved={approved.length}
+          measuring={measuring(seo)}
+          schedule={auditSchedule(seo.audit, timeZone)}
+        />
+        <GoogleNumbers seo={seo} />
         {fixes.length > 0 ? (
           <section className="card">
             <h3>For whoever builds your site</h3>

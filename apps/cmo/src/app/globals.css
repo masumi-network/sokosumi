@@ -3711,6 +3711,16 @@ video.draft-media {
   gap: 8px;
 }
 
+/* What runs without the owner: plain lines, no row rules. */
+.seo-on-it {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .seo-evidence {
   display: flex;
   flex-direction: column;

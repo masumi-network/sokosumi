@@ -39,6 +39,8 @@ function actions(data: CmoSeo | null, patch: Partial<SeoActions> = {}) {
     loadSeo: vi.fn(async () => data),
     searchKeywords: vi.fn(async () => ({ search: null, error: null })),
     setSeoSuggestionStatus: vi.fn(async () => null),
+    setSiteBuilder: vi.fn(async () => null),
+    sendSeoChangesToBuilder: vi.fn(async () => null),
     markLandingPageLive: vi.fn(async () => ({ note: null, error: null })),
     askCusoForArticles: vi.fn(async () => null),
     connectMeasurement: vi.fn(async () => ({ url: null, error: null })),
@@ -203,8 +205,9 @@ it("hands a technical fix to whoever builds the site, with the audit's words one
   expect(card?.textContent).toContain("Copy for them");
   expect(card?.textContent).toContain("You don't need to follow");
   const next = [...container.querySelectorAll("section")].find((section) =>
-    section.querySelector("h3")?.textContent?.startsWith("Next"),
+    section.querySelector("h3")?.textContent?.endsWith("your OK"),
   );
+  expect(next?.textContent).toContain("Approve");
   expect(next?.textContent).not.toContain("Copy for them");
 });
 
@@ -279,19 +282,24 @@ it("says Not known for a keyword number that is missing", async () => {
   expect(text()).not.toContain("None");
 });
 
-it("marks a page change done and asks Cuso for more ideas and a full article", async () => {
+it("approves a page change, marks an approved one live and asks Cuso for more ideas and a full article", async () => {
   const page = actions(seo);
   await render(page);
-  await act(async () => button("Done").click());
+  await act(async () => button("Approve").click());
   expect(page.setSeoSuggestionStatus).toHaveBeenCalledWith(
     seo.pageChanges[0].id,
+    "approved",
+  );
+  await act(async () => button("It's on my site").click());
+  expect(page.setSeoSuggestionStatus).toHaveBeenLastCalledWith(
+    seo.pageChanges.find((change) => change.status === "approved")?.id,
     "done",
   );
   await act(async () => button("More ideas").click());
   expect(page.askCusoForArticles).toHaveBeenCalledWith(undefined, false);
   await act(async () => button("Write an article").click());
   expect(page.askCusoForArticles).toHaveBeenCalledWith(undefined, true);
-  await act(async () => button("Write it").click());
+  await act(async () => button("Approve and write").click());
   expect(page.askCusoForArticles).toHaveBeenCalledWith(
     seo.articles[0].id,
     false,
@@ -533,4 +541,51 @@ it("shows a landing page that is live with its address, and no address field", a
 it("leaves the landing pages out while there are none", async () => {
   await render(actions({ ...seo, landingPages: [] }));
   expect(text()).not.toContain("Pages for competitor searches");
+});
+
+it("sends the approved changes to the saved site builder and says who got them", async () => {
+  const page = actions(seo);
+  await render(page);
+  await act(async () => button("Send 1 change to Dana").click());
+  expect(page.sendSeoChangesToBuilder).toHaveBeenCalledTimes(1);
+  expect(text()).toContain("Sent to Dana.");
+});
+
+it("shows Core's refusal when the send is not allowed, never a success", async () => {
+  const page = actions(seo, {
+    sendSeoChangesToBuilder: vi.fn(async () => "Already sent in the last hour"),
+  });
+  await render(page);
+  await act(async () => button("Send 1 change to Dana").click());
+  expect(text()).toContain("Already sent in the last hour");
+  expect(text()).not.toContain("Sent to Dana.");
+});
+
+it("asks who builds the site once a change is approved and none is saved", async () => {
+  const page = actions({
+    ...seo,
+    siteBuilder: { name: null, email: null, sentAt: null, shareUrl: "/s" },
+  });
+  await render(page);
+  const email = container.querySelector<HTMLInputElement>(
+    'input[name="builderEmail"]',
+  );
+  expect(email?.required).toBe(true);
+  expect(
+    [...container.querySelectorAll("button")].some((b) =>
+      b.textContent?.startsWith("Send "),
+    ),
+  ).toBe(false);
+});
+
+it("says what a live change did without calling fewer clicks a win", async () => {
+  await render(actions(seo));
+  const card = [...container.querySelectorAll("section")].find(
+    (section) =>
+      section.querySelector("h3")?.textContent === "What it did for you",
+  );
+  expect(card?.textContent).toContain(
+    "More people clicked through from Google in the 28 days after.",
+  );
+  expect(card?.textContent).toContain("compares the clicks after 8 Dec");
 });
