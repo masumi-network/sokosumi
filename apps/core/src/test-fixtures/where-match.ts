@@ -1,6 +1,6 @@
 /**
  * Evaluates the subset of a Prisma `where` that unit-test stores need:
- * equality, `in`, `lt`, `gte` and `OR`. Relation filters (`turn`) and
+ * equality, `in`, `lt`, `gte`, `not` and `OR`. Relation filters (`turn`) and
  * compound unique keys are left to the caller, so they always match here.
  */
 export function matchesWhere(
@@ -19,7 +19,13 @@ export function matchesWhere(
       typeof expected === "object" &&
       !(expected instanceof Date)
     ) {
-      const filter = expected as { in?: unknown[]; lt?: Date; gte?: Date };
+      const filter = expected as {
+        in?: unknown[];
+        lt?: Date;
+        gte?: Date;
+        not?: unknown;
+      };
+      if ("not" in filter) return actual !== filter.not;
       if (filter.in) return filter.in.includes(actual);
       if (filter.lt) return (actual as Date) < filter.lt;
       if (filter.gte) return (actual as Date) >= filter.gte;

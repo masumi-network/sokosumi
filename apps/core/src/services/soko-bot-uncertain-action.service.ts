@@ -6,7 +6,6 @@ import {
   settleAuthoritySpend,
 } from "@/lib/soko-bot/authority-spend";
 import { assessSokoBotIntentOutcome } from "@/services/soko-bot-outcome.service";
-import { TOOL_CALL_STALE_MS } from "@/services/soko-bot-runtime/execution-limits";
 
 /** What the owner says happened on the MCP server. */
 export const SOKO_BOT_UNCERTAIN_ACTION_OUTCOMES = [
@@ -17,27 +16,19 @@ export type SokoBotUncertainActionOutcome =
   (typeof SOKO_BOT_UNCERTAIN_ACTION_OUTCOMES)[number];
 
 /**
- * An MCP write that was sent, never confirmed, and whose dispatch has ended.
+ * An MCP write that was sent, never confirmed, and whose dispatch finished.
  * Only these have a person to ask: the server is the owner's own, and only
- * they can check it. The dispatch has ended when the runtime recorded the
- * failure (FAILED), or when the reservation is older than the stale window,
- * which outlasts the MCP call timeout, so its worker died mid-call. A PENDING
- * row inside that window may still be waiting on the server, and a COMPLETED
- * one got an answer; settling either could free a write that then lands.
+ * they can check it. The dispatch itself records FAILED/UNKNOWN with an
+ * `errorKind` when it ends. A PENDING row may still send, and so may a row
+ * the retry path aged into FAILED without one; a COMPLETED row got an answer.
+ * Settling any of those could free a write that then lands.
  */
-function settleableUncertainMcpWrite(): Prisma.SokoBotToolCallWhereInput {
-  return {
-    capability: "run_mcp_tool",
-    disposition: "UNKNOWN",
-    OR: [
-      { status: "FAILED" },
-      {
-        status: "PENDING",
-        updatedAt: { lt: new Date(Date.now() - TOOL_CALL_STALE_MS) },
-      },
-    ],
-  };
-}
+const SETTLEABLE_UNCERTAIN_MCP_WRITE = {
+  capability: "run_mcp_tool",
+  status: "FAILED",
+  disposition: "UNKNOWN",
+  errorKind: { not: null },
+} satisfies Prisma.SokoBotToolCallWhereInput;
 
 const LIST_LIMIT = 20;
 // shortcut: no index covers UNKNOWN receipts by bot, so the bot-wide list reads
@@ -78,7 +69,7 @@ export async function listUncertainSokoBotActions(
 ) {
   const rows = await prisma.sokoBotToolCall.findMany({
     where: {
-      ...settleableUncertainMcpWrite(),
+      ...SETTLEABLE_UNCERTAIN_MCP_WRITE,
       ...(turnId
         ? { turnId, turn: { sokoBotId } }
         : {
@@ -108,7 +99,7 @@ export function resolveUncertainSokoBotAction(
   return serializableTransaction(async (tx) => {
     const open = {
       id: actionId,
-      ...settleableUncertainMcpWrite(),
+      ...SETTLEABLE_UNCERTAIN_MCP_WRITE,
       turn: { sokoBotId },
     } satisfies Prisma.SokoBotToolCallWhereInput;
     const row = await tx.sokoBotToolCall.findFirst({

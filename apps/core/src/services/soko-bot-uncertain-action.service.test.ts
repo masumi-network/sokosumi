@@ -23,7 +23,6 @@ vi.mock("@/services/soko-bot-outcome.service", () => ({
   assessSokoBotIntentOutcome: assess,
 }));
 
-import { TOOL_CALL_STALE_MS } from "@/services/soko-bot-runtime/execution-limits";
 import {
   listUncertainSokoBotActions,
   resolveUncertainSokoBotAction,
@@ -45,6 +44,7 @@ function receipt(overrides: Record<string, unknown> = {}) {
     disposition: "UNKNOWN",
     verification: "NONE",
     operationKey: "op-1",
+    errorKind: "McpCallOutcomeUnknownError",
     input: { server: "Linear", tool: "create_issue", arguments: {} },
     createdAt,
     updatedAt: new Date(),
@@ -133,24 +133,15 @@ describe("uncertain MCP writes the owner settles", () => {
     expect(assess).toHaveBeenCalledWith(expect.anything(), TURN_ID);
   });
 
-  it("settles an abandoned dispatch once it is older than the stale window", async () => {
-    seed(
-      receipt({
-        status: "PENDING",
-        updatedAt: new Date(Date.now() - TOOL_CALL_STALE_MS - 1_000),
-      }),
-    );
-    db.spend.rows[0]!.status = "RESERVED";
-
-    expect(await listUncertainSokoBotActions(BOT_ID)).toEqual([action]);
-    expect(
-      await resolveUncertainSokoBotAction(BOT_ID, ID, "DID_NOT_RUN"),
-    ).toMatchObject({ outcome: "DID_NOT_RUN" });
-    expect(db.spend.rows[0]).toMatchObject({ status: "RELEASED" });
-  });
-
   it.each([
     ["still in flight", { status: "PENDING" }],
+    [
+      "in flight long past the stale window",
+      { status: "PENDING", updatedAt: new Date(0) },
+    ],
+    // The retry path ages a reservation into FAILED without a dispatch
+    // result; its worker may still send.
+    ["aged into FAILED by a retry", { errorKind: null }],
     ["answered by the server", { status: "COMPLETED" }],
     ["already settled", { status: "FAILED", disposition: "REJECTED" }],
     ["not an MCP write", { capability: "send_email" }],
