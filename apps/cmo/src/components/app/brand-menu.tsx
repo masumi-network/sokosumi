@@ -23,7 +23,7 @@ import { hostOf } from "../brand-profile";
 import { BusinessMark, businessDisplayName } from "../business-mark";
 import { ViewLink } from "./view-link";
 
-/** What Cuso works from and on: the brand's own pages, previously behind the brand's name, now grouped in Tools. */
+/** What Cuso works from and on: the brand's own pages, grouped in Tools. */
 const GROUPS = [
   {
     title: "Brand",

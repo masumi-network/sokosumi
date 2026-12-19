@@ -182,7 +182,7 @@ import type {
   ManagedGoogleAction,
   ManagedGoogleState,
 } from "../lib/managed-google";
-import { type PolledOverview, withoutHeldMonth } from "../lib/month";
+import type { PolledOverview } from "../lib/month";
 import type { PageContext } from "../lib/page-context";
 import {
   readSkippedSteps,
@@ -1012,17 +1012,13 @@ export interface LoadAppOptions {
  */
 export async function loadApp(
   projectId: string,
-  options?: string | LoadAppOptions,
+  options: LoadAppOptions = {},
 ): Promise<{
   overview: PolledOverview | null;
   messages?: CusoMessage[];
   work?: ChatWork[];
 }> {
-  const opts: LoadAppOptions =
-    typeof options === "string"
-      ? { calendarRevision: options, view: "chat" }
-      : (options ?? { view: "chat" });
-  const view = opts.view ?? "chat";
+  const view = options.view ?? "chat";
   const wantChat = view === "chat";
   const wantMessages = view === "chat" || view === "brain";
   const core = await requireCore();
@@ -1033,37 +1029,24 @@ export async function loadApp(
       : Promise.resolve(undefined),
   ]);
   if (shellRes.response?.status === 404) {
-    // Mixed-version deploy compatibility: old Core does not serve `/shell` yet,
-    // so fall back to the legacy monolithic overview endpoint instead of
-    // dropping the poll.
-    const legacy = await overviewOf(core, projectId);
-    if (!legacy) return { overview: null, messages: [], work: [] };
-    const [polled, messages] = await Promise.all([
-      withoutHeldMonth(legacy, opts.calendarRevision),
-      wantMessages || legacy.botStatus === "RUNNING"
-        ? messagesFor(core, legacy).catch(() => undefined)
-        : Promise.resolve(undefined),
-    ]);
-    return {
-      overview: polled,
-      ...(messages !== undefined ? { messages } : {}),
-      ...(work !== undefined ? { work } : {}),
-    };
+    return { overview: null, messages: [], work: [] };
   }
   if (!shellRes.data) throw new Error("Could not load CMO");
   const shell = await withSkipped(shellRes.data.data);
 
   const calendarChanged =
-    !opts.calendarRevision || shell.calendarRevision !== opts.calendarRevision;
+    !options.calendarRevision ||
+    shell.calendarRevision !== options.calendarRevision;
   const updatesChanged =
     (view === "chat" || view === "results") &&
-    (!opts.updatesRevision || shell.updatesRevision !== opts.updatesRevision);
+    (!options.updatesRevision ||
+      shell.updatesRevision !== options.updatesRevision);
   const shellBrainAt = shell.brandBrainUpdatedAt
     ? new Date(shell.brandBrainUpdatedAt).toISOString()
     : null;
   const brainChanged =
-    opts.brandBrainUpdatedAt !== undefined &&
-    shellBrainAt !== opts.brandBrainUpdatedAt;
+    options.brandBrainUpdatedAt !== undefined &&
+    shellBrainAt !== options.brandBrainUpdatedAt;
   const fetchMessages = wantMessages || shell.botStatus === "RUNNING";
 
   const [calendarRes, updatesRes, messages, fullForBrain] = await Promise.all([
@@ -1091,10 +1074,10 @@ export async function loadApp(
   // delivered; never mark skipped off-tab slices or failed reads as current.
   const deliveredCalendarRevision = calendar
     ? calendar.calendarRevision
-    : opts.calendarRevision;
+    : options.calendarRevision;
   const deliveredUpdatesRevision = updates
     ? updates.updatesRevision
-    : opts.updatesRevision;
+    : options.updatesRevision;
   const {
     calendarRevision: _shellCalendarRevision,
     updatesRevision: _shellUpdatesRevision,
@@ -1143,8 +1126,8 @@ export async function loadApp(
       ? { brandBrain: fullForBrain.brandBrain }
       : brainChanged
         ? {
-            brandBrainUpdatedAt: opts.brandBrainUpdatedAt
-              ? new Date(opts.brandBrainUpdatedAt)
+            brandBrainUpdatedAt: options.brandBrainUpdatedAt
+              ? new Date(options.brandBrainUpdatedAt)
               : null,
           }
         : {}),

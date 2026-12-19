@@ -74,18 +74,6 @@ export async function monthRevision(
   ).join("");
 }
 
-/** Leaves the month out when the page already holds the `known` one. */
-export async function withoutHeldMonth(
-  overview: CmoOverview,
-  known: string | undefined,
-): Promise<PolledOverview> {
-  const revision = await monthRevision(overview);
-  if (revision !== known) return { ...overview, monthRevision: revision };
-  const rest: PolledOverview = { ...overview, monthRevision: revision };
-  for (const key of MONTH_KEYS) delete rest[key];
-  return rest;
-}
-
 /** The whole overview: a poll's slices where it sent them, else the held ones. */
 export function withHeldMonth(
   polled: PolledOverview,
