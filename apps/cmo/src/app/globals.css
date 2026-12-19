@@ -8393,6 +8393,34 @@ button.week-more {
       color: var(--primary-foreground);
     }
   }
+
+  /* Beside the docked chat a day can be narrower than its date chip. The
+     date shrinks, today is the underline the phone uses, and the empty-day
+     note cuts off inside the cell. */
+  @container (max-width: 72px) {
+    .week .week-day .week-date b {
+      padding-inline: 1px;
+      font-size: 1rem;
+      line-height: 1.5rem;
+    }
+
+    .week .week-day button.week-date .week-label {
+      display: none;
+    }
+
+    .week-today button.week-date b {
+      text-decoration: underline;
+      text-decoration-thickness: 2px;
+      text-underline-offset: 3px;
+    }
+
+    .week-none,
+    .week-generating {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
 }
 
 /* The month as one bar. */
