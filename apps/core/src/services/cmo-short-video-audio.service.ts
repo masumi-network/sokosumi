@@ -40,6 +40,14 @@ import { runFfmpeg } from "@/lib/ffmpeg";
 import type { FileActor } from "@/lib/files/actor";
 import { readStudioBlobToken, studioPut } from "@/lib/image-studio/blob-store";
 import {
+  BRAND_MUSIC_BED_COUNT,
+  brandMusicBedV2Path,
+  brandMusicLastPath,
+  brandMusicMood,
+  brandMusicPrompt,
+  nextBrandMusicSlot,
+} from "@/lib/image-studio/brand-music";
+import {
   downloadMedia,
   fetchQueueResult,
   fetchQueueStatus,
@@ -66,7 +74,7 @@ const LYRIA_MUSIC_COST_USD = TALKING_VIDEO_PRICE.musicUsd;
 const LYRIA_MUSIC_TIMEOUT_MS = 45_000;
 const MAX_BRAND_MUSIC_BYTES = 25 * 1024 * 1024;
 
-const inFlightMusicByProject = new Map<string, Promise<Buffer | null>>();
+const inFlightMusicByPath = new Map<string, Promise<Buffer | null>>();
 
 function raceWithAbort<T>(
   promise: Promise<T>,
@@ -389,22 +397,97 @@ export async function loadHarnessBrandVideos(input: {
   return videoAssets;
 }
 
+async function lastBrandMusicSlot(projectId: string): Promise<number | null> {
+  try {
+    const bytes = await readStoredAssetBytes(
+      brandMusicLastPath(projectId),
+      200,
+    );
+    if (!bytes) return null;
+    const slot: unknown = JSON.parse(Buffer.from(bytes).toString("utf8")).slot;
+    return typeof slot === "number" ? slot : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Ensures a project has a cached instrumental Lyria2 background music bed
- * stored once in private Studio Blob storage for Short Video Piece Harness
- * Reels. Deduplicates concurrent callers per project and fails open to `null`
- * so a transient Lyria2 error never delays or breaks a Reel.
+ * The music bed for a Project's next Reel. With the brand's voice it is one
+ * of a few beds in the brand's mood, the one after the bed the last Reel
+ * used, made on first use and kept in private Studio Blob storage. Without
+ * it, or with `CMO_VIDEO_MUSIC` off, it is the one fixed bed every Project
+ * used to share. Fails open to an older bed and then to `null`, so music
+ * never delays or breaks a Reel.
  */
 export async function ensureBrandMusicBedForProject(input: {
   projectId: string;
   signal?: AbortSignal;
   ledger?: CreativeBudgetLedger;
+  brand?: { voiceTone?: string | null };
 }): Promise<Buffer | null> {
   if (input.signal?.aborted) return null;
   const token = readStudioBlobToken();
   if (!token) return null;
+  const fixed = () =>
+    ensureMusicBed(input, {
+      token,
+      pathname: brandMusicBedPath(input.projectId),
+      music: buildTalkingVideoMusicInput(),
+    });
+  if (!input.brand || getEnv().CMO_VIDEO_MUSIC !== "on") return fixed();
 
-  const pathname = brandMusicBedPath(input.projectId);
+  const mood = brandMusicMood(input.brand.voiceTone);
+  const slot = nextBrandMusicSlot(await lastBrandMusicSlot(input.projectId));
+  const bed = await ensureMusicBed(input, {
+    token,
+    pathname: brandMusicBedV2Path(input.projectId, mood, slot),
+    music: {
+      ...buildTalkingVideoMusicInput(),
+      prompt: brandMusicPrompt(mood, slot),
+    },
+  });
+  if (bed) {
+    await studioPut(
+      brandMusicLastPath(input.projectId),
+      Buffer.from(JSON.stringify({ slot })),
+      {
+        access: "private",
+        token,
+        addRandomSuffix: false,
+        allowOverwrite: true,
+        contentType: "application/json",
+        abortSignal: AbortSignal.timeout(10_000),
+      },
+    ).catch(() => undefined);
+    return bed;
+  }
+  if (input.signal?.aborted) return null;
+  // This bed could not be made: an earlier bed of the brand's, then the old shared one.
+  for (let other = 0; other < BRAND_MUSIC_BED_COUNT; other += 1) {
+    if (other === slot) continue;
+    const kept = await readStoredAssetBytes(
+      brandMusicBedV2Path(input.projectId, mood, other),
+      MAX_BRAND_MUSIC_BYTES,
+    ).catch(() => null);
+    if (kept?.byteLength) return Buffer.from(kept);
+  }
+  const old = await readStoredAssetBytes(
+    brandMusicBedPath(input.projectId),
+    MAX_BRAND_MUSIC_BYTES,
+  ).catch(() => null);
+  return old?.byteLength ? Buffer.from(old) : null;
+}
+
+/** One stored music bed: read when it exists, else made, paid from the ledger and stored. */
+async function ensureMusicBed(
+  input: {
+    projectId: string;
+    signal?: AbortSignal;
+    ledger?: CreativeBudgetLedger;
+  },
+  bed: { token: string; pathname: string; music: Record<string, unknown> },
+): Promise<Buffer | null> {
+  const { token, pathname } = bed;
   try {
     const existing = await readStoredAssetBytes(
       pathname,
@@ -435,7 +518,7 @@ export async function ensureBrandMusicBedForProject(input: {
 
   if (!getEnv().FAL_KEY || input.signal?.aborted) return null;
 
-  const pending = inFlightMusicByProject.get(input.projectId);
+  const pending = inFlightMusicByPath.get(pathname);
   if (pending) return raceWithAbort(pending, input.signal);
 
   if (input.ledger && input.ledger.remainingUsd() < LYRIA_MUSIC_COST_USD) {
@@ -449,7 +532,7 @@ export async function ensureBrandMusicBedForProject(input: {
     try {
       const submitted = await submitToQueue({
         model: TALKING_VIDEO_MUSIC_ENDPOINT,
-        input: buildTalkingVideoMusicInput(),
+        input: bed.music,
         webhookUrl: null,
       });
       if (submitted.kind !== "queued") return null;
@@ -518,11 +601,11 @@ export async function ensureBrandMusicBedForProject(input: {
           Math.round(performance.now() - started),
         );
       }
-      inFlightMusicByProject.delete(input.projectId);
+      inFlightMusicByPath.delete(pathname);
     }
   })();
 
-  inFlightMusicByProject.set(input.projectId, task);
+  inFlightMusicByPath.set(pathname, task);
   const result = await task;
   return input.signal?.aborted ? null : result;
 }

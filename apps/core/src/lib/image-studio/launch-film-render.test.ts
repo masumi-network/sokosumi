@@ -5,7 +5,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { runFfmpeg } from "@/lib/ffmpeg";
 import {
   LAUNCH_MAX_PART_BYTES,
+  LAUNCH_SECTIONS,
   type LaunchScene,
+  type LaunchSpans,
   launchPartName,
 } from "./launch-film";
 import {
@@ -13,13 +15,18 @@ import {
   LAUNCH_SCENE_CSP,
   renderLaunchPart,
 } from "./launch-film-render";
+import { verifyVideoMaster } from "./video-review";
 
 vi.mock("@/lib/ffmpeg", () => ({ runFfmpeg: vi.fn() }));
 vi.mock("./creative-harness-renderer", () => ({
   loadFallbackFontRule: async () => "",
 }));
 vi.mock("./talking-video-edit", () => ({ videoMusicMix: () => [] }));
-vi.mock("./video-review", () => ({ verifyVideoMaster: async () => undefined }));
+vi.mock("./video-review", () => ({ verifyVideoMaster: vi.fn() }));
+vi.mock("./music-beat", async (original) => ({
+  ...(await original<typeof import("./music-beat")>()),
+  decodeForBeats: async () => new Float32Array(4000),
+}));
 
 const scene: LaunchScene = {
   id: "s0",
@@ -77,6 +84,7 @@ function fakeBrowser() {
 
 beforeEach(() => {
   vi.mocked(runFfmpeg).mockReset();
+  vi.mocked(verifyVideoMaster).mockReset().mockResolvedValue(undefined);
 });
 
 describe("a launch scene's page", () => {
@@ -206,5 +214,47 @@ describe("assembleLaunchFilm", () => {
     const { timeoutMs } = vi.mocked(runFfmpeg).mock.calls[0]![1];
     expect(timeoutMs).toBeLessThanOrEqual(60_000);
     expect(timeoutMs).toBeGreaterThan(50_000);
+  });
+
+  it("gives the designed sound at most 20 s and falls back to the plain mix when its master is bad", async () => {
+    const spans = Object.fromEntries(
+      LAUNCH_SECTIONS.map((section, index) => [
+        section,
+        { start: index * 0.5, end: index * 0.5 + 0.5 },
+      ]),
+    ) as LaunchSpans;
+    const fallback = vi.fn();
+    const muxes: { sounds: boolean; timeoutMs: number }[] = [];
+    vi.mocked(runFfmpeg).mockImplementation(async (args, options) => {
+      if (args.at(-1) !== "film.mp4") return;
+      muxes.push({
+        sounds: args.includes("sounds.wav"),
+        timeoutMs: options.timeoutMs!,
+      });
+      await writeFile(join(options.cwd, "film.mp4"), "film");
+    });
+    vi.mocked(verifyVideoMaster).mockRejectedValueOnce(
+      new Error("The master has 70 frames, not 72"),
+    );
+    const film = await assembleLaunchFilm({
+      scenes,
+      seconds: 3,
+      parts: async () => new Uint8Array([7]),
+      takes: {},
+      voice: new Uint8Array([1]),
+      music: new Uint8Array([2]),
+      sound: { spans, onFallback: fallback },
+      timeoutMs: 120_000,
+    });
+    expect(Buffer.from(film).toString()).toBe("film");
+    expect(muxes.map((mux) => mux.sounds)).toEqual([true, false]);
+    expect(muxes[0]!.timeoutMs).toBeLessThanOrEqual(20_000);
+    expect(muxes[1]!.timeoutMs).toBeGreaterThan(90_000);
+    expect(fallback).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expect.stringContaining("70 frames"),
+      }),
+    );
+    expect(verifyVideoMaster).toHaveBeenCalledTimes(2);
   });
 });

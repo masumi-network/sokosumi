@@ -2,6 +2,7 @@ import { commercialVideoBriefSchema } from "@sokosumi/soko-bot";
 import { TALKING_VIDEO_PRICE } from "@sokosumi/utils";
 import { z } from "zod";
 import { launchPlanSchema } from "./launch-film";
+import { launchMusicSchema } from "./launch-film-score";
 import { videoModel } from "./video-catalog";
 import {
   creditsPerVideo,
@@ -157,6 +158,8 @@ export const filmSchema = z.object({
   takes: z.array(takeSchema).min(1).max(8),
   /** Set by prep when this commercial is to be a launch film; absent, it is the ordinary edit. */
   launch: launchPlanSchema.optional(),
+  /** The music a launch film asked for and what it costs; never part of the film's credits. */
+  launchMusic: launchMusicSchema.optional(),
   /** Set once the finished film was watched: what held it back from posting, or null. */
   review: z.object({ blocked: z.string().nullable() }).optional(),
 });

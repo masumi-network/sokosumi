@@ -19,6 +19,17 @@
  *                          production does
  * FILM_RECUT               a finished run folder: only cut its film again from
  *                          its saved scenes, parts and voice (no model spend)
+ * FILM_MUSIC               the music file; default: FILM_FROM/music.wav. Make
+ *                          one at the launch tempo with pnpm cmo:music-lab
+ * FILM_MUSIC_SCORE         the score-N.json beside a score made for this film
+ *                          (pnpm cmo:music-lab with MUSIC_FILM, MUSIC_SCORE):
+ *                          the cut checks the score against the times it was
+ *                          written to and lays it by them, as production does
+ * FILM_SOUND               "off" directs and cuts as CMO_VIDEO_MUSIC=off: cuts to the voice, plain mix
+ *
+ * Beside the film it writes sound.txt (every cut against the measured beat,
+ * loudness, voice against music) and mix.png (the mix with parts, beats and
+ * cuts drawn on it).
  */
 
 import { execFileSync } from "node:child_process";
@@ -41,6 +52,7 @@ import {
   type LaunchTake,
   launchBrief,
   launchPartsNeeded,
+  launchSectionSpans,
   newLaunchState,
   noLaunchSpend,
   readLaunchState,
@@ -49,9 +61,11 @@ import {
 import { advanceLaunchFilm } from "@/lib/image-studio/launch-film-director";
 import {
   assembleLaunchFilm,
+  type LaunchSoundPlan,
   type LaunchTakes,
   launchPageStrips,
 } from "@/lib/image-studio/launch-film-render";
+import { launchMusicSchema } from "@/lib/image-studio/launch-film-score";
 import { writeLaunchScript } from "@/lib/image-studio/launch-film-script";
 import { withBrowser } from "@/lib/site-capture";
 import { speakVoiceover } from "@/lib/soko-bot/voiceover";
@@ -59,6 +73,7 @@ import {
   CREATIVE_HARNESS_MODEL_ID,
   CreativeBudgetLedger,
 } from "@/services/cmo-creative-harness.service";
+import { writeSoundReport } from "./cmo-film-sound-report";
 
 const from = process.env.FILM_FROM ?? "";
 const out = process.env.FILM_OUT ?? join(from, "launch");
@@ -66,6 +81,14 @@ const model = process.env.FILM_MODEL ?? CREATIVE_HARNESS_MODEL_ID;
 const maxUsd = Number(process.env.FILM_MAX_USD ?? 5);
 const invocationMs = Number(process.env.FILM_INVOCATION_SECONDS ?? 275) * 1000;
 const recut = process.env.FILM_RECUT;
+const musicFile = process.env.FILM_MUSIC ?? join(from, "music.wav");
+const designed = process.env.FILM_SOUND !== "off";
+const scoreTimes = process.env.FILM_MUSIC_SCORE
+  ? launchMusicSchema.parse(
+      JSON.parse(readFileSync(process.env.FILM_MUSIC_SCORE, "utf8")).music,
+    ).times
+  : undefined;
+const PLAN_NAME = "plan.json";
 
 function folderStore(dir: string): LaunchStore {
   return {
@@ -137,23 +160,53 @@ it.skipIf(!from)("launch film lab", { timeout: 3_600_000 }, async () => {
   }
 
   /** Cuts the film in `work` from its parts and voice, with a frame for every second beside it. */
-  const cut = async (scenes: LaunchScene[]): Promise<string> => {
+  const cut = async (
+    scenes: LaunchScene[],
+    plan: LaunchPlan | null,
+  ): Promise<string> => {
     const parts = new Map<string, Uint8Array>();
     for (const part of launchPartsNeeded(scenes))
       parts.set(part.name, (await store.get(part.name))!);
     const startedAt = Date.now();
+    const voice = (await store.get(LAUNCH_VOICE_NAME))!;
+    const music = existsSync(musicFile) ? readFileSync(musicFile) : null;
+    const spans = plan ? launchSectionSpans(plan.script, plan.words) : null;
+    let sound: LaunchSoundPlan | null = null;
+    let fallback = "";
     const film = await assembleLaunchFilm({
       scenes,
       seconds,
       parts,
       takes,
-      voice: (await store.get(LAUNCH_VOICE_NAME))!,
-      music: existsSync(join(from, "music.wav"))
-        ? readFileSync(join(from, "music.wav"))
-        : null,
+      voice,
+      music,
+      ...(designed && spans
+        ? {
+            sound: {
+              spans,
+              ...(scoreTimes ? { score: scoreTimes } : {}),
+              onPlan: (made) => {
+                sound = made;
+              },
+              onFallback: (error) => {
+                fallback = `; designed sound failed, plain mix used: ${error instanceof Error ? error.message.slice(0, 300) : error}`;
+              },
+            },
+          }
+        : {}),
     });
-    const line = `final cut: ${Date.now() - startedAt}ms, ${film.byteLength} bytes`;
+    const line = `final cut: ${Date.now() - startedAt}ms, ${film.byteLength} bytes, ${sound ? "designed sound" : "plain mix"}${fallback}`;
     writeFileSync(join(work, "film.mp4"), film);
+    const report = await writeSoundReport({
+      work,
+      scenes,
+      seconds,
+      spans,
+      plan: sound,
+      voice,
+      music,
+    });
+    console.log(report.join("\n"));
     execFileSync(process.env.FFMPEG_PATH ?? "ffmpeg", [
       "-v",
       "error",
@@ -171,7 +224,15 @@ it.skipIf(!from)("launch film lab", { timeout: 3_600_000 }, async () => {
   if (recut) {
     const state = await readLaunchState(store);
     if (state?.status !== "ready") throw new Error("That run has no film");
-    console.log(await cut(state.scenes));
+    const kept = await store.get(PLAN_NAME);
+    console.log(
+      await cut(
+        state.scenes,
+        kept
+          ? (JSON.parse(Buffer.from(kept).toString("utf8")) as LaunchPlan)
+          : null,
+      ),
+    );
     return;
   }
 
@@ -204,6 +265,7 @@ it.skipIf(!from)("launch film lab", { timeout: 3_600_000 }, async () => {
     words: written.words,
     brief,
   };
+  writeFileSync(join(work, PLAN_NAME), JSON.stringify(plan));
   note(`script: ${JSON.stringify(written.script)}`);
   note(`voice ends at ${written.words.at(-1)!.end.toFixed(2)}s`);
   await saveLaunchState(store, newLaunchState(spend, Date.now()));
@@ -236,6 +298,7 @@ it.skipIf(!from)("launch film lab", { timeout: 3_600_000 }, async () => {
       deadlineMs: startedAt + invocationMs,
       maxUsd,
       model,
+      onBeat: designed,
     });
     peakMb = Math.max(peakMb, megabytes());
     if (!state) throw new Error("The film's state is gone");
@@ -254,7 +317,7 @@ it.skipIf(!from)("launch film lab", { timeout: 3_600_000 }, async () => {
       note(
         `scenes: ${state.scenes.map((scene) => `${scene.id}(${scene.kind} ${scene.durationSec}s)`).join(", ")}`,
       );
-      note(await cut(state.scenes));
+      note(await cut(state.scenes, plan));
       note(
         `peak rss of this process ${Math.max(peakMb, megabytes())}MB (browser and ffmpeg are separate processes)`,
       );

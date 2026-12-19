@@ -979,17 +979,20 @@ export function videoMusicMix({
   music,
   seconds,
   hasVoice,
+  volume = hasVoice ? MUSIC_VOLUME : MUSIC_UNDER_WORDS_VOLUME,
 }: {
   voice: string;
   music: string;
   seconds: number;
   hasVoice: boolean;
+  /** Share of full volume; music mastered loud is laid lower than a bed. */
+  volume?: number;
 }): string[] {
   const fadeFrom = Math.max(0, seconds - MUSIC_FADE_SECONDS);
   // FFmpeg 6 can hang after muxing a looped input. Loop decoded samples for at most one edit.
   const trim = `aloop=loop=-1:size=${Math.ceil(44100 * seconds)},atrim=duration=${seconds.toFixed(3)},afade=t=out:st=${fadeFrom.toFixed(3)}:d=${MUSIC_FADE_SECONDS}`;
   return [
-    `[${music}]${STEREO},volume=${hasVoice ? MUSIC_VOLUME : MUSIC_UNDER_WORDS_VOLUME},${trim}[${hasVoice ? "score" : "bed"}]`,
+    `[${music}]${STEREO},volume=${volume},${trim}[${hasVoice ? "score" : "bed"}]`,
     ...(hasVoice
       ? [
           `[${voice}]asplit=2[dialogue][key]`,
