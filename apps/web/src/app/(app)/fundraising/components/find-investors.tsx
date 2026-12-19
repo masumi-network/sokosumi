@@ -120,7 +120,8 @@ export function FindInvestors({ pipeline }: { pipeline: FundraisingPipeline }) {
           aria-hidden
           className="text-muted-foreground size-4 shrink-0"
         />
-        <h3 className="truncate text-sm font-medium">
+        {/* The hint gives way first: the title stays whole wherever the hint shows. */}
+        <h3 className="truncate text-sm font-medium sm:shrink-0">
           {rows.length ? t("titleCount", { count: rows.length }) : t("title")}
         </h3>
         {rows.length ? (
