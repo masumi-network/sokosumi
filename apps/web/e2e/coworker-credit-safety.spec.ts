@@ -2,6 +2,7 @@ import { expect } from "@playwright/test";
 
 import {
   collectPageErrors,
+  expectNoSidewaysScroll,
   seedCoworkerCreditSafety,
   test,
   touchBelowDesktop,
@@ -27,22 +28,13 @@ test("renders Task spend approval bar, Masumi dispute strip, and third-party com
     });
   const errors = collectPageErrors(page);
 
-  const assertNoHorizontalOverflow = async (label: string) => {
-    const overflow = await page.evaluate(
-      () =>
-        document.documentElement.scrollWidth >
-        document.documentElement.clientWidth,
-    );
-    expect(overflow, `${name} ${label}: horizontal overflow`).toBe(false);
-  };
-
   await page.goto(`/tasks/${approvalTaskId}`);
   await rejectNonEssentialCookies(page);
   const bar = page.getByRole("region", {
     name: "Coworker spend approval",
   });
   await expect(bar).toBeVisible();
-  await assertNoHorizontalOverflow("approval-bar");
+  await expectNoSidewaysScroll(page);
 
   const moreButton = bar.getByRole("button", {
     name: "More approval options",
@@ -64,7 +56,7 @@ test("renders Task spend approval bar, Masumi dispute strip, and third-party com
     name: "Masumi payment dispute window",
   });
   await expect(strip).toBeVisible();
-  await assertNoHorizontalOverflow("dispute-strip");
+  await expectNoSidewaysScroll(page);
 
   const disputeButton = strip.getByRole("button", {
     name: "Request dispute",
@@ -83,7 +75,15 @@ test("renders Task spend approval bar, Masumi dispute strip, and third-party com
   await disputeDialog.getByRole("button", { name: "Cancel" }).click();
   await expect(disputeDialog).toBeHidden();
 
-  await page.goto("/tasks?create=true");
+  await page.goto("/tasks");
+  await expect(page.getByRole("heading", { name: "Backlog" })).toBeVisible();
+  const fab = page.getByRole("button", { name: "Create task" });
+  if (await fab.isVisible()) await fab.click();
+  else {
+    const showSidebar = page.getByRole("button", { name: "Show sidebar" });
+    if (await showSidebar.isVisible()) await showSidebar.click();
+    await page.getByRole("button", { name: "New task" }).click();
+  }
   const newTaskDialog = page.getByRole("dialog", { name: "New task" });
   await expect(newTaskDialog).toBeVisible();
   await newTaskDialog.getByRole("combobox", { name: /^Assignee:/ }).click();
@@ -100,7 +100,7 @@ test("renders Task spend approval bar, Masumi dispute strip, and third-party com
   await expect(autoApprove).toBeDisabled();
   await capField.fill("15");
   await expect(autoApprove).toBeEnabled();
-  await assertNoHorizontalOverflow("composer-safety");
+  await expectNoSidewaysScroll(page);
 
   expect(errors, `${name}: unexpected page errors`).toEqual([]);
 });

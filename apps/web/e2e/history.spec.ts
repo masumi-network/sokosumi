@@ -2,6 +2,7 @@ import { expect } from "@playwright/test";
 
 import {
   collectPageErrors,
+  expectNoSidewaysScroll,
   seedTransaction,
   test,
   touchBelowDesktop,
@@ -38,12 +39,7 @@ test("a search with no match offers to clear it", async ({
   await expect(page).not.toHaveURL(/[?&]q=/);
   await expect(page.getByRole("main").getByRole("list").first()).toBeVisible();
 
-  const overflow = await page.evaluate(
-    () =>
-      document.documentElement.scrollWidth -
-      document.documentElement.clientWidth,
-  );
-  expect(overflow, `/history overflows by ${overflow}px`).toBe(0);
+  await expectNoSidewaysScroll(page);
   expect(errors).toEqual([]);
 });
 

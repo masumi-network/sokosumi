@@ -141,7 +141,7 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.web != 'false' }}
     runs-on: ubuntu-latest
-    container: mcr.microsoft.com/playwright:v1.65.2-noble
+    container: mcr.microsoft.com/playwright:v1.66.1-noble
     timeout-minutes: 15
     continue-on-error: true
     steps:
