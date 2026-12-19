@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 
 import { test as base, expect, type Page } from "@playwright/test";
 
+import { rejectNonEssentialCookies } from "./sign-up.ts";
+
 // Load the Node seed at runtime so Web's ES2017 compiler skips database sources.
 const seedModule = "../../../scripts/agent-db/seed-auth-fixtures.mjs";
 
@@ -182,6 +184,47 @@ export async function createSeededMailbox() {
       return code!;
     },
   };
+}
+
+/** Signs up a new Organization via the seeded mailbox so setup creates credits, the invite link and the pre-approved vendor grant. */
+export async function signUpWithSeededOrganization(
+  page: Page,
+  baseURL: string,
+  size: string,
+) {
+  const mailbox = await createSeededMailbox();
+  await page.goto(`${baseURL}/signin`);
+  await rejectNonEssentialCookies(page);
+  await page.getByRole("link", { name: "Register" }).click();
+  await page.waitForURL((url) => /\/signup/.test(url.pathname));
+  await page
+    .getByRole("main")
+    .getByRole("heading", { name: "Create your account" })
+    .waitFor();
+  await page.getByRole("textbox", { name: "Email" }).fill(mailbox.address);
+  await page.getByRole("button", { name: "Continue with email" }).click();
+  await page.getByRole("textbox", { name: "First name" }).fill("Ada");
+  await page.getByRole("textbox", { name: "Last name" }).fill(size);
+  await page
+    .getByRole("textbox", { name: "Code from the email" })
+    .pressSequentially(await mailbox.nextCode());
+  await page.getByRole("button", { name: "Register" }).click();
+  await page.waitForURL((url) => /\/setup$/.test(url.pathname));
+  await page.getByRole("radio", { name: /Organization/ }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  const dialog = page.getByRole("dialog", { name: "Create organization" });
+  await dialog.getByRole("textbox", { name: "Name" }).fill("Ada Test Studio");
+  await dialog.getByRole("textbox", { name: "Website" }).fill("example.com");
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await dialog.getByRole("heading", { name: "Your logo" }).waitFor();
+  await dialog
+    .getByRole("button", { name: /^(Skip for now|Continue)$/ })
+    .click();
+  await dialog.getByRole("button", { name: "Finish setup" }).click();
+  await dialog.getByRole("button", { name: "Go to workspace" }).click();
+  await page.waitForURL((url) => /\/setup\/assistant$/.test(url.pathname));
+  await page.getByRole("link", { name: "Later" }).click();
+  await page.waitForURL((url) => /^(\/|\/chat)$/.test(url.pathname));
 }
 
 /** The hireable Agent in the catalog. Call before anything reads the catalog. */
