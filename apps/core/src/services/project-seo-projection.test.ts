@@ -4260,3 +4260,125 @@ it("shows the worker's audit plan with a step that names an action of the same r
     ),
   ).toHaveLength(1);
 });
+
+it("surfaces failure and cancellation copy instead of scope-frozen text on terminal analyses", () => {
+  const input = fixture();
+  const failedId = randomUUID();
+  const hiddenFailedId = randomUUID();
+  const canceledId = randomUUID();
+  const failedIngestionId = randomUUID();
+  const runningId = randomUUID();
+  const failedTaskId = randomUUID();
+  const canceledTaskId = randomUUID();
+  const hiddenFailedTaskId = randomUUID();
+  const failedIngestionTaskId = randomUUID();
+  const runningTaskId = randomUUID();
+  const baseAnalysis = {
+    projectId: input.project.id,
+    auditId: null,
+    scopeId: null,
+    scopeVersion: 0,
+    idempotencyKey: "k",
+    requestHash: "h",
+    kind: "audit_full",
+    pageIds: input.scope.pageIds,
+    requestedBy: "user-1",
+    request: {},
+    failureReason: null,
+    updatedAt: now,
+  };
+  input.analyses = [
+    {
+      ...baseAnalysis,
+      id: failedId,
+      status: "failed",
+      taskId: failedTaskId,
+      createdAt: new Date("2026-11-05T12:00:00Z"),
+    },
+    {
+      ...baseAnalysis,
+      id: hiddenFailedId,
+      status: "failed",
+      taskId: hiddenFailedTaskId,
+      createdAt: new Date("2026-11-04T12:00:00Z"),
+    },
+    {
+      ...baseAnalysis,
+      id: canceledId,
+      status: "canceled",
+      taskId: canceledTaskId,
+      createdAt: new Date("2026-11-03T12:00:00Z"),
+    },
+    {
+      ...baseAnalysis,
+      id: failedIngestionId,
+      status: "failed",
+      taskId: failedIngestionTaskId,
+      failureReason: "The report did not match the requested pages.",
+      createdAt: new Date("2026-11-02T18:00:00Z"),
+    },
+    {
+      ...baseAnalysis,
+      id: runningId,
+      status: "running",
+      taskId: runningTaskId,
+      createdAt: new Date("2026-11-02T12:00:00Z"),
+    },
+  ];
+  input.tasks = [
+    {
+      id: failedTaskId,
+      status: "FAILED",
+      completedAt: null,
+      failureDetail:
+        "The SEO audit did not finish within 120 minutes.\nPlease make a new Task to try again.",
+    },
+    {
+      id: canceledTaskId,
+      status: "CANCELED",
+      completedAt: null,
+      failureDetail: null,
+    },
+    {
+      id: failedIngestionTaskId,
+      status: "COMPLETED",
+      completedAt: now,
+      failureDetail: null,
+    },
+    {
+      id: runningTaskId,
+      status: "RUNNING",
+      completedAt: null,
+      failureDetail: null,
+    },
+  ];
+  const workspace = projectSeoProjection(input, now);
+  const byId = new Map(workspace.timeline.map((item) => [item.id, item]));
+  expect(byId.get(`analysis:${failedId}`)).toMatchObject({
+    status: "failed",
+    title: "SEO analysis failed",
+    detail:
+      "The SEO audit did not finish within 120 minutes. Please make a new Task to try again.",
+  });
+  expect(byId.get(`analysis:${hiddenFailedId}`)).toMatchObject({
+    status: "failed",
+    taskId: null,
+    title: "SEO analysis failed",
+    detail: "The SEO analysis did not complete and produced no report.",
+  });
+  expect(byId.get(`analysis:${canceledId}`)).toMatchObject({
+    status: "failed",
+    title: "SEO analysis canceled",
+    detail: "The SEO analysis was canceled before producing a report.",
+  });
+  expect(byId.get(`analysis:${failedIngestionId}`)).toMatchObject({
+    status: "failed",
+    title: "SEO analysis failed",
+    detail: "The report did not match the requested pages.",
+  });
+  expect(byId.get(`analysis:${runningId}`)).toMatchObject({
+    status: "running",
+    title: "SEO analysis requested",
+    detail: "The requested scope is frozen for this analysis.",
+  });
+});
