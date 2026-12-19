@@ -106,7 +106,7 @@ vi.mock("@vercel/functions", () => ({ waitUntil: waitUntilMock }));
 vi.mock("@/services/cmo-short-video-harness.service", () => ({
   runShortVideoPieceHarness: runShortVideoHarnessMock,
   pickShortVideoClosing: vi.fn(() => "card"),
-  SHORT_VIDEO_HARNESS_TIMEOUT_MS: 540_000,
+  SHORT_VIDEO_HARNESS_TIMEOUT_MS: 600_000,
 }));
 vi.mock("@/services/cmo-short-video-audio.service", () => ({
   loadHarnessBrandVideos: vi.fn(async () => ({})),

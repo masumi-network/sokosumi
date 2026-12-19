@@ -290,6 +290,7 @@ import {
   cmoShortPictures,
   cmoShotForPiece,
   cmoSlotAction,
+  cmoSoonestFirst,
   cmoStyleHeadline,
   cmoStyleInks,
   cmoStylePrompt,
@@ -427,6 +428,25 @@ describe("cmoShotForPiece", () => {
         { fileId: "phone-only", alt: "Home on a phone page screenshot" },
       ]),
     ).toBe("phone-only");
+  });
+});
+
+describe("cmoSoonestFirst", () => {
+  it("orders pieces by when they post and keeps undated ones last", () => {
+    const at = (id: string, date?: string, time?: string) => ({
+      id,
+      date,
+      time,
+    });
+    expect(
+      cmoSoonestFirst([
+        at("undated"),
+        at("25th", "2026-12-25", "07:16"),
+        at("19th-late", "2026-12-19", "21:00"),
+        at("19th-no-time", "2026-12-19"),
+        at("19th-early", "2026-12-19", "07:22"),
+      ]).map(({ id }) => id),
+    ).toEqual(["19th-early", "19th-late", "19th-no-time", "25th", "undated"]);
   });
 });
 
@@ -5096,13 +5116,43 @@ describe("a cmo-v11 picture", () => {
           createdAt,
           assetId: null,
         },
+        {
+          id: "job-cut",
+          idempotencyKey: "cmo-media:ver-1:reel-1:0:short:vis-2:h1",
+          status: "FAILED",
+          rejected: false,
+          styleLayoutOnly: false,
+          outage: false,
+          createdAt,
+          settledAt: new Date(createdAt.getTime() + 210_000),
+          assetId: null,
+        },
+        {
+          id: "job-judged",
+          idempotencyKey: "cmo-media:ver-1:reel-1:0:short:vis-2:h2",
+          status: "FAILED",
+          rejected: false,
+          styleLayoutOnly: false,
+          outage: false,
+          createdAt,
+          settledAt: new Date(createdAt.getTime() + 520_000),
+          assetId: null,
+        },
       ]);
       const result = await listCmoMediaJobs("proj-1", "ver-1", {
         includePrompts: false,
       });
       expect(jobFindMany).not.toHaveBeenCalled();
       expect(queryRaw).toHaveBeenCalledTimes(1);
-      expect(result).toEqual([
+      expect(
+        result
+          .filter((row) => row.step === "short")
+          .map(({ id, cutShort }) => ({ id, cutShort })),
+      ).toEqual([
+        { id: "job-cut", cutShort: true },
+        { id: "job-judged", cutShort: false },
+      ]);
+      expect(result.filter((row) => row.step === "image")).toEqual([
         {
           id: "job-1",
           pieceId: "piece-1",
@@ -5117,6 +5167,7 @@ describe("a cmo-v11 picture", () => {
           rejectionReason: null,
           styleLayoutOnly: true,
           outage: false,
+          cutShort: false,
           attempt: "p1",
           createdAt,
         },
@@ -5134,6 +5185,7 @@ describe("a cmo-v11 picture", () => {
           rejectionReason: null,
           styleLayoutOnly: false,
           outage: false,
+          cutShort: false,
           attempt: "p2",
           createdAt,
         },
@@ -6083,6 +6135,12 @@ describe("a cmo-v11 picture", () => {
               ...context,
               cuso: { ...context.cuso, brandBrain },
               strategy,
+              // A short video starts only where its whole run fits: a sync.
+              harnessChain: {
+                startedAtMs: Date.now(),
+                localJobsStarted: 0,
+                lambdaBudgetMs: 680_000,
+              },
               pieceEntryIds: new Map([[current.id, "calendar-1"]]),
               channelHistory: [
                 {
@@ -6147,6 +6205,66 @@ describe("a cmo-v11 picture", () => {
         }
       },
     );
+
+    it("starts a short video only where its whole run fits, soonest post first", async () => {
+      const reel = (id: string, date: string, time: string) =>
+        piece({
+          id,
+          socialPostId: id,
+          channel: "instagram",
+          format: "reel",
+          draft: `Reel ${id}`,
+          date,
+          time,
+          shortFormat: "voiceover",
+          script: "So findest du ein neues Buch.",
+        });
+      const later = reel("later", "2026-12-25", "07:16");
+      const soonest = reel("soonest", "2026-12-19", "07:22");
+      const run = (harnessChain?: {
+        startedAtMs: number;
+        localJobsStarted: number;
+        lambdaBudgetMs?: number;
+      }) => {
+        jobCount.mockResolvedValue(0);
+        jobFindMany.mockResolvedValueOnce([]);
+        postFindMany.mockResolvedValue([]);
+        return withHarnessMode("all", () =>
+          advanceCmoMedia(
+            {
+              ...context,
+              cuso: { ...context.cuso, brandBrain },
+              strategy,
+              ...(harnessChain ? { harnessChain } : {}),
+            },
+            [later, soonest],
+          ),
+        );
+      };
+
+      // A webhook or owner request has a 300 s invocation: no full run fits.
+      await run();
+      expect(createShortVideoJob).not.toHaveBeenCalled();
+
+      // A sync that already spent 100 s of its 680 s has 580 s left: too little.
+      await run({
+        startedAtMs: Date.now() - 100_000,
+        localJobsStarted: 0,
+        lambdaBudgetMs: 680_000,
+      });
+      expect(createShortVideoJob).not.toHaveBeenCalled();
+
+      // A fresh sync starts one, for the post that goes out first.
+      await run({
+        startedAtMs: Date.now(),
+        localJobsStarted: 0,
+        lambdaBudgetMs: 680_000,
+      });
+      expect(createShortVideoJob).toHaveBeenCalledTimes(1);
+      expect(createShortVideoJob.mock.calls[0]![0]).toMatchObject({
+        idempotencyKey: expect.stringContaining(":soonest:"),
+      });
+    });
 
     beforeEach(() => {
       vi.clearAllMocks();
@@ -6392,6 +6510,26 @@ describe("a cmo-v11 picture", () => {
           cmoSlotAction(reel, [failedShortH1, outage, third], {
             shortVideoHarness: true,
           }),
+        ).toEqual(failed);
+        // A run its invocation cut short judged nothing either: the piece
+        // still has its two tries, within the four-job cap.
+        const cutShort = { ...failedShortH1, cutShort: true };
+        expect(
+          cmoSlotAction(reel, [cutShort, failedShortH2], {
+            shortVideoHarness: true,
+          }),
+        ).toMatchObject({ kind: "start", attempt: "h3" });
+        expect(
+          cmoSlotAction(
+            reel,
+            [
+              cutShort,
+              { ...cutShort, id: "c2", attempt: "h2" },
+              { ...cutShort, id: "c3", attempt: "h3" },
+              { ...cutShort, id: "c4", attempt: "h4" },
+            ],
+            { shortVideoHarness: true },
+          ),
         ).toEqual(failed);
         // A long outage stops after four jobs.
         const outages = ["h1", "h2", "h3", "h4"].map((attempt) => ({
