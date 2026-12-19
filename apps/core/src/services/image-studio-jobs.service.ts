@@ -85,6 +85,7 @@ import type { FileActor } from "@/lib/files/actor";
 import {
   DecodeBusy,
   decodeImage,
+  enterShortVideoRun,
   runBefore,
   tryTakeHeavySlot,
 } from "@/lib/heavy-work";
@@ -2660,6 +2661,8 @@ export async function createShortVideoHarnessJob(
       (harnessChain.lambdaBudgetMs ?? CREATIVE_HARNESS_LAMBDA_BUDGET_MS),
   );
 
+  // Counted before this returns, so the next Project's pass sees it.
+  const leaveRun = enterShortVideoRun();
   waitUntil(
     runAsBackgroundWork(async () => {
       const ledger = new CreativeBudgetLedger(maxUsd);
@@ -3027,7 +3030,7 @@ export async function createShortVideoHarnessJob(
           Math.max(harnessSettledUsd, ledger.settledUsd()),
         );
       }
-    }),
+    }).finally(leaveRun),
   );
 
   return job;

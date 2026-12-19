@@ -91,7 +91,13 @@ import {
   type UgcFormatTemplate,
 } from "@/services/cmo-ugc-formats.service";
 
-export const SHORT_VIDEO_HARNESS_TIMEOUT_MS = 540_000;
+/**
+ * A run's whole time, preparation included. Runs that shipped took up to
+ * 531 s and three of seven full runs that failed stopped at the old 540 s
+ * (NMKR, 2026-12-18), so it is 600 s: still inside the sync's 680 s budget
+ * for a run that starts in the sync's first 80 s.
+ */
+export const SHORT_VIDEO_HARNESS_TIMEOUT_MS = 600_000;
 const MAX_AGENT_STEPS = 14;
 const MAX_SCRIPT_DRAFTS = 5;
 const MAX_VIDEO_RENDERS = 3;

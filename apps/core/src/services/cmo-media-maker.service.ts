@@ -53,6 +53,7 @@ import prisma from "@/lib/db/prisma";
 import { readDesignMdContent } from "@/lib/design-md-blob";
 import { isEvalProjectNow } from "@/lib/evals/eval-lane-lookup";
 import { recordCoreWarning } from "@/lib/evlog";
+import { shortVideoRunsHere } from "@/lib/heavy-work";
 import { renderStudioPng } from "@/lib/image-studio/brand-overlay";
 import { imageModel } from "@/lib/image-studio/catalog";
 import {
@@ -129,6 +130,7 @@ import {
   hasConsentedCmoPresenter,
   talkingVideoPresenter,
 } from "@/services/cmo-presenter.service";
+import { SHORT_VIDEO_HARNESS_TIMEOUT_MS } from "@/services/cmo-short-video-harness.service";
 import { editorialScene, namedFeedCapture } from "@/services/cmo-visual-mix";
 import {
   type CusoDrive,
@@ -844,14 +846,25 @@ export function isCmoTextPieceHarnessEligible(
   return piece.channel === "x" && !cmoPieceNeedsMedia(piece);
 }
 
-/** Minimum remaining Lambda budget to launch a first Short Video Harness attempt (`h1`). */
-const SHORT_VIDEO_HARNESS_MIN_H1_BUDGET_MS = 200_000;
-/** Minimum remaining Lambda budget to launch a retry Short Video Harness attempt (`h2`, requires 800s sync). */
-const SHORT_VIDEO_HARNESS_MIN_H2_BUDGET_MS = 360_000;
+/**
+ * A Short Video Harness job starts only where its whole run fits in what is
+ * left of the invocation, so only a production sync starts one. Jobs started
+ * with less time (200s was enough before) ran out of it: NMKR, 2026-12-18 to
+ * 19, nine of ten such jobs failed, eight of them at 190 to 250 s, and each
+ * used one of the piece's two tries.
+ */
+export const SHORT_VIDEO_HARNESS_MIN_BUDGET_MS = SHORT_VIDEO_HARNESS_TIMEOUT_MS;
+/**
+ * A failed Short Video Harness job that ran less than this was ended by its
+ * invocation's budget before a full run: its review never judged a cut, so
+ * it is not one of the piece's two tries. Full runs that failed took 400 s
+ * or more.
+ */
+export const SHORT_VIDEO_HARNESS_JUDGED_MS = 300_000;
 
 /** Short Video Harness jobs that may fail their own review before the piece goes without a video. */
 const SHORT_VIDEO_HARNESS_TRIES = 2;
-/** Short Video Harness jobs a piece may start in all, outages included. */
+/** Short Video Harness jobs a piece may start in all, outages and cut-short runs included. */
 const SHORT_VIDEO_HARNESS_MAX_JOBS = 4;
 
 function isHarnessAttemptId(attempt: string | number): boolean {
@@ -862,6 +875,28 @@ function isVideoHarnessJob(job: CmoMediaJob): boolean {
   return (
     (job.step === "short" || job.step === "talking") &&
     isHarnessAttemptId(job.attempt)
+  );
+}
+
+/** Whether a failed Short Video Harness job ended before a full run's time. */
+export function cmoHarnessRunCutShort(job: {
+  step: CmoMediaJob["step"];
+  attempt: string;
+  status: ProjectImageJobStatus;
+  rejected: boolean;
+  outage: boolean;
+  createdAt: Date;
+  settledAt?: Date | null;
+}): boolean {
+  return (
+    (job.step === "short" || job.step === "talking") &&
+    isHarnessAttemptId(job.attempt) &&
+    job.status === ProjectImageJobStatus.FAILED &&
+    !job.rejected &&
+    !job.outage &&
+    Boolean(job.settledAt) &&
+    job.settledAt!.getTime() - job.createdAt.getTime() <
+      SHORT_VIDEO_HARNESS_JUDGED_MS
   );
 }
 
@@ -1048,6 +1083,11 @@ export interface CmoMediaJob {
   styleLayoutOnly?: boolean;
   /** A dependency was down or full: the job failed before it judged any work. */
   outage?: boolean;
+  /**
+   * A Short Video Harness job that failed before it had a full run's time:
+   * the invocation it ran in ended it, not its own review.
+   */
+  cutShort?: boolean;
   /**
    * The try, from its key: "1", "2" … for one picture at a time; "p1" to "p5"
    * for a cmo-v11 picture's alternatives and "r1" for its remake.
@@ -1323,10 +1363,11 @@ export function cmoSlotAction(
     if (succeededShortHarness) {
       return { kind: "attach", job: succeededShortHarness };
     }
-    // A job that failed on an outage judged nothing, so it is not one of the
-    // two tries. The cap on jobs keeps a long outage from retrying forever.
+    // A job that failed on an outage, or was cut short by its invocation,
+    // judged nothing, so it is not one of the two tries. The cap on jobs
+    // keeps a long outage from retrying forever.
     const shortHarnessRetryPending =
-      shortHarnessJobs.filter((job) => !job.outage).length <
+      shortHarnessJobs.filter((job) => !job.outage && !job.cutShort).length <
         SHORT_VIDEO_HARNESS_TRIES &&
       shortHarnessJobs.length < SHORT_VIDEO_HARNESS_MAX_JOBS;
     if (options.shortVideoHarness && shortHarnessRetryPending) {
@@ -1479,6 +1520,18 @@ function pickerAction(
       sourceAssetId: null,
     };
   return { kind: "failed" };
+}
+
+/** Pieces by when they post, soonest first; undated ones keep their order last. */
+export function cmoSoonestFirst<T extends Pick<CmoMediaPiece, "date" | "time">>(
+  pieces: readonly T[],
+): T[] {
+  const postsAt = (piece: T) =>
+    piece.date ? `${piece.date} ${piece.time ?? "99:99"}` : "~";
+  return [...pieces].sort((a, b) => {
+    const [left, right] = [postsAt(a), postsAt(b)];
+    return left < right ? -1 : left > right ? 1 : 0;
+  });
 }
 
 /** Where a piece's media stands, without changing anything. */
@@ -1639,6 +1692,7 @@ export async function listCmoMediaJobs(
         styleLayoutOnly: boolean | null;
         outage: boolean | null;
         createdAt: Date;
+        settledAt: Date | null;
         assetId: string | null;
       }>
     >`
@@ -1654,6 +1708,7 @@ export async function listCmoMediaJobs(
         j."styleLayoutOnly",
         (j."failureReason" = ${HARNESS_OUTAGE_REASON}) AS "outage",
         j."createdAt",
+        j."settledAt",
         a."id" AS "assetId"
       FROM ${sharedTable("project_image_job")} AS j
       LEFT JOIN ${sharedTable("project_image_asset")} AS a ON a."jobId" = j."id"
@@ -1664,6 +1719,8 @@ export async function listCmoMediaJobs(
     return rows.flatMap((row) => {
       const parsed = parseCmoMediaJobKey(row.idempotencyKey);
       if (!parsed) return [];
+      const rejected = row.rejected === true;
+      const outage = row.outage === true;
       return [
         {
           id: row.id,
@@ -1672,10 +1729,16 @@ export async function listCmoMediaJobs(
           assetId: row.assetId ?? null,
           falRequestId: row.falRequestId ?? null,
           prompt: "",
-          rejected: row.rejected === true,
+          rejected,
           rejectionReason: null,
           styleLayoutOnly: row.styleLayoutOnly === true,
-          outage: row.outage === true,
+          outage,
+          cutShort: cmoHarnessRunCutShort({
+            ...parsed,
+            ...row,
+            rejected,
+            outage,
+          }),
           createdAt: row.createdAt,
         },
       ];
@@ -1697,6 +1760,7 @@ export async function listCmoMediaJobs(
       failureReason: true,
       styleLayoutOnly: true,
       createdAt: true,
+      settledAt: true,
       asset: { select: { id: true } },
     },
   });
@@ -1707,6 +1771,7 @@ export async function listCmoMediaJobs(
     const attachFailed = row.error?.startsWith(CMO_ATTACH_FAILED) ?? false;
     const rejected =
       styleRejected || attachFailed || row.error === VIDEO_REVIEW_FAILED;
+    const outage = row.failureReason === HARNESS_OUTAGE_REASON;
     return [
       {
         id: row.id,
@@ -1720,7 +1785,13 @@ export async function listCmoMediaJobs(
           ? row.error!.slice(CMO_STYLE_REJECTED.length).trim() || null
           : null,
         styleLayoutOnly: row.styleLayoutOnly === true,
-        outage: row.failureReason === HARNESS_OUTAGE_REASON,
+        outage,
+        cutShort: cmoHarnessRunCutShort({
+          ...parsed,
+          ...row,
+          rejected,
+          outage,
+        }),
         createdAt: row.createdAt,
       },
     ];
@@ -3102,12 +3173,17 @@ export async function advanceCmoMedia(
       !(piece.feedCopy && !piece.draft?.trim() && feedTreatment(piece)),
   );
   const pieces = await withoutOutdatedPictures(context, ready);
-  const wanted = pieces.filter(
-    (piece) =>
-      piece.status !== "published" &&
-      piece.status !== "skipped" &&
-      hasBrief(piece) &&
-      cmoMediaState(piece, []) !== "made",
+  // Soonest post first: capacity, above all one Short Video Harness job at a
+  // time, goes to what posts next. NMKR, 2026-12-18: videos for the 23rd and
+  // 25th were made while the 19th's still waited.
+  const wanted = cmoSoonestFirst(
+    pieces.filter(
+      (piece) =>
+        piece.status !== "published" &&
+        piece.status !== "skipped" &&
+        hasBrief(piece) &&
+        cmoMediaState(piece, []) !== "made",
+    ),
   );
   // A post whose words changed after its picture went on is back to a
   // draft; nothing else schedules a post with a picture.
@@ -3473,11 +3549,14 @@ export async function advanceCmoMedia(
           const remainingLambdaBudgetMs =
             (harnessChain.lambdaBudgetMs ?? CREATIVE_HARNESS_LAMBDA_BUDGET_MS) -
             (Date.now() - harnessChain.startedAtMs);
-          const minBudgetMs =
-            action.attempt !== "h1"
-              ? SHORT_VIDEO_HARNESS_MIN_H2_BUDGET_MS
-              : SHORT_VIDEO_HARNESS_MIN_H1_BUDGET_MS;
-          if (remainingLambdaBudgetMs < minBudgetMs) continue;
+          if (remainingLambdaBudgetMs < SHORT_VIDEO_HARNESS_MIN_BUDGET_MS)
+            continue;
+          // Across Projects: the next sync gives the rest their turn.
+          if (
+            shortVideoRunsHere() >=
+            LIMITS.CMO_SHORT_VIDEO_HARNESS_RUNS_PER_INSTANCE
+          )
+            continue;
         }
         const startKey = jobKey(
           context.versionId,

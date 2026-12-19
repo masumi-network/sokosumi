@@ -118,6 +118,24 @@ export function takeHeavySlotForBrowser(
   return heavy.take(signal, busy);
 }
 
+let shortVideoRuns = 0;
+
+/** Short Video Harness runs going in this instance. */
+export function shortVideoRunsHere(): number {
+  return shortVideoRuns;
+}
+
+/** Counts a Short Video Harness run here until the returned leave is called. */
+export function enterShortVideoRun(): () => void {
+  shortVideoRuns += 1;
+  let left = false;
+  return () => {
+    if (left) return;
+    left = true;
+    shortVideoRuns -= 1;
+  };
+}
+
 const deadlines = new AsyncLocalStorage<number>();
 
 /**
