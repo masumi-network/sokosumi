@@ -1,4 +1,4 @@
-import { SsrfError, ssrfSafeFetch } from "@sokosumi/net";
+import { SsrfMalformedReplyError, ssrfSafeFetch } from "@sokosumi/net";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeMcpServer } from "@/lib/evals/fake-mcp-server";
 import { isUncertainToolOutcome } from "@/lib/soko-bot/tool-errors";
@@ -31,6 +31,13 @@ vi.mock("@/lib/db/prisma", () => ({
               description: null,
               inputSchema: {},
               readOnly: false,
+              enabled: true,
+            },
+            {
+              name: "search_issues",
+              description: null,
+              inputSchema: {},
+              readOnly: true,
               enabled: true,
             },
           ],
@@ -77,12 +84,19 @@ const authorized = {
   },
 } as unknown as AuthorizedSokoBotRuntime;
 
-/** A server whose reply to `failOn` is one the guarded fetch refuses. */
-async function runWrite(failOn: string) {
-  const server = fakeMcpServer({ tools: [{ name: "create_issue" }] });
+const malformed = () =>
+  new SsrfMalformedReplyError("Unsupported response status: 999");
+
+/** A server where the request for `failOn` rejects with `failure`. */
+async function run(
+  capability: "run_mcp_tool" | "read_mcp_tool",
+  failOn = "tools/call",
+  failure: Error = malformed(),
+) {
+  const tool = capability === "run_mcp_tool" ? "create_issue" : "search_issues";
+  const server = fakeMcpServer({ tools: [{ name: tool }] });
   vi.mocked(ssrfSafeFetch).mockImplementation(async (url, init) => {
-    if (String(init.body).includes(`"method":"${failOn}"`))
-      throw new SsrfError("Unsupported response status: 999");
+    if (String(init.body).includes(`"method":"${failOn}"`)) throw failure;
     return server.fetch(url, init as RequestInit);
   });
   const runtime = new SokoBotRuntimeService();
@@ -97,9 +111,9 @@ async function runWrite(failOn: string) {
       sokoBotId: authorized.turn.sokoBotId,
       turnId: authorized.turn.id,
       sessionId: "session-1",
-      capability: "run_mcp_tool",
+      capability,
       toolCallId: "call-1",
-      input: { server: "Linear", tool: "create_issue", arguments: {} },
+      input: { server: "Linear", tool, arguments: {} },
     } as never)
     .then(
       () => null,
@@ -107,7 +121,7 @@ async function runWrite(failOn: string) {
     );
 }
 
-describe("run_mcp_tool with a reply the fetch refuses (SOKOSUMI-CORE-7J)", () => {
+describe("MCP call with a malformed upstream reply (SOKOSUMI-CORE-7J)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     toolCall.findUnique.mockResolvedValue(null);
@@ -116,9 +130,14 @@ describe("run_mcp_tool with a reply the fetch refuses (SOKOSUMI-CORE-7J)", () =>
   });
 
   const receipt = () => toolCall.updateMany.mock.calls.at(-1)?.[0].data;
+  const refused = {
+    status: "FAILED",
+    disposition: "REJECTED",
+    operationKey: null,
+  };
 
   it("keeps a sent write UNKNOWN and keeps its operation key", async () => {
-    const error = await runWrite("tools/call");
+    const error = await run("run_mcp_tool");
 
     expect(toolCall.create.mock.calls[0]?.[0].data.operationKey).toBeTruthy();
     expect(receipt()).toMatchObject({
@@ -129,13 +148,29 @@ describe("run_mcp_tool with a reply the fetch refuses (SOKOSUMI-CORE-7J)", () =>
     expect(isUncertainToolOutcome(error)).toBe(true);
   });
 
-  it("rejects a write that failed before the call was sent", async () => {
-    await runWrite("initialize");
+  it("returns a tool error for a read", async () => {
+    const error = await run("read_mcp_tool");
 
-    expect(receipt()).toMatchObject({
-      status: "FAILED",
-      disposition: "REJECTED",
-      operationKey: null,
+    expect(error).toMatchObject({
+      message: expect.stringContaining("Linear did not answer the call"),
     });
+    expect(receipt()).toMatchObject({ status: "FAILED" });
+    expect(isUncertainToolOutcome(error)).toBe(false);
+  });
+
+  it("leaves a write that timed out refused", async () => {
+    await run(
+      "run_mcp_tool",
+      "tools/call",
+      new DOMException("timed out", "TimeoutError"),
+    );
+
+    expect(receipt()).toMatchObject(refused);
+  });
+
+  it("refuses a write when the reply to the handshake is malformed", async () => {
+    await run("run_mcp_tool", "initialize");
+
+    expect(receipt()).toMatchObject(refused);
   });
 });

@@ -6,7 +6,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { useAgent } = vi.hoisted(() => ({ useAgent: vi.fn() }));
 vi.mock("request-filtering-agent", () => ({ useAgent }));
 
-import { ssrfSafeFetch, ssrfSafeStreamFetch } from "./ssrf-fetch.js";
+import {
+  SsrfMalformedReplyError,
+  ssrfSafeFetch,
+  ssrfSafeStreamFetch,
+} from "./ssrf-fetch.js";
 
 /** Feed HTTP bytes to the native parser without opening a network socket. */
 function syntheticConnection(response: string) {
@@ -123,9 +127,13 @@ describe("SSRF fetch: a reply Response cannot represent is an error, not a crash
           `HTTP/1.1 ${status} Odd\r\nContent-Length: 0\r\n\r\n`,
         );
         try {
-          await expect(
-            fetchResponse("http://tool.example/", { maxResponseBytes: 1024 }),
-          ).rejects.toThrow(`Unsupported response status: ${Number(status)}`);
+          const reply = fetchResponse("http://tool.example/", {
+            maxResponseBytes: 1024,
+          });
+          await expect(reply).rejects.toBeInstanceOf(SsrfMalformedReplyError);
+          await expect(reply).rejects.toThrow(
+            `Unsupported response status: ${Number(status)}`,
+          );
         } finally {
           socket.destroy();
           agent.destroy();

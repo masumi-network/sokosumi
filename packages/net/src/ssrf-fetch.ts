@@ -22,6 +22,12 @@ export class SsrfError extends Error {
   }
 }
 
+/**
+ * A reply came back that `Response` cannot represent, so the server received
+ * the request and may have acted on it.
+ */
+export class SsrfMalformedReplyError extends SsrfError {}
+
 /** Minimal subset of `fetch`'s init honored by {@link ssrfSafeFetch}. */
 export interface SsrfSafeFetchInit {
   method?: string;
@@ -87,8 +93,9 @@ function headersFrom(message: IncomingMessage): Headers {
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);
 
 /**
- * Throws for a reply `Response` cannot represent. The parser accepts any three
- * digits, so callers must catch: a throw in a stream listener ends the process.
+ * Throws {@link SsrfMalformedReplyError} for a reply `Response` cannot
+ * represent. The parser accepts any three digits, so callers must catch: a
+ * throw in a stream listener ends the process.
  */
 function responseFrom(
   message: IncomingMessage,
@@ -96,13 +103,19 @@ function responseFrom(
 ): Response {
   const status = message.statusCode ?? 502;
   if (status < 200 || status > 599) {
-    throw new SsrfError(`Unsupported response status: ${status}`);
+    throw new SsrfMalformedReplyError(`Unsupported response status: ${status}`);
   }
-  return new Response(NULL_BODY_STATUSES.has(status) ? null : body, {
-    status,
-    statusText: message.statusMessage ?? "",
-    headers: headersFrom(message),
-  });
+  try {
+    return new Response(NULL_BODY_STATUSES.has(status) ? null : body, {
+      status,
+      statusText: message.statusMessage ?? "",
+      headers: headersFrom(message),
+    });
+  } catch (error) {
+    throw new SsrfMalformedReplyError(
+      `Unsupported response: ${error instanceof Error ? error.message : error}`,
+    );
+  }
 }
 
 /**

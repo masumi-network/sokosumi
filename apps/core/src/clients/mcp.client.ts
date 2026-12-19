@@ -4,7 +4,7 @@ import {
   type ListToolsResult,
   type OAuthClientProvider,
 } from "@ai-sdk/mcp";
-import { ssrfSafeFetch } from "@sokosumi/net";
+import { SsrfMalformedReplyError, ssrfSafeFetch } from "@sokosumi/net";
 
 /** Where Core calls an MCP server, and the headers that carry its credential. */
 export interface McpServerTarget {
@@ -164,13 +164,10 @@ function resultText(result: CallToolResult): string {
     : JSON.stringify(result.structuredContent);
 }
 
-/** `tools/call` failed after it may have reached the server: it may have run. */
-export class McpCallMaybeSentError extends Error {}
+/** `tools/call` got a malformed reply: the server may have run the tool. */
+export class McpCallReplyMalformedError extends Error {}
 
-/**
- * Runs one tool. A tool's own failure comes back as `isError`, not a throw.
- * A rejection other than {@link McpCallMaybeSentError} sent nothing to run.
- */
+/** Runs one tool. A tool's own failure comes back as `isError`, not a throw. */
 export function callMcpServerTool(
   target: McpServerTarget,
   name: string,
@@ -182,8 +179,10 @@ export function callMcpServerTool(
     async (client) => {
       const result = await client
         .callTool({ name, arguments: args })
-        .catch((cause: unknown) => {
-          throw new McpCallMaybeSentError("MCP tool call failed", { cause });
+        .catch((error: unknown) => {
+          if (error instanceof SsrfMalformedReplyError)
+            throw new McpCallReplyMalformedError(error.message);
+          throw error;
         });
       const text = resultText(result);
       return {
