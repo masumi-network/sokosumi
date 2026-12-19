@@ -17515,7 +17515,8 @@
           "opportunities": "Verbesserungen werden ermittelt",
           "plan": "Nächste Schritte werden geplant",
           "report": "Bericht wird erstellt",
-          "delivery": "Bericht wird gespeichert"
+          "delivery": "Bericht wird gespeichert",
+          "checkingCost": "Endbetrag wird geprüft"
         },
         "checkRunningBadge": "Prüfung läuft",
         "checkFailed": "Die letzte Prüfung wurde nicht abgeschlossen. Starte sie erneut.",
