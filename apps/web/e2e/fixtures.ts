@@ -239,6 +239,15 @@ export async function seedCoworker(): Promise<{ id: string; name: string }> {
   return seedPlaywrightCoworker();
 }
 
+/** A whitelisted chat Coworker ("Hannah") with example first prompts. */
+export async function seedChatCoworker(): Promise<{
+  id: string;
+  name: string;
+}> {
+  const { seedPlaywrightChatCoworker } = await import(seedModule);
+  return seedPlaywrightChatCoworker();
+}
+
 export async function expectNoSidewaysScroll(page: Page) {
   expect(
     await page.evaluate(
