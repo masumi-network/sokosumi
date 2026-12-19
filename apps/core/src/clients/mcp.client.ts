@@ -164,7 +164,13 @@ function resultText(result: CallToolResult): string {
     : JSON.stringify(result.structuredContent);
 }
 
-/** Runs one tool. A tool's own failure comes back as `isError`, not a throw. */
+/** `tools/call` failed after it may have reached the server: it may have run. */
+export class McpCallMaybeSentError extends Error {}
+
+/**
+ * Runs one tool. A tool's own failure comes back as `isError`, not a throw.
+ * A rejection other than {@link McpCallMaybeSentError} sent nothing to run.
+ */
 export function callMcpServerTool(
   target: McpServerTarget,
   name: string,
@@ -174,7 +180,11 @@ export function callMcpServerTool(
   return withMcpClient(
     target,
     async (client) => {
-      const result = await client.callTool({ name, arguments: args });
+      const result = await client
+        .callTool({ name, arguments: args })
+        .catch((cause: unknown) => {
+          throw new McpCallMaybeSentError("MCP tool call failed", { cause });
+        });
       const text = resultText(result);
       return {
         isError: result.isError === true,

@@ -21,3 +21,4 @@ Paths are relative to `apps/core/` unless stated otherwise.
 ## Untrusted HTTP replies
 
 - Node's HTTP parser accepts any three-digit status and reason phrases that `new Response` refuses, and a throw inside a request or stream listener ends the process (SOKOSUMI-CORE-7J). Build the `Response` inside `try`/`catch` and reject the promise, as `responseFrom` callers in `packages/net/src/ssrf-fetch.ts` do.
+- A rejected fetch does not mean nothing was sent. For a write, only a failure proven before send may throw `SokoBotRefusedUnsentError` (it releases the operation key and allows a resend); see `McpCallMaybeSentError` in `apps/core/src/clients/mcp.client.ts`.
