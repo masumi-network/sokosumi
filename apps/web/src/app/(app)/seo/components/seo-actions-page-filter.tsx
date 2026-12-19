@@ -22,7 +22,7 @@ export interface SeoActionsPageFilterProps {
   onSelect: (pageId: string | null) => void;
 }
 
-/** The page Select of the Fixes & actions queue, a field of its Filters popover. */
+/** Page filter for the action list. */
 export function SeoActionsPageFilter({
   options,
   totalCount,
@@ -34,8 +34,14 @@ export function SeoActionsPageFilter({
   if (!options.length) return null;
 
   return (
-    <div data-testid="seo-actions-page-filter" className="space-y-1.5">
-      <Label htmlFor={id} className="text-muted-foreground text-xs font-normal">
+    <div
+      data-testid="seo-actions-page-filter"
+      className="min-w-0 flex-1 space-y-1 sm:w-48"
+    >
+      <Label
+        htmlFor={id}
+        className="text-muted-foreground block text-xs font-medium"
+      >
         {t("actions.queue.pageLabel")}
       </Label>
       <Select
@@ -46,7 +52,7 @@ export function SeoActionsPageFilter({
           id={id}
           size="sm"
           aria-label={t("actions.queue.pageFilterLabel")}
-          className="w-full"
+          className="w-full min-w-0 max-sm:min-h-10 sm:my-1"
         >
           {/* Only the page name: a bare count beside "All pages" reads as a number of pages. */}
           <SelectValue>

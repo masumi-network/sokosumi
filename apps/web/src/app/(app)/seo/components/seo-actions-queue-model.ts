@@ -9,7 +9,7 @@ import { seoPageName, seoSiteUrl } from "./seo-shared";
 import { type SeoCrawlCheck, seoSiteCrawlView } from "./seo-site-crawl-model";
 import { seoSiteSpeedRows } from "./seo-speed-model";
 
-// Each row sits in one category. Impact is the sort order inside the list, not a category.
+// One selection at a time. Priority plan and earlier audits can include work from several topics.
 export const SEO_UNIFIED_QUEUE_CATEGORIES = [
   "all",
   "plan",
@@ -17,6 +17,10 @@ export const SEO_UNIFIED_QUEUE_CATEGORIES = [
   "site",
   "earlier",
   "other",
+  "foundations",
+  "internal_links",
+  "authority",
+  "measurement",
 ] as const;
 
 export type SeoUnifiedQueueCategory =
@@ -230,14 +234,21 @@ export function seoActionPageFilters(
   workspace: ProjectSeoWorkspace,
   itemUrlGroups: readonly (readonly (string | null | undefined)[])[],
   homeLabel: string,
+  selectedGroups?: typeof itemUrlGroups,
 ): SeoPageFilterOption[] {
   if (workspace.pages.length <= 1) return [];
   const site = seoSiteUrl(workspace);
+  // Keep the other pages selectable when a category has no matches there.
+  const available = new Set(
+    itemUrlGroups.flatMap((group) =>
+      group.flatMap((url) => (url ? [pageMatchKey(url)] : [])),
+    ),
+  );
   const counts = Object.create(null) as Record<string, number>;
   for (const page of workspace.pages) {
     counts[pageMatchKey(page.url)] = 0;
   }
-  for (const group of itemUrlGroups) {
+  for (const group of selectedGroups ?? itemUrlGroups) {
     const matchedKeys = new Set<string>();
     for (const url of group) {
       if (!url) continue;
@@ -255,6 +266,6 @@ export function seoActionPageFilters(
       label: seoPageName(page.url, site, homeLabel),
       count: counts[pageMatchKey(page.url)] ?? 0,
     }))
-    .filter((option) => option.count > 0)
+    .filter((option) => available.has(pageMatchKey(option.url)))
     .sort((a, b) => b.count - a.count);
 }

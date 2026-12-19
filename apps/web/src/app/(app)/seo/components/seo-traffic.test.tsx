@@ -1102,7 +1102,7 @@ describe("SEO Traffic key events", () => {
     // The home page was not in the read: 0 would claim a measurement nobody made.
     const home = table.getByRole("row", { name: /example\.com\/(?!shop)/ });
     expect(within(home).getAllByRole("cell").at(-2)).toHaveTextContent(
-      "Not in this read",
+      "Not included in this sync",
     );
   });
 
@@ -1116,7 +1116,7 @@ describe("SEO Traffic key events", () => {
     const table = within(topPagesTable());
     const home = table.getByRole("row", { name: /example\.com\/(?!shop)/ });
     expect(within(home).getAllByRole("cell").at(-2)).toHaveTextContent(
-      "Not read: shares a landing path with another selected page",
+      "Unavailable because two selected pages share the same path",
     );
     const shop = table.getByRole("row", { name: /example\.com\/shop/ });
     expect(within(shop).getAllByRole("cell").at(-2)).toHaveTextContent("3");
@@ -1339,7 +1339,7 @@ describe("SEO Traffic branded split", () => {
     expect(card.getByRole("table")).toHaveTextContent("60");
     expect(
       card.getByText(
-        "Google lists no query for rare searches. That traffic is in the total and shows as No query listed.",
+        "Google hides some rare searches. We include their traffic in the total under “No query listed”.",
       ),
     ).toBeVisible();
     await user.click(filter.getByRole("button", { name: "All" }));
@@ -1395,7 +1395,7 @@ describe("SEO Traffic branded split", () => {
       const section = await trafficCard();
       expect(
         await section.findByText(
-          "Could not read the queries for this period, so there is no brand split.",
+          "Search terms are unavailable for this period, so we can’t separate branded searches from other searches.",
           { exact: false },
         ),
       ).toBeVisible();
@@ -1430,7 +1430,9 @@ describe("SEO Traffic branded split", () => {
     await user.click(section.getByRole("button", { name: "Edit brand terms" }));
     await user.type(section.getByLabelText("Brand terms"), "{enter}acme shop");
     await user.click(section.getByRole("button", { name: "Save brand terms" }));
-    expect(await section.findByText("Reading the brand split…")).toBeVisible();
+    expect(
+      await section.findByText("Comparing branded and non-branded searches…"),
+    ).toBeVisible();
     expect(trafficBodies).toHaveLength(1);
     expect(section.queryByRole("button", { name: /^Branded/ })).toBeNull();
     expect(section.getByText("90", { selector: "dd" })).toBeVisible();

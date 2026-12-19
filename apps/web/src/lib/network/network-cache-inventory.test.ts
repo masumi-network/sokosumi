@@ -774,6 +774,7 @@ src/app/(app)/projects/project-brand-job.ts#readRaw|storage|getItem|1
 src/app/(app)/projects/project-brand-job.ts#removeStored|storage|removeItem|1
 src/app/(app)/projects/project-brand-job.ts#saveFailedProjectBrandGeneration|storage|setItem|1
 src/app/(app)/projects/project-brand-job.ts#savePendingProjectBrandJob|storage|setItem|1
+src/app/(app)/seo/components/seo-action-counts.ts#seoFixesQueue|map|Map|1
 src/app/(app)/seo/components/seo-action-impact-model.ts#withFreshSeoActionImpact|map|Map|1
 src/app/(app)/seo/components/seo-agent-steps.tsx#SeoStepRow|query-wrapper|useSeoConnectionStatus|1
 src/app/(app)/seo/components/seo-analysis-market-model.ts#editSeoAnalysisKeywords|map|Map|1

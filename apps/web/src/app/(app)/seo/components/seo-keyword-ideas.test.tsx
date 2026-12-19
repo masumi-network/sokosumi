@@ -395,7 +395,9 @@ it("lists only the recommended ideas, and their file says so", async () => {
   );
   expect(order(table)).toEqual([APP]);
   // The hint speaks for ideas without an estimate, not for recommended ones.
-  expect(screen.queryByText(/^No check has estimated/)).toBeNull();
+  expect(
+    screen.queryByText(/^We haven’t estimated conversion potential/),
+  ).toBeNull();
   vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:ideas");
   vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
   const click = vi

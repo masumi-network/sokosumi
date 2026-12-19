@@ -281,7 +281,7 @@ describe("agent instructions for a crawl check", () => {
     const row = view.rows.find((r) => r.check === "brokenLinks");
     if (row?.state !== "found") throw new Error("expected broken links");
     expect(seoCrawlInstructions(row, "page cap", t).split("\n\n").at(-1)).toBe(
-      "Stopped at the page limit. Pages that the crawl did not read can have this problem too.",
+      "Stopped at the page limit. Other pages may have the same issue if the crawl didn’t reach them.",
     );
   });
 

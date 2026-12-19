@@ -265,20 +265,12 @@ function UnifiedHarness({
 }) {
   const [category, setCategory] = useState(initialCategory);
   const [pageId, setPageId] = useState<string | null>(null);
-  const queue = patchQueue(useSeoFixesQueue(model, undefined, activeFocus));
+  const queue = patchQueue(useSeoFixesQueue(model, undefined));
   return (
     <SeoActionsUnified
       model={model}
       queue={queue}
       activeFocus={activeFocus}
-      focusCounts={{
-        foundations: 0,
-        content: 0,
-        internal_links: 0,
-        authority: 0,
-        measurement: 0,
-      }}
-      focusTotal={queue.count}
       dismissedActions={queue.overview.dismissedActions}
       dismissedEvidence={[]}
       tracked={false}
@@ -349,23 +341,18 @@ function renderUnified(
   return { ...utils, onOpenSiteHealth, onOpenPromotion, model };
 }
 
-/** The page and focus area fields are in the Filters popover: opens it when it is closed. */
-async function openFilters(user: ReturnType<typeof userEvent.setup>) {
-  if (!screen.queryByTestId("seo-actions-page-filter")) {
-    await user.click(screen.getByTestId("seo-actions-filters-button"));
-  }
-  return screen.findByTestId("seo-actions-page-filter");
-}
-
 /** Opens the page Select and picks the option whose text matches. */
 async function choosePage(
   user: ReturnType<typeof userEvent.setup>,
   name: RegExp,
 ) {
   await user.click(
-    within(await openFilters(user)).getByRole("combobox", {
-      name: "Filter actions by page",
-    }),
+    within(screen.getByTestId("seo-actions-page-filter")).getByRole(
+      "combobox",
+      {
+        name: "Filter actions by page",
+      },
+    ),
   );
   await user.click(await screen.findByRole("option", { name }));
 }
@@ -377,14 +364,11 @@ describe("SeoActionsUnified", () => {
     renderUnified(workspace);
 
     const pageFilter = () => screen.getByTestId("seo-actions-page-filter");
-    await openFilters(user);
     const queueSection = screen
       .getByRole("heading", { name: "What to fix & improve" })
       .closest("section")!;
     // Page filter and category filter both live inside the What to fix & improve section.
-    expect(queueSection).toContainElement(
-      screen.getByTestId("seo-actions-filters-button"),
-    );
+    expect(queueSection).toContainElement(pageFilter());
     expect(queueSection).toContainElement(
       screen.getByTestId("seo-actions-category-filter"),
     );
@@ -676,6 +660,37 @@ describe("SeoActionsUnified", () => {
     expect(worklist.querySelector("li")).toContainElement(due);
   });
 
+  it("keeps the way back to All when another category has a dismissed plan step", () => {
+    const workspace = buildWorkspace();
+    workspace.availableActions.canEdit = true;
+    const action = makeAction({ id: "intro", title: "Shorten the intro" });
+    renderUnified(workspace, {
+      activeFocus: "authority",
+      patchQueue: (queue) => ({
+        ...queue,
+        planDismissed: [
+          {
+            kind: "content",
+            action: action.title,
+            why: action.why,
+            order: "First",
+            nextCheck: "Check the intro",
+            actionIds: [action.id],
+            index: 1,
+            actions: [action],
+            review: { kind: "action", action },
+            dismissed: true,
+            severity: null,
+            state: "open",
+          },
+        ],
+      }),
+    });
+    expect(
+      screen.getByRole("button", { name: "Show all actions" }),
+    ).toBeVisible();
+  });
+
   it("links the Authority focus to Promotion, where its off-site work is, and no other focus", async () => {
     const user = userEvent.setup();
     const { onOpenPromotion, unmount } = renderUnified(buildWorkspace(), {
@@ -688,10 +703,11 @@ describe("SeoActionsUnified", () => {
     unmount();
 
     renderUnified(buildWorkspace(), { activeFocus: "content" });
-    // The active focus area shows as a chip beside the Filters button.
-    expect(
-      screen.getByRole("button", { name: "Remove filter: Content" }),
-    ).toBeVisible();
+    // A strategic focus link and a category pick use the same control.
+    expect(screen.getByRole("button", { name: /^Content \d/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     expect(screen.queryByRole("button", { name: /Open Promotion/ })).toBeNull();
   });
 

@@ -130,7 +130,7 @@ it("shows the headline phrase, older article and private query evidence within t
   );
   expect(screen.getAllByRole("heading", { name: topic })).toHaveLength(1);
   expect(
-    screen.getAllByText(/do not establish when the publisher first covered/),
+    screen.getAllByText(/don’t show when the publisher first covered/),
   ).toHaveLength(2);
   expect(screen.queryByText(/older article used this phrase/)).toBeNull();
   expect(

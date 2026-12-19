@@ -14,12 +14,11 @@ import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import {
   type SeoFixesQueue,
+  seoFixesQueueCount,
   seoFixesQueueOnPage,
   seoFixesQueueUrlGroups,
-  seoIsContentAction,
-  seoIsContentEvidence,
-  seoIsContentFinding,
   seoQueueCategoryCounts,
+  seoQueueForCategory,
 } from "./seo-action-counts";
 import {
   SeoActionWorklist,
@@ -45,10 +44,7 @@ import {
   seoPlanStepHighlighted,
   seoPlanStepLead,
 } from "./seo-plan-first-wave";
-import {
-  type SeoPlanLeverKey,
-  seoPlanStepLever,
-} from "./seo-plan-message-model";
+import { type SeoPlanLeverKey } from "./seo-plan-message-model";
 import { SeoPlanStep } from "./seo-plan-step";
 import {
   seasonalIdeaTiming,
@@ -67,14 +63,10 @@ import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 export interface SeoActionsUnifiedProps {
   model: SeoWorkspaceModel;
-  /** The queue sources, already narrowed by the focus lever. */
+  /** The full queue so each filter can be selected independently. */
   queue: SeoFixesQueue;
   reportId?: string;
   activeFocus: SeoPlanLeverKey | null;
-  /** The rows of the queue under each focus area, for the focus filter. */
-  focusCounts: Record<SeoPlanLeverKey, number>;
-  /** The rows of the queue with no focus area chosen. */
-  focusTotal: number;
   /** The plan's reasoning for the filtered rows, shown under the filters. */
   planContext?: (embedded: boolean) => ReactNode;
   dismissedActions: ProjectSeoAction[];
@@ -103,8 +95,6 @@ export function SeoActionsUnified({
   queue,
   reportId,
   activeFocus,
-  focusCounts,
-  focusTotal,
   planContext,
   dismissedActions,
   dismissedEvidence,
@@ -129,67 +119,39 @@ export function SeoActionsUnified({
     hasFirstWave,
   } = queue;
 
+  // A legacy focus link and a category pick select the same view. Page stays independent.
+  const globalCounts = seoQueueCategoryCounts(queue);
+  const totalQueueCount = globalCounts.all;
+  const activeCategory =
+    activeFocus ?? (category && globalCounts[category] ? category : "all");
+  const selected = seoQueueForCategory(queue, activeCategory);
   const pageFilterOptions = seoActionPageFilters(
     model.data,
     seoFixesQueueUrlGroups(queue),
     t("pages.home"),
+    selected === queue ? undefined : seoFixesQueueUrlGroups(selected),
   );
   const effectivePage =
     pageFilterOptions.find((option) => option.id === pageId) ?? null;
   const effectivePageUrl = effectivePage?.url ?? null;
-
-  // Compute global category counts so we know which categories exist in this workspace.
-  const globalCategoryCounts = seoQueueCategoryCounts(queue);
-  const totalQueueCount = globalCategoryCounts.all;
-  const selectedCategory = category ?? "all";
-  // Fall back to "all" only when the chosen category has zero items in the entire queue.
-  const activeCategory: SeoUnifiedQueueCategory =
-    selectedCategory !== "all" && globalCategoryCounts[selectedCategory] === 0
-      ? "all"
-      : selectedCategory;
-  const shows = (slice: SeoUnifiedQueueCategory) =>
-    activeCategory === "all" || activeCategory === slice;
-
-  // Filter every queue source by the selected page.
-  const onPage = seoFixesQueueOnPage(queue, effectivePageUrl);
-  const categoryCounts = seoQueueCategoryCounts(onPage);
-
-  const nonEmptyCategories = SEO_UNIFIED_QUEUE_CATEGORIES.filter(
-    (category) =>
-      category !== "all" &&
-      (categoryCounts[category] > 0 ||
-        (effectivePageUrl !== null && category === activeCategory)),
+  const categoryCounts = effectivePageUrl
+    ? seoQueueCategoryCounts(seoFixesQueueOnPage(queue, effectivePageUrl))
+    : globalCounts;
+  const visibleCategories = SEO_UNIFIED_QUEUE_CATEGORIES.filter(
+    (key) => key === "all" || globalCounts[key] > 0 || key === activeCategory,
   );
-  const visibleCategories: SeoUnifiedQueueCategory[] =
-    nonEmptyCategories.length >= 2
-      ? ["all", ...nonEmptyCategories]
-      : effectivePageUrl !== null && activeCategory !== "all"
-        ? ["all", activeCategory]
-        : [];
-
-  // Decide which slices render for the active category.
-  const showPlan = shows("plan");
-  // A saved action or an open issue about the page's content is content work; the rest are page fixes.
-  const worklistActions = onPage.remainingActions.filter((action) =>
-    shows(seoIsContentAction(onPage, action) ? "content" : "other"),
-  );
-  // A related search or page suggestion is content work; the other recommendations are page fixes.
-  const worklistEvidence = onPage.evidence.filter((item) =>
-    shows(seoIsContentEvidence(item) ? "content" : "other"),
-  );
+  const onPage = seoFixesQueueOnPage(selected, effectivePageUrl);
+  const worklistActions = onPage.remainingActions;
+  const worklistEvidence = onPage.evidence;
   const hasDismissedWorklist =
     dismissedActions.length > 0 || dismissedEvidence.length > 0;
   const worklistFindings: SeoWorklistFindingItem[] = [
-    ...onPage.unplanned
-      .filter((finding) =>
-        shows(seoIsContentFinding(finding) ? "content" : "other"),
-      )
-      .map((finding) => ({
-        kind: "finding" as const,
-        key: `unplanned:${seoIssueKey(finding)}`,
-        finding,
-      })),
-    ...(shows("earlier") ? onPage.earlier : []).map((finding) => ({
+    ...onPage.unplanned.map((finding) => ({
+      kind: "finding" as const,
+      key: `unplanned:${seoIssueKey(finding)}`,
+      finding,
+    })),
+    ...onPage.earlier.map((finding) => ({
       kind: "finding" as const,
       key: `earlier:${seoIssueKey(finding)}`,
       finding,
@@ -199,27 +161,20 @@ export function SeoActionsUnified({
   ];
   const now = useSeasonalClock(onPage.seasonalIdeas.length > 0);
   const { canEdit } = model.data.availableActions;
-  const inFocus = (step: (typeof onPage.planSteps)[number]) =>
-    !activeFocus || seoPlanStepLever(step) === activeFocus;
-  const planSteps =
-    showPlan && hasFirstWave && planMessage
-      ? onPage.planSteps.filter(inFocus)
-      : [];
-  const planDismissed =
-    showPlan && hasFirstWave && planMessage && canEdit
-      ? onPage.planDismissed.filter(inFocus)
-      : [];
-  // Under its own category the plan is a card with its reasoning; under All its steps lead the one list.
-  // With no Priority plan chip to choose, All is the plan's only view: the card stays there.
+  const planSteps = onPage.planSteps;
+  const planDismissed = canEdit ? onPage.planDismissed : [];
   const planChipShown = visibleCategories.includes("plan");
   const planCardShown =
-    (activeCategory === "plan" || (showPlan && !planChipShown)) &&
+    activeCategory === "plan" &&
     (planSteps.length > 0 || planDismissed.length > 0);
-  const firstWaveShown = showPlan && hasFirstWave && Boolean(planMessage);
+  const firstWaveShown =
+    hasFirstWave &&
+    Boolean(planMessage) &&
+    (activeCategory === "all" || planSteps.length > 0);
   const planLead = planMessage ? seoPlanStepLead(planMessage) : "";
   const planRows: SeoWorklistLeadRow[] = planCardShown
     ? []
-    : planSteps.map((step, index) => {
+    : planSteps.map((step) => {
         const highlighted = seoPlanStepHighlighted(
           step,
           model.highlightedAction,
@@ -232,17 +187,16 @@ export function SeoActionsUnified({
           node: (
             <SeoPlanStep
               step={step}
-              index={index}
               defaultOpen={highlighted}
               highlighted={highlighted}
               lead={planLead}
               model={model}
-              className="px-4"
+              className="px-3"
             />
           ),
         };
       });
-  const seasonalRows = (shows("content") ? onPage.seasonalIdeas : [])
+  const seasonalRows = onPage.seasonalIdeas
     .toSorted(
       (a, b) => seasonalPlanningOrder(a, now) - seasonalPlanningOrder(b, now),
     )
@@ -268,7 +222,7 @@ export function SeoActionsUnified({
     : [];
   // Content ideas and site problems sort into the one list by impact, beside the saved actions and findings.
   const otherRows: SeoWorklistOtherRow[] = [
-    ...(shows("content") ? onPage.contentPlans : []).map((plan) => ({
+    ...onPage.contentPlans.map((plan) => ({
       kind: "row" as const,
       key: `plan:${plan.idea.id}`,
       bucket: seoQueueRowBucket.contentPlan(plan.gap),
@@ -277,7 +231,7 @@ export function SeoActionsUnified({
     ...seasonalRows
       .filter(({ row }) => !dueSeasonal.includes(row))
       .map(({ row }) => row),
-    ...(shows("site") ? onPage.crawlItems : []).map((item) => ({
+    ...onPage.crawlItems.map((item) => ({
       kind: "row" as const,
       key: `crawl:${item.id}`,
       bucket: seoQueueRowBucket.crawl(item),
@@ -289,7 +243,7 @@ export function SeoActionsUnified({
         />
       ),
     })),
-    ...(shows("site") ? onPage.researchItems : []).map((item) => ({
+    ...onPage.researchItems.map((item) => ({
       kind: "row" as const,
       key: `research:${item.id}`,
       bucket: seoQueueRowBucket.research(),
@@ -308,19 +262,15 @@ export function SeoActionsUnified({
     worklistFindings.length > 0 ||
     otherRows.length > 0 ||
     planRows.length > 0 ||
-    (activeCategory === "all" && hasDismissedWorklist) ||
+    ((activeCategory === "all" || activeFocus) && hasDismissedWorklist) ||
     Boolean(model.shownAction);
   const visibleItemCount = categoryCounts[activeCategory];
-  const restCount =
-    worklistActions.length +
-    worklistEvidence.length +
-    worklistFindings.length +
-    otherRows.length;
   const hasAnyDismissed =
     hasDismissedWorklist ||
-    (model.data.availableActions.canEdit &&
-      (queue.planDismissed.length > 0 ||
-        healthFindings.dismissedRows.length > 0));
+    planDismissed.length > 0 ||
+    (activeCategory === "all" &&
+      canEdit &&
+      healthFindings.dismissedRows.length > 0);
   const isTrulyEmpty =
     totalQueueCount === 0 && !hasAnyDismissed && !activeFocus;
   const speed = seoSiteSpeedIssues(model.data.siteSpeed);
@@ -333,8 +283,12 @@ export function SeoActionsUnified({
     <SeoActionWorklist
       actions={worklistActions}
       dialogActions={overview.actions}
-      dismissed={activeCategory === "all" ? dismissedActions : []}
-      dismissedEvidence={activeCategory === "all" ? dismissedEvidence : []}
+      dismissed={
+        activeCategory === "all" || activeFocus ? dismissedActions : []
+      }
+      dismissedEvidence={
+        activeCategory === "all" || activeFocus ? dismissedEvidence : []
+      }
       evidence={worklistEvidence}
       findings={worklistFindings}
       otherRows={otherRows}
@@ -382,19 +336,9 @@ export function SeoActionsUnified({
           counts={categoryCounts}
           onCategory={(next) => onCategoryChange(next === "all" ? null : next)}
           pageOptions={pageFilterOptions}
-          totalCount={totalQueueCount}
+          totalCount={seoFixesQueueCount(selected)}
           selectedPageId={effectivePage?.id ?? null}
           onPage={onPageChange}
-          focusCounts={focusCounts}
-          focusTotal={focusTotal}
-          activeFocus={activeFocus}
-          onFocus={(focus) =>
-            void model.setFilters?.({
-              focus,
-              category: null,
-              actionsPage: null,
-            })
-          }
         />
         {/* Authority work is getting listed on other sites: the fixes below rarely hold it, Promotion does. */}
         {activeFocus === "authority" &&
@@ -433,11 +377,6 @@ export function SeoActionsUnified({
         ) : null}
 
         {/* One flat list under every filter: the plan's steps lead, the rest follow in view. */}
-        {worklist && planCardShown && restCount > 0 ? (
-          <h3 className="text-foreground px-2 pt-1 text-sm font-medium">
-            {t("actions.queue.furtherActions", { count: restCount })}
-          </h3>
-        ) : null}
         {worklist}
         {!planCardShown && planMessage && planDismissed.length > 0 ? (
           <SeoPlanFirstWave
@@ -487,7 +426,7 @@ export function SeoActionsUnified({
               ) : null}
             </div>
           </div>
-        ) : activeFocus && totalQueueCount === 0 && !hasAnyDismissed ? (
+        ) : activeFocus && visibleItemCount === 0 && !hasAnyDismissed ? (
           <SeoEmpty
             title={t("actions.focusFilter.emptyTitle", {
               lever: t(`planMessage.levers.${activeFocus}`),
@@ -497,7 +436,7 @@ export function SeoActionsUnified({
             <Button
               type="button"
               variant="outline"
-              onClick={() => void model.setFilters?.({ focus: null })}
+              onClick={() => onCategoryChange(null)}
             >
               {t("actions.focusFilter.showAll")}
             </Button>

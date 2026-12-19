@@ -7,13 +7,14 @@ import {
 } from "@/components/ui/segmented-control-classes";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
-import { seoActionsByLever, useSeoFixesQueue } from "./seo-action-counts";
+import { useSeoFixesQueue } from "./seo-action-counts";
 import type { SeoSiteHealthJumpTarget } from "./seo-actions-queue-model";
 import { SeoActionsUnified } from "./seo-actions-unified";
 import { SeoExportMenu } from "./seo-export-menu";
 import { seoActionsExport } from "./seo-export-model";
 import { SeoPlanFocusAreas } from "./seo-plan-focus-areas";
 import {
+  SEO_PLAN_LEVERS,
   seoActionLever,
   seoEvidenceLever,
   seoStepLeverMap,
@@ -37,8 +38,11 @@ export function SeoActions({
 }) {
   const t = useTranslations("App.Seo");
   const selectedPlan = useSelectedSeoPlan(model);
-  const activeFocus = model.filters.focus;
-  const queue = useSeoFixesQueue(model, selectedPlan.report, activeFocus);
+  const activeFocus =
+    model.filters.focus ??
+    SEO_PLAN_LEVERS.find((lever) => lever === model.filters.category) ??
+    null;
+  const queue = useSeoFixesQueue(model, selectedPlan.report);
   const { overview, planMessage, hasFirstWave, evidence, searchResult } = queue;
   const stepLeverByActionKey = seoStepLeverMap(planMessage);
   const result = useSeoResultTranslations("App.Seo");
@@ -99,7 +103,7 @@ export function SeoActions({
 
   // Explicit sub-tab selection wins; otherwise focus/action deep links open Fixes & actions,
   // and strategy deep links without an explicit section open Promotion when places exist.
-  const activeSection: SeoActionSection = activeFocus
+  const activeSection: SeoActionSection = model.filters.focus
     ? "fixes"
     : model.shownAction || model.highlightedAction
       ? "fixes"
@@ -136,7 +140,7 @@ export function SeoActions({
     void model.setFilters?.({
       tab: "actions",
       actions: id,
-      ...(id !== "fixes" && activeFocus ? { focus: null } : {}),
+      ...(id !== "fixes" && model.filters.focus ? { focus: null } : {}),
     });
   }
 
@@ -187,8 +191,6 @@ export function SeoActions({
           queue={queue}
           reportId={selectedPlan.report?.id}
           activeFocus={activeFocus}
-          focusCounts={seoActionsByLever(model, planMessage, result)}
-          focusTotal={queue.total}
           // The plan's reasoning, folded under the filters: it follows the focus area they pick.
           planContext={
             planMessage
@@ -212,7 +214,10 @@ export function SeoActions({
           category={model.filters.category}
           pageId={model.filters.actionsPage}
           onCategoryChange={(category) =>
-            void model.setFilters?.({ category }, { history: "replace" })
+            void model.setFilters?.(
+              { category, focus: null, actions: "fixes" },
+              { history: "replace" },
+            )
           }
           onPageChange={(actionsPage) =>
             void model.setFilters?.({ actionsPage }, { history: "replace" })
