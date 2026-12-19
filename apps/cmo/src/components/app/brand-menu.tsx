@@ -14,7 +14,6 @@ import {
   Search,
   Target,
   TrendingUp,
-  Wallet,
 } from "lucide-react";
 import { useCallback, useId, useRef, useState } from "react";
 import { useEventListener } from "../../hooks/effects/use-event-listener";
@@ -50,10 +49,7 @@ const GROUPS = [
   },
   {
     title: "Advertising",
-    links: [
-      ["ads", "Ads", Megaphone],
-      ["budget", "Ad budget", Wallet],
-    ],
+    links: [["ads", "Ads", Megaphone]],
   },
 ] as const satisfies readonly {
   title: string;

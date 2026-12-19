@@ -8,18 +8,22 @@ import { type AdActions, money, WeeklySearch } from "../ads";
 import { ManagedGoogle } from "../managed-google";
 import { AdEntries } from "./ad-entries";
 import { AdsPanel } from "./ads-panel";
+import type { CmoAppActions } from "./cmo-app";
 import { PageLead } from "./page-lead";
+import { StrategyBudget } from "./strategy-budget";
 import { ViewLink } from "./view-link";
 
 export function AdsPage({
   overview,
   actions,
+  setAdBudget,
   onChange,
   openEntry,
   openView,
 }: {
   overview: CmoOverview;
   actions: AdActions;
+  setAdBudget: CmoAppActions["setAdBudget"];
   onChange: (overview: CmoOverview) => void;
   openEntry: (id: string) => void;
   openView: (view: View) => void;
@@ -36,15 +40,7 @@ export function AdsPage({
             ? `Approved budget of ${money(budget.monthly, budget.currency)} a month.`
             : "No ad budget approved."
         }
-      >
-        <ViewLink
-          className="button button-secondary"
-          view="budget"
-          open={openView}
-        >
-          Ad budget
-        </ViewLink>
-      </PageLead>
+      />
       <div className="page-body">
         <section className="card ads-panel">
           <div className="ads-actions">
@@ -69,6 +65,12 @@ export function AdsPage({
           overview={overview}
           managedGoogleAds={actions.managedGoogleAds}
         />
+        <StrategyBudget
+          overview={overview}
+          setAdBudget={setAdBudget}
+          onChange={onChange}
+          openView={openView}
+        />
         <AdsPanel
           overview={overview}
           actions={actions}
@@ -77,6 +79,10 @@ export function AdsPage({
           openEntry={openEntry}
         />
         <WeeklySearch overview={overview} actions={actions} />
+        <p className="note">
+          Your Google Ads balance is separate from your CMO plan. You pay Meta
+          directly.
+        </p>
       </div>
     </>
   );

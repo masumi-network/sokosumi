@@ -181,7 +181,25 @@ function ManagedSetup({
       className="card ads-panel managed-google"
       aria-label="Managed Google Ads"
     >
-      <h2>Google Ads</h2>
+      <div className="managed-google-head">
+        <h2>Google Ads</h2>
+        {!loading && (!fresh || error) ? (
+          <button
+            className="button button-ghost button-small"
+            type="button"
+            disabled={pending}
+            onClick={() => {
+              setError(null);
+              setNotice(null);
+              setEditing(false);
+              setApplying(false);
+              reload();
+            }}
+          >
+            {state ? "Check status" : "Try again"}
+          </button>
+        ) : null}
+      </div>
       {loading ? (
         <p role="status">Checking your account…</p>
       ) : !state ? (
@@ -190,19 +208,6 @@ function ManagedSetup({
         </p>
       ) : (
         <>
-          {state.renewal && !onboarding ? (
-            <AdRenewal
-              key={state.renewal.nextCents}
-              renewal={state.renewal}
-              pending={pending}
-              onChange={(amountCents) =>
-                run(async (send) => {
-                  await send({ action: "renewal", amountCents });
-                  setNotice("Your next monthly payment has been updated.");
-                })
-              }
-            />
-          ) : null}
           {!applying || !fresh ? (
             <p role="status">
               {state.status === "rejected" && state.message
@@ -227,8 +232,8 @@ function ManagedSetup({
           ) : null}
           {!suggested && (showSettings || canFund) ? (
             <p className="note">
-              Before launching, request a USD budget on the Ad budget page and
-              approve the updated strategy.
+              Before launching, request a USD budget under Monthly strategy
+              budget and approve the updated strategy.
             </p>
           ) : null}
           {showSettings ? (
@@ -300,7 +305,7 @@ function ManagedSetup({
                   <span>
                     {state.monthlyCapCents == null
                       ? "No monthly limit set"
-                      : `${money(state.monthlyCapCents / 100, "USD")} a month`}{" "}
+                      : `Spending limit ${money(state.monthlyCapCents / 100, "USD")} a month`}{" "}
                     · Tags {state.tracking ? "on" : "off"}
                   </span>
                   <button
@@ -334,6 +339,19 @@ function ManagedSetup({
               ) : null}
             </>
           )}
+          {state.renewal && !onboarding ? (
+            <AdRenewal
+              key={state.renewal.nextCents}
+              renewal={state.renewal}
+              pending={pending}
+              onChange={(amountCents) =>
+                run(async (send) => {
+                  await send({ action: "renewal", amountCents });
+                  setNotice("Your next monthly payment has been updated.");
+                })
+              }
+            />
+          ) : null}
           {fresh && applying ? (
             <div hidden={editing}>
               <GoogleApplication website={overview.websiteUrl} run={run} />
@@ -358,22 +376,6 @@ function ManagedSetup({
             {!state || (state.status === "new" && !applying)
               ? "Skip ads for now"
               : `Continue to ${onboarding.next}`}
-          </button>
-        ) : null}
-        {!loading && (!fresh || error) ? (
-          <button
-            className="button button-ghost button-small"
-            type="button"
-            disabled={pending}
-            onClick={() => {
-              setError(null);
-              setNotice(null);
-              setEditing(false);
-              setApplying(false);
-              reload();
-            }}
-          >
-            {state ? "Check status" : "Try again"}
           </button>
         ) : null}
       </div>

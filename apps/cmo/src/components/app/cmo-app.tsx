@@ -111,7 +111,6 @@ import { UpgradeNotice } from "./upgrade-notice";
 import {
   AdsPage,
   BrandBrainPage,
-  BudgetPage,
   CalendarPage,
   ChannelsPage,
   CompetitorsPage,
@@ -1391,21 +1390,15 @@ export function CmoApp({
                       onChange={setOverview}
                       openView={go}
                     />
-                  ) : view === "ads" ? (
+                  ) : view === "ads" || view === "budget" ? (
+                    // "budget" was its own page: old links land on Ads.
                     <AdsPage
                       overview={overview}
                       actions={actions}
-                      onChange={setOverview}
-                      openView={go}
-                      openEntry={openOnCalendar}
-                    />
-                  ) : view === "budget" ? (
-                    <BudgetPage
-                      managedGoogleAds={actions.managedGoogleAds}
-                      overview={overview}
                       setAdBudget={actions.setAdBudget}
                       onChange={setOverview}
                       openView={go}
+                      openEntry={openOnCalendar}
                     />
                   ) : view === "pictures" ? (
                     <PicturesPage
