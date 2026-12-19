@@ -121,6 +121,7 @@ interface ProjectionInput extends SeoRunDiffInput, SeoDerivationsInput {
     status: string;
     completedAt: Date | null;
     archivedAt?: Date | null;
+    failureDetail?: string | null;
   }>;
   marketRecoveryTaskIds?: ReadonlySet<string>;
   privateMetricsAllowed: boolean;
@@ -133,6 +134,49 @@ interface ProjectionInput extends SeoRunDiffInput, SeoDerivationsInput {
 const key = (...parts: Array<string | null>) => JSON.stringify(parts);
 /** A Task in one of these states does no work on its action any more. */
 const DEAD_TASK_STATUSES = new Set(["FAILED", "CANCELED"]);
+
+const MAX_TIMELINE_FAILURE_DETAIL_CHARS = 240;
+
+function analysisTimelineCopy(
+  status: string,
+  task?: { status: string; failureDetail?: string | null },
+  analysisFailureReason?: string | null,
+): { title: string; detail: string } {
+  const formatSummary = (raw: string | null | undefined) => {
+    const cleaned = raw?.replace(/\s+/g, " ").trim() ?? "";
+    return cleaned.length > MAX_TIMELINE_FAILURE_DETAIL_CHARS
+      ? `${cleaned.slice(0, MAX_TIMELINE_FAILURE_DETAIL_CHARS - 1).trimEnd()}…`
+      : cleaned;
+  };
+  const summary = formatSummary(task?.failureDetail);
+  if (status === "failed" && task?.status === "CANCELED") {
+    return {
+      title: "SEO analysis canceled",
+      detail:
+        summary || "The SEO analysis was canceled before producing a report.",
+    };
+  }
+  if (status === "failed" && task?.status === "COMPLETED") {
+    const importReason = formatSummary(analysisFailureReason);
+    return {
+      title: "SEO analysis failed",
+      detail:
+        importReason ||
+        "The SEO analysis finished, but its report could not be imported.",
+    };
+  }
+  if (status === "failed") {
+    return {
+      title: "SEO analysis failed",
+      detail:
+        summary || "The SEO analysis did not complete and produced no report.",
+    };
+  }
+  return {
+    title: "SEO analysis requested",
+    detail: "The requested scope is frozen for this analysis.",
+  };
+}
 
 /** Current views are projections. Historical observations and human choices remain separate. */
 export function projectSeoProjection(
@@ -610,10 +654,11 @@ export function projectSeoProjection(
         "Task completion records implementation. A fresh check is required for verification.",
     });
   }
+  const tasksById = new Map(input.tasks.map((task) => [task.id, task]));
   const analyses = input.analyses
     .filter((row) => overlaps(row.pageIds))
     .map((row) => {
-      const task = input.tasks.find((task) => task.id === row.taskId);
+      const task = row.taskId ? tasksById.get(row.taskId) : undefined;
       return {
         id: row.id,
         kind: row.kind,
@@ -626,19 +671,29 @@ export function projectSeoProjection(
         ...seoAnalysisBatchFields(row.request),
       };
     });
+  const analysisFailureReasonById = new Map(
+    input.analyses.map((row) => [row.id, row.failureReason]),
+  );
   for (const analysis of analyses)
-    if (analysis.status !== "completed")
+    if (analysis.status !== "completed") {
+      const task = analysis.taskId ? tasksById.get(analysis.taskId) : undefined;
+      const copy = analysisTimelineCopy(
+        analysis.status,
+        task,
+        task ? analysisFailureReasonById.get(analysis.id) : null,
+      );
       timeline.push({
         id: `analysis:${analysis.id}`,
         kind: "check",
-        title: "SEO analysis requested",
+        title: copy.title,
         at: analysis.createdAt,
         pageIds: analysis.pageIds,
         observationId: null,
         taskId: analysis.taskId,
         status: analysis.status,
-        detail: "The requested scope is frozen for this analysis.",
+        detail: copy.detail,
       });
+    }
   timeline.push(...metricRows.collections.values());
   timeline.sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
   const editable = !project.closedAt && !project.closingAt;

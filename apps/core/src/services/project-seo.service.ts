@@ -596,6 +596,7 @@ export async function getProjectSeoWorkspace(
     status: task.status,
     completedAt: task.events[0]?.createdAt ?? null,
     archivedAt: task.archivedAt,
+    failureDetail: task.failureDetail,
   }));
   const visibleTasks = new Set(tasks.map((task) => task.id));
   const origins = actionTasks
