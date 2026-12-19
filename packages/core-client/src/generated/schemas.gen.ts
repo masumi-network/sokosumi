@@ -89929,7 +89929,7 @@ export const CmoSeoSuggestionTextRequestSchema = {
     properties: {
         newText: {
             type: 'string',
-            minLength: 2,
+            minLength: 10,
             maxLength: 2000
         },
         seenNewText: {

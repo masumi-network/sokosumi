@@ -15,6 +15,9 @@ const project = vi.hoisted(() => ({
 }));
 const suggestion = vi.hoisted(() => ({ findMany: vi.fn(), count: vi.fn() }));
 const sendEmail = vi.hoisted(() => vi.fn());
+const findMember = vi.hoisted(() =>
+  vi.fn(async (_where: unknown): Promise<unknown> => ({ projectId: "p" })),
+);
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     project,
@@ -30,7 +33,7 @@ vi.mock("@/lib/db/prisma", () => ({
 }));
 vi.mock("@/services/cmo-cuso.service", async (original) => ({
   ...(await original<typeof import("@/services/cmo-cuso.service")>()),
-  findCusoForProject: async () => ({ projectId: "project" }),
+  findCusoForProject: (where: unknown) => findMember(where),
   requireCuso: async () => ({
     projectId: "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
     workspaceId: "workspace",
@@ -55,6 +58,7 @@ vi.mock("@sokosumi/email", () => ({
   renderCmoChangesLiveEmail: async () => ({ subject: "live", html: "h" }),
 }));
 
+import { notFound } from "@/helpers/error";
 import { signCmoShareToken } from "@/lib/cmo-share-token";
 import { signCmoStrategyShareToken } from "@/lib/cmo-strategy-share";
 import {
@@ -275,6 +279,15 @@ describe("the stored builder", () => {
     );
     expect(sendEmail).not.toHaveBeenCalled();
     column(stored);
+    // The sender left the workspace: the lookup throws, nothing is sent
+    // and nothing fails.
+    findMember.mockRejectedValueOnce(notFound("Project not found"));
+    await tellSenderChangesLive(
+      { projectId: PROJECT, businessName: "Oak" },
+      2,
+      "audit-1",
+    );
+    expect(sendEmail).not.toHaveBeenCalled();
     await tellSenderChangesLive(
       { projectId: PROJECT, businessName: "Oak" },
       2,

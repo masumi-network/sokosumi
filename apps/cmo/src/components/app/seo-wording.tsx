@@ -34,7 +34,7 @@ export function Wording({
           aria-label={`New text for "${title}"`}
           defaultValue={text}
           rows={3}
-          minLength={2}
+          minLength={10}
           maxLength={2000}
           required
         />

@@ -348,7 +348,9 @@ export const cmoSeoSuggestionStatusRequestSchema = z
 
 export const cmoSeoSuggestionTextRequestSchema = z
   .object({
-    newText: z.string().trim().min(2).max(2000),
+    // The audit calls a change live when the page shows its text: a word
+    // or two is on most pages already.
+    newText: z.string().trim().min(10).max(2000),
     seenNewText: z.string().openapi({
       description:
         "The new text the owner read. Core refuses the edit when the suggestion says something else by now.",

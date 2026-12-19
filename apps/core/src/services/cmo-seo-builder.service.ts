@@ -1,5 +1,6 @@
 import { Prisma } from "@sokosumi/database";
 import { stripCmoInternalIds, withoutSokosumiLinks } from "@sokosumi/utils";
+import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { sendEmail } from "@/clients/email.client";
 import { getEnv } from "@/config/env";
@@ -363,9 +364,13 @@ export async function tellSenderChangesLive(
   if (changeCount === 0 || !stored.sentBy) return;
   if (await isTestCopyProject(cuso.projectId)) return;
   // Someone who left the workspace since hears nothing about it.
+  // The lookup throws for one who is no member any more.
   const member = await findCusoForProject({
     userId: stored.sentBy,
     projectId: cuso.projectId,
+  }).catch((error: unknown) => {
+    if (error instanceof HTTPException && error.status === 404) return null;
+    throw error;
   });
   if (!member) return;
   const sender = await prisma.user.findUnique({

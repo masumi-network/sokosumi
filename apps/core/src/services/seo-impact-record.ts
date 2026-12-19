@@ -106,7 +106,8 @@ export async function updateSeoSuggestion(
   });
   if (evalLanes > 0) return row;
   // The audit recheck can have tracked this page for the same weeks: that
-  // row becomes this change's, so the page is not measured twice.
+  // row becomes this change's, so the page is not measured twice. Only one
+  // inside these weeks: an earlier one measured another change.
   if (!row.doneAt && foundLive) {
     const { count } = await tx.projectSeoImpactVerdict.updateMany({
       where: {
@@ -114,7 +115,8 @@ export async function updateSeoSuggestion(
         changeSource: "audit_recheck",
         suggestionId: null,
         pageUrl: change.pageUrl,
-        changeLatest: { gte: foundLive.earliest },
+        changeEarliest: { gte: foundLive.earliest },
+        changeLatest: { lte: foundLive.latest },
       },
       data: { suggestionId: row.id, title: row.title, kind: row.kind },
     });
