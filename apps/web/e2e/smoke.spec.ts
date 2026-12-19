@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test.use({ trace: "on-first-retry", screenshot: "on" });
+test.use({ screenshot: "on" });
 
 for (const path of ["/signin", "/signup"]) {
   test(`${path} loads without overflow or console errors`, {

@@ -54,12 +54,17 @@ test("a user creates an API key and an OAuth client", async ({
       .click();
   } else {
     await page.goto("/developer/api-keys");
-    // Wait for hydration, or the Create click is lost.
-    await page.waitForLoadState("networkidle");
   }
 
-  await page.getByRole("button", { name: "Create" }).click();
   const dialog = page.getByRole("dialog", { name: "Create new API key" });
+  // A click before hydration is lost: click until the dialog opens.
+  await expect(async () => {
+    if (!(await dialog.isVisible()))
+      await page
+        .getByRole("button", { name: "Create" })
+        .click({ timeout: 1000 });
+    await expect(dialog).toBeVisible({ timeout: 1000 });
+  }).toPass();
   await dialog.getByRole("textbox", { name: "Name" }).fill(KEY_NAME);
   await dialog.getByRole("button", { name: "Create API key" }).click();
   await page

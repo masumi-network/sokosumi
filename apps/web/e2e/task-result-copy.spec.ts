@@ -101,14 +101,16 @@ test("Copy puts the result on the clipboard with its formatting", async ({
   expect((await done.json()).data.transactionId, "charged").toBeNull();
 
   await page.reload();
-  // Wait for hydration, or the Copy click is lost.
-  await page.waitForLoadState("networkidle");
   const copy = page
     .getByRole("button", { name: "Copy", exact: true })
     .filter({ visible: true });
   await copy.scrollIntoViewIfNeeded();
-  await copy.click();
-  await expect(page.getByText("Result copied with formatting")).toBeVisible();
+  const copied = page.getByText("Result copied with formatting");
+  // A click before hydration is lost: click until the app says it copied.
+  await expect(async () => {
+    if (!(await copied.isVisible())) await copy.click({ timeout: 1000 });
+    await expect(copied).toBeVisible({ timeout: 1000 });
+  }).toPass();
 
   const clipboard = await page.evaluate(async () => {
     const [item] = await navigator.clipboard.read();

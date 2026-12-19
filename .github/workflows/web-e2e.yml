@@ -70,6 +70,7 @@ jobs:
         working-directory: apps/web/agents/image-studio
         run: node ../../node_modules/eve/bin/eve.js build --skip-sandbox-prewarm
       - name: Run Playwright Test
+        id: playwright
         run: |
           mkdir -p "$EVAL_LOCAL_BLOB_DIR"
           NODE_OPTIONS="--import=$GITHUB_WORKSPACE/apps/core/scripts/e2e-local-blob.mjs" \
@@ -79,13 +80,10 @@ jobs:
           curl -fsS --retry 30 --retry-connrefused --retry-delay 1 "$CORE_APP_BASE_URL/auth/get-session" >/dev/null
           curl -fsS --retry 30 --retry-connrefused --retry-delay 1 "$E2E_BASE_URL/signin" >/dev/null
           pnpm --filter web exec playwright test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
-      - name: Upload Playwright failure diagnostics
-        if: failure()
+      - name: Upload Playwright report and traces
+        if: ${{ !cancelled() && (failure() || steps.playwright.outputs.unstable == 'true') }}
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: web-e2e-failures-${{ matrix.shard }}
-          path: |
-            apps/web/e2e/results/playwright/**/*.png
-            apps/web/e2e/results/playwright/**/trace.zip
-            apps/web/e2e/results/playwright/**/error-context.md
+          name: web-e2e-report-${{ matrix.shard }}
+          path: apps/web/e2e/results/
           retention-days: 7

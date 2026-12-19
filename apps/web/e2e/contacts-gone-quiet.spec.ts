@@ -138,16 +138,24 @@ test("a user plans a follow-up with someone who went quiet", async ({
   await saved;
   await expect(page.getByText(PLANNED)).toBeVisible();
 
-  await page.goto("/calendar");
-  // The Calendar writes the reader's time zone into the URL once loaded;
-  // a click before that is lost.
-  await page.waitForURL(/timezone=/);
-  // Writing the zone can render the page again, which closes an open Show.
-  await page.waitForLoadState("networkidle");
+  // A Calendar URL without a zone gets one written after load, which can
+  // render the page again and close an open Show: name the zone up front.
+  const zone = await page.evaluate(
+    () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+  );
+  await page.goto(`/calendar?timezone=${encodeURIComponent(zone)}`);
   // Follow-ups is opt-in under Show. The Agenda radio is phone-only (phones
   // open on it); above phone width, Agenda is a switch inside Show.
-  await page.getByRole("button", { name: "Show", exact: true }).click();
-  await page.getByRole("switch", { name: /Follow-ups/ }).click();
+  const followUps = page.getByRole("switch", { name: /Follow-ups/ });
+  // A click before hydration is lost: click until Show is open.
+  await expect(async () => {
+    if (!(await followUps.isVisible()))
+      await page
+        .getByRole("button", { name: "Show", exact: true })
+        .click({ timeout: 1000 });
+    await expect(followUps).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await followUps.click();
   const agendaRadio = page.getByRole("radio", { name: "Agenda" });
   if (await agendaRadio.isVisible()) {
     await agendaRadio.check();
