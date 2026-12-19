@@ -9,15 +9,15 @@ import { updateSeoSuggestion } from "@/services/seo-impact-record";
 import { latestCmoSeoAudit, pageCarriesText } from "./cmo-seo-audit.service";
 
 /**
- * The text of one part of a page: its title, its description, or its
- * headings.
+ * One part of a page, each occurrence on its own: the document's title (the
+ * first one, not a drawing's), its description, or each heading.
  */
-export function pageElementText(
+export function pageElementTexts(
   html: string,
   element: "title" | "description" | "heading",
-): string {
-  const parts: string[] = [];
-  let inside = 0;
+): string[] {
+  const found: string[] = [];
+  let open: string[] | null = null;
   const wanted = (name: string) =>
     element === "title"
       ? name === "title"
@@ -25,22 +25,22 @@ export function pageElementText(
   const parser = new Parser(
     {
       onopentag(name, attributes) {
-        if (wanted(name)) inside += 1;
+        if (wanted(name) && !open) open = [];
         if (
           element === "description" &&
           name === "meta" &&
           attributes.name?.toLowerCase() === "description" &&
           attributes.content
         )
-          parts.push(attributes.content, " ");
+          found.push(attributes.content);
       },
       ontext(text) {
-        if (inside > 0) parts.push(text);
+        open?.push(text);
       },
       onclosetag(name) {
-        if (wanted(name) && inside > 0) {
-          inside -= 1;
-          parts.push(" ");
+        if (wanted(name) && open) {
+          found.push(open.join("").trim());
+          open = null;
         }
       },
     },
@@ -48,27 +48,24 @@ export function pageElementText(
   );
   parser.write(html);
   parser.end();
-  return parts.join("").trim();
+  return element === "title" ? found.slice(0, 1) : found;
 }
 
 /**
- * Whether the page now carries the new text. With an element, only there:
- * a new title that a heading already says is not live yet.
+ * Whether the page now carries the new text, in the part it is for: a new
+ * title that a heading already says is not live yet. Text with no part
+ * named may stand anywhere on the page.
  */
 async function pageShowsText(
   pageUrl: string,
   text: string,
-  element?: string | null,
+  element?: "title" | "description" | "heading",
 ): Promise<boolean> {
-  const part =
-    element === "title" || element === "description" || element === "heading"
-      ? element
-      : null;
   return (
     (await pageCarriesText(
       pageUrl,
       text,
-      part ? (html) => pageElementText(html, part) : undefined,
+      element ? (html) => pageElementTexts(html, element) : undefined,
     )) === true
   );
 }
@@ -126,11 +123,24 @@ export async function verifyCmoSeoChanges(cuso: Cuso): Promise<void> {
             return passed.has(key) && !firing.has(key);
           });
       } else if (suggestion.pageUrl && suggestion.newText) {
-        fixed = await pageShowsText(
-          suggestion.pageUrl,
-          suggestion.newText,
-          suggestion.status === "approved" ? suggestion.element : null,
-        );
+        const { element } = suggestion;
+        // An approved change is only found live where it belongs. One whose
+        // page Core could not read when it was saved names no part: that
+        // one waits for the owner to say it is done.
+        if (suggestion.status !== "approved")
+          fixed = await pageShowsText(suggestion.pageUrl, suggestion.newText);
+        else if (
+          element === "title" ||
+          element === "description" ||
+          element === "heading"
+        )
+          fixed = await pageShowsText(
+            suggestion.pageUrl,
+            suggestion.newText,
+            element,
+          );
+        else if (element === "text")
+          fixed = await pageShowsText(suggestion.pageUrl, suggestion.newText);
       }
     } catch (error) {
       recordCoreWarning(

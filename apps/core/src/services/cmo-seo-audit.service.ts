@@ -725,7 +725,8 @@ export function pageText(html: string): string {
 export async function pageCarriesText(
   pageUrl: string,
   text: string,
-  read: (html: string) => string = pageText,
+  /** One part of the page, each occurrence on its own; the text is then looked for whole. */
+  parts?: (html: string) => string[],
 ): Promise<boolean | null> {
   const response = await ssrfSafeFetch(pageUrl, {
     maxResponseBytes: PAGE_BYTES,
@@ -733,8 +734,14 @@ export async function pageCarriesText(
     signal: AbortSignal.timeout(15_000),
   }).catch(() => null);
   if (!response?.ok) return null;
-  const wanted = flat(text).slice(0, 160);
-  return !!wanted && flat(read(await response.text())).includes(wanted);
+  const wanted = parts ? flat(text) : flat(text).slice(0, 160);
+  const html = await response.text();
+  return (
+    !!wanted &&
+    (parts ?? ((page: string) => [pageText(page)]))(html).some((part) =>
+      flat(part).includes(wanted),
+    )
+  );
 }
 
 /** An audit suggestion's key is `audit:<page>:<rowId,rowId>`. */

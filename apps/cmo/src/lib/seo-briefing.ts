@@ -106,7 +106,8 @@ export function brandShare(seo: CmoSeo): number | null {
     seo.searchConsole.totals?.clicks ?? 0,
   );
   if (all === 0) return null;
-  const share = Math.round((clicks.brand / all) * 10);
+  // Rounded down: the page says "at least".
+  const share = Math.floor((clicks.brand / all) * 10);
   return share >= 6 ? share : null;
 }
 

@@ -31,6 +31,17 @@ export async function setCmoSeoSuggestionStatus(
     // not be drafted, and Cuso would read an approved landing page as live.
     if (status === "approved" && row.kind !== "page_change")
       throw new CmoConflictError("Only a page change can be approved");
+    // Cuso may have rewritten it since the owner's page loaded: a yes only
+    // counts for the wording the owner read, also when another tab already
+    // said yes to the new one.
+    if (
+      status === "approved" &&
+      (row.status === "open" || row.status === "approved") &&
+      (seenNewText ?? null) !== row.newText
+    )
+      throw new CmoConflictError(
+        "The wording changed. Read it again, then approve it.",
+      );
     // A retried request changes nothing: a second done would record a second
     // change. Done on a verified change asks for a new check and records it,
     // unless a done that won the race was verified since. A change found
@@ -47,12 +58,6 @@ export async function setCmoSeoSuggestionStatus(
         (row.status === "done" || row.status === "verified"))
     )
       return toSuggestion(row);
-    // Cuso may have rewritten it since the owner's page loaded: a yes only
-    // counts for the wording the owner read.
-    if (status === "approved" && (seenNewText ?? null) !== row.newText)
-      throw new CmoConflictError(
-        "The wording changed. Read it again, then approve it.",
-      );
     try {
       return toSuggestion(
         await updateSeoSuggestion({

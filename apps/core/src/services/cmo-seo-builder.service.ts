@@ -201,7 +201,7 @@ export async function sendCmoSeoChangesToBuilder(
     }
     return stored.email;
   };
-  sendable(parseStored(await storedSiteBuilder(cuso.projectId)));
+  const asked = sendable(parseStored(await storedSiteBuilder(cuso.projectId)));
   const [changeCount, owner] = await Promise.all([
     prisma.projectSeoSuggestion.count({
       where: approvedChanges(cuso.projectId),
@@ -232,6 +232,11 @@ export async function sendCmoSeoChangesToBuilder(
   let to = "";
   const claimed = await editStoredSiteBuilder(cuso.projectId, (stored) => {
     to = sendable(stored);
+    // The owner sent it to the builder their page showed.
+    if (to !== asked)
+      throw new CmoConflictError(
+        "Who builds your site changed just now. Check it, then send again.",
+      );
     sentBefore = stored.sentAt;
     return { ...stored, sentAt: now.toISOString() };
   });
