@@ -1182,7 +1182,7 @@ async function renderPlan(
             pace: { level: "active", why: "One a day", perWeek: 7 },
             ads: {
               monthly: 300,
-              currency: "EUR",
+              currency: "USD",
               expect: "Some sales",
               without: "Organic only",
             },
@@ -2005,7 +2005,7 @@ it("celebrates on Launch without a failure in between, then opens the app on Go 
             pace: { level: "active", why: "One a day", perWeek: 7 },
             ads: {
               monthly: 200,
-              currency: "EUR",
+              currency: "USD",
               expect: "Some sales",
               without: "Organic only",
             },
@@ -2031,7 +2031,7 @@ it("celebrates on Launch without a failure in between, then opens the app on Go 
     container.querySelector('a[href="https://cal.com/patricktobler"]'),
   ).not.toBeNull();
   expect(text()).not.toContain("posts a week");
-  expect(text()).toContain("€200 a month");
+  expect(text()).toContain("$200 a month");
   expect(text()).toContain("posts on your strategy's schedule");
   expect(text()).not.toContain("Nothing posts until");
   expect(text()).toContain("LinkedIn and X");

@@ -1,3 +1,4 @@
+import type { Prisma } from "@sokosumi/database";
 import type { MarketingStrategyPlan } from "@sokosumi/soko-bot";
 import prisma from "@/lib/db/prisma";
 import { CmoConflictError, type Cuso } from "./cmo-cuso.service";
@@ -35,11 +36,14 @@ export function managedMonthlyBudget(
   return ads && ads.currency.toUpperCase() === "USD" ? ads.monthly : 0;
 }
 
-/** The Project's Meta ad account and its budget, as Cuso's plan carries it. */
+/**
+ * The Project's Meta ad account and its budget, as Cuso's plan carries it.
+ * An account without a budget of its own falls back to the approved plan
+ * only: a draft is Cuso's proposal, never the owner's money.
+ */
 export async function metaBudgetStamp(
   projectId: string,
-  plan: Pick<MarketingStrategyPlan, "ads"> | null | undefined,
-  db: Pick<typeof prisma, "projectAdAccount"> = prisma,
+  db: Prisma.TransactionClient = prisma,
 ): Promise<{ monthly: number; currency: string } | undefined> {
   const account = await db.projectAdAccount.findFirst({
     where: { projectId, provider: "meta_ads" },
@@ -47,7 +51,13 @@ export async function metaBudgetStamp(
     select: { currency: true, monthlyBudget: true },
   });
   if (!account) return undefined;
-  const monthly = metaMonthlyBudget(account, plan);
+  const approved =
+    account.monthlyBudget == null
+      ? parseMarketingPlan(
+          (await approvedMarketingStrategy(projectId, db))?.plan,
+        )
+      : null;
+  const monthly = metaMonthlyBudget(account, approved);
   return monthly > 0
     ? { monthly, currency: account.currency.toUpperCase() }
     : undefined;
@@ -71,6 +81,14 @@ export function withMetaBudget<T extends MarketingStrategyPlan>(
       meta,
     },
   };
+}
+
+/** The plan as Cuso reads it: with the Meta budget the account holds now. */
+export async function withCurrentMetaBudget<T extends MarketingStrategyPlan>(
+  projectId: string,
+  plan: T | null,
+): Promise<T | null> {
+  return plan ? withMetaBudget(plan, await metaBudgetStamp(projectId)) : plan;
 }
 
 /**

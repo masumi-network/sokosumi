@@ -22,7 +22,7 @@ export function generatedAds(overview: CmoOverview) {
 export function managedBudget(
   ads: { monthly: number; currency: string } | null | undefined,
 ) {
-  return ads?.currency === "USD" ? ads.monthly : 0;
+  return ads?.currency.toUpperCase() === "USD" ? ads.monthly : 0;
 }
 
 export function isGeneratedAd(entry: AdEntry) {

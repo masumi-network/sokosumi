@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import * as Sentry from "@sentry/node";
 import { isFirstPartyAppUrl } from "@/config/cors-allow-origin";
-import { jsonInput } from "@/helpers/prisma-json";
 import {
   type AdCampaign,
   type AdRange,
@@ -31,7 +30,6 @@ import {
   approvedMarketingStrategy,
   listMarketingStrategyFiles,
   mayApproveMarketingStrategy,
-  newestMarketingStrategy,
   parseMarketingPlan,
 } from "@/services/marketing-strategy.service";
 import {
@@ -53,11 +51,9 @@ import { parseBrandBrain } from "./brand-brain.service";
 import {
   dailyAdBudget,
   managedMonthlyBudget,
-  metaBudgetStamp,
   metaMonthlyBudget,
   requireAdBudgetRoom,
   roundBudget,
-  withMetaBudget,
 } from "./cmo-ad-budget.service";
 import { listManagedCampaigns } from "./cmo-managed-campaign.service";
 import { cmoCalendarMedia } from "./cmo-media.service";
@@ -773,8 +769,8 @@ export async function setCmoAdCampaignStatus(
 /**
  * The owner's monthly budget for their own Meta ad account, in its currency.
  * They pay Meta directly, so it is apart from the managed budget. It counts
- * at once: the next launch is held to it, and Cuso plans Meta ads inside it
- * from his next save. Zero stops CMO from starting Meta ads.
+ * at once: the next launch is held to it, and Cuso reads it with the
+ * strategy (withCurrentMetaBudget). Zero stops CMO from starting Meta ads.
  */
 export async function setCmoMetaAdBudget(
   input: CusoTarget & { accountId: string; monthly: number },
@@ -790,16 +786,5 @@ export async function setCmoMetaAdBudget(
       data: { monthlyBudget: input.monthly },
     });
     if (count === 0) throw new CmoNotFoundError("Meta account not found");
-    const newest = await newestMarketingStrategy(cuso.projectId);
-    const plan = parseMarketingPlan(newest?.plan);
-    if (!newest || !plan) return;
-    await prisma.marketingStrategy.update({
-      where: { id: newest.id },
-      data: {
-        plan: jsonInput(
-          withMetaBudget(plan, await metaBudgetStamp(cuso.projectId, plan)),
-        ),
-      },
-    });
   });
 }

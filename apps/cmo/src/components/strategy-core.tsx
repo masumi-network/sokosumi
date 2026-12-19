@@ -1,5 +1,6 @@
 "use client";
 
+import { managedBudget } from "../lib/ads";
 import { AGENT_NAME } from "../lib/agent";
 import "./strategy-core.css";
 
@@ -282,23 +283,24 @@ export function AdsChoice({
   /** The plan is approved: a new budget writes a version to approve. */
   approved?: boolean;
 }) {
-  const on = ads.monthly > 0;
+  const monthly = managedBudget(ads);
+  const on = monthly > 0;
   const [wants, setWants] = useState<boolean | null>(
     on ? true : ads.setByOwner ? false : null,
   );
   const [amount, setAmount] = useState(
-    String(on ? ads.monthly : (ads.suggest?.monthly ?? "")),
+    String(on ? monthly : (ads.suggest?.monthly ?? "")),
   );
   const [saving, setSaving] = useState(false);
   const value = Number(amount.replace(/[^\d.]/g, ""));
   const suggested = ads.suggest;
   const questionId = useId();
 
-  async function save(monthly: number) {
+  async function save(next: number) {
     if (!onSetAds) return;
     setSaving(true);
     try {
-      await onSetAds(monthly);
+      await onSetAds(next);
     } catch {
       // The host shows the refusal; the choice stays to try again.
     } finally {
@@ -313,12 +315,12 @@ export function AdsChoice({
       </p>
       {suggested && !on && wants !== false ? (
         <p>
-          {AGENT_NAME} suggests {money(suggested.monthly, ads.currency)} a month
-          on {channelLabel(suggested.channel)}. {ads.expect}
+          {AGENT_NAME} suggests {money(suggested.monthly, "USD")} a month on{" "}
+          {channelLabel(suggested.channel)}. {ads.expect}
         </p>
       ) : on ? (
         <p>
-          {money(ads.monthly, ads.currency)} a month. {ads.expect}
+          {money(monthly, "USD")} a month. {ads.expect}
         </p>
       ) : null}
       <p className="note">

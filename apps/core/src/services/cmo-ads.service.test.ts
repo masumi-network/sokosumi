@@ -183,6 +183,7 @@ vi.mock("@/services/project-ad-accounts.service", () => ({
 import { zernioRequest } from "@/clients/zernio.client";
 import {
   managedMonthlyBudget,
+  metaBudgetStamp,
   metaMonthlyBudget,
 } from "./cmo-ad-budget.service";
 import {
@@ -999,10 +1000,8 @@ describe("the Meta ad account's own budget", () => {
     expect(managedMonthlyBudget(null)).toBe(0);
   });
 
-  it("stores the owner's budget on the account and on the newest strategy", async () => {
+  it("stores the owner's budget on the account, and writes no strategy", async () => {
     adAccountUpdateMany.mockResolvedValue({ count: 1 });
-    adAccountFind.mockResolvedValue({ currency: "EUR", monthlyBudget: 250 });
-    newest.mockResolvedValue({ id: "version-2", plan: usdPlan });
     await setCmoMetaAdBudget(set);
     expect(adAccountUpdateMany).toHaveBeenCalledWith({
       where: {
@@ -1012,18 +1011,27 @@ describe("the Meta ad account's own budget", () => {
       },
       data: { monthlyBudget: 250 },
     });
-    expect(strategyUpdate).toHaveBeenCalledWith({
-      where: { id: "version-2" },
-      data: {
-        plan: expect.objectContaining({
-          ads: expect.objectContaining({
-            monthly: usdPlan.ads.monthly,
-            currency: "USD",
-            meta: { monthly: 250, currency: "EUR" },
-          }),
-        }),
-      },
+    expect(strategyUpdate).not.toHaveBeenCalled();
+  });
+
+  it("stamps the account's budget, and an approved plan's only without one", async () => {
+    adAccountFind.mockResolvedValue({ currency: "EUR", monthlyBudget: 250 });
+    await expect(metaBudgetStamp(target.projectId)).resolves.toEqual({
+      monthly: 250,
+      currency: "EUR",
     });
+    expect(approved).not.toHaveBeenCalled();
+    // No budget of its own: the approved plan's, never a draft's.
+    adAccountFind.mockResolvedValue({ currency: "EUR", monthlyBudget: null });
+    approved.mockResolvedValue({ id: "version-1", plan });
+    await expect(metaBudgetStamp(target.projectId)).resolves.toEqual({
+      monthly: 300,
+      currency: "EUR",
+    });
+    approved.mockResolvedValue(null);
+    await expect(metaBudgetStamp(target.projectId)).resolves.toBeUndefined();
+    adAccountFind.mockResolvedValue(null);
+    await expect(metaBudgetStamp(target.projectId)).resolves.toBeUndefined();
   });
 
   it("is the owner's or an admin's to set, on a Meta account of this Project", async () => {

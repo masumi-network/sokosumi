@@ -61,6 +61,7 @@ import {
   withdrawBrandBrainFix,
 } from "@/services/brand-brain.service";
 import {
+  managedMonthlyBudget,
   metaBudgetStamp,
   withMetaBudget,
 } from "@/services/cmo-ad-budget.service";
@@ -257,7 +258,6 @@ export async function setCmoAdBudget(
   // Fully managed ads bill in US dollars. The owner's own Meta ad account
   // has a budget of its own, in its currency (setCmoMetaAdBudget).
   const currency = "USD";
-  const meta = await metaBudgetStamp(cuso.projectId, strategy);
   // A no to ads the plan already leaves out changes nothing to re-plan:
   // only the answer is kept, on the same version (approved or not).
   if (input.monthly === 0 && strategy.ads && strategy.ads.monthly === 0) {
@@ -275,19 +275,30 @@ export async function setCmoAdBudget(
   // Busy writing or changing the strategy: the budget waits on the Project,
   // and Cuso plans it as soon as that turn ends (afterCmoTurn).
   const budget = { monthly: input.monthly, currency, userId: input.userId };
-  // A budget from before the split, in the Meta account's currency, was the
-  // Meta budget: it moves to the account before US dollars replace it here.
-  if (strategy.ads && strategy.ads.currency.toUpperCase() !== "USD") {
+  // An approved budget from before the split, in the Meta account's
+  // currency, is that account's budget already (metaMonthlyBudget). It is
+  // written to the account, rounded down, before US dollars replace it on
+  // the plan: what the account may spend stays what the owner approved. A
+  // draft's amount is never copied.
+  const approvedAds = parseMarketingPlan(
+    (await approvedMarketingStrategy(cuso.projectId))?.plan,
+  )?.ads;
+  if (
+    approvedAds &&
+    approvedAds.monthly > 0 &&
+    approvedAds.currency.toUpperCase() !== "USD"
+  ) {
     await prisma.projectAdAccount.updateMany({
       where: {
         projectId: cuso.projectId,
         provider: "meta_ads",
-        currency: { equals: strategy.ads.currency, mode: "insensitive" },
+        currency: { equals: approvedAds.currency, mode: "insensitive" },
         monthlyBudget: null,
       },
-      data: { monthlyBudget: strategy.ads.monthly },
+      data: { monthlyBudget: Math.floor(approvedAds.monthly * 100) / 100 },
     });
   }
+  const meta = await metaBudgetStamp(cuso.projectId);
   if (await strategyTurnRunning(cuso.sokoBotId)) {
     await prisma.project.update({
       where: { id: cuso.projectId },
@@ -349,6 +360,15 @@ async function startQueuedAdBudget(
 ): Promise<{ turnId: string } | null> {
   const budget = cuso.pendingAdBudget;
   if (!budget) return null;
+  // A budget queued before the split in another currency was never a US
+  // dollar amount: it is dropped, and the owner sets the budget again.
+  if (budget.currency.toUpperCase() !== "USD") {
+    await prisma.project.update({
+      where: { id: cuso.projectId },
+      data: { cmoPendingAdBudget: Prisma.DbNull },
+    });
+    return null;
+  }
   const started = await setCmoAdBudget(
     { projectId: cuso.projectId, ...budget },
     cuso,
@@ -365,7 +385,7 @@ async function startQueuedAdBudget(
 export function withoutUnpaidAds<T extends MarketingStrategyPlan>(plan: T): T {
   if (!plan.ads) return plan;
   const unpaid = new Set<string>();
-  if (plan.ads.monthly <= 0) unpaid.add("google_ads");
+  if (managedMonthlyBudget(plan) <= 0) unpaid.add("google_ads");
   if (!hasMetaBudget(plan)) unpaid.add("meta_ads");
   if (unpaid.size === 0) return plan;
   return {
@@ -2420,10 +2440,7 @@ export async function saveCmoStrategy(
   stored = sanitizeCmoStrategyProvenance(stored);
   // The Meta budget is the owner's, kept on the ad account: whatever Cuso
   // sent, the plan carries what the account holds.
-  stored = withMetaBudget(
-    stored,
-    await metaBudgetStamp(cuso.projectId, stored, db),
-  );
+  stored = withMetaBudget(stored, await metaBudgetStamp(cuso.projectId, db));
   if (options.turnId && !options.executing)
     stored = await withMonthShape(cuso, stored, options.turnId);
   // Only the owner lowers the pace or a cadence; Core marks what they asked for.
