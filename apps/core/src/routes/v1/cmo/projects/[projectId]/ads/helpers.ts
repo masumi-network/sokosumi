@@ -25,6 +25,7 @@ import {
   listCmoAdCampaigns,
   listCmoAdChoices,
   setCmoAdCampaignStatus,
+  setCmoMetaAdBudget,
 } from "@/services/cmo-ads.service";
 import {
   CmoConflictError,
@@ -174,6 +175,10 @@ export const campaignsConfig = {
                 name: z.string(),
                 provider: z.string(),
                 currency: z.string(),
+                monthlyBudget: z.number().optional().openapi({
+                  description:
+                    "Meta only: what the owner lets CMO spend a month in this account, in its currency.",
+                }),
               }),
               campaigns: z.array(
                 adCampaignSchema.extend({
@@ -265,6 +270,33 @@ export const statusConfig = {
   },
 };
 
+export const metaBudgetConfig = {
+  method: "post" as const,
+  tags: ["CMO"],
+  description:
+    "Sets the monthly budget of the owner's own Meta ad account, in its currency. The owner pays Meta directly; this is apart from the managed (USD) ad budget. Zero stops CMO from starting Meta ads.",
+  request: {
+    body: {
+      required: true,
+      content: {
+        "application/json": {
+          schema: z
+            .object({
+              accountId: z.string().uuid(),
+              monthly: z.number().min(0).max(10_000_000).multipleOf(0.01),
+            })
+            .strict(),
+        },
+      },
+    },
+  },
+  responses: {
+    200: jsonSuccessResponse(cmoOverviewSchema, "Budget set"),
+    422: jsonErrorResponse("Unprocessable Entity"),
+    ...errors,
+  },
+};
+
 /** Each ad route acts on the Cuso a CMO call names. */
 export const adsActions = {
   connect: (
@@ -311,6 +343,14 @@ export const adsActions = {
     options?: OverviewViewerOptions,
   ) => {
     await createCmoMetaCampaign({ ...target, ...body }).catch(rethrowAds);
+    return requireOverview(target, options);
+  },
+  metaBudget: async (
+    target: CusoTarget,
+    body: { accountId: string; monthly: number },
+    options?: OverviewViewerOptions,
+  ) => {
+    await setCmoMetaAdBudget({ ...target, ...body }).catch(rethrowAds);
     return requireOverview(target, options);
   },
   status: async (

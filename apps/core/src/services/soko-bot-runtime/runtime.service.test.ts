@@ -18887,6 +18887,8 @@ describe("CMO record saves", () => {
       sokoBot: {
         findFirst: vi.fn().mockResolvedValue(cusoBot),
       },
+      // No Meta ad account: the plan carries no Meta budget.
+      projectAdAccount: { findFirst: vi.fn().mockResolvedValue(null) },
       marketingStrategy: {
         findFirst: vi.fn().mockResolvedValue(null),
         create: vi.fn(),
@@ -19252,6 +19254,8 @@ describe("CMO record saves", () => {
       updatedAt: new Date("2026-11-01T09:00:00Z"),
     };
     const tx = {
+      // No Meta ad account: the plan carries no Meta budget.
+      projectAdAccount: { findFirst: vi.fn().mockResolvedValue(null) },
       // Cuso, found as the Project's shared bot on CMO's version.
       sokoBot: {
         findFirst: vi.fn().mockResolvedValue({

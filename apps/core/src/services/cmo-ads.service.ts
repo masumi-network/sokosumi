@@ -50,6 +50,8 @@ import { syncLockService } from "@/services/sync-lock.service";
 import { parseBrandBrain } from "./brand-brain.service";
 import {
   dailyAdBudget,
+  managedMonthlyBudget,
+  metaMonthlyBudget,
   requireAdBudgetRoom,
   roundBudget,
 } from "./cmo-ad-budget.service";
@@ -225,7 +227,14 @@ export async function chooseCmoAdAccount(
 }
 
 export interface CmoAdAccountCampaigns {
-  account: { id: string; name: string; provider: string; currency: string };
+  account: {
+    id: string;
+    name: string;
+    provider: string;
+    currency: string;
+    /** Meta only: what the owner lets CMO spend a month in this account. */
+    monthlyBudget?: number;
+  };
   campaigns: AdCampaign[];
   /** The provider did not answer; the other accounts still show. */
   failed: boolean;
@@ -245,13 +254,26 @@ export async function listCmoAdCampaigns(
   const managed = await prisma.cmoManagedAds.findUnique({
     where: { projectId: cuso.projectId },
   });
+  const budgets = accounts.length
+    ? await prisma.projectAdAccount.findMany({
+        where: { id: { in: accounts.map((account) => account.id) } },
+        select: { id: true, currency: true, monthlyBudget: true },
+      })
+    : [];
+  const plan = accounts.length
+    ? parseMarketingPlan(
+        (await approvedMarketingStrategy(cuso.projectId))?.plan,
+      )
+    : null;
   const rows: CmoAdAccountCampaigns[] = await Promise.all(
     accounts.map(async (account) => {
+      const budget = budgets.find((row) => row.id === account.id);
       const summary = {
         id: account.id,
         name: account.name,
         provider: account.provider,
         currency: account.currency,
+        monthlyBudget: budget ? metaMonthlyBudget(budget, plan) : 0,
       };
       try {
         const { campaigns } = await listProjectAdCampaigns({
@@ -297,12 +319,12 @@ export async function cmoSearchAdBudget(
   cuso: Cuso,
 ): Promise<{ currency: string; perDay: number; searchAds: number } | null> {
   const approved = await approvedMarketingStrategy(cuso.projectId);
-  const ads = parseMarketingPlan(approved?.plan)?.ads;
-  if (!approved || !ads || ads.monthly <= 0) return null;
+  const monthly = managedMonthlyBudget(parseMarketingPlan(approved?.plan));
+  if (!approved || monthly <= 0) return null;
   const files = await listMarketingStrategyFiles(approved);
   return {
-    currency: ads.currency.toUpperCase(),
-    perDay: roundBudget(ads.monthly / 30),
+    currency: "USD",
+    perDay: roundBudget(monthly / 30),
     searchAds: [...files.values()].filter((file) => file.searchAd).length,
   };
 }
@@ -311,15 +333,12 @@ const META_AD_CHANNELS = new Set(["meta_ads", "meta", "ads"]);
 
 async function metaDraft(cuso: Cuso, entryId: string) {
   const scope = scopeOf(cuso);
-  const budget = await dailyAdBudget(cuso);
   const account = (await listProjectAdAccounts(scope)).find(
     (a) => a.provider === "meta_ads",
   );
   if (!account) throw new CmoConflictError("Connect a Meta Ads account first");
-  if (account.currency.toUpperCase() !== budget.currency)
-    throw new CmoConflictError(
-      `Your strategy uses ${budget.currency}, but Meta bills in ${account.currency}.`,
-    );
+  // The account's own budget, in the currency Meta bills it in.
+  const budget = await dailyAdBudget(cuso, account.id);
   const files = await listMarketingStrategyFiles(budget.approved);
   const piece = files.get(entryId);
   const entry = budget.plan.calendar.find(
@@ -562,7 +581,7 @@ async function createMeta(
 ) {
   const draft = await metaDraft(cuso, input.entryId);
   if (!(input.dailyBudget > 0 && input.dailyBudget <= draft.budget.perDay))
-    throw new CmoConflictError("That exceeds your strategy's daily budget.");
+    throw new CmoConflictError("That exceeds your Meta budget for a day.");
   if (draft.piece.adCampaign)
     throw new CmoConflictError("A Meta campaign already exists for this ad.");
   const preview = await buildPreview(draft, input.userId);
@@ -623,7 +642,7 @@ export async function assertCmoAdCampaignLaunchable(input: {
   if (account.provider !== "meta_ads") {
     return { metaPack: null };
   }
-  const budget = await dailyAdBudget(cuso);
+  const budget = await dailyAdBudget(cuso, account.id);
   const file = await prisma.marketingStrategyFile.findFirst({
     where: {
       marketingStrategyId: budget.approved.id,
@@ -684,7 +703,7 @@ async function changeStatus(
       campaign,
     });
     if (account.provider === "meta_ads" && metaPack) {
-      const budget = await dailyAdBudget(cuso);
+      const budget = await dailyAdBudget(cuso, account.id);
       const active = await requireActiveAdAccount(
         { ...scope, accountId: account.id },
         { provider: "meta_ads", notFound: "Meta account not found" },
@@ -745,4 +764,27 @@ export async function setCmoAdCampaignStatus(
 ) {
   const cuso = await requireAdsOwner(input);
   return withAdLock(cuso.projectId, () => changeStatus(input, cuso));
+}
+
+/**
+ * The owner's monthly budget for their own Meta ad account, in its currency.
+ * They pay Meta directly, so it is apart from the managed budget. It counts
+ * at once: the next launch is held to it, and Cuso reads it with the
+ * strategy (withCurrentMetaBudget). Zero stops CMO from starting Meta ads.
+ */
+export async function setCmoMetaAdBudget(
+  input: CusoTarget & { accountId: string; monthly: number },
+): Promise<void> {
+  const cuso = await requireAdsOwner(input);
+  await withAdLock(cuso.projectId, async () => {
+    const { count } = await prisma.projectAdAccount.updateMany({
+      where: {
+        id: input.accountId,
+        projectId: cuso.projectId,
+        provider: "meta_ads",
+      },
+      data: { monthlyBudget: input.monthly },
+    });
+    if (count === 0) throw new CmoNotFoundError("Meta account not found");
+  });
 }

@@ -3,13 +3,31 @@
 import type { CmoOverview } from "@sokosumi/core-client";
 import { useMemo, useState } from "react";
 import { useLoaded } from "../../hooks/effects/use-loaded";
-import { campaignStatus, generatedAds } from "../../lib/ads";
+import { campaignStatus, generatedAds, managedBudget } from "../../lib/ads";
 import { AGENT_NAME } from "../../lib/agent";
 import { channelKey } from "../../lib/channels";
 import type { View } from "../../lib/views";
-import { type AdActions, MetaAdControl, money, WeeklySearch } from "../ads";
+import {
+  type AdAccounts,
+  type AdActions,
+  MetaAdControl,
+  money,
+  WeeklySearch,
+} from "../ads";
 import { AdEntries } from "./ad-entries";
 import { ViewLink } from "./view-link";
+
+/** The ad accounts with last week's numbers, read once the project has one. */
+export function useAdAccounts(
+  connected: boolean,
+  loadAdCampaigns: AdActions["loadAdCampaigns"],
+) {
+  const load = useMemo(
+    () => (connected ? () => loadAdCampaigns("LAST_7_DAYS") : null),
+    [connected, loadAdCampaigns],
+  );
+  return useLoaded<AdAccounts>(load, { resetOnChange: true });
+}
 
 /** The ad accounts' campaigns with last week's numbers, shared by Ads and Results. */
 export function AdsPanel({
@@ -18,6 +36,7 @@ export function AdsPanel({
   onChange,
   openView,
   openEntry,
+  loaded,
 }: {
   overview: CmoOverview;
   actions: Pick<
@@ -32,6 +51,8 @@ export function AdsPanel({
   onChange: (overview: CmoOverview) => void;
   openView: (view: View) => void;
   openEntry?: (id: string) => void;
+  /** The page's own read of the accounts, so they are read once. */
+  loaded?: ReturnType<typeof useAdAccounts>;
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,17 +64,8 @@ export function AdsPanel({
   );
   const [selected, setSelected] = useState("");
   const selectedEntry = metaEntries.find((entry) => entry.id === selected);
-  const { loadAdCampaigns } = actions;
-  const loadCampaigns = useMemo(
-    () => (connected ? () => loadAdCampaigns("LAST_7_DAYS") : null),
-    [connected, loadAdCampaigns],
-  );
-  const {
-    value: accounts,
-    loading,
-    failed,
-    reload,
-  } = useLoaded(loadCampaigns, { resetOnChange: true });
+  const own = useAdAccounts(connected && !loaded, actions.loadAdCampaigns);
+  const { value: accounts, loading, failed, reload } = loaded ?? own;
   const campaigns =
     accounts?.flatMap(({ account, campaigns }) =>
       campaigns.map((campaign) => ({
@@ -181,7 +193,7 @@ export function AdsPanel({
                 account.provider === "google_ads" &&
                 campaign.reviewStatus !== "rejected" &&
                 campaign.reviewStatus !== "with_issues" &&
-                Boolean(overview.approvedStrategy?.ads?.monthly)) ? (
+                managedBudget(overview.approvedStrategy?.ads) > 0) ? (
                 <button
                   type="button"
                   className="button button-secondary button-small"

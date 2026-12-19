@@ -10,6 +10,7 @@ import { fixtureActions } from "../../app/design-system/app/fixture-app";
 import { cmoStrategyVersion } from "../../test-fixtures/cmo";
 import { AdsPage } from "./ads-page";
 import { CmoApp } from "./cmo-app";
+import { MetaBudget } from "./meta-budget";
 import { StrategyBudget } from "./strategy-budget";
 import { preloadViewsInTurn } from "./view-chunks";
 
@@ -79,6 +80,16 @@ it("keeps an unrelated campaign with the same provider ID separate and only resu
   const [account] = await fixtureActions.loadAdCampaigns("LAST_7_DAYS");
   const campaign = account.campaigns[0];
   const setStatus = vi.fn(fixtureActions.setAdCampaignStatus);
+  const approved = adsOverview.approvedStrategy;
+  if (!approved?.ads) throw new Error("Missing ad budget");
+  // A Google campaign resumes on the managed budget, which is US dollars.
+  const usdOverview = {
+    ...adsOverview,
+    approvedStrategy: {
+      ...approved,
+      ads: { ...approved.ads, currency: "USD" },
+    },
+  };
   const loadAdCampaigns = async () => [
     {
       ...account,
@@ -98,7 +109,7 @@ it("keeps an unrelated campaign with the same provider ID separate and only resu
   await act(async () =>
     root.render(
       <AdsPage
-        overview={adsOverview}
+        overview={usdOverview}
         actions={{
           ...fixtureActions,
           loadAdCampaigns,
@@ -134,7 +145,7 @@ it("keeps a proposed budget separate from the approved one and restricts changes
   const overview = {
     ...adsOverview,
     ...cmoStrategyVersion(null),
-    strategy: { ...plan, ads: { ...plan.ads, monthly: 425 } },
+    strategy: { ...plan, ads: { ...plan.ads, monthly: 425, currency: "USD" } },
   };
   const render = (viewerCanApprove: boolean) =>
     act(async () =>
@@ -149,14 +160,14 @@ it("keeps a proposed budget separate from the approved one and restricts changes
     );
   await render(false);
   expect(host.querySelector("form")).toBeNull();
-  expect(host.textContent).toContain("Awaiting approval · €425.00");
+  expect(host.textContent).toContain("Awaiting approval · US$425.00");
   await render(true);
   expect(host.querySelector<HTMLInputElement>('[name="monthly"]')?.value).toBe(
     "425",
   );
 });
 
-it("submits zero in the strategy currency and keeps the approved budget on a refusal", async () => {
+it("submits zero with no currency and keeps the approved budget on a refusal", async () => {
   const setAdBudget = vi.fn(async () => ({
     overview: adsOverview,
     error: "Could not change the budget.",
@@ -185,9 +196,64 @@ it("submits zero in the strategy currency and keeps the approved budget on a ref
       .querySelector("form")
       ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
   });
-  expect(setAdBudget).toHaveBeenCalledWith(0, "EUR");
+  expect(setAdBudget).toHaveBeenCalledWith(0);
   expect(host.querySelector('[role="alert"]')?.textContent).toContain(
     "Could not change",
   );
   expect(input.value).toBe("0");
+});
+
+it("sets the Meta budget on the owner's own account, in that account's currency", async () => {
+  const setMetaAdBudget = vi.fn(async () => ({
+    overview: adsOverview,
+    error: null,
+  }));
+  const onSaved = vi.fn();
+  const render = (viewerCanApprove: boolean) =>
+    act(async () =>
+      root.render(
+        <MetaBudget
+          overview={{
+            ...adsOverview,
+            adProviders: ["meta_ads"],
+            viewerCanApprove,
+          }}
+          accounts={[
+            {
+              account: {
+                id: "meta-1",
+                name: "Acme GmbH",
+                provider: "meta_ads",
+                currency: "EUR",
+                monthlyBudget: 300,
+              },
+              campaigns: [],
+              failed: false,
+            },
+          ]}
+          loading={false}
+          setMetaAdBudget={setMetaAdBudget}
+          onChange={vi.fn()}
+          onSaved={onSaved}
+          openView={vi.fn()}
+        />,
+      ),
+    );
+  await render(false);
+  expect(host.querySelector("form")).toBeNull();
+  expect(host.textContent).toContain("€300.00 a month");
+  await render(true);
+  expect(host.textContent).toContain("Acme GmbH · bills in EUR");
+  expect(host.textContent).toContain("Monthly budget (EUR)");
+  const input = host.querySelector<HTMLInputElement>('[name="monthly"]');
+  if (!input) throw new Error("Missing monthly amount");
+  expect(input.value).toBe("300");
+  input.value = "450";
+  await act(async () => {
+    host
+      .querySelector("form")
+      ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  expect(setMetaAdBudget).toHaveBeenCalledWith("meta-1", 450);
+  expect(onSaved).toHaveBeenCalled();
 });

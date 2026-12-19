@@ -291,12 +291,14 @@ it("can stop next month's purchases before verification without changing the cur
   );
 });
 
+// Only a US dollar budget is the managed one, so an older EUR plan has none
+// yet and every saved limit asks for it.
 it.each([
-  ["USD", true],
-  ["EUR", false],
+  ["USD", 1],
+  ["EUR", 2],
 ])(
-  "sets a %s strategy's budget from the spending limit: %s",
-  async (currency, one) => {
+  "sets the managed budget from the spending limit over a %s plan, in %s requests",
+  async (currency, requests) => {
     const strategy = {
       ...richPlan,
       ads: { monthly: 200, currency, expect: "", without: "" },
@@ -319,8 +321,8 @@ it.each([
         />,
       ),
     );
-    expect(host.textContent?.includes("own form")).toBe(!one);
-    await press(one ? "Edit budget and tags" : "Edit limit and tags");
+    expect(host.textContent).not.toContain("own form");
+    await press("Edit budget and tags");
     field("limit").value = "400";
     await act(async () =>
       host
@@ -333,9 +335,9 @@ it.each([
       action: "limit",
       monthlyCapCents: 40000,
     });
-    expect(set.mock.calls).toEqual(one ? [[400, "USD"]] : []);
+    expect(set.mock.calls).toEqual([[400]]);
     // Saving again with the same limit asks for no strategy change.
-    await press(one ? "Edit budget and tags" : "Edit limit and tags");
+    await press("Edit budget and tags");
     field("limit").value = "300";
     await act(async () =>
       host
@@ -344,6 +346,6 @@ it.each([
           new Event("submit", { bubbles: true, cancelable: true }),
         ),
     );
-    expect(set).toHaveBeenCalledTimes(one ? 1 : 0);
+    expect(set).toHaveBeenCalledTimes(requests);
   },
 );

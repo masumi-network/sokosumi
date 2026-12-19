@@ -5,6 +5,7 @@ import "./onboarding/managed-google.css";
 import type { CmoOverview } from "@sokosumi/core-client";
 import { type ReactNode, useCallback, useId, useRef, useState } from "react";
 import { useLoaded } from "../hooks/effects/use-loaded";
+import { managedBudget } from "../lib/ads";
 import type {
   ManagedGoogleAds,
   ManagedGoogleState,
@@ -48,14 +49,13 @@ interface Props {
     onLimit?: ((amount: number) => void) | undefined;
   };
   /**
-   * On the Ads page a USD strategy takes its monthly budget from the spending
-   * limit, so one field sets both. `card` is the strategy's own form, shown
-   * when the limit cannot stand in for it.
+   * On the Ads page the strategy takes its monthly budget for fully managed
+   * ads from the spending limit, so one field sets both. `card` is the
+   * strategy's own form, shown when the limit cannot stand in for it.
    */
   budget?: {
     set: (
       monthly: number,
-      currency: string,
     ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
     onChange: (overview: CmoOverview) => void;
     status: ReactNode;
@@ -168,14 +168,14 @@ function ManagedSetup({
     (state?.status === "paused" && state.budgetPaused);
   const showSettings = editing || (fresh && !applying);
   const deadline = state?.deadline ? new Date(state.deadline) : null;
-  const planned = overview.strategy?.ads ?? overview.approvedStrategy?.ads;
+  // Only a US dollar budget is the managed one: an older plan's budget in
+  // another currency was for the owner's own Meta account.
+  const planned = managedBudget(
+    overview.strategy?.ads ?? overview.approvedStrategy?.ads,
+  );
   // The limit is USD. It stands in for the strategy budget only where the
-  // limit can be edited and the strategy is not planned in another currency.
-  const oneBudget =
-    !!budget &&
-    !!overview.strategy &&
-    (fresh || canFund) &&
-    (!planned?.currency || planned.currency === "USD");
+  // limit can be edited.
+  const oneBudget = !!budget && !!overview.strategy && (fresh || canFund);
 
   async function save(form: FormData) {
     if (!state) return;
@@ -205,12 +205,12 @@ function ManagedSetup({
       if (
         !oneBudget ||
         !budget ||
-        planned?.monthly === monthly ||
-        (state.monthlyCapCents === monthlyCapCents && planned?.monthly)
+        planned === monthly ||
+        (state.monthlyCapCents === monthlyCapCents && planned)
       )
         return;
       // The limit is saved by now: a failure here names only the strategy.
-      const result = await budget.set(monthly, "USD").catch(() => null);
+      const result = await budget.set(monthly).catch(() => null);
       if (result?.overview) budget.onChange(result.overview);
       if (!result || result.error) {
         throw new VerificationError(
@@ -228,7 +228,12 @@ function ManagedSetup({
         aria-label="Managed Google Ads"
       >
         <div className="managed-google-head">
-          <h2>Google Ads</h2>
+          <div>
+            {onboarding ? null : (
+              <span className="budget-kicker">We run and pay</span>
+            )}
+            <h2>{onboarding ? "Google Ads" : "Fully managed advertising"}</h2>
+          </div>
           {!loading && (!fresh || error) ? (
             <button
               className="button button-ghost button-small"
@@ -246,6 +251,12 @@ function ManagedSetup({
             </button>
           ) : null}
         </div>
+        {onboarding ? null : (
+          <p className="muted">
+            Google Ads on an account we open and pay for. You fund it from your
+            balance. Always in US dollars.
+          </p>
+        )}
         {loading ? (
           <p role="status">Checking your account…</p>
         ) : !state ? (
@@ -281,7 +292,7 @@ function ManagedSetup({
               <p className="note">
                 {oneBudget
                   ? "Before launching, set your monthly budget and approve the updated strategy."
-                  : "Before launching, request a USD budget under Monthly strategy budget and approve the updated strategy."}
+                  : "Before launching, request a budget under Managed ads budget and approve the updated strategy."}
               </p>
             ) : null}
             {showSettings ? (

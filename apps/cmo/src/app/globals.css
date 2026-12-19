@@ -688,6 +688,43 @@ form.ads-actions :is(.ads-form-field input, .button) {
   gap: 6px;
 }
 
+/* The two ad budgets sit side by side: the one we run and pay, on mint, and
+   the owner's own Meta account. Their cards part on a narrow page. */
+.budget-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  align-items: start;
+  gap: 16px;
+}
+
+.budget-managed {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.budget-pair .card {
+  padding: 20px 24px;
+  border-radius: var(--radius);
+}
+
+.budget-managed > .card:first-child {
+  background: var(--ads-surface);
+}
+
+/* The account's name is a label, not a field: it keeps its own width. */
+.budget-pair .tag {
+  justify-self: start;
+}
+
+.budget-kicker {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
 /* An amount is a short number, so its field keeps the width it has beside a
    button and does not stretch across the card. */
 .paid-panel > .ads-form-field:has(input[type="number"]) {

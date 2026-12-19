@@ -10899,6 +10899,10 @@ export type MarketingStrategy = MarketingStrategyVersion & {
         ads?: {
             monthly: number;
             currency: string;
+            meta?: {
+                monthly: number;
+                currency: string;
+            };
             expect: string;
             without: string;
             setByOwner?: boolean;
@@ -11416,6 +11420,10 @@ export type MarketingStrategyRequest = {
         ads?: {
             monthly: number;
             currency: string;
+            meta?: {
+                monthly: number;
+                currency: string;
+            };
             expect: string;
             without: string;
             setByOwner?: boolean;
@@ -17801,6 +17809,10 @@ export type CmoPlan = {
     ads?: {
         monthly: number;
         currency: string;
+        meta?: {
+            monthly: number;
+            currency: string;
+        };
         expect: string;
         without: string;
         setByOwner?: boolean;
@@ -19699,6 +19711,10 @@ export type CmoAdCampaigns = {
             name: string;
             provider: string;
             currency: string;
+            /**
+             * Meta only: what the owner lets CMO spend a month in this account, in its currency.
+             */
+            monthlyBudget?: number;
         };
         campaigns: Array<AdCampaign & {
             reviewStatus?: string | null;
@@ -20971,9 +20987,9 @@ export type CmoAdBudgetStarted = {
 export type CmoAdBudgetRequest = {
     monthly: number;
     /**
-     * ISO 4217, such as EUR.
+     * Ignored: the managed ad budget is always US dollars. A Meta ad account has its own budget.
      */
-    currency: string;
+    currency?: string;
 };
 
 export type CmoStrategyRequest = {
@@ -106537,6 +106553,144 @@ export type CreateCmoMetaCampaignForProjectResponses = {
 };
 
 export type CreateCmoMetaCampaignForProjectResponse = CreateCmoMetaCampaignForProjectResponses[keyof CreateCmoMetaCampaignForProjectResponses];
+
+export type SetCmoMetaAdBudgetForProjectData = {
+    body: {
+        accountId: string;
+        monthly: number;
+    };
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/ads/meta/budget';
+};
+
+export type SetCmoMetaAdBudgetForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not an owner or admin
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired, or the ad is unknown
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Refused: over the plan's ad budget, or not ready
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The ads provider failed
+     */
+    502: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Ads are not set up here
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type SetCmoMetaAdBudgetForProjectError = SetCmoMetaAdBudgetForProjectErrors[keyof SetCmoMetaAdBudgetForProjectErrors];
+
+export type SetCmoMetaAdBudgetForProjectResponses = {
+    /**
+     * Budget set
+     */
+    200: {
+        data: CmoOverview;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type SetCmoMetaAdBudgetForProjectResponse = SetCmoMetaAdBudgetForProjectResponses[keyof SetCmoMetaAdBudgetForProjectResponses];
 
 export type ListCmoAdReviewsData = {
     body?: never;

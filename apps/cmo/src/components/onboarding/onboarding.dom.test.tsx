@@ -1169,7 +1169,7 @@ it("resets the section editor when switching brand tiles", async () => {
 
 async function renderPlan(
   onRequest: (note?: string) => Promise<string | null>,
-  onSetAds: (monthly: number, currency: string) => Promise<string | null>,
+  onSetAds: (monthly: number) => Promise<string | null>,
 ) {
   await act(async () =>
     root.render(
@@ -1182,7 +1182,7 @@ async function renderPlan(
             pace: { level: "active", why: "One a day", perWeek: 7 },
             ads: {
               monthly: 300,
-              currency: "EUR",
+              currency: "USD",
               expect: "Some sales",
               without: "Organic only",
             },
@@ -1241,11 +1241,11 @@ it("re-plans on a new ad budget at once, and keeps the amount when it is refused
   await renderPlan(async () => null, core.call);
   // The strategy has ads, so Yes is picked and the amount shows.
   expect(button("Yes").getAttribute("aria-pressed")).toBe("true");
-  const amount = 'input[aria-label="Monthly ad budget in EUR"]';
+  const amount = 'input[aria-label="Monthly ad budget in USD"]';
   typeInto(container.querySelector<HTMLInputElement>(amount), "450");
   await press("Change budget");
 
-  expect(core.call).toHaveBeenCalledWith(450, "EUR");
+  expect(core.call).toHaveBeenCalledWith(450);
   expect(replanning()).toBe(true);
 
   await act(async () => core.answer("Not enough credits"));
@@ -1258,7 +1258,7 @@ it("takes the ads out the moment the owner says No", async () => {
   await renderPlan(async () => null, core.call);
   await press("No");
 
-  expect(core.call).toHaveBeenCalledWith(0, "EUR");
+  expect(core.call).toHaveBeenCalledWith(0);
   expect(replanning()).toBe(true);
   await act(async () => core.answer(null));
 });
@@ -2005,7 +2005,7 @@ it("celebrates on Launch without a failure in between, then opens the app on Go 
             pace: { level: "active", why: "One a day", perWeek: 7 },
             ads: {
               monthly: 200,
-              currency: "EUR",
+              currency: "USD",
               expect: "Some sales",
               without: "Organic only",
             },
@@ -2031,7 +2031,7 @@ it("celebrates on Launch without a failure in between, then opens the app on Go 
     container.querySelector('a[href="https://cal.com/patricktobler"]'),
   ).not.toBeNull();
   expect(text()).not.toContain("posts a week");
-  expect(text()).toContain("€200 a month");
+  expect(text()).toContain("$200 a month");
   expect(text()).toContain("posts on your strategy's schedule");
   expect(text()).not.toContain("Nothing posts until");
   expect(text()).toContain("LinkedIn and X");

@@ -409,8 +409,8 @@ export function OnboardingFlow({
             initialRefusal={autoPlanRefusal}
             ahead={ahead}
             onRequest={request}
-            onSetAds={async (monthly, currency) =>
-              settle(await actions.setAdBudget(monthly, currency))
+            onSetAds={async (monthly) =>
+              settle(await actions.setAdBudget(monthly))
             }
             onAnswer={async (questionId, answer, note) => {
               setOverview(

@@ -904,7 +904,7 @@ describe("Plan", () => {
             pace: { level: "active", why: "One a day", perWeek: 7 },
             ads: {
               monthly: 200,
-              currency: "EUR",
+              currency: "USD",
               expect: "Some sales",
               without: "Organic only",
             },
@@ -934,7 +934,7 @@ describe("Plan", () => {
     expect(html).not.toContain("Pace:");
     expect(html).not.toContain("two a day on each network");
     // Ads cost the owner money, so they stay theirs to change (NMKR, 2026-11-24).
-    expect(html).toContain("€200 a month. Some sales");
+    expect(html).toContain("$200 a month. Some sales");
     expect(html).toMatch(/aria-pressed="true"[^>]*>Yes</);
     expect(html).toContain("You choose when to launch each ad.");
     for (const live of [
@@ -1047,7 +1047,7 @@ describe("Plan", () => {
         pace: { level: "active", why: "One a day", perWeek: 7 },
         ads: {
           monthly: 200,
-          currency: "EUR",
+          currency: "usd",
           expect: "Some sales",
           without: "Organic only",
         },
@@ -1062,7 +1062,52 @@ describe("Plan", () => {
     expect(html).not.toContain("OK for ads");
   });
 
+  it("reads a budget in another currency as no managed budget", () => {
+    // From before Meta had its own budget: never shown as US dollars.
+    const html = plan({
+      ...draft(),
+      strategy: {
+        ...strategy,
+        ads: {
+          monthly: 200,
+          currency: "EUR",
+          expect: "Some sales",
+          without: "Organic only",
+        },
+      },
+    });
+    expect(html).not.toMatch(/aria-pressed="true"[^>]*>Yes</);
+    expect(html).not.toContain('value="200"');
+  });
+
   it("asks Yes or No to ads with Cuso's suggestion in words, the budget field only after a Yes", () => {
+    const html = plan({
+      ...draft(),
+      strategy: {
+        ...strategy,
+        ads: {
+          monthly: 0,
+          currency: "USD",
+          expect: "20 to 40 clicks a month",
+          without: "Posts and search bring the calls.",
+          suggest: { channel: "google_ads", monthly: 600 },
+        },
+      },
+    });
+    expect(html).toContain("Do you want ads?");
+    expect(html.replace(/<!-- -->/g, "")).toMatch(
+      /Cuso suggests \$600 a month on Google Ads\. 20 to 40 clicks a month/,
+    );
+    // Unanswered: neither is picked, and the budget field waits for a Yes.
+    expect(html).toContain(
+      '<button type="button" aria-pressed="false">Yes</button><button type="button" aria-pressed="false">No</button>',
+    );
+    expect(html).not.toContain("Monthly ad budget");
+    // Ad blockers hide elements labelled "Ads" or classed "*-ads" (Brave, 2026-11-24).
+    expect(html).not.toMatch(/aria-label="Ads"|class="[^"]*-ads\b/);
+  });
+
+  it("drops a suggestion in another currency instead of calling it dollars", () => {
     const html = plan({
       ...draft(),
       strategy: {
@@ -1077,16 +1122,8 @@ describe("Plan", () => {
       },
     });
     expect(html).toContain("Do you want ads?");
-    expect(html.replace(/<!-- -->/g, "")).toMatch(
-      /Cuso suggests CHF\s600 a month on Google Ads\. 20 to 40 clicks a month/,
-    );
-    // Unanswered: neither is picked, and the budget field waits for a Yes.
-    expect(html).toContain(
-      '<button type="button" aria-pressed="false">Yes</button><button type="button" aria-pressed="false">No</button>',
-    );
-    expect(html).not.toContain("Monthly ad budget");
-    // Ad blockers hide elements labelled "Ads" or classed "*-ads" (Brave, 2026-11-24).
-    expect(html).not.toMatch(/aria-label="Ads"|class="[^"]*-ads\b/);
+    expect(html).not.toContain("Cuso suggests");
+    expect(html).not.toContain("600");
   });
 
   it("shows the owner's No to ads as picked", () => {
