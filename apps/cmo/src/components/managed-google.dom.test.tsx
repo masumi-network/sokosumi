@@ -290,3 +290,60 @@ it("can stop next month's purchases before verification without changing the cur
     "Your next monthly payment has been updated.",
   );
 });
+
+it.each([
+  ["USD", true],
+  ["EUR", false],
+])(
+  "sets a %s strategy's budget from the spending limit: %s",
+  async (currency, one) => {
+    const strategy = {
+      ...richPlan,
+      ads: { monthly: 200, currency, expect: "", without: "" },
+    };
+    const manage = vi.fn<ManagedGoogleAds>(async () =>
+      result({ status: "ready", monthlyCapCents: 30000 }),
+    );
+    const set = vi.fn(async () => ({ overview: null, error: null }));
+    await act(async () =>
+      root.render(
+        <ManagedGoogle
+          overview={cmoOverview({ strategy, approvedStrategy: strategy })}
+          managedGoogleAds={manage}
+          budget={{
+            set,
+            onChange: vi.fn(),
+            status: null,
+            card: <p>own form</p>,
+          }}
+        />,
+      ),
+    );
+    expect(host.textContent?.includes("own form")).toBe(!one);
+    await press(one ? "Edit budget and tags" : "Edit limit and tags");
+    field("limit").value = "400";
+    await act(async () =>
+      host
+        .querySelector("form")
+        ?.dispatchEvent(
+          new Event("submit", { bubbles: true, cancelable: true }),
+        ),
+    );
+    expect(manage).toHaveBeenCalledWith({
+      action: "limit",
+      monthlyCapCents: 40000,
+    });
+    expect(set.mock.calls).toEqual(one ? [[400, "USD"]] : []);
+    // Saving again with the same limit asks for no strategy change.
+    await press(one ? "Edit budget and tags" : "Edit limit and tags");
+    field("limit").value = "300";
+    await act(async () =>
+      host
+        .querySelector("form")
+        ?.dispatchEvent(
+          new Event("submit", { bubbles: true, cancelable: true }),
+        ),
+    );
+    expect(set).toHaveBeenCalledTimes(one ? 1 : 0);
+  },
+);

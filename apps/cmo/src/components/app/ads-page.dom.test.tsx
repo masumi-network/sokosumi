@@ -9,8 +9,8 @@ import { adsOverview } from "../../app/design-system/app/ads-fixture";
 import { fixtureActions } from "../../app/design-system/app/fixture-app";
 import { cmoStrategyVersion } from "../../test-fixtures/cmo";
 import { AdsPage } from "./ads-page";
-import { BudgetPage } from "./budget-page";
 import { CmoApp } from "./cmo-app";
+import { StrategyBudget } from "./strategy-budget";
 import { preloadViewsInTurn } from "./view-chunks";
 
 vi.mock("next/dynamic", () => import("@sokosumi/lazy-chunk/next-dynamic-test"));
@@ -104,6 +104,7 @@ it("keeps an unrelated campaign with the same provider ID separate and only resu
           loadAdCampaigns,
           setAdCampaignStatus: setStatus,
         }}
+        setAdBudget={fixtureActions.setAdBudget}
         onChange={vi.fn()}
         openEntry={vi.fn()}
         openView={vi.fn()}
@@ -138,7 +139,7 @@ it("keeps a proposed budget separate from the approved one and restricts changes
   const render = (viewerCanApprove: boolean) =>
     act(async () =>
       root.render(
-        <BudgetPage
+        <StrategyBudget
           overview={{ ...overview, viewerCanApprove }}
           setAdBudget={fixtureActions.setAdBudget}
           onChange={vi.fn()}
@@ -148,7 +149,6 @@ it("keeps a proposed budget separate from the approved one and restricts changes
     );
   await render(false);
   expect(host.querySelector("form")).toBeNull();
-  expect(host.querySelector(".page-lead")?.textContent).toContain("€200.00");
   expect(host.textContent).toContain("Awaiting approval · €425.00");
   await render(true);
   expect(host.querySelector<HTMLInputElement>('[name="monthly"]')?.value).toBe(
@@ -163,7 +163,7 @@ it("submits zero in the strategy currency and keeps the approved budget on a ref
   }));
   await act(async () =>
     root.render(
-      <BudgetPage
+      <StrategyBudget
         overview={adsOverview}
         setAdBudget={setAdBudget}
         onChange={vi.fn()}
@@ -189,6 +189,5 @@ it("submits zero in the strategy currency and keeps the approved budget on a ref
   expect(host.querySelector('[role="alert"]')?.textContent).toContain(
     "Could not change",
   );
-  expect(host.querySelector(".page-lead")?.textContent).toContain("€200.00");
   expect(input.value).toBe("0");
 });

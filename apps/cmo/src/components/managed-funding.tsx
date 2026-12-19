@@ -182,7 +182,7 @@ export function AdRenewal({
             Enter a whole dollar amount from $0 to{" "}
             {wholeUsd(renewal.maxAdBudgetCents)}.
           </p>
-        ) : (
+        ) : changed ? (
           <>
             <AdCreditsTotal
               planLabel="Plan"
@@ -199,16 +199,18 @@ export function AdRenewal({
               Your unused balance carries forward.
             </p>
           </>
-        )}
+        ) : null}
       </div>
-      <fieldset disabled={pending || invalid || amount === renewal.nextCents}>
+      <fieldset disabled={pending || invalid}>
         {/* Always in the page, so a screen reader hears the text arrive. */}
         <p className="ad-terms ad-unsaved" role="status">
           {changed
             ? "Not saved yet. Choose Save for next renewal to confirm."
             : null}
         </p>
-        <SubmitButton className="button">Save for next renewal</SubmitButton>
+        {amount === renewal.nextCents ? null : (
+          <SubmitButton className="button">Save for next renewal</SubmitButton>
+        )}
       </fieldset>
     </form>
   );

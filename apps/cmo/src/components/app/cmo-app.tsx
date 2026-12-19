@@ -111,7 +111,6 @@ import { UpgradeNotice } from "./upgrade-notice";
 import {
   AdsPage,
   BrandBrainPage,
-  BudgetPage,
   CalendarPage,
   ChannelsPage,
   CompetitorsPage,
@@ -418,6 +417,7 @@ export function CmoApp({
   // with Today behind it.
   const startView: View = initialView === "chat" ? "today" : initialView;
   const [chatOpen, setChatOpen] = useState(initialView === "chat");
+  const [topicId, setTopicId] = useState<string | null>(null);
   // The chat as a full page beside the sidebar (/chat): the sidebar's chat
   // row is current, and any page picked shows that page.
   // Keep the last presentation through close so a page never animates out as a panel.
@@ -667,6 +667,7 @@ export function CmoApp({
       if (open) setChatPage(asPage);
       chatOpenRef.current = open;
       setChatOpen(open);
+      if (!open) setTopicId(null);
       if (open) void runRefresh(viewRef.current);
     },
     [runRefresh, viewRef],
@@ -756,9 +757,26 @@ export function CmoApp({
   const [suggested, setSuggested] = useState<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const suggestRow = useRef<HTMLDivElement>(null);
+  // A weekly report opened from Results: the chips ask about that report,
+  // while the chat stays open over Results.
+  const topic =
+    chatOpen && view === "results"
+      ? overview.updates.find((update) => update.id === topicId)
+      : undefined;
+  const topicLead = topic
+    ? `About the weekly report of ${new Date(topic.at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })} ("${topic.headline}"): `
+    : "";
   // Shortest first, so the short ones share a row and the set keeps to two
   // lines in the panel.
-  const chips = suggestions(overview).sort((a, b) => a.length - b.length);
+  const chips = (
+    topic
+      ? [
+          "What drove these results?",
+          "What should we change next week?",
+          "Which post did best?",
+        ]
+      : suggestions(overview)
+  ).sort((a, b) => a.length - b.length);
   useSuggestRoom(suggestRow, chips.join("\n"));
   const end = useRef<HTMLDivElement>(null);
 
@@ -958,6 +976,7 @@ export function CmoApp({
     setChatTarget(null);
     setDraft("");
     setSuggested(null);
+    setTopicId(null);
     setSendFailed(false);
     const sentAt = new Date().toISOString();
     setPending({
@@ -1002,6 +1021,7 @@ export function CmoApp({
   }
 
   function openUpdate(id: string) {
+    setTopicId(id);
     showChat(true);
     window.setTimeout(
       () =>
@@ -1391,21 +1411,15 @@ export function CmoApp({
                       onChange={setOverview}
                       openView={go}
                     />
-                  ) : view === "ads" ? (
+                  ) : view === "ads" || view === "budget" ? (
+                    // "budget" was its own page: old links land on Ads.
                     <AdsPage
                       overview={overview}
                       actions={actions}
-                      onChange={setOverview}
-                      openView={go}
-                      openEntry={openOnCalendar}
-                    />
-                  ) : view === "budget" ? (
-                    <BudgetPage
-                      managedGoogleAds={actions.managedGoogleAds}
-                      overview={overview}
                       setAdBudget={actions.setAdBudget}
                       onChange={setOverview}
                       openView={go}
+                      openEntry={openOnCalendar}
                     />
                   ) : view === "pictures" ? (
                     <PicturesPage
@@ -1576,7 +1590,7 @@ export function CmoApp({
                     key={text}
                     type="button"
                     className="chip"
-                    onClick={() => compose(text)}
+                    onClick={() => compose(topicLead + text)}
                   >
                     {text}
                   </button>

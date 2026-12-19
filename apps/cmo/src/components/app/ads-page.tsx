@@ -8,18 +8,22 @@ import { type AdActions, money, WeeklySearch } from "../ads";
 import { ManagedGoogle } from "../managed-google";
 import { AdEntries } from "./ad-entries";
 import { AdsPanel } from "./ads-panel";
+import type { CmoAppActions } from "./cmo-app";
 import { PageLead } from "./page-lead";
+import { StrategyBudget, StrategyBudgetStatus } from "./strategy-budget";
 import { ViewLink } from "./view-link";
 
 export function AdsPage({
   overview,
   actions,
+  setAdBudget,
   onChange,
   openEntry,
   openView,
 }: {
   overview: CmoOverview;
   actions: AdActions;
+  setAdBudget: CmoAppActions["setAdBudget"];
   onChange: (overview: CmoOverview) => void;
   openEntry: (id: string) => void;
   openView: (view: View) => void;
@@ -36,16 +40,15 @@ export function AdsPage({
             ? `Approved budget of ${money(budget.monthly, budget.currency)} a month.`
             : "No ad budget approved."
         }
-      >
-        <ViewLink
-          className="button button-secondary"
-          view="budget"
-          open={openView}
-        >
-          Ad budget
-        </ViewLink>
-      </PageLead>
+      />
       <div className="page-body">
+        <AdsPanel
+          overview={overview}
+          actions={actions}
+          onChange={onChange}
+          openView={openView}
+          openEntry={openEntry}
+        />
         <section className="card ads-panel">
           <div className="ads-actions">
             <h2 className="grow">Drafts</h2>
@@ -68,15 +71,25 @@ export function AdsPage({
         <ManagedGoogle
           overview={overview}
           managedGoogleAds={actions.managedGoogleAds}
-        />
-        <AdsPanel
-          overview={overview}
-          actions={actions}
-          onChange={onChange}
-          openView={openView}
-          openEntry={openEntry}
+          budget={{
+            set: setAdBudget,
+            onChange,
+            status: <StrategyBudgetStatus overview={overview} />,
+            card: (
+              <StrategyBudget
+                overview={overview}
+                setAdBudget={setAdBudget}
+                onChange={onChange}
+                openView={openView}
+              />
+            ),
+          }}
         />
         <WeeklySearch overview={overview} actions={actions} />
+        <p className="note">
+          Your Google Ads balance is separate from your CMO plan. You pay Meta
+          directly.
+        </p>
       </div>
     </>
   );

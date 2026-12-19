@@ -34,10 +34,6 @@ const ads = lazyChunk(
   dynamic(() => import("./ads-page").then((module) => module.AdsPage)),
   () => import("./ads-page").then((module) => module.AdsPage),
 );
-const budget = lazyChunk(
-  dynamic(() => import("./budget-page").then((module) => module.BudgetPage)),
-  () => import("./budget-page").then((module) => module.BudgetPage),
-);
 const pictures = lazyChunk(
   dynamic(() =>
     import("./pictures-page").then((module) => module.PicturesPage),
@@ -85,7 +81,6 @@ export const StrategyPage = strategy.Component;
 export const SeoPage = seo.Component;
 export const NewsletterPage = newsletter.Component;
 export const AdsPage = ads.Component;
-export const BudgetPage = budget.Component;
 export const PicturesPage = pictures.Component;
 export const CompetitorsPage = competitors.Component;
 export const TrendsPage = trends.Component;
@@ -112,7 +107,7 @@ export const VIEW_CHUNKS = {
   results: [results, resultsLead],
   pictures: [pictures],
   ads: [ads],
-  budget: [budget],
+  budget: [ads],
   competitors: [competitors],
   trends: [trends],
   brain: [brain],
@@ -160,7 +155,6 @@ const IDLE_ORDER: readonly View[] = [
   "trends",
   "pictures",
   "ads",
-  "budget",
 ];
 
 /** Warms every page once the app is idle, one at a time, so they don't crowd the network. */

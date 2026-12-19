@@ -65,8 +65,26 @@
 /* What renews every month and what is bought once are their own decisions:
    a line parts each from the account's setup between them. */
 .managed-google > .ad-renewal {
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--border);
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+/* The receipt and Save show once the amount differs from what is saved. The
+   status line stays in the page for a screen reader, out of the layout. */
+.ad-renewal > .ads-panel:empty {
+  display: none;
+}
+
+.ad-renewal > fieldset:not(:has(.button)) {
+  position: absolute;
+}
+
+/* Check status sits on the title's line, at the card's edge. */
+.managed-google-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .managed-google > .ad-funding {
@@ -88,4 +106,8 @@
   .managed-google form.ads-actions > * {
     width: 100%;
   }
+}
+
+.managed-google-head > .button-ghost {
+  padding-inline: 0;
 }
