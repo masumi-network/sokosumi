@@ -9,12 +9,16 @@ const {
   withBrowserMock,
   recordCoreWarningMock,
   captionFontsDirMock,
+  ffmpegUntilMock,
   envState,
 } = vi.hoisted(() => ({
   sandboxCreateMock: vi.fn(),
   withBrowserMock: vi.fn(),
   recordCoreWarningMock: vi.fn(),
   captionFontsDirMock: vi.fn(),
+  ffmpegUntilMock: vi.fn(
+    (_signal: AbortSignal | undefined, work: () => unknown) => work(),
+  ),
   envState: {
     CMO_CREATIVE_RENDER_SNAPSHOT_ID: undefined as string | undefined,
     VERCEL_SANDBOX_TOKEN: "tok-1",
@@ -47,8 +51,7 @@ vi.mock("@/lib/site-capture", async (importOriginal) => ({
 vi.mock("@/lib/ffmpeg", () => ({
   CAPTION_FONT_FAMILY: "Montserrat",
   captionFontsDir: captionFontsDirMock,
-  ffmpegUntil: (_signal: AbortSignal | undefined, work: () => unknown) =>
-    work(),
+  ffmpegUntil: ffmpegUntilMock,
 }));
 
 import { joinHeavyHold, tryTakeHeavySlot } from "@/lib/heavy-work";
@@ -637,9 +640,12 @@ describe("creative-harness-renderer", () => {
       expect(contextCloseMock).toHaveBeenCalledTimes(1);
     });
 
-    it("hands its signal to withBrowser, which bounds the wait and the session", async () => {
+    it("gives FFmpeg the effective browser signal, including its invocation deadline", async () => {
+      const browserSignal = new AbortController().signal;
       withBrowserMock.mockImplementation(
-        async (fn: (browser: unknown) => Promise<unknown>) => fn({}),
+        async (
+          fn: (browser: unknown, signal: AbortSignal) => Promise<unknown>,
+        ) => fn({}, browserSignal),
       );
       const controller = new AbortController();
       await withCreativeRenderer(async () => "done", {
@@ -648,6 +654,10 @@ describe("creative-harness-renderer", () => {
       expect(withBrowserMock).toHaveBeenCalledWith(expect.any(Function), {
         signal: controller.signal,
       });
+      expect(ffmpegUntilMock).toHaveBeenLastCalledWith(
+        browserSignal,
+        expect.any(Function),
+      );
     });
 
     it("defers the local fallback as capacity while a settlement holds the heavy slot", async () => {

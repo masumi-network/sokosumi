@@ -511,20 +511,22 @@ describe("downloadMedia", () => {
     vi.unstubAllGlobals();
   });
 
-  it("stops a redirect loop", async () => {
+  it("stops a redirect loop without resetting the download timeout", async () => {
+    const signals = new Set<AbortSignal | null | undefined>();
     vi.stubGlobal(
       "fetch",
-      vi.fn(
-        async () =>
-          new Response(null, {
-            status: 302,
-            headers: { location: "https://v3b.fal.media/files/loop.png" },
-          }),
-      ),
+      vi.fn(async (_url: string, init: RequestInit) => {
+        signals.add(init.signal);
+        return new Response(null, {
+          status: 302,
+          headers: { location: "https://v3b.fal.media/files/loop.png" },
+        });
+      }),
     );
     await expect(
       downloadMedia("https://v3b.fal.media/files/a.png", 1024),
     ).rejects.toThrow(/too many redirects/);
+    expect([...signals]).toEqual([expect.any(AbortSignal)]);
     vi.unstubAllGlobals();
   });
 

@@ -891,9 +891,7 @@ export async function withCreativeRenderer<T>(
     throw new BrowserBusy(new Error("The instance's heavy slot is busy"));
   try {
     return await heavy.run(() =>
-      ffmpegUntil(options.signal, () =>
-        renderLocally(work, fallbackFontRule, options),
-      ),
+      renderLocally(work, fallbackFontRule, options),
     );
   } finally {
     // Its browser and any FFmpeg still running hold the slot until they end.
@@ -908,7 +906,7 @@ async function renderLocally<T>(
 ): Promise<T> {
   // withBrowser runs one Chromium per instance and closes it when aborted.
   return await withBrowser(
-    async (browser) => {
+    async (browser, signal) => {
       const render = (input: CreativeRenderInput) =>
         renderInBrowser(browser, input, fallbackFontRule);
       const renderer: CreativeRenderer = {
@@ -930,7 +928,7 @@ async function renderLocally<T>(
           return outputs;
         },
       };
-      return await work(renderer);
+      return await ffmpegUntil(signal, () => work(renderer));
     },
     { signal: options.signal },
   );

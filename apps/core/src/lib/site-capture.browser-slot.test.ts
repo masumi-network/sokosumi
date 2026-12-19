@@ -275,10 +275,15 @@ describe("the instance's one browser", () => {
   });
 
   it("stops a browser at the invocation's deadline as BrowserBusy", async () => {
+    let workSignal: AbortSignal | undefined;
     const running = runBefore(Date.now() + 20, () =>
-      withBrowser(() => new Promise(() => undefined)),
+      withBrowser((_browser, signal) => {
+        workSignal = signal;
+        return new Promise(() => undefined);
+      }),
     );
     await expect(running).rejects.toBeInstanceOf(BrowserBusy);
+    expect(workSignal?.aborted).toBe(true);
     await vi.waitFor(() => expect(browsers[0]!.close).toHaveBeenCalled());
     await expect(withBrowser(async () => "next")).resolves.toBe("next");
   });

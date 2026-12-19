@@ -231,7 +231,7 @@ async function launchBrowser(softwareRendering?: boolean): Promise<Browser> {
  * steps, but no second Chromium starts beside this one.
  */
 export async function withBrowser<T>(
-  work: (browser: Browser) => Promise<T>,
+  work: (browser: Browser, signal: AbortSignal | undefined) => Promise<T>,
   options?: { softwareRendering?: boolean; signal?: AbortSignal },
 ): Promise<T> {
   const deadline = deadlineSignal();
@@ -265,7 +265,7 @@ export async function withBrowser<T>(
     // must not start after it, outside the slot it gave back.
     signal?.throwIfAborted();
     started = true;
-    return work(open);
+    return work(open, signal);
   });
   if (!signal) {
     try {
