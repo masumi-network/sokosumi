@@ -102,14 +102,21 @@ const authorized = {
 const malformed = () =>
   new SsrfMalformedReplyError("Unsupported response status: 999");
 
+type Failure =
+  | Error
+  | Response
+  | ((
+      init: Parameters<typeof ssrfSafeFetch>[1],
+    ) => Response | Promise<Response>);
+
 /**
  * A server where the request for `failOn` rejects with `failure`, or is
- * answered with it when it is a `Response`.
+ * answered with it when it is a `Response` or makes one.
  */
 async function run(
   capability: "run_mcp_tool" | "read_mcp_tool",
   failOn = "tools/call",
-  failure: Error | Response = malformed(),
+  failure: Failure = malformed(),
   serverTool?: string,
 ) {
   const tool = capability === "run_mcp_tool" ? "create_issue" : "search_issues";
@@ -117,6 +124,7 @@ async function run(
   vi.mocked(ssrfSafeFetch).mockImplementation(async (url, init) => {
     if (String(init.body).includes(`"method":"${failOn}"`)) {
       if (failure instanceof Response) return failure;
+      if (typeof failure === "function") return failure(init);
       throw failure;
     }
     return server.fetch(url, init as RequestInit);
@@ -225,11 +233,63 @@ describe("MCP write whose reply is lost or malformed (SOKOSUMI-CORE-7J)", () => 
     expect(isUncertainToolOutcome(error)).toBe(true);
   });
 
-  it("refuses a write the server turned away with a 4xx", async () => {
-    await run(
+  /** A JSON-RPC error reply to the request, with this HTTP status. */
+  const rpcError =
+    (status: number, code: number) =>
+    (init: Parameters<typeof ssrfSafeFetch>[1]) =>
+      Response.json(
+        {
+          jsonrpc: "2.0",
+          id: JSON.parse(String(init.body)).id,
+          error: { code, message: "Invalid params" },
+        },
+        { status },
+      );
+
+  it("keeps a write UNKNOWN when a 5xx carries a refusal code", async () => {
+    const error = await run(
+      "run_mcp_tool",
+      "tools/call",
+      rpcError(502, -32602),
+    );
+
+    expect(receipt()).toMatchObject(unknown);
+    expect(isUncertainToolOutcome(error)).toBe(true);
+  });
+
+  it("keeps a write UNKNOWN when the server answers a plain 4xx", async () => {
+    const error = await run(
       "run_mcp_tool",
       "tools/call",
       new Response("Too many requests", { status: 429 }),
+    );
+
+    expect(receipt()).toMatchObject(unknown);
+    expect(isUncertainToolOutcome(error)).toBe(true);
+  });
+
+  it("refuses a write the server answered with invalid params", async () => {
+    await run("run_mcp_tool", "tools/call", rpcError(400, -32602));
+
+    expect(receipt()).toMatchObject(refused);
+  });
+
+  it("refuses a write the server turned away for its credential", async () => {
+    await run(
+      "run_mcp_tool",
+      "tools/call",
+      new Response("Unauthorized", { status: 401 }),
+    );
+
+    expect(receipt()).toMatchObject(refused);
+  });
+
+  it("refuses a write whose connection never came up", async () => {
+    const real =
+      await vi.importActual<typeof import("@sokosumi/net")>("@sokosumi/net");
+    // The guard refuses a loopback address before it connects.
+    await run("run_mcp_tool", "tools/call", (init) =>
+      real.ssrfSafeFetch("http://127.0.0.1:9/mcp", init),
     );
 
     expect(receipt()).toMatchObject(refused);

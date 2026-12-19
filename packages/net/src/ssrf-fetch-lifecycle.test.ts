@@ -7,6 +7,7 @@ const { useAgent } = vi.hoisted(() => ({ useAgent: vi.fn() }));
 vi.mock("request-filtering-agent", () => ({ useAgent }));
 
 import {
+  isSsrfRequestUnsent,
   SsrfMalformedReplyError,
   ssrfSafeFetch,
   ssrfSafeStreamFetch,
@@ -155,6 +156,60 @@ describe("SSRF fetch: a reply Response cannot represent is an error, not a crash
         socket.destroy();
         agent.destroy();
       }
+    }
+  });
+});
+
+describe("whether a failed request ever left Core", () => {
+  async function listening(
+    onRequest: http.RequestListener = (_request, response) => response.end(),
+  ) {
+    const server = http.createServer(onRequest);
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve),
+    );
+    const { port } = server.address() as { port: number };
+    return { server, url: `http://127.0.0.1:${port}/mcp` };
+  }
+
+  function failure(url: string) {
+    const agent = new http.Agent({ keepAlive: false });
+    useAgent.mockReturnValue(agent);
+    return ssrfSafeFetch(url, {
+      method: "POST",
+      body: "{}",
+      maxResponseBytes: 1024,
+    }).then(
+      () => {
+        throw new Error("expected the request to fail");
+      },
+      (error: unknown) => {
+        agent.destroy();
+        return error;
+      },
+    );
+  }
+
+  it("counts a refused connection as never sent", async () => {
+    const { server, url } = await listening();
+    await new Promise((resolve) => server.close(resolve));
+
+    const error = await failure(url);
+
+    expect(error).toMatchObject({ code: "ECONNREFUSED" });
+    expect(isSsrfRequestUnsent(error)).toBe(true);
+  });
+
+  it("counts a connection dropped after the request went out as sent", async () => {
+    const { server, url } = await listening((request) =>
+      request.socket.destroy(),
+    );
+    try {
+      const error = await failure(url);
+
+      expect(isSsrfRequestUnsent(error)).toBe(false);
+    } finally {
+      server.close();
     }
   });
 });
