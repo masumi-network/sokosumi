@@ -393,6 +393,27 @@ export function seoPlanStepReasons(
   ].filter((reason) => reason !== null);
 }
 
+/**
+ * Why an action is outside the plan, where the worker said so: the plan left the action's focus area out for
+ * now. The text is the worker's own reason for the area. Null for an action a plan step names, and for an
+ * area the plan holds or did not weigh.
+ */
+export function seoActionHeldReason(
+  data: Pick<ProjectSeoWorkspace, "observations" | "findings">,
+  action: ProjectSeoAction,
+): string | null {
+  const plan = data.observations.find(
+    (row) => row.id === action.observationId,
+  )?.auditPlan;
+  if (!plan || plan.steps.some((step) => step.actionIds.includes(action.id)))
+    return null;
+  const lever = seoActionLever(action, data.findings);
+  return (
+    plan.levers?.find((row) => row.lever === lever && row.status === "not_now")
+      ?.why ?? null
+  );
+}
+
 function seoPlanStepTarget(
   report: Pick<Report, "id" | "auditPlanAudience">,
   stepIndex: number,

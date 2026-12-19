@@ -14,10 +14,13 @@ import {
 export function SeoPageListPopover({
   title,
   rows,
+  more,
   children,
 }: {
   title: string;
   rows: { url: string; note?: string }[];
+  /** A closing line for the pages the list does not name. */
+  more?: string;
   children: ReactNode;
 }) {
   return (
@@ -42,6 +45,11 @@ export function SeoPageListPopover({
             </li>
           ))}
         </ul>
+        {more ? (
+          <p className="text-muted-foreground border-t px-4 py-2 text-xs">
+            {more}
+          </p>
+        ) : null}
       </PopoverContent>
     </Popover>
   );

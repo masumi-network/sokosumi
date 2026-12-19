@@ -64,7 +64,8 @@ export function SeoSiteSpeed({
       </span>
     ),
   };
-  // The audit sends the count alone. The audited and crawled pages without a row are those pages only when they are as many.
+  // A newer audit names the pages it left out. An older one sends the count alone: the audited and crawled
+  // pages without a row are those pages only when they are as many.
   const tested = new Set(speed.rows.map((row) => row.url));
   const untested = [
     ...new Set([
@@ -72,7 +73,12 @@ export function SeoSiteSpeed({
       ...(workspace.siteEvidence?.sampledPages ?? []),
     ]),
   ].filter((url) => !tested.has(url));
-  const named = untested.length === speed.notChecked?.count;
+  const leftOut = speed.notChecked?.pages?.length
+    ? speed.notChecked.pages
+    : untested.length === speed.notChecked?.count
+      ? untested
+      : undefined;
+  const unlisted = (speed.notChecked?.count ?? 0) - (leftOut?.length ?? 0);
   const notChecked = speed.notChecked?.count ? (
     <p className="text-muted-foreground px-2 pt-2 text-sm">
       {t.rich("siteSpeed.notChecked", {
@@ -81,10 +87,15 @@ export function SeoSiteSpeed({
         some: speed.rows.length ? "yes" : "no",
         reason: t(`siteSpeed.gap.${speed.notChecked.reason}`),
         pages: (chunks) =>
-          named ? (
+          leftOut ? (
             <SeoPageListPopover
               title={t("siteSpeed.notCheckedTitle")}
-              rows={untested.map((url) => ({ url }))}
+              rows={leftOut.map((url) => ({ url }))}
+              more={
+                unlisted > 0
+                  ? t("siteSpeed.notCheckedMore", { count: unlisted })
+                  : undefined
+              }
             >
               {chunks}
             </SeoPageListPopover>

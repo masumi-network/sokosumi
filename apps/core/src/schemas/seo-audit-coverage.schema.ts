@@ -69,10 +69,13 @@ export const seoChecklistBreakdown = z.object({
   flagged: z.number().int().nonnegative().nullable(),
   gaps: z.array(
     z.object({
-      rowId: z.string(),
       pageUrl: seoUrlSchema,
       device: seoDeviceSchema,
-      reason: z.string().max(1200),
+      /**
+       * The audit recorded that it skipped Google's real-user speed data for this page and device. A gap
+       * carries no rule id and no audit reason: a response does not name the audit's rules.
+       */
+      fieldDataSkipped: z.literal(true).optional(),
     }),
   ),
   research: z.array(seoResearchCoverage),

@@ -12,6 +12,8 @@ import {
  * room for a worker that adds extra pages. Core must not be stricter than the worker.
  */
 export const SITE_SPEED_ROWS = 40;
+/** The worker names at most the first 50 pages it left out. */
+export const SITE_SPEED_NOT_CHECKED_PAGES = 50;
 export const SITE_SPEED_WHY_CHARS = 200;
 export const SITE_SPEED_GROUP_CHARS = 200;
 export const SITE_SPEED_CAUSES = [
@@ -77,6 +79,8 @@ export const storedSiteSpeed = z.object({
     .object({
       count: z.number().int().nonnegative(),
       reason: z.enum(["limit", ...SITE_SPEED_GAPS]),
+      /** The first of those pages, in the audit's rank order. Absent in an audit stored before Core read them. */
+      pages: z.array(seoUrlSchema).max(SITE_SPEED_NOT_CHECKED_PAGES).optional(),
     })
     .optional(),
 });

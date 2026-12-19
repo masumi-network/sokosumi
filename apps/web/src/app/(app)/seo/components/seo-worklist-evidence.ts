@@ -76,8 +76,7 @@ function legacySpeedRecommendation(
     (gap) =>
       page(gap.pageUrl) === measured &&
       gap.device === device &&
-      ["EX-01", "EX-02", "EX-14"].includes(gap.rowId) &&
-      PUBLIC_FIELD_SKIP.test(gap.reason),
+      gap.fieldDataSkipped,
   );
   const slowFinding = workspace.findings.some(
     (f) =>
