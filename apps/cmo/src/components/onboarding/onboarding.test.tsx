@@ -1087,7 +1087,7 @@ describe("Plan", () => {
         ...strategy,
         ads: {
           monthly: 0,
-          currency: "CHF",
+          currency: "USD",
           expect: "20 to 40 clicks a month",
           without: "Posts and search bring the calls.",
           suggest: { channel: "google_ads", monthly: 600 },
@@ -1105,6 +1105,25 @@ describe("Plan", () => {
     expect(html).not.toContain("Monthly ad budget");
     // Ad blockers hide elements labelled "Ads" or classed "*-ads" (Brave, 2026-11-24).
     expect(html).not.toMatch(/aria-label="Ads"|class="[^"]*-ads\b/);
+  });
+
+  it("drops a suggestion in another currency instead of calling it dollars", () => {
+    const html = plan({
+      ...draft(),
+      strategy: {
+        ...strategy,
+        ads: {
+          monthly: 0,
+          currency: "CHF",
+          expect: "20 to 40 clicks a month",
+          without: "Posts and search bring the calls.",
+          suggest: { channel: "google_ads", monthly: 600 },
+        },
+      },
+    });
+    expect(html).toContain("Do you want ads?");
+    expect(html).not.toContain("Cuso suggests");
+    expect(html).not.toContain("600");
   });
 
   it("shows the owner's No to ads as picked", () => {

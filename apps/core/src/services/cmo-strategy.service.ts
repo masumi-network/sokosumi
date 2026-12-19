@@ -295,7 +295,11 @@ export async function setCmoAdBudget(
         currency: { equals: approvedAds.currency, mode: "insensitive" },
         monthlyBudget: null,
       },
-      data: { monthlyBudget: Math.floor(approvedAds.monthly * 100) / 100 },
+      data: {
+        monthlyBudget: new Prisma.Decimal(approvedAds.monthly)
+          .toDecimalPlaces(2, Prisma.Decimal.ROUND_DOWN)
+          .toNumber(),
+      },
     });
   }
   const meta = await metaBudgetStamp(cuso.projectId);

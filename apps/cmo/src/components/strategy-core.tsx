@@ -284,16 +284,18 @@ export function AdsChoice({
   approved?: boolean;
 }) {
   const monthly = managedBudget(ads);
+  // A suggestion in another currency was never a US dollar amount.
+  const suggested =
+    ads.currency.toUpperCase() === "USD" ? ads.suggest : undefined;
   const on = monthly > 0;
   const [wants, setWants] = useState<boolean | null>(
     on ? true : ads.setByOwner ? false : null,
   );
   const [amount, setAmount] = useState(
-    String(on ? monthly : (ads.suggest?.monthly ?? "")),
+    String(on ? monthly : (suggested?.monthly ?? "")),
   );
   const [saving, setSaving] = useState(false);
   const value = Number(amount.replace(/[^\d.]/g, ""));
-  const suggested = ads.suggest;
   const questionId = useId();
 
   async function save(next: number) {

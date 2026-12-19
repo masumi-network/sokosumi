@@ -656,6 +656,29 @@ describe("the managed budget and the Meta budget are apart", () => {
     );
   });
 
+  it.each([
+    [44.699999999999996, 44.69],
+    [34.8, 34.8],
+  ])(
+    "carries %d over as %d, never a cent more",
+    async (approvedMonthly, stored) => {
+      cusoFind.mockResolvedValue(cuso);
+      seedStrategy(
+        { ...strategy, ads: { ...oldAds, monthly: approvedMonthly } },
+        { approvedAt: new Date("2026-10-01T09:00:00Z") },
+      );
+      startTurn.mockResolvedValue({ turnId: "turn-9" });
+      await setCmoAdBudget({
+        projectId: "project-1",
+        userId: "user-1",
+        monthly: 500,
+      });
+      expect(projectAdAccountUpdateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { monthlyBudget: stored } }),
+      );
+    },
+  );
+
   it("leaves the Meta account alone when the budget was US dollars already", async () => {
     cusoFind.mockResolvedValue(cuso);
     seedStrategy({ ...strategy, ads: { ...oldAds, currency: "usd" } });
