@@ -54,7 +54,8 @@ export class Slot {
 
 /**
  * The instance's memory-heavy work, one step at a time: a media settlement,
- * a video's preparation, or a Chromium session outside them. Each takes from
+ * a video's preparation, a creative harness rendering in Core's own Chromium
+ * (its sandbox down), or a Chromium session outside them. Each takes from
  * hundreds of MB to about 1.2 GB, and side by side they ran Core past its
  * 4 GB on Dec 12 and Dec 14, 2026. Serialized until a mixed run on Vercel's
  * runtime measures their peak together.

@@ -38,7 +38,9 @@ vi.mock("@/lib/evlog", async (importOriginal) => ({
   recordCoreWarning: recordCoreWarningMock,
 }));
 
-vi.mock("@/lib/site-capture", () => ({
+vi.mock("@/lib/site-capture", async (importOriginal) => ({
+  BrowserBusy: (await importOriginal<typeof import("@/lib/site-capture")>())
+    .BrowserBusy,
   withBrowser: withBrowserMock,
 }));
 
@@ -47,6 +49,8 @@ vi.mock("@/lib/ffmpeg", () => ({
   captionFontsDir: captionFontsDirMock,
 }));
 
+import { tryTakeHeavySlot } from "@/lib/heavy-work";
+import { BrowserBusy } from "@/lib/site-capture";
 import {
   buildCreativeDocument,
   CREATIVE_CSP,
@@ -642,6 +646,61 @@ describe("creative-harness-renderer", () => {
       expect(withBrowserMock).toHaveBeenCalledWith(expect.any(Function), {
         signal: controller.signal,
       });
+    });
+
+    it("defers the local fallback as capacity while a settlement holds the heavy slot", async () => {
+      const settlement = tryTakeHeavySlot();
+      expect(settlement).not.toBeNull();
+      try {
+        await expect(
+          withCreativeRenderer(async () => "done"),
+        ).rejects.toBeInstanceOf(BrowserBusy);
+        expect(withBrowserMock).not.toHaveBeenCalled();
+      } finally {
+        settlement?.release();
+      }
+    });
+
+    it("holds the heavy slot for the whole local render, then frees it", async () => {
+      let heldDuringWork: boolean | undefined;
+      withBrowserMock.mockImplementation(
+        async (fn: (browser: unknown) => Promise<unknown>) => fn({}),
+      );
+      await withCreativeRenderer(async () => {
+        const other = tryTakeHeavySlot();
+        heldDuringWork = other === null;
+        other?.release();
+        return "done";
+      });
+      expect(heldDuringWork).toBe(true);
+      const after = tryTakeHeavySlot();
+      expect(after).not.toBeNull();
+      after?.release();
+    });
+
+    it("frees the heavy slot when the local render fails", async () => {
+      withBrowserMock.mockRejectedValue(new Error("chromium failed"));
+      await expect(withCreativeRenderer(async () => "done")).rejects.toThrow(
+        "chromium failed",
+      );
+      const after = tryTakeHeavySlot();
+      expect(after).not.toBeNull();
+      after?.release();
+    });
+
+    it("keeps the sandbox path outside the heavy slot", async () => {
+      envState.CMO_CREATIVE_RENDER_SNAPSHOT_ID = "snap_creative_v1";
+      sandboxCreateMock.mockResolvedValue({
+        stop: vi.fn().mockResolvedValue(undefined),
+      });
+      const settlement = tryTakeHeavySlot();
+      try {
+        await expect(withCreativeRenderer(async () => "done")).resolves.toBe(
+          "done",
+        );
+      } finally {
+        settlement?.release();
+      }
     });
   });
 });
