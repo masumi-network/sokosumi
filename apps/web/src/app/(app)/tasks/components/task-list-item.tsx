@@ -7,7 +7,6 @@ import type { TaskWithCoworker } from "@/app/tasks/types/task-board";
 import { taskHref } from "@/app/tasks/utils/task-href";
 import { cn } from "@/lib/utils";
 import { TaskDetailLink } from "./task-detail-link";
-import type { DragHandleProps } from "./task-dnd";
 import { TaskDueBadge } from "./task-due-badge";
 import { TaskMentionMark } from "./task-mention-mark";
 import { TaskActorCluster } from "./task-meta";
@@ -23,7 +22,6 @@ import { TaskTags } from "./task-tags";
 
 interface TaskListItemProps {
   task: TaskWithCoworker;
-  dragHandleProps?: DragHandleProps;
   isOverlay?: boolean;
   compact?: boolean;
   statusLabels?: Record<TaskStatus, string>;
@@ -31,14 +29,12 @@ interface TaskListItemProps {
 
 export function TaskListItem({
   task,
-  dragHandleProps,
   isOverlay = false,
   compact = false,
   statusLabels,
 }: TaskListItemProps) {
   const t = useTranslations("App.Tasks");
   const hasName = task.name.trim().length > 0;
-  const handleProps = dragHandleProps?.listeners;
 
   const rowClassName = cn(
     // One line. The slots after the title have fixed widths, so the same
@@ -57,8 +53,7 @@ export function TaskListItem({
     compact ? "py-1.5" : "py-2.5",
     "hover:bg-accent",
     "press content-in",
-    (dragHandleProps?.isDragging || isOverlay) &&
-      "bg-senary border-border rounded-lg border shadow-sm",
+    isOverlay && "bg-senary border-border rounded-lg border shadow-sm",
   );
   const row = (
     <>
@@ -156,15 +151,7 @@ export function TaskListItem({
   );
 
   return (
-    <div
-      className={cn(
-        "group",
-        dragHandleProps && "cursor-grab",
-        (dragHandleProps?.isDragging || isOverlay || task.isPending) &&
-          "opacity-60",
-      )}
-      {...handleProps}
-    >
+    <div className={cn("group", (isOverlay || task.isPending) && "opacity-60")}>
       {task.isPending ? (
         // No page to open yet: the row is plain content until the create lands.
         <div aria-busy className={rowClassName}>

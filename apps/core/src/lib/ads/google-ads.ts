@@ -2691,41 +2691,6 @@ interface SearchInput extends AdsConnectedAccount {
   currency: string;
 }
 
-export async function verifyGoogleCurrency(
-  input: Omit<SearchInput, "campaignId">,
-): Promise<void> {
-  const { customerId, currency, ...connected } = input;
-  await withAdsToolSession(
-    {
-      ...connected,
-      toolkit: PROJECT_AD_PROVIDERS.google_ads,
-      toolSlugs: [SEARCH_STREAM_GAQL],
-    },
-    async (execute) => {
-      const [row] = parseToolRows(
-        requireToolRows(
-          await execute(SEARCH_STREAM_GAQL, {
-            customer_id: customerId,
-            query: CUSTOMER_QUERY,
-          }),
-          "results",
-          "verify Google billing currency",
-        ),
-        customerRowSchema,
-        "verify Google billing currency",
-      );
-      if (
-        row?.customer.id !== customerId ||
-        row.customer.manager ||
-        row.customer.currencyCode.toUpperCase() !== currency.toUpperCase()
-      )
-        throw conflict(
-          "Check the connected Google Ads account and billing currency before launching.",
-        );
-    },
-  );
-}
-
 async function inspectSearch(
   execute: ExecuteAdsTool,
   input: SearchInput,

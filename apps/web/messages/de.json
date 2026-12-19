@@ -1979,63 +1979,15 @@
       }
     },
     "Chat": {
-      "Metadata": {
-        "title": "Chat",
-        "description": "Chatte mit deinen KI-Coworkern"
-      },
       "title": "Chat",
       "description": "Chatte mit deinen KI-Coworkern",
       "Chat": {
-        "emptyState": {
-          "title": "Gespräch starten",
-          "description": "Dieser Chat ist leer.{specialization} Sende eine Nachricht, um loszulegen!",
-          "suggestionTitle": "Probiere zum Beispiel:"
-        },
-        "emptyTitle": "Gespräch starten",
-        "emptyDescription": "Frag mich alles und ich helfe dir weiter. Du kannst einen neuen Chat starten oder einen bestehenden fortsetzen.",
-        "assistant": "Assistent",
-        "filterAll": "Alle",
-        "filterActive": "Aktiv",
-        "statusActive": "Aktiv",
-        "justNow": "Gerade eben",
-        "deleteDialog": {
-          "title": "Chat löschen",
-          "description": "Möchtest du diesen Chat wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.",
-          "cancel": "Abbrechen",
-          "delete": "Löschen"
-        },
-        "comingSoon": "Demnächst verfügbar",
-        "attachmentMenu": {
-          "trigger": "Add",
-          "uploadFile": "Upload file"
-        },
-        "createImageChip": {
-          "label": "Create image",
-          "remove": "Remove create image"
-        },
-        "ConversationsSidebar": {
-          "searchPlaceholder": "Gespräche durchsuchen...",
-          "clearSearch": "Suche zurücksetzen",
-          "resultsCount": "{found} von {total}",
-          "noResults": "Keine passenden Gespräche",
-          "deleteDialog": {
-            "title": "Chat löschen",
-            "description": "Möchtest du diesen Chat wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.",
-            "cancel": "Abbrechen",
-            "delete": "Löschen"
-          }
-        },
-        "uploadFileError": "Datei konnte nicht hochgeladen werden",
-        "uploadFileErrorRetry": "Datei konnte nicht hochgeladen werden. Bitte versuche es erneut!",
-        "fileLabel": "Datei",
-        "userAvatarAlt": "Nutzer-Avatar",
         "typing": {
           "one": "{name} schreibt gerade …",
           "two": "{first} und {second} schreiben gerade …",
           "many": "Mehrere Personen schreiben gerade …"
         },
         "reasoning": {
-          "processing": "Wird verarbeitet...",
           "thinking": "Denkt nach...",
           "thoughtForDuration": "Gedacht für {duration}",
           "expandSteps": "Überlegung anzeigen"
@@ -2043,11 +1995,7 @@
         "chatErrorTitle": "Chat-Fehler",
         "errorFallbackDescription": "Bei der Chat-Oberfläche ist ein Problem aufgetreten. Bitte lade die Seite neu oder kontaktiere den Support, falls das Problem weiterhin besteht.",
         "errorReference": "Referenz: Raum {roomId}",
-        "errorTitle": "Fehler",
-        "errorDescription": "Bei der Verarbeitung deiner Nachricht ist ein Fehler aufgetreten. Bitte versuche es erneut.",
-        "tryAgain": "Erneut versuchen",
-        "resend": "Erneut senden",
-        "authorize": "Autorisieren"
+        "tryAgain": "Erneut versuchen"
       },
       "Landing": {
         "cta": {
@@ -2265,11 +2213,6 @@
         "updateStatus": "Task-Status konnte nicht aktualisiert werden",
         "loadMore": "Weitere Aufgaben konnten nicht geladen werden",
         "loadCreateTask": "Formular zum Erstellen einer Aufgabe konnte nicht geladen werden"
-      },
-      "Card": {
-        "comments": "Kommentare",
-        "coworker": "Coworker",
-        "date": "Datum"
       },
       "Display": {
         "button": "Ansichtsoptionen",
@@ -3217,38 +3160,7 @@
         "pinError": "Anheften konnte nicht geändert werden. Bitte erneut versuchen.",
         "stats": {
           "tasks": "Tasks",
-          "jobs": "Jobs",
-          "total": "{count, plural, =0 {0 gesamt} =1 {1 gesamt} other {# gesamt}}",
-          "taskStatusAbbreviations": {
-            "DRAFT": "Entwurf",
-            "QUEUED": "Geplant",
-            "READY": "Bereit",
-            "GRANT_PENDING": "Freigabe",
-            "INPUT_REQUIRED": "Eingabe",
-            "APPROVAL_REQUIRED": "Genehmigung",
-            "AUTHENTICATION_REQUIRED": "Auth",
-            "OUT_OF_CREDITS": "Credits",
-            "CREDITS_TOPPED_UP": "Aufgefüllt",
-            "RUNNING": "Läuft",
-            "AWAITING_EXTERNAL": "Wartet",
-            "COMPLETED": "Komplett",
-            "FAILED": "Fehler",
-            "CANCELED": "Abgebrochen"
-          },
-          "jobStatusAbbreviations": {
-            "started": "Gestartet",
-            "completed": "Fertig",
-            "processing": "Läuft",
-            "input_required": "Eingabe",
-            "result_pending": "Ergebnis",
-            "failed": "Fehler",
-            "payment_pending": "Zahlung",
-            "payment_failed": "Zahlung fehlgeschl.",
-            "refund_pending": "Erstattung",
-            "refund_resolved": "Erstattet",
-            "dispute_pending": "Streitfall",
-            "dispute_resolved": "Geklärt"
-          }
+          "jobs": "Jobs"
         },
         "emptyClosed": {
           "title": "Keine geschlossenen Projekte",
@@ -4112,26 +4024,10 @@
             "contentUnavailable": "Der Inhalt dieser Version wird nicht mehr gespeichert."
           }
         },
-        "jobs": {
-          "title": "Jobs",
-          "empty": "Noch keine Jobs zugeordnet. Füge einen hinzu, um seine Ergebnisse hier zu bündeln.",
-          "add": "Job hinzufügen",
-          "remove": "Job entfernen",
-          "viewAll": "Alle Jobs anzeigen",
-          "untitled": "Unbenannter Job"
-        },
-        "tasks": {
-          "title": "Tasks",
-          "empty": "Noch keine Tasks zugeordnet. Füge einen hinzu, um ihn diesem Projekt zuzuordnen.",
-          "add": "Task hinzufügen",
-          "viewAll": "Alle anzeigen"
-        },
         "actions": {
           "moreActions": "Weitere Aktionen",
-          "viewDetails": "Details anzeigen",
           "edit": "Bearbeiten",
-          "close": "Schließen",
-          "remove": "Entfernen"
+          "close": "Schließen"
         },
         "close": {
           "dialog": {
@@ -4182,9 +4078,6 @@
         "errors": {
           "create": "Projekt konnte nicht erstellt werden",
           "update": "Projekt konnte nicht aktualisiert werden",
-          "addJob": "Job konnte nicht hinzugefügt werden",
-          "removeJob": "Job konnte nicht entfernt werden",
-          "addTask": "Task konnte nicht hinzugefügt werden",
           "loadMore": "Weitere Projekte konnten nicht geladen werden",
           "contextMd": "Projektgedächtnis konnte nicht geladen werden",
           "brand": "Projekt-Markenkontext konnte nicht aktualisiert werden"
@@ -6574,9 +6467,6 @@
           "omi": "Omi",
           "beta": "Beta"
         },
-        "ChatLists": {
-          "title": "Letzte Chats"
-        },
         "SeatRequired": {
           "title": "Zugewiesener Seat erforderlich",
           "description": "Chat bleibt nutzbar. Aufgaben, Projekte, Dateien und der restliche Organisations-Bereich brauchen einen zugewiesenen Seat.",
@@ -6636,10 +6526,6 @@
       }
     },
     "Header": {
-      "Credit": {
-        "unavailable": "Credits nicht verfügbar",
-        "extraCredits": "{credits, plural, =0 {0 verfügbar} =1 {1 verfügbar} other {# verfügbar}}"
-      },
       "Plan": {
         "getMoreCredits": "Mehr Credits erhalten"
       },
@@ -12996,28 +12882,6 @@
           "get_video": "Video wird geprüft",
           "preview_result": "Ergebnisvorschau vorbereiten"
         },
-        "composer": {
-          "label": "Nachricht",
-          "placeholder": "Nachricht an {bot}…",
-          "hint": "Enter zum Senden, Shift+Enter für neue Zeile",
-          "send": "Senden",
-          "stop": "Stoppen",
-          "hints": {
-            "0": "Versuch: Wie ist der Stand meiner offenen Tasks?",
-            "1": "Versuch: Delegiere ein Research-Briefing an einen Coworker",
-            "2": "Versuch: Finde einen Agent, der die Jobs dieser Woche zusammenfasst",
-            "3": "Versuch: Jeden Werktag um 9 Uhr, informiere mich über überfällige Arbeit"
-          }
-        },
-        "welcome": {
-          "title": "Bereit, wenn du es bist",
-          "hint": "{bot} managt Arbeit für dich: antwortet direkt, wenn möglich, delegiert Tasks an Coworker und beauftragt Agents für Jobs. Vor allem, was Credits kostet, fragt er nach.",
-          "suggestions": {
-            "0": "Wie ist der Stand meiner offenen Tasks?",
-            "1": "Delegiere ein Research-Briefing an einen Coworker",
-            "2": "Finde einen Agent, der einen Wochenbericht entwirft"
-          }
-        },
         "chips": {
           "schedules": "Zeitpläne",
           "memory": "Gedächtnis",
@@ -13784,8 +13648,6 @@
       "sheet": {
         "sum": "Summe {value}",
         "average": "Durchschnitt {value}",
-        "min": "Min {value}",
-        "max": "Max {value}",
         "rowCount": "{count, plural, one {# Zeile} other {# Zeilen}}",
         "saved": "Gespeichert",
         "saving": "Speichern…",
@@ -13905,18 +13767,15 @@
       "showArchivedRows": "Archivierte Zeilen anzeigen",
       "archivedRowsBadge": "Archivierte Zeilen",
       "empty": "Noch keine Tabellen",
-      "emptyDescription": "Erstelle eine Tabelle, um Arbeit mit deinem Team und Agenten zu organisieren.",
       "columnCount": "{count, plural, one {# Spalte} other {# Spalten}}",
       "firstPage": "Erste Seite",
       "nextPage": "Nächste Seite",
       "unknown": "Unbekannt",
       "yes": "Ja",
       "no": "Nein",
-      "openLink": "Link öffnen: {column}",
       "wrapText": "Text umbrechen",
       "fitColumn": "Breite an Inhalt anpassen",
       "resizeColumn": "Breite von {column} ändern. Ziehen oder Pfeiltasten nach links und rechts drücken. Doppelklicken passt die Breite an den Inhalt an.",
-      "discard": "Entwurf verwerfen",
       "editColumn": "Spalte bearbeiten",
       "addColumn": "Spalte hinzufügen",
       "columnDescription": "Beschreibungen helfen Menschen und Agenten, Werte zu verstehen. Spalten-IDs bleiben stabil.",
@@ -13937,9 +13796,7 @@
       "view": "Gespeicherte Ansicht",
       "allRows": "Alle Zeilen",
       "configureView": "Ansichtseinstellungen",
-      "selected": "{count, plural, one {# ausgewählt} other {# ausgewählt}}",
       "askAgent": "Agenten beauftragen",
-      "selectAll": "Alle Zeilen dieser Seite auswählen",
       "columnMenu": "Spaltenoptionen: {column}",
       "moveLeft": "Nach links verschieben",
       "moveRight": "Nach rechts verschieben",
@@ -14048,15 +13905,9 @@
         "csvWidth": "Jede CSV-Zeile muss gleich viele Spalten haben.",
         "layout": "Das Spaltenlayout wurde nicht gespeichert und zurückgesetzt. {reason}"
       },
-      "showMore": "Mehr anzeigen",
-      "showLess": "Weniger anzeigen",
       "previousPosition": "Vorherige Position",
       "newPosition": "Neue Position",
       "anyOption": "Beliebige Option",
-      "dnd": {
-        "over": "{item} ist über {target}.",
-        "cancelled": "Verschieben von {item} abgebrochen."
-      },
       "clearFilter": "Zurücksetzen",
       "clearFilters": "Filter zurücksetzen",
       "removeFilter": "Filter entfernen: {column}",
@@ -18002,19 +17853,6 @@
           "rankings": "Priorisiert Korrekturen und vergleicht mit verfügbaren Suchdaten Keywords und Wettbewerber.",
           "traffic": "Zeigt Suchzugriffe und Schlüsselereignisse, wenn deine Google-Konten diese Daten liefern."
         },
-        "groups": {
-          "technical": "Technik",
-          "content": "Inhalt",
-          "keywords": "Keywords und Rankings",
-          "links": "Links",
-          "local": "Lokal",
-          "measurement": "Messung und Conversion",
-          "ai": "KI-Suche",
-          "workflow": "Ablauf und Automatisierung"
-        },
-        "request": "Anfrage kopieren",
-        "copied": "Anfrage kopiert. Sende sie an das Sokosumi-Team.",
-        "copyFailed": "Die Anfrage konnte nicht kopiert werden. Markiere den Text und kopiere ihn manuell.",
         "summary": {
           "title": "Deine Aufgaben",
           "site": "Vollständige Website-Crawls und Migrationen planen.",
@@ -18061,188 +17899,6 @@
           "connect_ga4": "Statistiken einrichten",
           "sync": "Google-Verbindungen",
           "run_check": "Prüfung starten"
-        },
-        "items": {
-          "1": {
-            "title": "Crawl der ganzen Website",
-            "missing": "Nur die Seiten, die du hinzufügst, werden geprüft, nicht jede Seite der Website."
-          },
-          "2": {
-            "title": "Defekte Links und Weiterleitungsketten der ganzen Website",
-            "missing": "Defekte Links und Weiterleitungsketten werden nicht für die ganze Website aufgelistet."
-          },
-          "3": {
-            "title": "Indexabdeckung aller URLs",
-            "missing": "Der Indexstatus bei Google wird nicht für jede Seite der Website angezeigt."
-          },
-          "4": {
-            "title": "Verwaiste Seiten",
-            "missing": "Keine Liste der Seiten, auf die keine andere Seite verlinkt."
-          },
-          "5": {
-            "title": "Fast doppelte Seiten",
-            "missing": "Keine Liste der Seiten mit fast gleichem Text."
-          },
-          "6": {
-            "title": "Core Web Vitals im SEO-Tab",
-            "missing": "Echte Nutzerdaten erfordern ausreichend Chrome-Nutzererfahrungsdaten für die URL oder ihre Website."
-          },
-          "7": {
-            "title": "Prüfung eines Website-Umzugs",
-            "missing": "Es gibt keine Prüfung der Weiterleitungen bei einem Domain- oder URL-Umzug."
-          },
-          "8": {
-            "title": "Crawl-Daten des Googlebot",
-            "missing": "Es gibt keinen Import von Serverlogs oder des Berichts zu den Crawling-Statistiken."
-          },
-          "9": {
-            "title": "Content-Briefing für ein Ziel-Keyword",
-            "missing": "Keine Gliederung, was eine neue Seite zu einem Keyword abdecken sollte."
-          },
-          "10": {
-            "title": "Entwürfe und Überarbeitungen von Fließtext",
-            "missing": "Der Agent entwirft nur Titel und Beschreibungen, keinen Fließtext."
-          },
-          "11": {
-            "title": "Liste zum Auffrischen von Inhalten",
-            "missing": "Keine Liste älterer Seiten, die zuerst aktualisiert werden sollten."
-          },
-          "12": {
-            "title": "Kannibalisierung aus der Search Console",
-            "missing": "Keine Liste der Suchen, bei denen zwei deiner Seiten konkurrieren."
-          },
-          "13": {
-            "title": "Signale zu Autor, Über uns und Kontakt",
-            "missing": ""
-          },
-          "14": {
-            "title": "Prüfung der Veröffentlichungsdaten",
-            "missing": ""
-          },
-          "15": {
-            "title": "Karte der Themencluster",
-            "missing": "Es gibt keine Karte der Themen der Website und der Themen ohne Seite."
-          },
-          "16": {
-            "title": "Ranking-Verlauf für beobachtete Keywords",
-            "missing": ""
-          },
-          "17": {
-            "title": "SERP-Funktionen im Zeitverlauf",
-            "missing": ""
-          },
-          "18": {
-            "title": "Rankings auf Stadtebene",
-            "missing": "Rankings werden nur pro Land gelesen, nicht pro Stadt."
-          },
-          "19": {
-            "title": "Share of Voice",
-            "missing": ""
-          },
-          "20": {
-            "title": "Aufteilung in Marken- und andere Zugriffe",
-            "missing": ""
-          },
-          "21": {
-            "title": "Saisonalität",
-            "missing": "Jedes Keyword zeigt ein monatliches Suchvolumen und seinen Trend, nicht die 12 Monate dahinter."
-          },
-          "22": {
-            "title": "Suchintention und Conversion-Klasse pro Keyword",
-            "missing": "Keywords haben eine Conversion-Chance, aber keine Angabe dazu, was die suchende Person tun will."
-          },
-          "23": {
-            "title": "Eigenes Backlink-Profil",
-            "missing": "Deine Seiten zeigen, wie viele Websites auf sie verlinken, nicht welche Links es sind."
-          },
-          "24": {
-            "title": "Neue und verlorene verweisende Domains",
-            "missing": "Es gibt keine Liste der Domains, die angefangen oder aufgehört haben, auf die Website zu verlinken."
-          },
-          "25": {
-            "title": "Link-Schnittmenge",
-            "missing": "Es gibt keine Liste der Domains, die auf Wettbewerber verlinken, aber nicht auf die Website."
-          },
-          "26": {
-            "title": "Erwähnungen der Marke ohne Link",
-            "missing": "Es gibt keine Suche nach Seiten, die die Marke ohne Link nennen."
-          },
-          "27": {
-            "title": "Profil der Ankertexte",
-            "missing": "Es gibt keine Ansicht der Ankertexte eingehender Links."
-          },
-          "28": {
-            "title": "Tracker für Outreach",
-            "missing": "Beitragstexte lassen sich kopieren, aber Anfragen und gewonnene Links werden nicht verfolgt."
-          },
-          "29": {
-            "title": "Verbindung zum Unternehmensprofil",
-            "missing": "Es gibt keine Verbindung zum Google-Unternehmensprofil."
-          },
-          "30": {
-            "title": "Überwachung von Rezensionen und Antwortentwürfe",
-            "missing": "Es gibt keine Liste neuer Google-Rezensionen und keine Antwortentwürfe."
-          },
-          "31": {
-            "title": "Raster des Local Pack",
-            "missing": "Es gibt keine Position im Kartenbereich an Punkten rund um das Unternehmen."
-          },
-          "32": {
-            "title": "Search-Console-Verlauf über 16 Monate hinaus",
-            "missing": "Eine Synchronisierung liest die letzten 90 Tage. Über 16 Monate hinaus wird kein Verlauf gespeichert."
-          },
-          "33": {
-            "title": "Warnungen bei Einbrüchen von Zugriffen und Rankings",
-            "missing": "Es wird keine Warnung gesendet, wenn Zugriffe oder Rankings fallen."
-          },
-          "34": {
-            "title": "Markierungen von Google-Updates in Diagrammen",
-            "missing": ""
-          },
-          "35": {
-            "title": "Organische Conversions pro Landingpage",
-            "missing": "Der Umsatz pro Landingpage zeigt sich nicht. Schlüsselereignisse zeigen sich nur in der Tabelle Top-Seiten, die Search-Console-Suchanfragen und 2 oder mehr Seiten braucht, und erst, wenn sie in Google Analytics eingerichtet sind."
-          },
-          "36": {
-            "title": "Wirkung vorher und nachher pro Aktion",
-            "missing": "Es gibt im Tab keine Klicks und Positionen vor und nach einer erledigten Aktion."
-          },
-          "37": {
-            "title": "Leistung in Discover, News, Bildern und Videos",
-            "missing": ""
-          },
-          "38": {
-            "title": "Export und Zeitraum-Vorlagen",
-            "missing": "Es gibt keinen Vergleich mit demselben Zeitraum im Vorjahr. Für die Tabellen „Länder und Geräte“, „KI-Assistenten“, „Was sich bei organischen Besuchen geändert hat“, „Site speed“ und „Märkte und Länder“ ist kein Export verfügbar. Das CSV-Trennzeichen folgt der Sprache der App, nicht der Region des Computers."
-          },
-          "39": {
-            "title": "Verlauf der Zitate in KI-Übersichten",
-            "missing": "Du bekommst keinen Hinweis, wenn eine KI-Übersicht deine Seite nicht mehr zitiert."
-          },
-          "40": {
-            "title": "Zugriffe über KI-Assistenten",
-            "missing": ""
-          },
-          "41": {
-            "title": "Erwähnungen der Marke in Antworten von KI-Modellen",
-            "missing": "Es gibt keine Prüfung, ob KI-Antworten die Marke nennen."
-          },
-          "42": {
-            "title": "Korrekturen im CMS oder als Pull Request anwenden",
-            "missing": "Korrekturen werden nicht ins CMS geschrieben oder als Pull Request gesendet."
-          },
-          "43": {
-            "title": "Wöchentliche Zusammenfassung",
-            "missing": "Es gibt keine wöchentliche E-Mail oder Nachricht mit den wichtigsten Änderungen."
-          },
-          "44": {
-            "title": "Erneute Prüfung und Crawl nach einer Korrektur",
-            "missing": "Nach einer erledigten Korrektur gibt es keine automatische erneute Prüfung und keine Indexprüfung."
-          },
-          "45": {
-            "title": "Teilbarer Bericht für Kunden",
-            "missing": "Es gibt keinen schreibgeschützten Link und kein PDF des Audits für Kunden."
-          }
         }
       },
       "shareOfVoice": {

@@ -9,11 +9,8 @@ import {
   Link2,
   List,
   ListOrdered,
-  Loader2,
-  Paperclip,
   RemoveFormatting,
 } from "lucide-react";
-import type { ReactNode } from "react";
 import {
   forwardRef,
   useCallback,
@@ -23,7 +20,6 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { AttachmentSubmenu } from "@/components/drive/attachment-submenu";
 import { DriveFilePicker } from "@/components/drive/drive-file-picker";
 import { Button } from "@/components/ui/button";
 import {
@@ -74,14 +70,7 @@ interface MarkdownEditorProps {
   className?: string;
   editorClassName?: string;
   style?: React.CSSProperties;
-  onAttachClick?: () => void;
-  attachLabel?: string;
-  isAttachmentUploading?: boolean;
   mentions?: Record<string, MentionRecordEntry>;
-  renderMentionItem?: (
-    mention: NormalizedMention,
-    isActive: boolean,
-  ) => ReactNode;
 }
 
 interface MarkdownFormatToolsProps {
@@ -248,11 +237,7 @@ export const MarkdownEditor = forwardRef<
     className,
     editorClassName,
     style,
-    onAttachClick,
-    attachLabel,
-    isAttachmentUploading = false,
     mentions = {},
-    renderMentionItem,
   }: MarkdownEditorProps,
   ref,
 ) {
@@ -928,33 +913,6 @@ export const MarkdownEditor = forwardRef<
             onNumberedList={handleNumberedList}
             onCleanFormat={handleCleanFormat}
           />
-          {onAttachClick ? (
-            <AttachmentSubmenu
-              onUploadClick={onAttachClick}
-              onDriveClick={() => setDrivePickerOpen(true)}
-              disabled={isAttachmentUploading}
-            >
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className={FORMAT_TOOL_BUTTON_CLASSNAME}
-                title={attachLabel}
-                aria-label={attachLabel}
-                disabled={isAttachmentUploading}
-              >
-                <Paperclip className="size-3.5" />
-              </Button>
-            </AttachmentSubmenu>
-          ) : null}
-          {isAttachmentUploading ? (
-            <div className="ml-auto inline-flex items-center pr-1">
-              <Loader2
-                className="text-muted-foreground size-3.5 animate-spin motion-reduce:animate-pulse"
-                aria-hidden
-              />
-            </div>
-          ) : null}
         </div>
       ) : null}
 
@@ -1039,16 +997,10 @@ export const MarkdownEditor = forwardRef<
                 onClick={() => handleItemClick(mention)}
                 onMouseEnter={() => setActiveIndex(index)}
               >
-                {renderMentionItem ? (
-                  renderMentionItem(mention, index === activeIndex)
-                ) : (
-                  <>
-                    <div className="bg-muted flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-medium">
-                      {mention.value.charAt(0).toUpperCase()}
-                    </div>
-                    <span className="truncate">{mention.value}</span>
-                  </>
-                )}
+                <div className="bg-muted flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-medium">
+                  {mention.value.charAt(0).toUpperCase()}
+                </div>
+                <span className="truncate">{mention.value}</span>
               </div>
             ))}
           </div>,
