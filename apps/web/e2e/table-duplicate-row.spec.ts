@@ -51,39 +51,22 @@ test("a new user duplicates a table row and undoes it", async ({
   await expect(scarf).toHaveCount(2);
 
   // The first column's text, top to bottom, as the grid shows it.
-  await expect(
-    grid.getByRole("row").filter({ has: page.getByRole("gridcell") }),
-  ).toHaveCount(4);
-  const firstColumn = grid
+  const rows = grid
     .getByRole("row")
-    .filter({ has: page.getByRole("gridcell") })
-    .locator('[role="gridcell"]')
-    .first();
-  await expect(firstColumn).toHaveText("Linen shirt");
-  await expect(
-    grid
-      .getByRole("row")
-      .filter({ has: page.getByRole("gridcell") })
-      .nth(1)
-      .locator('[role="gridcell"]')
-      .first(),
-  ).toHaveText("Wool scarf");
-  await expect(
-    grid
-      .getByRole("row")
-      .filter({ has: page.getByRole("gridcell") })
-      .nth(2)
-      .locator('[role="gridcell"]')
-      .first(),
-  ).toHaveText("Canvas tote");
-  await expect(
-    grid
-      .getByRole("row")
-      .filter({ has: page.getByRole("gridcell") })
-      .nth(3)
-      .locator('[role="gridcell"]')
-      .first(),
-  ).toHaveText("Wool scarf");
+    .filter({ has: page.getByRole("gridcell") });
+  await expect(rows).toHaveCount(4);
+  await expect(rows.nth(0).locator('[role="gridcell"]').first()).toHaveText(
+    "Linen shirt",
+  );
+  await expect(rows.nth(1).locator('[role="gridcell"]').first()).toHaveText(
+    "Wool scarf",
+  );
+  await expect(rows.nth(2).locator('[role="gridcell"]').first()).toHaveText(
+    "Canvas tote",
+  );
+  await expect(rows.nth(3).locator('[role="gridcell"]').first()).toHaveText(
+    "Wool scarf",
+  );
 
   await page
     .getByRole("region", { name: /^Notifications/ })

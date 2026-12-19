@@ -25,10 +25,14 @@ test.use({ timezoneId: "UTC", owner: { organization: true } });
 test("Follow up on a past meeting opens a prefilled New task", async ({
   signedInPage: page,
 }) => {
-  // App bug: /calendar?view=week&date=<day> (without an explicit timezone)
-  // throws React hydration error #418 on hydration on phone, tablet and desktop
-  // (on phone/tablet a second #418 args[]=HTML also fires).
-  test.fail();
+  // App bug: any server-rendered week, team or 3-day phone view hits React
+  // hydration error #418 because workspace-calendar.tsx:516 dateTimeRange
+  // renders thin spaces on Node ICU and plain spaces in Chromium. A separate
+  // fix PR removes this test.fail() marker.
+  test.fail(
+    true,
+    "workspace-calendar.tsx:516: formatRange separators differ between Node and Chromium ICU",
+  );
   test.setTimeout(90_000);
   const errors = collectPageErrors(page);
 
@@ -79,9 +83,7 @@ test("Follow up on a past meeting opens a prefilled New task", async ({
     newTask.getByRole("combobox", { name: "Status: Draft" }),
   ).toBeVisible();
   await newTask.getByRole("button", { name: "Create task" }).click();
-  await newTask
-    .getByRole("button", { name: "Bring me to the task" })
-    .click({ timeout: 120_000 });
+  await newTask.getByRole("button", { name: "Bring me to the task" }).click();
   await expect(
     page.getByRole("heading", { level: 1, name: `Follow up: ${MEETING}` }),
   ).toBeVisible();
