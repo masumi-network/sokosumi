@@ -602,6 +602,183 @@ export async function seedPlaywrightCoworker() {
 }
 
 /**
+ * Seeds one credit ledger top-up row for the given owner and Organization so
+ * `/history` renders a non-empty list without needing mail.tm signup.
+ *
+ * @param {{ email: string, organizationId: string }} options
+ */
+export async function seedPlaywrightTransaction({ email, organizationId }) {
+  const databaseUrl = playwrightDatabaseUrl();
+  const { default: pg } = await importFromCore("pg");
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    await client.query("BEGIN");
+    const userRes = await client.query(
+      `SELECT id FROM ${sharedTable("user")} WHERE email = $1 LIMIT 1`,
+      [email],
+    );
+    const userId = userRes.rows[0]?.id;
+    if (!userId) {
+      throw new Error(`Seeded user not found for email ${email}`);
+    }
+    const id = randomUUID();
+    await client.query(
+      `INSERT INTO "mainnet"."Transaction" (
+         id, "updatedAt", amount, "userId", "organizationId"
+       ) VALUES ($1, NOW(), $2, $3, $4)`,
+      [id, "100000000000000", userId, organizationId],
+    );
+    await client.query("COMMIT");
+    return { id };
+  } finally {
+    await client.end();
+  }
+}
+
+/**
+ * Seeds a third-party Coworker plus two Tasks owned by the seeded user:
+ * one with a PENDING `TaskSpendApproval` and one with an OPEN_WINDOW Masumi
+ * `TaskPaymentClaim`.
+ *
+ * @param {{ email: string, organizationId: string }} options
+ */
+export async function seedPlaywrightCoworkerCreditSafety({
+  email,
+  organizationId,
+}) {
+  const databaseUrl = playwrightDatabaseUrl();
+  const { default: pg } = await importFromCore("pg");
+  const vendorId = "00000000-0000-4000-8000-0000000e2e02";
+  const coworkerId = "e2e-third-party-coworker";
+  const coworkerSlug = "e2e-third-party-coworker";
+  const coworkerName = "E2E Third-Party Helper";
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    await client.query("BEGIN");
+    const userRes = await client.query(
+      `SELECT id FROM ${sharedTable("user")} WHERE email = $1 LIMIT 1`,
+      [email],
+    );
+    const userId = userRes.rows[0]?.id;
+    if (!userId) {
+      throw new Error(`Seeded user not found for email ${email}`);
+    }
+    const wsRes = await client.query(
+      `SELECT id FROM ${sharedTable("workspace")} WHERE "organizationId" = $1 LIMIT 1`,
+      [organizationId],
+    );
+    const workspaceId = wsRes.rows[0]?.id;
+    if (!workspaceId) {
+      throw new Error(`Workspace not found for organization ${organizationId}`);
+    }
+    await client.query(
+      `INSERT INTO "shared"."vendor" (id, "updatedAt", name, slug, "trustTier")
+       VALUES ($1, NOW(), 'E2E Third-Party Vendor', 'e2e-third-party-vendor', 'THIRD_PARTY')
+       ON CONFLICT (id) DO NOTHING`,
+      [vendorId],
+    );
+    await client.query(
+      `INSERT INTO "shared"."coworker" (
+         id, "updatedAt", slug, name, "isWhitelisted", "legacyUnrestricted",
+         capabilities, "vendorId"
+       ) VALUES ($1, NOW(), $2, $3, true, false, ARRAY['tasks']::text[], $4)
+       ON CONFLICT (id) DO NOTHING`,
+      [coworkerId, coworkerSlug, coworkerName, vendorId],
+    );
+
+    const approvalTaskId = randomUUID();
+    const approvalId = randomUUID();
+    await client.query(
+      `INSERT INTO "shared"."task" (
+         id, "updatedAt", "ownerId", "organizationId", "workspaceId",
+         name, description, status, "assigneeId", "creatorUserId"
+       ) VALUES ($1, NOW(), $2, $3, $4, $5, $6, 'APPROVAL_REQUIRED', $7, $2)`,
+      [
+        approvalTaskId,
+        userId,
+        organizationId,
+        workspaceId,
+        "E2E spend approval task",
+        "Task waiting on third-party spend approval.",
+        coworkerId,
+      ],
+    );
+    await client.query(
+      `INSERT INTO "shared"."task_spend_approval" (
+         id, "updatedAt", "taskId", "coworkerId", "workspaceId",
+         network, rail, "agentName", "quotedCents", reason, status, "expiresAt"
+       ) VALUES ($1, NOW(), $2, $3, $4, 'mainnet', 'MASUMI_PAYMENT', 'E2E Scout', 250, 'APPROVE_EACH', 'PENDING', NOW() + interval '1 day')`,
+      [approvalId, approvalTaskId, coworkerId, workspaceId],
+    );
+
+    const disputeTaskId = randomUUID();
+    const eventId = randomUUID();
+    const transactionId = randomUUID();
+    const claimId = randomUUID();
+    const unlockTime = Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60;
+    await client.query(
+      `INSERT INTO "shared"."task" (
+         id, "updatedAt", "ownerId", "organizationId", "workspaceId",
+         name, description, status, "assigneeId", "creatorUserId"
+       ) VALUES ($1, NOW(), $2, $3, $4, $5, $6, 'RUNNING', $7, $2)`,
+      [
+        disputeTaskId,
+        userId,
+        organizationId,
+        workspaceId,
+        "E2E dispute window task",
+        "Task with an open Masumi payment dispute window.",
+        coworkerId,
+      ],
+    );
+    await client.query(
+      `INSERT INTO "shared"."taskEvent" (
+         id, "updatedAt", "taskId", status, "agentName", comment, cents,
+         "coworkerId", network
+       ) VALUES ($1, NOW(), $2, 'RUNNING', 'E2E Scout', 'Paid Masumi job.', 250, $3, 'mainnet')`,
+      [eventId, disputeTaskId, coworkerId],
+    );
+    await client.query(
+      `INSERT INTO "mainnet"."Transaction" (
+         id, "updatedAt", amount, "userId", "organizationId",
+         "coworkerId", "workspaceId", "taskId"
+       ) VALUES ($1, NOW(), -2500000000000, $2, $3, $4, $5, $6)`,
+      [
+        transactionId,
+        userId,
+        organizationId,
+        coworkerId,
+        workspaceId,
+        disputeTaskId,
+      ],
+    );
+    await client.query(
+      `INSERT INTO "mainnet"."task_payment_claim" (
+         id, "updatedAt", network, "blockchainIdentifier", "purchasePayload",
+         status, "taskEventId", "transactionId"
+       ) VALUES ($1, NOW(), 'mainnet', $2, $3::jsonb, 'PURCHASED', $4, $5)`,
+      [
+        claimId,
+        `e2e-chain-${claimId}`,
+        JSON.stringify({
+          unlockTime,
+          externalDisputeUnlockTime: unlockTime + 7 * 24 * 60 * 60,
+        }),
+        eventId,
+        transactionId,
+      ],
+    );
+
+    await client.query("COMMIT");
+    return { coworkerName, approvalTaskId, disputeTaskId };
+  } finally {
+    await client.end();
+  }
+}
+
+/**
  * Seeds an idempotent whitelisted chat Coworker with example first prompts for
  * Playwright tests on a disposable database.
  */
