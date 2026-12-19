@@ -245,6 +245,63 @@ export function auditShortVideoAudioSync(input: {
   };
 }
 
+const MIN_BEAT_SEC = 2;
+const MAX_BEAT_SEC = 5;
+
+/**
+ * Cuts away from a presenter just before the next phrase starts. Scripted
+ * beat lengths do not follow the speech, so the presenter stayed on screen,
+ * mouth closed, while the next line was already playing, and reviewers failed
+ * it as broken lip sync. The following non-presenter beat takes up the time.
+ */
+export function cutPresenterBeatsAtPhrases<
+  T extends { kind: string; durationSec: number },
+>(
+  beats: readonly T[],
+  words: readonly { word: string; start: number; end: number }[],
+): T[] {
+  const result = beats.map((beat) => ({
+    ...beat,
+    durationSec: Math.min(
+      MAX_BEAT_SEC,
+      Math.max(
+        MIN_BEAT_SEC,
+        Number.isFinite(beat.durationSec) ? beat.durationSec : 3,
+      ),
+    ),
+  }));
+  let cursor = 0;
+  for (let i = 0; i < result.length; i++) {
+    const beat = result[i]!;
+    const end = cursor + beat.durationSec;
+    const next = result[i + 1];
+    if (
+      beat.kind === "talking_character_clip" &&
+      next &&
+      next.kind !== "talking_character_clip"
+    ) {
+      const phraseStart = words.findLast((word, index) => {
+        if (word.start <= cursor + MIN_BEAT_SEC || word.start >= end - 0.05)
+          return false;
+        const previous = words[index - 1];
+        return (
+          !previous ||
+          /[.!?,;:]$/u.test(previous.word.trim()) ||
+          word.start - previous.end >= 0.15
+        );
+      });
+      const cut = phraseStart ? phraseStart.start - 0.04 : end;
+      const shift = Math.min(end - cut, MAX_BEAT_SEC - next.durationSec);
+      if (shift > 0.05) {
+        beat.durationSec = Number((beat.durationSec - shift).toFixed(3));
+        next.durationSec = Number((next.durationSec + shift).toFixed(3));
+      }
+    }
+    cursor += beat.durationSec;
+  }
+  return result;
+}
+
 function hexToAssColor(hex: string): string {
   const clean = hex.replace(/^#/, "");
   if (!/^[0-9a-f]{6}$/i.test(clean)) return "&H0050F211&";
@@ -268,6 +325,15 @@ function escapeAssText(text: string): string {
     .replaceAll("\\", "\\\\")
     .replaceAll("{", "(")
     .replaceAll("}", ")");
+}
+
+/**
+ * A cue ends before the next one starts: two cues on screen at once stack
+ * into an unreadable block, and reviewers failed videos for it.
+ */
+function endBeforeNext(start: number, end: number, nextStart?: number): number {
+  if (nextStart === undefined || end <= nextStart - 0.01) return end;
+  return Math.max(start + 0.02, nextStart - 0.01);
 }
 
 /**
@@ -328,14 +394,18 @@ export function buildShortVideoAssSubtitles(input: {
     const chunk = visible.slice(i, i + CHUNK_SIZE);
     for (let j = 0; j < chunk.length; j++) {
       const current = chunk[j]!;
-      const next = chunk[j + 1];
+      const next = visible[i + j + 1];
       const start = current.start;
-      const end = clampBeforeExcluded(
+      const end = endBeforeNext(
         start,
-        Math.max(
-          start + 0.12,
-          next ? Math.min(next.start, current.end + 0.12) : current.end + 0.1,
+        clampBeforeExcluded(
+          start,
+          Math.max(
+            start + 0.12,
+            next ? Math.min(next.start, current.end + 0.12) : current.end + 0.1,
+          ),
         ),
+        next?.start,
       );
       const rendered = chunk
         .map((w, idx) =>
@@ -395,14 +465,18 @@ export function buildSubtitlePhraseCues(input: {
     const nextChunk = visible[i + CHUNK_SIZE];
     const start = chunk[0]!.start;
     const rawEnd = chunk[chunk.length - 1]!.end;
-    const end = clampBeforeExcluded(
+    const end = endBeforeNext(
       start,
-      Math.max(
-        start + 0.25,
-        nextChunk
-          ? Math.min(nextChunk.start - 0.02, rawEnd + 0.14)
-          : rawEnd + 0.14,
+      clampBeforeExcluded(
+        start,
+        Math.max(
+          start + 0.25,
+          nextChunk
+            ? Math.min(nextChunk.start - 0.02, rawEnd + 0.14)
+            : rawEnd + 0.14,
+        ),
       ),
+      nextChunk?.start,
     );
     // Highlight the punchiest content word in the phrase (longest word >= 4 chars).
     let accentIndex = chunk.length - 1;
@@ -971,16 +1045,19 @@ async function renderVerticalScrollClip(input: {
   imageHeight: number;
   scrollStartPct?: number | null;
   overlayPath?: string;
+  /** Hold the top of the page still: a band over it would cut the page's headline as it scrolled under. */
+  holdTop?: boolean;
 }): Promise<void> {
   const maxScroll = Math.max(0, input.imageHeight - SHORT_VIDEO_HEIGHT);
   const clampedStartPct =
+    !input.holdTop &&
     typeof input.scrollStartPct === "number" &&
     Number.isFinite(input.scrollStartPct)
       ? Math.min(0.95, Math.max(0, input.scrollStartPct))
       : 0;
   const startY = Math.round(maxScroll * clampedStartPct);
   const remaining = Math.max(0, maxScroll - startY);
-  const travel = Math.min(remaining, 720);
+  const travel = input.holdTop ? 0 : Math.min(remaining, 720);
   const cropFilter = `crop=${SHORT_VIDEO_WIDTH}:${SHORT_VIDEO_HEIGHT}:0:'min(${maxScroll},${startY}+(${travel})*t/${input.durationSec.toFixed(3)})',fps=${SHORT_VIDEO_FPS},format=yuv420p`;
 
   if (input.overlayPath) {
@@ -1153,6 +1230,10 @@ export async function renderShortVideoBeats(
   if (input.beats.length === 0) {
     throw new Error("Short video requires at least one beat.");
   }
+  const beats = cutPresenterBeatsAtPhrases(
+    input.beats,
+    input.wordTimings ?? [],
+  );
   const workDir = await takeJobTempDir("cmo-short-harness");
   const accent = pickBrandAccent(input.brandColors);
   const logoAsset = pickShortVideoLogoAsset(input.assets);
@@ -1204,7 +1285,7 @@ export async function renderShortVideoBeats(
     }
     let timelineCursorSec = 0;
 
-    for (const [index, beat] of input.beats.entries()) {
+    for (const [index, beat] of beats.entries()) {
       input.abortSignal?.throwIfAborted();
       const rawDuration = Number.isFinite(beat.durationSec)
         ? beat.durationSec
@@ -1502,6 +1583,7 @@ export async function renderShortVideoBeats(
               imageHeight: scaledHeight,
               scrollStartPct: beat.scrollStartPct,
               overlayPath: mobileOverlayPath,
+              holdTop: pageTopInset > 0,
             });
           } else {
             const padded = await decodeImage(
