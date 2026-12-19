@@ -2109,6 +2109,15 @@
           "totals": "{cost} · {time} · {models}",
           "loading": "Loading…",
           "error": "Could not load the conversation."
+        },
+        "uncertain": {
+          "title": "{server} may have run {tool}",
+          "body": "{server} never confirmed this call, so your assistant won't send it again. Check {server}, then say what happened.",
+          "ran": "It ran",
+          "didNotRun": "It did not run",
+          "settledRan": "Saved. Your assistant won't send it again.",
+          "settledDidNotRun": "Saved. Your assistant can send it again.",
+          "error": "Couldn't save your answer. Try again."
         }
       }
     },

@@ -583,6 +583,7 @@ const NAMED_AS_GENERIC = [
   "accessId",
   "accountId",
   "accountPostId",
+  "actionId",
   "adConnectionId",
   "assetId",
   "batchId",

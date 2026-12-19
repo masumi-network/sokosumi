@@ -3537,6 +3537,19 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
   "DELETE /soko-bots/me/schedules/{scheduleId}": {
     argv: [...API, "soko-bots", "delete-my-schedule", "schedule-1"],
   },
+  "GET /soko-bots/me/uncertain-actions": {
+    argv: [...API, "soko-bots", "my-uncertain-actions"],
+  },
+  "POST /soko-bots/me/uncertain-actions/{actionId}": {
+    argv: [
+      ...API,
+      "soko-bots",
+      "resolve-my-uncertain-action",
+      "action-1",
+      "--input-json",
+      '{"outcome":"RAN"}',
+    ],
+  },
   "POST /soko-bots/me/introduce": {
     argv: [
       ...API,

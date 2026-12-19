@@ -328,6 +328,7 @@ const DESTRUCTIVE_TOOLS = [
   "soko_bots_remove_my_skill",
   "soko_bots_reset_memory",
   "soko_bots_reset_my_memory",
+  "soko_bots_resolve_my_uncertain_action",
   "tasks_delete_schedule",
   "tasks_deny_spend_approval",
   "tasks_end_schedule",

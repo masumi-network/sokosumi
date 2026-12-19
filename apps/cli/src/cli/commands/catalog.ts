@@ -2539,6 +2539,16 @@ export const CLI_COMMAND_CATALOG = [
     operation: "DELETE /soko-bots/me/schedules/{scheduleId}",
   },
   {
+    command: "soko-bots my-uncertain-actions",
+    usage: "[--query turnId=ID]",
+    operation: "GET /soko-bots/me/uncertain-actions",
+  },
+  {
+    command: "soko-bots resolve-my-uncertain-action",
+    usage: "ACTION_ID --input-json JSON",
+    operation: "POST /soko-bots/me/uncertain-actions/{actionId}",
+  },
+  {
     command: "soko-bots introduce-mine",
     usage: "--input-json JSON",
     operation: "POST /soko-bots/me/introduce",

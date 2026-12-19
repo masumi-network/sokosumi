@@ -21,6 +21,8 @@ const {
       createOrUpdate: vi.fn(),
       startTurn: vi.fn(),
       resolveDecision: vi.fn(),
+      resolveUncertainAction: vi.fn(),
+      listUncertainActions: vi.fn(),
       createSchedule: vi.fn(),
       createScoped: vi.fn(),
       archive: vi.fn(),
@@ -73,9 +75,11 @@ import {
   createScopedSokoBotAction,
   createSokoBotAction,
   createSokoBotScheduleAction,
+  listMySokoBotUncertainActionsAction,
   reactivateSokoBotAction,
   renameSokoBotAction,
   resetSokoBotMemoryAction,
+  resolveMySokoBotUncertainActionAction,
   resolveSokoBotDecisionAction,
   setSokoBotAvatarCodeAction,
   startSokoBotTurnAction,
@@ -132,6 +136,39 @@ describe("soko-bot actions", () => {
       },
       undefined,
     );
+  });
+
+  it("resolveMySokoBotUncertainActionAction only accepts RAN/DID_NOT_RUN", async () => {
+    const bad = await resolveMySokoBotUncertainActionAction({
+      actionId: "a1",
+      outcome: "MAYBE",
+    });
+    expect(bad.ok).toBe(false);
+    expect(serviceMock.resolveUncertainAction).not.toHaveBeenCalled();
+
+    serviceMock.resolveUncertainAction.mockResolvedValue({ id: "a1" });
+    const good = await resolveMySokoBotUncertainActionAction({
+      actionId: "a1",
+      outcome: "DID_NOT_RUN",
+    });
+    expect(good).toEqual({ ok: true, value: { id: "a1" } });
+    expect(serviceMock.resolveUncertainAction).toHaveBeenCalledWith("a1", {
+      outcome: "DID_NOT_RUN",
+    });
+  });
+
+  it("listMySokoBotUncertainActionsAction reads one turn by uuid only", async () => {
+    const bad = await listMySokoBotUncertainActionsAction({ turnId: "nope" });
+    expect(bad.ok).toBe(false);
+    expect(serviceMock.listUncertainActions).not.toHaveBeenCalled();
+
+    serviceMock.listUncertainActions.mockResolvedValue([]);
+    const turnId = "01960001-0001-7001-8001-000000000001";
+    expect(await listMySokoBotUncertainActionsAction({ turnId })).toEqual({
+      ok: true,
+      value: [],
+    });
+    expect(serviceMock.listUncertainActions).toHaveBeenCalledWith(turnId);
   });
 
   it("resolveSokoBotDecisionAction only accepts ACCEPT/REJECT", async () => {

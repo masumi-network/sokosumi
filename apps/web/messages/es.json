@@ -2109,6 +2109,15 @@
           "totals": "{cost} · {time} · {models}",
           "loading": "Cargando…",
           "error": "No se pudo cargar la conversación."
+        },
+        "uncertain": {
+          "title": "Puede que {server} haya ejecutado {tool}",
+          "body": "{server} nunca confirmó esta llamada, así que tu asistente no la enviará de nuevo. Revisa {server} y luego indica qué pasó.",
+          "ran": "Se ejecutó",
+          "didNotRun": "No se ejecutó",
+          "settledRan": "Guardado. Tu asistente no la enviará de nuevo.",
+          "settledDidNotRun": "Guardado. Tu asistente puede enviarla de nuevo.",
+          "error": "No se pudo guardar tu respuesta. Inténtalo de nuevo."
         }
       }
     },

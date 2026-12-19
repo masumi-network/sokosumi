@@ -237,6 +237,11 @@ export function previewedTaskIds(results: ChatResultPreview[]): string[] {
   );
 }
 
+/** The turn that wrote a Soko Bot message, when Core recorded it. */
+export function sokoBotTurnId(metadata: unknown): string | null {
+  return readSokoBotMetadata(metadata)?.turn_id ?? null;
+}
+
 /** True when `SokoBotMessageFooter` has approvals or Tasks to show. */
 export function hasSokoBotMessageFooter(metadata: unknown): boolean {
   const info = readSokoBotMetadata(metadata);
