@@ -81,6 +81,7 @@ import {
 } from "@/services/marketing-strategy.service";
 import { weeklySearchPacket } from "./cmo-ad-tuning.service";
 import { cmoEditorialContext } from "./cmo-editorial-context";
+import { searchDecisions } from "./cmo-seo-decisions";
 
 function calendarWindow(
   strategy: MarketingStrategyPlan,
@@ -95,6 +96,7 @@ function calendarWindow(
 
 /** Everything Cuso's context is built from, read once per turn. */
 export interface CmoContextSources {
+  searchDecisions?: Awaited<ReturnType<typeof searchDecisions>>;
   cuso: Cuso;
   versionId: string | null;
   publishingCalendar?: Pick<
@@ -198,7 +200,7 @@ export async function readCmoContextSources(
     }),
   ]);
   const versionId = bot?.versionId ?? null;
-  const [designMd, sitePages, industry] = await Promise.all([
+  const [designMd, sitePages, industry, decisions] = await Promise.all([
     readDesignMdContent(project?.designMdUrl ?? null),
     cmoReadsSitePages(versionId)
       ? readCmoSitePages(cuso.projectId).catch(() => null)
@@ -206,6 +208,9 @@ export async function readCmoContextSources(
     cmoReadsIndustry(versionId)
       ? readCmoIndustry(cuso.projectId).catch(() => null)
       : null,
+    getSokoBotVersion(versionId).seoDecisions
+      ? searchDecisions(cuso, now).catch(() => undefined)
+      : undefined,
   ]);
   return {
     cuso,
@@ -223,6 +228,7 @@ export async function readCmoContextSources(
     existingAccounts,
     subscriptionActive,
     sitePages,
+    searchDecisions: decisions,
     industry,
   };
 }
@@ -260,6 +266,9 @@ export function fullCmoMarketingContext(
 ): MarketingContext {
   const { cuso, strategy, project, reports } = sources;
   const context: MarketingContext = {
+    ...(sources.searchDecisions && {
+      searchDecisions: sources.searchDecisions,
+    }),
     business: {
       name: cuso.businessName,
       websiteUrl: cuso.websiteUrl,

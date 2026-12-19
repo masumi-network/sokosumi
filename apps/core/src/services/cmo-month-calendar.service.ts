@@ -1086,9 +1086,12 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
       channels: plan.channels.map((c) => c.channel),
     }).catch(() => []),
     useStoryBank
-      ? gatherCmoStoryBankExternalSources(cuso, context.versionId).catch(
-          () => null,
-        )
+      ? gatherCmoStoryBankExternalSources(
+          cuso,
+          context.versionId,
+          new Date(),
+          Boolean(botVersionId && getSokoBotVersion(botVersionId).seoDecisions),
+        ).catch(() => null)
       : Promise.resolve(null),
   ]);
   const industryPool = cmoIndustrySeedPool(plan, industry);

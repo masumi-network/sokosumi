@@ -1,7 +1,6 @@
 import { ssrfSafeFetch } from "@sokosumi/net";
 import { SEO_FULL_AUDIT_CREDITS } from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
-import { Parser } from "htmlparser2";
 import {
   type PublicSeoPayload,
   publicSeoPayloadSchema,
@@ -38,6 +37,7 @@ import {
   operationIdFor,
 } from "./cmo-monitor-id";
 import { cmoSeoMarket } from "./cmo-seo-market";
+import { flat, pageText } from "./cmo-seo-page-text";
 
 /** Monday 06:00 UTC: the audit is done before the owner's week starts in Europe. */
 const WEEKLY_AUDIT_RULE = {
@@ -687,36 +687,7 @@ export async function listCmoSeoAuditRuns(
   });
 }
 
-const UNSEEN_TAGS = new Set(["script", "style", "noscript", "template"]);
-const flat = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
-
-/** What a visitor and Google read on the page: its text, plus its meta descriptions. */
-export function pageText(html: string): string {
-  const parts: string[] = [];
-  let unseen = 0;
-  const parser = new Parser(
-    {
-      onopentag(name, attributes) {
-        if (UNSEEN_TAGS.has(name)) unseen += 1;
-        parts.push(" ");
-        if (name === "meta" && attributes.content)
-          parts.push(attributes.content, " ");
-      },
-      ontext(text) {
-        if (unseen === 0) parts.push(text);
-      },
-      onclosetag(name) {
-        parts.push(" ");
-        if (UNSEEN_TAGS.has(name) && unseen > 0) unseen -= 1;
-      },
-    },
-    { decodeEntities: true },
-  );
-  parser.write(html);
-  parser.end();
-  // Text arrives in pieces around each entity: joined as is, with a space only at a tag.
-  return flat(parts.join(""));
-}
+export { pageText } from "./cmo-seo-page-text";
 
 /**
  * Whether the page carries the text (its title, description or heading

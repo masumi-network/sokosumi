@@ -40,6 +40,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       c,
       await getCmoResults({ userId, projectId }, new Date(), {
         days: windowDays,
+        interactive: true,
       }).catch(rethrow),
     );
   });

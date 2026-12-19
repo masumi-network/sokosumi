@@ -22,6 +22,17 @@ import {
 const approved = cmoStrategyVersion(new Date("2026-10-01T09:00:00Z"));
 
 describe("needsYou", () => {
+  it("only asks approvers to review prepared website wording", () => {
+    const seoReview = { id: "pricing", title: "Clarify the price" };
+    const items = (viewerCanApprove: boolean) =>
+      needsYou(cmoOverview({ viewerCanApprove, seoReview })).filter(
+        (row) => row.view === "seo",
+      );
+    expect(items(true)).toMatchObject([
+      { id: "seo-pricing", detail: seoReview.title },
+    ]);
+    expect(items(false)).toEqual([]);
+  });
   it("lists a strategy to approve, posts to approve and a network posts wait for", () => {
     const items = needsYou(
       cmoOverview({

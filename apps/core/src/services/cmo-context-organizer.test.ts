@@ -420,6 +420,70 @@ describe("organizeCmoContext", () => {
     ]);
   });
 
+  it("keeps the search choice and checked result in strategy and weekly review even for a full calendar", async () => {
+    const { distillCmoStrategyDossier } = await import(
+      "./soko-bot-runtime/cmo-strategy-memo"
+    );
+    const data = sources({
+      versionId: "cmo-v42",
+      searchDecisions: {
+        observedAt: NOW.toISOString(),
+        alternative: undefined,
+        revisit: undefined,
+        decisions: Array.from({ length: 3 }, (_, i) => ({
+          kind: "content" as const,
+          pageUrl: "https://nmkr.io/pricing",
+          query: "minting costs",
+          action: "Explain the cost " + i,
+          why: "w".repeat(180),
+          fact: "f".repeat(140),
+          alternative: "a".repeat(120),
+          nextCheck: "n".repeat(120),
+        })),
+        outcomes: [
+          {
+            title: "Pricing clarification",
+            article: undefined,
+            search: undefined,
+            pageUrl: "https://nmkr.io/pricing",
+            doneAt: NOW.toISOString(),
+            verifiedAt: NOW.toISOString(),
+            verdict: undefined,
+            readyOn: "2026-12-30",
+          },
+        ],
+      },
+    });
+    const strategy = await organizeCmoContext({
+      sources: data,
+      turn: {
+        source: "EVENT",
+        clientTurnId: "cmo:strategy:bot:1",
+        message: "Plan next month",
+      },
+      now: NOW,
+    });
+    const dossier = distillCmoStrategyDossier(strategy);
+    expect(dossier).toContain("minting costs");
+    expect(dossier).toContain("2026-12-30");
+    expect(strategy.core).not.toHaveProperty("searchDecisions");
+    const weekly = await organizeCmoContext({
+      sources: data,
+      turn: {
+        source: "SCHEDULE",
+        clientTurnId: "schedule:x:y",
+        message: "Review the week",
+      },
+      scheduleKey: "cmo-weekly-review",
+      now: NOW,
+      picker: async () => new Map(),
+    });
+    expect(weekly.core).toHaveProperty(
+      "searchDecisions.outcomes.0.readyOn",
+      "2026-12-30",
+    );
+  });
+
   it("keeps the whole fitted context for a strategy turn", async () => {
     const context = await organizeCmoContext({
       sources: sources(),

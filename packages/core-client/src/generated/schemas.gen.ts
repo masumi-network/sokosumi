@@ -79126,6 +79126,21 @@ export const CmoOverviewSchema = {
             ],
             description: 'Where Hiring Cuso stands, read from the data: the Brand Brain until a member confirms it, the strategy until a version is approved, the checkout until his Project has a CMO subscription (or Tester credits), then the accounts until the Project has a Social connection. CMO opens on the chat once done.'
         },
+        seoReview: {
+            type: 'object',
+            properties: {
+                id: {
+                    type: 'string'
+                },
+                title: {
+                    type: 'string'
+                }
+            },
+            required: [
+                'id',
+                'title'
+            ]
+        },
         routines: {
             type: 'array',
             items: {
@@ -85627,6 +85642,21 @@ export const CmoOverviewShellSchema = {
             ],
             description: 'Where Hiring Cuso stands, read from the data: the Brand Brain until a member confirms it, the strategy until a version is approved, the checkout until his Project has a CMO subscription (or Tester credits), then the accounts until the Project has a Social connection. CMO opens on the chat once done.'
         },
+        seoReview: {
+            type: 'object',
+            properties: {
+                id: {
+                    type: 'string'
+                },
+                title: {
+                    type: 'string'
+                }
+            },
+            required: [
+                'id',
+                'title'
+            ]
+        },
         routines: {
             type: 'array',
             items: {
@@ -87865,6 +87895,12 @@ export const CmoUpgradeSeenSchema = {
 export const CmoResultsSchema = {
     type: 'object',
     properties: {
+        seoOutcomes: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoSeoOutcome'
+            }
+        },
         windowDays: {
             type: 'integer',
             exclusiveMinimum: 0
@@ -88032,6 +88068,149 @@ export const CmoResultsSchema = {
         'windowDays',
         'social',
         'search'
+    ]
+} as const;
+
+export const CmoSeoOutcomeSchema = {
+    type: 'object',
+    properties: {
+        suggestionId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        title: {
+            type: 'string'
+        },
+        pageUrl: {
+            type: 'string'
+        },
+        doneAt: {
+            type: 'string',
+            format: 'date-time'
+        },
+        verifiedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time'
+        },
+        readyOn: {
+            type: 'string',
+            format: 'date'
+        },
+        article: {
+            type: 'boolean'
+        },
+        search: {
+            type: 'object',
+            properties: {
+                from: {
+                    type: 'string'
+                },
+                to: {
+                    type: 'string'
+                },
+                clicks: {
+                    type: 'number'
+                },
+                impressions: {
+                    type: 'number'
+                }
+            },
+            required: [
+                'from',
+                'to',
+                'clicks',
+                'impressions'
+            ]
+        },
+        organic: {
+            type: 'object',
+            properties: {
+                from: {
+                    type: 'string'
+                },
+                to: {
+                    type: 'string'
+                },
+                sessions: {
+                    type: 'number'
+                },
+                keyEvents: {
+                    type: 'number'
+                },
+                signups: {
+                    type: 'number'
+                },
+                purchases: {
+                    type: 'number'
+                }
+            },
+            required: [
+                'from',
+                'to',
+                'sessions',
+                'keyEvents'
+            ]
+        },
+        verdict: {
+            type: 'object',
+            properties: {
+                outcome: {
+                    type: 'string',
+                    enum: [
+                        'effect detected',
+                        'no effect detected',
+                        'not measurable',
+                        'change not confirmed',
+                        'not crawled after change'
+                    ]
+                },
+                direction: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    enum: [
+                        'up',
+                        'down',
+                        null
+                    ]
+                },
+                controlled: {
+                    type: 'boolean'
+                },
+                windowStart: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    format: 'date'
+                },
+                windowEnd: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    format: 'date'
+                }
+            },
+            required: [
+                'outcome',
+                'direction',
+                'controlled',
+                'windowStart',
+                'windowEnd'
+            ]
+        }
+    },
+    required: [
+        'suggestionId',
+        'title',
+        'pageUrl',
+        'doneAt',
+        'verifiedAt'
     ]
 } as const;
 
@@ -88433,6 +88612,15 @@ export const CmoSeoSchema = {
         audit: {
             $ref: '#/components/schemas/CmoSeoAudit'
         },
+        brief: {
+            $ref: '#/components/schemas/CmoSeoBrief'
+        },
+        outcomes: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoSeoOutcome'
+            }
+        },
         googleAuditAccess: {
             $ref: '#/components/schemas/CmoAuditAccess'
         },
@@ -88695,6 +88883,97 @@ export const CmoSeoAuditSchema = {
         'lastFailedAt',
         'retryAt',
         'failedTries'
+    ]
+} as const;
+
+export const CmoSeoBriefSchema = {
+    type: 'object',
+    properties: {
+        observedAt: {
+            type: 'string',
+            format: 'date-time'
+        },
+        observationId: {
+            type: 'string'
+        },
+        thesis: {
+            type: 'string'
+        },
+        alternative: {
+            type: 'string'
+        },
+        revisit: {
+            type: 'string'
+        },
+        decisions: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    key: {
+                        type: 'string'
+                    },
+                    suggestionId: {
+                        type: 'string'
+                    },
+                    actionIds: {
+                        type: 'array',
+                        items: {
+                            type: 'string'
+                        }
+                    },
+                    title: {
+                        type: 'string'
+                    },
+                    why: {
+                        type: 'string'
+                    },
+                    pageUrl: {
+                        type: 'string'
+                    },
+                    query: {
+                        type: 'string'
+                    },
+                    evidence: {
+                        type: 'array',
+                        items: {
+                            type: 'string'
+                        }
+                    },
+                    nextCheck: {
+                        type: 'string'
+                    },
+                    alternative: {
+                        type: 'string'
+                    },
+                    kind: {
+                        type: 'string',
+                        enum: [
+                            'blocker',
+                            'edit',
+                            'content',
+                            'links',
+                            'experiment',
+                            'measure'
+                        ]
+                    }
+                },
+                required: [
+                    'key',
+                    'actionIds',
+                    'title',
+                    'why',
+                    'evidence',
+                    'kind'
+                ]
+            },
+            maxItems: 3
+        }
+    },
+    required: [
+        'observedAt',
+        'observationId',
+        'decisions'
     ]
 } as const;
 

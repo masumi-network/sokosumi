@@ -13,3 +13,7 @@
 For keyword research, Cuso reads the ranked editorial picks and cites each measurement date. A cached search reuses the same picks. When the weekly result expires, the editors can test new phrases against the earlier topic baseline for up to 30 days.
 
 When research measures no volume for a topic (a niche market), research_keywords also returns the brand's own Search Console searches that share the topic's words, with impressions, clicks and position, and Cuso picks article keywords from those.
+
+On `cmo-v42`, the weekly turn reads the current public report and checked changes. A blocked buyer path comes first. Explain one choice with dated evidence, a deferred alternative and the next check. Save at most one supported draft or wait. This replaces the earlier weekly draft counts.
+
+Cuso can use the dated top queries for a verified article after a complete reporting period. A partial list of searches cannot establish total traffic. Member-only Analytics conversions stay in interactive Results.

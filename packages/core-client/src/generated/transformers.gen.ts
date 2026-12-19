@@ -7087,6 +7087,25 @@ export const markCmoUpgradeSeenForProjectResponseTransformer = async (data: any)
     return data;
 };
 
+const cmoSeoOutcomeSchemaResponseTransformer = (data: any) => {
+    data.doneAt = new Date(data.doneAt);
+    if (data.verifiedAt) {
+        data.verifiedAt = new Date(data.verifiedAt);
+    }
+    if (data.readyOn) {
+        data.readyOn = new Date(data.readyOn);
+    }
+    if (data.verdict) {
+        if (data.verdict.windowStart) {
+            data.verdict.windowStart = new Date(data.verdict.windowStart);
+        }
+        if (data.verdict.windowEnd) {
+            data.verdict.windowEnd = new Date(data.verdict.windowEnd);
+        }
+    }
+    return data;
+};
+
 const cmoResultsTopPostSchemaResponseTransformer = (data: any) => {
     data.publishedAt = new Date(data.publishedAt);
     return data;
@@ -7100,6 +7119,9 @@ const cmoResultsFollowersSchemaResponseTransformer = (data: any) => {
 };
 
 const cmoResultsSchemaResponseTransformer = (data: any) => {
+    if (data.seoOutcomes) {
+        data.seoOutcomes = data.seoOutcomes.map((item: any) => cmoSeoOutcomeSchemaResponseTransformer(item));
+    }
     data.social.topPosts = data.social.topPosts.map((item: any) => cmoResultsTopPostSchemaResponseTransformer(item));
     if (data.social.posts) {
         data.social.posts = data.social.posts.map((item: any) => cmoResultsTopPostSchemaResponseTransformer(item));
@@ -7136,6 +7158,11 @@ const cmoSeoAuditSchemaResponseTransformer = (data: any) => {
     if (data.retryAt) {
         data.retryAt = new Date(data.retryAt);
     }
+    return data;
+};
+
+const cmoSeoBriefSchemaResponseTransformer = (data: any) => {
+    data.observedAt = new Date(data.observedAt);
     return data;
 };
 
@@ -7183,6 +7210,12 @@ const cmoKeywordSearchSchemaResponseTransformer = (data: any) => {
 
 const cmoSeoSchemaResponseTransformer = (data: any) => {
     data.audit = cmoSeoAuditSchemaResponseTransformer(data.audit);
+    if (data.brief) {
+        data.brief = cmoSeoBriefSchemaResponseTransformer(data.brief);
+    }
+    if (data.outcomes) {
+        data.outcomes = data.outcomes.map((item: any) => cmoSeoOutcomeSchemaResponseTransformer(item));
+    }
     data.searchConsole = cmoSearchConsoleSchemaResponseTransformer(data.searchConsole);
     if (data.siteBuilder) {
         data.siteBuilder = cmoSiteBuilderSchemaResponseTransformer(data.siteBuilder);

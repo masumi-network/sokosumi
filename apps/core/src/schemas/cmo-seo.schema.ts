@@ -2,6 +2,7 @@ import { z } from "@hono/zod-openapi";
 import { cmoSiteBuilderSchema } from "./cmo-seo-builder.schema";
 import { seoAuditPlanSchema } from "./seo-audit-plan.schema";
 import { searchConsoleDate } from "./seo-impact.schema";
+import { seoHistoryVerdictSchema } from "./seo-task-plan-history.schema";
 
 const at = z.string().datetime();
 
@@ -207,12 +208,89 @@ export const cmoAuditAccessSchema = z
   .openapi("CmoAuditAccess");
 export type CmoAuditAccess = z.infer<typeof cmoAuditAccessSchema>;
 
+export const cmoSeoOutcomeSchema = z
+  .object({
+    suggestionId: z.string().uuid(),
+    title: z.string(),
+    pageUrl: z.string(),
+    doneAt: at,
+    verifiedAt: at.nullable(),
+    readyOn: z.iso.date().optional(),
+    article: z.boolean().optional(),
+    search: z
+      .object({
+        from: z.string(),
+        to: z.string(),
+        clicks: z.number(),
+        impressions: z.number(),
+      })
+      .optional(),
+    organic: z
+      .object({
+        from: z.string(),
+        to: z.string(),
+        sessions: z.number(),
+        keyEvents: z.number(),
+        signups: z.number().optional(),
+        purchases: z.number().optional(),
+      })
+      .optional(),
+    verdict: seoHistoryVerdictSchema
+      .pick({
+        outcome: true,
+        direction: true,
+        controlled: true,
+        windowStart: true,
+        windowEnd: true,
+      })
+      .optional(),
+  })
+  .openapi("CmoSeoOutcome");
+export type CmoSeoOutcome = z.infer<typeof cmoSeoOutcomeSchema>;
+
+export const cmoSeoBriefSchema = z
+  .object({
+    observedAt: at,
+    observationId: z.string(),
+    thesis: z.string().optional(),
+    alternative: z.string().optional(),
+    revisit: z.string().optional(),
+    decisions: z
+      .array(
+        z.object({
+          key: z.string(),
+          suggestionId: z.string().optional(),
+          actionIds: z.array(z.string()),
+          title: z.string(),
+          why: z.string(),
+          pageUrl: z.string().optional(),
+          query: z.string().optional(),
+          evidence: z.array(z.string()),
+          nextCheck: z.string().optional(),
+          alternative: z.string().optional(),
+          kind: z.enum([
+            "blocker",
+            "edit",
+            "content",
+            "links",
+            "experiment",
+            "measure",
+          ]),
+        }),
+      )
+      .max(3),
+  })
+  .openapi("CmoSeoBrief");
+export type CmoSeoBrief = z.infer<typeof cmoSeoBriefSchema>;
+
 export const cmoSeoSchema = z
   .object({
     websiteUrl: z.string(),
     countryCode: z.string(),
     languageCode: z.string(),
     audit: cmoSeoAuditSchema,
+    brief: cmoSeoBriefSchema.optional(),
+    outcomes: z.array(cmoSeoOutcomeSchema).optional(),
     googleAuditAccess: cmoAuditAccessSchema
       .optional()
       .describe(

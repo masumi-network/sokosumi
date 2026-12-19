@@ -30,6 +30,7 @@ import { GoogleConnections } from "../google-connections";
 import { LocalDay } from "../local-day";
 import { SubmitButton } from "../submit-button";
 import { PageLead } from "./page-lead";
+import { SearchBrief, SearchOutcomes } from "./seo-brief";
 import { Ideas, OnIt, SiteBuilderHandoff } from "./seo-briefing";
 import { Article, LandingPage, PageChange, type SeoStatus } from "./seo-items";
 import { KeywordSearch, SearchConsoleCard } from "./seo-research";
@@ -285,8 +286,10 @@ function GoogleNumbers({ seo }: { seo: CmoSeo }) {
 const REFRESH_MS = 20_000;
 
 export function SeoPage({
-  actions,
   compose,
+  reviewId,
+  onReviewed,
+  actions,
   measurement,
   measureError,
   timeZone,
@@ -294,6 +297,8 @@ export function SeoPage({
   actions: SeoActions;
   /** Opens the chat with this text in the box. */
   compose?: (text: string) => void;
+  reviewId?: string;
+  onReviewed?: (id: string) => void;
   measurement: CmoMeasurement[];
   measureError?: string | null;
   /** The clock Cuso works on, for when the next audit runs. */
@@ -357,6 +362,7 @@ export function SeoPage({
           ? await actions.setSeoSuggestionStatus(id, status, newText ?? null)
           : await actions.setSeoSuggestionStatus(id, status);
       setNote(error);
+      if (!error && status !== "open") onReviewed?.(id);
       await refresh();
     };
   const ask = async (articleId?: string, write = false) => {
@@ -371,11 +377,12 @@ export function SeoPage({
   const markLive = (id: string) => async (url: string) => {
     const result = await actions.markLandingPageLive(id, url);
     setNote(result.error ?? result.note);
+    if (!result.error) onReviewed?.(id);
     await refresh();
   };
   const landingPages = seo.landingPages.filter((p) => p.status !== "dismissed");
   const fixes = siteFixes(seo);
-  const { first: next, later } = needsOk(seo);
+  const { first: next, later } = needsOk(seo, reviewId);
   const waiting = next.length + later.length;
   const approved = approvedChanges(seo);
   const closed = liveChanges(seo);
@@ -404,6 +411,7 @@ export function SeoPage({
       <Article
         key={item.item.id}
         article={item.item}
+        markLive={markLive(item.item.id)}
         write={() => ask(item.item.id)}
         writeLabel="Approve and write"
         setStatus={setStatus(item.item.id)}
@@ -420,6 +428,14 @@ export function SeoPage({
             {note}
           </p>
         ) : null}
+        {seo.brief && (
+          <SearchBrief
+            seo={seo}
+            brief={seo.brief}
+            compose={compose}
+            dismiss={(id) => setStatus(id)("dismissed")}
+          />
+        )}
         <section className="card" aria-label="Google connections">
           <GoogleConnections
             seo={seo}
@@ -526,6 +542,12 @@ export function SeoPage({
             </ul>
           </section>
         ) : null}
+        <SearchOutcomes
+          outcomes={seo.outcomes?.filter(
+            (item) =>
+              item.article || !closed.some((c) => c.id === item.suggestionId),
+          )}
+        />
         <OnIt
           seo={seo}
           approved={approved.length}
@@ -590,6 +612,7 @@ export function SeoPage({
                 <Article
                   key={article.id}
                   article={article}
+                  markLive={markLive(article.id)}
                   write={() => ask(article.id)}
                   setStatus={setStatus(article.id)}
                 />

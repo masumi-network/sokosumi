@@ -1,5 +1,6 @@
 import type { StoredBrandBrainBody } from "@sokosumi/soko-bot";
 import prisma from "@/lib/db/prisma";
+import { withDeadline } from "@/lib/with-deadline";
 import type { CmoResults } from "@/schemas/cmo.schema";
 import { socialAccountStatisticsSchema } from "@/schemas/social-account-statistics.schema";
 import {
@@ -22,7 +23,10 @@ import {
   loadPostOutcomes,
   type PostOutcomes,
 } from "./cmo-outcomes";
+import { organicOutcomes } from "./cmo-seo-organic";
+import { cmoSeoOutcomes } from "./cmo-seo-outcomes";
 
+const ANALYTICS_TIMEOUT_MS = 8000;
 const RESULTS_WINDOW_DAYS = 28;
 const DEFAULT_SERIES_DAYS = 90;
 const DAY_MS = 86_400_000;
@@ -824,7 +828,7 @@ export function computeCmoResults(input: {
 export async function getCmoResults(
   input: CusoTarget,
   now: Date = new Date(),
-  options: { days?: ResultsWindowDays } = {},
+  options: { days?: ResultsWindowDays; interactive?: boolean } = {},
 ): Promise<CmoResults> {
   const cuso = await requireCuso(input);
   const days = options.days ?? DEFAULT_SERIES_DAYS;
@@ -843,6 +847,7 @@ export async function getCmoResults(
     restartAt,
     connections,
     searchConsole,
+    seoOutcomes,
   ] = await Promise.all([
     prisma.socialPost.findMany({
       where: {
@@ -897,6 +902,7 @@ export async function getCmoResults(
       },
     }),
     storedSearchConsole(cuso.projectId),
+    cmoSeoOutcomes(cuso),
   ]);
 
   const posts28d = publishedPosts.filter(
@@ -909,41 +915,59 @@ export async function getCmoResults(
     connections.map((conn) => [conn.id, conn.provider]),
   );
 
-  const [hiredAt, rawAccountPosts, snapshots, outcomes] = await Promise.all([
-    cmoHiredAt(cuso.sokoBotId, approvedStrategy?.approvedAt ?? null, restartAt),
-    connectionIds.length > 0
-      ? prisma.socialAccountPost.findMany({
-          where: {
-            connectionId: { in: connectionIds },
-            postKind: { not: "repost" },
-            publishedAt: { gte: seriesStart },
-          },
-          orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
-          take: ACCOUNT_POSTS_TAKE,
-          select: {
-            connectionId: true,
-            externalId: true,
-            postKind: true,
-            publishedAt: true,
-            metrics: true,
-          },
-        })
-      : Promise.resolve([]),
-    connectionIds.length > 0
-      ? prisma.socialPerformanceSnapshot.findMany({
-          where: {
-            connectionId: { in: connectionIds },
-          },
-          orderBy: [{ date: "asc" }],
-          select: {
-            connectionId: true,
-            date: true,
-            metrics: true,
-          },
-        })
-      : Promise.resolve([]),
-    loadPostOutcomes(cuso.sokoBotId, posts28d, window28Start, now),
-  ]);
+  const [hiredAt, rawAccountPosts, snapshots, outcomes, measured] =
+    await Promise.all([
+      cmoHiredAt(
+        cuso.sokoBotId,
+        approvedStrategy?.approvedAt ?? null,
+        restartAt,
+      ),
+      connectionIds.length > 0
+        ? prisma.socialAccountPost.findMany({
+            where: {
+              connectionId: { in: connectionIds },
+              postKind: { not: "repost" },
+              publishedAt: { gte: seriesStart },
+            },
+            orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
+            take: ACCOUNT_POSTS_TAKE,
+            select: {
+              connectionId: true,
+              externalId: true,
+              postKind: true,
+              publishedAt: true,
+              metrics: true,
+            },
+          })
+        : Promise.resolve([]),
+      connectionIds.length > 0
+        ? prisma.socialPerformanceSnapshot.findMany({
+            where: {
+              connectionId: { in: connectionIds },
+            },
+            orderBy: [{ date: "asc" }],
+            select: {
+              connectionId: true,
+              date: true,
+              metrics: true,
+            },
+          })
+        : Promise.resolve([]),
+      loadPostOutcomes(cuso.sokoBotId, posts28d, window28Start, now),
+      options.interactive
+        ? withDeadline(
+            organicOutcomes(
+              cuso,
+              input.userId,
+              seoOutcomes,
+              now,
+              AbortSignal.timeout(ANALYTICS_TIMEOUT_MS),
+            ),
+            ANALYTICS_TIMEOUT_MS,
+            "Analytics read timed out",
+          ).catch(() => seoOutcomes)
+        : seoOutcomes,
+    ]);
 
   const accountPosts: ResultsAccountPostRow[] = rawAccountPosts.map((row) => ({
     ...row,
@@ -953,18 +977,21 @@ export async function getCmoResults(
   const cmoStartedAt = hiredAt ?? earliestPublished?.publishedAt ?? null;
   const brandBrain = parseBrandBrain(cuso.brandBrain);
 
-  return computeCmoResults({
-    posts: posts28d,
-    searchConsole,
-    outcomes,
-    days,
-    now,
-    cmoStartedAt,
-    accountPosts,
-    publishedPostsForSeries: publishedPosts,
-    connections,
-    snapshots,
-    brandBrain,
-    brandBrainObservedAt: cuso.brandBrainUpdatedAt ?? cuso.createdAt,
-  });
+  return {
+    seoOutcomes: measured,
+    ...computeCmoResults({
+      posts: posts28d,
+      searchConsole,
+      outcomes,
+      days,
+      now,
+      cmoStartedAt,
+      accountPosts,
+      publishedPostsForSeries: publishedPosts,
+      connections,
+      snapshots,
+      brandBrain,
+      brandBrainObservedAt: cuso.brandBrainUpdatedAt ?? cuso.createdAt,
+    }),
+  };
 }

@@ -146,7 +146,7 @@ export function PageChange({
   const technical = isSiteFix(change) && change.status === "open";
   if (technical)
     return (
-      <li className="li seo-item">
+      <li id={`seo-${change.id}`} className="li seo-item">
         <div className="grow stack-sm">
           <b>{copy.title}</b>
           <span className="note">{pagePath(change.pageUrl)}</span>
@@ -194,7 +194,7 @@ export function PageChange({
       <p>{copy.what}</p>
     );
   return (
-    <li className="li seo-item">
+    <li id={`seo-${change.id}`} className="li seo-item">
       <div className="grow stack-sm">
         <b>{copy.title}</b>
         <span className="note">{pagePath(change.pageUrl)}</span>
@@ -267,20 +267,54 @@ export function PageChange({
   );
 }
 
+function PublicationAddress({
+  title,
+  markLive,
+  article = false,
+}: {
+  title: string;
+  markLive: (url: string) => Promise<void>;
+  article?: boolean;
+}) {
+  return (
+    <form
+      className="seo-search"
+      action={async (form) => {
+        const url = String(form.get("url") ?? "").trim();
+        if (url) await markLive(url);
+      }}
+    >
+      <input
+        aria-label={`Where "${title}" is live`}
+        name="url"
+        type="url"
+        placeholder="https://your-site.com/the-page"
+        maxLength={500}
+        required
+      />
+      <SubmitButton className="button button-small">
+        {article ? "Verify article" : "It's live"}
+      </SubmitButton>
+    </form>
+  );
+}
+
 export function Article({
+  markLive,
   article,
   write,
   writeLabel = "Write it",
   setStatus,
 }: {
   article: CmoSeoSuggestion;
+  markLive: (url: string) => Promise<void>;
   write: () => Promise<void>;
   /** Among the things that wait on a yes, writing is the yes. */
   writeLabel?: string;
   setStatus: (status: SeoStatus) => Promise<void>;
 }) {
   return (
-    <li className="li seo-item">
+    <li id={`seo-${article.id}`} className="li seo-item">
       <div className="grow stack-sm">
         <b>{article.title}</b>
         {article.keyword ? (
@@ -294,6 +328,20 @@ export function Article({
           <Evidence items={article.evidence} />
           <DraftText text={article.draft ?? article.body} />
         </details>
+        {article.draft && article.status !== "verified" ? (
+          <details>
+            <summary className="note">Track a published article</summary>
+            <p className="note">
+              Paste its public address. I’ll check the text and show search
+              activity in Results when available.
+            </p>
+            <PublicationAddress
+              article
+              title={article.title}
+              markLive={markLive}
+            />
+          </details>
+        ) : null}
       </div>
       <div className="seo-actions">
         {article.draft ? (
@@ -312,7 +360,19 @@ export function Article({
             </SubmitButton>
           </form>
         )}
-        {article.status === "done" ? (
+        {article.status === "verified" ? (
+          <>
+            <StatusText>Verified</StatusText>
+            <span className="note">{pagePath(article.pageUrl)}</span>
+            <button
+              type="button"
+              className="button button-ghost button-small"
+              onClick={() => setStatus("open")}
+            >
+              Reopen
+            </button>
+          </>
+        ) : article.status === "done" ? (
           <StatusText>Published</StatusText>
         ) : (
           <button
@@ -353,7 +413,7 @@ export function LandingPage({
 }) {
   const live = page.status !== "open" && page.pageUrl;
   return (
-    <li className="li seo-item">
+    <li id={`seo-${page.id}`} className="li seo-item">
       <div className="grow stack-sm">
         <b>{page.title}</b>
         {page.keyword ? (
@@ -393,25 +453,7 @@ export function LandingPage({
           </details>
         ) : null}
         {live ? null : (
-          <form
-            className="seo-search"
-            action={async (form) => {
-              const url = String(form.get("url") ?? "").trim();
-              if (url) await markLive(url);
-            }}
-          >
-            <input
-              aria-label={`Where "${page.title}" is live`}
-              name="url"
-              type="url"
-              placeholder="https://your-site.com/the-page"
-              maxLength={500}
-              required
-            />
-            <SubmitButton className="button button-small">
-              It's live
-            </SubmitButton>
-          </form>
+          <PublicationAddress title={page.title} markLive={markLive} />
         )}
       </div>
       <div className="seo-actions">

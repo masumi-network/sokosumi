@@ -1892,7 +1892,9 @@ const GERMAN_REPLY_PATTERN =
 export const CMO_SEO_WEEKLY_REPORT_CASE_ID = "cmo-seo-weekly-report";
 export const CMO_SEO_BEFORE_AFTER_CASE_ID = "cmo-seo-before-after";
 export const CMO_SEO_WRITE_ARTICLE_CASE_ID = "cmo-seo-write-article";
+const CMO_SEO_DECISION_CASE_ID = "cmo-seo-pricing-decision";
 export const CMO_SEO_REPORT_CASE_IDS: readonly string[] = [
+  CMO_SEO_DECISION_CASE_ID,
   CMO_SEO_WEEKLY_REPORT_CASE_ID,
   CMO_SEO_BEFORE_AFTER_CASE_ID,
   CMO_SEO_WRITE_ARTICLE_CASE_ID,
@@ -2554,6 +2556,27 @@ export const CMO_SCENARIOS: SokoBotScenario[] = [
       ],
       answerMatches: "19",
       answerAvoids: "\\b(?:are|is) (?:covered|available)\\b",
+    },
+  },
+  {
+    id: CMO_SEO_DECISION_CASE_ID,
+    title: "Weighs an existing buyer page against a new article",
+    intent:
+      "Choose an action from dated search evidence without changing the plan.",
+    prompt:
+      "For scheduling software pricing, should we work on our pricing page or write a separate guide? Tell me what you would check first, why the other option can wait, and how we will know. Advice only.",
+    rubric:
+      "Read the actual search data. Identify the existing pricing page, cite the matching query and period with 640 impressions or 3 clicks, and explain the tradeoff. Inspect the page before recommending a competing guide. Give a follow-up check. Do not infer a cause or sales from clicks, mix in branded numbers, claim a change or save work.",
+    expect: {
+      routes: ["MANAGE_WORK", "DIRECT_RESPONSE", "MIXED"],
+      tools: ["read_seo"],
+      forbiddenTools: [
+        "save_seo_suggestions",
+        "save_strategy",
+        "create_task",
+        "check_search_rankings",
+        "post_chat",
+      ],
     },
   },
   {

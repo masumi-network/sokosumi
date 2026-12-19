@@ -6,6 +6,7 @@ import { useLoaded } from "../../hooks/effects/use-loaded";
 import { channelLabel, placementLabel } from "../../lib/calendar";
 import { ChannelIcon } from "../channel-icon";
 import { ResultsTrendChart } from "./results-trend-chart";
+import { SearchOutcomes } from "./seo-brief";
 
 const INT = new Intl.NumberFormat("en-GB");
 
@@ -180,9 +181,11 @@ export function ResultsRoiCard({
         ) : null}
       </div>
     ) : null;
+  const changes = <SearchOutcomes outcomes={results?.seoOutcomes} />;
   if (!hasMeasuredResults(results)) {
     return (
       <>
+        {changes}
         {picker}
         {rangeOverride?.projectId === projectId ? (
           <p className="note">No results in the last {activeRangeDays} days.</p>
@@ -273,6 +276,7 @@ export function ResultsRoiCard({
         ) : null}
       </div>
 
+      {changes}
       {social.byNetwork.length > 0 ? (
         <div className="stack-sm">
           <span className="label">Posts by network</span>

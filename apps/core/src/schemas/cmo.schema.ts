@@ -11,7 +11,10 @@ import {
 
 import { dateTimeSchema } from "@/helpers/datetime";
 import { errorResponseWithExtensionsSchema } from "@/helpers/error";
-import { cmoSeoSuggestionSchema } from "@/schemas/cmo-seo.schema";
+import {
+  cmoSeoOutcomeSchema,
+  cmoSeoSuggestionSchema,
+} from "@/schemas/cmo-seo.schema";
 import { marketingStrategyVersionSchema } from "@/schemas/marketing-strategy.schema";
 import { socialAccountChoiceSchema } from "@/schemas/project-social-connection.schema";
 import { tikTokPostSettingsSchema } from "@/schemas/social-post.schema";
@@ -1273,6 +1276,7 @@ export const cmoOverviewSchema = z
       .describe(
         "Where Hiring Cuso stands, read from the data: the Brand Brain until a member confirms it, the strategy until a version is approved, the checkout until his Project has a CMO subscription (or Tester credits), then the accounts until the Project has a Social connection. CMO opens on the chat once done.",
       ),
+    seoReview: z.object({ id: z.string(), title: z.string() }).optional(),
     routines: z.array(cmoRoutineSchema),
     timeZone: z
       .string()
@@ -1788,6 +1792,7 @@ export const cmoResultsBeforeAfterSchema = z
 
 export const cmoResultsSchema = z
   .object({
+    seoOutcomes: z.array(cmoSeoOutcomeSchema).optional(),
     windowDays: z.number().int().positive(),
     social: z.object({
       publishedPosts: z.number().int().min(0),

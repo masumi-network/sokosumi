@@ -20,6 +20,7 @@ import {
   type ProposalState,
   proposalOverview,
   quietOverview,
+  searchBrief,
   seo,
 } from "./fixtures";
 import { newsletterFixture } from "./newsletter-fixture";
@@ -688,7 +689,11 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
             }
             return accounts;
           },
-          loadSeo: async () => ({ ...seo, googleAuditAccess: audit }),
+          loadSeo: async () => ({
+            ...seo,
+            brief: searchBrief,
+            googleAuditAccess: audit,
+          }),
           setAuditAccess: async (access) => {
             setAudit(access);
             return null;
@@ -697,7 +702,7 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
             ? {
                 loadSeo: async () =>
                   connected.includes("google_search_console")
-                    ? { ...seo, googleAuditAccess: audit }
+                    ? { ...seo, brief: searchBrief, googleAuditAccess: audit }
                     : {
                         ...seo,
                         searchConsole: {

@@ -121,7 +121,7 @@ const IDEA_RANK = 25;
 type Seed = Prisma.ProjectSeoSuggestionCreateManyInput & { rank: number };
 
 /** An audit idea's key is `audit:idea:<hash of its place and title>`. */
-function ideaKey(place: string, title: string): string {
+export function ideaKey(place: string, title: string): string {
   const hash = createHash("sha256").update(`${place}\n${title}`).digest("hex");
   return `audit:idea:${hash.slice(0, 16)}`;
 }

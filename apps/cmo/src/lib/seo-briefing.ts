@@ -7,18 +7,22 @@ import { isSiteFix, NEXT_SHOWN, type SeoStep, seoSteps } from "./seo-next";
  * ranks the first three (`next`); a Core older than that leaves the order to
  * the lists themselves.
  */
-export function needsOk(seo: CmoSeo): { first: SeoStep[]; later: SeoStep[] } {
+export function needsOk(
+  seo: CmoSeo,
+  reviewId?: string,
+): { first: SeoStep[]; later: SeoStep[] } {
   const steps = seoSteps(seo);
-  if (!seo.next) {
-    return {
-      first: steps.slice(0, NEXT_SHOWN),
-      later: steps.slice(NEXT_SHOWN),
-    };
-  }
   const byId = new Map(steps.map((step) => [step.item.id, step]));
   // Core also ranks ideas and technical fixes, which have their own cards:
   // the places they leave go to the next steps in line.
-  const ranked = seo.next.flatMap((id) => byId.get(id) ?? []);
+  const priority = new Set([
+    reviewId,
+    ...(seo.brief?.decisions.map((d) => d.suggestionId) ?? []),
+    ...(seo.next ?? []),
+  ]);
+  const ranked = [...priority]
+    .flatMap((id) => (id ? (byId.get(id) ?? []) : []))
+    .slice(0, NEXT_SHOWN);
   const led = new Set(ranked.map((step) => step.item.id));
   const rest = steps.filter((step) => !led.has(step.item.id));
   const room = Math.max(0, NEXT_SHOWN - ranked.length);
@@ -30,7 +34,10 @@ export function needsOk(seo: CmoSeo): { first: SeoStep[]; later: SeoStep[] } {
 
 /** The bigger calls the audit raised, which only the owner can make. */
 export function openIdeas(seo: CmoSeo): CmoSeoSuggestion[] {
-  return (seo.ideas ?? []).filter((idea) => idea.status === "open");
+  const featured = new Set(seo.brief?.decisions.map((d) => d.suggestionId));
+  return (seo.ideas ?? []).filter(
+    (idea) => idea.status === "open" && !featured.has(idea.id),
+  );
 }
 
 /** Changes the owner said yes to that are not on the site yet. */

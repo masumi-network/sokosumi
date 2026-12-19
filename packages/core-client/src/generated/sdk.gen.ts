@@ -8170,7 +8170,7 @@ export const setCmoSeoSuggestionStatusForProject = <ThrowOnError extends boolean
 });
 
 /**
- * Records that the owner published a landing page at an address on their own site. Search ads on its search that are not launched yet send people there from now on; a launched ad keeps its address.
+ * Verifies an article draft at its public address without changing ads, or records publication of a landing page. Search ads on its search that are not launched yet send people there from now on; a launched ad keeps its address.
  */
 export const markCmoLandingPageLiveForProject = <ThrowOnError extends boolean = false>(options: Options<MarkCmoLandingPageLiveForProjectData, ThrowOnError>): RequestResult<MarkCmoLandingPageLiveForProjectResponses, MarkCmoLandingPageLiveForProjectErrors, ThrowOnError> => (options.client ?? client).post<MarkCmoLandingPageLiveForProjectResponses, MarkCmoLandingPageLiveForProjectErrors, ThrowOnError>({
     responseTransformer: markCmoLandingPageLiveForProjectResponseTransformer,
