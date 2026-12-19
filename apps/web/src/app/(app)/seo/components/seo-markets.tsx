@@ -1,7 +1,7 @@
 "use client";
 
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
-import { ArrowRight, Globe2, MessageSquare } from "lucide-react";
+import { ArrowRight, Globe2 } from "lucide-react";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,7 @@ import {
   useSeoResultTranslations,
 } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
+import { SeoAgentButton } from "./seo-agent-button";
 import { SeoDate, SeoPeriod } from "./seo-date";
 import {
   seoCountryRegion,
@@ -259,17 +260,13 @@ export function SeoMarkets({
                     {t("next", { markets: candidateLabels })}
                   </p>
                   {onAsk ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
+                    <SeoAgentButton
                       onClick={() =>
                         onAsk(t("askDraft", { markets: candidateLabels }))
                       }
                     >
-                      <MessageSquare className="size-3.5" aria-hidden />
                       {t("askButton")}
-                    </Button>
+                    </SeoAgentButton>
                   ) : null}
                 </div>
               </>
@@ -378,10 +375,7 @@ export function SeoMarkets({
                       {t("countryNext", { country: topForeignCountry })}
                     </p>
                     {onAsk && !candidates.length ? (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
+                      <SeoAgentButton
                         onClick={() =>
                           onAsk(
                             t("askCountryDraft", {
@@ -390,9 +384,8 @@ export function SeoMarkets({
                           )
                         }
                       >
-                        <MessageSquare className="size-3.5" aria-hidden />
                         {t("askCountryButton", { country: topForeignCountry })}
-                      </Button>
+                      </SeoAgentButton>
                     ) : null}
                   </div>
                 ) : null}
@@ -521,15 +514,11 @@ export function SeoMarketOpportunityCard({
           <ArrowRight className="size-3.5" aria-hidden />
         </Button>
         {model.data.auditId ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
+          <SeoAgentButton
             onClick={() => model.openChat(t("askDraft", { markets }))}
           >
-            <MessageSquare className="size-3.5" aria-hidden />
             {t("askButton")}
-          </Button>
+          </SeoAgentButton>
         ) : null}
       </div>
     </div>

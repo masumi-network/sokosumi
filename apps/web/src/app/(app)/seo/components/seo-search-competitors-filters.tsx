@@ -32,6 +32,7 @@ import {
   type SeoCompetitorScopeFilter,
   type SeoCompetitorSort,
 } from "./seo-competitors-model";
+import { SEO_FILTER_SELECT_CLASS } from "./seo-filter-field";
 import { SEO_SEARCH_INPUT_CLASS } from "./seo-query-filter";
 import { SEO_SEARCH_MIN_ROWS, seoPagePath } from "./seo-shared";
 
@@ -133,7 +134,7 @@ export function SeoSearchCompetitorsFilters({
           <SelectTrigger
             size="sm"
             aria-label={t("competitors.filter.keywordLabel")}
-            className="max-w-60 min-w-36"
+            className={cn(SEO_FILTER_SELECT_CLASS, "min-w-36")}
           >
             <SelectValue placeholder={t("competitors.filter.allKeywords")} />
           </SelectTrigger>
@@ -328,7 +329,11 @@ export function SeoSearchCompetitorsFilters({
           <Select
             value={filters.sortBy}
             onValueChange={(value) =>
-              onChange({ ...filters, sortBy: value as SeoCompetitorSort })
+              onChange({
+                ...filters,
+                sortBy: value as SeoCompetitorSort,
+                sortReversed: false,
+              })
             }
           >
             <SelectTrigger
@@ -364,6 +369,7 @@ export function SeoSearchCompetitorsFilters({
               onChange({
                 ...DEFAULT_SEO_COMPETITOR_FACETS,
                 sortBy: filters.sortBy,
+                sortReversed: filters.sortReversed,
               });
               if (siteFilter !== "all") onSiteFilterChange("all");
             }}

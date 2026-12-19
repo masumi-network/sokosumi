@@ -9,8 +9,7 @@ import {
   useSeoStickyTabsScrollPadding,
 } from "./use-seo-ask-button-toast-offset";
 
-const EXPECTED_OFFSET =
-  "calc(max(1.5rem, env(safe-area-inset-bottom)) + 3.25rem)";
+const EXPECTED_OFFSET = "calc(max(1.5rem, env(safe-area-inset-bottom)) + 4rem)";
 
 const hasMarker = () =>
   document.documentElement.hasAttribute(SEO_ASK_BUTTON_ROOT_ATTRIBUTE);

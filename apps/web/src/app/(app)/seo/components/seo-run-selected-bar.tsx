@@ -1,5 +1,6 @@
 "use client";
 
+import { ChevronRight } from "lucide-react";
 import type { useFormatter, useTranslations } from "next-intl";
 import type { ComponentProps, ReactNode, RefObject } from "react";
 import { SeoRunDayHover } from "./seo-run-day";
@@ -59,7 +60,7 @@ export function SeoRunSelectedBar({
   return (
     <div
       data-testid="seo-runs-selected-bar"
-      className="flex min-w-0 items-center gap-x-2 text-xs sm:ms-auto"
+      className="flex min-w-0 items-center gap-x-4 text-xs sm:ms-auto"
     >
       <p className="text-muted-foreground min-w-0">
         {model.invalidDates ? (
@@ -92,7 +93,8 @@ export function SeoRunSelectedBar({
             {latest}
           </span>
         ) : inView ? (
-          <span className="content-in">
+          // Each part stands alone with air and a hairline between: a row of dots read as one cramped sentence.
+          <span className="content-in inline-flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
             <span className="text-foreground font-medium">
               {/* The stop of the check is in view: its day needs no second mention. */}
               {picked
@@ -100,9 +102,12 @@ export function SeoRunSelectedBar({
                 : t("runs.stopKind", { kind: inView.kind })}
             </span>
             {selectedSummaryParts.map((text) => (
-              <span key={text}>{` · ${text}`}</span>
+              <span key={text} className="inline-flex items-center gap-x-3">
+                <span aria-hidden className="bg-border h-3 w-px" />
+                <span className="tabular-nums">{text}</span>
+              </span>
             ))}
-            {picked ? <> {latest}</> : null}
+            {picked ? latest : null}
           </span>
         ) : null}
       </p>
@@ -111,9 +116,10 @@ export function SeoRunSelectedBar({
         <button
           type="button"
           onClick={(event) => onOpenDetails(details, event.currentTarget)}
-          className="hit-area text-foreground focus-visible:ring-ring shrink-0 rounded-sm font-medium whitespace-nowrap underline-offset-4 outline-none hover:underline focus-visible:ring-2 max-sm:min-h-11"
+          className="hit-area text-foreground focus-visible:ring-ring inline-flex shrink-0 items-center gap-0.5 rounded-sm font-medium whitespace-nowrap underline-offset-4 outline-none hover:underline focus-visible:ring-2 max-sm:min-h-11"
         >
           {t("runs.viewDetails")}
+          <ChevronRight aria-hidden className="size-3.5" />
         </button>
       ) : null}
     </div>

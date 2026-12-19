@@ -19,7 +19,9 @@ import {
   DEFAULT_SEO_COMPETITOR_FACETS,
   deriveCompetitorView,
   isChosenCompetitor,
+  nextCompetitorSort,
   orderCompetitorKeywords,
+  SEO_COMPETITOR_SORT_ASCENDING,
   type SeoCompetitorFacetFilters,
   type SeoCompetitorScopeFilter,
   type SeoCompetitorSite,
@@ -105,9 +107,29 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
     value ? format.dateTime(new Date(value), { dateStyle: "medium" }) : "";
   const firstDay = day(oldest);
   const setSortBy = (sortBy: SeoCompetitorSort) => {
-    setFacets((current) => ({ ...current, sortBy }));
+    setFacets((current) => ({
+      ...current,
+      ...nextCompetitorSort(current, sortBy),
+    }));
     setExpanded(false);
   };
+  const sortHead = (
+    sortBy: SeoCompetitorSort,
+    label: string,
+    className?: string,
+  ) => (
+    <SeoSortHead
+      label={label}
+      active={effectiveFacets.sortBy === sortBy}
+      ascending={
+        SEO_COMPETITOR_SORT_ASCENDING[sortBy] !==
+        (effectiveFacets.sortBy === sortBy &&
+          Boolean(effectiveFacets.sortReversed))
+      }
+      className={className}
+      onSort={() => setSortBy(sortBy)}
+    />
+  );
   const toggleKeyword = (keyword: string, selected: boolean) =>
     setFacets((current) => ({
       ...current,
@@ -175,6 +197,14 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
       actions={
         // Every site the search matches, not only the rows in view; the platforms are not rivals, so they stay out.
         <div className="flex items-center gap-1">
+          {/* The action first, the menu of the rest last: the three dots close a row of controls. */}
+          {model.data.availableActions.canEdit ? (
+            <SeoAddButton
+              label={t("competitors.add")}
+              lead={!rows.length}
+              onClick={() => model.setDialog("competitor")}
+            />
+          ) : null}
           {/* The unfiltered list: a search that matches nothing keeps the menu, so a failed copy can finish. */}
           {hasExportSites ? (
             <SeoExportMenu
@@ -183,13 +213,6 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
               workspace={model.data}
               table={(report) => seoCompetitorsExport(listedSites, report)}
               empty={!listedSites.length}
-            />
-          ) : null}
-          {model.data.availableActions.canEdit ? (
-            <SeoAddButton
-              label={t("competitors.add")}
-              lead={!rows.length}
-              onClick={() => model.setDialog("competitor")}
             />
           ) : null}
         </div>
@@ -219,7 +242,8 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
         </p>
       ) : null}
       {own.length === 1 ? (
-        <dl className={cn(HOLDER_ITEM_CLASS, "space-y-1 px-4 py-3 text-sm")}>
+        // Plain lines, not a card: a card here stacked a third box on the next step and the table.
+        <dl className="space-y-1 px-2 text-sm">
           <dt className="font-medium">
             {t("competitors.yourPages", { count: own.length })}
           </dt>
@@ -234,8 +258,8 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
           ))}
         </dl>
       ) : own.length > 1 ? (
-        <details className={cn(HOLDER_ITEM_CLASS, "px-4 py-2 text-sm")}>
-          <SeoFoldSummary className="justify-between gap-2 py-1">
+        <details className="px-2 text-sm">
+          <SeoFoldSummary className="justify-start gap-2 py-1">
             <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
               <span className="font-medium">
                 {t("competitors.yourPages", { count: own.length })}
@@ -252,7 +276,7 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
               ) : null}
             </span>
           </SeoFoldSummary>
-          <dl className="mt-2 space-y-1.5 border-t pt-2.5 pb-1 text-sm">
+          <dl className="mt-1 space-y-1.5 pb-1 text-sm">
             {own.map((row) => (
               <div
                 key={row.id}
@@ -269,6 +293,16 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
           </dl>
         </details>
       ) : null}
+      {/* A list of sites alone had no next step. The row opens the strategy actions, as the Agent row does. */}
+      {rows.length && strategyActions.count ? (
+        <SeoNextStepRow onClick={model.showStrategy}>
+          {t("competitors.nextActions", {
+            count: strategyActions.count,
+            places: strategyActions.places ? "yes" : "no",
+          })}
+        </SeoNextStepRow>
+      ) : null}
+      {/* The filters stand directly on the table they narrow. */}
       <SeoSearchCompetitorsFilters
         search={model.competitorSearch}
         onSearchChange={model.setCompetitorSearch}
@@ -293,15 +327,6 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
         totalCount={sites.length}
         filteredCount={listedSites.length}
       />
-      {/* A list of sites alone had no next step. The row opens the strategy actions, as the Agent row does. */}
-      {rows.length && strategyActions.count ? (
-        <SeoNextStepRow onClick={model.showStrategy}>
-          {t("competitors.nextActions", {
-            count: strategyActions.count,
-            places: strategyActions.places ? "yes" : "no",
-          })}
-        </SeoNextStepRow>
-      ) : null}
       {rows.length ? (
         <div className={HOLDER_ITEM_CLASS}>
           <Table className={SEO_COMPACT_ROWS_CLASS}>
@@ -312,30 +337,24 @@ export function SeoCompetitors({ model }: { model: SeoWorkspaceModel }) {
               )}
             >
               <TableRow>
-                <TableHead>{t("competitors.site")}</TableHead>
-                {shown.rank ? (
-                  <SeoSortHead
-                    label={t("competitors.rank")}
-                    active={effectiveFacets.sortBy === "rank"}
-                    ascending
-                    className="text-right"
-                    onSort={() => setSortBy("rank")}
-                  />
-                ) : null}
-                {shown.backlinks ? (
-                  <TableHead className="text-right">
-                    {t("competitors.backlinks")}
-                  </TableHead>
-                ) : null}
-                {shown.domains ? (
-                  <SeoSortHead
-                    label={t("competitors.domainsShort")}
-                    active={effectiveFacets.sortBy === "domains"}
-                    ascending={false}
-                    className="text-right"
-                    onSort={() => setSortBy("domains")}
-                  />
-                ) : null}
+                {sortHead("site", t("competitors.site"))}
+                {shown.rank
+                  ? sortHead("rank", t("competitors.rank"), "text-right")
+                  : null}
+                {shown.backlinks
+                  ? sortHead(
+                      "backlinks",
+                      t("competitors.backlinks"),
+                      "text-right",
+                    )
+                  : null}
+                {shown.domains
+                  ? sortHead(
+                      "domains",
+                      t("competitors.domainsShort"),
+                      "text-right",
+                    )
+                  : null}
                 <TableHead className="w-10">
                   <span className="sr-only">{t("manage")}</span>
                 </TableHead>

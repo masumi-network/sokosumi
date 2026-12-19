@@ -147,13 +147,14 @@ export function SeoSiteHealthTab({
     pages: (
       <>
         <SeoSummaryTiles workspace={model.data} filters={model.filters} />
-        <SeoPriorities model={model} />
-        <SeoPageDetails model={model} overview={overview} />
+        {/* The research checks belong to the verdicts over them: both say what the audit ran, the notes what it found. */}
         <SeoAuditResearch
           workspace={model.data}
           discovery={discovery}
           rows={["checks"]}
         />
+        <SeoPriorities model={model} />
+        <SeoPageDetails model={model} overview={overview} />
       </>
     ),
     content: (

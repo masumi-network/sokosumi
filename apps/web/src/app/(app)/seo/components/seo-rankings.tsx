@@ -20,6 +20,7 @@ import {
   offeredIdeaFilters,
   SEO_IDEA_FILTERS,
   type SeoIdeaFilter,
+  seoIdeaMovesSummary,
 } from "./seo-keyword-shortlist";
 import { SeoKeywords } from "./seo-keywords";
 import {
@@ -90,6 +91,8 @@ export function SeoRankings({ model }: { model: SeoWorkspaceModel }) {
   const filteredIdeaCounts = ideaFilterCounts(
     filtered.ideas,
     filteredIdeaAssessments,
+    seoIdeaMovesSummary(filtered.ideas, model.data.seasonalIdeas, seasonalNow)
+      .actionLeadIds,
   );
   const offeredIdeas = offeredIdeaFilters(filteredIdeaCounts);
   const activeIdeaFilter: SeoIdeaFilter =

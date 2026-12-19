@@ -1,4 +1,4 @@
-import { Bot, PencilLine } from "lucide-react";
+import { PencilLine } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useOptionalNewTaskWizard } from "@/app/components/new-task-wizard-provider";
 import { Button } from "@/components/ui/button";
@@ -7,6 +7,7 @@ import {
   useSeoResultFormatter,
   useSeoResultTranslations,
 } from "@/i18n/use-seo-result-translations";
+import { SeoAgentButton } from "./seo-agent-button";
 import { seoClickGain, seoKeywordBriefSite } from "./seo-keyword-map-model";
 import { SeoKeywordRecommendationHelp } from "./seo-keyword-recommendation-help";
 import {
@@ -200,17 +201,14 @@ export function SeoKeywordDraftDetails({
           </Button>
         ) : null}
 
-        <Button
-          size="sm"
-          variant="outline"
+        <SeoAgentButton
           onClick={() => {
             onLeave?.();
             model.openChat(result("keywords.map.question", facts));
           }}
         >
-          <Bot />
           {t("keywords.map.ask")}
-        </Button>
+        </SeoAgentButton>
 
         {track}
       </div>

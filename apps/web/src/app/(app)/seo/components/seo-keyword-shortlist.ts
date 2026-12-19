@@ -70,6 +70,20 @@ export function activeSeasonalStatusByKeyword(
   return byKeyword;
 }
 
+/** The ideas (by lead id) with a content move in Actions. */
+export function seoContentMoveLeadIds(
+  ideas: SeoKeywordGroup[],
+): ReadonlySet<string> {
+  const rowIds = new Set(
+    contentPlanningIdeas(ideas).map((plan) => plan.idea.id),
+  );
+  return new Set(
+    ideas
+      .filter((group) => group.rows.some((row) => rowIds.has(row.id)))
+      .map((group) => group.lead.id),
+  );
+}
+
 /** Computes content move and active seasonal matches for the Ideas table and its Actions handoff strip. */
 export function seoIdeaMovesSummary(
   ideas: SeoKeywordGroup[],
@@ -86,9 +100,16 @@ export function seoIdeaMovesSummary(
   const activeSeasonalIdeaCount = ideas.filter((group) =>
     seasonalByKeyword.has(normalizeQuery(group.lead.keyword)),
   ).length;
+  // The ideas Actions already holds as a move: a content move, or a keyword in season.
+  const actionLeadIds = new Set(seoContentMoveLeadIds(ideas));
+  for (const group of ideas) {
+    if (seasonalByKeyword.has(normalizeQuery(group.lead.keyword)))
+      actionLeadIds.add(group.lead.id);
+  }
   return {
     seasonalByKeyword,
     seasonalKeywords,
+    actionLeadIds,
     contentMoveIds,
     contentMovesCount: contentPlans.length,
     activeSeasonalCount,
@@ -102,6 +123,7 @@ export function seoIdeaExportName(filter: SeoIdeaFilter) {
   if (filter === "all") return "keyword-ideas";
   if (filter === "recommended") return "keyword-ideas-recommended";
   if (filter === "needsAssessment") return "keyword-ideas-needs-assessment";
+  if (filter === "inActions") return "keyword-ideas-in-actions";
   return "keyword-ideas-other";
 }
 
@@ -224,6 +246,8 @@ export function seoIdeaTableView(options: {
   ideas: SeoKeywordGroup[];
   comparisonIdeas: SeoKeywordGroup[];
   seasonalKeywords: ReadonlySet<string>;
+  /** The ideas (by lead id) Actions holds as a move: its own filter, across the other buckets. */
+  actionLeadIds?: ReadonlySet<string>;
   sort: SeoIdeaSort | null;
   requestedFilter: SeoIdeaFilter;
   expanded: boolean;
@@ -233,6 +257,7 @@ export function seoIdeaTableView(options: {
     ideas,
     comparisonIdeas,
     seasonalKeywords,
+    actionLeadIds,
     sort,
     requestedFilter,
     expanded,
@@ -240,13 +265,18 @@ export function seoIdeaTableView(options: {
   } = options;
   const assessments = assessKeywordIdeas(ideas, seasonalKeywords);
   const ordered = orderKeywordIdeas(ideas, assessments, sort);
-  const counts = ideaFilterCounts(ordered, assessments);
+  const counts = ideaFilterCounts(ordered, assessments, actionLeadIds);
   const priorityCount = counts.recommended;
   const offered = offeredIdeaFilters(counts);
   const filter: SeoIdeaFilter = offered.includes(requestedFilter)
     ? requestedFilter
     : "all";
-  const listed = filterIdeasByBucket(ordered, assessments, filter);
+  const listed = filterIdeasByBucket(
+    ordered,
+    assessments,
+    filter,
+    actionLeadIds,
+  );
   const visible =
     filter === "all" && priorityCount > 0
       ? Math.min(priorityCount, SEO_LIST_PAGE_SIZE)
@@ -348,6 +378,7 @@ export const SEO_IDEA_FILTERS = [
   "recommended",
   "needsAssessment",
   "other",
+  "inActions",
   "all",
 ] as const;
 export type SeoIdeaFilter = (typeof SEO_IDEA_FILTERS)[number];
@@ -355,11 +386,14 @@ export type SeoIdeaFilter = (typeof SEO_IDEA_FILTERS)[number];
 export function ideaFilterCounts(
   ideas: SeoKeywordGroup[],
   assessments: ReadonlyMap<string, IdeaAssessment>,
+  actionLeadIds?: ReadonlySet<string>,
 ): Record<SeoIdeaFilter, number> {
   let recommended = 0;
   let needsAssessment = 0;
   let other = 0;
+  let inActions = 0;
   for (const group of ideas) {
+    if (actionLeadIds?.has(group.lead.id)) inActions += 1;
     const reason = assessments.get(group.lead.id)?.reason;
     if (reason === "priority") recommended += 1;
     else if (reason === "needsAssessment") needsAssessment += 1;
@@ -369,6 +403,7 @@ export function ideaFilterCounts(
     recommended,
     needsAssessment,
     other,
+    inActions,
     all: ideas.length,
   };
 }
@@ -393,8 +428,12 @@ export function filterIdeasByBucket(
   ideas: SeoKeywordGroup[],
   assessments: ReadonlyMap<string, IdeaAssessment>,
   filter: SeoIdeaFilter,
+  actionLeadIds?: ReadonlySet<string>,
 ) {
   if (filter === "all") return ideas;
+  if (filter === "inActions") {
+    return ideas.filter((group) => actionLeadIds?.has(group.lead.id));
+  }
   if (filter === "recommended") {
     return ideas.filter(
       (group) => assessments.get(group.lead.id)?.reason === "priority",

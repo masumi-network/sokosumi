@@ -23,6 +23,7 @@ import type { AuroraOrbEvent } from "@/hooks/effects/use-aurora-orb-canvas";
 import { useTimeout } from "@/hooks/effects/use-timeout";
 import type { OrbExpression } from "@/lib/aurora-orb";
 import { cn } from "@/lib/utils";
+import { ORB_DRAW_PX, SEO_AGENT_SEED } from "./seo-agent-mark";
 import { SeoActionDialog } from "./seo-agent-steps";
 import { SeoChatReply } from "./seo-chat-reply";
 import { SeoConnectionButton } from "./seo-connection-button";
@@ -54,10 +55,6 @@ const ACTION_ICONS = {
   statistics: Settings2,
   page_change: PencilLine,
 } as const;
-/** One seed, so the SEO agent has the same face in every Audit. */
-const SEO_AGENT_SEED = "sokosumi-seo-agent";
-/** The orb draws at this size; its class sets the size on screen. */
-const ORB_DRAW_PX = 64;
 
 const ORB_EASTER_REACTIONS: readonly {
   expr: OrbExpression;

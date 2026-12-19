@@ -1,7 +1,7 @@
 "use client";
 
 import type { ProjectSeoStrategy } from "@sokosumi/core-client";
-import { Bot, Check, Copy } from "lucide-react";
+import { Check, Copy } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,7 @@ import {
   useSeoResultTranslations,
 } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
+import { SeoAgentButton } from "./seo-agent-button";
 import { SeoActionCardHead } from "./seo-card-head";
 import { SeoDate } from "./seo-date";
 import type { SeoReviewTarget } from "./seo-review-dismissals";
@@ -469,9 +470,7 @@ export function StrategyActionBody({
         <StrategyDraft text={action.draft} titleId={titleId} />
       ) : null}
       {model.data.auditId ? (
-        <Button
-          size="sm"
-          variant="outline"
+        <SeoAgentButton
           aria-describedby={titleId}
           onClick={() => {
             model.openChat(
@@ -486,9 +485,8 @@ export function StrategyActionBody({
             );
           }}
         >
-          <Bot />
           {t("agent.askHow")}
-        </Button>
+        </SeoAgentButton>
       ) : null}
       {review && model.data.availableActions.canEdit ? (
         // A quiet word under the card's controls: the card's own buttons are for the work.

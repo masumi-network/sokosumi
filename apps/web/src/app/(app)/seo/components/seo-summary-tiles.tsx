@@ -113,7 +113,8 @@ export function SeoSummaryTiles({
   const breakdown = check?.checklistBreakdown;
   return (
     <dl
-      className="stagger grid gap-2 sm:grid-cols-2"
+      // One tile: it takes the width of the sections under it, not half of it beside an empty column.
+      className="stagger grid gap-2"
       data-testid="seo-summary-tiles"
     >
       {tests ? (

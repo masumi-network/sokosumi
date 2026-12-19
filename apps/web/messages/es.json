@@ -15885,7 +15885,8 @@
             "recommended": "Recomendadas",
             "needsAssessment": "Falta evaluar",
             "hint": "Ninguna comprobación ha estimado aún la probabilidad de conversión de estas ideas. Valora cada una tú mismo: ¿quieren tu producto quienes la buscan?",
-            "other": "Otras"
+            "other": "Otras",
+            "inActions": "En acciones"
           },
           "searchPlaceholder": "Filtrar ideas de palabras clave",
           "contentMoveTag": "Acción de contenido",
@@ -15932,6 +15933,7 @@
           "legend": {
             "recommended": "Recomendadas ({count, number})",
             "seasonal": "Estacionales ({count, number})",
+            "contentMove": "Acción de contenido ({count, number})",
             "otherShown": "Otras ideas ({count, number} mostradas)"
           },
           "panUp": "Desplazar el mapa hacia arriba",
@@ -16055,7 +16057,7 @@
           "all": "Todas",
           "ranked": "Posicionadas",
           "notFound": "No encontradas",
-          "firstPage": "Página 1"
+          "firstPage": "Primera página"
         },
         "trackedTab": "Seguidas"
       },
@@ -16110,7 +16112,9 @@
           "links_linked": "Con sitios enlazantes",
           "sortLabel": "Ordenar competidores en búsqueda",
           "sort_rank": "Ordenar: mejor posición",
+          "sort_site": "Ordenar: sitio de la A a la Z",
           "sort_pages": "Ordenar: más páginas",
+          "sort_backlinks": "Ordenar: más backlinks",
           "sort_domains": "Ordenar: más sitios enlazantes",
           "clear": "Limpiar filtros",
           "showingCount": "Mostrando {shown} de {total}",
@@ -16121,8 +16125,8 @@
         },
         "searchTitle": "Competidores en búsqueda",
         "productTitle": "Competidores de producto",
-        "productHelp": "Competidores directos de producto encontrados por la auditoría y vinculados con tu lista de competidores.",
-        "manageProduct": "Gestionar competidores",
+        "productHelp": "Competidores directos de producto encontrados por la auditoría y vinculados con tu lista de competidores. Un competidor que añadas a esa lista entra en esta comparación, y la próxima auditoría también lo comprueba.",
+        "manageProduct": "Añadir competidores",
         "openProduct": "Abrir competidores",
         "productEmpty": "Todavía no se detectaron competidores directos de producto. Ejecuta una auditoría completa o añade competidores directos en tu lista de competidores.",
         "productTrackInSeo": "Seguir en SEO",
@@ -16297,19 +16301,22 @@
           "title": "Qué corregir y mejorar",
           "filterLabel": "Filtrar acciones por categoría",
           "categoryLabel": "Categoría",
+          "filtersButton": "Filtros",
+          "removeFilter": "Quitar filtro: {name}",
           "categories": {
             "all": "Todas",
             "plan": "Plan prioritario",
-            "earlier": "Aún abiertas",
+            "earlier": "De auditorías anteriores",
             "content": "Contenido",
             "site": "Sitio y rastreo",
             "other": "Correcciones de página"
           },
+          "pageLabel": "Página",
           "pageFilterLabel": "Filtrar acciones por página",
           "focusFilterLabel": "Área de enfoque",
           "allFocusAreas": "Todas las áreas de enfoque",
           "allPages": "Todas las páginas",
-          "stillOpenBadge": "Aún abierta",
+          "stillOpenBadge": "Auditoría anterior",
           "furtherActions": "{count, plural, one {# acción más} other {# acciones más}}",
           "crawlBadge": "Rastreo del sitio",
           "researchBadge": "Investigación de auditoría",
@@ -17118,7 +17125,6 @@
           "offsite": "Fuera del sitio",
           "measure": "Medición"
         },
-        "insights": "Señales clave",
         "sources": {
           "search_console": "Search Console",
           "analytics": "Analítica",
@@ -17133,6 +17139,13 @@
           "internal_links": "Enlaces internos",
           "authority": "Autoridad",
           "measurement": "Medición"
+        },
+        "leverAbout": {
+          "foundations": "Bases técnicas: rastreo, indexación, velocidad y estructura de página.",
+          "content": "Lo que dicen las páginas: títulos, textos y las búsquedas que responden.",
+          "internal_links": "Cómo se enlazan las páginas entre sí, para que visitantes y buscadores lleguen a las importantes.",
+          "authority": "Menciones y enlaces de otros sitios que generan confianza.",
+          "measurement": "Seguimiento, para poder comprobar los resultados."
         },
         "scope": {
           "pages": "{pages, plural, one {# página} other {# páginas}}",
@@ -17237,20 +17250,22 @@
         "fallbackHeadlineSteps": "Empieza por {steps, plural, one {# paso prioritario} other {# pasos prioritarios}}",
         "fallbackSummary": "En {levers, plural, one {# área clave} other {# áreas clave}}, este plan prioriza {steps, plural, one {# acción ordenada} other {# acciones ordenadas}} para atender primero las señales más fuertes de la auditoría y convertir la demanda de búsqueda en resultados medibles.",
         "fallbackSummaryWithMore": "Primero {steps, plural, one {# paso} other {# pasos}}, en {levers, plural, one {# área clave} other {# áreas clave}}. Después {more, plural, one {queda # recomendación más} other {quedan # recomendaciones más}}.",
-        "signalFocusLink": "Foco: {lever}",
         "focusAreas": {
           "title": "Áreas de enfoque del plan",
-          "summary": "{areas, plural, one {# área de enfoque} other {# áreas de enfoque}} · {signals, plural, one {# señal} other {# señales}}",
+          "summary": "{areas, plural, one {# área de enfoque} other {# áreas de enfoque}}",
           "onHold": "en pausa",
+          "titleFor": "{lever} en este plan",
+          "plannedPlusMore": "{planned} en el plan + {more} más",
           "actionCount": "{count, plural, =0 {sin acciones abiertas} one {# acción} other {# acciones}}"
         },
-        "followPlan": "Sigue el plan de abajo, paso a paso.",
+        "followPlan": "Haz estos primero, en este orden.",
         "strategyLabel": "La estrategia",
-        "nextSteps": "Tus próximos pasos",
+        "nextSteps": "Tus primeros pasos",
         "executiveSummary": "Resumen ejecutivo",
         "why": {
-          "found": "Qué encontró la auditoría",
-          "focus": "Acciones por área de enfoque"
+          "found": "Señales clave detrás de este plan",
+          "focus": "Qué más puedes mejorar",
+          "moreSignals": "Mostrar {count, plural, one {# señal más} other {# señales más}}"
         }
       },
       "reportPlan": {
@@ -17796,6 +17811,10 @@
         "of": "de {total}",
         "totalsOnly": "Esta auditoría solo guardó los totales. No hay un desglose por comprobación.",
         "verdictCounts": "{passed, number} aprobadas, {flagged, number} señaladas, {missing, number} sin resultado",
+        "noVerdictHelp": "A check has no verdict when the audit could not measure or judge it on a page.",
+        "noVerdictPages": "{count, plural, one {See the # page} other {See the # pages}}",
+        "noVerdictTitle": "Checks without a verdict, by page",
+        "noVerdictCount": "{count, plural, one {# check} other {# checks}}",
         "researchDetails": {
           "visitor": "Comprobación de la acción del visitante",
           "trends": "Google Trends",
@@ -18446,9 +18465,10 @@
           "stopped": "The default device is {device}: the check found no device shares before it stopped."
         },
         "mix": "Page loads: {phone} phone · {desktop} desktop · {tablet} tablet",
-        "notChecked": "Pages not checked: {count}. {reason}",
+        "notChecked": "{some, select, yes {{count, plural, one {<pages># more page</pages> was not tested} other {<pages># more pages</pages> were not tested}}} other {{count, plural, one {<pages># page</pages> was not tested} other {<pages># pages</pages> were not tested}}}}. {reason}",
+        "notCheckedTitle": "Pages without a speed test",
         "gap": {
-          "limit": "The audit checks a limited number of pages for speed.",
+          "limit": "The audit tests a limited number of pages for speed in one run. That is a limit of the audit, not a fault of these pages.",
           "deadline": "The audit ran out of time.",
           "quota": "A CrUX rate limit was reached.",
           "other": "The speed test did not finish."
@@ -18496,7 +18516,7 @@
         "otherGaps": "What the crawl could not see",
         "showMore": "Show {count} more",
         "listed": "The crawl lists {listed} of {total}.",
-        "candidates": "A script may add a link to these pages, so they are not confirmed orphans.",
+        "candidates": "A script may add a link to these pages, so they are not confirmed orphans. A crawler that does not run scripts would still miss such a link.",
         "status": "Status {status}",
         "from": "Linked from",
         "kind": {
@@ -18672,6 +18692,11 @@
           "clicks": "{count, plural, one {# clic} other {# clics}}",
           "more": "{count, plural, one {Mostrar # búsqueda más} other {Mostrar # búsquedas más}}"
         }
+      },
+      "filterLabels": {
+        "type": "Tipo",
+        "show": "Mostrar",
+        "status": "Estado"
       }
     },
     "AdDataConsent": {

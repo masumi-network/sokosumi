@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useId, useRef } from "react";
+import { type ReactNode, useId, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { useSeoHighlightedScroll } from "@/hooks/effects/use-seo-highlighted-scroll";
@@ -19,6 +19,31 @@ import { type SeoWorkspaceModel, seoActionKey } from "./use-seo-workspace";
 const DISMISSED_FOLD_CLASS =
   "text-muted-foreground hover:text-foreground -ms-1.5 inline-flex min-h-11 items-center gap-1.5 rounded-md px-1.5 text-xs font-medium";
 
+type SeoPlanStepItem = SeoPlanMessageModel["steps"][number];
+
+/** Whether the step holds the action a jump from the Agent tab or the chat asked to show. */
+export function seoPlanStepHighlighted(
+  step: SeoPlanStepItem,
+  highlightedKey: string | null | undefined,
+) {
+  return Boolean(
+    highlightedKey &&
+      (step.actions.some((action) => seoActionKey(action) === highlightedKey) ||
+        (step.review.kind === "action" &&
+          seoActionKey(step.review.action) === highlightedKey)),
+  );
+}
+
+/** The sentences the plan leads with: a step leaves out a reason that only repeats them. */
+export function seoPlanStepLead(message: SeoPlanMessageModel) {
+  const { lead } = seoPlanLead(
+    message.summary,
+    message.strategy,
+    message.thesis,
+  );
+  return lead || message.steps[0]?.action || "";
+}
+
 /**
  * Pinned "First wave" priority moves on the Actions tab, sourced directly from the active audit plan.
  * Keeps numbered step disclosures, agent instructions, Task creation, and dismissed-step restore together.
@@ -28,12 +53,18 @@ export function SeoPlanFirstWave({
   message,
   reportId,
   focusLever,
+  context,
+  dismissedOnly = false,
 }: {
   model: SeoWorkspaceModel;
   message: SeoPlanMessageModel;
   reportId?: string;
   /** Optional strategic focus filter from the Actions tab; hides steps outside this category. */
   focusLever?: SeoPlanLeverKey | null;
+  /** The plan's reasoning, closing the card: it explains the steps above it. */
+  context?: ReactNode;
+  /** Only the fold of dismissed steps, without the card: the steps themselves lead the queue's one list. */
+  dismissedOnly?: boolean;
 }) {
   const ui = useTranslations("App.Seo");
   const headingId = useId();
@@ -51,26 +82,88 @@ export function SeoPlanFirstWave({
   const visibleDoneCount = visibleSteps.filter(
     (step) => step.state === "done",
   ).length;
-  const stepMatchesHighlight = (step: SeoPlanMessageModel["steps"][number]) =>
-    Boolean(
-      highlightedKey &&
-        (step.actions.some(
-          (action) => seoActionKey(action) === highlightedKey,
-        ) ||
-          (step.review.kind === "action" &&
-            seoActionKey(step.review.action) === highlightedKey)),
-    );
+  const stepMatchesHighlight = (step: SeoPlanStepItem) =>
+    seoPlanStepHighlighted(step, highlightedKey);
   const hasHighlightedDismissed = visibleDismissed.some(stepMatchesHighlight);
   useSeoHighlightedScroll(rootRef, highlightedKey);
-  const { lead } = seoPlanLead(
-    message.summary,
-    message.strategy,
-    message.thesis,
-  );
-  const effectiveLead = lead || message.steps[0]?.action || "";
+  const effectiveLead = seoPlanStepLead(message);
+  const showDismissed = canEdit && visibleDismissed.length > 0;
 
-  if (!visibleSteps.length && !(canEdit && visibleDismissed.length)) {
+  if (dismissedOnly ? !showDismissed : !visibleSteps.length && !showDismissed) {
     return null;
+  }
+
+  const dismissedFold = showDismissed ? (
+    <details
+      data-testid="seo-plan-dismissed"
+      open={hasHighlightedDismissed || undefined}
+      onToggle={(event) => {
+        if (hasHighlightedDismissed && !event.currentTarget.open) {
+          model.setHighlightedAction?.(null);
+        }
+      }}
+    >
+      <SeoFoldSummary className={DISMISSED_FOLD_CLASS}>
+        {ui("actions.dismissed.title", {
+          count: visibleDismissed.length,
+        })}
+      </SeoFoldSummary>
+      <ul
+        role="list"
+        aria-label={ui("actions.dismissed.title", {
+          count: visibleDismissed.length,
+        })}
+        className="space-y-2 py-3"
+      >
+        {visibleDismissed.map((step) => {
+          const highlighted = stepMatchesHighlight(step);
+          return (
+            <li
+              key={step.index}
+              data-highlighted={highlighted ? "true" : undefined}
+              className={cn(
+                "flex items-start gap-3",
+                highlighted &&
+                  "bg-senary ring-ring rounded-lg px-2 py-1 ring-2 ring-inset",
+              )}
+            >
+              <span lang="en" className="min-w-0 flex-1 break-words">
+                {step.action}
+              </span>
+              <Button
+                size="sm"
+                variant="link"
+                className="text-muted-foreground shrink-0"
+                loading={model.pending}
+                onClick={() => {
+                  if (highlighted) model.setHighlightedAction?.(null);
+                  if (step.review.kind === "action") {
+                    void model.setActionDismissed(step.review.action, false);
+                  } else {
+                    void model.setReviewDismissed(step.review.target, false);
+                  }
+                }}
+              >
+                {ui("actions.dismissed.restore")}
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+    </details>
+  ) : null;
+
+  if (dismissedOnly) {
+    return (
+      <section
+        ref={rootRef}
+        aria-label={ui("actions.firstWave.title")}
+        data-testid="seo-first-wave-dismissed"
+        className="min-w-0 px-2 text-sm"
+      >
+        {dismissedFold}
+      </section>
+    );
   }
 
   return (
@@ -106,8 +199,7 @@ export function SeoPlanFirstWave({
             className={cn(
               "border-border border-t",
               // The card's own edge closes the list: a last rule above empty padding reads as a stray line.
-              !(canEdit && visibleDismissed.length > 0) &&
-                "[&>li:last-child]:border-b-0",
+              !showDismissed && "[&>li:last-child]:border-b-0",
             )}
           >
             {visibleSteps.map((step, index) => {
@@ -126,72 +218,9 @@ export function SeoPlanFirstWave({
             })}
           </ol>
         ) : null}
-        {canEdit && visibleDismissed.length > 0 ? (
-          <details
-            data-testid="seo-plan-dismissed"
-            open={hasHighlightedDismissed || undefined}
-            onToggle={(event) => {
-              if (hasHighlightedDismissed && !event.currentTarget.open) {
-                model.setHighlightedAction?.(null);
-              }
-            }}
-          >
-            <SeoFoldSummary className={DISMISSED_FOLD_CLASS}>
-              {ui("actions.dismissed.title", {
-                count: visibleDismissed.length,
-              })}
-            </SeoFoldSummary>
-            <ul
-              role="list"
-              aria-label={ui("actions.dismissed.title", {
-                count: visibleDismissed.length,
-              })}
-              className="space-y-2 py-3"
-            >
-              {visibleDismissed.map((step) => {
-                const highlighted = stepMatchesHighlight(step);
-                return (
-                  <li
-                    key={step.index}
-                    data-highlighted={highlighted ? "true" : undefined}
-                    className={cn(
-                      "flex items-start gap-3",
-                      highlighted &&
-                        "bg-senary ring-ring rounded-lg px-2 py-1 ring-2 ring-inset",
-                    )}
-                  >
-                    <span lang="en" className="min-w-0 flex-1 break-words">
-                      {step.action}
-                    </span>
-                    <Button
-                      size="sm"
-                      variant="link"
-                      className="text-muted-foreground shrink-0"
-                      loading={model.pending}
-                      onClick={() => {
-                        if (highlighted) model.setHighlightedAction?.(null);
-                        if (step.review.kind === "action") {
-                          void model.setActionDismissed(
-                            step.review.action,
-                            false,
-                          );
-                        } else {
-                          void model.setReviewDismissed(
-                            step.review.target,
-                            false,
-                          );
-                        }
-                      }}
-                    >
-                      {ui("actions.dismissed.restore")}
-                    </Button>
-                  </li>
-                );
-              })}
-            </ul>
-          </details>
-        ) : null}
+        {dismissedFold}
       </div>
+      {context}
     </section>
   );
 }

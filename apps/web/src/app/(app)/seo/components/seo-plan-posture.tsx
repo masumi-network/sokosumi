@@ -13,7 +13,6 @@ import {
   HelpCircle,
   Link2,
   type LucideIcon,
-  MessageSquare,
   Minus,
   Pause,
   Target,
@@ -21,8 +20,8 @@ import {
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useId, useState } from "react";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { SeoAgentButton, SeoAgentIcon } from "./seo-agent-button";
 import type {
   SeoPlanLeverKey,
   SeoPlanLeverSummary,
@@ -522,20 +521,14 @@ export function SeoPlanPosture({
                                 onClick={() => onAskQuestion(question)}
                                 className="bg-background border-border text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring press inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-full border px-3 py-1 text-left text-xs transition-colors outline-none focus-visible:ring-2 max-sm:min-h-10"
                               >
-                                <MessageSquare
-                                  aria-hidden
-                                  className="size-3.5 shrink-0"
-                                />
+                                <SeoAgentIcon />
                                 <span className="min-w-0 break-words">
                                   {question}
                                 </span>
                               </button>
                             ))
                           ) : onAskLever ? (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
+                            <SeoAgentButton
                               onClick={() => onAskLever(row)}
                               aria-label={
                                 row.status === "in_plan"
@@ -550,7 +543,6 @@ export function SeoPlanPosture({
                                     })
                               }
                             >
-                              <MessageSquare aria-hidden className="size-3.5" />
                               {row.status === "in_plan"
                                 ? ui("planMessage.posture.askAbout", {
                                     lever: leverName,
@@ -558,7 +550,7 @@ export function SeoPlanPosture({
                                 : ui("planMessage.posture.askHold", {
                                     lever: leverName,
                                   })}
-                            </Button>
+                            </SeoAgentButton>
                           ) : null}
                         </div>
                       ) : null}

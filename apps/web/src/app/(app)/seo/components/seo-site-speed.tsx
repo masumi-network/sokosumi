@@ -20,6 +20,7 @@ import {
 import { cn } from "@/lib/utils";
 import { SeoDate } from "./seo-date";
 import { seoFoldCount } from "./seo-list-model";
+import { SeoPageListPopover } from "./seo-page-list-popover";
 import { SeoSpeedDetail } from "./seo-page-speed";
 import {
   SEO_STACKED_TABLE_CLASS,
@@ -63,11 +64,33 @@ export function SeoSiteSpeed({
       </span>
     ),
   };
+  // The audit sends the count alone. The audited and crawled pages without a row are those pages only when they are as many.
+  const tested = new Set(speed.rows.map((row) => row.url));
+  const untested = [
+    ...new Set([
+      ...workspace.pages.map((page) => page.url),
+      ...(workspace.siteEvidence?.sampledPages ?? []),
+    ]),
+  ].filter((url) => !tested.has(url));
+  const named = untested.length === speed.notChecked?.count;
   const notChecked = speed.notChecked?.count ? (
-    <p className="text-muted-foreground px-2 text-sm">
-      {t("siteSpeed.notChecked", {
+    <p className="text-muted-foreground px-2 pt-2 text-sm">
+      {t.rich("siteSpeed.notChecked", {
         count: speed.notChecked.count,
+        // "More" only reads right after a table of tested pages.
+        some: speed.rows.length ? "yes" : "no",
         reason: t(`siteSpeed.gap.${speed.notChecked.reason}`),
+        pages: (chunks) =>
+          named ? (
+            <SeoPageListPopover
+              title={t("siteSpeed.notCheckedTitle")}
+              rows={untested.map((url) => ({ url }))}
+            >
+              {chunks}
+            </SeoPageListPopover>
+          ) : (
+            chunks
+          ),
       })}
     </p>
   ) : null;
@@ -275,7 +298,6 @@ export function SeoSiteSpeed({
           </TableBody>
         </Table>
       </div>
-      {notChecked}
       {rows.length > fold && (
         <SeoShowMore
           more={t("siteSpeed.showMore", { count: rows.length - fold })}
@@ -283,6 +305,8 @@ export function SeoSiteSpeed({
           onToggle={() => setAll(!all)}
         />
       )}
+      {/* After the last row and its Show more: the pages without a test are what comes after the tested ones. */}
+      {notChecked}
     </SeoSection>
   );
 }

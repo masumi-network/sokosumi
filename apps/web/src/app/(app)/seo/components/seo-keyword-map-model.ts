@@ -11,6 +11,7 @@ import {
   assessKeywordIdeas,
   type IdeaAssessment,
   priorityFirst,
+  seoContentMoveLeadIds,
 } from "./seo-keyword-shortlist";
 import { normalizeQuery } from "./seo-search-model";
 
@@ -151,9 +152,11 @@ function isFeaturedIdea(
   group: SeoKeywordGroup,
   assessments: ReadonlyMap<string, IdeaAssessment>,
   seasonalKeywords: ReadonlySet<string>,
+  contentMoves?: ReadonlySet<string>,
 ) {
   return (
     seasonalKeywords.has(normalizeQuery(group.lead.keyword)) ||
+    Boolean(contentMoves?.has(group.lead.id)) ||
     assessments.get(group.lead.id)?.reason === "priority"
   );
 }
@@ -169,12 +172,13 @@ export function selectMapComparisonIdeas(
   seasonalKeywords: ReadonlySet<string>,
   mode: SeoMapMode,
   maxOther = SEO_MAP_COMPARE_MAX_OTHER,
+  contentMoves?: ReadonlySet<string>,
 ): SeoKeywordGroup[] {
   if (mode === "all") return ideas;
   const featured: SeoKeywordGroup[] = [];
   const others: SeoKeywordGroup[] = [];
   for (const idea of ideas) {
-    if (isFeaturedIdea(idea, assessments, seasonalKeywords)) {
+    if (isFeaturedIdea(idea, assessments, seasonalKeywords, contentMoves)) {
       featured.push(idea);
     } else if (isPlottableIdea(idea)) {
       others.push(idea);
@@ -223,12 +227,13 @@ export function seoMapComparisonMeta(
   ideas: SeoKeywordGroup[],
   assessments: ReadonlyMap<string, IdeaAssessment>,
   seasonalKeywords: ReadonlySet<string>,
+  contentMoves?: ReadonlySet<string>,
 ) {
   let featuredCount = 0;
   let otherCount = 0;
   for (const idea of ideas) {
     if (!isPlottableIdea(idea)) continue;
-    if (isFeaturedIdea(idea, assessments, seasonalKeywords)) {
+    if (isFeaturedIdea(idea, assessments, seasonalKeywords, contentMoves)) {
       featuredCount += 1;
     } else {
       otherCount += 1;
@@ -245,21 +250,25 @@ export function seoMapLegendCounts(
   points: SeoKeywordPoint[],
   assessments: ReadonlyMap<string, IdeaAssessment>,
   seasonalKeywords: ReadonlySet<string>,
+  contentMoves?: ReadonlySet<string>,
 ) {
   let recommended = 0;
   let seasonal = 0;
+  let contentMove = 0;
   let otherShown = 0;
   for (const point of points) {
     if (point.checked) continue;
     if (seasonalKeywords.has(normalizeQuery(point.group.lead.keyword))) {
       seasonal += 1;
+    } else if (contentMoves?.has(point.group.lead.id)) {
+      contentMove += 1;
     } else if (assessments.get(point.group.lead.id)?.reason === "priority") {
       recommended += 1;
     } else {
       otherShown += 1;
     }
   }
-  return { recommended, seasonal, otherShown };
+  return { recommended, seasonal, contentMove, otherShown };
 }
 
 /** Builds the active map view (filtered dots, legend counts, comparison toggle metadata, and lead idea). */
@@ -273,10 +282,13 @@ export function seoMapViewModel(
     activeSeasonalStatusByKeyword(seasonalIdeas, now).keys(),
   );
   const assessments = assessKeywordIdeas(groups.ideas, seasonalKeywords);
+  // The ideas with a content move in Actions: marked on the map as in the table.
+  const contentMoves = seoContentMoveLeadIds(groups.ideas);
   const { canCompare, totalPlottableIdeas } = seoMapComparisonMeta(
     groups.ideas,
     assessments,
     seasonalKeywords,
+    contentMoves,
   );
   const effectiveMode: SeoMapMode = canCompare ? mode : "all";
   const displayedGroups = {
@@ -286,13 +298,20 @@ export function seoMapViewModel(
       assessments,
       seasonalKeywords,
       effectiveMode,
+      undefined,
+      contentMoves,
     ),
   };
   const map = seoKeywordMap(displayedGroups, {
     minPoints: canCompare && effectiveMode === "recommended" ? 1 : undefined,
   });
   if (!map) return null;
-  const legend = seoMapLegendCounts(map.points, assessments, seasonalKeywords);
+  const legend = seoMapLegendCounts(
+    map.points,
+    assessments,
+    seasonalKeywords,
+    contentMoves,
+  );
   const hasChecked = map.points.some((point) => point.checked);
   const leadIdea = map.points
     .filter(
@@ -310,6 +329,7 @@ export function seoMapViewModel(
     map,
     assessments,
     seasonalKeywords,
+    contentMoves,
     canCompare,
     totalPlottableIdeas,
     effectiveMode,
@@ -353,6 +373,7 @@ export function seoMapZoomCenter(
 export function seoMapLegendItems(legend: {
   recommended: number;
   seasonal: number;
+  contentMove: number;
   otherShown: number;
 }) {
   return (
@@ -366,6 +387,11 @@ export function seoMapLegendItems(legend: {
         key: "seasonal" as const,
         count: legend.seasonal,
         markerClass: "bg-chart-2 size-2 rotate-45 rounded-xs",
+      },
+      {
+        key: "contentMove" as const,
+        count: legend.contentMove,
+        markerClass: "bg-chart-3 size-2 rotate-45 rounded-xs",
       },
       {
         key: "otherShown" as const,
@@ -389,11 +415,13 @@ export const SEO_MAP_BANDS = [
 /** Color fill token for one plotted dot, separating seasonal, recommended, tracked, and comparison dots. */
 export function seoMapDotFillClass(options: {
   seasonal: boolean;
+  contentMove?: boolean;
   recommended: boolean;
   checked: boolean;
   highlighted: boolean;
 }) {
   if (options.seasonal) return "bg-chart-2";
+  if (options.contentMove) return "bg-chart-3";
   if (options.recommended) return "bg-foreground";
   if (options.checked) {
     return options.highlighted ? "bg-foreground" : "bg-chart-5";
