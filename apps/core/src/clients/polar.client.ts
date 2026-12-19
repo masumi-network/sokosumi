@@ -145,6 +145,7 @@ export async function updatePolarCustomerBilling(
 }
 
 export interface PolarCheckoutInput {
+  units?: number;
   /** Copied by Polar to the order (and the subscription) of this checkout. */
   metadata: Record<string, string>;
   /** The organization's Polar customer (`ensurePolarOrganizationCustomer`). */
@@ -176,6 +177,74 @@ const UUID_PATTERN =
 export async function createPolarCheckout(
   input: PolarCheckoutInput,
 ): Promise<string> {
+  return (await startHostedCheckout(input)).url;
+}
+
+/** One product, one server-set USD price. The receipt is bound to the returned checkout. */
+export async function createPolarAdCheckout(input: {
+  productId: string;
+  amountCents: number;
+  customerId: string;
+  customerEmail: string;
+  metadata: Record<string, string>;
+  returnUrl: string;
+  backUrl: string;
+}) {
+  const { productId, amountCents, ...checkout } = input;
+  return startHostedCheckout(
+    {
+      ...checkout,
+      productIds: [productId],
+      allowDiscountCodes: false,
+    },
+    {
+      [productId]: [
+        {
+          amount_type: "fixed",
+          price_currency: "usd",
+          price_amount: amountCents,
+          tax_behavior: "exclusive",
+        },
+      ],
+    },
+  );
+}
+
+export async function getPolarCheckout(id: string) {
+  return requirePolar().checkouts.get(id);
+}
+
+export async function getPolarProduct(id: string) {
+  return requirePolar().products.get(id);
+}
+
+export async function getPolarSubscription(id: string) {
+  return requirePolar().subscriptions.get(id);
+}
+
+export async function changePolarAdUnits(id: string, units: number) {
+  return requirePolar().subscriptions.update(id, {
+    units,
+    proration_behavior: "next_period",
+  });
+}
+
+/** Polar requires immediate conversion to a unit product. Its single initial unit costs exactly the unchanged plan price. */
+export async function convertPolarAdPlan(id: string, productId: string) {
+  return requirePolar().subscriptions.update(id, {
+    product_id: productId,
+    proration_behavior: "prorate",
+  });
+}
+
+export async function getPolarOrder(id: string) {
+  return requirePolar().orders.get(id);
+}
+
+async function startHostedCheckout(
+  input: PolarCheckoutInput,
+  prices?: models.CheckoutCreate["prices"],
+) {
   const polar = requirePolar();
   const discount = input.discountId?.trim();
   const isUuid = Boolean(discount && UUID_PATTERN.test(discount));
@@ -186,6 +255,13 @@ export async function createPolarCheckout(
   );
   const checkout = await polar.checkouts.create({
     products: input.productIds,
+    ...(input.units && {
+      units: input.units,
+      min_units: input.units,
+      max_units: input.units,
+      currency: "usd" as const,
+    }),
+    ...(prices && { prices, currency: "usd" as const }),
     customer_id: input.customerId,
     customer_email: input.customerEmail,
     metadata: input.metadata,
@@ -210,7 +286,7 @@ export async function createPolarCheckout(
       // Keep checkout working if the coupon is capped, expired, or ineligible for this product.
     }
   }
-  return checkout.url;
+  return checkout;
 }
 
 /**
@@ -341,6 +417,10 @@ export async function applyPolarSubscriptionFreeMonth(
   discountIdOrCode: string,
 ): Promise<boolean> {
   if (!getPolarConfig()) return false;
+  // A free-month coupon would also discount a pending marketing refill.
+  // Let the referral flow extend the period instead for combined products.
+  const current = await getPolarSubscription(polarSubscriptionId);
+  if (current.product.metadata.kind === "ad-plan") return false;
   const trimmed = discountIdOrCode.trim();
   if (!trimmed) return false;
   const polar = requirePolar();

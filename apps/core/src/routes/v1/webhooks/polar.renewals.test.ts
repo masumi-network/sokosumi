@@ -17,8 +17,12 @@ const CENTS_PER_CREDIT = 10_000_000_000n;
 
 const m = vi.hoisted(() => ({
   verifyPolarWebhook: vi.fn(),
+  reconcile: vi.fn(),
+  reward: vi.fn(),
   captureMessage: vi.fn(),
   prisma: {
+    cmoAdPayment: { findFirst: vi.fn(), create: vi.fn() },
+    cmoManagedAds: { upsert: vi.fn(), update: vi.fn(), findUnique: vi.fn() },
     $queryRaw: vi.fn(),
     $transaction: vi.fn(),
     polarSubscription: {
@@ -33,6 +37,15 @@ const m = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("@/helpers/cmo-waitlist", () => ({
+  rewardCmoReferrerForPaidOrder: m.reward,
+}));
+vi.mock("@/services/cmo-ad-renewal.service", () => ({
+  reconcileAdRefill: m.reconcile,
+}));
+vi.mock("@/services/cmo-ads.service", () => ({
+  withAdLock: async (_: string, run: () => Promise<void>) => run(),
+}));
 vi.mock("@/clients/polar.client", () => ({
   verifyPolarWebhook: m.verifyPolarWebhook,
 }));
@@ -87,6 +100,51 @@ function renewalPaid(
       items: [],
       ...order,
     },
+  });
+}
+
+function marketingOrder(refill: number, initial = false) {
+  return renewalPaid(undefined, {
+    ...(initial
+      ? {
+          billing_reason: "subscription_create",
+          metadata: {
+            userId: "owner",
+            projectId: PROJECT_ID,
+            organizationId: ORGANIZATION_ID,
+          },
+        }
+      : {}),
+    product: {
+      ...PLAN_PRODUCT,
+      id: "combo",
+      metadata: {
+        ...PLAN_PRODUCT.metadata,
+        kind: "ad-plan",
+        refillUnitCents: "1",
+        basePriceCents: "50000",
+      },
+    },
+    product_id: "combo",
+    units: 1 + refill,
+    subscription: {
+      ...SUBSCRIPTION,
+      customer_id: "cus_1",
+      product_id: "combo",
+      metadata: { userId: "owner" },
+    },
+    subscription_id: "sub_1",
+    customer_id: "cus_1",
+    status: "paid",
+    paid: true,
+    currency: "usd",
+    subtotal_amount: 50000 + refill,
+    net_amount: 50000 + refill,
+    total_amount: 50000 + refill,
+    discount_amount: 0,
+    tax_amount: 0,
+    refunded_amount: 0,
+    refunded_tax_amount: 0,
   });
 }
 
@@ -164,6 +222,116 @@ beforeEach(() => {
 
 describe("POST /v1/webhooks/polar after the first payment", () => {
   describe("a paid renewal", () => {
+    it("starts the first-order referral even when Polar cannot reset the next charge", async () => {
+      m.prisma.cmoManagedAds.upsert.mockResolvedValue({
+        monthlyCapCents: null,
+      });
+      m.verifyPolarWebhook.mockResolvedValue(marketingOrder(37500, true));
+      m.reconcile.mockRejectedValueOnce(new Error("Polar unavailable"));
+      await post();
+      expect(m.reconcile).toHaveBeenCalledOnce();
+      await vi.waitFor(() =>
+        expect(m.reward).toHaveBeenCalledExactlyOnceWith({
+          recipientUserId: "owner",
+          polarOrderId: "order_2",
+        }),
+      );
+    });
+    it.each([
+      { refill: 10000, target: 37500 },
+      { refill: 0, target: 37500 },
+      { refill: 0, target: 15000 },
+      { refill: 1234, target: 37500 },
+    ])(
+      "credits only $refill cents while keeping the $target target",
+      async ({ refill, target }) => {
+        m.prisma.cmoManagedAds.upsert.mockResolvedValue({
+          refillSubscriptionId: "sub_1",
+          currentTargetCents: 37500,
+          nextTargetCents: target,
+          targetPeriodStart: new Date("2026-11-13"),
+          monthlyCapCents: 37500,
+        });
+        m.verifyPolarWebhook.mockResolvedValue(marketingOrder(refill));
+        expect((await post()).status).toBe(200);
+        expect(grants()).toHaveLength(1);
+        expect(m.prisma.cmoAdPayment.create).toHaveBeenCalledTimes(
+          refill ? 1 : 0,
+        );
+        if (refill)
+          expect(
+            m.prisma.cmoAdPayment.create.mock.calls[0]?.[0].data.amountCents,
+          ).toBe(refill);
+        expect(m.reconcile).toHaveBeenCalledTimes(refill ? 1 : 0);
+        const data = m.prisma.cmoManagedAds.update.mock.calls[0]?.[0].data;
+        expect(data).toMatchObject({
+          currentTargetCents: target,
+          nextTargetCents: target,
+          refillSubscriptionId: "sub_1",
+        });
+        expect(data.monthlyCapCents ?? 37500).toBe(target);
+      },
+    );
+    it.each([true, false])(
+      "records the full ad purchase separately and protects newer caps (late = %s)",
+      async (late) => {
+        m.prisma.cmoManagedAds.upsert.mockResolvedValue({
+          monthlyCapCents: 5000,
+        });
+        m.prisma.cmoAdPayment.findFirst.mockResolvedValue({
+          periodStart: new Date(late ? "2027-01-13" : "2026-11-13"),
+          amountCents: 5000,
+        });
+        m.verifyPolarWebhook.mockResolvedValue(
+          renewalPaid(undefined, {
+            product: {
+              ...PLAN_PRODUCT,
+              id: "combo",
+              metadata: {
+                ...PLAN_PRODUCT.metadata,
+                kind: "ad-plan",
+                basePriceCents: "50000",
+              },
+            },
+            units: 101,
+            product_id: "combo",
+            subscription: {
+              ...SUBSCRIPTION,
+              customer_id: "cus_1",
+              product_id: "combo",
+              metadata: { userId: "owner" },
+            },
+            subscription_id: "sub_1",
+            customer_id: "cus_1",
+            status: "paid",
+            paid: true,
+            currency: "usd",
+            subtotal_amount: 60000,
+            net_amount: 60000,
+            discount_amount: 0,
+            total_amount: 72000,
+            tax_amount: 12000,
+            refunded_amount: 0,
+            refunded_tax_amount: 0,
+          }),
+        );
+        expect((await post()).status).toBe(200);
+        expect(grants()[0].amount).toBe(25000n * CENTS_PER_CREDIT);
+        expect(m.prisma.cmoAdPayment.create).toHaveBeenCalledExactlyOnceWith({
+          data: {
+            userId: "owner",
+            projectId: PROJECT_ID,
+            amountCents: 10000,
+            polarOrderId: "order_2",
+            periodStart: new Date(SUBSCRIPTION.current_period_start),
+            paidAt: new Date("2026-12-13T10:00:05.000Z"),
+          },
+        });
+        expect(m.prisma.cmoManagedAds.update).toHaveBeenCalledTimes(
+          late ? 0 : 1,
+        );
+      },
+    );
     it("grants the tier's monthly credits, keyed by that order, until its period ends", async () => {
       m.verifyPolarWebhook.mockResolvedValue(renewalPaid());
 

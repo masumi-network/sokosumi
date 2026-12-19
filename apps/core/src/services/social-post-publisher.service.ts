@@ -48,6 +48,7 @@ import {
   SocialPostMediaError,
 } from "@/helpers/social-post-media";
 import {
+  CONNECTION_GONE_KIND,
   classifyPublishError,
   PLATFORM_PAUSED,
   type PublishErrorClassification,
@@ -1069,6 +1070,11 @@ async function attemptPublish(
     // post its first part again.
     const paused =
       classified.kind === PLATFORM_PAUSED && post.threadParts.length === 0;
+    // The account is gone at the provider: nothing of this post went out, so
+    // it waits for the owner to reconnect instead of failing. A thread whose
+    // head is already out keeps the usual path.
+    const awaitingReconnect =
+      classified.kind === CONNECTION_GONE_KIND && !post.publishedExternalId;
     // The provider's error can quote the post, so content-free metadata only.
     recordCoreWarning(
       {
@@ -1079,10 +1085,14 @@ async function attemptPublish(
         message: "A Social post publish attempt failed",
         why: retrying
           ? "The provider call failed with a transient error"
-          : "The provider call failed and the post will not be retried",
+          : awaitingReconnect
+            ? "The provider answered that the connected account is gone"
+            : "The provider call failed and the post will not be retried",
         fix: retrying
           ? "Nothing to do: the publisher retries the post."
-          : "The post is marked failed with the reason on its publish attempt; the user can reschedule it.",
+          : awaitingReconnect
+            ? "Nothing to do: the connection is flagged for reconnect and its posts wait until the owner reconnects it."
+            : "The post is marked failed with the reason on its publish attempt; the user can reschedule it.",
       },
       {
         failure: messageSafeErrorFields(providerError),
@@ -1093,12 +1103,16 @@ async function attemptPublish(
       where: { id: attempt.id },
       data: {
         finishedAt,
-        outcome: retrying || paused ? "failed_transient" : "failed_permanent",
+        outcome:
+          retrying || paused || awaitingReconnect
+            ? "failed_transient"
+            : "failed_permanent",
         errorKind: classified.kind,
         providerOutcome: classified.summary,
         externalId: null,
       },
     });
+    let flagged = true;
     if (shouldRequestReauthorization(providerError, classified)) {
       try {
         await prisma.projectSocialConnection.updateMany({
@@ -1106,6 +1120,7 @@ async function attemptPublish(
           data: { status: "reauthorization_required" },
         });
       } catch (flagError) {
+        flagged = false;
         recordCoreWarning(
           {
             operation: SOCIAL_POST_PUBLISH_OPERATION,
@@ -1122,6 +1137,14 @@ async function attemptPublish(
       }
     }
     if (paused) return holdPausedPost(post, provider, finishedAt, classified);
+    // Unflagged, the publisher would claim the waiting post again at once.
+    if (awaitingReconnect && flagged) {
+      return settleRetry(post, {
+        status: "SCHEDULED",
+        attemptCount: 0,
+        lastError: classified.summary,
+      });
+    }
     if (retrying) {
       return settleRetry(post, {
         status: "SCHEDULED",
@@ -1132,7 +1155,10 @@ async function attemptPublish(
     }
     const settled = await settle(post, {
       status: "FAILED",
-      lastError: classified.summary,
+      lastError:
+        classified.kind === CONNECTION_GONE_KIND
+          ? CONNECTION_INACTIVE_ERROR
+          : classified.summary,
       attemptCount,
     });
     if (!settled) return "skipped";
@@ -1452,6 +1478,11 @@ async function claimDuePost(held: string[]): Promise<ClaimResult> {
             testCopyOfProjectId: null,
           },
           ...(held.length > 0 && { projectId: { notIn: held } }),
+          // A post whose account waits for a new sign-in stays scheduled and
+          // spends no attempt; the reconnect releases it.
+          NOT: {
+            socialConnection: { is: { status: "reauthorization_required" } },
+          },
           scheduledAt: { lte: now },
           OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }],
         },

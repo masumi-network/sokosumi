@@ -178,8 +178,173 @@ it.runIf(process.env.FFMPEG_PATH && process.env.CHROMIUM_EXECUTABLE_PATH)(
       expect(mean(card, 1, { left: 930, top: 510, size: 60 })).toBeGreaterThan(
         180,
       );
+
+      // The designed sound cuts a film of the same length, and a sound that
+      // cannot be mixed leaves the plain mix instead of failing the film.
+      const spans = {
+        hook: { start: 0, end: 0.3 },
+        buildUp: { start: 0.3, end: 0.6 },
+        pivot: { start: 1, end: 1.2 },
+        problem: { start: 1.3, end: 1.6 },
+        convergence: { start: 2, end: 2.2 },
+        reveal: { start: 2.3, end: 2.6 },
+      };
+      const cut = async (sound: typeof spans) => {
+        const onPlan = vi.fn();
+        const onFallback = vi.fn();
+        const bytes = await assembleLaunchFilm({
+          scenes,
+          seconds: 3,
+          parts,
+          takes,
+          voice: await readFile(join(cwd, "voice.mp3")),
+          music: await readFile(join(cwd, "music.wav")),
+          sound: { spans: sound, onPlan, onFallback },
+        });
+        return { bytes, onPlan, onFallback };
+      };
+      const designed = await cut(spans);
+      expect(designed.onFallback).not.toHaveBeenCalled();
+      expect(designed.onPlan.mock.calls[0]?.[0].sounds).toContainEqual({
+        kind: "impact",
+        at: 2,
+      });
+      expect(designed.bytes.byteLength).toBeGreaterThan(10_000);
+      const broken = await cut({
+        ...spans,
+        pivot: { start: Number.NaN, end: Number.NaN },
+      });
+      expect(broken.onPlan).not.toHaveBeenCalled();
+      expect(broken.onFallback).toHaveBeenCalledOnce();
+      expect(broken.bytes.byteLength).toBeGreaterThan(10_000);
     } finally {
       remote.close();
+      await rm(cwd, { recursive: true, force: true });
+    }
+  },
+);
+
+/** The level of the 440 Hz tone in a film's sound over [from, to), in dB. */
+async function toneDb(
+  cwd: string,
+  film: Uint8Array,
+  from: number,
+  to: number,
+): Promise<number> {
+  await writeFile(join(cwd, "cut.mp4"), film);
+  await runFfmpeg(
+    [
+      "-i",
+      "cut.mp4",
+      "-vn",
+      "-af",
+      "bandpass=f=440:width_type=h:w=40,aformat=sample_fmts=flt:channel_layouts=mono",
+      "-ar",
+      "8000",
+      "-f",
+      "f32le",
+      "tone.raw",
+    ],
+    { cwd, timeoutMs: 20_000 },
+  );
+  const raw = await readFile(join(cwd, "tone.raw"));
+  const samples = new Float32Array(
+    raw.buffer,
+    raw.byteOffset,
+    raw.byteLength / 4,
+  );
+  let sum = 0;
+  const start = Math.round(from * 8000);
+  const end = Math.round(to * 8000);
+  for (let index = start; index < end; index += 1) sum += samples[index]! ** 2;
+  return 10 * Math.log10(sum / (end - start) + 1e-12);
+}
+
+it.runIf(process.env.FFMPEG_PATH)(
+  "lays a score as fal sends it (a 48 kHz mp3) once, moved onto the pivot cut, with real ffmpeg",
+  { timeout: 180_000 },
+  async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "launch-score-it-"));
+    try {
+      // A silent voice, a 5 s shot, and an 8 s score: a 440 Hz tone, as an
+      // mp3 at 48 kHz like the score model's, saved under the music's name.
+      await runFfmpeg(
+        [
+          "-f",
+          "lavfi",
+          "-i",
+          "color=c=blue:size=640x360:duration=5:rate=24",
+          "-f",
+          "lavfi",
+          "-i",
+          "anullsrc=r=48000:cl=mono:d=12",
+          "-f",
+          "lavfi",
+          "-i",
+          "sine=frequency=440:sample_rate=48000:duration=8",
+          "-map",
+          "0:v",
+          "-c:v",
+          "libx264",
+          "take.mp4",
+          "-map",
+          "1:a",
+          "-t",
+          "12",
+          "voice.mp3",
+          "-map",
+          "2:a",
+          "-ar",
+          "48000",
+          "score.mp3",
+        ],
+        { cwd, timeoutMs: 20_000 },
+      );
+      // Four shots of 3 s; the pivot is cut at 4.5 s, a beat after the score
+      // was written to turn (4 s), so the score is laid half a second late.
+      const scenes: LaunchScene[] = [3, 1.5, 3, 4.5].map((durationSec, i) => ({
+        id: `shot${i}`,
+        kind: "footage",
+        durationSec,
+        take: "hero",
+        takeStartSec: 0,
+      }));
+      const spans = {
+        hook: { start: 0, end: 1.5 },
+        buildUp: { start: 1.5, end: 3 },
+        pivot: { start: 4.3, end: 5 },
+        problem: { start: 5.5, end: 7 },
+        convergence: { start: 7.5, end: 8.5 },
+        reveal: { start: 8.6, end: 9.5 },
+      };
+      const onPlan = vi.fn();
+      const onFallback = vi.fn();
+      const film = await assembleLaunchFilm({
+        scenes,
+        seconds: 12,
+        parts: new Map(),
+        takes: { hero: await readFile(join(cwd, "take.mp4")) },
+        voice: await readFile(join(cwd, "voice.mp3")),
+        music: await readFile(join(cwd, "score.mp3")),
+        sound: {
+          spans,
+          score: { lead: 0, pivot: 4, problem: 7, convergence: 7.5, logo: 10 },
+          onPlan,
+          onFallback,
+        },
+      });
+      expect(onFallback).not.toHaveBeenCalled();
+      const plan = onPlan.mock.calls[0]![0];
+      expect(plan.fit).toEqual({ tempo: 1, trim: -0.5, bars: false });
+      expect(plan.marks).toEqual({ pivot: 4.5, convergence: 8, logo: 10.5 });
+      // Silent until the score starts half a second in, heard through its
+      // eight seconds, then silence: played once and padded, never looped.
+      const before = await toneDb(cwd, film, 0, 0.4);
+      const during = await toneDb(cwd, film, 5, 7);
+      const after = await toneDb(cwd, film, 9.2, 9.8);
+      expect(during - before).toBeGreaterThan(20);
+      expect(during - after).toBeGreaterThan(20);
+    } finally {
       await rm(cwd, { recursive: true, force: true });
     }
   },

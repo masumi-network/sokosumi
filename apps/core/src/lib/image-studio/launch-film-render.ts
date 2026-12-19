@@ -11,10 +11,43 @@ import {
   LAUNCH_MAX_PART_BYTES,
   LAUNCH_WIDTH,
   type LaunchScene,
+  type LaunchSpans,
   type LaunchTake,
   launchPartName,
   launchSceneFrames,
 } from "./launch-film";
+import {
+  fitLaunchMusic,
+  LAUNCH_BPM,
+  type LaunchMusicFit,
+  type LaunchMusicMarks,
+  type LaunchSound,
+  launchCutTimes,
+  launchKeyScenes,
+  launchMusicGain,
+  launchMusicMarks,
+  launchMusicShape,
+  launchSoundGraph,
+  launchSounds,
+  launchSoundTrack,
+  loudLevelDb,
+  wavBytes,
+} from "./launch-film-music";
+import {
+  fitLaunchScore,
+  type LaunchScoreCheck,
+  type LaunchScoreTimes,
+  launchScoreCheck,
+  launchScoreMarks,
+  launchScoreShift,
+  layScoreAsWritten,
+} from "./launch-film-score";
+import {
+  BEAT_SAMPLE_RATE,
+  type BeatGrid,
+  beatGrid,
+  decodeForBeats,
+} from "./music-beat";
 import { videoMusicMix } from "./talking-video-edit";
 import { verifyVideoMaster } from "./video-review";
 
@@ -382,6 +415,99 @@ export async function launchPreviewSheet(
   }
 }
 
+/** Of the assembly's time, what the designed sound must leave for the plain mix. */
+const PLAIN_MIX_RESERVE_MS = 15_000;
+/** The least time worth starting the designed sound with. */
+const DESIGNED_SOUND_MIN_MS = 10_000;
+/** The most the designed sound may take, however much time is left: the plain mix keeps the rest. */
+const DESIGNED_SOUND_MAX_MS = 20_000;
+
+/** Holds the made sounds and the closing music under the peak the loudness pass aims for. */
+const CEILING = "alimiter=limit=0.75:level=disabled";
+
+export interface LaunchSoundPlan {
+  /** The music's measured beat, or null when none was found. */
+  beat: BeatGrid | null;
+  fit: LaunchMusicFit | null;
+  musicSeconds: number;
+  sounds: LaunchSound[];
+  /** The cut the music's bar is laid on: the pivot's, else the film's start. */
+  anchor: number;
+  /** Where the music turns in the film, which the mix's shape follows. */
+  marks: LaunchMusicMarks;
+  /** What the music is multiplied by to sit under this voice. */
+  gain: number;
+  /**
+   * For a score written to the film's times: what it measured where the film
+   * turns, and whether its drop was laid on the pivot's cut (`laid`) or the
+   * whole score as it was written.
+   */
+  score?: LaunchScoreCheck & { laid: boolean };
+}
+
+/** Measures a film's music and voice and decides how the music is laid under the cuts. */
+export async function launchSoundPlan(input: {
+  scenes: LaunchScene[];
+  seconds: number;
+  spans: LaunchSpans;
+  music: Uint8Array;
+  /** The film's voice: the music's level is set against it. */
+  voice?: Uint8Array;
+  /** The times the music was written to, when it is a score. */
+  score?: LaunchScoreTimes;
+  /** How long reading the music may take. */
+  timeoutMs?: number;
+}): Promise<LaunchSoundPlan> {
+  const startedAt = Date.now();
+  const samples = await decodeForBeats(input.music, input.timeoutMs);
+  const voice = input.voice
+    ? await decodeForBeats(
+        input.voice,
+        input.timeoutMs === undefined
+          ? undefined
+          : input.timeoutMs - (Date.now() - startedAt),
+      )
+    : null;
+  const beat = beatGrid(samples, LAUNCH_BPM);
+  const pivot = launchKeyScenes(input.scenes, input.spans).pivot;
+  const anchor = pivot === null ? 0 : launchCutTimes(input.scenes)[pivot]!;
+  // A score whose drop was found is laid with it on the pivot's cut. Any
+  // other score is laid as it was written, starting `lead` into the film and
+  // moved by whole beats so its pivot is on that cut too. Either way the mix
+  // is shaped where the score turns, so the film has one lift.
+  const check = input.score
+    ? launchScoreCheck(samples, BEAT_SAMPLE_RATE, input.score)
+    : null;
+  const scoreFit =
+    input.score && check?.followed && check.dropAt !== null && pivot !== null
+      ? fitLaunchScore(beat, input.score, check.dropAt, anchor)
+      : null;
+  const shift = input.score
+    ? launchScoreShift(input.score, pivot === null ? null : anchor)
+    : 0;
+  const asWritten = input.score
+    ? layScoreAsWritten(beat, input.score, shift)
+    : null;
+  return {
+    beat,
+    fit: scoreFit ?? asWritten ?? fitLaunchMusic(beat, anchor),
+    ...(check ? { score: { ...check, laid: scoreFit !== null } } : {}),
+    musicSeconds: samples.length / BEAT_SAMPLE_RATE,
+    sounds: launchSounds(input.scenes, input.seconds, input.spans),
+    anchor,
+    marks: input.score
+      ? launchScoreMarks(
+          input.score,
+          scoreFit ? anchor - input.score.pivot : shift,
+        )
+      : launchMusicMarks(input.scenes, input.spans, input.seconds),
+    gain: launchMusicGain(
+      loudLevelDb(samples, BEAT_SAMPLE_RATE),
+      voice && loudLevelDb(voice, BEAT_SAMPLE_RATE),
+    ),
+  };
+}
+
 /**
  * Cuts the finished film from its pre-rendered parts and the footage. Only
  * the footage scenes are encoded, one at a time (cut, graded, under their
@@ -402,6 +528,18 @@ export async function assembleLaunchFilm(input: {
   takes: LaunchTakes;
   voice: Uint8Array;
   music: Uint8Array | null;
+  /**
+   * Fit the music to the cuts, shape it to the film's parts and add the made
+   * sounds. Left out, or when it fails, the voice is mixed over the music
+   * as it came.
+   */
+  sound?: {
+    spans: LaunchSpans;
+    /** The times the music was written to, when it is a score: see `launchSoundPlan`. */
+    score?: LaunchScoreTimes;
+    onPlan?: (plan: LaunchSoundPlan) => void;
+    onFallback?: (error: unknown) => void;
+  };
   /** The whole cut's time limit; a settlement gives less than the default. */
   timeoutMs?: number;
 }): Promise<Uint8Array> {
@@ -411,10 +549,10 @@ export async function assembleLaunchFilm(input: {
     typeof input.parts === "function"
       ? await input.parts(name)
       : (input.parts.get(name) ?? null);
-  const run = (args: string[]) =>
+  const run = (args: string[], until = deadline) =>
     runFfmpeg(["-xerror", ...args], {
       cwd,
-      timeoutMs: Math.max(1, deadline - Date.now()),
+      timeoutMs: Math.max(1, until - Date.now()),
     });
   try {
     const list: string[] = [];
@@ -454,54 +592,119 @@ export async function assembleLaunchFilm(input: {
     }
     await writeFile(join(cwd, "list.txt"), list.join("\n"));
     await writeFile(join(cwd, "voice.mp3"), input.voice);
-    const graph = [
-      `[1:a]aformat=sample_rates=48000:channel_layouts=stereo,apad,atrim=duration=${input.seconds}[voice]`,
-    ];
-    if (input.music) {
-      await writeFile(join(cwd, "music.wav"), input.music);
-      graph.push(
-        ...videoMusicMix({
-          voice: "voice",
-          music: "2:a",
-          seconds: input.seconds,
-          hasVoice: true,
-        }),
-        `[mix]${LOUDNESS}[audio]`,
-      );
-    } else {
-      graph.push(`[voice]${LOUDNESS}[audio]`);
-    }
-    await writeFile(join(cwd, "graph.txt"), graph.join(";"));
-    await run([
-      "-f",
-      "concat",
-      "-safe",
-      "0",
-      "-i",
-      "list.txt",
-      "-i",
-      "voice.mp3",
-      ...(input.music ? ["-i", "music.wav"] : []),
-      "-filter_complex_script",
-      "graph.txt",
-      "-map",
-      "0:v",
-      "-map",
-      "[audio]",
-      "-c:v",
-      "copy",
-      "-c:a",
-      "aac",
-      "-b:a",
-      "192k",
-      "-t",
-      String(input.seconds),
-      "-movflags",
-      "+faststart",
-      "film.mp4",
-    ]);
+    const voice = `[1:a]aformat=sample_rates=48000:channel_layouts=stereo,apad,atrim=duration=${input.seconds}[voice]`;
+    if (input.music) await writeFile(join(cwd, "music.wav"), input.music);
     const file = join(cwd, "film.mp4");
-    await verifyVideoMaster(file, input.seconds, LAUNCH_FPS);
+    const mux = async (graph: string[], sounds: boolean, until = deadline) => {
+      await writeFile(join(cwd, "graph.txt"), graph.join(";"));
+      await run(
+        [
+          "-f",
+          "concat",
+          "-safe",
+          "0",
+          "-i",
+          "list.txt",
+          "-i",
+          "voice.mp3",
+          ...(input.music ? ["-i", "music.wav"] : []),
+          ...(sounds ? ["-i", "sounds.wav"] : []),
+          "-filter_complex_script",
+          "graph.txt",
+          "-map",
+          "0:v",
+          "-map",
+          "[audio]",
+          "-c:v",
+          "copy",
+          "-c:a",
+          "aac",
+          "-b:a",
+          "192k",
+          "-t",
+          String(input.seconds),
+          "-movflags",
+          "+faststart",
+          "film.mp4",
+        ],
+        until,
+      );
+    };
+    // The beat-fitted, shaped sound first; anything wrong with it, the master
+    // it made included, and the film gets the plain mix it always had, for
+    // which time is kept back.
+    let designed = false;
+    if (
+      input.music &&
+      input.sound &&
+      deadline - Date.now() > PLAIN_MIX_RESERVE_MS + DESIGNED_SOUND_MIN_MS
+    ) {
+      const until = Math.min(
+        deadline - PLAIN_MIX_RESERVE_MS,
+        Date.now() + DESIGNED_SOUND_MAX_MS,
+      );
+      try {
+        const report = await launchSoundPlan({
+          scenes: input.scenes,
+          seconds: input.seconds,
+          spans: input.sound.spans,
+          music: input.music,
+          voice: input.voice,
+          ...(input.sound.score ? { score: input.sound.score } : {}),
+          timeoutMs: until - Date.now(),
+        });
+        await writeFile(
+          join(cwd, "sounds.wav"),
+          wavBytes(launchSoundTrack(report.sounds, input.seconds)),
+        );
+        await mux(
+          [
+            voice,
+            ...launchSoundGraph({
+              voice: "voice",
+              music: "2:a",
+              sounds: "3:a",
+              seconds: input.seconds,
+              musicSeconds: report.musicSeconds,
+              fit: report.fit,
+              shape: launchMusicShape(
+                report.marks,
+                input.sound.spans,
+                input.seconds,
+              ),
+              gain: report.gain,
+              ...(report.score ? { once: true } : {}),
+            }),
+            `[mix]${LOUDNESS},${CEILING}[audio]`,
+          ],
+          true,
+          until,
+        );
+        await verifyVideoMaster(file, input.seconds, LAUNCH_FPS);
+        designed = true;
+        input.sound.onPlan?.(report);
+      } catch (error) {
+        input.sound.onFallback?.(error);
+      }
+    }
+    if (!designed) {
+      await mux(
+        input.music
+          ? [
+              voice,
+              ...videoMusicMix({
+                voice: "voice",
+                music: "2:a",
+                seconds: input.seconds,
+                hasVoice: true,
+              }),
+              `[mix]${LOUDNESS}[audio]`,
+            ]
+          : [voice, `[voice]${LOUDNESS}[audio]`],
+        false,
+      );
+      await verifyVideoMaster(file, input.seconds, LAUNCH_FPS);
+    }
     return await readFile(file);
   } finally {
     await dropJobTempDir(cwd);

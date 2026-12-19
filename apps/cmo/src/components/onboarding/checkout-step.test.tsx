@@ -262,8 +262,9 @@ describe("CheckoutStep", () => {
 
   it("shows the yearly saving and the yearly price per month", async () => {
     await render();
-    expect(container.querySelector(".ob-save")?.textContent).toBe(
-      "2 months free",
+    expect(button("Yearly").textContent).toBe("Yearly");
+    expect(container.querySelector(".ob-billing")?.textContent).toContain(
+      "2 months free with yearly billing",
     );
     await press("Yearly");
     expect(button("Yearly").getAttribute("aria-pressed")).toBe("true");
@@ -471,9 +472,10 @@ describe("CheckoutStep", () => {
       }),
     });
     await press("Start Growth");
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
-      "This Cuso already has a CMO subscription",
-    );
+    // On the button that was pressed, so a phone's sticky bar keeps it on screen.
+    expect(
+      container.querySelector('.ob-start [role="alert"]')?.textContent,
+    ).toBe("This Cuso already has a CMO subscription");
     expect(assign).not.toHaveBeenCalled();
     expect(cards()).toHaveLength(3);
   });

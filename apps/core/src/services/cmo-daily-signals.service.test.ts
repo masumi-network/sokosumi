@@ -824,6 +824,7 @@ describe("detectDailyAdAnomalies (zero-cost gate & fail-open)", () => {
     const fetchGoogle = vi.fn();
     const fetchMeta = vi.fn();
     const db = {
+      cmoManagedAds: { findUnique: vi.fn().mockResolvedValue(null) },
       projectAdAccount: {
         findMany: vi.fn().mockResolvedValue([]),
       },
@@ -840,7 +841,7 @@ describe("detectDailyAdAnomalies (zero-cost gate & fail-open)", () => {
 
   it("fails open when one ad provider throws while keeping alerts from healthy accounts", async () => {
     expectCoreLog("warn", "Could not read daily ad metrics for anomaly check");
-    const fetchGoogle = vi.fn().mockRejectedValue(new Error("GAQL timeout"));
+    const fetchGoogle = vi.fn().mockRejectedValue(new Error("Zernio timeout"));
     const fetchMeta = vi.fn().mockResolvedValue([
       makeCampaignSeries({
         campaignId: "meta-1",
@@ -859,6 +860,14 @@ describe("detectDailyAdAnomalies (zero-cost gate & fail-open)", () => {
       }),
     ]);
     const db = {
+      cmoManagedAds: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: "managed",
+          platformAdAccountId: "999",
+          currency: "USD",
+          status: "ready",
+        }),
+      },
       projectAdAccount: {
         findMany: vi.fn().mockResolvedValue([
           {
@@ -885,6 +894,8 @@ describe("detectDailyAdAnomalies (zero-cost gate & fail-open)", () => {
       { projectId: "proj-1", now: NOW, fetchGoogle, fetchMeta },
       db,
     );
+    expect(fetchGoogle).toHaveBeenCalledExactlyOnceWith("999");
+    expect(fetchMeta).toHaveBeenCalledTimes(1);
     expect(alerts.length).toBeGreaterThanOrEqual(1);
     expect(alerts.some((a) => a.provider === "meta_ads")).toBe(true);
     expect(alerts.some((a) => a.kind === "zero_click_burn")).toBe(true);
@@ -896,6 +907,7 @@ describe("formatDailySignalsPacket & buildDailySignalsPacket", () => {
     expect(formatDailySignalsPacket([], [])).toBeNull();
 
     const db = {
+      cmoManagedAds: { findUnique: vi.fn().mockResolvedValue(null) },
       socialPost: { findMany: vi.fn().mockResolvedValue([]) },
       projectSocialConnection: { findMany: vi.fn().mockResolvedValue([]) },
       projectAdAccount: { findMany: vi.fn().mockResolvedValue([]) },

@@ -371,6 +371,13 @@ export const cmoStrategyRequestSchema = z
 /** A CMO plan as Polar sells it (ADR 0068); not the marketing plan above. */
 export const cmoSubscriptionPlanSchema = z
   .object({
+    maxAdBudgetCents: z
+      .int()
+      .positive()
+      .optional()
+      .describe(
+        "Maximum optional monthly Google Ads budget in USD cents. Choose whole dollars.",
+      ),
     tier: z
       .string()
       .min(1)
@@ -1107,6 +1114,11 @@ export const cmoCommercialSchema = z
     title: z.string(),
     angle: z.union([z.string(), z.null()]),
     pillar: z.union([z.string(), z.null()]),
+    caption: z
+      .union([z.string(), z.null()])
+      .describe(
+        "The caption Cuso posts this commercial with, from its own script: the problem sentence and the call to action. Null before the script exists.",
+      ),
     videoUrl: z.union([z.string(), z.null()]),
     posterUrl: z.union([z.string(), z.null()]),
     durationSeconds: z.union([z.number().int().positive(), z.null()]),

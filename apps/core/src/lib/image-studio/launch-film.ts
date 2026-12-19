@@ -69,6 +69,13 @@ export const launchSceneSchema = z.object({
   takeStartSec: z.number().min(0).max(4.5).optional(),
   /** Footage only: black and white with more contrast, like archive film. */
   grade: z.enum(["bw", "none"]).optional(),
+  /**
+   * The sound on the cut into this scene: "hit" for a moment the film turns
+   * on, "soft" for a tick, "none" for silence. Left out, the film chooses.
+   */
+  accent: z.enum(["hit", "soft", "none"]).optional(),
+  /** Last scene only: seconds into it at which the logo appears. */
+  logoAtSec: z.number().min(0).max(LAUNCH_MAX_LAST_SCENE_SECONDS).optional(),
   note: z.string().max(200).optional(),
 });
 export type LaunchScene = z.infer<typeof launchSceneSchema>;
@@ -192,19 +199,36 @@ export function launchScriptText(script: LaunchScript): string {
   return LAUNCH_SECTIONS.map((section) => script[section]).join(" ");
 }
 
+export type LaunchSection = (typeof LAUNCH_SECTIONS)[number];
+export type LaunchSpans = Record<LaunchSection, { start: number; end: number }>;
+
 /** When each section of the script is spoken, from the word timings. */
+export function launchSectionSpans(
+  script: LaunchScript,
+  words: LaunchWord[],
+): LaunchSpans {
+  let index = 0;
+  return Object.fromEntries(
+    LAUNCH_SECTIONS.map((section) => {
+      const count = script[section].split(/\s+/).length;
+      const first = words[Math.min(index, words.length - 1)]!;
+      const last = words[Math.min(index + count, words.length) - 1]!;
+      index += count;
+      return [section, { start: first.start, end: last.end }];
+    }),
+  ) as LaunchSpans;
+}
+
+/** The same, as lines a model reads. */
 export function launchSectionTimes(
   script: LaunchScript,
   words: LaunchWord[],
 ): string[] {
-  let index = 0;
-  return LAUNCH_SECTIONS.map((section) => {
-    const count = script[section].split(/\s+/).length;
-    const first = words[Math.min(index, words.length - 1)]!;
-    const last = words[Math.min(index + count, words.length) - 1]!;
-    index += count;
-    return `${section} ${first.start.toFixed(2)}-${last.end.toFixed(2)}s: "${script[section]}"`;
-  });
+  const spans = launchSectionSpans(script, words);
+  return LAUNCH_SECTIONS.map(
+    (section) =>
+      `${section} ${spans[section].start.toFixed(2)}-${spans[section].end.toFixed(2)}s: "${script[section]}"`,
+  );
 }
 
 function namesBrand(text: string, brand: string): boolean {

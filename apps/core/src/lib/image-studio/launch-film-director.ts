@@ -26,10 +26,12 @@ import {
   launchPartsNeeded,
   launchSceneProblems,
   launchSceneSchema,
+  launchSectionSpans,
   launchSectionTimes,
   readLaunchState,
   saveLaunchState,
 } from "./launch-film";
+import { launchBeatBlock, snapLaunchScenes } from "./launch-film-music";
 import {
   type LaunchAssets,
   type LaunchTakes,
@@ -56,10 +58,27 @@ export const LAUNCH_RENDER_SLICE_MS = 20_000;
 const WRITE_MAX_OUTPUT_TOKENS = 32_000;
 const REVISE_MAX_OUTPUT_TOKENS = 20_000;
 
-export const LAUNCH_DIRECTOR_INSTRUCTIONS = `You are the director and motion designer of a 16:9 launch film (${LAUNCH_WIDTH}x${LAUNCH_HEIGHT}, ${LAUNCH_FPS} fps). It sells one idea, not a feature list. The script is written and spoken already; you get it with the time of every word. You write the film as scenes and you look at your own frames before you finish. The film has no captions or subtitles: the type you put on screen is the picture.
+/** How cuts are paced: to the music's beat, or (video music off) to the spoken phrases as before. */
+const PACE = {
+  beat: {
+    fast: "Fast, and on the beat. The music has a fixed beat (given with the script): a new picture every 2 or 3 beats (1 to 1.5 seconds), a single beat in a fast run, cut on the beat nearest the spoken phrase.",
+    follows:
+      "It follows the voice and the beat. What is on screen at a moment is the word the voice says at that moment, and every cut lands on a beat of the music.",
+  },
+  voice: {
+    fast: "Fast. A new picture every 0.8 to 1.6 seconds, on the beat of a spoken phrase.",
+    follows:
+      "It follows the voice. What is on screen at a moment is the word the voice says at that moment, and every cut lands on a spoken beat or a breath.",
+  },
+};
+
+/** The director's instructions; `onBeat` cuts the film to the music's beat. */
+export function launchDirectorInstructions(onBeat: boolean): string {
+  const pace = PACE[onBeat ? "beat" : "voice"];
+  return `You are the director and motion designer of a 16:9 launch film (${LAUNCH_WIDTH}x${LAUNCH_HEIGHT}, ${LAUNCH_FPS} fps). It sells one idea, not a feature list. The script is written and spoken already; you get it with the time of every word. You write the film as scenes and you look at your own frames before you finish. The film has no captions or subtitles: the type you put on screen is the picture.
 
 THE FILM (write_scenes). Cut it to the spoken times.
-- Fast. A new picture every 0.8 to 1.6 seconds, on the beat of a spoken phrase. No scene over ${LAUNCH_MAX_SCENE_SECONDS} seconds except the last (up to ${LAUNCH_MAX_LAST_SCENE_SECONDS}).
+- ${pace.fast} No scene over ${LAUNCH_MAX_SCENE_SECONDS} seconds except the last (up to ${LAUNCH_MAX_LAST_SCENE_SECONDS}).
 - Type is the picture. The word that matters fills the frame: one word, 300px or larger, every letter inside the frame. Alternate black on white, white on black, and the brand's accent on black. Most scenes carry one word or none.
 - Mostly black and white. The brand's colours arrive as punctuation: one full-colour scene at the pivot, and again from the convergence on.
 - Pictures between the words: the generated shots in cuts of 0.8 to 1.5 seconds (grade "bw" before the pivot), and pictures you draw in code: particles gathering into shapes, lines converging, grain, smears, grids, a single object. Nothing is a slide: no bullet lists, no cards, no numbered steps, no browser frames, no progress bars.
@@ -73,13 +92,14 @@ Two kinds of scene:
 Assets, by relative address inside your HTML: only the ones listed in the brief (for example ./page.jpg, ./logo.png). Nothing else loads: no web fonts, no remote images, no scripts from the network. The fonts are Inter and Montserrat. The page capture is the real product page: if you show it, show it honestly, full bleed, cropped with background-position or a clipped <img>. Never state a fact that is not in the brief.
 
 What must be true of the finished film, however you design it:
-- It follows the voice. What is on screen at a moment is the word the voice says at that moment, and every cut lands on a spoken beat or a breath.
+- ${pace.follows}
 - Something moves in every scene: a word slams, scales or wipes in within its first 0.15 seconds, a drawn picture evolves, a shot plays. A word on a flat ground is right; an empty flat frame is not.
 - Use at most ${LAUNCH_MAX_FOOTAGE_SECONDS} seconds of footage in total.
 - The accent, the logo file and the fonts named in the brief are this brand's. One type family for the whole film, heavy weight for the big words.
 - The scenes add up to exactly the film length.
 
 How you work: write_scenes sets the whole film. You are then shown your film as it renders, one or two moments per scene. Fix everything that looks wrong in one revise_scenes call (clipped or small type, two scenes in a row that look the same, a scene that reads as a slide, static scenes), look again, and call finish when the frames hold up. Every step costs money and time: do not revise what already works.`;
+}
 
 const scenesInput = z.object({
   scenes: z.array(launchSceneSchema).min(6).max(40),
@@ -110,18 +130,27 @@ export interface LaunchDirectorInput {
   deadlineMs: number;
   maxUsd: number;
   model: string;
+  /** Cut to the music's beat (CMO_VIDEO_MUSIC on); off cuts to the voice alone. */
+  onBeat: boolean;
   /** In place of the gateway model, for tests. */
   languageModel?: LanguageModel;
   now?: () => number;
 }
 
-function spokenBlock(plan: LaunchPlan): string {
+function spokenBlock(
+  plan: LaunchPlan,
+  seconds: number,
+  onBeat: boolean,
+): string {
   const end = plan.words.at(-1)!.end;
   return [
     "The script as spoken (cut the film to these times):",
     ...launchSectionTimes(plan.script, plan.words),
     `Word by word: ${plan.words.map((word) => `${word.word}@${word.start.toFixed(2)}`).join(" ")}`,
     `The voice ends at ${end.toFixed(1)}s; music carries the closing card.`,
+    ...(onBeat
+      ? [launchBeatBlock(seconds, launchSectionSpans(plan.script, plan.words))]
+      : []),
   ].join("\n");
 }
 
@@ -185,7 +214,9 @@ async function direct(
     Math.max(0.000001, input.maxUsd - state.spend.usd),
   );
   let steps = state.spend.steps;
-  const spoken = spokenBlock(input.plan);
+  const spoken = spokenBlock(input.plan, seconds, input.onBeat);
+  const instructions = launchDirectorInstructions(input.onBeat);
+  const spans = launchSectionSpans(input.plan.script, input.plan.words);
   let sheet: Uint8Array | null = state.previewed
     ? await store.get(LAUNCH_SHEET_NAME)
     : null;
@@ -218,16 +249,29 @@ async function direct(
     state.spend.previews += 1;
   };
 
-  const accept = async (next: LaunchScene[], revised: number) => {
+  const accept = async (written: LaunchScene[], revised: number) => {
+    // Cuts go onto the beat before anything is checked or drawn.
+    const next = input.onBeat
+      ? snapLaunchScenes(written, seconds, spans)
+      : written;
     state.scenes = next;
     state.problems = launchSceneProblems(next, seconds);
     state.previewed = false;
     state.spend.revisions += revised;
     sheet = null;
     await save();
-    return state.problems.length
-      ? { ok: false, problems: state.problems }
-      : { ok: true, scenes: next.length };
+    // The director is told which lengths changed, so its timings inside a scene can follow.
+    const moved = next.flatMap((scene, index) =>
+      scene.durationSec === written[index]!.durationSec
+        ? []
+        : [`${scene.id} is now ${scene.durationSec}s`],
+    );
+    return {
+      ...(state.problems.length
+        ? { ok: false, problems: state.problems }
+        : { ok: true, scenes: next.length }),
+      ...(moved.length ? { movedOntoTheBeat: moved } : {}),
+    };
   };
 
   const tools = {
@@ -294,7 +338,7 @@ async function direct(
   });
   const agent = new ToolLoopAgent({
     model: input.languageModel ?? request.model,
-    instructions: LAUNCH_DIRECTOR_INSTRUCTIONS,
+    instructions,
     tools,
     toolChoice: "required",
     maxRetries: 1,
@@ -358,7 +402,7 @@ async function direct(
         steps + 1,
         input.model,
         estimateStepHoldUsd(
-          Buffer.byteLength(LAUNCH_DIRECTOR_INSTRUCTIONS + text, "utf8"),
+          Buffer.byteLength(instructions + text, "utf8"),
           content.filter((part) => part.type === "file").length,
           maxOutputTokens,
           input.model,

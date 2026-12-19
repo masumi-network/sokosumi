@@ -56,6 +56,33 @@ describe("local Coworker chat runtimes", () => {
   });
 });
 
+describe("video music switches", () => {
+  it("default to the designed sound and the Lyria clip", () => {
+    vi.stubEnv("CMO_VIDEO_MUSIC", undefined);
+    vi.stubEnv("CMO_LAUNCH_FILM_MUSIC", undefined);
+    const env = validateEnv();
+    expect(env.CMO_VIDEO_MUSIC).toBe("on");
+    expect(env.CMO_LAUNCH_FILM_MUSIC).toBe("lyria");
+  });
+
+  it("read any case, and a typo falls back to the default instead of stopping Core", () => {
+    vi.stubEnv("CMO_VIDEO_MUSIC", "OFF");
+    vi.stubEnv("CMO_LAUNCH_FILM_MUSIC", " Structured ");
+    let env = validateEnv();
+    expect(env.CMO_VIDEO_MUSIC).toBe("off");
+    expect(env.CMO_LAUNCH_FILM_MUSIC).toBe("structured");
+
+    vi.stubEnv("CMO_LAUNCH_FILM_MUSIC", "LYRIA");
+    expect(validateEnv().CMO_LAUNCH_FILM_MUSIC).toBe("lyria");
+
+    vi.stubEnv("CMO_VIDEO_MUSIC", "of");
+    vi.stubEnv("CMO_LAUNCH_FILM_MUSIC", "structrued");
+    env = validateEnv();
+    expect(env.CMO_VIDEO_MUSIC).toBe("on");
+    expect(env.CMO_LAUNCH_FILM_MUSIC).toBe("lyria");
+  });
+});
+
 describe("automatic ad eval configuration", () => {
   it("defaults off with bounded daily budgets", () => {
     for (const key of [

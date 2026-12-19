@@ -26,7 +26,23 @@ export interface CmoTopUpPack {
   productId: string;
 }
 
+// One unit covers the plan. Each additional unit prepays one cent of USD advertising so a refill can match spend exactly.
+export const maxAdBudgetCents = 250000;
+export const maxAdPlanUnits = 1 + maxAdBudgetCents;
+export function adBudgetForUnits(units: number | null | undefined) {
+  if (
+    units == null ||
+    !Number.isInteger(units) ||
+    units < 1 ||
+    units > maxAdPlanUnits
+  )
+    return null;
+  return units - 1;
+}
+
 export interface CmoCatalog {
+  /** Combined monthly products stay out of the ordinary plan picker. */
+  adPlans?: CmoPlan[];
   /** Monthly plans before yearly, each by credits. */
   plans: CmoPlan[];
   /** By credits. */
@@ -45,6 +61,15 @@ export const cmoProductMetadataSchema = z.discriminatedUnion("kind", [
     kind: z.literal("plan"),
     tier: z.string().trim().min(1),
     credits: creditsSchema,
+    adBudgetCents: z.never().optional(),
+  }),
+  // Older Core deployments ignore this kind instead of selling a combined price as an ordinary plan.
+  z.object({
+    kind: z.literal("ad-plan"),
+    tier: z.string().trim().min(1),
+    credits: creditsSchema,
+    basePriceCents: creditsSchema,
+    refillUnitCents: creditsSchema.optional(),
   }),
   z.object({ kind: z.literal("top-up"), credits: creditsSchema }),
 ]);
@@ -60,10 +85,55 @@ function fixedPrice(product: PolarProduct) {
   return null;
 }
 
+/** Verify the actual rate on both the product and the subscription before setting units. */
+export function isRefillPrice(
+  price: PolarProduct["prices"][number] | undefined,
+  basePriceCents: number,
+) {
+  return !(
+    !price ||
+    !("amount_type" in price) ||
+    price.amount_type !== "unit_based" ||
+    price.price_currency !== "usd" ||
+    price.tax_behavior !== "exclusive" ||
+    (price.minimum_units ?? 1) !== 1 ||
+    price.tiers.type !== "graduated" ||
+    price.tiers.tiers.length !== 2 ||
+    price.tiers.tiers[0]?.bound !== 1 ||
+    Number(price.tiers.tiers[0]?.unit_amount) !== basePriceCents ||
+    price.tiers.tiers[1]?.bound !== maxAdPlanUnits ||
+    Number(price.tiers.tiers[1]?.unit_amount) !== 1
+  );
+}
+
 /** Adds the product to the catalog, or returns why it does not belong. */
 function addProduct(catalog: CmoCatalog, product: PolarProduct): string | null {
+  if (product.metadata.kind === "ad-credits") return null;
   const metadata = cmoProductMetadataSchema.safeParse(product.metadata);
   if (!metadata.success) return z.prettifyError(metadata.error);
+  if (metadata.data.kind === "ad-plan") {
+    const active = product.prices.filter((p) => !p.is_archived);
+    const price = active[0];
+    const { tier, credits, basePriceCents } = metadata.data;
+    if (
+      metadata.data.refillUnitCents !== 1 ||
+      product.recurring_interval !== "month" ||
+      product.recurring_interval_count !== 1 ||
+      active.length !== 1 ||
+      !isRefillPrice(price, basePriceCents)
+    )
+      return "ad plans require the monthly base price and up to 250000 additional one-cent units";
+    (catalog.adPlans ??= []).push({
+      tier,
+      credits,
+      interval: "month",
+      currency: "usd",
+      priceAmount: basePriceCents,
+      name: product.name,
+      productId: product.id,
+    });
+    return null;
+  }
   const price = fixedPrice(product);
   if (!price) return "no fixed price";
   const entry = {
@@ -101,6 +171,33 @@ async function loadCatalog(): Promise<CmoCatalog> {
         extra: { productId: product.id, productName: product.name, issue },
       });
     }
+  }
+  // A budget is available only at exactly the normal tier price plus its ad credits.
+  if (catalog.adPlans) {
+    const bundles = catalog.adPlans;
+    catalog.adPlans = bundles.filter((bundle) => {
+      const valid =
+        catalog.plans.filter(
+          (p) =>
+            p.tier === bundle.tier &&
+            p.interval === "month" &&
+            p.currency === "usd" &&
+            p.credits === bundle.credits &&
+            p.priceAmount === bundle.priceAmount,
+        ).length === 1 &&
+        bundles.filter(
+          (p) =>
+            p.tier === bundle.tier &&
+            p.priceAmount === bundle.priceAmount &&
+            p.credits === bundle.credits,
+        ).length === 1;
+      if (!valid)
+        Sentry.captureMessage("Invalid Polar ad plan", {
+          level: "error",
+          extra: { productId: bundle.productId },
+        });
+      return valid;
+    });
   }
   catalog.plans.sort(
     (a, b) =>

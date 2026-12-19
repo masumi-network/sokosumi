@@ -281,6 +281,19 @@ const URL = /https?:\/\/\S+/i;
 const UNCLICKABLE_LINKS = new Set<SocialPostProvider>(["instagram", "tiktok"]);
 /** Networks that show posts with a link to fewer people. */
 const LINK_PENALTY = new Set<SocialPostProvider>(["x", "linkedin", "facebook"]);
+
+/**
+ * Where a network takes a post's link: in the first comment where a link in
+ * the body costs reach, nowhere where captions show links as plain text, and
+ * in the body everywhere else.
+ */
+export function socialPostLinkPlace(
+  provider: SocialPostProvider,
+): "body" | "comment" | "none" {
+  if (UNCLICKABLE_LINKS.has(provider)) return "none";
+  return LINK_PENALTY.has(provider) ? "comment" : "body";
+}
+
 /** Explicit comment/reply link pointer ("Link in the first comment.", "Waitlist in the reply.", "Source in the replies."). */
 const POINTS_TO_EXPLICIT_COMMENT_LINK =
   /(?<!\byour\s)\b(?:link(?:'s| is)?|source(?:'s| is)?|waitlist(?:'s| is)?)\s+(?:is\s+)?in\s+(?:the\s+)?(?:first\s+)?(?:comments?|repl(?:y|ies))\b/i;

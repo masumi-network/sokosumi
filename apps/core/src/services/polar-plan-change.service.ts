@@ -1,9 +1,12 @@
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 
 import {
+  changePolarAdUnits,
   changePolarSubscriptionPlan,
   clearPolarPendingPlanChange,
   createPolarCustomerPortalUrl,
+  getPolarSubscription,
+  type PolarSubscription,
 } from "@/clients/polar.client";
 import { isFirstPartyAppUrl } from "@/config/cors-allow-origin";
 import { serviceUnavailable } from "@/helpers/error";
@@ -65,12 +68,21 @@ export async function changePolarPlan(
   input: CusoTarget & { tier: string },
 ): Promise<{ change: "upgrade" | "downgrade" | "kept" }> {
   const { cuso } = await requireBillingManager(input);
-  const claimedAt = await claimPlanChange(cuso.projectId);
+  return withPlanChangeClaim(cuso.projectId, () =>
+    changeClaimedPlan(cuso, input.tier),
+  );
+}
+
+export async function withPlanChangeClaim<T>(
+  projectId: string,
+  run: () => Promise<T>,
+): Promise<T> {
+  const claimedAt = await claimPlanChange(projectId);
   try {
-    return await changeClaimedPlan(cuso, input.tier);
+    return await run();
   } finally {
     await prisma.polarSubscription.updateMany({
-      where: { projectId: cuso.projectId, planChangeClaimedAt: claimedAt },
+      where: { projectId, planChangeClaimedAt: claimedAt },
       data: { planChangeClaimedAt: null },
     });
   }
@@ -150,7 +162,42 @@ async function changeClaimedPlan(
       "not_allowed",
     );
   }
-  const plans = (await getCmoCatalog()).plans.filter(
+  const catalog = await getCmoCatalog();
+  const combined = catalog.adPlans?.some(
+    (p) => p.productId === subscription.polarProductId,
+  );
+  if (combined) {
+    const live = await getPolarSubscription(subscription.polarSubscriptionId);
+    if (
+      live.product_id !== subscription.polarProductId ||
+      (live.pending_update?.units ?? live.units) !== 1
+    )
+      refuse(
+        "Your marketing refill is processing. Try changing tiers after renewal.",
+        "not_allowed",
+      );
+  }
+  // Immediate upgrades and clearing a downgrade can discard the plan-only
+  // reset. Restore it under the same plan-change claim before returning.
+  async function recordTier(result: PolarSubscription) {
+    if (combined && (result.pending_update?.units ?? result.units) !== 1) {
+      const reset = await changePolarAdUnits(result.id, 1);
+      if (
+        reset.id !== result.id ||
+        reset.product_id !== result.product_id ||
+        (reset.pending_update?.product_id ?? null) !==
+          (result.pending_update?.product_id ?? null) ||
+        (reset.pending_update?.units ?? reset.units) !== 1
+      )
+        refuse(
+          "Polar could not confirm the next invoice. Contact support.",
+          "not_allowed",
+        );
+      result = reset;
+    }
+    await recordPolarSubscriptionChange(result);
+  }
+  const plans = (combined ? (catalog.adPlans ?? []) : catalog.plans).filter(
     (plan) => plan.interval === subscription.interval,
   );
   const current = plans.find(
@@ -178,7 +225,7 @@ async function changeClaimedPlan(
       );
     }
     // Polar's own subscription.updated follows; the overview need not wait.
-    await recordPolarSubscriptionChange(cleared.value);
+    await recordTier(cleared.value);
     return { change: "kept" };
   }
   const upgrade = target.credits > current.credits;
@@ -208,7 +255,7 @@ async function changeClaimedPlan(
   }
   // The tier (or the pending tier) shows at once; the upgrade's extra
   // credits still come only with Polar's paid order.
-  await recordPolarSubscriptionChange(changed.value);
+  await recordTier(changed.value);
   return { change: upgrade ? "upgrade" : "downgrade" };
 }
 

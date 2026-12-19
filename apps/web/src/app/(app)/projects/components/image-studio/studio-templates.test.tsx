@@ -165,6 +165,15 @@ function mount(websiteUrl?: string) {
   );
 }
 
+// A loading Button stays natively enabled and ignores clicks, so `toBeEnabled`
+// alone passes while the click would be dropped.
+async function waitUntilClickable(button: () => HTMLElement) {
+  await waitFor(() => {
+    expect(button()).toBeEnabled();
+    expect(button()).not.toHaveAttribute("aria-disabled");
+  });
+}
+
 function pickTemplate(name: string) {
   fireEvent.click(screen.getByRole("button", { name: "templates" }));
   fireEvent.click(screen.getByRole("button", { name }));
@@ -652,10 +661,9 @@ describe("starting from a template", () => {
     const tone = await screen.findByLabelText("BrandKit.tone");
     await waitFor(() => expect(tone).toBeEnabled());
     fireEvent.change(tone, { target: { value: "Clear and warm" } });
-    const findLogo = () =>
-      fireEvent.click(
-        screen.getByRole("button", { name: "BrandKit.findWebsiteLogo" }),
-      );
+    const findButton = () =>
+      screen.getByRole("button", { name: "BrandKit.findWebsiteLogo" });
+    const findLogo = () => fireEvent.click(findButton());
     findLogo();
     const preview = await screen.findByRole("img", {
       name: "BrandKit.websiteLogoPreview",
@@ -673,11 +681,12 @@ describe("starting from a template", () => {
     expect(preview).not.toBeInTheDocument();
     expect(mocks.saveWebsiteLogo).not.toHaveBeenCalled();
 
+    await waitUntilClickable(findButton);
     findLogo();
     const approve = await screen.findByRole("button", {
       name: "BrandKit.useWebsiteLogo",
     });
-    await waitFor(() => expect(approve).toBeEnabled());
+    await waitUntilClickable(() => approve);
     fireEvent.click(approve);
     await screen.findByText("BrandKit.logoSaved");
     expect(

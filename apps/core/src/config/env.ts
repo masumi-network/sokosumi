@@ -21,6 +21,20 @@ import {
 import { seoImpactEnvShape } from "@/config/seo-impact-env";
 import { failStartup } from "@/lib/startup-failure";
 
+/**
+ * A switch read in any case that falls back to its default on a value it
+ * does not know, so a typo in it never stops Core from starting.
+ */
+function tolerantSwitch<const T extends readonly [string, ...string[]]>(
+  values: T,
+  fallback: T[number],
+) {
+  return z.preprocess(
+    (value) => (typeof value === "string" ? value.trim().toLowerCase() : value),
+    z.enum(values).catch(fallback),
+  );
+}
+
 // Blank means unset, so a copied `KEY=` line does not fail startup.
 const minimumBuildSchema = z.preprocess(
   (value) => (value === "" ? undefined : value),
@@ -209,6 +223,8 @@ const baseEnvSchema = z.object({
   CMO_WEBSITE_BASE_URL: z.url().default("https://www.cmo.xyz"),
   // Polar discount ID applied automatically on monthly plan checkouts for VIP-invited users (100% off first month).
   CMO_VIP_FREE_MONTH_DISCOUNT_ID: z.string().trim().min(1).optional(),
+  // Optional one-time Polar product for extra ad credits, separate from monthly plans.
+  CMO_AD_POLAR_PRODUCT_ID: z.uuid().optional(),
 
   // CMO's OAuth client id: only its tokens may write through `/v1/cmo/**`
   // (ADR 0066). Unset refuses every such write.
@@ -622,6 +638,25 @@ const baseEnvSchema = z.object({
     .positive()
     .max(10)
     .default(5),
+  /**
+   * `on` gives videos their designed sound: a launch film's music is asked
+   * for at a fixed tempo, laid on the cuts, shaped to the film's parts and
+   * joined by made sounds (`lib/image-studio/launch-film-music.ts`), and a
+   * Project's Reels rotate through music made for its brand. `off` is the
+   * music as it was: one fixed bed per Project and a plain mix.
+   */
+  CMO_VIDEO_MUSIC: tolerantSwitch(["on", "off"], "on"),
+  /**
+   * The music model of a launch film, while `CMO_VIDEO_MUSIC` is on.
+   * `lyria` (the default) asks the model every other video uses for one
+   * punchy 120 BPM clip ($0.10). `structured` opts in to a score written to
+   * the film's own parts by a model that follows a section plan
+   * (`lib/image-studio/launch-film-score.ts`, about $0.30 a film, never
+   * charged to the owner beyond the commercial's quote), pending a
+   * multi-brand comparison. A score that is refused or fails is replaced by
+   * the Lyria clip.
+   */
+  CMO_LAUNCH_FILM_MUSIC: tolerantSwitch(["structured", "lyria"], "lyria"),
   /** Maximum flagship calendar pieces routed to the creative harness per month. */
   CMO_CREATIVE_HARNESS_MAX_PER_MONTH: z.coerce
     .number()

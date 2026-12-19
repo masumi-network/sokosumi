@@ -314,7 +314,9 @@ export function PhoneFeeds({
                   {screenKinds(screen).join(" · ")}
                   {screen.ads && !overview.adProviders.includes(screen.ads) ? (
                     <small>
-                      Planned. Connect {screen.name} in Channels to launch them.
+                      Planned.{" "}
+                      {screen.ads === "google_ads" ? "Set up" : "Connect"}{" "}
+                      {screen.name} in Channels to launch them.
                     </small>
                   ) : null}
                 </>

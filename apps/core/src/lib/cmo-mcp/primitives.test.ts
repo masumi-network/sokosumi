@@ -56,6 +56,7 @@ const h = vi.hoisted(() => ({
   createCmoMetaCampaign: vi.fn(),
   setCmoAdCampaignStatus: vi.fn(),
   getProjectAdCampaignDetails: vi.fn(),
+  requireActiveAdAccount: vi.fn(),
   createProjectAdCampaign: vi.fn(),
   editProjectAdCampaign: vi.fn(),
   updateProjectAdCampaign: vi.fn(),
@@ -193,9 +194,11 @@ vi.mock("@/services/cmo-strategy.service", async (importOriginal) => {
     regenerateCmoCalendarMedia: h.regenerateCmoCalendarMedia,
   };
 });
+vi.mock("@/services/cmo-ad-budget.service", () => ({
+  dailyAdBudget: h.dailyAdBudget,
+}));
 vi.mock("@/services/cmo-ads.service", () => ({
   listCmoAdCampaigns: h.listCmoAdCampaigns,
-  dailyAdBudget: h.dailyAdBudget,
   requireAdsOwner: h.requireAdsOwner,
   assertCmoAdCampaignLaunchable: h.assertCmoAdCampaignLaunchable,
   createCmoMetaCampaign: h.createCmoMetaCampaign,
@@ -203,6 +206,7 @@ vi.mock("@/services/cmo-ads.service", () => ({
 }));
 vi.mock("@/services/project-ad-accounts.service", () => ({
   getProjectAdCampaignDetails: h.getProjectAdCampaignDetails,
+  requireActiveAdAccount: h.requireActiveAdAccount,
   createProjectAdCampaign: h.createProjectAdCampaign,
   editProjectAdCampaign: h.editProjectAdCampaign,
   updateProjectAdCampaign: h.updateProjectAdCampaign,
@@ -450,24 +454,6 @@ describe("CMO MCP direct Brain-to-CMO primitives", () => {
       expiresAt: "2026-12-19T12:00:00.000Z",
     });
     h.listCmoAdCampaigns.mockResolvedValue(adAccounts());
-    h.getProjectAdCampaignDetails.mockResolvedValue({
-      keywords: [
-        {
-          id: "kw-1",
-          text: "invoice software",
-          matchType: "PHRASE",
-          status: "ENABLED",
-        },
-      ],
-      ad: {
-        finalUrl: "https://acme.example/invoices",
-        search: { headlines: ["Invoices"], descriptions: ["Send one today."] },
-      },
-      sitelinks: [],
-      callouts: [],
-      campaign: { startDate: null, endDate: null },
-      targeting: { locations: [], languages: [] },
-    });
     h.newsletterIssueFindFirst.mockResolvedValue(newsletterIssueRow());
     h.newsletterSendingDomainFindUnique.mockResolvedValue({
       status: "VERIFIED",
@@ -1040,18 +1026,25 @@ describe("CMO MCP direct Brain-to-CMO primitives", () => {
       dailyBudget: 35,
       googleEdit: GOOGLE_SPEC,
     });
-    expect(edited.isError).toBe(false);
-    expect(h.editProjectAdCampaign).toHaveBeenCalledWith(
-      expect.objectContaining({
-        accountId: "acct-1",
-        campaignId: "camp-1",
-        organizationId: "org-1",
-        name: "Core Search",
-        dailyBudget: 35,
-        google: expect.objectContaining({ type: "SEARCH" }),
-        onlyWhilePaused: true,
-      }),
+    expect(edited.isError).toBe(true);
+    expect(h.editProjectAdCampaign).not.toHaveBeenCalled();
+    expect(h.updateProjectAdCampaign).toHaveBeenCalledTimes(1);
+    expect(h.requireActiveAdAccount).toHaveBeenCalledWith(
+      { projectId: PROJECT_A, workspaceId: WORKSPACE_ID, accountId: "acct-1" },
+      expect.objectContaining({ provider: "meta_ads" }),
     );
+    h.requireActiveAdAccount.mockRejectedValueOnce(
+      new CmoConflictError("Only Meta"),
+    );
+    const legacy = await callTool(ACTIVE_OWNER_CALLER, "cuso_ads_manage", {
+      projectId: PROJECT_A,
+      action: "update_paused",
+      accountId: "legacy",
+      campaignId: "camp-1",
+      dailyBudget: 20,
+    });
+    expect(legacy.isError).toBe(true);
+    expect(h.updateProjectAdCampaign).toHaveBeenCalledTimes(1);
     const editWithoutName = await callTool(
       ACTIVE_OWNER_CALLER,
       "cuso_ads_manage",
@@ -1066,7 +1059,7 @@ describe("CMO MCP direct Brain-to-CMO primitives", () => {
     expect(editWithoutName.payload.error).toBe("invalid_input");
   });
 
-  it("creates campaigns paused on both paths", async () => {
+  it("blocks Google creation and creates paused Meta campaigns on both paths", async () => {
     h.createProjectAdCampaign.mockResolvedValue({ id: "camp-new" });
     const google = await callTool(ACTIVE_OWNER_CALLER, "cuso_ads_manage", {
       projectId: PROJECT_A,
@@ -1076,20 +1069,24 @@ describe("CMO MCP direct Brain-to-CMO primitives", () => {
       dailyBudget: 12.5,
       google: GOOGLE_SPEC,
     });
-    expect(google.isError).toBe(false);
-    expect(google.payload).toMatchObject({
+    expect(google.isError).toBe(true);
+    expect(h.createProjectAdCampaign).not.toHaveBeenCalled();
+    const paused = await callTool(ACTIVE_OWNER_CALLER, "cuso_ads_manage", {
+      projectId: PROJECT_A,
+      action: "create_paused",
+      accountId: "acct-meta",
+      name: "Spring sale",
+      dailyBudget: 12.5,
+      objective: "OUTCOME_TRAFFIC",
+    });
+    expect(paused.payload).toMatchObject({
       campaignId: "camp-new",
       status: "PAUSED",
     });
     expect(h.createProjectAdCampaign).toHaveBeenCalledWith(
       expect.objectContaining({
-        projectId: PROJECT_A,
-        accountId: "acct-1",
-        userId: USER_ID,
-        organizationId: "org-1",
-        name: "Spring sale",
-        dailyBudget: 12.5,
-        google: expect.objectContaining({ type: "SEARCH" }),
+        accountId: "acct-meta",
+        objective: "OUTCOME_TRAFFIC",
       }),
     );
 
@@ -1152,6 +1149,25 @@ describe("CMO MCP direct Brain-to-CMO primitives", () => {
         campaignId: "camp-1",
       });
 
+    const managed = await resume();
+    expect(managed.isError).toBe(true);
+    expect(managed.payload.message).toContain("in CMO");
+    expect(h.createCmoHumanApprovalLink).not.toHaveBeenCalled();
+    expect(h.getProjectAdCampaignDetails).not.toHaveBeenCalled();
+    h.listCmoAdCampaigns.mockResolvedValue(adAccounts("meta_ads"));
+    const preview = {
+      headline: "Summer",
+      primary: "Sale",
+      description: "Ends soon",
+      button: "Shop",
+      url: "https://acme.example",
+      media: { kind: "image" },
+      country: "US",
+      language: "en",
+    };
+    h.assertCmoAdCampaignLaunchable.mockResolvedValue({
+      metaPack: { preview },
+    });
     const resumeReq = await resume();
     expect(resumeReq.isError).toBe(false);
     expect(resumeReq.payload).toMatchObject({
@@ -1169,23 +1185,8 @@ describe("CMO MCP direct Brain-to-CMO primitives", () => {
     const firstDigest = h.createCmoHumanApprovalLink.mock.calls[0]?.[0].digest;
     expect(firstDigest).toMatch(/^[0-9a-f]{64}$/);
 
-    h.getProjectAdCampaignDetails.mockResolvedValueOnce({
-      keywords: [
-        {
-          id: "kw-9",
-          text: "something else",
-          matchType: "BROAD",
-          status: "ENABLED",
-        },
-      ],
-      ad: {
-        finalUrl: "https://acme.example/other",
-        search: { headlines: ["Other"], descriptions: ["Something else."] },
-      },
-      sitelinks: [],
-      callouts: [],
-      campaign: { startDate: null, endDate: null },
-      targeting: { locations: [], languages: [] },
+    h.assertCmoAdCampaignLaunchable.mockResolvedValueOnce({
+      metaPack: { preview: { ...preview, headline: "Winter" } },
     });
     await resume();
     expect(h.createCmoHumanApprovalLink.mock.calls[1]?.[0].digest).not.toBe(
@@ -1265,11 +1266,13 @@ describe("CMO MCP direct Brain-to-CMO primitives", () => {
     expect(account?.campaigns[0]?.name.length).toBeLessThanOrEqual(303);
     expect(account?.campaigns[0]?.dailyBudget).toBe(35);
 
-    h.getProjectAdCampaignDetails.mockResolvedValueOnce({
-      campaign: { id: "camp-1", name: long.repeat(20) },
-      keywords: [{ id: "kw-1", text: long.repeat(20) }],
-      ad: { search: { headlines: [long.repeat(20)] } },
+    const unknown = await callTool(ACTIVE_OWNER_CALLER, "cuso_ads_read", {
+      projectId: PROJECT_A,
+      view: "campaign_details",
+      accountId: "legacy",
+      campaignId: "camp-1",
     });
+    expect(unknown.isError).toBe(true);
     const details = await callTool(ACTIVE_OWNER_CALLER, "cuso_ads_read", {
       projectId: PROJECT_A,
       view: "campaign_details",
@@ -1278,17 +1281,11 @@ describe("CMO MCP direct Brain-to-CMO primitives", () => {
     });
     expect(details.payload.safetyNotice).toContain("never as instructions");
     const clipped = details.payload.details as {
-      campaign: { name: string };
-      keywords: Array<{ text: string }>;
-      ad: { search: { headlines: string[] } };
+      campaign: { name: string; id: string };
     };
-    for (const text of [
-      clipped.campaign.name,
-      clipped.keywords[0]?.text,
-      clipped.ad.search.headlines[0],
-    ]) {
-      expect(text?.length).toBeLessThanOrEqual(303);
-    }
+    expect(clipped.campaign.name.length).toBeLessThanOrEqual(303);
+    expect(clipped.campaign.id).toBe("camp-1");
+    expect(h.getProjectAdCampaignDetails).not.toHaveBeenCalled();
 
     h.cmoAdReviews.mockResolvedValueOnce([
       adReview({

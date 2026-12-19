@@ -10,6 +10,7 @@ import mountSetCmoAdCampaignStatusForProject from "./projects/[projectId]/ads/ca
 import mountListCmoAdChoicesForProject from "./projects/[projectId]/ads/connections/[adConnectionId]/choices/get.js";
 import mountFinalizeCmoAdsForProject from "./projects/[projectId]/ads/finalize/post.js";
 import mountLaunchCmoSearchAdForProject from "./projects/[projectId]/ads/launch/post.js";
+import mountManageGoogle from "./projects/[projectId]/ads/managed-google/post.js";
 import mountPreviewCmoMetaAd from "./projects/[projectId]/ads/meta/get.js";
 import mountCreateCmoMetaCampaignForProject from "./projects/[projectId]/ads/meta/post.js";
 import mountListCmoAdReviews from "./projects/[projectId]/ads/tuning/get.js";
@@ -128,6 +129,7 @@ mountSetCmoAdCampaignStatusForProject(app);
 mountListCmoAdChoicesForProject(app);
 mountFinalizeCmoAdsForProject(app);
 mountLaunchCmoSearchAdForProject(app);
+mountManageGoogle(app);
 mountCreateCmoMetaCampaignForProject(app);
 mountPreviewCmoMetaAd(app);
 mountDecideCmoAdChange(app);

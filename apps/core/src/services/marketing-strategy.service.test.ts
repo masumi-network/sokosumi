@@ -28,6 +28,7 @@ vi.mock("@sokosumi/soko-bot", async () => {
   };
 });
 
+import { connectionGoneSummary } from "@/helpers/social-post-publish-errors";
 import {
   cmoAlsoOnProblem,
   listMarketingStrategyPosts,
@@ -250,6 +251,18 @@ describe("a post that did not go out", () => {
         lastError: "Missed: found 40 minutes after the planned time",
       }),
     ).toBe("It missed its time.");
+  });
+
+  it("says a post held for a reconnect waits, and goes out after", () => {
+    expect(
+      socialPostNotSent({
+        status: "SCHEDULED",
+        provider: "x",
+        lastError: connectionGoneSummary("x"),
+      }),
+    ).toBe(
+      "X needs reconnecting in Channels. This post goes out after you reconnect.",
+    );
   });
 
   it("never asks the owner to raise our app's cap", () => {

@@ -25,6 +25,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import {
   type ComposeDraft,
@@ -293,11 +294,14 @@ export function RoomSessionComposer({
       focusAtEnd: () => composerRef.current?.focusAtEnd(),
       addText: (text) => composerRef.current?.addText(text),
       // Set as a value, not typed: the editor renders it as a mention chip.
+      // Flushed now: a key pressed before the next frame must land after it.
       addMention: (mention) => {
-        setComposerValue((value) =>
-          value.includes(mention) ? value : `${mention} ${value}`,
+        flushSync(() =>
+          setComposerValue((value) =>
+            value.includes(mention) ? value : `${mention} ${value}`,
+          ),
         );
-        requestAnimationFrame(() => composerRef.current?.focusAtEnd());
+        composerRef.current?.focusAtEnd();
       },
     }),
     [],

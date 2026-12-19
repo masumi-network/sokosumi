@@ -23,6 +23,7 @@ import {
   studioAdVariationIndex,
   studioHeadlineArea,
   studioImageIntentSchema,
+  TALKING_VIDEO_PRICE,
   talkingVideoQuotedSeconds,
   VIDEO_SHAPE_FRAMES,
   type VideoShape,
@@ -158,12 +159,20 @@ import {
   type LaunchStore,
   launchBrief,
   launchFilmApplies,
+  launchSectionSpans,
   newLaunchState,
   noLaunchSpend,
   readLaunchOutcome,
   readLaunchState,
   saveLaunchState,
 } from "@/lib/image-studio/launch-film";
+import { filmMusicInput } from "@/lib/image-studio/launch-film-music";
+import {
+  LAUNCH_SCORE_ENDPOINT,
+  type LaunchMusic,
+  launchMusicSchema,
+  launchScoreRequest,
+} from "@/lib/image-studio/launch-film-score";
 import {
   composeStudioProductCutout,
   isFlatStudioCutout,
@@ -2698,6 +2707,9 @@ export async function createShortVideoHarnessJob(
             projectId: input.projectId,
             signal: runSignal,
             ledger,
+            ...(input.brand
+              ? { brand: { voiceTone: input.brand.voiceTone ?? null } }
+              : {}),
           }),
         ]);
 
@@ -3735,6 +3747,87 @@ async function prepareCommercial(
   });
 }
 
+/** One request a film sends: a shot, or its music. */
+interface FilmRequest {
+  model: string;
+  input: Record<string, unknown>;
+  /** For a launch film's music: what is kept on the film about it. */
+  music?: LaunchMusic;
+}
+
+/** A commercial is waiting on its music, the last request before its cut. */
+function isFilmMusicModel(model: string): boolean {
+  return (
+    model === TALKING_VIDEO_MUSIC_ENDPOINT || model === LAUNCH_SCORE_ENDPOINT
+  );
+}
+
+/**
+ * The one music request of a commercial. A launch film asks for a score
+ * written to where its script's sections are spoken (the director's cuts may
+ * still move; the cut lays the score on them), unless the deployment picks
+ * the clip, the film's parts make no plan, or `after` says the score was
+ * already refused or failed. Every other commercial asks for its quiet bed.
+ */
+function filmMusicRequest(
+  film: Film,
+  after?: NonNullable<LaunchMusic["after"]>,
+): FilmRequest {
+  const env = getEnv();
+  const launch =
+    film.launch && env.CMO_VIDEO_MUSIC === "on" ? film.launch : null;
+  if (launch && !after && env.CMO_LAUNCH_FILM_MUSIC === "structured") {
+    try {
+      const score = launchScoreRequest({
+        brief: launch.brief,
+        spans: launchSectionSpans(launch.script, launch.words),
+        seconds: film.brief.durationSeconds,
+      });
+      if (score)
+        return {
+          model: LAUNCH_SCORE_ENDPOINT,
+          input: { ...score.input },
+          music: score.music,
+        };
+    } catch {
+      // The clip below needs nothing the plan needed.
+    }
+  }
+  return {
+    model: TALKING_VIDEO_MUSIC_ENDPOINT,
+    input: {
+      ...buildTalkingVideoMusicInput(),
+      ...filmMusicInput({
+        direction: film.story.music,
+        launchBrief: launch?.brief ?? null,
+      }),
+    },
+    ...(launch
+      ? {
+          music: {
+            kind: "clip" as const,
+            usd: TALKING_VIDEO_PRICE.musicUsd,
+            ...(after ? { after } : {}),
+          },
+        }
+      : {}),
+  };
+}
+
+function warnLaunchScore(jobId: string, why: string): void {
+  recordCoreWarning(
+    {
+      operation: LAUNCH_FILM_OPERATION,
+      imageJobs: [{ id: jobId }],
+    },
+    {
+      message: "A launch film's score was replaced by a music clip",
+      why,
+      fix: "Nothing to do: the film is cut with the clip, fitted and shaped in the mix. If this repeats, check the score model on fal (elevenlabs/music/v2.5) or set CMO_LAUNCH_FILM_MUSIC=lyria.",
+    },
+  );
+}
+
 /** What the provider is asked for one shot of a film. */
 async function commercialShotInput(film: Film, take: Film["takes"][number]) {
   const shot = commercialShots(film.brief.durationSeconds).find(
@@ -3849,6 +3942,66 @@ async function retryCommercialShot(
       await continueCommercial(job, film, lease, clip.bytes);
       return true;
     };
+
+    if (
+      job.model === LAUNCH_SCORE_ENDPOINT &&
+      film.launchMusic?.kind === "score" &&
+      !film.processing
+    ) {
+      // The score failed outright: the film asks once for the clip instead.
+      // Saved as `processing` first, as a shot is, so it is never sent twice.
+      const clip = filmMusicRequest(film, "failed");
+      if (clip.music) film.launchMusic = clip.music;
+      film.processing = true;
+      const saved = await prisma.projectImageJob.updateMany({
+        where: { ...where, cancelRequestedAt: null },
+        data: { settings: settings() },
+      });
+      if (saved.count !== 1) {
+        await releaseSettlementLease(jobId, lease);
+        return false;
+      }
+      const outcome = await submitToQueue({
+        model: clip.model,
+        input: clip.input,
+        webhookUrl: webhookUrl(),
+      });
+      if (outcome.kind === "rejected") {
+        await releaseSettlementLease(jobId, lease);
+        return false;
+      }
+      if (outcome.kind === "uncertain") {
+        const marked = await prisma.projectImageJob.updateMany({
+          where,
+          data: {
+            model: clip.model,
+            falRequestId: null,
+            status: ProjectImageJobStatus.SUBMISSION_UNCERTAIN,
+            error: imageJobFailureMessage("submission_uncertain"),
+            failureReason: "submission_uncertain",
+            settleLeaseOwner: null,
+            settleLeaseAt: null,
+          },
+        });
+        checkPaidLeaseWrite(marked, jobId, "commercial_clip_uncertain", null);
+        return true;
+      }
+      film.processing = false;
+      const queued = await prisma.projectImageJob.updateMany({
+        where,
+        data: {
+          settings: settings(),
+          model: clip.model,
+          falRequestId: outcome.requestId,
+          status: ProjectImageJobStatus.RUNNING,
+          settleLeaseOwner: null,
+          settleLeaseAt: null,
+        },
+      });
+      checkPaidLeaseWrite(queued, jobId, "commercial_clip", outcome.requestId);
+      warnLaunchScore(jobId, "fal reported the score's request as failed");
+      return true;
+    }
 
     const take = retryFailedShot(film);
     if (!take) {
@@ -4041,26 +4194,29 @@ async function continueCommercial(
   }
   await checkpoint();
   const next = advanceFilm(film);
-  const model = next?.model ?? TALKING_VIDEO_MUSIC_ENDPOINT;
-  let input: Record<string, unknown>;
-  if (next) {
-    input = await commercialShotInput(film, next);
-  } else {
-    input = {
-      ...buildTalkingVideoMusicInput(),
-      prompt:
-        film.story.music +
-        ". Instrumental only, space for dialogue, no vocals.",
-    };
-  }
+  let request: FilmRequest = next
+    ? { model: next.model, input: await commercialShotInput(film, next) }
+    : filmMusicRequest(film);
+  if (request.music) film.launchMusic = request.music;
   if (convertCreditsToCents(filmCredits(film)) > (job.chargedCents ?? 0n))
     throw new Error("Commercial exceeds original quote");
   await checkpoint();
-  const outcome = await submitToQueue({
-    model,
-    input,
-    webhookUrl: webhookUrl(),
-  });
+  const send = () =>
+    submitToQueue({
+      model: request.model,
+      input: request.input,
+      webhookUrl: webhookUrl(),
+    });
+  let outcome = await send();
+  if (outcome.kind === "rejected" && request.model === LAUNCH_SCORE_ENDPOINT) {
+    // A refused score was never made: the film gets the clip instead.
+    warnLaunchScore(job.id, "fal refused the score's request");
+    request = filmMusicRequest(film, "refused");
+    if (request.music) film.launchMusic = request.music;
+    await checkpoint();
+    outcome = await send();
+  }
+  const { model } = request;
   if (outcome.kind === "uncertain") {
     const marked = await prisma.projectImageJob.updateMany({
       where,
@@ -4126,6 +4282,7 @@ async function finishCommercial(
       seconds: film.brief.durationSeconds,
       footage,
       music,
+      ...(film.launchMusic ? { asked: film.launchMusic } : {}),
       lease,
     });
     if (launched)
@@ -4141,12 +4298,18 @@ async function finishCommercial(
     {
       footage,
       music,
+      // A launch film's music is mastered to carry the film, not to sit under
+      // dialogue: the ordinary edit lays it below its usual bed.
+      ...(film.launchMusic ? { musicVolume: LAUNCH_MUSIC_IN_EDIT_VOLUME } : {}),
       words: settings.words,
       voice: await readAssetBytes(job.voiceBlobPathname),
     },
   );
   return { bytes, durationSeconds: film.brief.durationSeconds };
 }
+
+/** A launch film's music in the ordinary edit: half the edit's bed (0.3), about 6 dB under it. */
+const LAUNCH_MUSIC_IN_EDIT_VOLUME = 0.15;
 
 /** Writing and speaking a launch film's script, inside a commercial's preparation. */
 const LAUNCH_SCRIPT_BUDGET_MS = 120_000;
@@ -4453,6 +4616,7 @@ export async function advanceLaunchFilmJob(
       deadlineMs,
       maxUsd: getEnv().CMO_LAUNCH_FILM_MAX_USD,
       model: CREATIVE_HARNESS_MODEL_ID,
+      onBeat: getEnv().CMO_VIDEO_MUSIC === "on",
     });
     if (state?.failure === LAUNCH_NEVER_REACHED)
       warnLaunchFilm(job.id, LAUNCH_NEVER_REACHED);
@@ -4660,13 +4824,37 @@ async function recordLaunchOutcome(
   lease: string,
   launchFilm: LaunchOutcome & Record<string, unknown>,
 ): Promise<boolean> {
+  const music = launchMusicCost(job.settings);
   const written = await patchSettlementSettings(
     job.settings,
     { id: job.id, settleLeaseOwner: lease },
-    { launchFilm },
+    { launchFilm: { ...launchFilm, ...(music ? { music } : {}) } },
     { settleLeaseAt: new Date() },
   );
   return written.count > 0;
+}
+
+/**
+ * What the film's music cost at fal's list price, beside the director's spend.
+ * Every outcome carries it, so the film, the cut that failed and the ordinary
+ * edit all show it once.
+ */
+function launchMusicCost(settings: Prisma.JsonValue) {
+  const film = readSettingsRecord(settings).film;
+  const asked = launchMusicSchema.safeParse(
+    typeof film === "object" && film !== null && "launchMusic" in film
+      ? film.launchMusic
+      : undefined,
+  ).data;
+  if (!asked) return undefined;
+  return {
+    model:
+      asked.kind === "score"
+        ? LAUNCH_SCORE_ENDPOINT
+        : TALKING_VIDEO_MUSIC_ENDPOINT,
+    usd: asked.usd,
+    ...(asked.after ? { scoreWas: asked.after } : {}),
+  };
 }
 
 /**
@@ -4740,6 +4928,8 @@ async function cutLaunchFilm(
     seconds: number;
     footage: Partial<Record<Film["takes"][number]["name"], Uint8Array>>;
     music: Uint8Array;
+    /** What the film's music request was, from the film. */
+    asked?: LaunchMusic;
     lease: string;
   },
 ): Promise<Uint8Array | null> {
@@ -4761,6 +4951,7 @@ async function cutLaunchFilm(
       store.get(plan.voice),
     ]);
     if (!voice) throw new Error("The launch film's voice is missing");
+    let sound: Record<string, unknown> = { designed: false };
     const film = await assembleLaunchFilm({
       scenes: state.scenes,
       seconds: input.seconds,
@@ -4769,6 +4960,41 @@ async function cutLaunchFilm(
       takes: input.footage,
       voice,
       music: input.music,
+      ...(getEnv().CMO_VIDEO_MUSIC === "on"
+        ? {
+            sound: {
+              spans: launchSectionSpans(plan.script, plan.words),
+              ...(input.asked?.kind === "score" && input.asked.times
+                ? { score: input.asked.times }
+                : {}),
+              onPlan: (made) => {
+                sound = {
+                  designed: true,
+                  bpm: made.beat?.bpm,
+                  beatConfidence: made.beat?.confidence,
+                  fitted: made.fit !== null,
+                  onBars: made.fit?.bars ?? false,
+                  sounds: made.sounds.length,
+                  ...(made.score ? { score: made.score } : {}),
+                };
+              },
+              onFallback: (error) =>
+                recordCoreWarning(
+                  {
+                    operation: LAUNCH_FILM_OPERATION,
+                    imageJobs: [
+                      { id: job.id, failure: messageSafeErrorFields(error) },
+                    ],
+                  },
+                  {
+                    message: "A launch film got the plain music mix",
+                    why: "Measuring its music, making its sounds or mixing them threw",
+                    fix: "The film is delivered with the voice over the music as it came. If this repeats, cut the film again in the launch film lab (FILM_RECUT) and read the error.",
+                  },
+                ),
+            },
+          }
+        : {}),
       timeoutMs: LAUNCH_CUT_TIMEOUT_MS,
     });
     const delivered = {
@@ -4779,6 +5005,7 @@ async function cutLaunchFilm(
       framesRendered: state.framesRendered,
       renderMs: state.renderMs,
       cutMs: Date.now() - cutStartedAt,
+      sound,
     };
     // The review reads this record: without it the film is not delivered.
     if (!(await recordLaunchOutcome(job, input.lease, delivered)))
@@ -8065,7 +8292,7 @@ async function storeLiveMedia(
   // Asked before the music is downloaded and the takes are read: a commercial
   // waiting for its launch film is settled again every sweep.
   let launchReady: LaunchState | null = null;
-  if (film?.launch && job.model === TALKING_VIDEO_MUSIC_ENDPOINT) {
+  if (film?.launch && isFilmMusicModel(job.model)) {
     try {
       launchReady = await launchFilmToCut(job, lease);
     } catch (error) {
@@ -8105,7 +8332,7 @@ async function storeLiveMedia(
             job.kind === ProjectImageJobKind.TALKING_VIDEO
               ? LIMITS.IMAGE_STUDIO_MAX_TALKING_VIDEO_BYTES
               : LIMITS.IMAGE_STUDIO_MAX_VIDEO_BYTES,
-            short && (!film || job.model === TALKING_VIDEO_MUSIC_ENDPOINT)
+            short && (!film || isFilmMusicModel(job.model))
               ? "audio/wav"
               : "video/mp4",
           )
@@ -8317,7 +8544,7 @@ async function storeLiveMedia(
   let chargedCents = job.chargedCents;
   if (short && "bytes" in downloaded) {
     try {
-      if (film && job.model !== TALKING_VIDEO_MUSIC_ENDPOINT) {
+      if (film && !isFilmMusicModel(job.model)) {
         await continueCommercial(job, film, lease, downloaded.bytes);
         return false;
       }
@@ -8354,10 +8581,7 @@ async function storeLiveMedia(
       // Its music alone is no short. Nothing is delivered, so nothing is charged.
       const commercialDiagnostic = film
         ? {
-            stage:
-              job.model === TALKING_VIDEO_MUSIC_ENDPOINT
-                ? "finish"
-                : "continue",
+            stage: isFilmMusicModel(job.model) ? "finish" : "continue",
             code: classifyCommercialErrorCode(error),
             takeName: film.takes.at(-1)?.name ?? null,
             takeCount: film.takes.length,

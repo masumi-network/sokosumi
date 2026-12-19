@@ -44,7 +44,6 @@ import {
   parseMarketingPlan,
 } from "@/services/marketing-strategy.service";
 import { renderNewsletterIssuePreview } from "@/services/newsletter-issues.service";
-import { getProjectAdCampaignDetails } from "@/services/project-ad-accounts.service";
 import { finalizeProjectSocialConnection } from "@/services/project-social-connections.service";
 import { scheduleSocialAccountRefresh } from "@/services/social-account-sync";
 
@@ -423,61 +422,6 @@ type ApprovalCheckFailure = {
   message: string;
 };
 
-type GoogleCampaignDetails = Awaited<
-  ReturnType<typeof getProjectAdCampaignDetails>
->;
-
-/**
- * Everything a paused Google campaign would run with, one line each: where and
- * when it shows, what it says and where it leads. Sorted, and without Google's
- * own review states, so only a change someone made voids an approval link.
- */
-function googleCampaignLines(
-  details: GoogleCampaignDetails,
-  ad: NonNullable<GoogleCampaignDetails["ad"]>,
-): string[] {
-  const sorted = (lines: string[]) => [...lines].sort();
-  const texts = ad.search ?? ad.display;
-  const { locations, languages } = details.targeting;
-  const path = [ad.search?.path1, ad.search?.path2].filter(Boolean).join("/");
-  return [
-    `Countries: ${sorted(locations.map((place) => place.canonicalName)).join("; ") || "all countries"}`,
-    `Languages: ${sorted(languages.map((language) => language.name)).join(", ") || "all languages"}`,
-    `Starts: ${details.campaign.startDate ?? "when you approve"}`,
-    `Ends: ${details.campaign.endDate ?? "no end date"}`,
-    `Landing page: ${ad.finalUrl || "none"}`,
-    ...(path ? [`Shown address ends with: /${path}`] : []),
-    ...(ad.display
-      ? [
-          `Business name: ${ad.display.businessName}`,
-          `Long headline: ${ad.display.longHeadline}`,
-        ]
-      : []),
-    ...sorted((texts?.headlines ?? []).map((line) => `Headline: ${line}`)),
-    ...sorted(
-      (texts?.descriptions ?? []).map((line) => `Description: ${line}`),
-    ),
-    ...sorted(
-      (ad.display?.images ?? []).map(
-        (image) =>
-          `Image (${image.role}, ${image.width}x${image.height}): ${image.assetId}`,
-      ),
-    ),
-    ...sorted(
-      details.keywords.map(
-        (keyword) =>
-          `Keyword (${keyword.matchType}, ${keyword.status}): ${keyword.text}`,
-      ),
-    ),
-    ...sorted(
-      details.sitelinks.map(
-        (link) => `Sitelink: ${link.text} -> ${link.finalUrl}`,
-      ),
-    ),
-    ...sorted(details.callouts.map((callout) => `Callout: ${callout.text}`)),
-  ];
-}
-
 /** Everything a person approves when resuming a campaign, with its digest. */
 export interface AdResumeApprovalSnapshot {
   ok: true;
@@ -527,6 +471,22 @@ export async function readAdResumeApprovalSnapshot(
         "This campaign was removed or is already active/ended. Close this tab and ask your agent to check its current status.",
     };
   }
+  /**
+   * A Google approval link would need everything a paused campaign would run
+   * with, one line each: where and when it shows, what it says and where it
+   * leads. Those lines would need sorting and exclusion of Google's own review
+   * states, so only a change someone made would void the link. Managed reporting
+   * lacks that full creative snapshot. Keep approval in CMO.
+   */
+  if (entry.account.provider !== "meta_ads") {
+    return {
+      ok: false,
+      title: "Review in CMO",
+      heading: "Open Google Ads in CMO",
+      message:
+        "Review and resume this managed Google campaign on the Ads page in CMO.",
+    };
+  }
   const { metaPack } = await assertCmoAdCampaignLaunchable({
     cuso,
     account: entry.account,
@@ -534,38 +494,23 @@ export async function readAdResumeApprovalSnapshot(
   });
   const currency = entry.account.currency.toUpperCase();
   const dailyBudget = campaign.dailyBudget ?? 0;
-  let creativeLines: string[];
-  if (metaPack) {
-    const { preview } = metaPack;
-    creativeLines = [
-      `Headline: ${preview.headline}`,
-      `Text: ${preview.primary}`,
-      `Description: ${preview.description}`,
-      `Button: ${preview.button}`,
-      `Landing page: ${preview.url}`,
-      `Media: ${preview.media.kind}`,
-      `Audience: ${preview.country}, ${preview.language}`,
-    ];
-  } else {
-    const details = await getProjectAdCampaignDetails({
-      projectId: cuso.projectId,
-      workspaceId: cuso.workspaceId,
-      accountId: entry.account.id,
-      campaignId: campaign.id,
-      range: "LAST_7_DAYS",
-    });
-    const { ad } = details;
-    if (!ad) {
-      return {
-        ok: false,
-        title: "Campaign cannot be approved here",
-        heading: "This campaign cannot be shown in full",
-        message:
-          "The campaign has no ad or more than one, so this page cannot show everything that would run. Start it in Google Ads or on app.cmo.xyz.",
-      };
-    }
-    creativeLines = googleCampaignLines(details, ad);
-  }
+  if (!metaPack)
+    return {
+      ok: false,
+      title: "Campaign unavailable",
+      heading: "Cannot verify the ad",
+      message: "Review the campaign in Meta Ads Manager.",
+    };
+  const { preview } = metaPack;
+  const creativeLines = [
+    `Headline: ${preview.headline}`,
+    `Text: ${preview.primary}`,
+    `Description: ${preview.description}`,
+    `Button: ${preview.button}`,
+    `Landing page: ${preview.url}`,
+    `Media: ${preview.media.kind}`,
+    `Audience: ${preview.country}, ${preview.language}`,
+  ];
   return {
     ok: true,
     accountId: entry.account.id,
@@ -1173,7 +1118,7 @@ async function verifyPendingAdResume(
       title: "Campaign changed",
       heading: "Campaign changed since this link was created",
       message:
-        "The campaign's name, daily budget, countries, languages, dates, keywords, ad texts, images or landing page changed. Close this tab and ask your agent for a fresh approval link.",
+        "The campaign's name, daily budget, audience, creative or landing page changed. Close this tab and ask your agent for a fresh approval link.",
     };
   }
   return snapshot;

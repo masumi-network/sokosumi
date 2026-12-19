@@ -2,8 +2,12 @@ import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  applyPolarSubscriptionFreeMonth,
+  changePolarAdUnits,
   changePolarSubscriptionPlan,
   clearPolarPendingPlanChange,
+  convertPolarAdPlan,
+  createPolarAdCheckout,
   createPolarCheckout,
   createPolarCustomerPortalUrl,
   ensurePolarOrganizationCustomer,
@@ -132,6 +136,45 @@ describe("createPolarCheckout", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("sets a fixed exclusive-tax USD ad price without changing the catalog or enabling discounts", async () => {
+    const fetchMock = vi.fn(async (..._request: Parameters<typeof fetch>) =>
+      Response.json({
+        id: "checkout",
+        url: "https://polar.example/checkout/1",
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const checkout = await createPolarAdCheckout({
+      customerId: input.customerId,
+      customerEmail: input.customerEmail,
+      metadata: input.metadata,
+      returnUrl: input.returnUrl,
+      backUrl: input.backUrl,
+      productId: "ads",
+      amountCents: 5001,
+    });
+    expect(checkout.id).toBe("checkout");
+    const [request, init] = fetchMock.mock.calls[0] ?? [];
+    const sent =
+      request instanceof Request ? request : new Request(request!, init);
+    await expect(sent.json()).resolves.toMatchObject({
+      products: ["ads"],
+      currency: "usd",
+      prices: {
+        ads: [
+          {
+            amount_type: "fixed",
+            price_currency: "usd",
+            price_amount: 5001,
+            tax_behavior: "exclusive",
+          },
+        ],
+      },
+      allow_discount_codes: false,
+      allow_trial: false,
+    });
   });
 
   it("answers 503 without configuration", async () => {
@@ -517,6 +560,51 @@ describe("plan changes and the customer portal", () => {
     vi.unstubAllGlobals();
   });
 
+  it("locks the reviewed quantity at checkout and defers ad changes to renewal", async () => {
+    const fetchMock = polarAnswers(
+      [200, { url: "https://polar.example/checkout" }],
+      [200, {}],
+      [200, {}],
+    );
+    await createPolarCheckout({
+      productIds: ["combo"],
+      units: 376,
+      customerId: "cus_1",
+      customerEmail: "payer@acme.io",
+      metadata: {},
+      returnUrl: "https://cmo.xyz",
+      backUrl: "https://cmo.xyz",
+      allowDiscountCodes: false,
+    });
+    await convertPolarAdPlan("sub_1", "combo");
+    await changePolarAdUnits("sub_1", 1);
+    const sent = await requests(fetchMock);
+    expect(sent[0]?.body).toMatchObject({
+      units: 376,
+      min_units: 376,
+      max_units: 376,
+      allow_trial: false,
+      allow_discount_codes: false,
+    });
+    expect(sent[1]?.body).toEqual({
+      product_id: "combo",
+      proration_behavior: "prorate",
+    });
+    expect(sent[2]?.body).toEqual({
+      units: 1,
+      proration_behavior: "next_period",
+    });
+  });
+  it("keeps a referral discount off a combined marketing invoice", async () => {
+    const fetchMock = polarAnswers([
+      200,
+      { product: { metadata: { kind: "ad-plan" } } },
+    ]);
+    expect(await applyPolarSubscriptionFreeMonth("sub_1", "FREEMONTH")).toBe(
+      false,
+    );
+    expect((await requests(fetchMock)).map((r) => r.method)).toEqual(["GET"]);
+  });
   it("schedules a downgrade for the next period", async () => {
     const fetchMock = polarAnswers([200, {}]);
 

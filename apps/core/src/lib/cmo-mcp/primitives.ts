@@ -44,13 +44,13 @@ import {
   googleCampaignSpecSchema,
 } from "@/schemas/project-ad-account.schema";
 import { SOCIAL_POST_STATUSES } from "@/schemas/social-post.schema";
+import { dailyAdBudget } from "@/services/cmo-ad-budget.service";
 import {
   cmoAdReviews,
   decideCmoAdChange,
 } from "@/services/cmo-ad-tuning.service";
 import {
   createCmoMetaCampaign,
-  dailyAdBudget,
   listCmoAdCampaigns,
   requireAdsOwner,
   setCmoAdCampaignStatus,
@@ -103,8 +103,7 @@ import {
 } from "@/services/newsletter-issues.service";
 import {
   createProjectAdCampaign,
-  editProjectAdCampaign,
-  getProjectAdCampaignDetails,
+  requireActiveAdAccount,
   updateProjectAdCampaign,
 } from "@/services/project-ad-accounts.service";
 import {
@@ -1204,7 +1203,7 @@ export function registerCmoMcpPrimitivesSurface(
       title:
         "Read ad accounts, campaigns, campaign details, and search reviews",
       description:
-        "Inspects connected Google/Meta ad accounts, live/paused campaigns, strategy daily budget headroom, full Google campaign specs, or weekly search optimization proposals.",
+        "Reads managed Google and connected Meta campaigns, daily budget headroom, campaign results and weekly Search reviews. Campaign details include reported metrics only.",
       inputSchema: z.object({
         projectId: z.string().uuid(),
         view: z
@@ -1220,9 +1219,7 @@ export function registerCmoMcpPrimitivesSurface(
           .string()
           .min(1)
           .optional()
-          .describe(
-            "Google campaign ID (required for view='campaign_details').",
-          ),
+          .describe("Campaign ID (required for view='campaign_details')."),
       }),
       annotations: {
         title:
@@ -1270,13 +1267,25 @@ export function registerCmoMcpPrimitivesSurface(
               "accountId and campaignId are required when view is 'campaign_details'.",
             );
           }
-          const details = await getProjectAdCampaignDetails({
+          const accounts = await listCmoAdCampaigns({
+            userId: caller.userId,
             projectId: cuso.projectId,
-            workspaceId: cuso.workspaceId,
-            accountId: args.accountId,
-            campaignId: args.campaignId,
             range: args.range,
           });
+          const entry = accounts.find(
+            (row) => row.account.id === args.accountId,
+          );
+          if (entry?.failed)
+            return errorToolResult(
+              "conflict",
+              "Campaign results are temporarily unavailable.",
+            );
+          const campaign = entry?.campaigns.find(
+            (row) => row.id === args.campaignId,
+          );
+          if (!entry || !campaign)
+            throw new CmoNotFoundError("Campaign not found");
+          const details = { account: entry.account, campaign };
           return jsonToolResult({
             projectId: cuso.projectId,
             view: "campaign_details",
@@ -1304,7 +1313,7 @@ export function registerCmoMcpPrimitivesSurface(
       title:
         "Manage paused ad campaigns, pause active spend, or request approval",
       description:
-        "Creates PAUSED campaigns, edits PAUSED campaigns (one change per call), pauses active campaigns, dismisses search proposals, or mints single-use human approval links to resume spend or apply search tuning (ADR 0077).",
+        "Pauses Google or Meta campaigns. For Meta only, creates paused campaigns, edits a paused budget or requests a single-use resume approval link. Manage Google Ads setup, launch and resume in CMO.",
       inputSchema: z.object({
         projectId: z.string().uuid(),
         action: z.enum([
@@ -1360,6 +1369,12 @@ export function registerCmoMcpPrimitivesSurface(
           projectId: cuso.projectId,
         });
 
+        if (args.google || args.googleEdit) {
+          return errorToolResult(
+            "invalid_input",
+            "Manage Google Ads in CMO. Only Meta campaigns can be created or edited here.",
+          );
+        }
         if (args.action === "create_paused") {
           if (args.entryId) {
             if (
@@ -1394,6 +1409,11 @@ export function registerCmoMcpPrimitivesSurface(
               "accountId, name, and dailyBudget are required for action='create_paused'.",
             );
           }
+          if (!args.objective)
+            return errorToolResult(
+              "invalid_input",
+              "Choose a Meta objective or create the Google ad in CMO.",
+            );
           const { organizationId } = await cmoPayer(cuso);
           const created = await createProjectAdCampaign({
             projectId: cuso.projectId,
@@ -1403,8 +1423,7 @@ export function registerCmoMcpPrimitivesSurface(
             organizationId,
             name: args.name,
             dailyBudget: args.dailyBudget,
-            ...(args.objective ? { objective: args.objective } : {}),
-            ...(args.google ? { google: args.google } : {}),
+            objective: args.objective,
           });
           return jsonToolResult({
             projectId: cuso.projectId,
@@ -1424,42 +1443,23 @@ export function registerCmoMcpPrimitivesSurface(
               "accountId and campaignId are required for action='update_paused'.",
             );
           }
-          if (args.googleEdit) {
-            if (!args.name || args.dailyBudget === undefined) {
-              return errorToolResult(
-                "invalid_input",
-                "name and dailyBudget are required alongside googleEdit.",
-              );
-            }
-            const { organizationId } = await cmoPayer(cuso);
-            await editProjectAdCampaign({
-              projectId: cuso.projectId,
-              workspaceId: cuso.workspaceId,
-              accountId: args.accountId,
-              campaignId: args.campaignId,
-              userId: caller.userId,
-              organizationId,
-              name: args.name,
-              dailyBudget: args.dailyBudget,
-              google: args.googleEdit,
-              onlyWhilePaused: true,
-            });
-            return jsonToolResult({
-              projectId: cuso.projectId,
-              action: "update_paused",
-              accountId: args.accountId,
-              campaignId: args.campaignId,
-              onlyWhilePaused: true,
-              updated: true,
-            });
-          }
-
           if (args.dailyBudget === undefined) {
             return errorToolResult(
               "invalid_input",
-              "Provide either dailyBudget (budget update) or googleEdit + name + dailyBudget while paused.",
+              "Provide a dailyBudget for the paused Meta campaign.",
             );
           }
+          await requireActiveAdAccount(
+            {
+              projectId: cuso.projectId,
+              workspaceId: cuso.workspaceId,
+              accountId: args.accountId,
+            },
+            {
+              provider: "meta_ads",
+              notFound: "Only paused Meta campaigns can be edited here.",
+            },
+          );
           await updateProjectAdCampaign({
             projectId: cuso.projectId,
             workspaceId: cuso.workspaceId,
@@ -1562,7 +1562,7 @@ export function registerCmoMcpPrimitivesSurface(
             approvalUrl: link.approvalUrl,
             expiresAt: link.expiresAt,
             instructions:
-              "Send approvalUrl directly to the human owner. The page shows the campaign's budget, keywords, ad texts and landing page; any change to them before approval voids the link (ADR 0077).",
+              "Send approvalUrl directly to the human owner. The page shows the Meta campaign's budget, audience, ad texts and landing page; any change to them before approval voids the link (ADR 0077).",
           });
         }
 

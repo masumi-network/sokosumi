@@ -30,6 +30,7 @@ const forProject = Object.fromEntries(
     "chooseCmoAdAccountForProject",
     "confirmCmoBrandBrainForProject",
     "connectCmoAdsForProject",
+    "manageCmoGoogleAds",
     "connectCmoMeasurementForProject",
     "disconnectCmoSocialConnectionForProject",
     "finalizeCmoAdsForProject",
@@ -126,6 +127,7 @@ const {
   approveStrategy,
   chooseAdAccount,
   connectAds,
+  managedGoogleAds,
   connectMeasurement,
   finalizeAds,
   finalizeMeasurement,
@@ -984,9 +986,14 @@ describe("the Cuso on screen", () => {
     ],
     [
       "connectAds",
-      () => connectAds("project-2", "google_ads", "app"),
+      () => connectAds("project-2", "meta_ads", "app"),
       "connectCmoAdsForProject",
-      { provider: "google_ads" },
+      { provider: "meta_ads" },
+    ],
+    [
+      "managedGoogleAds",
+      () => managedGoogleAds("project-2", { action: "refresh" }),
+      "manageCmoGoogleAds",
     ],
     [
       "finalizeAds",

@@ -5,6 +5,7 @@ import { generatedAds } from "../../lib/ads";
 import { AGENT_NAME } from "../../lib/agent";
 import type { View } from "../../lib/views";
 import { type AdActions, money, WeeklySearch } from "../ads";
+import { ManagedGoogle } from "../managed-google";
 import { AdEntries } from "./ad-entries";
 import { AdsPanel } from "./ads-panel";
 import { PageLead } from "./page-lead";
@@ -64,6 +65,10 @@ export function AdsPage({
             </p>
           )}
         </section>
+        <ManagedGoogle
+          overview={overview}
+          managedGoogleAds={actions.managedGoogleAds}
+        />
         <AdsPanel
           overview={overview}
           actions={actions}

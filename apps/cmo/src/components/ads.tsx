@@ -14,6 +14,7 @@ import { useEventListener } from "../hooks/effects/use-event-listener";
 import { useLoaded } from "../hooks/effects/use-loaded";
 import { channelKey } from "../lib/channels";
 import { adsReturnErrorFromCode } from "../lib/connect-return";
+import type { ManagedGoogleAds } from "../lib/managed-google";
 import { SubmitButton } from "./submit-button";
 
 type Entry = NonNullable<CmoOverview["strategy"]>["calendar"][number];
@@ -24,6 +25,7 @@ export type CreateMetaCampaignInput =
   CreateCmoMetaCampaignForProjectData["body"];
 /** What CMO's server does for ads (Sokosumi's Ads beta). */
 export interface AdActions {
+  managedGoogleAds?: ManagedGoogleAds;
   connectAds: (
     provider: AdProvider,
     from: "onboarding" | "app",
@@ -164,12 +166,14 @@ export function SearchAdControl({
       {!overview.viewerCanApprove ? (
         <p className="note">An owner or admin launches ads.</p>
       ) : !googleConnected ? (
-        <p className="note">Connect Google Ads in Channels to launch it.</p>
+        <p className="note">Set up Google ads in Channels before launching.</p>
       ) : !entry.adCampaign && !overview.approvedStrategy?.ads?.monthly ? (
         <p className="note">Approve a strategy with an ad budget to launch.</p>
       ) : entry.adCampaign ? (
         <div className="ads-actions">
-          <span className="note">Launched in Google Ads.</span>
+          <span className="note">
+            Saved in Google Ads. Check Ads for its current status.
+          </span>
           <button
             type="button"
             className="button button-ghost button-small"
@@ -209,7 +213,9 @@ export function SearchAdControl({
             Launch ad
           </button>
           <span className="note">
-            Starts spending from your strategy's ad budget.
+            Uses your marketing balance after review. We reserve up to twice the
+            average daily budget per day, through the funded end date or month
+            end.
           </span>
         </div>
       )}
@@ -530,9 +536,11 @@ export function WeeklySearch({
               : ""}
           </p>
           <p className="note">
-            {r.costPerQualifiedLead === null
-              ? "Google reported no qualified leads."
-              : `${r.qualifiedLeads} qualified ${r.qualifiedLeads === 1 ? "lead" : "leads"} · ${money(r.costPerQualifiedLead, r.currency)} each`}
+            {r.qualifiedLeads === null
+              ? "Qualified lead data is unavailable."
+              : r.costPerQualifiedLead === null
+                ? "Google reported no qualified leads."
+                : `${r.qualifiedLeads} qualified ${r.qualifiedLeads === 1 ? "lead" : "leads"} · ${money(r.costPerQualifiedLead, r.currency)} each`}
           </p>
           {r.proposals.length === 0 ? (
             <p className="note">No changes suggested this week.</p>

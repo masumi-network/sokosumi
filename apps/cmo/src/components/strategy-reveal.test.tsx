@@ -221,3 +221,17 @@ it("says what Cuso does for the owner's site, which is never on the calendar", a
   );
   expect(html).toContain("You put them on your site.");
 });
+
+it("links the SEO page only where the app has one to open", async () => {
+  const { richPlan } = await import("../test-fixtures/onboarding");
+  const { ChannelPlan } = await import("./strategy-reveal");
+  const linked = renderToStaticMarkup(
+    <ChannelPlan strategy={richPlan} seoHref="/p/acme/seo" />,
+  );
+  expect(linked).toContain(
+    '<a class="ob-link" href="/p/acme/seo">SEO page</a>',
+  );
+  const plain = renderToStaticMarkup(<ChannelPlan strategy={richPlan} />);
+  expect(plain).toContain("SEO page");
+  expect(plain).not.toContain("ob-link");
+});

@@ -107,6 +107,13 @@ const plan: Plan = {
     { channel: "facebook", cadence: "1 a week" },
     { channel: "newsletter", cadence: "1 a month" },
   ],
+  // This plan posts on Facebook, so the channel it leaves out is another one.
+  leftOut: [
+    {
+      channel: "tiktok",
+      why: "Product teams do not look for software vendors on TikTok.",
+    },
+  ],
   calendar,
   questions: [],
 };

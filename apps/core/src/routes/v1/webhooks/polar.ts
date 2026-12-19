@@ -5,6 +5,12 @@ import { forbidden, serviceUnavailable } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { accepted, ok } from "@/helpers/response";
 import { defaultValidationHook } from "@/lib/hono";
+import {
+  disputeAdOrder,
+  grantAdPurchase,
+  isAdPurchase,
+  reverseAdOrder,
+} from "@/services/cmo-ad-payment.service";
 import { handlePolarTopUpPaid } from "@/services/cmo-top-up.service";
 import { reportPolarEventToGa4 } from "@/services/ga4-measurement.service";
 import {
@@ -58,6 +64,10 @@ app.openapi(route, async (c) => {
   if (event.type === "order.paid") {
     // A one-time purchase is a Project top-up; a plan change has its own
     // grant; every other order is a plan's month.
+    if (isAdPurchase(event.data)) {
+      await grantAdPurchase(event.data, new Date(event.timestamp));
+      return ok(c, { received: true });
+    }
     if (event.data.billing_reason === "purchase") {
       await handlePolarTopUpPaid(event);
     } else if (event.data.billing_reason === "subscription_update") {
@@ -66,7 +76,20 @@ app.openapi(route, async (c) => {
       await handlePolarOrderPaid(event);
     }
   } else if (event.type === "order.refunded") {
+    if (isAdPurchase(event.data)) {
+      await reverseAdOrder(event.data, new Date(event.timestamp));
+      return ok(c, { received: true });
+    }
     await handlePolarOrderRefunded(event);
+    // A refund can outlive the product and its metadata. Match by the stored order ID.
+    await reverseAdOrder(event.data, new Date(event.timestamp));
+  } else if (
+    event.type === "dispute.created" ||
+    event.type === "dispute.updated"
+  ) {
+    if (event.data.status !== "won")
+      await disputeAdOrder(event.data.order_id, new Date(event.timestamp));
+    return ok(c, { received: true });
   } else if (isPolarSubscriptionEvent(event)) {
     await handlePolarSubscriptionEvent(event);
   } else {

@@ -2354,6 +2354,10 @@ export function socialPostNotSent(post: {
   if (post.status === "SCHEDULED" && PAUSED_ERROR.test(error)) {
     return `${network} paused our posting for now; Cuso will try again.`;
   }
+  // Held by the publisher while the account's sign-in is gone at the network.
+  if (post.status === "SCHEDULED" && /needs reconnecting/i.test(error)) {
+    return `${network} needs reconnecting in Channels. This post goes out after you reconnect.`;
+  }
   if (post.status === "MISSED") return "It missed its time.";
   if (post.status !== "FAILED") return null;
   if (PAUSED_ERROR.test(error)) {

@@ -82835,6 +82835,17 @@ export const CmoCommercialSchema = {
                 }
             ]
         },
+        caption: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The caption Cuso posts this commercial with, from its own script: the problem sentence and the call to action. Null before the script exists.'
+        },
         videoUrl: {
             anyOf: [
                 {
@@ -82909,6 +82920,7 @@ export const CmoCommercialSchema = {
         'title',
         'angle',
         'pillar',
+        'caption',
         'videoUrl',
         'posterUrl',
         'durationSeconds',
@@ -83982,6 +83994,11 @@ export const CmoOnboardingRequestSchema = {
 export const CmoSubscriptionPlanSchema = {
     type: 'object',
     properties: {
+        maxAdBudgetCents: {
+            type: 'integer',
+            exclusiveMinimum: 0,
+            description: 'Maximum optional monthly Google Ads budget in USD cents. Choose whole dollars.'
+        },
         tier: {
             type: 'string',
             minLength: 1,
@@ -84158,7 +84175,28 @@ export const CmoAdCampaignsSchema = {
                     campaigns: {
                         type: 'array',
                         items: {
-                            $ref: '#/components/schemas/AdCampaign'
+                            allOf: [
+                                {
+                                    $ref: '#/components/schemas/AdCampaign'
+                                },
+                                {
+                                    type: 'object',
+                                    properties: {
+                                        reviewStatus: {
+                                            type: [
+                                                'string',
+                                                'null'
+                                            ]
+                                        },
+                                        endDate: {
+                                            type: [
+                                                'string',
+                                                'null'
+                                            ]
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     failed: {
@@ -84201,6 +84239,529 @@ export const CmoAdsFinalizedSchema = {
     },
     required: [
         'state'
+    ]
+} as const;
+
+export const CmoManagedGoogleStateSchema = {
+    type: 'object',
+    properties: {
+        status: {
+            type: 'string',
+            enum: [
+                'new',
+                'email',
+                'pending',
+                'info',
+                'rejected',
+                'approved',
+                'capacity',
+                'provisioning',
+                'documents',
+                'google',
+                'ready',
+                'paused',
+                'closed',
+                'failed',
+                'upload'
+            ]
+        },
+        message: {
+            type: 'string'
+        },
+        budgetPaused: {
+            type: 'boolean'
+        },
+        question: {
+            type: 'string'
+        },
+        email: {
+            type: 'string'
+        },
+        deadline: {
+            type: 'string'
+        },
+        link: {
+            type: 'string',
+            format: 'uri'
+        },
+        needs: {
+            type: 'array',
+            items: {
+                type: 'string',
+                enum: [
+                    'representative_id',
+                    'registration_document'
+                ]
+            }
+        },
+        upload: {
+            type: 'object',
+            properties: {
+                url: {
+                    type: 'string',
+                    format: 'uri'
+                },
+                token: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 1024
+                },
+                maxBytes: {
+                    type: 'integer',
+                    exclusiveMinimum: 0
+                }
+            },
+            required: [
+                'url',
+                'token',
+                'maxBytes'
+            ]
+        },
+        renewal: {
+            type: 'object',
+            properties: {
+                currentCents: {
+                    type: 'integer'
+                },
+                nextCents: {
+                    type: 'integer'
+                },
+                planCents: {
+                    type: 'integer'
+                },
+                renewsAt: {
+                    type: 'string'
+                },
+                maxAdBudgetCents: {
+                    type: 'integer'
+                }
+            },
+            required: [
+                'currentCents',
+                'nextCents',
+                'planCents',
+                'renewsAt',
+                'maxAdBudgetCents'
+            ]
+        },
+        extrasEnabled: {
+            type: 'boolean'
+        },
+        tracking: {
+            type: 'boolean'
+        },
+        monthlyCapCents: {
+            type: [
+                'integer',
+                'null'
+            ]
+        },
+        checkoutUrl: {
+            type: 'string',
+            format: 'uri'
+        },
+        funding: {
+            type: 'object',
+            properties: {
+                balanceCents: {
+                    type: 'integer'
+                },
+                reservedCents: {
+                    type: 'integer'
+                },
+                availableCents: {
+                    type: 'integer'
+                },
+                spendCents: {
+                    type: 'integer'
+                },
+                holdReason: {
+                    type: [
+                        'string',
+                        'null'
+                    ]
+                },
+                updatedAt: {
+                    type: 'string'
+                }
+            },
+            required: [
+                'balanceCents',
+                'reservedCents',
+                'availableCents',
+                'spendCents',
+                'holdReason',
+                'updatedAt'
+            ]
+        }
+    },
+    required: [
+        'status',
+        'tracking',
+        'monthlyCapCents'
+    ]
+} as const;
+
+export const CmoManagedGoogleActionSchema = {
+    oneOf: [
+        {
+            type: 'object',
+            properties: {
+                action: {
+                    type: 'string',
+                    enum: [
+                        'refresh'
+                    ]
+                }
+            },
+            required: [
+                'action'
+            ],
+            additionalProperties: false
+        },
+        {
+            type: 'object',
+            properties: {
+                action: {
+                    type: 'string',
+                    enum: [
+                        'open'
+                    ]
+                }
+            },
+            required: [
+                'action'
+            ],
+            additionalProperties: false
+        },
+        {
+            type: 'object',
+            properties: {
+                action: {
+                    type: 'string',
+                    enum: [
+                        'resend'
+                    ]
+                }
+            },
+            required: [
+                'action'
+            ],
+            additionalProperties: false
+        },
+        {
+            type: 'object',
+            properties: {
+                action: {
+                    type: 'string',
+                    enum: [
+                        'email'
+                    ]
+                },
+                contactEmail: {
+                    type: 'string',
+                    maxLength: 254,
+                    format: 'email'
+                }
+            },
+            required: [
+                'action',
+                'contactEmail'
+            ],
+            additionalProperties: false
+        },
+        {
+            type: 'object',
+            properties: {
+                action: {
+                    type: 'string',
+                    enum: [
+                        'verify'
+                    ]
+                },
+                code: {
+                    type: 'string',
+                    pattern: '^\\d{6}$'
+                }
+            },
+            required: [
+                'action',
+                'code'
+            ],
+            additionalProperties: false
+        },
+        {
+            type: 'object',
+            properties: {
+                action: {
+                    type: 'string',
+                    enum: [
+                        'upload'
+                    ]
+                },
+                contentType: {
+                    type: 'string',
+                    enum: [
+                        'application/pdf',
+                        'image/jpeg',
+                        'image/png'
+                    ]
+                }
+            },
+            required: [
+                'action',
+                'contentType'
+            ],
+            additionalProperties: false
+        },
+        {
+            type: 'object',
+            properties: {
+                action: {
+                    type: 'string',
+                    enum: [
+                        'apply'
+                    ]
+                },
+                entityType: {
+                    type: 'string',
+                    enum: [
+                        'business',
+                        'individual'
+                    ]
+                },
+                legalName: {
+                    type: 'string',
+                    minLength: 2,
+                    maxLength: 200
+                },
+                country: {
+                    type: 'string',
+                    pattern: '^[A-Z]{2}$'
+                },
+                industry: {
+                    type: 'string',
+                    enum: [
+                        'ecommerce',
+                        'software',
+                        'agency',
+                        'professional_services',
+                        'education',
+                        'hospitality',
+                        'local_services',
+                        'media',
+                        'real_estate',
+                        'nonprofit',
+                        'other'
+                    ]
+                },
+                vatId: {
+                    type: 'string',
+                    minLength: 4,
+                    maxLength: 40
+                },
+                contactName: {
+                    type: 'string',
+                    minLength: 2,
+                    maxLength: 120
+                },
+                contactEmail: {
+                    type: 'string',
+                    maxLength: 254,
+                    format: 'email'
+                },
+                registeredAddress: {
+                    type: 'string',
+                    minLength: 10,
+                    maxLength: 500
+                },
+                registrationDocument: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 1024
+                },
+                taxCertificate: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 1024
+                },
+                acceptFee: {
+                    type: 'boolean',
+                    enum: [
+                        true
+                    ]
+                }
+            },
+            required: [
+                'action',
+                'entityType',
+                'legalName',
+                'country',
+                'industry',
+                'contactName',
+                'contactEmail',
+                'acceptFee'
+            ],
+            additionalProperties: false
+        },
+        {
+            type: 'object',
+            properties: {
+                action: {
+                    type: 'string',
+                    enum: [
+                        'answer'
+                    ]
+                },
+                question: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 128
+                },
+                note: {
+                    type: 'string',
+                    minLength: 2,
+                    maxLength: 2000
+                },
+                documents: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 1024
+                    },
+                    maxItems: 3
+                }
+            },
+            required: [
+                'action',
+                'question',
+                'note'
+            ],
+            additionalProperties: false
+        },
+        {
+            type: 'object',
+            properties: {
+                action: {
+                    type: 'string',
+                    enum: [
+                        'documents'
+                    ]
+                },
+                registeredAddress: {
+                    type: 'string',
+                    minLength: 10,
+                    maxLength: 500
+                },
+                registrationDocument: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 1024
+                },
+                representativeId: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 1024
+                }
+            },
+            required: [
+                'action'
+            ],
+            additionalProperties: false
+        },
+        {
+            type: 'object',
+            properties: {
+                action: {
+                    type: 'string',
+                    enum: [
+                        'renewal'
+                    ]
+                },
+                amountCents: {
+                    type: 'integer',
+                    minimum: 0,
+                    maximum: 250000
+                }
+            },
+            required: [
+                'action',
+                'amountCents'
+            ],
+            additionalProperties: false
+        },
+        {
+            type: 'object',
+            properties: {
+                action: {
+                    type: 'string',
+                    enum: [
+                        'tracking'
+                    ]
+                },
+                enabled: {
+                    type: 'boolean'
+                }
+            },
+            required: [
+                'action',
+                'enabled'
+            ],
+            additionalProperties: false
+        },
+        {
+            type: 'object',
+            properties: {
+                action: {
+                    type: 'string',
+                    enum: [
+                        'limit'
+                    ]
+                },
+                monthlyCapCents: {
+                    type: 'integer',
+                    minimum: 100,
+                    maximum: 100000000
+                }
+            },
+            required: [
+                'action',
+                'monthlyCapCents'
+            ],
+            additionalProperties: false
+        },
+        {
+            type: 'object',
+            properties: {
+                action: {
+                    type: 'string',
+                    enum: [
+                        'checkout'
+                    ]
+                },
+                requestId: {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                amountCents: {
+                    type: 'integer',
+                    minimum: 100,
+                    maximum: 99999999
+                },
+                returnUrl: {
+                    type: 'string',
+                    format: 'uri'
+                }
+            },
+            required: [
+                'action',
+                'requestId',
+                'amountCents',
+                'returnUrl'
+            ],
+            additionalProperties: false
+        }
     ]
 } as const;
 
@@ -84390,7 +84951,10 @@ export const CmoAdReviewsSchema = {
                         exclusiveMinimum: 0
                     },
                     qualifiedLeads: {
-                        type: 'number'
+                        type: [
+                            'number',
+                            'null'
+                        ]
                     },
                     costPerQualifiedLead: {
                         type: [

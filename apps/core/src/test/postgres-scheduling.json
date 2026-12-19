@@ -87,6 +87,7 @@
     "src/services/competitors.postgres.test.ts",
     "src/services/contact-capture.postgres.test.ts",
     "src/services/contact-companies.postgres.test.ts",
+    "src/services/contact-search-path.postgres.test.ts",
     "src/services/contact-search.postgres.test.ts",
     "src/services/contact-suggestions.postgres.test.ts",
     "src/services/contacts.postgres.test.ts",
