@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { useSeoAskButtonToastOffset } from "@/hooks/effects/use-seo-ask-button-toast-offset";
-import { SeoAgentOrb } from "./seo-chat-turn";
+import { SeoAgentMark } from "./seo-agent-mark";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 import "./seo-ask-button.css";
 
@@ -39,7 +39,7 @@ export function SeoAskButton({ model }: { model: SeoWorkspaceModel }) {
       // corner at the page edge, the tail of a bubble. The face carries the colour, so the bubble stays quiet.
       className="bg-card border-border hover:bg-accent press focus-visible:ring-ring focus-visible:ring-offset-background fixed end-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 inline-flex size-10 items-center justify-center rounded-2xl rounded-ee-sm border shadow-lg transition-colors outline-none focus-visible:ring-2 focus-visible:ring-offset-2 sm:end-6 sm:bottom-6 sm:size-11"
     >
-      <SeoAgentOrb interactive={false} className="size-7" />
+      <SeoAgentMark className="size-7" />
     </button>
   );
 }

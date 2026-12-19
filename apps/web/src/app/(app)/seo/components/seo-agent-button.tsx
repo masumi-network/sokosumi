@@ -3,13 +3,11 @@
 import type { ComponentProps } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { SeoAgentOrb } from "./seo-chat-turn";
+import { SeoAgentMark } from "./seo-agent-mark";
 
 /** The agent's mark on a control that hands a question to it: its own face, small and still. */
 export function SeoAgentIcon({ className }: { className?: string }) {
-  return (
-    <SeoAgentOrb interactive={false} className={cn("size-5", className)} />
-  );
+  return <SeoAgentMark className={className} />;
 }
 
 /**
