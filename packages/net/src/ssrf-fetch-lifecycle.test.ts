@@ -6,7 +6,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { useAgent } = vi.hoisted(() => ({ useAgent: vi.fn() }));
 vi.mock("request-filtering-agent", () => ({ useAgent }));
 
-import { ssrfSafeFetch, ssrfSafeStreamFetch } from "./ssrf-fetch.js";
+import {
+  SsrfMalformedReplyError,
+  ssrfSafeFetch,
+  ssrfSafeStreamFetch,
+} from "./ssrf-fetch.js";
 
 /** Feed HTTP bytes to the native parser without opening a network socket. */
 function syntheticConnection(response: string) {
@@ -110,4 +114,47 @@ describe("SSRF invariant: HTTP protocol changes cannot escape the guarded fetch 
       }
     },
   );
+});
+
+// SOKOSUMI-CORE-7J: the parser hands over any three-digit status, `Response`
+// takes 200-599 only, and a throw in a stream listener kills the process.
+describe("SSRF fetch: a reply Response cannot represent is an error, not a crash", () => {
+  it.each(["099", "101", "600", "999"])(
+    "rejects upstream status %s in both APIs",
+    async (status) => {
+      for (const fetchResponse of [ssrfSafeFetch, ssrfSafeStreamFetch]) {
+        const { socket, agent } = syntheticConnection(
+          `HTTP/1.1 ${status} Odd\r\nContent-Length: 0\r\n\r\n`,
+        );
+        try {
+          const reply = fetchResponse("http://tool.example/", {
+            maxResponseBytes: 1024,
+          });
+          await expect(reply).rejects.toBeInstanceOf(SsrfMalformedReplyError);
+          await expect(reply).rejects.toThrow(
+            `Unsupported response status: ${Number(status)}`,
+          );
+        } finally {
+          socket.destroy();
+          agent.destroy();
+        }
+      }
+    },
+  );
+
+  it("rejects a status text that Response refuses", async () => {
+    for (const fetchResponse of [ssrfSafeFetch, ssrfSafeStreamFetch]) {
+      const { socket, agent } = syntheticConnection(
+        "HTTP/1.1 200 O\u0001K\r\nContent-Length: 0\r\n\r\n",
+      );
+      try {
+        await expect(
+          fetchResponse("http://tool.example/", { maxResponseBytes: 1024 }),
+        ).rejects.toThrow(/statusText/);
+      } finally {
+        socket.destroy();
+        agent.destroy();
+      }
+    }
+  });
 });

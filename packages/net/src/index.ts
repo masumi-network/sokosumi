@@ -1,5 +1,6 @@
 export {
   SsrfError,
+  SsrfMalformedReplyError,
   type SsrfSafeFetchInit,
   ssrfSafeFetch,
   ssrfSafeStreamFetch,
