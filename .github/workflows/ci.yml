@@ -591,24 +591,11 @@ jobs:
     runs-on: ubuntu-latest
     permissions: *turbo-permissions
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 2
+      - *checkout
       - *setup
 
       - name: Generate clients for the import inventory
         run: pnpm exec turbo run prisma:generate --filter=@sokosumi/database
-
-      - name: Report affected tests (shadow only)
-        if: github.event_name == 'pull_request'
-        continue-on-error: true
-        run: >-
-          node scripts/ci/shadow-affected-tests.mjs --ci
-          "${{ needs.changes.outputs.web }}"
-          "${{ needs.changes.outputs.core }}"
-          "${{ needs.changes.outputs.packages }}"
-          "${{ needs.changes.outputs.packages-database }}"
 
       - name: Run Tests
         run: pnpm ci:test

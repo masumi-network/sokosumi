@@ -84,11 +84,6 @@ agent-db:
 design-md:
   - "{apps/*/DESIGN.md,.github/workflows/ci.yml,.github/js-paths-filter.yml}"
 
-# Shadow only. Inputs outside static imports include file reads, generated
-# modules and contracts shared by multiple jobs. Never wire this to a job if.
-shadow-full:
-  - "{scripts/ci/**,packages/database/**,package.json,.npmrc,.nvmrc,patches/**,.env*,**/.env*,**/*.config.*,**/src/config/**,**/test/**,**/tests/**,**/__fixtures__/**,**/fixtures/**,**/*.fixture.*,**/*.sql,**/test-helpers/**,**/*.postgres.test.ts,packages/utils/src/test-console.ts,**/dist/**,**/src/generated/**,**/agent-surface/**,**/prisma/**,**/*.openapi.json,apps/web/src/app/globals.css,apps/web/agents/**/*.md,apps/core/src/lib/db/crossing-keys.ts,.github/**,pnpm-lock.yaml,pnpm-workspace.yaml,turbo.json,tsconfig*.json,vitest.*,**/tsconfig*.json,**/vitest.*}"
-
 # The doc-script check reads every Markdown file and package.json; the
 # turbo and Vercel contract tests read the workflows, turbo.json, the
 # workspace file, every app vercel.json, .vercelignore, and the web build
