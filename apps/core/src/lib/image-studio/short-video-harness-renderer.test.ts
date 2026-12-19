@@ -10,6 +10,7 @@ import {
   buildShortVideoMusicOnlyMuxArgs,
   buildShortVideoVoiceMusicMuxArgs,
   buildSubtitlePhraseCues,
+  cutPresenterBeatsAtPhrases,
   pickShortVideoLogoAsset,
   type RenderShortVideoBeatsInput,
   renderShortVideoBeats,
@@ -205,6 +206,66 @@ describe("short-video-harness-renderer logo selection", () => {
     expect(noSubtitles).not.toContain("#11f250 71%");
     expect(onPage).toContain("top: 0; left: 0; width: 1080px;");
     expect(onPage).not.toContain("border-radius: 28px");
+  });
+
+  it("cuts away from a presenter before the next phrase starts", () => {
+    const words = [
+      { word: "Claims", start: 0.1, end: 0.6 },
+      { word: "aren't", start: 0.62, end: 1.0 },
+      { word: "event", start: 1.02, end: 1.4 },
+      { word: "signups.", start: 1.42, end: 2.05 },
+      { word: "Set", start: 2.2, end: 2.4 },
+      { word: "up", start: 2.42, end: 2.6 },
+      { word: "the", start: 2.62, end: 2.7 },
+      { word: "drop", start: 2.72, end: 3.2 },
+    ];
+    const beats = cutPresenterBeatsAtPhrases(
+      [
+        { kind: "talking_character_clip", durationSec: 3.1 },
+        { kind: "site_capture", durationSec: 3 },
+        { kind: "html_card", durationSec: 2.5 },
+      ],
+      words,
+    );
+    expect(beats.map((beat) => beat.durationSec)).toEqual([2.16, 3.94, 2.5]);
+
+    const presenterNext = cutPresenterBeatsAtPhrases(
+      [
+        { kind: "talking_character_clip", durationSec: 3.1 },
+        { kind: "talking_character_clip", durationSec: 3 },
+      ],
+      words,
+    );
+    expect(presenterNext.map((beat) => beat.durationSec)).toEqual([3.1, 3]);
+  });
+
+  it("never shows two subtitle cues at once, even across a chunk boundary", () => {
+    const words = [
+      { word: "the", start: 10.0, end: 10.1 },
+      { word: "edition,", start: 10.12, end: 10.5 },
+      { word: "payment", start: 10.52, end: 10.95 },
+      { word: "tokens", start: 10.97, end: 11.3 },
+      { word: "and", start: 11.31, end: 11.36 },
+      { word: "network", start: 11.37, end: 11.8 },
+    ];
+    const times = buildShortVideoAssSubtitles({ words, accent: "#11f250" })
+      .split("\n")
+      .filter((line) => line.startsWith("Dialogue:"))
+      .map((line) => {
+        const [, start, end] = line.split(",");
+        const sec = (t: string) => {
+          const [h, m, s] = t.split(":").map(Number);
+          return h! * 3600 + m! * 60 + s!;
+        };
+        return { start: sec(start!), end: sec(end!) };
+      });
+    expect(times).toHaveLength(6);
+    for (let i = 1; i < times.length; i++)
+      expect(times[i - 1]!.end).toBeLessThanOrEqual(times[i]!.start);
+
+    const cues = buildSubtitlePhraseCues({ words });
+    expect(cues).toHaveLength(2);
+    expect(cues[0]!.end).toBeLessThanOrEqual(cues[1]!.start);
   });
 
   it("measures how far a full-width opaque band reaches down an overlay", async () => {
