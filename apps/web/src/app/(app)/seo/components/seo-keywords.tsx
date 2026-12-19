@@ -331,6 +331,14 @@ export function SeoKeywords({
           strong={summary.read > 0}
           actions={
             <div className="flex items-center gap-1">
+              {/* The named action first, the menu of the table last: every header keeps the three dots at the right edge. */}
+              {model.data.availableActions.canEdit ? (
+                <SeoAddButton
+                  label={t("keywords.addButton")}
+                  lead={!rows.length}
+                  onClick={() => model.setDialog("keyword")}
+                />
+              ) : null}
               {all.checked.length ? (
                 <SeoExportMenu
                   name="keywords"
@@ -341,13 +349,6 @@ export function SeoKeywords({
                     seoKeywordsTableExport(ordered, report)
                   }
                   empty={!ordered.length}
-                />
-              ) : null}
-              {model.data.availableActions.canEdit ? (
-                <SeoAddButton
-                  label={t("keywords.addButton")}
-                  lead={!rows.length}
-                  onClick={() => model.setDialog("keyword")}
                 />
               ) : null}
             </div>
