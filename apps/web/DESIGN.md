@@ -400,10 +400,13 @@ prop/state-driven.
   `bg-card-background rounded-lg p-1` track holds `h-8 rounded-md px-3` options in
   `text-muted-foreground` (`hover:text-foreground`); the selected option is a
   `bg-background text-foreground shadow-sm` pill inset in the track, `Highlight` under forced
-  colours. The classes live in `components/ui/segmented-control-classes.ts` and ToggleGroup
-  wears them by default, with no variants or sizes. Callers pass layout only (width, wrap,
-  overflow, `size-10 px-0 md:size-8` for an icon-only option), never a fill, border, radius, shadow, text
-  colour or `data-[state=on]:` class; `src-walk-guards.test.ts` holds that.
+  colours. When a segmented control sits inside a `bg-card-background` panel, use
+  `ToggleGroup surface="panel"` (or `SEGMENTED_CONTROL_ON_PANEL_CLASS_NAME` on raw tracks)
+  rather than an ad-hoc fill. The classes live in `components/ui/segmented-control-classes.ts`
+  and ToggleGroup wears them by default, with no variants or sizes. Callers pass layout only
+  (width, wrap, overflow, `size-10 px-0 md:size-8` for an icon-only option), never a fill,
+  border, radius, shadow, text colour or `data-[state=on]:` class; `src-walk-guards.test.ts`
+  holds that.
 - **Marketplace components** (`components/agents/coworker-gallery-section.tsx`): full-bleed
   **hero search** (inverted `bg-foreground` / `text-background` `rounded-full` pill);
   **company rail + detail** (pick a company on the left, its coworkers and "Ready-to-run
