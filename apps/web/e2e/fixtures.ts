@@ -239,6 +239,28 @@ export async function seedCoworker(): Promise<{ id: string; name: string }> {
   return seedPlaywrightCoworker();
 }
 
+/** One credit ledger top-up row for the seeded owner and Organization. */
+export async function seedTransaction(options: {
+  email: string;
+  organizationId: string;
+}): Promise<{ id: string }> {
+  const { seedPlaywrightTransaction } = await import(seedModule);
+  return seedPlaywrightTransaction(options);
+}
+
+/** A third-party Coworker plus Tasks with a pending spend approval and an open Masumi dispute window. */
+export async function seedCoworkerCreditSafety(options: {
+  email: string;
+  organizationId: string;
+}): Promise<{
+  coworkerName: string;
+  approvalTaskId: string;
+  disputeTaskId: string;
+}> {
+  const { seedPlaywrightCoworkerCreditSafety } = await import(seedModule);
+  return seedPlaywrightCoworkerCreditSafety(options);
+}
+
 export async function expectNoSidewaysScroll(page: Page) {
   expect(
     await page.evaluate(
