@@ -1297,6 +1297,11 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
     body: { enabled: false },
   },
   soko_bots_delete_my_schedule: { scheduleId: "schedule-1" },
+  soko_bots_my_uncertain_actions: {},
+  soko_bots_resolve_my_uncertain_action: {
+    actionId: "action-1",
+    body: { outcome: "RAN" },
+  },
   soko_bots_introduce_mine: { body: { roomId: "room-1" } },
   soko_bots_rename_mine: { body: { name: "Pebble" } },
   soko_bots_set_my_avatar: { body: { code: "ab12" } },

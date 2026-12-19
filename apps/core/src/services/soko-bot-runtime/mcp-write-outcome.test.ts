@@ -150,7 +150,7 @@ function execute(capability: string, tool: string) {
       input: { server: "Linear", tool, arguments: {} },
     } as never)
     .then(
-      () => null,
+      (result: unknown) => result,
       (error: unknown) => error,
     );
 }
@@ -302,6 +302,33 @@ describe("MCP write whose reply is lost or malformed (SOKOSUMI-CORE-7J)", () => 
     // Signing in again is the SDK's first step to sending the call again.
     expect(afterWrite).toEqual([]);
     expect(receipt()).toMatchObject(unknown);
+  });
+
+  it("replays a write the owner confirmed ran instead of sending it again", async () => {
+    await run(
+      "run_mcp_tool",
+      "tools/call",
+      new DOMException("timed out", "TimeoutError"),
+    );
+    const sent = toolCall.create.mock.calls[0]?.[0].data;
+    const confirmed = {
+      server: "Linear",
+      tool: "create_issue",
+      ownerConfirmed: true,
+    };
+    toolCall.findUnique.mockResolvedValue({
+      ...sent,
+      status: "COMPLETED",
+      disposition: "APPLIED",
+      verification: "NONE",
+      result: confirmed,
+    });
+    vi.mocked(ssrfSafeFetch).mockClear();
+
+    const replay = await execute("run_mcp_tool", "create_issue");
+
+    expect(replay).toEqual(confirmed);
+    expect(ssrfSafeFetch).not.toHaveBeenCalled();
   });
 
   it("refuses a write whose connection never came up", async () => {

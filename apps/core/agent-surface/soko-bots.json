@@ -78,6 +78,14 @@
       "mcp": false,
       "reason": "Accepts or rejects an action a Soko Bot proposed; a person decides in Sokosumi (ADR 0077)."
     },
+    "GET /soko-bots/me/uncertain-actions": {
+      "cli": "soko-bots my-uncertain-actions",
+      "mcp": "soko_bots_my_uncertain_actions"
+    },
+    "POST /soko-bots/me/uncertain-actions/{actionId}": {
+      "cli": "soko-bots resolve-my-uncertain-action",
+      "mcp": "soko_bots_resolve_my_uncertain_action"
+    },
     "POST /soko-bots/me/introduce": {
       "cli": "soko-bots introduce-mine",
       "mcp": "soko_bots_introduce_mine"

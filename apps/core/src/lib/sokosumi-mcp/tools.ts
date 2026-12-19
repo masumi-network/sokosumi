@@ -3012,6 +3012,19 @@ export const MCP_TOOLS: readonly McpTool[] = [
     description: "Delete a schedule of your personal Soko Bot.",
   },
   {
+    name: "soko_bots_my_uncertain_actions",
+    operation: "GET /soko-bots/me/uncertain-actions",
+    description:
+      "List MCP writes your personal Soko Bot sent that the server never confirmed. The bot will not send one again until you settle it.",
+  },
+  {
+    name: "soko_bots_resolve_my_uncertain_action",
+    operation: "POST /soko-bots/me/uncertain-actions/{actionId}",
+    description:
+      "Settle one of them after checking the MCP server: `body.outcome` `RAN` keeps it done, `DID_NOT_RUN` lets the bot send it again.",
+    destructive: true,
+  },
+  {
     name: "soko_bots_introduce_mine",
     operation: "POST /soko-bots/me/introduce",
     description:

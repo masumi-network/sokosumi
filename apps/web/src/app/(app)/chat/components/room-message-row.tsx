@@ -189,6 +189,7 @@ import {
   SokoBotSourceLabel,
   sharedSokoBotId,
 } from "./soko-bot-message-footer";
+import { SokoBotUncertainActions } from "./soko-bot-uncertain-actions";
 
 type RoomMessageQuoteSnapshot = Exclude<ChatRoomMessageQuote, null>;
 
@@ -3287,6 +3288,10 @@ export const ChatMessageRow = memo(function ChatMessageRow({
                   />
                   {message.sender.type === "sokoBot" ? (
                     <CmoTurnWorkCards metadata={message.metadata} />
+                  ) : null}
+                  {message.sender.type === "sokoBot" &&
+                  message.sender.sokoBot.ownerUserId === currentUserId ? (
+                    <SokoBotUncertainActions metadata={message.metadata} />
                   ) : null}
                   {hasSignalRow ? (
                     <MessageSignalBar

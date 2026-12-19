@@ -21,6 +21,7 @@ const {
       createOrUpdate: vi.fn(),
       startTurn: vi.fn(),
       resolveDecision: vi.fn(),
+      resolveUncertainAction: vi.fn(),
       createSchedule: vi.fn(),
       createScoped: vi.fn(),
       archive: vi.fn(),
@@ -76,6 +77,7 @@ import {
   reactivateSokoBotAction,
   renameSokoBotAction,
   resetSokoBotMemoryAction,
+  resolveMySokoBotUncertainActionAction,
   resolveSokoBotDecisionAction,
   setSokoBotAvatarCodeAction,
   startSokoBotTurnAction,
@@ -132,6 +134,25 @@ describe("soko-bot actions", () => {
       },
       undefined,
     );
+  });
+
+  it("resolveMySokoBotUncertainActionAction only accepts RAN/DID_NOT_RUN", async () => {
+    const bad = await resolveMySokoBotUncertainActionAction({
+      actionId: "a1",
+      outcome: "MAYBE",
+    });
+    expect(bad.ok).toBe(false);
+    expect(serviceMock.resolveUncertainAction).not.toHaveBeenCalled();
+
+    serviceMock.resolveUncertainAction.mockResolvedValue({ id: "a1" });
+    const good = await resolveMySokoBotUncertainActionAction({
+      actionId: "a1",
+      outcome: "DID_NOT_RUN",
+    });
+    expect(good).toEqual({ ok: true, value: { id: "a1" } });
+    expect(serviceMock.resolveUncertainAction).toHaveBeenCalledWith("a1", {
+      outcome: "DID_NOT_RUN",
+    });
   });
 
   it("resolveSokoBotDecisionAction only accepts ACCEPT/REJECT", async () => {

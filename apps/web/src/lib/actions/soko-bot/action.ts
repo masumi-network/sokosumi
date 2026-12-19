@@ -18,6 +18,8 @@ import {
   SokoBotScope,
   type SokoBotSkillBrowse,
   type SokoBotSkillSearchResult,
+  type SokoBotUncertainAction,
+  SokoBotUncertainActionOutcome,
   type StartSokoBotTurnResponse,
 } from "@sokosumi/core-client";
 import { avatarCodeSchema } from "@sokosumi/soko-bot";
@@ -377,6 +379,46 @@ export const resolveSokoBotDecisionAction = withSession<
     );
     revalidate(parsedBot.data);
     return toActionResult(ok(decision));
+  } catch (error) {
+    return toActionResult(err(toCoreApiActionError(error)));
+  }
+});
+
+/** The MCP writes the caller's own bot sent that no server confirmed. */
+export const listMySokoBotUncertainActionsAction = withSession<
+  AuthenticatedRequest,
+  ActionResultDto<SokoBotUncertainAction[], ActionError>
+>(async () => {
+  try {
+    return toActionResult(ok(await sokoBotService.listUncertainActions()));
+  } catch (error) {
+    return toActionResult(err(toCoreApiActionError(error)));
+  }
+});
+
+interface ResolveUncertainActionParams extends AuthenticatedRequest {
+  actionId: unknown;
+  outcome: unknown;
+}
+
+const uncertainOutcomeSchema = z.enum(SokoBotUncertainActionOutcome);
+
+export const resolveMySokoBotUncertainActionAction = withSession<
+  ResolveUncertainActionParams,
+  ActionResultDto<SokoBotUncertainAction, ActionError>
+>(async ({ actionId, outcome }) => {
+  const parsedId = idSchema.safeParse(actionId);
+  const parsedOutcome = uncertainOutcomeSchema.safeParse(outcome);
+  if (!parsedId.success || !parsedOutcome.success)
+    return toActionResult(err(invalidInput()));
+  try {
+    return toActionResult(
+      ok(
+        await sokoBotService.resolveUncertainAction(parsedId.data, {
+          outcome: parsedOutcome.data,
+        }),
+      ),
+    );
   } catch (error) {
     return toActionResult(err(toCoreApiActionError(error)));
   }

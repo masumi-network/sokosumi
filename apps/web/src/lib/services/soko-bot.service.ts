@@ -10,6 +10,7 @@ import type {
   InstallSokoBotSkillResponse,
   JudgeSokoBotLabTurnRequest,
   ResolveSokoBotDecisionRequest,
+  ResolveSokoBotUncertainActionRequest,
   SharedSokoBotSummary,
   SimulateSokoBotTaskEventRequest,
   SokoBot,
@@ -469,6 +470,22 @@ export const sokoBotService = {
       decisionId,
       input,
       botId,
+    );
+    return response.data;
+  },
+
+  async listUncertainActions() {
+    const response = await coreClient.listMySokoBotUncertainActions();
+    return response.data;
+  },
+
+  async resolveUncertainAction(
+    actionId: string,
+    input: ResolveSokoBotUncertainActionRequest,
+  ) {
+    const response = await coreClient.resolveMySokoBotUncertainAction(
+      actionId,
+      input,
     );
     return response.data;
   },
