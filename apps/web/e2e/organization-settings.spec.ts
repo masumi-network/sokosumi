@@ -1,13 +1,12 @@
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator } from "@playwright/test";
 
 import {
   collectPageErrors,
-  createSeededMailbox,
+  signUpWithSeededOrganization,
   test,
   touchBelowDesktop,
   watchConsole,
 } from "./fixtures.ts";
-import { rejectNonEssentialCookies } from "./sign-up.ts";
 
 /**
  * A new owner opens Settings: the daily stand-up asks for its time with a
@@ -19,47 +18,6 @@ import { rejectNonEssentialCookies } from "./sign-up.ts";
  * no vendor is ever granted.
  */
 test.use(touchBelowDesktop);
-
-/** Signs up a new Organization via the seeded mailbox so setup creates the invite link and pre-approved vendor grant. */
-async function signUpWithOrganization(
-  page: Page,
-  baseURL: string,
-  size: string,
-) {
-  const mailbox = await createSeededMailbox();
-  await page.goto(`${baseURL}/signin`);
-  await rejectNonEssentialCookies(page);
-  await page.getByRole("link", { name: "Register" }).click();
-  await page.waitForURL((url) => /\/signup/.test(url.pathname));
-  await page
-    .getByRole("main")
-    .getByRole("heading", { name: "Create your account" })
-    .waitFor();
-  await page.getByRole("textbox", { name: "Email" }).fill(mailbox.address);
-  await page.getByRole("button", { name: "Continue with email" }).click();
-  await page.getByRole("textbox", { name: "First name" }).fill("Ada");
-  await page.getByRole("textbox", { name: "Last name" }).fill(size);
-  await page
-    .getByRole("textbox", { name: "Code from the email" })
-    .pressSequentially(await mailbox.nextCode());
-  await page.getByRole("button", { name: "Register" }).click();
-  await page.waitForURL((url) => /\/setup$/.test(url.pathname));
-  await page.getByRole("radio", { name: /Organization/ }).click();
-  await page.getByRole("button", { name: "Continue" }).click();
-  const dialog = page.getByRole("dialog", { name: "Create organization" });
-  await dialog.getByRole("textbox", { name: "Name" }).fill("Ada Test Studio");
-  await dialog.getByRole("textbox", { name: "Website" }).fill("example.com");
-  await dialog.getByRole("button", { name: "Continue" }).click();
-  await dialog.getByRole("heading", { name: "Your logo" }).waitFor();
-  await dialog
-    .getByRole("button", { name: /^(Skip for now|Continue)$/ })
-    .click();
-  await dialog.getByRole("button", { name: "Finish setup" }).click();
-  await dialog.getByRole("button", { name: "Go to workspace" }).click();
-  await page.waitForURL((url) => /\/setup\/assistant$/.test(url.pathname));
-  await page.getByRole("link", { name: "Later" }).click();
-  await page.waitForURL((url) => /^(\/|\/chat)$/.test(url.pathname));
-}
 
 async function expectInside(locator: Locator, width: number, label: string) {
   await locator.scrollIntoViewIfNeeded();
@@ -77,6 +35,7 @@ test("stand-up saves UTC from the list; invite link actions fit; vendor grant wa
   baseURL,
   viewport,
 }, testInfo) => {
+  // Signs up through the real setup wizard before checking Settings and Team.
   test.setTimeout(120_000);
   const size = testInfo.project.name;
   const errors = collectPageErrors(page);
@@ -86,7 +45,7 @@ test("stand-up saves UTC from the list; invite link actions fit; vendor grant wa
     (route) => route.fulfill({ status: 204, body: "" }),
   );
 
-  await signUpWithOrganization(page, baseURL!, size);
+  await signUpWithSeededOrganization(page, baseURL!, size);
   // Attach after sign-in, matching signedInPage (unauthenticated middleware redirects /_vercel/* to /signin?returnUrl=...).
   const consoleErrors = watchConsole(page, baseURL!);
   await page.goto("/organization");
@@ -129,7 +88,7 @@ test("stand-up saves UTC from the list; invite link actions fit; vendor grant wa
   await expect(
     page.getByRole("main").getByRole("heading", { name: "Ada Test Studio" }),
   ).toBeVisible();
-  // Wait for streaming SSR to settle so a hidden template copy is not matched alongside the live card.
+  // Wait for React streaming SSR to finish swapping its hidden div#S:*[hidden] segments (two matched before hydration).
   await expect(
     page.getByText("Added by Sokosumi when this workspace was created", {
       exact: false,

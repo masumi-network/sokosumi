@@ -20,12 +20,11 @@ test("new user starts an External channel from Catch up and posts in it", async 
   const name = testInfo.project.name;
   const errors = collectPageErrors(page);
 
-  await page.goto(name === "phone" ? "/chat/rooms" : "/");
+  await page.goto("/");
   await rejectNonEssentialCookies(page);
-  // The tablet layout keeps the sidebar behind a toggle.
   const showSidebar = page.getByRole("button", { name: "Show sidebar" });
   const noDirectMessages = page.getByText("No direct messages yet.");
-  if (name === "tablet") {
+  if (name === "phone" || name === "tablet") {
     await showChatList(page, name);
   }
   // The chat list redraws once rooms load; a tap before that can be lost.
