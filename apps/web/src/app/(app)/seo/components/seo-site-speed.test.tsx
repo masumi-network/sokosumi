@@ -213,6 +213,30 @@ it("says how many pages wait, and why, when the audit tested no page", () => {
   expect(view.container).toBeEmptyDOMElement();
 });
 
+it("opens the pages the audit named as left out, and counts the ones it did not name", () => {
+  const workspace = seoTestWorkspace();
+  workspace.siteSpeed = {
+    rows: [],
+    dropped: 0,
+    notChecked: {
+      count: 3,
+      reason: "limit",
+      pages: ["https://example.com/left-a", "https://example.com/left-b"],
+    },
+    observationId: "b5efedab-c394-4ce9-a089-0979e8a18fdb",
+    observedAt: new Date("2026-11-11T00:26:00Z"),
+  };
+  render(
+    <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+      <SeoSiteSpeed workspace={workspace} />
+    </NextIntlClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "3 pages" }));
+  expect(screen.getByText("https://example.com/left-a")).toBeVisible();
+  expect(screen.getByText("https://example.com/left-b")).toBeVisible();
+  expect(screen.getByText("1 more page is not listed here.")).toBeVisible();
+});
+
 it("names the audited page whose measurement a row shows after a redirect", () => {
   const workspace = seoTestWorkspace();
   const url = "https://example.com/new";

@@ -188,6 +188,7 @@ export function SeoKeywordIdeas({
     return moves.activeSeasonalCount > 0 ? (
       <SeoIdeaMovesStrip
         count={moves.activeSeasonalCount}
+        seasonalOnly={moves.seasonalOnly}
         onOpen={openContentMoves}
       />
     ) : null;
@@ -496,6 +497,7 @@ export function SeoKeywordIdeas({
       {moves.totalMovesCount > 0 ? (
         <SeoIdeaMovesStrip
           count={moves.totalMovesCount}
+          seasonalOnly={moves.seasonalOnly}
           onOpen={openContentMoves}
         />
       ) : null}

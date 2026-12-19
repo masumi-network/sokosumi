@@ -509,6 +509,11 @@ describe("SEO keyword ideas toolbar, seasonal highlight, and Actions handoff", (
         ],
       },
     ];
+    // A seasonal move whose keyword is no idea: it has no row, so the strip names it.
+    data.seasonalIdeas.push({
+      ...data.seasonalIdeas[0],
+      keyword: "macbook spring cleaning",
+    });
     const moveIdeas = keywordGroups([
       idea("macbook winter battery", {
         volume: 1200,
@@ -600,8 +605,10 @@ describe("SEO keyword ideas toolbar, seasonal highlight, and Actions handoff", (
 
     const strip = screen.getByTestId("seo-ideas-moves-strip");
     expect(strip).toHaveTextContent(
-      "2 content & seasonal moves ready to brief",
+      "3 content & seasonal moves ready to brief",
     );
+    expect(strip).toHaveTextContent("macbook spring cleaningprepare now");
+    expect(strip).not.toHaveTextContent("macbook winter battery");
     await user.click(
       within(strip).getByRole("button", { name: "View in actions" }),
     );

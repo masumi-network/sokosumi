@@ -3824,13 +3824,14 @@ describe("scoped checklist and research coverage", () => {
       "1 checked, 0 not checked, 1 unavailable",
     );
     const details = observations[0].checklistBreakdown;
-    expect(details).toMatchObject({
-      passed: 1,
-      flagged: 0,
-      gaps: [
-        { rowId: "SPEED", device: "mobile", reason: "Renderer unavailable" },
-      ],
-    });
+    expect(details).toMatchObject({ passed: 1, flagged: 0 });
+    // A gap names its page and device only: no rule id and no audit reason.
+    expect(details?.gaps).toEqual([
+      { pageUrl: SEO_TEST_PAGE, device: "mobile" },
+    ]);
+    expect(JSON.stringify(details?.gaps)).not.toMatch(
+      /SPEED|Renderer unavailable/,
+    );
     expect(
       details?.research.every(
         (r) => r.scope === "page" && r.pageUrl === SEO_TEST_PAGE,
@@ -3868,15 +3869,25 @@ describe("scoped checklist and research coverage", () => {
     const input = fixture();
     const legacy = parsePublicSeoArtifact({
       ...legacyReport(),
-      checklist: [{ row: "SPEED", device: "mobile", result: "not checked" }],
-      couldNotSee: [{ item: "SPEED on mobile", reason: "Old render timeout" }],
+      checklist: [
+        { row: "EX-01", device: "mobile", result: "not checked" },
+        { row: "SPEED", device: "mobile", result: "not checked" },
+      ],
+      couldNotSee: [
+        { item: "EX-01 on mobile", reason: "The public worker excludes CrUX." },
+        { item: "SPEED on mobile", reason: "The public worker excludes CrUX." },
+      ],
     });
     delete legacy.researchCoverage;
-    delete legacy.checks[0].reason;
+    for (const check of legacy.checks) delete check.reason;
     input.observations = [observation(input, legacy, now.toISOString())];
     const details =
       projectSeoProjection(input).observations[0].checklistBreakdown;
-    expect(details?.gaps[0].reason).toBe("Old render timeout");
+    // Only a field data row whose recovered note records the skip carries the mark.
+    expect(details?.gaps).toEqual([
+      { pageUrl: SEO_TEST_PAGE, device: "mobile", fieldDataSkipped: true },
+      { pageUrl: SEO_TEST_PAGE, device: "mobile" },
+    ]);
     expect(details?.research[0].stages.map((s) => s.status)).toEqual([
       "unknown",
       "unknown",

@@ -4,6 +4,7 @@ import type {
 } from "@sokosumi/core-client";
 import { expect, it } from "vitest";
 import {
+  seoActionHeldReason,
   seoPlanCleanText,
   seoPlanExcerpt,
   seoPlanIsMechanicalFallback,
@@ -673,4 +674,25 @@ it("strips internal strategy-row telemetry and identifies mechanical fallback op
       undefined,
     ),
   ).toBe(false);
+});
+
+it("gives the worker's reason only to an action outside the plan whose focus area the plan holds back", () => {
+  const held = action("links-1", { lever: "internal_links" });
+  const inStep = action("links-2", { lever: "internal_links" });
+  const active = action("fix-9", { lever: "foundations" });
+  const workspace = {
+    findings: [],
+    observations: [
+      report({
+        levers: [
+          { lever: "internal_links", status: "not_now", why: "Already clean." },
+          { lever: "foundations", status: "in_plan", why: "Fix offer first." },
+        ],
+        steps: [step({ actionIds: ["links-2"] })],
+      }),
+    ],
+  };
+  expect(
+    [held, inStep, active].map((row) => seoActionHeldReason(workspace, row)),
+  ).toEqual(["Already clean.", null, null]);
 });

@@ -21,15 +21,11 @@ it("opens the verdict evidence on the SEO page and keeps research outside the ru
         gaps: [
           {
             pageUrl,
-            rowId: "EX-01",
             device: "mobile",
-            reason: "Field measurements were unavailable.",
           },
           {
             pageUrl,
-            rowId: "EX-01",
             device: "desktop",
-            reason: "Field measurements were unavailable.",
           },
         ],
         research: [

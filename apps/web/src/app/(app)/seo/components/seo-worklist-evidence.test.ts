@@ -66,9 +66,7 @@ it("prioritizes slow mobile lab paint once, including when a saved device-specif
       {
         pageUrl,
         device: "mobile",
-        rowId: "EX-01",
-        reason:
-          "Chrome UX Report field data was not collected by this public audit.",
+        fieldDataSkipped: true as const,
       },
     ],
   };
@@ -120,8 +118,7 @@ it("joins a home page measurement to rows that name the page without its root sl
   const gap = {
     pageUrl: bare,
     device: "mobile" as const,
-    rowId: "EX-01",
-    reason: skip,
+    fieldDataSkipped: true as const,
   };
   const breakdown = (gaps: (typeof gap)[]) => ({
     passed: 0,

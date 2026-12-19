@@ -182,12 +182,40 @@ describe("a site Report's speed table", () => {
     expect(stored).toContain(EXTRA);
     for (const word of ["clicks", "source", "search-console", "Search Console"])
       expect(stored).not.toContain(word);
-    expect(stored).not.toContain("https://example.test/left");
     expect(stored).not.toContain("a".repeat(64));
     expect(JSON.parse(stored).notChecked).toEqual({
       count: 1,
       reason: "other",
+      pages: ["https://example.test/left"],
     });
+  });
+
+  it("names a left-out page by its address only, with the guards of a row", () => {
+    const left = (url: unknown) => ({ url, source: "search-console" });
+    const table = read([extra(EXTRA)], {
+      notChecked: {
+        count: 6,
+        reason: "limit",
+        code: "limit",
+        pages: [
+          left("https://example.test/left"),
+          left("https://example.test/left"),
+          left(EXTRA),
+          left("https://evil.test/left"),
+          left("https://example.test/left?utm=1"),
+          left(7),
+        ],
+      },
+    });
+    expect(table?.notChecked).toEqual({
+      count: 6,
+      reason: "limit",
+      pages: ["https://example.test/left"],
+    });
+    // A report from before the worker named them has no list.
+    expect(
+      read([], { notChecked: { count: 2, code: "limit" } })?.notChecked,
+    ).toEqual({ count: 2, reason: "limit" });
   });
 
   it("keeps how a reduced page was read, with a code for the reason", () => {

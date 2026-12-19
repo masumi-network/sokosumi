@@ -59555,9 +59555,6 @@ export const ProjectSeoObservationSchema = {
                     items: {
                         type: 'object',
                         properties: {
-                            rowId: {
-                                type: 'string'
-                            },
                             pageUrl: {
                                 type: 'string',
                                 maxLength: 4096,
@@ -59570,16 +59567,16 @@ export const ProjectSeoObservationSchema = {
                                     'desktop'
                                 ]
                             },
-                            reason: {
-                                type: 'string',
-                                maxLength: 1200
+                            fieldDataSkipped: {
+                                type: 'boolean',
+                                enum: [
+                                    true
+                                ]
                             }
                         },
                         required: [
-                            'rowId',
                             'pageUrl',
-                            'device',
-                            'reason'
+                            'device'
                         ]
                     }
                 },
@@ -66079,6 +66076,15 @@ export const ProjectSeoSiteSpeedSchema = {
                         'quota',
                         'other'
                     ]
+                },
+                pages: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        maxLength: 4096,
+                        format: 'uri'
+                    },
+                    maxItems: 50
                 }
             },
             required: [

@@ -14828,10 +14828,9 @@ export type ProjectSeoObservation = {
         passed: number | null;
         flagged: number | null;
         gaps: Array<{
-            rowId: string;
             pageUrl: string;
             device: 'mobile' | 'desktop';
-            reason: string;
+            fieldDataSkipped?: true;
         }>;
         research: Array<{
             pageUrl: string;
@@ -15897,6 +15896,7 @@ export type ProjectSeoSiteSpeed = {
     notChecked?: {
         count: number;
         reason: 'limit' | 'deadline' | 'quota' | 'other';
+        pages?: Array<string>;
     };
     observationId: string;
     observedAt: Date;
