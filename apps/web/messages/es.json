@@ -17515,7 +17515,8 @@
           "opportunities": "Buscando mejoras",
           "plan": "Planificando los próximos pasos",
           "report": "Preparando tu informe",
-          "delivery": "Guardando tu informe"
+          "delivery": "Guardando tu informe",
+          "checkingCost": "Comprobando el coste final"
         },
         "checkRunningBadge": "Comprobación en curso",
         "checkFailed": "La última comprobación no terminó. Iníciala de nuevo.",

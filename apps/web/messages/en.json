@@ -17515,7 +17515,8 @@
           "opportunities": "Finding ways to improve",
           "plan": "Planning next steps",
           "report": "Preparing your report",
-          "delivery": "Saving your report"
+          "delivery": "Saving your report",
+          "checkingCost": "Checking the final cost"
         },
         "checkRunningBadge": "Check running",
         "checkFailed": "The last check did not finish. Run it again.",
