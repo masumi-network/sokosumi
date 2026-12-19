@@ -102,9 +102,7 @@ export function PlanPanel({ overview, strategy, onAsk }: PlanPanelProps) {
   const [comparing, setComparing] = useState(false);
   const { barrier } = strategy;
   // Masumi chrome for the plan; the founder's brand colours stay off this
-  // panel (they used to tint the whole `.bb` via brandStyle — Brand Brain
-  // leftover). Phone mockups below still take brandStyle so posts look like
-  // theirs.
+  // panel. Phone mockups below still take brandStyle so posts look like theirs.
   return (
     <div className="bb">
       {stages.length > 0 ? (

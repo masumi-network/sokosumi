@@ -2,11 +2,10 @@ import { expect, type Page } from "@playwright/test";
 
 import {
   collectPageErrors,
-  createSeededMailbox,
+  signUpWithSeededOrganization,
   test,
   touchBelowDesktop,
 } from "./fixtures.ts";
-import { rejectNonEssentialCookies } from "./sign-up.ts";
 
 /**
  * A new organization's first workspace bot, from Agents to its console and
@@ -19,47 +18,6 @@ const CONSOLE_URL = /\/soko-bots\/[^/?]+(\?.*)?$/;
 const ANSWER_TIMEOUT = 120_000;
 
 test.use(touchBelowDesktop);
-
-/** Signs up a new Organization via the seeded mailbox so it receives signup credits. */
-async function signUpWithOrganization(
-  page: Page,
-  baseURL: string,
-  size: string,
-) {
-  const mailbox = await createSeededMailbox();
-  await page.goto(`${baseURL}/`);
-  await rejectNonEssentialCookies(page);
-  await page.getByRole("link", { name: "Register" }).click();
-  await page.waitForURL((url) => /\/signup/.test(url.pathname));
-  await page
-    .getByRole("main")
-    .getByRole("heading", { name: "Create your account" })
-    .waitFor();
-  await page.getByRole("textbox", { name: "Email" }).fill(mailbox.address);
-  await page.getByRole("button", { name: "Continue with email" }).click();
-  await page.getByRole("textbox", { name: "First name" }).fill("Ada");
-  await page.getByRole("textbox", { name: "Last name" }).fill(size);
-  await page
-    .getByRole("textbox", { name: "Code from the email" })
-    .pressSequentially(await mailbox.nextCode());
-  await page.getByRole("button", { name: "Register" }).click();
-  await page.waitForURL((url) => /\/setup$/.test(url.pathname));
-  await page.getByRole("radio", { name: /Organization/ }).click();
-  await page.getByRole("button", { name: "Continue" }).click();
-  const dialog = page.getByRole("dialog", { name: "Create organization" });
-  await dialog.getByRole("textbox", { name: "Name" }).fill("Ada Test Studio");
-  await dialog.getByRole("textbox", { name: "Website" }).fill("example.com");
-  await dialog.getByRole("button", { name: "Continue" }).click();
-  await dialog.getByRole("heading", { name: "Your logo" }).waitFor();
-  await dialog
-    .getByRole("button", { name: /^(Skip for now|Continue)$/ })
-    .click();
-  await dialog.getByRole("button", { name: "Finish setup" }).click();
-  await dialog.getByRole("button", { name: "Go to workspace" }).click();
-  await page.waitForURL((url) => /\/setup\/assistant$/.test(url.pathname));
-  await page.getByRole("link", { name: "Later" }).click();
-  await page.waitForURL((url) => /^(\/|\/chat)$/.test(url.pathname));
-}
 
 /**
  * Agents through the app's own navigation: the phone's You tab lists it as
@@ -100,7 +58,7 @@ async function createAndOpenRenamedBotRoom(
   baseURL: string,
   size: string,
 ) {
-  await signUpWithOrganization(page, baseURL, size);
+  await signUpWithSeededOrganization(page, baseURL, size);
   await openAgents(page, size);
 
   await page.getByRole("button", { name: "New Soko Bot" }).click();
