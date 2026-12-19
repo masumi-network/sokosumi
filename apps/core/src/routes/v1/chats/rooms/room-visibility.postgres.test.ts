@@ -455,6 +455,12 @@ describe.skipIf(!enabled)("sidebar rooms against PostgreSQL", () => {
         chatUnreadCount: 2,
         chatRoomRevision: expect.any(String),
       });
+      // Someone outside the room cannot read or clear it: no count for them.
+      expect(await chatUnread(roomId, `stranger-${randomUUID()}`, tx)).toEqual({
+        chatUnreadAt: [],
+        chatUnreadCount: 0,
+        chatRoomRevision: undefined,
+      });
       // Preview list is capped at 3, while unreadThreadCount reports all 5.
       expect(combined.unreadThreads.get(roomId)?.threads).toHaveLength(3);
       expect(combined.unreadThreads.get(roomId)?.unreadThreadCount).toBe(5);

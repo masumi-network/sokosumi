@@ -29,7 +29,14 @@ export async function chatUnread(
      SELECT room."updatedAt", (SELECT COUNT(*)::int FROM visible) AS count,
        ARRAY(SELECT (EXTRACT(EPOCH FROM arrival) * 1000)::float8
              FROM visible ORDER BY arrival DESC LIMIT 100) AS arrivals
-     FROM ${sharedTable("chat_room").sql} room WHERE room.id = $1::uuid`,
+     FROM ${sharedTable("chat_room").sql} room
+     WHERE room.id = $1::uuid
+       -- CMO opens for any workspace member, the room only for its members.
+       -- A non-member cannot read or clear the room, so they get no count.
+       AND EXISTS (
+         SELECT 1 FROM ${sharedTable("chat_room_user_member").sql} member
+         WHERE member."roomId" = room.id AND member."userId" = $2
+       )`,
     roomId,
     userId,
   );
