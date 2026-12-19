@@ -200,7 +200,15 @@ function ManagedSetup({
       if (fresh) setApplying(true);
       else setNotice("Google Ads settings saved.");
       const monthly = monthlyCapCents / 100;
-      if (!oneBudget || !budget || planned?.monthly === monthly) return;
+      // Saving the tags alone asks for nothing: only a new limit, or a
+      // strategy with no ad budget yet, sends the request.
+      if (
+        !oneBudget ||
+        !budget ||
+        planned?.monthly === monthly ||
+        (state.monthlyCapCents === monthlyCapCents && planned?.monthly)
+      )
+        return;
       // The limit is saved by now: a failure here names only the strategy.
       const result = await budget.set(monthly, "USD").catch(() => null);
       if (result?.overview) budget.onChange(result.overview);

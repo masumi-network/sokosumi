@@ -299,7 +299,7 @@ it.each([
   async (currency, one) => {
     const strategy = {
       ...richPlan,
-      ads: { monthly: 300, currency, expect: "", without: "" },
+      ads: { monthly: 200, currency, expect: "", without: "" },
     };
     const manage = vi.fn<ManagedGoogleAds>(async () =>
       result({ status: "ready", monthlyCapCents: 30000 }),
@@ -334,5 +334,16 @@ it.each([
       monthlyCapCents: 40000,
     });
     expect(set.mock.calls).toEqual(one ? [[400, "USD"]] : []);
+    // Saving again with the same limit asks for no strategy change.
+    await press(one ? "Edit budget and tags" : "Edit limit and tags");
+    field("limit").value = "300";
+    await act(async () =>
+      host
+        .querySelector("form")
+        ?.dispatchEvent(
+          new Event("submit", { bubbles: true, cancelable: true }),
+        ),
+    );
+    expect(set).toHaveBeenCalledTimes(one ? 1 : 0);
   },
 );

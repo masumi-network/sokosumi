@@ -417,6 +417,7 @@ export function CmoApp({
   // with Today behind it.
   const startView: View = initialView === "chat" ? "today" : initialView;
   const [chatOpen, setChatOpen] = useState(initialView === "chat");
+  const [topicId, setTopicId] = useState<string | null>(null);
   // The chat as a full page beside the sidebar (/chat): the sidebar's chat
   // row is current, and any page picked shows that page.
   // Keep the last presentation through close so a page never animates out as a panel.
@@ -666,6 +667,7 @@ export function CmoApp({
       if (open) setChatPage(asPage);
       chatOpenRef.current = open;
       setChatOpen(open);
+      if (!open) setTopicId(null);
       if (open) void runRefresh(viewRef.current);
     },
     [runRefresh, viewRef],
@@ -757,7 +759,6 @@ export function CmoApp({
   const suggestRow = useRef<HTMLDivElement>(null);
   // A weekly report opened from Results: the chips ask about that report,
   // while the chat stays open over Results.
-  const [topicId, setTopicId] = useState<string | null>(null);
   const topic =
     chatOpen && view === "results"
       ? overview.updates.find((update) => update.id === topicId)
