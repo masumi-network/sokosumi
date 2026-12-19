@@ -125,8 +125,11 @@ test("a finished Task result downloads as Word", async ({
   // The board's Done column, then the Task.
   await page.goto("/tasks");
   await page.getByRole("link", { name: task.name }).click();
+  // The result repeats the Task's name as its own heading, further down.
   await expect(
-    page.getByRole("heading", { name: "Spring newsletter launch plan" }),
+    page
+      .getByRole("heading", { name: "Spring newsletter launch plan" })
+      .first(),
   ).toBeVisible();
   await page.getByRole("button", { name: "Download" }).scrollIntoViewIfNeeded();
   await expectNoSidewaysScroll(page);

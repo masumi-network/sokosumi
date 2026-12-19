@@ -54,6 +54,8 @@ test("a user creates an API key and an OAuth client", async ({
       .click();
   } else {
     await page.goto("/developer/api-keys");
+    // Wait for hydration, or the Create click is lost.
+    await page.waitForLoadState("networkidle");
   }
 
   await page.getByRole("button", { name: "Create" }).click();

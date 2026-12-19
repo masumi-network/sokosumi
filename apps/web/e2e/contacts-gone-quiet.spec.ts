@@ -142,6 +142,8 @@ test("a user plans a follow-up with someone who went quiet", async ({
   // The Calendar writes the reader's time zone into the URL once loaded;
   // a click before that is lost.
   await page.waitForURL(/timezone=/);
+  // Writing the zone can render the page again, which closes an open Show.
+  await page.waitForLoadState("networkidle");
   // Follow-ups is opt-in under Show. The Agenda radio is phone-only (phones
   // open on it); above phone width, Agenda is a switch inside Show.
   await page.getByRole("button", { name: "Show", exact: true }).click();

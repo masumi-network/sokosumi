@@ -94,10 +94,16 @@ test("search, comment and archived-link dead ends explain themselves", async ({
     ),
   );
 
+  const archived = page.waitForResponse(
+    (response) =>
+      response.request().method() === "DELETE" &&
+      response.url().endsWith(`/v1/tasks/${taskId}`),
+  );
   await page.getByRole("button", { name: "Archive" }).click();
   await expect(page).toHaveURL(/\/tasks(\?|$)/);
-  // Archive leaves at once and archives in the background: wait for the
-  // row, or the archived link still finds a live Task and opens it.
+  // Archive leaves at once and archives in the background: wait for its
+  // request: leaving the page first aborts it.
+  expect((await archived).ok()).toBe(true);
   await page.goto("/tasks/archived");
   await page.getByRole("link", { name: title }).click();
   // Wait for navigation so Restore targets the task page, not the list row.
