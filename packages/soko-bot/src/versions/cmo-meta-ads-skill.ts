@@ -14,8 +14,8 @@ When the owner asks to plan, draft, or set up Facebook or Instagram ads (Meta Ad
 
 ## 1. Read the ad craft rules and current plan
 - Read the \`meta-ads\` writing skill with \`read_skill\` before drafting any Meta ad copy so every piece follows Meta's character limits, field labels, and policy rules.
-- Read the Brand Brain (\`read_brand_brain\`) for real product facts, prices, and customer proof, and check the current strategy (\`read_strategy\`) for the ad budget and offer focus.
-- If the owner asks to plan ads for the calendar and the strategy has no ad budget yet, give concrete ad angle ideas or ask what monthly or daily budget they want before saving paid campaign entries, unless the owner explicitly asked you to save drafts now.
+- Read the Brand Brain (\`read_brand_brain\`) for real product facts, prices, and customer proof, and check the current strategy (\`read_strategy\`) for the offer focus and the Meta ad budget: \`ads.meta\` is what the owner set for their own Meta ad account, in its currency, and they pay Meta directly. \`ads.monthly\` is the fully managed Google budget in US dollars and never pays for Meta ads.
+- If the owner asks to plan ads for the calendar and the strategy has no \`ads.meta\` budget yet, tell them to set a Meta budget on the Ads page, and give concrete ad angle ideas or ask what monthly or daily budget they want before saving paid campaign entries, unless the owner explicitly asked you to save drafts now.
 
 ## 2. Draft distinct Meta ad angles
 - Give each ad one clear buyer motivation and one offer (never repeat the same wording across variants).

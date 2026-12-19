@@ -60,6 +60,11 @@ import {
   requestBrandBrainFix,
   withdrawBrandBrainFix,
 } from "@/services/brand-brain.service";
+import {
+  managedMonthlyBudget,
+  metaBudgetStamp,
+  withMetaBudget,
+} from "@/services/cmo-ad-budget.service";
 import { isCmoProjectUnpaid } from "@/services/cmo-billing.service";
 import {
   cmoApplyLogOf,
@@ -239,7 +244,8 @@ export function planWindow(now: Date = new Date()): {
 export async function setCmoAdBudget(
   input: CusoTarget & {
     monthly: number;
-    currency: string;
+    /** Ignored: the managed budget is always US dollars. */
+    currency?: string;
   },
   known?: Cuso,
 ): Promise<{ turnId: string | null; queued: boolean }> {
@@ -249,7 +255,9 @@ export async function setCmoAdBudget(
   if (!newest || !strategy) {
     throw new CmoConflictError("Cuso has not written the strategy yet");
   }
-  const currency = input.currency.toUpperCase();
+  // Fully managed ads bill in US dollars. The owner's own Meta ad account
+  // has a budget of its own, in its currency (setCmoMetaAdBudget).
+  const currency = "USD";
   // A no to ads the plan already leaves out changes nothing to re-plan:
   // only the answer is kept, on the same version (approved or not).
   if (input.monthly === 0 && strategy.ads && strategy.ads.monthly === 0) {
@@ -267,6 +275,34 @@ export async function setCmoAdBudget(
   // Busy writing or changing the strategy: the budget waits on the Project,
   // and Cuso plans it as soon as that turn ends (afterCmoTurn).
   const budget = { monthly: input.monthly, currency, userId: input.userId };
+  // An approved budget from before the split, in the Meta account's
+  // currency, is that account's budget already (metaMonthlyBudget). It is
+  // written to the account, rounded down, before US dollars replace it on
+  // the plan: what the account may spend stays what the owner approved. A
+  // draft's amount is never copied.
+  const approvedAds = parseMarketingPlan(
+    (await approvedMarketingStrategy(cuso.projectId))?.plan,
+  )?.ads;
+  if (
+    approvedAds &&
+    approvedAds.monthly > 0 &&
+    approvedAds.currency.toUpperCase() !== "USD"
+  ) {
+    await prisma.projectAdAccount.updateMany({
+      where: {
+        projectId: cuso.projectId,
+        provider: "meta_ads",
+        currency: { equals: approvedAds.currency, mode: "insensitive" },
+        monthlyBudget: null,
+      },
+      data: {
+        monthlyBudget: new Prisma.Decimal(approvedAds.monthly)
+          .toDecimalPlaces(2, Prisma.Decimal.ROUND_DOWN)
+          .toNumber(),
+      },
+    });
+  }
+  const meta = await metaBudgetStamp(cuso.projectId);
   if (await strategyTurnRunning(cuso.sokoBotId)) {
     await prisma.project.update({
       where: { id: cuso.projectId },
@@ -279,8 +315,10 @@ export async function setCmoAdBudget(
     patch: true,
     note:
       input.monthly > 0
-        ? `My ad budget is ${currency} ${input.monthly} a month. Plan the ads around exactly that amount and say what it should bring.`
-        : "I don't want to spend on ads this month. Leave paid ads out and make the strategy work without them.",
+        ? `My budget for fully managed Google ads is ${currency} ${input.monthly} a month. Plan the Google ads around exactly that amount and say what it should bring.`
+        : meta
+          ? "I don't want to spend on fully managed Google ads this month. Leave Google ads out. The budget of my own Meta ad account stays as it is."
+          : "I don't want to spend on ads this month. Leave paid ads out and make the strategy work without them.",
   });
   if (cuso.pendingAdBudget) {
     await prisma.project.update({
@@ -310,6 +348,7 @@ export async function setCmoAdBudget(
             ...strategy.ads,
             monthly: input.monthly,
             currency,
+            meta,
             setByOwner: true,
           },
         }),
@@ -325,6 +364,15 @@ async function startQueuedAdBudget(
 ): Promise<{ turnId: string } | null> {
   const budget = cuso.pendingAdBudget;
   if (!budget) return null;
+  // A budget queued before the split in another currency was never a US
+  // dollar amount: it is dropped, and the owner sets the budget again.
+  if (budget.currency.toUpperCase() !== "USD") {
+    await prisma.project.update({
+      where: { id: cuso.projectId },
+      data: { cmoPendingAdBudget: Prisma.DbNull },
+    });
+    return null;
+  }
   const started = await setCmoAdBudget(
     { projectId: cuso.projectId, ...budget },
     cuso,
@@ -336,14 +384,18 @@ async function startQueuedAdBudget(
  * A plan with no ad budget has no ad pieces: a $0 budget can never start
  * one. A patch can only replace entries, so Cuso's "leave the ads out" once
  * kept one; Core skips them itself.
+ * Google ads run on the managed budget, Meta ads on the Meta account's own.
  */
-function withoutUnpaidAds<T extends MarketingStrategyPlan>(plan: T): T {
-  if (!plan.ads || plan.ads.monthly > 0) return plan;
+export function withoutUnpaidAds<T extends MarketingStrategyPlan>(plan: T): T {
+  if (!plan.ads) return plan;
+  const unpaid = new Set<string>();
+  if (managedMonthlyBudget(plan) <= 0) unpaid.add("google_ads");
+  if (!hasMetaBudget(plan)) unpaid.add("meta_ads");
+  if (unpaid.size === 0) return plan;
   return {
     ...plan,
     calendar: plan.calendar.map((entry) =>
-      (entry.channel === "google_ads" || entry.channel === "meta_ads") &&
-      entry.status !== "skipped"
+      unpaid.has(entry.channel) && entry.status !== "skipped"
         ? { ...entry, status: "skipped" as const }
         : entry,
     ),
@@ -351,6 +403,11 @@ function withoutUnpaidAds<T extends MarketingStrategyPlan>(plan: T): T {
 }
 
 const AD_CHANNELS = new Set(["google_ads", "meta_ads"]);
+
+/** The owner gave their own Meta ad account a budget (stamped by Core). */
+function hasMetaBudget(plan: Pick<MarketingStrategyPlan, "ads">): boolean {
+  return (plan.ads?.meta?.monthly ?? 0) > 0;
+}
 
 /** Whether the Cuso's strategy skill makes ads the owner's Yes or No (cmo-v5). */
 async function asksBeforeAds(
@@ -388,7 +445,13 @@ export function withoutUnaskedAds<T extends MarketingStrategyPlan>(
   const ads = plan.ads;
   const authorized = options.freshlyAuthorized ?? Boolean(ads?.setByOwner);
   if (authorized && ads && ads.monthly > 0) return plan;
-  const isAd = (channel: string) => AD_CHANNELS.has(channel.toLowerCase());
+  // Meta ads the owner pays for from their own Meta budget are theirs
+  // already: the Yes this waits for is about the managed budget.
+  const metaPaid = hasMetaBudget(plan);
+  const isAd = (channel: string) => {
+    const key = channel.toLowerCase();
+    return AD_CHANNELS.has(key) && !(metaPaid && key === "meta_ads");
+  };
   const approvedBase = options.approvedBase;
   if (
     approvedBase?.ads &&
@@ -2379,6 +2442,9 @@ export async function saveCmoStrategy(
     stored = options.turnId ? withoutDashes(withLineBreaks(merged)) : merged;
   }
   stored = sanitizeCmoStrategyProvenance(stored);
+  // The Meta budget is the owner's, kept on the ad account: whatever Cuso
+  // sent, the plan carries what the account holds.
+  stored = withMetaBudget(stored, await metaBudgetStamp(cuso.projectId, db));
   if (options.turnId && !options.executing)
     stored = await withMonthShape(cuso, stored, options.turnId);
   // Only the owner lowers the pace or a cadence; Core marks what they asked for.

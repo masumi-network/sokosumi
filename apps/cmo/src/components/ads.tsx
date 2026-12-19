@@ -18,7 +18,7 @@ import type { ManagedGoogleAds } from "../lib/managed-google";
 import { SubmitButton } from "./submit-button";
 
 type Entry = NonNullable<CmoOverview["strategy"]>["calendar"][number];
-type AdAccounts = CmoAdCampaigns["accounts"];
+export type AdAccounts = CmoAdCampaigns["accounts"];
 type AdProvider = "google_ads" | "meta_ads";
 
 export type CreateMetaCampaignInput =
@@ -52,6 +52,11 @@ export interface AdActions {
   loadAdCampaigns: (
     range: "LAST_7_DAYS" | "LAST_30_DAYS",
   ) => Promise<AdAccounts>;
+  /** The monthly budget of the owner's own Meta ad account; zero clears it. */
+  setMetaAdBudget?: (
+    accountId: string,
+    monthly: number,
+  ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
 }
 
 /** Why an ad connection came back without an account, from the return address. */

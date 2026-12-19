@@ -367,7 +367,19 @@ export const fixtureActions: CmoAppActions = {
       ],
       failed: false,
     },
+    {
+      account: {
+        id: "acc-meta",
+        name: "Acme GmbH",
+        provider: "meta_ads",
+        currency: "EUR",
+        monthlyBudget: 300,
+      },
+      campaigns: [],
+      failed: false,
+    },
   ],
+  setMetaAdBudget: async () => ({ overview, error: null }),
   // Both would leave the preview.
   startOver: async () => null,
   setTimeZone: async () => null,
@@ -641,7 +653,7 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
         actions={{
           ...fixtureActions,
           managedGoogleAds,
-          setAdBudget: async (monthly, currency) => {
+          setAdBudget: async (monthly) => {
             const { strategy, strategyVersion } = shownOverview;
             if (!strategy?.ads || !strategyVersion)
               return { overview: null, error: "No strategy yet." };
@@ -649,7 +661,7 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
               ...shownOverview,
               strategy: {
                 ...strategy,
-                ads: { ...strategy.ads, monthly, currency },
+                ads: { ...strategy.ads, monthly, currency: "USD" },
               },
               strategyVersion: {
                 ...strategyVersion,

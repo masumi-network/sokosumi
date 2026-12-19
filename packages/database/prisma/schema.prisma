@@ -1007,6 +1007,9 @@ model ProjectAdAccount {
   name              String
   /// ISO 4217 code; money in API responses is a decimal in this currency.
   currency          String
+  /// What the owner lets CMO spend a month in this account, in its currency.
+  /// Meta only: the owner pays Meta directly. Null until the owner sets it.
+  monthlyBudget     Decimal? @db.Decimal(12, 2)
   timeZone          String?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt

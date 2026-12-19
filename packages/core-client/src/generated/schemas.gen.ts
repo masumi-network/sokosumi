@@ -41585,6 +41585,25 @@ export const MarketingStrategySchema = {
                                     minLength: 3,
                                     maxLength: 3
                                 },
+                                meta: {
+                                    type: 'object',
+                                    properties: {
+                                        monthly: {
+                                            type: 'number',
+                                            minimum: 0,
+                                            maximum: 10000000
+                                        },
+                                        currency: {
+                                            type: 'string',
+                                            minLength: 3,
+                                            maxLength: 3
+                                        }
+                                    },
+                                    required: [
+                                        'monthly',
+                                        'currency'
+                                    ]
+                                },
                                 expect: {
                                     type: 'string',
                                     minLength: 1,
@@ -44612,6 +44631,25 @@ export const MarketingStrategyRequestSchema = {
                             type: 'string',
                             minLength: 3,
                             maxLength: 3
+                        },
+                        meta: {
+                            type: 'object',
+                            properties: {
+                                monthly: {
+                                    type: 'number',
+                                    minimum: 0,
+                                    maximum: 10000000
+                                },
+                                currency: {
+                                    type: 'string',
+                                    minLength: 3,
+                                    maxLength: 3
+                                }
+                            },
+                            required: [
+                                'monthly',
+                                'currency'
+                            ]
                         },
                         expect: {
                             type: 'string',
@@ -75423,6 +75461,25 @@ export const CmoPlanSchema = {
                     minLength: 3,
                     maxLength: 3
                 },
+                meta: {
+                    type: 'object',
+                    properties: {
+                        monthly: {
+                            type: 'number',
+                            minimum: 0,
+                            maximum: 10000000
+                        },
+                        currency: {
+                            type: 'string',
+                            minLength: 3,
+                            maxLength: 3
+                        }
+                    },
+                    required: [
+                        'monthly',
+                        'currency'
+                    ]
+                },
                 expect: {
                     type: 'string',
                     minLength: 1,
@@ -84295,6 +84352,10 @@ export const CmoAdCampaignsSchema = {
                             },
                             currency: {
                                 type: 'string'
+                            },
+                            monthlyBudget: {
+                                type: 'number',
+                                description: 'Meta only: what the owner lets CMO spend a month in this account, in its currency.'
                             }
                         },
                         required: [
@@ -89411,12 +89472,11 @@ export const CmoAdBudgetRequestSchema = {
         currency: {
             type: 'string',
             pattern: '^[A-Za-z]{3}$',
-            description: 'ISO 4217, such as EUR.'
+            description: 'Ignored: the managed ad budget is always US dollars. A Meta ad account has its own budget.'
         }
     },
     required: [
-        'monthly',
-        'currency'
+        'monthly'
     ]
 } as const;
 

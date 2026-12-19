@@ -119,6 +119,7 @@ import {
   setCmoChannelProductionModeForProject,
   setCmoEmailAsksForProject,
   setCmoGoogleAuditAccessForProject,
+  setCmoMetaAdBudgetForProject,
   setCmoPresenterForProject,
   setCmoSeoSuggestionStatusForProject,
   setCmoSiteBuilderForProject,
@@ -1237,17 +1238,40 @@ export async function requestStrategy(
   };
 }
 
-/** The owner's own monthly ad budget; Cuso re-plans the ads around it. */
+/**
+ * The owner's own monthly budget for fully managed ads, in US dollars; Cuso
+ * re-plans the ads around it.
+ */
 export async function setAdBudget(
   projectId: string,
   monthly: number,
-  currency: string,
 ): Promise<{ overview: CmoOverview | null; error: string | null }> {
   const core = await requireCore();
   const { error } = await setCmoAdBudgetForProject({
     ...core,
     path: { projectId },
-    body: { monthly, currency },
+    body: { monthly },
+  });
+  return {
+    overview: await overviewOf(core, projectId),
+    error: error ? errorText(error, "Could not set the budget") : null,
+  };
+}
+
+/**
+ * What the owner lets Cuso spend a month in their own Meta ad account, in
+ * that account's currency. They pay Meta directly; zero clears it.
+ */
+export async function setMetaAdBudget(
+  projectId: string,
+  accountId: string,
+  monthly: number,
+): Promise<{ overview: CmoOverview | null; error: string | null }> {
+  const core = await requireCore();
+  const { error } = await setCmoMetaAdBudgetForProject({
+    ...core,
+    path: { projectId },
+    body: { accountId, monthly },
   });
   return {
     overview: await overviewOf(core, projectId),

@@ -198,7 +198,6 @@ export interface CmoAppActions extends AdActions, SeoActions {
   /** The owner's own monthly ad budget; Cuso re-plans around it. */
   setAdBudget: (
     monthly: number,
-    currency: string,
   ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
   revertUpdate: (id: string) => Promise<CmoOverview>;
   saveBrandBrain: (
@@ -1372,11 +1371,8 @@ export function CmoApp({
                           ? () => compose(MARKETING_COUNCIL_STRATEGY_PROMPT)
                           : undefined
                       }
-                      onSetAds={async (monthly, currency) => {
-                        const result = await actions.setAdBudget(
-                          monthly,
-                          currency,
-                        );
+                      onSetAds={async (monthly) => {
+                        const result = await actions.setAdBudget(monthly);
                         if (result.overview) setOverview(result.overview);
                         return result.error;
                       }}

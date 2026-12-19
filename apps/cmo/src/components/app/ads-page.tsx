@@ -1,14 +1,15 @@
 "use client";
 
 import type { CmoOverview } from "@sokosumi/core-client";
-import { generatedAds } from "../../lib/ads";
+import { generatedAds, managedBudget } from "../../lib/ads";
 import { AGENT_NAME } from "../../lib/agent";
 import type { View } from "../../lib/views";
 import { type AdActions, money, WeeklySearch } from "../ads";
 import { ManagedGoogle } from "../managed-google";
 import { AdEntries } from "./ad-entries";
-import { AdsPanel } from "./ads-panel";
+import { AdsPanel, useAdAccounts } from "./ads-panel";
 import type { CmoAppActions } from "./cmo-app";
+import { MetaBudget } from "./meta-budget";
 import { PageLead } from "./page-lead";
 import { StrategyBudget, StrategyBudgetStatus } from "./strategy-budget";
 import { ViewLink } from "./view-link";
@@ -28,7 +29,11 @@ export function AdsPage({
   openEntry: (id: string) => void;
   openView: (view: View) => void;
 }) {
-  const budget = overview.approvedStrategy?.ads;
+  const budget = managedBudget(overview.approvedStrategy?.ads);
+  const loaded = useAdAccounts(
+    overview.adProviders.length > 0,
+    actions.loadAdCampaigns,
+  );
   const drafts = generatedAds(overview).filter((entry) => !entry.adCampaign);
   return (
     <>
@@ -36,9 +41,9 @@ export function AdsPage({
         kicker="Advertising"
         title="Ads"
         line={
-          budget?.monthly
-            ? `Approved budget of ${money(budget.monthly, budget.currency)} a month.`
-            : "No ad budget approved."
+          budget
+            ? `Fully managed budget of ${money(budget, "USD")} a month.`
+            : "No fully managed ad budget approved."
         }
       />
       <div className="page-body">
@@ -48,6 +53,7 @@ export function AdsPage({
           onChange={onChange}
           openView={openView}
           openEntry={openEntry}
+          loaded={loaded}
         />
         <section className="card paid-panel">
           <div className="ads-actions">
@@ -68,27 +74,40 @@ export function AdsPage({
             </p>
           )}
         </section>
-        <ManagedGoogle
-          overview={overview}
-          managedGoogleAds={actions.managedGoogleAds}
-          budget={{
-            set: setAdBudget,
-            onChange,
-            status: <StrategyBudgetStatus overview={overview} />,
-            card: (
-              <StrategyBudget
-                overview={overview}
-                setAdBudget={setAdBudget}
-                onChange={onChange}
-                openView={openView}
-              />
-            ),
-          }}
-        />
+        <div className="budget-pair">
+          <div className="budget-managed">
+            <ManagedGoogle
+              overview={overview}
+              managedGoogleAds={actions.managedGoogleAds}
+              budget={{
+                set: setAdBudget,
+                onChange,
+                status: <StrategyBudgetStatus overview={overview} />,
+                card: (
+                  <StrategyBudget
+                    overview={overview}
+                    setAdBudget={setAdBudget}
+                    onChange={onChange}
+                    openView={openView}
+                  />
+                ),
+              }}
+            />
+          </div>
+          <MetaBudget
+            overview={overview}
+            accounts={loaded.value}
+            loading={loaded.loading}
+            setMetaAdBudget={actions.setMetaAdBudget}
+            onChange={onChange}
+            onSaved={loaded.reload}
+            openView={openView}
+          />
+        </div>
         <WeeklySearch overview={overview} actions={actions} />
         <p className="note">
-          Your Google Ads balance is separate from your CMO plan. You pay Meta
-          directly.
+          Your balance for fully managed ads is separate from your CMO plan. You
+          pay Meta directly.
         </p>
       </div>
     </>
