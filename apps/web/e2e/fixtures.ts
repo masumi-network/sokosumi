@@ -12,7 +12,7 @@ interface Credentials {
   password: string;
 }
 
-function coreUrl(baseURL: string | undefined) {
+export function coreUrl(baseURL: string | undefined) {
   const core = new URL(process.env.CORE_APP_BASE_URL ?? "");
   if (
     !baseURL ||
@@ -237,6 +237,14 @@ export async function seedCatalogAgent(): Promise<{ name: string }> {
 export async function seedCoworker(): Promise<{ id: string; name: string }> {
   const { seedPlaywrightCoworker } = await import(seedModule);
   return seedPlaywrightCoworker();
+}
+
+/** One completed free Job with the fixed catalog Agent for the seeded owner. */
+export async function seedAgentJob(
+  email: string,
+): Promise<{ agentId: string; jobId: string; jobName: string }> {
+  const { seedPlaywrightAgentJob } = await import(seedModule);
+  return seedPlaywrightAgentJob(email);
 }
 
 export async function expectNoSidewaysScroll(page: Page) {
