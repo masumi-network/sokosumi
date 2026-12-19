@@ -64,6 +64,7 @@ test("new user starts an External channel from Catch up and posts in it", async 
     // Back to chats navigates to the mobile rooms list at /chat/rooms.
     await expect(page).toHaveURL(/\/chat\/rooms$/);
   }
+  // The tablet layout keeps the sidebar behind a toggle.
   if (name === "tablet" && (await showSidebar.isVisible())) {
     await showSidebar.click();
   }
