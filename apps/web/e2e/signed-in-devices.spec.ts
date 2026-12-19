@@ -2,7 +2,6 @@ import { expect } from "@playwright/test";
 
 import {
   collectPageErrors,
-  coreUrl,
   expectNoSidewaysScroll,
   signIn,
   test,
@@ -28,7 +27,6 @@ test("a user signs out their other device", async ({
   seeded,
   signedInPage: page,
 }) => {
-  coreUrl(baseURL);
   const second = await browser.newContext({
     baseURL,
     viewport,
@@ -66,7 +64,6 @@ test("a user signs out their other device", async ({
     ).toHaveCount(0);
 
     if (test.info().project.name === "desktop") {
-      // Core's cookie cache lets a revoked session pass for up to five minutes (ADR 0069).
       test.setTimeout(8 * 60_000);
       await expect
         .poll(
@@ -76,7 +73,6 @@ test("a user signs out their other device", async ({
           },
           {
             message: "signed-out device still opens Account",
-            // Core's cookie cache expires in five minutes (ADR 0069); allow up to seven.
             timeout: 7 * 60_000,
             intervals: [20_000],
           },
@@ -87,6 +83,7 @@ test("a user signs out their other device", async ({
     await expectNoSidewaysScroll(page);
     expect(errors).toEqual([]);
     expect(otherErrors).toEqual([]);
+    // watchConsole only excuses direct /_vercel script URLs, not the /signin?returnUrl=%2F_vercel... redirect after revocation.
     expect(
       otherConsoleErrors.filter(
         (entry) =>

@@ -49,7 +49,7 @@ test("first channel and Catch up say chat, people and 1 member", async ({
   await page.goto("/chat");
   await rejectNonEssentialCookies(page);
   // Set up a Soko Bot so New direct message has >1 section and shows "People".
-  // (The local disposable DB has no Coworkers seeded.)
+  // (This test does not seed a Coworker.)
   await page.goto("/setup/assistant");
   await page.getByRole("textbox", { name: "Name" }).fill("Atlas");
   await page.getByRole("button", { name: "Continue" }).click();
