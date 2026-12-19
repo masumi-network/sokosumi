@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { seoQueueCategoryCounts } from "./seo-action-counts";
+import {
+  seoQueueCategoryCounts,
+  seoQueueForCategory,
+} from "./seo-action-counts";
 
 type Queue = Parameters<typeof seoQueueCategoryCounts>[0];
 
@@ -12,7 +15,7 @@ function queue(rows: Partial<Queue>): Queue {
     planSteps: [],
     planDismissed: [],
     remainingActions: [],
-    contentActionKeys: new Set(),
+    actionLevers: new Map(),
     evidence: [],
     unplanned: [],
     earlier: [],
@@ -29,7 +32,7 @@ describe("seoQueueCategoryCounts", () => {
     const counts = seoQueueCategoryCounts(
       queue({
         remainingActions: [action("a1"), action("a2")],
-        contentActionKeys: new Set(["o1:a1"]),
+        actionLevers: new Map([["o1:a1", "content"]]),
         unplanned: [finding("VA-02"), finding("AC-23")],
       }),
     );
@@ -42,5 +45,24 @@ describe("seoQueueCategoryCounts", () => {
         counts.earlier +
         counts.other,
     ).toBe(counts.all);
+  });
+
+  it("shows a content plan step and current and earlier content issues once, without unrelated steps", () => {
+    const rows = queue({
+      planSteps: [{ kind: "content" }, { kind: "links" }] as Queue["planSteps"],
+      earlier: [finding("VA-01"), finding("AC-01")],
+      unplanned: [finding("C-03")],
+    });
+    expect(seoQueueCategoryCounts(rows)).toMatchObject({
+      all: 5,
+      content: 3,
+      plan: 2,
+      earlier: 2,
+      internal_links: 1,
+    });
+    const content = seoQueueForCategory(rows, "content");
+    expect(content.planSteps).toEqual([rows.planSteps[0]]);
+    expect(content.earlier).toEqual([rows.earlier[0]]);
+    expect(content.unplanned).toEqual(rows.unplanned);
   });
 });

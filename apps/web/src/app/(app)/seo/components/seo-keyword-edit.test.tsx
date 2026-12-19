@@ -987,7 +987,7 @@ describe("Keywords after a check", () => {
       expect(
         intent.getByText("Other searches").parentElement,
       ).toHaveTextContent("0");
-      expect(within(fold).getByText(/Inspect the discussion/)).toBeVisible();
+      expect(within(fold).getByText(/Read the discussion/)).toBeVisible();
     },
   );
 
@@ -1115,9 +1115,7 @@ describe("Keywords after a check", () => {
     // The help says what a count in view means, in the line of that count.
     expect(
       screen.getByText("1 group has a forum in the results").closest("li"),
-    ).toHaveTextContent(
-      /Inspect the discussion to see which questions people ask/,
-    );
+    ).toHaveTextContent(/Read the discussion to see what people ask/);
     expect(
       screen.getByText("1 group of similar keywords is in reach").closest("li"),
     ).not.toHaveTextContent(/forum/);
@@ -1151,9 +1149,11 @@ describe("Keywords after a check", () => {
       (group) => group.reach === "in reach",
     );
     const inReach = renderWorkspace(workspace);
-    expect(screen.getByText(/A group is in reach when/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/If the counts are close, the group is within reach/),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/A forum in the search results/)).toBeNull();
-    expect(screen.queryByText(/A group ranks when/)).toBeNull();
+    expect(screen.queryByText(/Your site ranks for this group if/)).toBeNull();
     inReach.unmount();
     // A verdict word from a newer SEO bot shows as it came.
     workspace.strategy = {
@@ -1558,7 +1558,7 @@ describe("Keywords after a check", () => {
     expect(
       screen.queryByRole("columnheader", { name: "Chance to convert" }),
     ).toBeNull();
-    expect(screen.queryByText(/^Chance to convert is the check's/)).toBeNull();
+    expect(screen.queryByText(/^We estimate conversion potential/)).toBeNull();
   });
 
   it("dates a row from an older check and names an idea's market when the markets differ", () => {
@@ -1766,7 +1766,9 @@ describe("Search Console queries", () => {
     ).toBeNull();
     // A keyword the reader chose says that the last sync did not read it. A keyword tracked from its
     // check says nothing: the same line on every row of a check would be noise.
-    expect(screen.getAllByText(/^Not read in the last sync\./)).toHaveLength(1);
+    expect(
+      screen.getAllByText(/^The last sync didn’t include this keyword\./),
+    ).toHaveLength(1);
     const toggle = screen.getByRole("button", { name: "Daily positions" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     await user.click(toggle);

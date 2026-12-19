@@ -521,7 +521,7 @@ describe("SEO report file versions", () => {
           }),
         ).toBeVisible();
       } else {
-        expect(dialog.getByText(/Monitor this page/)).toBeVisible();
+        expect(dialog.getByText(/Keep monitoring this page/)).toBeVisible();
         expect(dialog.queryByRole("alert")).toBeNull();
       }
       expect(dialog.getByText("1.3%")).toBeVisible();

@@ -7259,7 +7259,7 @@ describe("SEO workspace integration", () => {
     workspace.strategy.verdict = "out of reach";
     const first = renderWorkspace(workspace);
     expect(await screen.findByTestId("seo-agent-strategy")).toHaveTextContent(
-      "Keyword strategy: Most searches of these keywords are out of reach for the site",
+      "Keyword strategy: Your site is unlikely to rank for most of these searches right now",
     );
     first.unmount();
     // "Keep these keywords" asks for nothing: the card does not say it.
@@ -8230,7 +8230,7 @@ describe("SEO workspace integration", () => {
     );
     expect(write).toHaveBeenLastCalledWith(
       [
-        "Make this SEO change on the website. Change only what it names, then check the page again.",
+        "Make only the change described below, then check the page again.",
         "Fix the page title",
         "Page: https://example.com/",
         "A descriptive search result",
@@ -10125,6 +10125,9 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   expect(
     steps.getAllByRole("heading").map((heading) => heading.textContent),
   ).toEqual(["Give the page one price", "Read the next audit"]);
+  expect(
+    steps.getByText("Give the page one price").closest("summary"),
+  ).toHaveTextContent(/^1Give the page one price/);
   const firstFold = steps
     .getByText("Give the page one price")
     .closest("details")!;
@@ -10175,6 +10178,10 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
     ),
   );
   expect(await screen.findByText("Shorten the page title")).toBeVisible();
+
+  expect(
+    screen.getByText("Give the page one price").closest("summary"),
+  ).toHaveTextContent(/^Give the page one price/);
   expect(screen.queryByText("Make the markup price match the page")).toBeNull();
   // The way back to the plan keeps the handoff banner for the next visit.
   await user.click(screen.getByRole("tab", { name: "Agent" }));
@@ -11184,7 +11191,6 @@ it("keeps the Actions category, page and sub-tab across a trip to another tab", 
   await user.click(
     within(categories).getByRole("button", { name: /^Page fixes/ }),
   );
-  await user.click(screen.getByTestId("seo-actions-filters-button"));
   await user.click(
     await screen.findByRole("combobox", { name: "Filter actions by page" }),
   );
@@ -11207,7 +11213,7 @@ it("keeps the Actions category, page and sub-tab across a trip to another tab", 
   expect(
     within(again).getByRole("button", { name: /^Page fixes/ }),
   ).toHaveAttribute("aria-pressed", "true");
-  // The chosen page shows as a chip beside the Filters button.
+  // The chosen page is still selected and can be cleared directly.
   expect(
     screen.getByRole("button", { name: /^Remove filter: .*\/pricing/ }),
   ).toBeVisible();
@@ -12063,8 +12069,8 @@ describe("SEO strategy brief follow-up interactions", () => {
     // verify multi-pass step comparison doesn't invert badges, and verify "Open actions" clears focus.
     renderWorkspace(workspace, "?tab=actions&focus=content");
     expect(
-      await screen.findByRole("button", { name: "Remove filter: Content" }),
-    ).toBeVisible();
+      await screen.findByRole("button", { name: /^Content \d/ }),
+    ).toHaveAttribute("aria-pressed", "true");
     await user.click(screen.getByRole("button", { name: "Ask the SEO agent" }));
     const sheet = within(
       await screen.findByRole("dialog", { name: "Ask the SEO agent" }),
@@ -12077,7 +12083,7 @@ describe("SEO strategy brief follow-up interactions", () => {
     await user.click(sheet.getByRole("button", { name: "Open actions" }));
     await waitFor(() =>
       expect(
-        screen.queryByRole("button", { name: "Remove filter: Content" }),
+        screen.queryByRole("button", { name: /^Content \d/, pressed: true }),
       ).toBeNull(),
     );
   });

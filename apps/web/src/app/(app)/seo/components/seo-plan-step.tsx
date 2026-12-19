@@ -47,7 +47,8 @@ export function SeoPlanStep({
   className,
 }: {
   step: SeoPlanStepItem;
-  index: number;
+  /** Only the ordered Priority plan displays a step number. */
+  index?: number;
   defaultOpen: boolean;
   /** Highlighted when jumped to from an action popup in the Agent/Chat tab. */
   highlighted?: boolean;
@@ -184,13 +185,27 @@ export function SeoPlanStep({
           if (highlighted && !next) model.setHighlightedAction?.(null);
         }}
       >
-        <summary className="hover:bg-accent focus-visible:ring-ring -mx-2 grid min-h-13 cursor-pointer list-none grid-cols-[1.5rem_minmax(0,1fr)_auto] items-start gap-3 rounded-md px-2 py-3.5 transition-colors outline-none focus-visible:ring-2 [&::-webkit-details-marker]:hidden">
-          <span
-            aria-hidden
-            className="text-muted-foreground group-open:text-foreground pt-0.5 text-sm font-semibold tabular-nums"
-          >
-            {step.state === "done" ? <Check className="size-4" /> : index + 1}
-          </span>
+        <summary
+          className={cn(
+            "hover:bg-accent focus-visible:ring-ring -mx-2 grid min-h-13 cursor-pointer list-none items-stretch gap-3 rounded-md px-2 py-3.5 transition-colors outline-none focus-visible:ring-2 [&::-webkit-details-marker]:hidden",
+            index === undefined
+              ? "grid-cols-[0.25rem_minmax(0,1fr)_auto]"
+              : "grid-cols-[1.5rem_minmax(0,1fr)_auto]",
+          )}
+        >
+          {index === undefined ? (
+            <span
+              aria-hidden
+              className="bg-border rounded-full forced-colors:bg-[CanvasText]"
+            />
+          ) : (
+            <span
+              aria-hidden
+              className="text-muted-foreground group-open:text-foreground pt-0.5 text-sm font-semibold tabular-nums"
+            >
+              {step.state === "done" ? <Check className="size-4" /> : index + 1}
+            </span>
+          )}
           <span className="min-w-0 space-y-1">
             <span
               role="heading"
@@ -238,7 +253,12 @@ export function SeoPlanStep({
             className="text-muted-foreground group-open:text-foreground mt-1 size-4 shrink-0 transition-transform duration-150 ease-out motion-reduce:transition-none group-open:rotate-180"
           />
         </summary>
-        <div className="space-y-3 ps-0 pe-1 pt-1 pb-6 text-sm leading-relaxed break-words sm:ps-9">
+        <div
+          className={cn(
+            "space-y-3 ps-0 pe-1 pt-1 pb-6 text-sm leading-relaxed break-words",
+            index === undefined ? "sm:ps-4" : "sm:ps-9",
+          )}
+        >
           {reason.lead && !repeated(reason.lead) && (
             <p lang="en" className="text-foreground max-w-prose">
               {reason.lead}

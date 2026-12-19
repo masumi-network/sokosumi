@@ -63,7 +63,7 @@ it("copies a checked opening text draft with its note, and nothing for a held-ba
       },
     }),
   ).toContain(
-    "This draft is only for the mobile page.\n\nCurrent opening:\nWidgets for every room.\n\nSuggested opening:\nExample Corp makes widgets for every room.\n\nSokosumi SEO compared",
+    "This draft is only for the mobile page.\n\nCurrent opening:\nWidgets for every room.\n\nSuggested opening:\nExample Corp makes widgets for every room.\n\nSokosumi SEO checked",
   );
   expect(
     instructions("<title>Old</title>", "title", {

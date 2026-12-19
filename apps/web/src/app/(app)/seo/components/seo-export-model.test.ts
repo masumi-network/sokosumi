@@ -62,10 +62,10 @@ describe("seoTopPagesExport", () => {
     );
     expect(table.rows.map((row) => row.at(-2))).toEqual([
       3,
-      "Not read: shares a landing path with another selected page",
+      "Unavailable because two selected pages share the same path",
       // In the read, no row: a measured zero. Not in the read: no number.
       0,
-      "Not in this read",
+      "Not included in this sync",
     ]);
     expect(seoTopPagesExport(rows, t).header).not.toContain(
       "Key events (organic)",

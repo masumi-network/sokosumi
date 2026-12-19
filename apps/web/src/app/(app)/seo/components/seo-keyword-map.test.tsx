@@ -877,7 +877,7 @@ it("filters the ideas that need an assessment, folded at ten, and shows all agai
   );
   // The filtered list says what the reader can do, and its file says which ideas it holds.
   const hint =
-    /^No check has estimated the chance to convert for these ideas yet\./;
+    /^We haven’t estimated conversion potential for these ideas yet\./;
   expect(screen.getByText(hint)).toBeVisible();
   vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:ideas");
   vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
