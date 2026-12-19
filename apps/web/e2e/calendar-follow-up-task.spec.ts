@@ -25,14 +25,6 @@ test.use({ timezoneId: "UTC", owner: { organization: true } });
 test("Follow up on a past meeting opens a prefilled New task", async ({
   signedInPage: page,
 }) => {
-  // App bug: any server-rendered week, team or 3-day phone view hits React
-  // hydration error #418 because workspace-calendar.tsx:516 dateTimeRange
-  // renders thin spaces on Node ICU and plain spaces in Chromium. A separate
-  // fix PR removes this test.fail() marker.
-  test.fail(
-    true,
-    "workspace-calendar.tsx:516: formatRange separators differ between Node and Chromium ICU",
-  );
   test.setTimeout(90_000);
   const errors = collectPageErrors(page);
 
@@ -65,9 +57,17 @@ test("Follow up on a past meeting opens a prefilled New task", async ({
   await form.getByRole("button", { name: "Create" }).click();
   await expect(form).toBeHidden();
 
-  await page.getByTestId("calendar-entry").filter({ hasText: MEETING }).click();
-  const detail = page.getByTestId("calendar-detail");
-  await detail.getByRole("button", { name: "Follow up" }).click();
+  const entry = page.getByTestId("calendar-entry").filter({ hasText: MEETING });
+  const followUp = page
+    .getByTestId("calendar-detail")
+    .getByRole("button", { name: "Follow up" });
+  // The grid is still settling after Create, and a tap on a moving entry does
+  // not open it. Tap again until its details show.
+  await expect(async () => {
+    if (!(await followUp.isVisible())) await entry.click();
+    await expect(followUp).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+  await followUp.click();
 
   const newTask = page.getByRole("dialog", { name: "New task" });
   const taskName = newTask.getByRole("textbox", { name: "Task name" });
