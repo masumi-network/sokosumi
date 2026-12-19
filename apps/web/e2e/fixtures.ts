@@ -259,6 +259,14 @@ export async function seedSocialDrafts(options: {
   return seedPlaywrightSocialDrafts(options);
 }
 
+/** One completed free Job with the fixed catalog Agent for the seeded owner. */
+export async function seedAgentJob(
+  email: string,
+): Promise<{ agentId: string; jobId: string; jobName: string }> {
+  const { seedPlaywrightAgentJob } = await import(seedModule);
+  return seedPlaywrightAgentJob(email);
+}
+
 export async function expectNoSidewaysScroll(page: Page) {
   expect(
     await page.evaluate(

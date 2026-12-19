@@ -1,11 +1,6 @@
 import { expect } from "@playwright/test";
 
-import {
-  collectPageErrors,
-  seedSocialDrafts,
-  test,
-  touchBelowDesktop,
-} from "./fixtures.ts";
+import { collectPageErrors, seedSocialDrafts, test } from "./fixtures.ts";
 import { rejectNonEssentialCookies } from "./sign-up.ts";
 
 // A user approves two posts waiting in Social's Drafts in one step. With no
@@ -15,7 +10,6 @@ import { rejectNonEssentialCookies } from "./sign-up.ts";
 // Each test seeds its own Project and two NEEDS_APPROVAL posts directly on the
 // disposable database (no time, no account), so it signs up nobody and never
 // calls a paid model.
-test.use(touchBelowDesktop);
 test.use({ owner: { organization: true } });
 
 test("approves two waiting posts at once", async ({
