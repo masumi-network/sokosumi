@@ -1677,9 +1677,10 @@ textarea:focus {
 /* The chat, set apart above the pages: always there, so it reads as the way
    to Cuso, not one more page to pick. A plain row in the strip's ink with the
    same corners as the pages below; Iris stays on his face, lined up with the
-   page labels. */
+   page labels. A tail under his face makes the row a speech bubble. */
 .nav a.nav-chat {
-  margin-block-end: 12px;
+  position: relative;
+  margin-block-end: 20px;
   padding: 0 11px;
   gap: 11px;
   border-color: var(--strip);
@@ -1690,6 +1691,17 @@ textarea:focus {
 
 .nav-chat .cuso-face {
   border: 0;
+}
+
+.nav-chat::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 19px;
+  width: 10px;
+  height: 9px;
+  background: var(--strip);
+  clip-path: polygon(0 0, 100% 0, 0 100%);
 }
 
 .nav-chat[aria-current="page"]::before {
@@ -2388,7 +2400,7 @@ button.cuso-says:focus-visible {
    composer. A phone's panel is always full, docked or not. */
 @media (min-width: 861px) {
   .app {
-    --chat-side: min(440px, 40vw);
+    --chat-side: min(380px, 36vw);
   }
 
   .chat-dock .suggest .chip {
@@ -2482,6 +2494,12 @@ button.cuso-says:focus-visible {
     padding-block: 0;
   }
 
+  /* Docked, the head's line is the strip's own hairline, so one line runs
+     across the page and the chat. */
+  .chat-dock.docked .chat-dock-head {
+    border-bottom-color: var(--border);
+  }
+
   .app[data-chat-docked] .month-strip {
     flex-wrap: nowrap;
   }
@@ -2570,7 +2588,7 @@ button.cuso-says:focus-visible {
   transform-origin: 50% 90%;
 }
 
-/* His face fills the round bubble, like his profile picture everywhere else. */
+/* His face fills the speech bubble: the app's corners, a tail at the bottom left. */
 .chat-bubble-icon,
 .chat-bubble-face {
   place-self: stretch;
