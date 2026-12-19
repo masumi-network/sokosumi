@@ -227,7 +227,7 @@ export function seoLead(
       ...(brand
         ? {
             title: "Most people find you by typing your name.",
-            line: `Where Google names the search, ${brand} in 10 clicks came from your name. ${count(totals.clicks, "click", "clicks")} in all. ${trendLine(totals, previousTotals)}`,
+            line: `At least ${brand} in 10 clicks came from searches for your name. ${count(totals.clicks, "click", "clicks")} in all. ${trendLine(totals, previousTotals)}`,
           }
         : {
             title: `${count(totals.clicks, "click", "clicks")} from Google.`,

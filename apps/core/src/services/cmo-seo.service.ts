@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { Prisma } from "@sokosumi/database";
 import { z } from "zod";
 
+import { isPrismaRecordNotFoundError } from "@/helpers/prisma";
 import prisma from "@/lib/db/prisma";
 import { pageOpening } from "@/lib/seo/landing-page-check";
 
@@ -462,10 +463,17 @@ export async function saveCmoSeoSuggestions(
       continue;
     }
     const row = placed.id
-      ? await prisma.projectSeoSuggestion.update({
-          where: { id: placed.id },
-          data,
-        })
+      ? await prisma.projectSeoSuggestion
+          .update({
+            // The owner may have approved it since it was read: what they
+            // said yes to is not rewritten under them.
+            where: { id: placed.id, status: "open" },
+            data,
+          })
+          .catch((error: unknown) => {
+            if (!isPrismaRecordNotFoundError(error)) throw error;
+            return null;
+          })
       : await prisma.projectSeoSuggestion.create({
           data: {
             projectId: cuso.projectId,
@@ -475,6 +483,12 @@ export async function saveCmoSeoSuggestions(
             ...data,
           },
         });
+    if (!row) {
+      refused.push(
+        `"${change.title}": the owner answered this suggestion meanwhile, so it was not overwritten. Suggest something new instead.`,
+      );
+      continue;
+    }
     saved.push({ id: row.id, title: row.title });
   }
   for (const page of landingPages) {

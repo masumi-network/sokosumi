@@ -44,6 +44,8 @@ export interface SeoActions {
   setSeoSuggestionStatus: (
     id: string,
     status: SeoStatus,
+    /** With approved: the new text the owner read. */
+    newText?: string | null,
   ) => Promise<string | null>;
   /** Who puts the approved changes on the site; a null email removes them. */
   setSiteBuilder: (
@@ -348,11 +350,15 @@ export function SeoPage({
       </>
     );
 
-  const setStatus = (id: string) => async (status: SeoStatus) => {
-    const error = await actions.setSeoSuggestionStatus(id, status);
-    setNote(error);
-    await refresh();
-  };
+  const setStatus =
+    (id: string, newText?: string | null) => async (status: SeoStatus) => {
+      const error =
+        status === "approved"
+          ? await actions.setSeoSuggestionStatus(id, status, newText ?? null)
+          : await actions.setSeoSuggestionStatus(id, status);
+      setNote(error);
+      await refresh();
+    };
   const ask = async (articleId?: string, write = false) => {
     const error = await actions.askCusoForArticles(articleId, write);
     setNote(
@@ -379,7 +385,9 @@ export function SeoPage({
     setNote(error ?? `Sent to ${builder?.name ?? builder?.email ?? "them"}.`);
     await refresh();
   };
-  const shown = new Set(next.map((step) => step.item.id));
+  // An older Core knows no approval: there a change goes straight to done.
+  const canApprove = seo.siteBuilder !== undefined;
+  const shown = new Set([...next, ...later].map((step) => step.item.id));
   const articles = seo.articles.filter(
     (a) => a.status !== "dismissed" && !shown.has(a.id),
   );
@@ -389,7 +397,8 @@ export function SeoPage({
       <PageChange
         key={item.item.id}
         change={item.item}
-        setStatus={setStatus(item.item.id)}
+        setStatus={setStatus(item.item.id, item.item.newText)}
+        approval={canApprove}
       />
     ) : (
       <Article
@@ -472,7 +481,8 @@ export function SeoPage({
                   <PageChange
                     key={change.id}
                     change={change}
-                    setStatus={setStatus(change.id)}
+                    setStatus={setStatus(change.id, change.newText)}
+                    approval={canApprove}
                   />
                 ))}
               </ul>
@@ -509,7 +519,8 @@ export function SeoPage({
                 <PageChange
                   key={change.id}
                   change={change}
-                  setStatus={setStatus(change.id)}
+                  setStatus={setStatus(change.id, change.newText)}
+                  approval={canApprove}
                 />
               ))}
             </ul>
@@ -539,7 +550,8 @@ export function SeoPage({
                 <PageChange
                   key={change.id}
                   change={change}
-                  setStatus={setStatus(change.id)}
+                  setStatus={setStatus(change.id, change.newText)}
+                  approval={canApprove}
                 />
               ))}
             </ul>

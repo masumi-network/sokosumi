@@ -253,7 +253,13 @@ export const cmoSeoSuggestionParamsSchema = z.object({
 });
 
 export const cmoSeoSuggestionStatusRequestSchema = z
-  .object({ status: z.enum(["open", "approved", "done", "dismissed"]) })
+  .object({
+    status: z.enum(["open", "approved", "done", "dismissed"]),
+    newText: z.string().nullable().optional().openapi({
+      description:
+        "With approved: the new text the owner read. Core refuses the approval when the suggestion says something else by now.",
+    }),
+  })
   .strict()
   .openapi("CmoSeoSuggestionStatusRequest");
 

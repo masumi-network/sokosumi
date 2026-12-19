@@ -1,3 +1,4 @@
+import { Prisma } from "@sokosumi/database";
 import { stripCmoInternalIds, withoutSokosumiLinks } from "@sokosumi/utils";
 import { z } from "zod";
 import { sendEmail } from "@/clients/email.client";
@@ -42,7 +43,8 @@ const storedSchema = z.object({
   name: z.string().nullable(),
   email: z.string().nullable(),
   linkVersion: z.number().int().min(1),
-  sentAt: z.string().nullable(),
+  // A time nobody can read counts as never sent; the rest stays.
+  sentAt: z.iso.datetime().nullable().catch(null),
 });
 type StoredSiteBuilder = z.infer<typeof storedSchema>;
 
@@ -135,20 +137,43 @@ async function requireSiteBuilderManager(target: CusoTarget): Promise<Cuso> {
   return cuso;
 }
 
+/** A write that lost a race reads the value again. */
+const EDIT_ATTEMPTS = 3;
+
+/**
+ * Changes the stored builder from what it holds now, so a name saved in one
+ * tab and a send from another both land. Null from `edit` leaves it alone.
+ */
+async function editStoredSiteBuilder(
+  projectId: string,
+  edit: (stored: StoredSiteBuilder) => StoredSiteBuilder | null,
+): Promise<StoredSiteBuilder | null> {
+  for (let attempt = 1; attempt <= EDIT_ATTEMPTS; attempt += 1) {
+    const raw = await storedSiteBuilder(projectId);
+    const next = edit(parseStored(raw));
+    if (!next) return null;
+    const { count } = await prisma.project.updateMany({
+      where: {
+        id: projectId,
+        cmoSiteBuilder:
+          raw === null ? { equals: Prisma.DbNull } : { equals: jsonInput(raw) },
+      },
+      data: { cmoSiteBuilder: jsonInput(next) },
+    });
+    if (count > 0) return next;
+  }
+  throw new CmoConflictError("Someone else changed this just now. Try again.");
+}
+
 export async function setCmoSiteBuilder(
   target: CusoTarget,
   input: CmoSiteBuilderUpdate,
 ): Promise<CmoSiteBuilder> {
   const cuso = await requireSiteBuilderManager(target);
-  const next = nextSiteBuilder(
-    parseStored(await storedSiteBuilder(cuso.projectId)),
-    input,
+  const next = await editStoredSiteBuilder(cuso.projectId, (stored) =>
+    nextSiteBuilder(stored, input),
   );
-  await prisma.project.update({
-    where: { id: cuso.projectId },
-    data: { cmoSiteBuilder: jsonInput(next) },
-  });
-  return toSiteBuilder(cuso.projectId, next);
+  return toSiteBuilder(cuso.projectId, next ?? NO_BUILDER);
 }
 
 const approvedChanges = (projectId: string) =>
@@ -164,17 +189,19 @@ export async function sendCmoSeoChangesToBuilder(
   now: Date = new Date(),
 ): Promise<CmoSiteBuilder> {
   const cuso = await requireSiteBuilderManager(target);
-  const raw = await storedSiteBuilder(cuso.projectId);
-  const stored = parseStored(raw);
-  if (!stored.email) {
-    throw new CmoConflictError("Add the email of who builds your site first");
-  }
-  if (
-    stored.sentAt &&
-    now.getTime() - new Date(stored.sentAt).getTime() < SEND_GAP_MS
-  ) {
-    throw new CmoConflictError("Already sent in the last hour");
-  }
+  const sendable = (stored: StoredSiteBuilder) => {
+    if (!stored.email) {
+      throw new CmoConflictError("Add the email of who builds your site first");
+    }
+    if (
+      stored.sentAt &&
+      now.getTime() - new Date(stored.sentAt).getTime() < SEND_GAP_MS
+    ) {
+      throw new CmoConflictError("Already sent in the last hour");
+    }
+    return stored.email;
+  };
+  sendable(parseStored(await storedSiteBuilder(cuso.projectId)));
   const [changeCount, owner] = await Promise.all([
     prisma.projectSeoSuggestion.count({
       where: approvedChanges(cuso.projectId),
@@ -200,26 +227,29 @@ export async function sendCmoSeoChangesToBuilder(
   }
 
   const { renderCmoSiteBuilderEmail } = await import("@sokosumi/email");
-  // Two clicks at once: the stored value moves under the second one.
-  const claimed: StoredSiteBuilder = { ...stored, sentAt: now.toISOString() };
-  const { count } = await prisma.project.updateMany({
-    where: { id: cuso.projectId, cmoSiteBuilder: { equals: jsonInput(raw) } },
-    data: { cmoSiteBuilder: jsonInput(claimed) },
+  // Two clicks at once: the second finds the first one's time and stops.
+  let sentBefore: string | null = null;
+  let to = "";
+  const claimed = await editStoredSiteBuilder(cuso.projectId, (stored) => {
+    to = sendable(stored);
+    sentBefore = stored.sentAt;
+    return { ...stored, sentAt: now.toISOString() };
   });
-  if (count === 0) throw new CmoConflictError("Already sent");
+  if (!claimed) throw new CmoConflictError("Already sent");
 
   try {
     const rendered = await renderCmoSiteBuilderEmail({
-      actionUrl: shareUrl(cuso.projectId, stored.linkVersion),
+      actionUrl: shareUrl(cuso.projectId, claimed.linkVersion),
       businessName: cuso.businessName,
-      changeCount,
+      // The page behind the link shows no more than this.
+      changeCount: Math.min(changeCount, CHANGES_SHOWN),
       locale: "en",
       ownerName: owner.name,
-      recipientName: stored.name,
+      recipientName: claimed.name,
     });
     await sendEmail({
       from: cmoEmailFrom(getEnv()),
-      to: stored.email,
+      to,
       tag: "cmo-site-builder",
       subject: rendered.subject,
       html: rendered.html,
@@ -227,14 +257,13 @@ export async function sendCmoSeoChangesToBuilder(
       idempotencyKey: `cmo-site-builder:${cuso.projectId}:${claimed.sentAt}`,
     });
   } catch (error) {
-    // Not sent, so the owner may try again now.
-    await prisma.project.updateMany({
-      where: {
-        id: cuso.projectId,
-        cmoSiteBuilder: { equals: jsonInput(claimed) },
-      },
-      data: { cmoSiteBuilder: jsonInput(stored) },
-    });
+    // Not sent, so the owner may try again now. Only this send's time goes
+    // back: a name saved meanwhile stays, and a new address has no time.
+    await editStoredSiteBuilder(cuso.projectId, (stored) =>
+      stored.sentAt === claimed.sentAt
+        ? { ...stored, sentAt: sentBefore }
+        : null,
+    ).catch(() => null);
     throw error;
   }
   return toSiteBuilder(cuso.projectId, claimed);

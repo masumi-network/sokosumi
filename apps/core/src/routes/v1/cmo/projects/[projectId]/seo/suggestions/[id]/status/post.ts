@@ -40,12 +40,16 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const { userId } = requireUserAuthContext(c.var.authContext);
     const { projectId, id } = c.req.valid("param");
-    const { status } = c.req.valid("json");
+    const { status, newText } = c.req.valid("json");
     return ok(
       c,
-      await setCmoSeoSuggestionStatus({ userId, projectId }, id, status).catch(
-        rethrow,
-      ),
+      await setCmoSeoSuggestionStatus(
+        { userId, projectId },
+        id,
+        status,
+        new Date(),
+        newText,
+      ).catch(rethrow),
     );
   });
 }

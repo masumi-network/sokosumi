@@ -289,6 +289,7 @@ it("approves a page change, marks an approved one live and asks Cuso for more id
   expect(page.setSeoSuggestionStatus).toHaveBeenCalledWith(
     seo.pageChanges[0].id,
     "approved",
+    seo.pageChanges[0].newText,
   );
   await act(async () => button("It's on my site").click());
   expect(page.setSeoSuggestionStatus).toHaveBeenLastCalledWith(
@@ -585,7 +586,7 @@ it("says what a live change did without calling fewer clicks a win", async () =>
       section.querySelector("h3")?.textContent === "What it did for you",
   );
   expect(card?.textContent).toContain(
-    "More people clicked through from Google in the 28 days after.",
+    "It helped. In the 28 days after, this page did better on Google than a similar page of yours.",
   );
   expect(card?.textContent).toContain("compares the clicks after 8 Dec");
 });

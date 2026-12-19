@@ -89201,6 +89201,13 @@ export const CmoSeoSuggestionStatusRequestSchema = {
                 'done',
                 'dismissed'
             ]
+        },
+        newText: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'With approved: the new text the owner read. Core refuses the approval when the suggestion says something else by now.'
         }
     },
     required: [

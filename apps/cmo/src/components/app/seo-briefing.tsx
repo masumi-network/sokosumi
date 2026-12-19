@@ -212,9 +212,9 @@ export function OnIt({
     schedule ? <li key="audit">{schedule}</li> : null,
     approved === 0 ? null : builder?.sentAt && who ? (
       <li key="site">
-        Waiting on {who}: {changes(approved)} sent on {day(builder.sentAt)}. The
-        weekly audit sees when {approved === 1 ? "it is" : "they are"} on your
-        site.
+        Waiting on {who}: {changes(approved)} approved, link last sent on{" "}
+        {day(builder.sentAt)}. The weekly audit sees when{" "}
+        {approved === 1 ? "it is" : "they are"} on your site.
       </li>
     ) : (
       <li key="site">

@@ -8,17 +8,58 @@ vi.mock("@/config/env", () => ({
   }),
 }));
 
-const project = vi.hoisted(() => ({ findFirst: vi.fn() }));
-const suggestion = vi.hoisted(() => ({ findMany: vi.fn() }));
+const project = vi.hoisted(() => ({
+  findFirst: vi.fn(),
+  findUnique: vi.fn(),
+  updateMany: vi.fn(),
+}));
+const suggestion = vi.hoisted(() => ({ findMany: vi.fn(), count: vi.fn() }));
+const sendEmail = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/db/prisma", () => ({
-  default: { project, projectSeoSuggestion: suggestion },
+  default: {
+    project,
+    projectSeoSuggestion: suggestion,
+    user: {
+      findUnique: async () => ({
+        email: "owner@example.com",
+        name: "Owner",
+        emailVerified: true,
+      }),
+    },
+  },
+}));
+vi.mock("@/services/cmo-cuso.service", async (original) => ({
+  ...(await original<typeof import("@/services/cmo-cuso.service")>()),
+  requireCuso: async () => ({
+    projectId: "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
+    workspaceId: "workspace",
+    businessName: "Oak",
+  }),
+  cmoPayer: async () => ({ organizationId: "organization" }),
+}));
+vi.mock("@/services/marketing-strategy.service", () => ({
+  mayApproveMarketingStrategy: async () => true,
+}));
+vi.mock("@/services/project-test-copy", () => ({
+  isTestCopyProject: async () => false,
+  TEST_COPY_NOTHING_AT_ONCE: "",
+}));
+vi.mock("@/lib/redis-rate-limit", () => ({
+  incrementRedisRateLimit: async () => 1,
+}));
+vi.mock("@/lib/cuso-email/config", () => ({ cmoEmailFrom: () => "from" }));
+vi.mock("@/clients/email.client", () => ({ sendEmail }));
+vi.mock("@sokosumi/email", () => ({
+  renderCmoSiteBuilderEmail: async () => ({ subject: "s", html: "h" }),
 }));
 
 import { signCmoShareToken } from "@/lib/cmo-share-token";
 import { signCmoStrategyShareToken } from "@/lib/cmo-strategy-share";
 import {
   nextSiteBuilder,
+  readCmoSiteBuilder,
   readSharedCmoSeoChanges,
+  sendCmoSeoChangesToBuilder,
 } from "./cmo-seo-builder.service";
 
 const PROJECT = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
@@ -123,5 +164,63 @@ describe("readSharedCmoSeoChanges", () => {
         signCmoShareToken("other", { p: PROJECT, v: 2 }),
       ),
     ).toBeNull();
+  });
+});
+
+describe("the stored builder", () => {
+  /** The column, compared the way the claim compares it. */
+  const column = (value: unknown) => {
+    let held = value;
+    project.findUnique.mockImplementation(async () => ({
+      cmoSiteBuilder: held,
+    }));
+    project.updateMany.mockImplementation(
+      async ({
+        where,
+        data,
+      }: {
+        where: { cmoSiteBuilder: { equals: unknown } };
+        data: { cmoSiteBuilder: unknown };
+      }) => {
+        if (
+          JSON.stringify(where.cmoSiteBuilder.equals) !== JSON.stringify(held)
+        )
+          return { count: 0 };
+        held = data.cmoSiteBuilder;
+        return { count: 1 };
+      },
+    );
+    return {
+      read: () => held,
+      write: (next: unknown) => {
+        held = next;
+      },
+    };
+  };
+
+  it("reads a send time nobody can parse as never sent and keeps the rest", async () => {
+    column({ ...stored, sentAt: "yesterday" });
+    expect(await readCmoSiteBuilder(PROJECT)).toMatchObject({
+      name: "Ana",
+      email: "ana@example.com",
+      sentAt: null,
+    });
+  });
+
+  it("takes back a failed send without losing a name saved meanwhile", async () => {
+    const before = "2026-12-01T10:00:00.000Z";
+    const held = column({ ...stored, sentAt: before });
+    suggestion.count.mockResolvedValue(1);
+    sendEmail.mockImplementation(async () => {
+      held.write({ ...(held.read() as typeof stored), name: "Ana B" });
+      throw new Error("mail is down");
+    });
+    await expect(
+      sendCmoSeoChangesToBuilder(
+        { userId: "user", projectId: PROJECT },
+        new Date("2026-12-19T12:00:00.000Z"),
+      ),
+    ).rejects.toThrow("mail is down");
+    expect(held.read()).toEqual({ ...stored, name: "Ana B", sentAt: before });
   });
 });

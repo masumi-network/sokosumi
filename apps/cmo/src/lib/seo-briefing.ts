@@ -16,9 +16,16 @@ export function needsOk(seo: CmoSeo): { first: SeoStep[]; later: SeoStep[] } {
     };
   }
   const byId = new Map(steps.map((step) => [step.item.id, step]));
-  const first = seo.next.flatMap((id) => byId.get(id) ?? []);
-  const led = new Set(first.map((step) => step.item.id));
-  return { first, later: steps.filter((step) => !led.has(step.item.id)) };
+  // Core also ranks ideas and technical fixes, which have their own cards:
+  // the places they leave go to the next steps in line.
+  const ranked = seo.next.flatMap((id) => byId.get(id) ?? []);
+  const led = new Set(ranked.map((step) => step.item.id));
+  const rest = steps.filter((step) => !led.has(step.item.id));
+  const room = Math.max(0, NEXT_SHOWN - ranked.length);
+  return {
+    first: [...ranked, ...rest.slice(0, room)],
+    later: rest.slice(room),
+  };
 }
 
 /** The bigger calls the audit raised, which only the owner can make. */
@@ -48,25 +55,30 @@ const shortDay = (value: Date | string) =>
   });
 
 /**
- * What a change did, in one line. Core says which way clicks went, not by
- * how much, so this names no number.
+ * What a change did, in one line. Core says which way the page went against
+ * a comparison page of the same site, not by how much, so this names no
+ * number and no rise or fall in the clicks themselves.
  */
 export function resultLine(change: CmoSeoSuggestion): string {
   const { impact } = change;
   if (!impact) {
-    return change.status === "verified"
+    if (change.status !== "verified")
+      return "The next weekly audit checks that it is live.";
+    // The audit found it live with nobody marking the day, so there is no
+    // day to compare from.
+    return change.doneAt
       ? "It is live. Too early to compare clicks."
-      : "The next weekly audit checks that it is live.";
+      : "It is live. Nobody marked the day it went live, so the clicks are not compared.";
   }
   switch (impact.state) {
     case "up":
-      return "More people clicked through from Google in the 28 days after.";
+      return "It helped. In the 28 days after, this page did better on Google than a similar page of yours.";
     case "down":
-      return "Fewer people clicked through from Google in the 28 days after.";
+      return "It did not help. In the 28 days after, this page did worse on Google than a similar page of yours.";
     case "no_effect":
-      return "Clicks from Google stayed about the same in the 28 days after.";
+      return "No clear change in clicks from Google in the 28 days after.";
     case "not_measurable":
-      return "Too few people searched for this page to tell.";
+      return `${AGENT_NAME} could not compare the clicks for this page.`;
     case "waiting":
       return impact.windowEnd
         ? `Too early to say. ${AGENT_NAME} compares the clicks after ${shortDay(impact.windowEnd)}.`
@@ -80,14 +92,19 @@ export function measuring(seo: CmoSeo): number {
 }
 
 /**
- * Out of 10 clicks with a known search, how many typed the brand. Null when
- * Core sent no split or the brand is not most of them: the page only leads
- * with it when it is the story.
+ * Out of 10 clicks from Google, how many at least typed the brand. Core
+ * counts the searches it stored, which can be fewer than all of them, so
+ * the share is taken of all clicks: never more than is true. Null when Core
+ * sent no split or the brand is not most of them: the page only leads with
+ * it when it is the story.
  */
 export function brandShare(seo: CmoSeo): number | null {
   const clicks = seo.brandClicks;
   if (!clicks) return null;
-  const all = clicks.brand + clicks.other;
+  const all = Math.max(
+    clicks.brand + clicks.other,
+    seo.searchConsole.totals?.clicks ?? 0,
+  );
   if (all === 0) return null;
   const share = Math.round((clicks.brand / all) * 10);
   return share >= 6 ? share : null;

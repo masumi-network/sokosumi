@@ -18,6 +18,8 @@ export async function setCmoSeoSuggestionStatus(
   id: string,
   status: "open" | "approved" | "done" | "dismissed",
   now: Date = new Date(),
+  /** With approved: the new text the owner read. */
+  seenNewText?: string | null,
 ): Promise<CmoSeoSuggestion> {
   const cuso = await requireCuso(target);
   for (let attempt = 1; ; attempt += 1) {
@@ -45,12 +47,23 @@ export async function setCmoSeoSuggestionStatus(
         (row.status === "done" || row.status === "verified"))
     )
       return toSuggestion(row);
+    // Cuso may have rewritten it since the owner's page loaded: a yes only
+    // counts for the wording the owner read.
+    if (status === "approved" && (seenNewText ?? null) !== row.newText)
+      throw new CmoConflictError(
+        "The wording changed. Read it again, then approve it.",
+      );
     try {
       return toSuggestion(
         await updateSeoSuggestion({
           // Only from the change read above: of two requests at once, one
           // writes, and a newer done that was verified since is no match.
-          where: { id, status: row.status, doneAt: row.doneAt },
+          where: {
+            id,
+            status: row.status,
+            doneAt: row.doneAt,
+            ...(status === "approved" ? { newText: row.newText } : {}),
+          },
           data: {
             status,
             doneAt: status === "done" ? now : null,

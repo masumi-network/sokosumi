@@ -246,12 +246,41 @@ export async function cmoSeoSuggestionRows(projectId: string, audit: Audit) {
       data: seeds.map(({ rank: _rank, ...seed }) => seed),
       skipDuplicates: true,
     });
+  const ideaSeeds = seeds.filter((seed) => seed.kind === "idea");
+  // An idea that comes back keeps its row and the owner's answer, and
+  // takes this audit's place and draft: the title alone is its key.
+  await Promise.all(
+    ideaSeeds.map((seed) =>
+      prisma.projectSeoSuggestion.updateMany({
+        where: {
+          projectId,
+          key: seed.key,
+          status: "open",
+          NOT: { observationId: seed.observationId },
+        },
+        data: {
+          observationId: seed.observationId,
+          pageUrl: seed.pageUrl,
+          why: seed.why,
+          body: seed.body,
+          draft: seed.draft ?? null,
+        },
+      }),
+    ),
+  );
   const shown = { projectId, status: { not: "dismissed" } };
-  const ideaKeys = seeds.flatMap((s) => (s.kind === "idea" ? [s.key] : []));
-  const [rest, ideas] = await Promise.all([
+  const ideaKeys = ideaSeeds.map((seed) => seed.key);
+  const [newest, approved, ideas] = await Promise.all([
     prisma.projectSeoSuggestion.findMany({
       where: { ...shown, kind: { not: "idea" } },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 100,
+    }),
+    // What the builder's link shows, however much is newer: the owner sees
+    // what waits on the builder and can send it.
+    prisma.projectSeoSuggestion.findMany({
+      where: { projectId, kind: "page_change", status: "approved" },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       take: 100,
     }),
     ideaKeys.length > 0
@@ -261,7 +290,12 @@ export async function cmoSeoSuggestionRows(projectId: string, audit: Audit) {
         })
       : [],
   ]);
-  const rows = [...rest, ...ideas];
+  const listed = new Set(newest.map((row) => row.id));
+  const rows = [
+    ...newest,
+    ...approved.filter((row) => !listed.has(row.id)),
+    ...ideas,
+  ];
   return {
     rows,
     impacts: await cmoSeoImpacts(

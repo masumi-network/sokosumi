@@ -1343,7 +1343,7 @@ export const seo: CmoSeo = {
       verifiedAt: null,
     },
   ],
-  brandClicks: { brand: 212, other: 91 },
+  brandClicks: { brand: 290, other: 91 },
   siteBuilder: {
     name: "Dana",
     email: "dana@studio.example",

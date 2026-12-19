@@ -725,6 +725,7 @@ export function pageText(html: string): string {
 export async function pageCarriesText(
   pageUrl: string,
   text: string,
+  read: (html: string) => string = pageText,
 ): Promise<boolean | null> {
   const response = await ssrfSafeFetch(pageUrl, {
     maxResponseBytes: PAGE_BYTES,
@@ -733,7 +734,7 @@ export async function pageCarriesText(
   }).catch(() => null);
   if (!response?.ok) return null;
   const wanted = flat(text).slice(0, 160);
-  return !!wanted && pageText(await response.text()).includes(wanted);
+  return !!wanted && flat(read(await response.text())).includes(wanted);
 }
 
 /** An audit suggestion's key is `audit:<page>:<rowId,rowId>`. */

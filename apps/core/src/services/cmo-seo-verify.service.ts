@@ -1,3 +1,4 @@
+import { Parser } from "htmlparser2";
 import { isPrismaRecordNotFoundError } from "@/helpers/prisma";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning } from "@/lib/evlog";
@@ -7,9 +8,69 @@ import { normalizeSeoUrl } from "@/services/project-seo-store";
 import { updateSeoSuggestion } from "@/services/seo-impact-record";
 import { latestCmoSeoAudit, pageCarriesText } from "./cmo-seo-audit.service";
 
-/** Whether the page now carries the new text (its title, description or heading included). */
-async function pageShowsText(pageUrl: string, text: string): Promise<boolean> {
-  return (await pageCarriesText(pageUrl, text)) === true;
+/**
+ * The text of one part of a page: its title, its description, or its
+ * headings.
+ */
+export function pageElementText(
+  html: string,
+  element: "title" | "description" | "heading",
+): string {
+  const parts: string[] = [];
+  let inside = 0;
+  const wanted = (name: string) =>
+    element === "title"
+      ? name === "title"
+      : element === "heading" && /^h[1-6]$/.test(name);
+  const parser = new Parser(
+    {
+      onopentag(name, attributes) {
+        if (wanted(name)) inside += 1;
+        if (
+          element === "description" &&
+          name === "meta" &&
+          attributes.name?.toLowerCase() === "description" &&
+          attributes.content
+        )
+          parts.push(attributes.content, " ");
+      },
+      ontext(text) {
+        if (inside > 0) parts.push(text);
+      },
+      onclosetag(name) {
+        if (wanted(name) && inside > 0) {
+          inside -= 1;
+          parts.push(" ");
+        }
+      },
+    },
+    { decodeEntities: true },
+  );
+  parser.write(html);
+  parser.end();
+  return parts.join("").trim();
+}
+
+/**
+ * Whether the page now carries the new text. With an element, only there:
+ * a new title that a heading already says is not live yet.
+ */
+async function pageShowsText(
+  pageUrl: string,
+  text: string,
+  element?: string | null,
+): Promise<boolean> {
+  const part =
+    element === "title" || element === "description" || element === "heading"
+      ? element
+      : null;
+  return (
+    (await pageCarriesText(
+      pageUrl,
+      text,
+      part ? (html) => pageElementText(html, part) : undefined,
+    )) === true
+  );
 }
 
 /**
@@ -18,7 +79,9 @@ async function pageShowsText(pageUrl: string, text: string): Promise<boolean> {
  * check on the page and it passed (a check it could not run confirms
  * nothing); a change Cuso wrote counts once its new text is on the page.
  * A change the owner approved is checked the same way, so one that went
- * live with nobody marking it done is found. It keeps no done time: nobody
+ * live with nobody marking it done is found: by an audit that ran after the
+ * approval, and for a title, description or heading only in that part of
+ * the page, where the text was not before. It keeps no done time: nobody
  * knows the day it went live, so its effect is not measured from a guess.
  */
 export async function verifyCmoSeoChanges(cuso: Cuso): Promise<void> {
@@ -32,7 +95,7 @@ export async function verifyCmoSeoChanges(cuso: Cuso): Promise<void> {
         {
           OR: [
             { status: "done", doneAt: { lt: latest.observedAt } },
-            { status: "approved" },
+            { status: "approved", updatedAt: { lt: latest.observedAt } },
           ],
         },
         { OR: [{ checkedAt: null }, { checkedAt: { lt: latest.observedAt } }] },
@@ -63,7 +126,11 @@ export async function verifyCmoSeoChanges(cuso: Cuso): Promise<void> {
             return passed.has(key) && !firing.has(key);
           });
       } else if (suggestion.pageUrl && suggestion.newText) {
-        fixed = await pageShowsText(suggestion.pageUrl, suggestion.newText);
+        fixed = await pageShowsText(
+          suggestion.pageUrl,
+          suggestion.newText,
+          suggestion.status === "approved" ? suggestion.element : null,
+        );
       }
     } catch (error) {
       recordCoreWarning(
@@ -84,6 +151,7 @@ export async function verifyCmoSeoChanges(cuso: Cuso): Promise<void> {
         id: suggestion.id,
         status: suggestion.status,
         doneAt: suggestion.doneAt,
+        updatedAt: suggestion.updatedAt,
         OR: [{ checkedAt: null }, { checkedAt: { lt: latest.observedAt } }],
       },
       data: {

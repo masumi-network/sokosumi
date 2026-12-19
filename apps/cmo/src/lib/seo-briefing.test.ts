@@ -28,7 +28,13 @@ const item = (
 });
 
 const seo = (over: Partial<CmoSeo>): CmoSeo =>
-  ({ pageChanges: [], articles: [], landingPages: [], ...over }) as CmoSeo;
+  ({
+    pageChanges: [],
+    articles: [],
+    landingPages: [],
+    searchConsole: { totals: null },
+    ...over,
+  }) as CmoSeo;
 
 describe("needsOk", () => {
   const changes = ["a", "b", "c", "d"].map((id) => item(id));
@@ -37,8 +43,17 @@ describe("needsOk", () => {
     const { first, later } = needsOk(
       seo({ pageChanges: changes, next: ["d", "gone", "b"] }),
     );
-    expect(first.map((step) => step.item.id)).toEqual(["d", "b"]);
-    expect(later.map((step) => step.item.id)).toEqual(["a", "c"]);
+    expect(first.map((step) => step.item.id)).toEqual(["d", "b", "a"]);
+    expect(later.map((step) => step.item.id)).toEqual(["c"]);
+  });
+
+  it("leads with what is open when Core ranks only what has its own card", () => {
+    const article = item("art", { kind: "article" });
+    const { first, later } = needsOk(
+      seo({ articles: [article], next: ["fix1", "fix2", "idea1"] }),
+    );
+    expect(first.map((step) => step.item.id)).toEqual(["art"]);
+    expect(later).toEqual([]);
   });
 
   it("falls back to the first three for a Core that sends no order", () => {
@@ -57,6 +72,20 @@ describe("brandShare", () => {
     expect(brandShare(seo({ brandClicks: { brand: 0, other: 0 } }))).toBeNull();
     expect(brandShare(seo({}))).toBeNull();
   });
+
+  it("takes the share of all clicks when Core stored only the top searches", () => {
+    const totals = { clicks: 1100 } as NonNullable<
+      CmoSeo["searchConsole"]["totals"]
+    >;
+    expect(
+      brandShare(
+        seo({
+          brandClicks: { brand: 500, other: 0 },
+          searchConsole: { totals } as CmoSeo["searchConsole"],
+        }),
+      ),
+    ).toBeNull();
+  });
 });
 
 describe("resultLine", () => {
@@ -68,8 +97,23 @@ describe("resultLine", () => {
   });
 
   it("never calls fewer clicks a win", () => {
-    expect(resultLine(item("x", { impact: impact("down") }))).toMatch(/^Fewer/);
-    expect(resultLine(item("x", { impact: impact("up") }))).toMatch(/^More/);
+    expect(resultLine(item("x", { impact: impact("down") }))).toMatch(
+      /^It did not help/,
+    );
+    expect(resultLine(item("x", { impact: impact("up") }))).toMatch(
+      /^It helped/,
+    );
+  });
+
+  it("promises no comparison for a change found live with no day marked", () => {
+    expect(resultLine(item("x", { status: "verified" }))).toContain(
+      "not compared",
+    );
+    expect(
+      resultLine(
+        item("x", { status: "verified", doneAt: new Date("2026-12-01") }),
+      ),
+    ).toContain("Too early");
   });
 
   it("says when the comparison lands while it waits", () => {

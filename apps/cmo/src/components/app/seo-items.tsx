@@ -132,9 +132,12 @@ function forBuilder(change: CmoSeoSuggestion): string {
 export function PageChange({
   change,
   setStatus,
+  approval = true,
 }: {
   change: CmoSeoSuggestion;
   setStatus: (status: SeoStatus) => Promise<void>;
+  /** False against a Core that knows no approval: the change goes straight to done. */
+  approval?: boolean;
 }) {
   const copy = pageChangeCopy(change);
   const detail = copy.detail?.split("\n\n") ?? [];
@@ -245,9 +248,9 @@ export function PageChange({
           </>
         ) : (
           <>
-            <form action={() => setStatus("approved")}>
+            <form action={() => setStatus(approval ? "approved" : "done")}>
               <SubmitButton className="button button-small">
-                Approve
+                {approval ? "Approve" : "Done"}
               </SubmitButton>
             </form>
             <button

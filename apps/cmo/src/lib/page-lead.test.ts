@@ -203,7 +203,7 @@ describe("seoLead", () => {
     expect(seoLead(seo, BERLIN, NOW)).toEqual({
       kicker: "SEO · acme.io on Google",
       title: "Most people find you by typing your name.",
-      line: "Where Google names the search, 7 in 10 clicks came from your name. 412 clicks in all. In the last 28 days, +12% on the 28 days before.",
+      line: "At least 7 in 10 clicks came from searches for your name. 412 clicks in all. In the last 28 days, +12% on the 28 days before.",
     });
   });
 

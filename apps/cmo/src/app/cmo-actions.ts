@@ -2263,12 +2263,14 @@ export async function setSeoSuggestionStatus(
   projectId: string,
   id: string,
   status: "open" | "approved" | "done" | "dismissed",
+  /** With approved: the new text the owner read. */
+  newText?: string | null,
 ): Promise<string | null> {
   const core = await requireCore();
   const { error } = await setCmoSeoSuggestionStatusForProject({
     ...core,
     path: { projectId, id },
-    body: { status },
+    body: status === "approved" ? { status, newText } : { status },
   });
   return error ? errorText(error, "Could not save that") : null;
 }

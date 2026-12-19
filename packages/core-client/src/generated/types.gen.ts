@@ -20959,6 +20959,10 @@ export type CmoKeywordSearchRequest = {
 
 export type CmoSeoSuggestionStatusRequest = {
     status: 'open' | 'approved' | 'done' | 'dismissed';
+    /**
+     * With approved: the new text the owner read. Core refuses the approval when the suggestion says something else by now.
+     */
+    newText?: string | null;
 };
 
 export type CmoLandingPageLive = {
