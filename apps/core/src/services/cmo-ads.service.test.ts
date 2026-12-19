@@ -15,6 +15,11 @@ const {
   fileUpdate,
   adConnectionFind,
   adAccountCount,
+  adAccountFind,
+  adAccountFindMany,
+  adAccountUpdateMany,
+  strategyUpdate,
+  newest,
   lookupIntent,
   initiate,
   choices,
@@ -39,6 +44,11 @@ const {
   fileUpdate: vi.fn(),
   adConnectionFind: vi.fn(),
   adAccountCount: vi.fn(),
+  adAccountFind: vi.fn(),
+  adAccountFindMany: vi.fn(),
+  adAccountUpdateMany: vi.fn(),
+  strategyUpdate: vi.fn(),
+  newest: vi.fn(),
   lookupIntent: vi.fn(),
   initiate: vi.fn(),
   choices: vi.fn(),
@@ -121,7 +131,13 @@ vi.mock("@/lib/db/prisma", () => ({
     $transaction: vi.fn(async (writes: Promise<unknown>[]) =>
       Promise.all(writes),
     ),
-    projectAdAccount: { count: adAccountCount },
+    projectAdAccount: {
+      count: adAccountCount,
+      findFirst: adAccountFind,
+      findMany: adAccountFindMany,
+      updateMany: adAccountUpdateMany,
+    },
+    marketingStrategy: { update: strategyUpdate },
   },
 }));
 vi.mock("@/services/cmo-cuso.service", async (importOriginal) => ({
@@ -143,6 +159,7 @@ vi.mock("@/services/marketing-strategy.service", async (importOriginal) => ({
     typeof import("@/services/marketing-strategy.service")
   >()),
   approvedMarketingStrategy: approved,
+  newestMarketingStrategy: newest,
   listMarketingStrategyFiles: files,
   mayApproveMarketingStrategy: mayApprove,
   parseMarketingPlan: (plan: unknown) => plan,
@@ -165,6 +182,10 @@ vi.mock("@/services/project-ad-accounts.service", () => ({
 
 import { zernioRequest } from "@/clients/zernio.client";
 import {
+  managedMonthlyBudget,
+  metaMonthlyBudget,
+} from "./cmo-ad-budget.service";
+import {
   chooseCmoAdAccount,
   connectCmoAds,
   createCmoMetaCampaign,
@@ -174,6 +195,7 @@ import {
   listCmoAdChoices,
   previewCmoMetaAd,
   setCmoAdCampaignStatus,
+  setCmoMetaAdBudget,
 } from "./cmo-ads.service";
 import { CmoConflictError, CmoForbiddenError } from "./cmo-cuso.service";
 import { cmoMaxCpc } from "./cmo-search-ads.service";
@@ -292,6 +314,9 @@ beforeEach(() => {
   );
   accounts.mockResolvedValue([google]);
   campaigns.mockResolvedValue({ campaigns: [] });
+  // A Meta account from before it had a budget of its own.
+  adAccountFind.mockResolvedValue({ currency: "EUR", monthlyBudget: null });
+  adAccountFindMany.mockResolvedValue([]);
 });
 
 describe("launching a search ad", () => {
@@ -424,14 +449,25 @@ describe("launching a search ad", () => {
     expect(cmoMaxCpc(10)).toBe(3.33);
   });
 
-  it("counts the running Meta campaigns against the shared strategy budget", async () => {
+  it("leaves the owner's Meta campaigns out of the managed budget", async () => {
     accounts.mockResolvedValue([
       google,
       { id: "meta-1", currency: "USD", provider: "meta_ads" },
     ]);
     campaigns.mockResolvedValue({
-      campaigns: [{ id: "other", status: "ACTIVE", dailyBudget: 5 }],
+      campaigns: [{ id: "other", status: "ACTIVE", dailyBudget: 500 }],
     });
+    await launchCmoSearchAd(launch);
+    expect(campaigns).not.toHaveBeenCalled();
+    expect(createManaged).toHaveBeenCalledWith(
+      expect.objectContaining({ dailyBudget: 10 }),
+    );
+  });
+
+  it("holds the managed budget to the running managed campaigns", async () => {
+    managedCampaigns.mockResolvedValue([
+      { id: "other", status: "ACTIVE", dailyBudget: 5 },
+    ]);
     await expect(launchCmoSearchAd(launch)).rejects.toThrow(
       /strategy allows USD 10.00/,
     );
@@ -439,9 +475,9 @@ describe("launching a search ad", () => {
     expect(createManaged).not.toHaveBeenCalled();
   });
 
-  it("refuses a strategy in a different currency from the managed account", async () => {
+  it("never spends a strategy budget in another currency on managed ads", async () => {
     approved.mockResolvedValue({ id: "version-1", plan });
-    await expect(launchCmoSearchAd(launch)).rejects.toThrow(/bills in USD/);
+    await expect(launchCmoSearchAd(launch)).rejects.toThrow(/no ad budget/);
     expect(reserve).not.toHaveBeenCalled();
   });
 
@@ -611,8 +647,16 @@ describe("listing CMO campaigns", () => {
     });
     expect(result).toMatchObject([
       { account: { id: managed.id }, campaigns: [], failed: true },
-      { account: { id: "meta-1" }, failed: false },
+      { account: { id: "meta-1", monthlyBudget: 0 }, failed: false },
     ]);
+    adAccountFindMany.mockResolvedValue([
+      { id: "meta-1", currency: "EUR", monthlyBudget: 250 },
+    ]);
+    const [, meta] = await listCmoAdCampaigns({
+      ...target,
+      range: "LAST_7_DAYS",
+    });
+    expect(meta?.account.monthlyBudget).toBe(250);
   });
 });
 
@@ -852,9 +896,23 @@ describe("createCmoMetaCampaign", () => {
     await expect(createCmoMetaCampaign(request)).rejects.toThrow(
       /Connect a Meta/,
     );
-    accounts.mockResolvedValueOnce([{ ...account, currency: "USD" }]);
+    // A US dollar strategy budget is the managed one, never Meta's.
+    adAccountFind.mockResolvedValueOnce({
+      currency: "USD",
+      monthlyBudget: null,
+    });
     await expect(createCmoMetaCampaign(request)).rejects.toThrow(
-      /bills in USD/,
+      /Meta ad account has no budget/,
+    );
+    // The account's own budget wins over the strategy's old one: 4 a day.
+    adAccountFind.mockResolvedValueOnce({
+      currency: "EUR",
+      monthlyBudget: 120,
+    });
+    await expect(createCmoMetaCampaign(request)).rejects.toThrow(/exceeds/);
+    adAccountFind.mockResolvedValueOnce({ currency: "EUR", monthlyBudget: 0 });
+    await expect(createCmoMetaCampaign(request)).rejects.toThrow(
+      /Meta ad account has no budget/,
     );
     await expect(
       createCmoMetaCampaign({ ...request, dailyBudget: 10.001 }),
@@ -889,7 +947,9 @@ describe("createCmoMetaCampaign", () => {
     await expect(launch()).rejects.toThrow(/Ads Manager/);
     await expect(launch()).rejects.toThrow(/Ads Manager/);
     other.dailyBudget = 5.01;
-    await expect(launch()).rejects.toThrow(/strategy allows/);
+    await expect(launch()).rejects.toThrow(/Meta budget allows EUR 10.00/);
+    // Managed Google campaigns spend the managed budget, not this one.
+    expect(managedCampaigns).not.toHaveBeenCalled();
     expect(launchPackage).not.toHaveBeenCalled();
     other.dailyBudget = 5;
     await launch();
@@ -913,5 +973,65 @@ describe("createCmoMetaCampaign", () => {
       }),
     ).rejects.toThrow();
     expect(updateCampaign).not.toHaveBeenCalled();
+  });
+});
+
+describe("the Meta ad account's own budget", () => {
+  const set = { ...target, accountId: "acc-meta", monthly: 250 };
+
+  it("reads the account's budget, and an old strategy budget only in its currency", () => {
+    const old = { ads: { ...plan.ads, setByOwner: true } };
+    const eur = { currency: "eur", monthlyBudget: null };
+    const usd = { ads: { ...usdPlan.ads, setByOwner: true } };
+    expect(metaMonthlyBudget(eur, old)).toBe(300);
+    expect(metaMonthlyBudget({ ...eur, monthlyBudget: 0 }, old)).toBe(0);
+    expect(metaMonthlyBudget({ ...eur, monthlyBudget: "120.50" }, old)).toBe(
+      120.5,
+    );
+    expect(metaMonthlyBudget({ ...eur, currency: "GBP" }, old)).toBe(0);
+    // US dollars are the managed budget, never Meta's.
+    expect(
+      metaMonthlyBudget({ currency: "USD", monthlyBudget: null }, usd),
+    ).toBe(0);
+    expect(metaMonthlyBudget(eur, null)).toBe(0);
+    expect(managedMonthlyBudget(usd)).toBe(usdPlan.ads.monthly);
+    expect(managedMonthlyBudget(old)).toBe(0);
+    expect(managedMonthlyBudget(null)).toBe(0);
+  });
+
+  it("stores the owner's budget on the account and on the newest strategy", async () => {
+    adAccountUpdateMany.mockResolvedValue({ count: 1 });
+    adAccountFind.mockResolvedValue({ currency: "EUR", monthlyBudget: 250 });
+    newest.mockResolvedValue({ id: "version-2", plan: usdPlan });
+    await setCmoMetaAdBudget(set);
+    expect(adAccountUpdateMany).toHaveBeenCalledWith({
+      where: {
+        id: "acc-meta",
+        projectId: target.projectId,
+        provider: "meta_ads",
+      },
+      data: { monthlyBudget: 250 },
+    });
+    expect(strategyUpdate).toHaveBeenCalledWith({
+      where: { id: "version-2" },
+      data: {
+        plan: expect.objectContaining({
+          ads: expect.objectContaining({
+            monthly: usdPlan.ads.monthly,
+            currency: "USD",
+            meta: { monthly: 250, currency: "EUR" },
+          }),
+        }),
+      },
+    });
+  });
+
+  it("is the owner's or an admin's to set, on a Meta account of this Project", async () => {
+    mayApprove.mockResolvedValueOnce(false);
+    await expect(setCmoMetaAdBudget(set)).rejects.toThrow(/owner or admin/);
+    expect(adAccountUpdateMany).not.toHaveBeenCalled();
+    adAccountUpdateMany.mockResolvedValue({ count: 0 });
+    await expect(setCmoMetaAdBudget(set)).rejects.toThrow(/not found/);
+    expect(strategyUpdate).not.toHaveBeenCalled();
   });
 });

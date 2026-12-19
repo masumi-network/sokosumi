@@ -341,7 +341,10 @@ export const cmoAdBudgetRequestSchema = z
       .string()
       .trim()
       .regex(/^[A-Za-z]{3}$/)
-      .describe("ISO 4217, such as EUR."),
+      .optional()
+      .describe(
+        "Ignored: the managed ad budget is always US dollars. A Meta ad account has its own budget.",
+      ),
   })
   .openapi("CmoAdBudgetRequest");
 

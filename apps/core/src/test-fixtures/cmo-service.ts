@@ -242,10 +242,25 @@ const marketingStrategy = {
   }),
 };
 
+export const projectAdAccountFindFirst = vi.fn(
+  async (): Promise<{
+    currency: string;
+    monthlyBudget: number | null;
+  } | null> => null,
+);
+export const projectAdAccountUpdateMany = vi.fn(async (_args: unknown) => ({
+  count: 0,
+}));
+
 const client = {
   // Runs the callback against this same mock, as one transaction would.
   $transaction: (callback: (tx: unknown) => unknown) => callback(client),
   $executeRaw: vi.fn(async () => 1),
+  // The owner's Meta ad account and its budget; none unless a test sets one.
+  projectAdAccount: {
+    findFirst: projectAdAccountFindFirst,
+    updateMany: projectAdAccountUpdateMany,
+  },
   $queryRaw: async (...args: unknown[]) => {
     const project = await projectFindFirst(...args);
     return project ? [project] : [];
@@ -432,6 +447,8 @@ export const revised = { ...strategy, summary: "Twice the LinkedIn posts." };
 export function resetCmoServiceMocks(): void {
   vi.clearAllMocks();
   strategyRows.length = 0;
+  // clearAllMocks keeps implementations: no Meta ad account by default.
+  projectAdAccountFindFirst.mockResolvedValue(null);
   // The person asking is on the hire allowlist unless a test says otherwise.
   userFindUnique.mockResolvedValue({
     email: "lena@harborbikes.com",

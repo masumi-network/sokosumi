@@ -15,6 +15,16 @@ export function generatedAds(overview: CmoOverview) {
   );
 }
 
+/**
+ * What a plan budgets for fully managed ads, always in US dollars. An older
+ * plan's budget in another currency was for the owner's own Meta account.
+ */
+export function managedBudget(
+  ads: { monthly: number; currency: string } | null | undefined,
+) {
+  return ads?.currency === "USD" ? ads.monthly : 0;
+}
+
 export function isGeneratedAd(entry: AdEntry) {
   return (
     entry.status !== "skipped" &&

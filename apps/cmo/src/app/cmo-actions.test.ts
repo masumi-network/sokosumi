@@ -956,7 +956,7 @@ describe("the Cuso on screen", () => {
     ],
     [
       "setAdBudget",
-      () => setAdBudget("project-2", 500, "EUR"),
+      () => setAdBudget("project-2", 500),
       "setCmoAdBudgetForProject",
     ],
     [

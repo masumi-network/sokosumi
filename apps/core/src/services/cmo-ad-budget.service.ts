@@ -1,3 +1,4 @@
+import type { MarketingStrategyPlan } from "@sokosumi/soko-bot";
 import prisma from "@/lib/db/prisma";
 import { CmoConflictError, type Cuso } from "./cmo-cuso.service";
 import { listManagedCampaigns } from "./cmo-managed-campaign.service";
@@ -5,31 +6,114 @@ import {
   approvedMarketingStrategy,
   parseMarketingPlan,
 } from "./marketing-strategy.service";
-import {
-  listProjectAdAccounts,
-  listProjectAdCampaigns,
-} from "./project-ad-accounts.service";
+import { listProjectAdCampaigns } from "./project-ad-accounts.service";
 
-/** The approved plan's ad budget a day: what all running campaigns may spend. */
-export async function dailyAdBudget(cuso: Cuso) {
+/**
+ * What the owner lets CMO spend a month in their own Meta ad account, in its
+ * currency. Before Meta had a budget of its own, a strategy's ad budget in
+ * that currency (never USD, which is the managed budget) covered it.
+ */
+export function metaMonthlyBudget(
+  account: { currency: string; monthlyBudget: unknown },
+  plan: Pick<MarketingStrategyPlan, "ads"> | null | undefined,
+): number {
+  if (account.monthlyBudget != null) return Number(account.monthlyBudget);
+  const ads = plan?.ads;
+  const currency = ads?.currency.toUpperCase();
+  return ads &&
+    currency !== "USD" &&
+    currency === account.currency.toUpperCase()
+    ? ads.monthly
+    : 0;
+}
+
+/** The managed (Google) budget of a plan: US dollars only. */
+export function managedMonthlyBudget(
+  plan: Pick<MarketingStrategyPlan, "ads"> | null | undefined,
+): number {
+  const ads = plan?.ads;
+  return ads && ads.currency.toUpperCase() === "USD" ? ads.monthly : 0;
+}
+
+/** The Project's Meta ad account and its budget, as Cuso's plan carries it. */
+export async function metaBudgetStamp(
+  projectId: string,
+  plan: Pick<MarketingStrategyPlan, "ads"> | null | undefined,
+  db: Pick<typeof prisma, "projectAdAccount"> = prisma,
+): Promise<{ monthly: number; currency: string } | undefined> {
+  const account = await db.projectAdAccount.findFirst({
+    where: { projectId, provider: "meta_ads" },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { currency: true, monthlyBudget: true },
+  });
+  if (!account) return undefined;
+  const monthly = metaMonthlyBudget(account, plan);
+  return monthly > 0
+    ? { monthly, currency: account.currency.toUpperCase() }
+    : undefined;
+}
+
+/** The plan with the Meta ad account's budget as Core holds it, or none. */
+export function withMetaBudget<T extends MarketingStrategyPlan>(
+  plan: T,
+  meta: { monthly: number; currency: string } | undefined,
+): T {
+  if (!plan.ads && !meta) return plan;
+  return {
+    ...plan,
+    ads: {
+      monthly: 0,
+      currency: "USD",
+      expect: "Cuso is updating what this brings.",
+      without: "The strategy runs on posts, search and email alone.",
+      setByOwner: false,
+      ...plan.ads,
+      meta,
+    },
+  };
+}
+
+/**
+ * What running campaigns may spend a day. Without an account: the approved
+ * plan's managed budget, in US dollars. With a Meta ad account: that
+ * account's own budget, in its currency.
+ */
+export async function dailyAdBudget(cuso: Cuso, metaAccountId?: string) {
   const approved = await approvedMarketingStrategy(cuso.projectId);
   const plan = parseMarketingPlan(approved?.plan);
   if (!approved || !plan) {
     throw new CmoConflictError("Approve a strategy before launching ads");
   }
-  const ads = plan.ads;
-  if (!ads || ads.monthly <= 0) {
+  if (metaAccountId) {
+    const account = await prisma.projectAdAccount.findFirst({
+      where: {
+        id: metaAccountId,
+        projectId: cuso.projectId,
+        provider: "meta_ads",
+      },
+      select: { currency: true, monthlyBudget: true },
+    });
+    const monthly = account ? metaMonthlyBudget(account, plan) : 0;
+    if (!account || monthly <= 0) {
+      throw new CmoConflictError(
+        "Your Meta ad account has no budget. Set one on the Ads page, then launch.",
+      );
+    }
+    return {
+      approved,
+      plan,
+      currency: account.currency.toUpperCase(),
+      monthly,
+      perDay: monthly / 30,
+    };
+  }
+  const monthly = managedMonthlyBudget(plan);
+  if (monthly <= 0) {
     throw new CmoConflictError(
       "Your strategy has no ad budget. Ask Cuso to add one, then launch.",
     );
   }
-  return {
-    approved,
-    plan,
-    currency: ads.currency.toUpperCase(),
-    monthly: ads.monthly,
-    perDay: ads.monthly / 30,
-  };
+  return { approved, plan, currency: "USD", monthly, perDay: monthly / 30 };
 }
 
 /** Money as the owner reads it: "EUR 12.50". */
@@ -37,68 +121,51 @@ function money(amount: number, currency: string): string {
   return `${currency} ${amount.toFixed(2)}`;
 }
 
-/** What the running campaigns in this currency spend a day, leaving one out. */
+/**
+ * What the running campaigns under one budget spend a day, leaving one out:
+ * the managed Google campaigns, or those of one Meta ad account.
+ */
 async function runningPerDay(
   cuso: Cuso,
-  currency: string,
-  leaveOut?: { accountId: string; campaignId: string },
+  metaAccountId: string | undefined,
+  leaveOutCampaignId?: string,
 ): Promise<number> {
-  const scope = { projectId: cuso.projectId, workspaceId: cuso.workspaceId };
-  const accounts = (await listProjectAdAccounts(scope))
-    .filter((a) => a.provider === "meta_ads")
-    .map(({ id, currency, provider, externalAccountId }) => ({
-      id,
-      currency,
-      provider,
-      externalAccountId,
-    }));
-  const managed = await prisma.cmoManagedAds.findUnique({
-    where: { projectId: cuso.projectId },
-  });
-  if (managed?.platformAdAccountId)
-    accounts.push({
-      id: managed.id,
-      currency: "USD",
-      provider: "google_ads",
-      externalAccountId: managed.platformAdAccountId,
+  let campaigns: { id: string; status: string; dailyBudget?: number | null }[];
+  if (metaAccountId) {
+    campaigns = (
+      await listProjectAdCampaigns({
+        projectId: cuso.projectId,
+        workspaceId: cuso.workspaceId,
+        accountId: metaAccountId,
+        range: "LAST_7_DAYS",
+      })
+    ).campaigns;
+  } else {
+    const managed = await prisma.cmoManagedAds.findUnique({
+      where: { projectId: cuso.projectId },
     });
+    campaigns = managed?.platformAdAccountId
+      ? await listManagedCampaigns(managed.platformAdAccountId, "LAST_7_DAYS")
+      : [];
+  }
+  if (campaigns.length >= 1000 || campaigns.some((c) => c.status === "OTHER"))
+    throw new CmoConflictError("Could not verify all running campaigns.");
   let total = 0;
-  for (const account of accounts) {
-    const campaigns =
-      account.provider === "google_ads"
-        ? await listManagedCampaigns(account.externalAccountId, "LAST_7_DAYS")
-        : (
-            await listProjectAdCampaigns({
-              ...scope,
-              accountId: account.id,
-              range: "LAST_7_DAYS",
-            })
-          ).campaigns;
-    if (campaigns.length >= 1000 || campaigns.some((c) => c.status === "OTHER"))
-      throw new CmoConflictError("Could not verify all running campaigns.");
-    for (const campaign of campaigns) {
-      const left =
-        leaveOut?.accountId === account.id &&
-        leaveOut.campaignId === campaign.id;
-      if (campaign.status === "ACTIVE" && !left) {
-        if (account.currency.toUpperCase() !== currency)
-          throw new CmoConflictError(
-            "A running campaign bills in a different currency. Check the connected accounts.",
-          );
-        if (!campaign.dailyBudget || campaign.dailyBudget < 0)
-          throw new CmoConflictError(
-            "Check the daily budget of every running campaign before starting another ad.",
-          );
-        total += campaign.dailyBudget;
-      }
-    }
+  for (const campaign of campaigns) {
+    if (campaign.status !== "ACTIVE" || campaign.id === leaveOutCampaignId)
+      continue;
+    if (!campaign.dailyBudget || campaign.dailyBudget < 0)
+      throw new CmoConflictError(
+        "Check the daily budget of every running campaign before starting another ad.",
+      );
+    total += campaign.dailyBudget;
   }
   return total;
 }
 
 /**
- * Refuses a daily budget that takes the running campaigns past the plan's
- * ad budget, or an account that bills in another currency than the plan.
+ * Refuses a daily budget that takes the running campaigns past their budget:
+ * the plan's managed budget for Google, the account's own for Meta.
  */
 export async function requireAdBudgetRoom(input: {
   cuso: Cuso;
@@ -106,18 +173,13 @@ export async function requireAdBudgetRoom(input: {
   campaignId?: string;
   dailyBudget: number;
 }): Promise<void> {
-  const budget = await dailyAdBudget(input.cuso);
-  if (input.account.currency.toUpperCase() !== budget.currency) {
-    throw new CmoConflictError(
-      `Your strategy's ad budget is in ${budget.currency}, but this ad account bills in ${input.account.currency}. Ask Cuso to set the budget in ${input.account.currency}.`,
-    );
-  }
+  const metaAccountId =
+    input.account.provider === "meta_ads" ? input.account.id : undefined;
+  const budget = await dailyAdBudget(input.cuso, metaAccountId);
   const running = await runningPerDay(
     input.cuso,
-    budget.currency,
-    input.campaignId
-      ? { accountId: input.account.id, campaignId: input.campaignId }
-      : undefined,
+    metaAccountId,
+    input.campaignId,
   );
   if (
     !(input.dailyBudget > 0) ||
@@ -125,7 +187,7 @@ export async function requireAdBudgetRoom(input: {
       Math.floor(budget.perDay * 1e6)
   ) {
     throw new CmoConflictError(
-      `That would spend ${money(running + input.dailyBudget, budget.currency)} a day, and your strategy allows ${money(budget.perDay, budget.currency)} (${money(budget.monthly, budget.currency)} a month). Pause another ad or raise the budget.`,
+      `That would spend ${money(running + input.dailyBudget, budget.currency)} a day, and your ${metaAccountId ? "Meta budget" : "strategy"} allows ${money(budget.perDay, budget.currency)} (${money(budget.monthly, budget.currency)} a month). Pause another ad or raise the budget.`,
     );
   }
 }

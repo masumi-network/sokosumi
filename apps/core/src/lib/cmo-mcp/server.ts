@@ -1200,13 +1200,15 @@ export function createCmoMcpServer(
           .number()
           .min(0)
           .max(10_000_000)
-          .describe("Monthly ad spend budget (0 disables paid ads)."),
+          .describe(
+            "Monthly budget in US dollars for fully managed Google ads (0 disables them). The owner's own Meta ad account has a separate budget, set on the Ads page.",
+          ),
         currency: z
           .string()
           .trim()
           .regex(/^[A-Za-z]{3}$/)
           .default("USD")
-          .describe("ISO 4217 currency code (e.g. USD, EUR)."),
+          .describe("Ignored: the managed ad budget is always USD."),
       }),
       annotations: {
         title: "Set monthly ad budget on the marketing strategy",
@@ -1224,12 +1226,11 @@ export function createCmoMcpServer(
           userId: caller.userId,
           projectId: cuso.projectId,
           monthly: args.monthly,
-          currency: args.currency.toUpperCase(),
         });
         return jsonToolResult({
           projectId: cuso.projectId,
           monthly: args.monthly,
-          currency: args.currency.toUpperCase(),
+          currency: "USD",
           ...started,
         });
       }),

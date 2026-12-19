@@ -850,17 +850,22 @@ function unaskedAdProblems(strategy: MarketingStrategyPlan): string[] {
       `questions asks about ads ("${asked[0]?.question}"); never ask about ads or a budget, the owner answers that with a Yes or No of its own on the strategy. Remove it and say what you would start with in ads.suggest.`,
     );
   if ((strategy.ads?.monthly ?? 0) > 0) return problems;
+  // Meta ads on the owner's own Meta budget need no further yes.
+  const unasked = AD_CHANNELS.filter(
+    (channel) =>
+      !(channel === "meta_ads" && (strategy.ads?.meta?.monthly ?? 0) > 0),
+  );
   const planned = strategy.channels
     .map((channel) => channel.channel.toLowerCase())
-    .filter((channel) => AD_CHANNELS.includes(channel));
+    .filter((channel) => unasked.includes(channel));
   const inFunnel = strategy.funnel.filter(
     (stage) =>
-      stage.channels.some((channel) => AD_CHANNELS.includes(channel)) ||
-      stage.plays.some((play) => AD_CHANNELS.includes(play.channel)),
+      stage.channels.some((channel) => unasked.includes(channel)) ||
+      stage.plays.some((play) => unasked.includes(play.channel)),
   );
   const pieces = strategy.calendar.filter(
     (entry) =>
-      AD_CHANNELS.includes(entry.channel.toLowerCase()) &&
+      unasked.includes(entry.channel.toLowerCase()) &&
       entry.status !== "skipped",
   );
   if (planned.length > 0 || inFunnel.length > 0 || pieces.length > 0)
@@ -1519,7 +1524,11 @@ export function cmoFunnelPlanProblems(
       named.add(key);
       if (key === "seo" || channels.has(key)) continue;
       // Ads before the owner's yes have their own problem.
-      if (AD_CHANNELS.includes(key) && (strategy.ads?.monthly ?? 0) <= 0)
+      if (
+        AD_CHANNELS.includes(key) &&
+        (strategy.ads?.monthly ?? 0) <= 0 &&
+        !(key === "meta_ads" && (strategy.ads?.meta?.monthly ?? 0) > 0)
+      )
         continue;
       problems.push(
         leftOut.has(key)

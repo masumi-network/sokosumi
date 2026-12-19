@@ -1052,7 +1052,6 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
       userId: USER_ID,
       projectId: PROJECT_ID,
       monthly: 1000,
-      currency: "EUR",
     });
 
     const modeRes = await rpcCall<ToolCallRpcResponse>(firstPartyCliCaller, {

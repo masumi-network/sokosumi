@@ -278,7 +278,7 @@ export function AdsChoice({
   approved = false,
 }: {
   ads: NonNullable<Strategy["ads"]>;
-  onSetAds?: (monthly: number, currency: string) => Promise<void>;
+  onSetAds?: (monthly: number) => Promise<void>;
   /** The plan is approved: a new budget writes a version to approve. */
   approved?: boolean;
 }) {
@@ -298,7 +298,7 @@ export function AdsChoice({
     if (!onSetAds) return;
     setSaving(true);
     try {
-      await onSetAds(monthly, ads.currency);
+      await onSetAds(monthly);
     } catch {
       // The host shows the refusal; the choice stays to try again.
     } finally {
@@ -363,12 +363,12 @@ export function AdsChoice({
           }}
         >
           <label className="sc-budget-input">
-            <span>{ads.currency}</span>
+            <span>USD</span>
             <input
               inputMode="decimal"
               value={amount}
               onChange={(event) => setAmount(event.target.value)}
-              aria-label={`Monthly ad budget in ${ads.currency}`}
+              aria-label="Monthly ad budget in USD"
               disabled={!onSetAds}
             />
             <span className="note">a month</span>
