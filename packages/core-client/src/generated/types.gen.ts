@@ -19293,6 +19293,10 @@ export type CmoCommercial = {
     title: string;
     angle: string | null;
     pillar: string | null;
+    /**
+     * The caption Cuso posts this commercial with, from its own script: the problem sentence and the call to action. Null before the script exists.
+     */
+    caption: string | null;
     videoUrl: string | null;
     posterUrl: string | null;
     durationSeconds: number | null;

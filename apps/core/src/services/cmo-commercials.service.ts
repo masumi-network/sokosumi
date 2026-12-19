@@ -30,12 +30,17 @@ import {
   summarizeCmoCommercialJob,
 } from "@/services/cmo-commercial";
 import {
+  commercialCaption,
+  commercialPostCopy,
+} from "@/services/cmo-commercial-caption";
+import {
   CmoConflictError,
   CmoForbiddenError,
   CmoNotFoundError,
   type CusoTarget,
   findCusoOverviewForMember,
 } from "@/services/cmo-cuso.service";
+import { cmoLinkSite } from "@/services/cmo-link-site";
 import {
   ensureStudioAssetDriveFile,
   IMAGE_STUDIO_DRIVE_FOLDER,
@@ -91,6 +96,7 @@ export interface CmoCommercialItem {
   title: string;
   angle: string | null;
   pillar: string | null;
+  caption: string | null;
   videoUrl: string | null;
   posterUrl: string | null;
   durationSeconds: number | null;
@@ -419,6 +425,7 @@ export async function listCmoCommercials(input: {
         title: summary.title,
         angle: summary.angle,
         pillar: summary.pillar,
+        caption: commercialCaption(job.settings),
         videoUrl,
         posterUrl: null,
         durationSeconds: summary.durationSeconds,
@@ -551,6 +558,7 @@ export async function scheduleCmoCommercial(
   });
   const caption =
     input.caption?.trim() ||
+    commercialCaption(job.settings) ||
     defaultCommercialCaption(cuso.businessName, summary.pillar);
 
   const mediaRef: SocialPostMediaRef = {
@@ -677,56 +685,6 @@ export async function scheduleCmoCommercial(
 
 const COMMERCIAL_MIN_LEAD_MS = 30 * 60_000;
 
-function stripDashes(value: string): string {
-  return value
-    .replace(/\s*[—–]\s*/g, ", ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function commercialAutoCaption(input: {
-  businessName: string;
-  pillar: string | null;
-  title: string;
-  settings: unknown;
-}): string {
-  const settings =
-    input.settings && typeof input.settings === "object"
-      ? (input.settings as Record<string, unknown>)
-      : null;
-  const brief =
-    settings?.commercialBrief && typeof settings.commercialBrief === "object"
-      ? (settings.commercialBrief as Record<string, unknown>)
-      : null;
-  const film =
-    settings?.film && typeof settings.film === "object"
-      ? (settings.film as Record<string, unknown>)
-      : null;
-  const story =
-    film?.story && typeof film.story === "object"
-      ? (film.story as Record<string, unknown>)
-      : null;
-  const hook =
-    typeof story?.hook === "string" && story.hook.trim()
-      ? stripDashes(story.hook)
-      : null;
-  const cta =
-    typeof story?.cta === "string" && story.cta.trim()
-      ? stripDashes(story.cta)
-      : typeof brief?.cta === "string" && brief.cta.trim()
-        ? stripDashes(brief.cta)
-        : null;
-  const headline = hook ?? stripDashes(input.title);
-  const parts = [
-    headline || defaultCommercialCaption(input.businessName, input.pillar),
-    cta,
-  ].filter((part): part is string => Boolean(part));
-  const combined = stripDashes(parts.join(" "));
-  return combined.length <= 240
-    ? combined
-    : `${combined.slice(0, 237).trimEnd()}...`;
-}
-
 function commercialAutoScheduledAt(scheduledDate: string, now: Date): Date {
   const slotMorning = new Date(`${scheduledDate}T09:00:00.000Z`);
   const floor = new Date(now.getTime() + COMMERCIAL_MIN_LEAD_MS);
@@ -815,12 +773,12 @@ export async function autoScheduleCmoCommercial(input: {
     settings: job.settings,
     assetDurationSeconds: job.asset.durationSeconds,
   });
-  const caption = commercialAutoCaption({
-    businessName: projectBrandName(job.project.name),
-    pillar: summary.pillar,
-    title: summary.title,
-    settings: job.settings,
-  });
+  const caption =
+    commercialCaption(job.settings) ??
+    defaultCommercialCaption(
+      projectBrandName(job.project.name),
+      summary.pillar,
+    );
   const scheduledAt = commercialAutoScheduledAt(parsed.scheduledDate, now);
   const timezone = job.project.sokoBots[0]?.ingestTimezone ?? undefined;
 
@@ -882,6 +840,8 @@ export async function autoScheduleCmoCommercial(input: {
         )
       )
         return null;
+      // The main offer's page, as Cuso's posts link it; the site without one.
+      const site = await cmoLinkSite(tx, input.projectId);
       return createSocialPost(
         {
           projectId: input.projectId,
@@ -892,7 +852,11 @@ export async function autoScheduleCmoCommercial(input: {
           commercialJobId: job.id,
           socialConnectionId: connection.id,
           requireActiveConnection: true,
-          text: caption,
+          ...commercialPostCopy({
+            caption,
+            link: site.offers?.[0] ?? site.siteUrl ?? null,
+            provider: channel,
+          }),
           media: [mediaRef],
           scheduledAt,
           timezone,

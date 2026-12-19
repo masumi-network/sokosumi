@@ -113,10 +113,15 @@ export function commercialDownloadFilename(
   return `commercial-${commercial.scheduledDate}${slug ? `-${slug}` : ""}.mp4`;
 }
 
+/**
+ * What the schedule form starts with: the caption Cuso posts the film with,
+ * from its own script. A film without a stored script names its pillar.
+ */
 export function commercialDefaultCaption(
   businessName: string,
-  commercial: Pick<CmoCommercial, "pillar">,
+  commercial: Pick<CmoCommercial, "pillar" | "caption">,
 ): string {
+  if (commercial.caption?.trim()) return commercial.caption.trim();
   const text = commercial.pillar
     ? `${businessName}: ${commercial.pillar}.`
     : `See ${businessName} in action.`;
