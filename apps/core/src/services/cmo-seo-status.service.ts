@@ -94,3 +94,36 @@ export async function setCmoSeoSuggestionStatus(
     }
   }
 }
+
+/**
+ * The owner's own wording for a page change that waits on their yes. Only
+ * while it is open, and only over the wording they read: Cuso may have
+ * rewritten it since their page loaded.
+ */
+export async function setCmoSeoSuggestionText(
+  target: CusoTarget,
+  id: string,
+  newText: string,
+  seenNewText: string,
+): Promise<CmoSeoSuggestion> {
+  const cuso = await requireCuso(target);
+  const where = { id, projectId: cuso.projectId };
+  const { count } = await prisma.projectSeoSuggestion.updateMany({
+    where: {
+      ...where,
+      kind: "page_change",
+      status: "open",
+      newText: seenNewText,
+    },
+    data: { newText },
+  });
+  const row = await prisma.projectSeoSuggestion.findFirst({ where });
+  if (!row) throw new CmoNotFoundError("Suggestion not found");
+  if (count === 0 && row.newText !== newText)
+    throw new CmoConflictError(
+      row.status === "open" && row.kind === "page_change"
+        ? "The wording changed. Read it again, then change it."
+        : "Only a change that waits on your OK can be reworded",
+    );
+  return toSuggestion(row);
+}

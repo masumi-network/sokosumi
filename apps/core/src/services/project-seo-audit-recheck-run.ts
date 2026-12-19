@@ -158,7 +158,12 @@ async function cusoChanges(
   span: { gte: Date; lte: Date },
 ) {
   const verdicts = await tx.projectSeoImpactVerdict.findMany({
-    where: { projectId, changeSource: "cuso_done", changedAt: span },
+    // Also a change Cuso found live with no done time: it is a suggestion's.
+    where: {
+      projectId,
+      OR: [{ changeSource: "cuso_done" }, { suggestionId: { not: null } }],
+      changedAt: span,
+    },
     select: { pageUrl: true, changedAt: true },
   });
   // A done suggestion the impact tick has not recorded yet.

@@ -30,6 +30,7 @@ vi.mock("@/lib/db/prisma", () => ({
 }));
 vi.mock("@/services/cmo-cuso.service", async (original) => ({
   ...(await original<typeof import("@/services/cmo-cuso.service")>()),
+  findCusoForProject: async () => ({ projectId: "project" }),
   requireCuso: async () => ({
     projectId: "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
     workspaceId: "workspace",
@@ -51,6 +52,7 @@ vi.mock("@/lib/cuso-email/config", () => ({ cmoEmailFrom: () => "from" }));
 vi.mock("@/clients/email.client", () => ({ sendEmail }));
 vi.mock("@sokosumi/email", () => ({
   renderCmoSiteBuilderEmail: async () => ({ subject: "s", html: "h" }),
+  renderCmoChangesLiveEmail: async () => ({ subject: "live", html: "h" }),
 }));
 
 import { signCmoShareToken } from "@/lib/cmo-share-token";
@@ -60,6 +62,7 @@ import {
   readCmoSiteBuilder,
   readSharedCmoSeoChanges,
   sendCmoSeoChangesToBuilder,
+  tellSenderChangesLive,
 } from "./cmo-seo-builder.service";
 
 const PROJECT = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
@@ -69,6 +72,7 @@ const stored = {
   email: "ana@example.com",
   linkVersion: 2,
   sentAt: "2026-12-19T10:00:00.000Z",
+  sentBy: "user",
 };
 
 describe("nextSiteBuilder", () => {
@@ -86,11 +90,22 @@ describe("nextSiteBuilder", () => {
       email: "ben@example.com",
       linkVersion: 3,
       sentAt: null,
+      sentBy: null,
     });
     expect(nextSiteBuilder(stored, { name: null, email: null })).toMatchObject({
       email: null,
       linkVersion: 3,
     });
+  });
+
+  it("replaces the link for the same builder when the owner asks for a new one", () => {
+    expect(
+      nextSiteBuilder(stored, {
+        name: "Ana",
+        email: "ana@example.com",
+        newLink: true,
+      }),
+    ).toEqual({ ...stored, linkVersion: 3, sentAt: null, sentBy: null });
   });
 });
 
@@ -141,6 +156,32 @@ describe("readSharedCmoSeoChanges", () => {
       expect.objectContaining({
         where: { projectId: PROJECT, kind: "page_change", status: "approved" },
       }),
+    );
+  });
+
+  it("hands over a technical fix with the audit's instruction and counts all approved", async () => {
+    project.findFirst.mockResolvedValue({
+      name: "Oak",
+      websiteUrl: "https://example.com",
+      cmoSiteBuilder: stored,
+    });
+    suggestion.findMany.mockResolvedValue([
+      {
+        ...row,
+        source: "audit",
+        newText: null,
+        currentText: null,
+        element: null,
+        why: "Add a canonical link to the page head.",
+      },
+    ]);
+    suggestion.count.mockResolvedValue(140);
+    const shared = await readSharedCmoSeoChanges(
+      signCmoShareToken(PURPOSE, { p: PROJECT, v: 2 }),
+    );
+    expect(shared?.total).toBe(140);
+    expect(shared?.changes[0]?.note).toBe(
+      "Add a canonical link to the page head.",
     );
   });
 
@@ -222,5 +263,28 @@ describe("the stored builder", () => {
       ),
     ).rejects.toThrow("mail is down");
     expect(held.read()).toEqual({ ...stored, name: "Ana B", sentAt: before });
+  });
+
+  it("tells only the member who sent the link that changes are live, once per audit", async () => {
+    sendEmail.mockReset();
+    column({ ...stored, sentBy: null });
+    await tellSenderChangesLive(
+      { projectId: PROJECT, businessName: "Oak" },
+      2,
+      "audit-1",
+    );
+    expect(sendEmail).not.toHaveBeenCalled();
+    column(stored);
+    await tellSenderChangesLive(
+      { projectId: PROJECT, businessName: "Oak" },
+      2,
+      "audit-1",
+    );
+    expect(sendEmail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: "owner@example.com",
+        idempotencyKey: `cmo-changes-live:${PROJECT}:audit-1`,
+      }),
+    );
   });
 });

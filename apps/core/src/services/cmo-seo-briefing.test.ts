@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import fixture from "@/test-fixtures/seo-impact-verdict.json";
 
 import {
   auditSeeds,
@@ -47,6 +48,14 @@ describe("brandClicksOf", () => {
 });
 
 describe("cmoImpactOf", () => {
+  it("gives the page's own clicks as 28 days before and after", () => {
+    // 3315 clicks in 84 days before, 1633 in the 28 days after.
+    expect(cmoImpactOf(row("measured", fixture.result))).toMatchObject({
+      clicksBefore: 1105,
+      clicksAfter: 1633,
+    });
+  });
+
   const tested = (verdict: string, direction?: string) => ({
     schema: "sokosumi.seo-impact/1",
     impactId: "7f1f0a0e-3c56-4d1b-9a55-0d5f6a2b9c11",

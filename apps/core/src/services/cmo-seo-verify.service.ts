@@ -7,6 +7,7 @@ import type { Cuso } from "@/services/cmo-cuso.service";
 import { normalizeSeoUrl } from "@/services/project-seo-store";
 import { updateSeoSuggestion } from "@/services/seo-impact-record";
 import { latestCmoSeoAudit, pageCarriesText } from "./cmo-seo-audit.service";
+import { tellSenderChangesLive } from "./cmo-seo-builder.service";
 
 /**
  * One part of a page, each occurrence on its own: the document's title (the
@@ -79,7 +80,9 @@ async function pageShowsText(
  * live with nobody marking it done is found: by an audit that ran after the
  * approval, and for a title, description or heading only in that part of
  * the page, where the text was not before. It keeps no done time: nobody
- * knows the day it went live, so its effect is not measured from a guess.
+ * marked the day. Its effect is measured from the two times it went live
+ * between: the last check that did not find it (or the approval) and this
+ * audit. The member who sent the builder the link hears that they are live.
  */
 export async function verifyCmoSeoChanges(cuso: Cuso): Promise<void> {
   const latest = await latestCmoSeoAudit(cuso.projectId);
@@ -110,6 +113,7 @@ export async function verifyCmoSeoChanges(cuso: Cuso): Promise<void> {
     if (check.result === "pass") passed.add(key);
     else if (check.result === "fired") firing.add(key);
   }
+  let foundLive = 0;
   for (const suggestion of done) {
     let fixed = false;
     try {
@@ -153,24 +157,53 @@ export async function verifyCmoSeoChanges(cuso: Cuso): Promise<void> {
         { failure: messageSafeErrorFields(error) },
       );
     }
-    await updateSeoSuggestion({
-      // Only the change it checked: an owner who reopened or redid it since
-      // keeps that write, and the next audit checks the new one. A newer
-      // audit's check that ran meanwhile stands.
-      where: {
-        id: suggestion.id,
-        status: suggestion.status,
-        doneAt: suggestion.doneAt,
-        updatedAt: suggestion.updatedAt,
-        OR: [{ checkedAt: null }, { checkedAt: { lt: latest.observedAt } }],
+    const found = fixed && suggestion.status === "approved";
+    const updated = await updateSeoSuggestion(
+      {
+        // Only the change it checked: an owner who reopened or redid it since
+        // keeps that write, and the next audit checks the new one. A newer
+        // audit's check that ran meanwhile stands.
+        where: {
+          id: suggestion.id,
+          status: suggestion.status,
+          doneAt: suggestion.doneAt,
+          updatedAt: suggestion.updatedAt,
+          OR: [{ checkedAt: null }, { checkedAt: { lt: latest.observedAt } }],
+        },
+        data: {
+          checkedAt: latest.observedAt,
+          ...(fixed
+            ? { status: "verified", verifiedAt: latest.observedAt }
+            : {}),
+        },
       },
-      data: {
-        checkedAt: latest.observedAt,
-        ...(fixed ? { status: "verified", verifiedAt: latest.observedAt } : {}),
-      },
-    }).catch((error: unknown) => {
+      undefined,
+      found
+        ? {
+            earliest: suggestion.checkedAt ?? suggestion.updatedAt,
+            latest: latest.observedAt,
+          }
+        : undefined,
+    ).catch((error: unknown) => {
       if (!isPrismaRecordNotFoundError(error)) throw error;
+      return null;
     });
+    if (found && updated) foundLive += 1;
+  }
+  if (foundLive === 0) return;
+  // The page shows them either way: a failed email never fails the check.
+  try {
+    await tellSenderChangesLive(cuso, foundLive, latest.id);
+  } catch (error) {
+    recordCoreWarning(
+      { operation: "cmo_seo_verify", sokoBot: { id: cuso.sokoBotId } },
+      {
+        message: "Telling the owner that approved changes are live failed",
+        why: "The email could not be sent",
+        fix: "The SEO page shows the changes as live.",
+      },
+      { failure: messageSafeErrorFields(error) },
+    );
   }
 }
 

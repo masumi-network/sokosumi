@@ -16,6 +16,7 @@ import { StatusText } from "../status";
 import { SubmitButton } from "../submit-button";
 import { BeforeAfter } from "./seo-before-after";
 import { day, intentWords, pagePath } from "./seo-research-format";
+import { Wording } from "./seo-wording";
 
 export type SeoStatus = "open" | "approved" | "done" | "dismissed";
 
@@ -133,11 +134,14 @@ export function PageChange({
   change,
   setStatus,
   approval = true,
+  saveText,
 }: {
   change: CmoSeoSuggestion;
   setStatus: (status: SeoStatus) => Promise<void>;
   /** False against a Core that knows no approval: the change goes straight to done. */
   approval?: boolean;
+  /** Saves the owner's own wording; absent where the wording cannot change. */
+  saveText?: (text: string) => Promise<string | null>;
 }) {
   const copy = pageChangeCopy(change);
   const detail = copy.detail?.split("\n\n") ?? [];
@@ -164,8 +168,23 @@ export function PageChange({
           </details>
         </div>
         <div className="seo-actions">
+          {approval ? (
+            <form action={() => setStatus("approved")}>
+              <SubmitButton className="button button-small">
+                Approve
+              </SubmitButton>
+            </form>
+          ) : null}
           <form action={() => setStatus("done")}>
-            <SubmitButton className="button button-small">Done</SubmitButton>
+            <SubmitButton
+              className={
+                approval
+                  ? "button button-secondary button-small"
+                  : "button button-small"
+              }
+            >
+              Done
+            </SubmitButton>
           </form>
           <button
             type="button"
@@ -199,6 +218,14 @@ export function PageChange({
         <b>{copy.title}</b>
         <span className="note">{pagePath(change.pageUrl)}</span>
         {live ? <p>{resultLine(change)}</p> : words}
+        {saveText && change.status === "open" && change.newText ? (
+          <Wording
+            key={change.newText}
+            text={change.newText}
+            title={copy.title}
+            save={saveText}
+          />
+        ) : null}
         <p className="note">{copy.why}</p>
         <details>
           <summary className="note">

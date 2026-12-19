@@ -29,6 +29,7 @@ function webUrl(raw: string | null): string | null {
  */
 export function SharedSeoChangesView({ data }: { data: SharedCmoSeoChanges }) {
   const count = data.changes.length;
+  const total = Math.max(data.total ?? count, count);
   return (
     <div className="share-page">
       <header className="shared-head">
@@ -50,8 +51,14 @@ export function SharedSeoChangesView({ data }: { data: SharedCmoSeoChanges }) {
         <p className="muted">
           {count === 0
             ? "Nothing is waiting right now. Every approved change is on the site."
-            : `${data.businessName} approved ${count === 1 ? "this change" : `these ${count} changes`}. Each one drops off this list once it is on the site.`}
+            : `${data.businessName} approved ${total === 1 ? "this change" : `these ${total} changes`}. Each one drops off this list once it is on the site.`}
         </p>
+        {total > count ? (
+          <p className="note">
+            This page lists the first {count}. The rest show up as these drop
+            off.
+          </p>
+        ) : null}
         <ol className="list">
           {data.changes.map((change) => {
             const href = webUrl(change.pageUrl);
