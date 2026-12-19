@@ -74,7 +74,7 @@ export function StrategyBudget({
   }
 
   return (
-    <section className="card ads-panel">
+    <section className="card paid-panel">
       <h2>Monthly strategy budget</h2>
       <StrategyBudgetStatus overview={overview} />
       {!overview.strategy ? (

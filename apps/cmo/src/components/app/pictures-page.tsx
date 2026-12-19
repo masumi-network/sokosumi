@@ -192,7 +192,7 @@ export function PicturesPage({
           ) : null}
         </div>
         {shownAds.length ? (
-          <section className="card ads-panel">
+          <section className="card paid-panel">
             <h2>Ads</h2>
             <AdEntries entries={shownAds} openEntry={openPost} />
           </section>

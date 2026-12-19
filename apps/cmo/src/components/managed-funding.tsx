@@ -54,7 +54,7 @@ export function ManagedFunding({
     else setError(result?.error ?? "Could not open checkout. Try again.");
   }
   return (
-    <section className="ads-panel ad-funding">
+    <section className="paid-panel ad-funding">
       <h3>Marketing balance</h3>
       {paymentReturn === "success" ? (
         <p role="status">
@@ -134,7 +134,7 @@ export function AdRenewal({
   });
   return (
     <form
-      className="ads-panel ad-renewal"
+      className="paid-panel ad-renewal"
       aria-label="Monthly marketing budget"
       action={() => onChange(amount)}
     >
@@ -176,7 +176,7 @@ export function AdRenewal({
           </button>
         ) : null}
       </div>
-      <div id={terms} className="ads-panel">
+      <div id={terms} className="paid-panel">
         {invalid ? (
           <p className="field-error" role="alert">
             Enter a whole dollar amount from $0 to{" "}

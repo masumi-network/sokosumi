@@ -157,7 +157,7 @@ export function SearchAdControl({
   }
 
   return (
-    <div className="ads-panel">
+    <div className="paid-panel">
       <p className="label">Search ad</p>
       <p className="note">Keywords: {ad.keywords.join(", ")}</p>
       <p className="note">Headlines: {ad.headlines.join(" · ")}</p>
@@ -341,7 +341,7 @@ export function MetaAdControl({
     }
   }
   return (
-    <section className="ads-panel">
+    <section className="paid-panel">
       <h4>
         Meta ad{" "}
         {campaign
@@ -522,10 +522,10 @@ export function WeeklySearch({
     }
   }
   return (
-    <section className={pendingOnly ? "card ads-panel" : "ads-panel"}>
+    <section className={pendingOnly ? "card paid-panel" : "paid-panel"}>
       <h3>Weekly Google Search review</h3>
       {reviews.map((r) => (
-        <div key={r.id} className="ads-panel">
+        <div key={r.id} className="paid-panel">
           <strong>{r.name}</strong>
           <p className="note">
             Week reviewed {r.reviewedAt.slice(0, 10)} ·{" "}
@@ -556,7 +556,7 @@ export function WeeklySearch({
                   : `Lower the limit per click from ${money((p.fromMicros ?? 0) / 1e6, r.currency)} to ${money((p.toMicros ?? 0) / 1e6, r.currency)}`;
             return (
               <div
-                className="ads-panel"
+                className="paid-panel"
                 key={`${p.action}-${p.criterion ?? p.text}`}
               >
                 <p>{label}</p>

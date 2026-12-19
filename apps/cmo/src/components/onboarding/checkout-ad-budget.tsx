@@ -69,7 +69,7 @@ export function CheckoutAdBudget({
         </span>
       </label>
       {added ? (
-        <div className="ads-panel ob-ad-budget-amount">
+        <div className="paid-panel ob-ad-budget-amount">
           <div className="ads-actions ads-field-row">
             <label className="ads-form-field">
               Monthly amount (USD)
@@ -112,7 +112,7 @@ export function CheckoutAdBudget({
               </button>
             ) : null}
           </div>
-          <div id={`${id}-terms`} className="ads-panel">
+          <div id={`${id}-terms`} className="paid-panel">
             {invalid ? (
               <p className="field-error" role="alert">
                 Enter a whole dollar amount from $1 to {most}, or remove the
