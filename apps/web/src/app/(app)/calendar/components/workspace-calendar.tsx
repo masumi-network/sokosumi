@@ -513,12 +513,16 @@ function WorkspaceCalendarView({
               month: "short",
               day: "numeric",
             })
-          : format.dateTimeRange(noon(first), noon(last), {
-              month: "short",
-              day: "numeric",
-              ...(spansYears ? { year: "numeric" } : {}),
-              timeZone: "UTC",
-            });
+          : // Node's ICU puts thin spaces around the dash and browsers may
+            // not, so the server text would not hydrate.
+            format
+              .dateTimeRange(noon(first), noon(last), {
+                month: "short",
+                day: "numeric",
+                ...(spansYears ? { year: "numeric" } : {}),
+                timeZone: "UTC",
+              })
+              .replace(/\p{Zs}/gu, " ");
 
   function openSearch() {
     setSearchOpen(true);

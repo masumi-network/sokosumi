@@ -809,9 +809,9 @@ describe("WorkspaceCalendar", () => {
     expect(screen.queryByText("empty.filtered")).toBeNull();
   });
 
-  // Ranges come from Intl, which pads the dash with thin spaces.
-  const heading = () =>
-    screen.getByRole("heading", { level: 1 }).textContent?.replace(/\s/g, " ");
+  // Exact text: Node's Intl pads the dash with thin spaces and browsers may
+  // not, so anything but plain spaces would break hydration.
+  const heading = () => screen.getByRole("heading", { level: 1 }).textContent;
 
   it.each([
     ["en-US", "2026-12-16", "Dec 14 – 20 2026"],
