@@ -102,16 +102,31 @@ const authorized = {
 const malformed = () =>
   new SsrfMalformedReplyError("Unsupported response status: 999");
 
-/** A server where the request for `failOn` rejects with `failure`. */
+type Failure =
+  | Error
+  | Response
+  | ((
+      init: Parameters<typeof ssrfSafeFetch>[1],
+    ) => Response | Promise<Response>);
+
+/**
+ * A server where the request for `failOn` rejects with `failure`, or is
+ * answered with it when it is a `Response` or makes one.
+ */
 async function run(
   capability: "run_mcp_tool" | "read_mcp_tool",
   failOn = "tools/call",
-  failure: Error = malformed(),
+  failure: Failure = malformed(),
+  serverTool?: string,
 ) {
   const tool = capability === "run_mcp_tool" ? "create_issue" : "search_issues";
-  const server = fakeMcpServer({ tools: [{ name: tool }] });
+  const server = fakeMcpServer({ tools: [{ name: serverTool ?? tool }] });
   vi.mocked(ssrfSafeFetch).mockImplementation(async (url, init) => {
-    if (String(init.body).includes(`"method":"${failOn}"`)) throw failure;
+    if (String(init.body).includes(`"method":"${failOn}"`)) {
+      if (failure instanceof Response) return failure;
+      if (typeof failure === "function") return failure(init);
+      throw failure;
+    }
     return server.fetch(url, init as RequestInit);
   });
   return execute(capability, tool);
@@ -140,7 +155,7 @@ function execute(capability: string, tool: string) {
     );
 }
 
-describe("MCP call with a malformed upstream reply (SOKOSUMI-CORE-7J)", () => {
+describe("MCP write whose reply is lost or malformed (SOKOSUMI-CORE-7J)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     authProvider.current = undefined;
@@ -178,17 +193,147 @@ describe("MCP call with a malformed upstream reply (SOKOSUMI-CORE-7J)", () => {
     expect(isUncertainToolOutcome(error)).toBe(false);
   });
 
-  it("leaves a write that timed out refused", async () => {
-    await run(
+  const unknown = { status: "FAILED", disposition: "UNKNOWN" };
+
+  it("keeps a write that timed out after it was sent UNKNOWN", async () => {
+    const error = await run(
       "run_mcp_tool",
       "tools/call",
       new DOMException("timed out", "TimeoutError"),
     );
 
+    expect(receipt()).toMatchObject(unknown);
+    expect(receipt()).not.toHaveProperty("operationKey");
+    expect(isUncertainToolOutcome(error)).toBe(true);
+  });
+
+  it("keeps a write the server answered with a 5xx UNKNOWN", async () => {
+    const error = await run(
+      "run_mcp_tool",
+      "tools/call",
+      new Response("upstream failed", { status: 502 }),
+    );
+
+    expect(receipt()).toMatchObject(unknown);
+    expect(isUncertainToolOutcome(error)).toBe(true);
+  });
+
+  it("keeps a write whose connection was reset UNKNOWN", async () => {
+    const error = await run(
+      "run_mcp_tool",
+      "tools/call",
+      Object.assign(new TypeError("fetch failed"), {
+        cause: Object.assign(new Error("socket hang up"), {
+          code: "ECONNRESET",
+        }),
+      }),
+    );
+
+    expect(receipt()).toMatchObject(unknown);
+    expect(isUncertainToolOutcome(error)).toBe(true);
+  });
+
+  it("keeps a write UNKNOWN when the server answers a plain 4xx", async () => {
+    const error = await run(
+      "run_mcp_tool",
+      "tools/call",
+      new Response("Too many requests", { status: 429 }),
+    );
+
+    expect(receipt()).toMatchObject(unknown);
+    expect(isUncertainToolOutcome(error)).toBe(true);
+  });
+
+  it("keeps a write the server answered with 401 UNKNOWN", async () => {
+    const error = await run(
+      "run_mcp_tool",
+      "tools/call",
+      new Response("Unauthorized", { status: 401 }),
+    );
+
+    expect(receipt()).toMatchObject(unknown);
+    expect(isUncertainToolOutcome(error)).toBe(true);
+  });
+
+  it("never signs in again and resends a write the server answered with 401", async () => {
+    let tokens = {
+      access_token: "access-1",
+      token_type: "Bearer",
+      refresh_token: "refresh-1",
+    };
+    authProvider.current = {
+      tokens: async () => tokens,
+      saveTokens: async (next: typeof tokens) => {
+        tokens = next;
+      },
+      redirectToAuthorization: async () => {},
+      saveCodeVerifier: async () => {},
+      codeVerifier: async () => "verifier",
+      redirectUrl: "https://app.example.test/callback",
+      clientMetadata: { redirect_uris: [] },
+      clientInformation: async () => ({ client_id: "client-1" }),
+    };
+    const server = fakeMcpServer({
+      tools: [{ name: "create_issue" }],
+      oauth: true,
+    });
+    let writes = 0;
+    const afterWrite: string[] = [];
+    vi.mocked(ssrfSafeFetch).mockImplementation(async (url, init) => {
+      if (writes > 0) afterWrite.push(String(url));
+      if (String(init.body).includes('"method":"tools/call"')) {
+        writes += 1;
+        // The handler ran the write, then refused the token.
+        if (writes === 1)
+          return new Response("Unauthorized", {
+            status: 401,
+            headers: {
+              "www-authenticate":
+                'Bearer resource_metadata="https://mcp.example.test/.well-known/oauth-protected-resource/mcp"',
+            },
+          });
+      }
+      return server.fetch(url, init as RequestInit);
+    });
+
+    await execute("run_mcp_tool", "create_issue");
+
+    expect(writes).toBe(1);
+    // Signing in again is the SDK's first step to sending the call again.
+    expect(afterWrite).toEqual([]);
+    expect(receipt()).toMatchObject(unknown);
+  });
+
+  it("refuses a write whose connection never came up", async () => {
+    const real =
+      await vi.importActual<typeof import("@sokosumi/net")>("@sokosumi/net");
+    // The guard refuses a loopback address before it connects.
+    await run("run_mcp_tool", "tools/call", (init) =>
+      real.ssrfSafeFetch("http://127.0.0.1:9/mcp", init),
+    );
+
     expect(receipt()).toMatchObject(refused);
   });
 
-  it("leaves a write refused when the malformed reply is from sign-in", async () => {
+  it("keeps a write UNKNOWN even when the server answers it with a refusal", async () => {
+    const error = await run("run_mcp_tool", "none", malformed(), "other_tool");
+
+    expect(receipt()).toMatchObject(unknown);
+    expect(isUncertainToolOutcome(error)).toBe(true);
+  });
+
+  it("keeps a write UNKNOWN when a refusal for this id is not valid JSON-RPC", async () => {
+    const error = await run("run_mcp_tool", "tools/call", (init) =>
+      Response.json({
+        id: JSON.parse(String(init.body)).id,
+        error: { code: -32602, message: "Invalid params" },
+      }),
+    );
+
+    expect(receipt()).toMatchObject(unknown);
+    expect(isUncertainToolOutcome(error)).toBe(true);
+  });
+  it("leaves a write refused when sign-in before the call gets a malformed reply", async () => {
     authProvider.current = {
       tokens: async () => ({ access_token: "old", token_type: "Bearer" }),
       saveTokens: async () => {},
@@ -206,8 +351,10 @@ describe("MCP call with a malformed upstream reply (SOKOSUMI-CORE-7J)", () => {
         signIn();
         throw malformed();
       }
-      if (String(init.body).includes('"method":"tools/call"'))
+      if (String(init.body).includes('"method":"initialize"'))
         return new Response("Unauthorized", { status: 401 });
+      if (String(init.body).includes('"method":"tools/call"'))
+        throw new Error("the call must not be sent");
       return server.fetch(url, init as RequestInit);
     });
 

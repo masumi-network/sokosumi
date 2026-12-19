@@ -28,6 +28,16 @@ export class SsrfError extends Error {
  */
 export class SsrfMalformedReplyError extends SsrfError {}
 
+const unsentErrors = new WeakSet<object>();
+
+/**
+ * Whether {@link ssrfSafeFetch} failed before any hop's connection was up (a
+ * DNS failure, a refused or blocked address), so no byte of the request left.
+ */
+export function isSsrfRequestUnsent(error: unknown): boolean {
+  return typeof error === "object" && error !== null && unsentErrors.has(error);
+}
+
 /** Minimal subset of `fetch`'s init honored by {@link ssrfSafeFetch}. */
 export interface SsrfSafeFetchInit {
   method?: string;
@@ -235,7 +245,22 @@ function guardedRequest(url: URL, init: SsrfSafeFetchInit): Promise<Response> {
     );
 
     rejectProtocolSwitches(request, reject);
-    request.on("error", reject);
+    // The request is written once the socket is up: after TLS for https.
+    let connected = false;
+    request.on("socket", (socket) => {
+      if (!socket.connecting) connected = true;
+      else
+        socket.once(
+          url.protocol === "https:" ? "secureConnect" : "connect",
+          () => {
+            connected = true;
+          },
+        );
+    });
+    request.on("error", (error) => {
+      if (!connected) unsentErrors.add(error);
+      reject(error);
+    });
     if (init.body !== undefined) {
       request.write(init.body);
     }
@@ -275,7 +300,12 @@ export async function ssrfSafeFetch(
   for (let hop = 0; hop <= MAX_SSRF_FETCH_REDIRECTS; hop += 1) {
     const url = assertPublicHttpUrl(currentUrl);
 
-    const response = await guardedRequest(url, init);
+    const response = await guardedRequest(url, init).catch((error: unknown) => {
+      // An earlier hop went out, so the whole fetch did.
+      if (hop > 0 && typeof error === "object" && error !== null)
+        unsentErrors.delete(error);
+      throw error;
+    });
 
     const location = response.headers.get("location");
     const isRedirect =
