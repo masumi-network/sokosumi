@@ -10,10 +10,15 @@ permissions:
 
 jobs:
   playwright:
-    name: Web journeys (advisory)
+    name: Web journeys (advisory) ${{ matrix.shard }}/${{ strategy.job-total }}
     runs-on: ubuntu-latest
     container: mcr.microsoft.com/playwright:v1.66.1-noble
     timeout-minutes: 30
+    # One worker per job: journeys share a stack. Shards give each its own.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     services:
       postgres:
         image: pgvector/pgvector:pg17
@@ -43,7 +48,8 @@ jobs:
       BETTER_AUTH_URL: http://localhost:8787
       # Local on-disk Vercel Blob stand-in shared between Core and Playwright.
       # No real Blob token or remote store is used.
-      EVAL_LOCAL_BLOB_DIR: ${{ runner.temp }}/soko-e2e-blob
+      # A fixed path: GitHub rejects the `runner` context in job-level env.
+      EVAL_LOCAL_BLOB_DIR: /tmp/soko-e2e-blob
       BLOB_READ_WRITE_TOKEN: vercel_blob_rw_local-evals-stand-in_e2e_placeholder
       # Sign-up journeys meet a Soko Bot that answers without a model.
       SOKO_BOT_ENABLED: "true"
@@ -64,6 +70,7 @@ jobs:
         working-directory: apps/web/agents/image-studio
         run: node ../../node_modules/eve/bin/eve.js build --skip-sandbox-prewarm
       - name: Run Playwright Test
+        id: playwright
         run: |
           mkdir -p "$EVAL_LOCAL_BLOB_DIR"
           NODE_OPTIONS="--import=$GITHUB_WORKSPACE/apps/core/scripts/e2e-local-blob.mjs" \
@@ -72,13 +79,11 @@ jobs:
             pnpm --filter web start &
           curl -fsS --retry 30 --retry-connrefused --retry-delay 1 "$CORE_APP_BASE_URL/auth/get-session" >/dev/null
           curl -fsS --retry 30 --retry-connrefused --retry-delay 1 "$E2E_BASE_URL/signin" >/dev/null
-          pnpm --filter web exec playwright test
-      - name: Upload Playwright failure diagnostics
-        if: failure()
+          pnpm --filter web exec playwright test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      - name: Upload Playwright report and traces
+        if: ${{ !cancelled() && (failure() || steps.playwright.outputs.unstable == 'true') }}
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: web-e2e-failures
-          path: |
-            apps/web/e2e/results/playwright/**/*.png
-            apps/web/e2e/results/playwright/**/trace.zip
+          name: web-e2e-report-${{ matrix.shard }}
+          path: apps/web/e2e/results/
           retention-days: 7

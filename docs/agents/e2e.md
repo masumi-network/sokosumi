@@ -36,7 +36,7 @@ Install engines once with `pnpm --filter web exec playwright install chromium we
 
 ## Playwright Test journeys
 
-Run `E2E_BASE_URL=http://localhost:3000 pnpm --filter web exec playwright test --grep @smoke` against production builds of Web and Core, built and started with their package scripts as the [nightly](../../.github/workflows/web-e2e.yml) does (`turbo run build --filter=web --filter=@sokosumi/core`, then `pnpm --filter @sokosumi/core start` and `pnpm --filter web start`). On Next dev the overlay intercepts clicks and extra hydration errors fail journeys. Build Image Studio separately before `next start`, or Eve fails to load. The advisory nightly builds Web, Core and a disposable Postgres database.
+Run `E2E_BASE_URL=http://localhost:3000 pnpm --filter web exec playwright test --grep @smoke` against production builds of Web and Core, built and started with their package scripts as the [nightly](../../.github/workflows/web-e2e.yml) does (`turbo run build --filter=web --filter=@sokosumi/core`, then `pnpm --filter @sokosumi/core start` and `pnpm --filter web start`). On Next dev the overlay intercepts clicks and extra hydration errors fail journeys. Build Image Studio separately before `next start`, or Eve fails to load. The advisory nightly runs the suite in shards, one worker each; every shard builds Web and Core and has its own Postgres, Redis and Blob directory. A test that passes only on retry is listed as flaky in the job summary, and its shard uploads the report and traces.
 
 For signed-in journeys import `test` from `./fixtures.ts` and request `signedInPage`. Point `CORE_APP_BASE_URL` at the same hostname as Web and `DATABASE_URL` at a disposable local `soko_e2e` database. Before starting the stack, check that `apps/web/.env` and `apps/core/.env` name no remote database: `pnpm env:bootstrap` can copy one from the main checkout. Keep credentials and session state in memory, and real email signup in onboarding.
 
@@ -46,7 +46,7 @@ For signed-in journeys import `test` from `./fixtures.ts` and request `signedInP
 - `test.use({ owner })` names the user, activates the Organization or adds a teammate (`teammatePage`). `seedPlaywrightUser` creates a personal Workspace and the `Test Studio` Organization; an only-Organization journey (blocked deletion) sets `owner: { organization: true, personalWorkspace: false }`.
 - The seeded Organization has zero credits. A journey that needs credits, an invite link or a vendor grant signs up instead (`createSeededMailbox`, `signUpWithSeededOrganization`), as does one that exercises `/setup` pages. A sign-up stack needs the Soko Bot and `COMPOSIO_API_KEY` settings in the nightly's `env`; without a key setup silently skips the connect step.
 - Disposable databases have no Coworkers: call `seedCoworker()` or `seedChatCoworker()`, or set up a Soko Bot. `New direct message` shows section labels (`People`) only when two sections have entries.
-- Web caches the agent catalog for all users. Call `seedCatalogAgent()` before anything reads it; an agent seeded per test never shows. No server answers for that agent, so the fixture excuses its input-schema 422 only.
+- Web caches the agent catalog for all users. `global-setup.ts` seeds the catalog agent before the first test, so no shard reads an empty catalog; `seedCatalogAgent()` returns its name. No server answers for that agent, so the fixture excuses its input-schema 422 only.
 - Name a Task in the composer, so the test needs no naming service.
 
 ### Local stack limits
@@ -57,7 +57,7 @@ For signed-in journeys import `test` from `./fixtures.ts` and request `signedInP
 - **No Vercel analytics, Ably credentials or Gravatar.** The fixture excuses exactly those console errors and the Ably 502.
 - **External hosts.** Stub third-party requests in the spec, redirects included (`www.google.com/s2/favicons` redirects to `t*.gstatic.com`).
 - **Collation.** The database needs Unicode case mapping (`en_US.UTF-8` or `C.UTF-8`). Plain `C` (`initdb --no-locale`) folds only ASCII in `ILIKE`.
-- **Loading shells.** Localhost SSR can flush the shell and the board in one frame despite throttling, so `assertColdBoardShell` in `tasks.spec.ts` can flake locally ("painted no loading shell").
+- **Loading shells.** Localhost SSR can flush the shell and the board in one frame despite throttling, so `assertColdBoardShell` in `tasks.spec.ts` can flake locally ("painted no loading shell"). The board and Archived shell checks there are `test.fixme`: the app can keep the old page up with only a progress bar.
 - Only `sokosumi.com` Task links become cards in chat; a `localhost` link proves nothing about the card read.
 
 ### Console and error filters

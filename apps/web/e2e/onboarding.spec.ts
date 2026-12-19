@@ -390,6 +390,12 @@ test("a new visitor signs up and meets their Soko Bot", async ({
   assert.ok(skillShown, "Add a skill shows inside the composer's tools");
   if (moreOptions) await saved.keyboard.press("Escape");
   const showSidebar = saved.getByRole("button", { name: "Show sidebar" });
+  // Wait for the header before branching: `isVisible()` does not.
+  await showSidebar
+    .or(saved.getByRole("button", { name: "Search", exact: true }))
+    .filter({ visible: true })
+    .first()
+    .waitFor();
   if (viewport.width >= 768 && (await showSidebar.isVisible())) {
     // With the sidebar folded, the rail's workspace button is a face
     // alone; its name says what it does and which workspace is on.

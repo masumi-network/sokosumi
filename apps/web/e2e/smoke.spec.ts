@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test.use({ trace: "on-first-retry", screenshot: "on" });
+test.use({ screenshot: "on" });
 
 for (const path of ["/signin", "/signup"]) {
   test(`${path} loads without overflow or console errors`, {
@@ -9,7 +9,15 @@ for (const path of ["/signin", "/signup"]) {
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (message) => {
-      if (message.type() === "error") errors.push(message.text());
+      if (message.type() !== "error") return;
+      // No Vercel analytics here: signed out, its script redirects to /signin.
+      if (
+        /^Refused to execute script from .*_vercel%2F(speed-)?insights%2F/.test(
+          message.text(),
+        )
+      )
+        return;
+      errors.push(message.text());
     });
 
     const response = await page.goto(path);

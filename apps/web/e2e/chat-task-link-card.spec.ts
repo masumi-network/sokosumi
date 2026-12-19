@@ -57,8 +57,11 @@ test("a Task sent to chat shows its card; an unreadable link does not", async ({
   const fab = page.getByRole("button", { name: "Create task" });
   if (await fab.isVisible()) await fab.click();
   else {
+    const create = page.getByRole("button", { name: "New task" });
+    // Wait for the header before branching: `isVisible()` does not.
+    await showSidebar.or(create).filter({ visible: true }).first().waitFor();
     if (await showSidebar.isVisible()) await showSidebar.click();
-    await page.getByRole("button", { name: "New task" }).click();
+    await create.click();
   }
   const newTask = page.getByRole("dialog", { name: "New task" });
   await newTask.getByRole("textbox", { name: "Task name" }).fill(TASK_NAME);

@@ -6,6 +6,7 @@ import {
   test,
   touchBelowDesktop,
   watchConsole,
+  withoutAblyAuthErrors,
 } from "./fixtures.ts";
 
 /**
@@ -119,5 +120,6 @@ test("stand-up saves UTC from the list; invite link actions fit; vendor grant wa
   // Never submit: that would grant a real vendor access.
 
   expect(consoleErrors).toEqual([]);
-  expect(errors).toEqual([]);
+  // No Ably here, and this journey reloads.
+  expect(withoutAblyAuthErrors(errors)).toEqual([]);
 });

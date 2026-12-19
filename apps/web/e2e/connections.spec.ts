@@ -84,7 +84,8 @@ test("a user reads Connections and the moved Connected apps section", async ({
   // Connected apps moved from Connections to Account; the old tab query redirects.
   await page.goto("/connections?tab=connected-apps");
   await expect(page).toHaveURL(/\/account#sign-in-apps$/);
-  const section = page.locator("#sign-in-apps");
+  // While React streams the page, a hidden copy of the section exists too.
+  const section = page.locator("#sign-in-apps").filter({ visible: true });
   await expect(section.getByTestId("account-sign-in")).toBeVisible();
   await expect(section.getByText("No connected apps yet")).toBeVisible();
   await expect(section.getByRole("status")).toHaveText("Connected apps loaded");
