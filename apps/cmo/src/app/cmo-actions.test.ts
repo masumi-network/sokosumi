@@ -75,6 +75,7 @@ const standardRoutes = Object.fromEntries(
   [
     "completeSokoBotIntegrationAuth",
     "getChatsRoomsByIdMessages",
+    "postChatsRoomsByIdMembersMe",
     "postChatsRoomsByIdMessages",
     "postComposioCallbackComplete",
   ].map((name) => [name, vi.fn()]),
@@ -1155,6 +1156,44 @@ describe("the Cuso on screen", () => {
     expect(standardRoutes.getChatsRoomsByIdMessages).toHaveBeenCalledWith(
       expect.objectContaining({ ...chatInBeta, path: { id: "room-2" } }),
     );
+  });
+
+  it("joins Cuso's room when a workspace member is not in it yet, then reads the thread", async () => {
+    getCmoOverviewForProject.mockResolvedValue({
+      data: { data: { ...cmoOverview(), ...onScreen } },
+      response: { status: 200 },
+    });
+    standardRoutes.getChatsRoomsByIdMessages
+      .mockResolvedValueOnce({ data: undefined, response: { status: 404 } })
+      .mockResolvedValueOnce({ data: { data: [] }, response: { status: 200 } });
+    standardRoutes.postChatsRoomsByIdMembersMe.mockResolvedValue({
+      data: { data: {} },
+    });
+
+    await expect(loadMessages("project-2")).resolves.toEqual([]);
+    expect(standardRoutes.postChatsRoomsByIdMembersMe).toHaveBeenCalledWith(
+      expect.objectContaining({
+        headers: { authorization: "Bearer t", "X-Organization-Slug": "beta" },
+        path: { id: "room-2" },
+      }),
+    );
+    expect(standardRoutes.getChatsRoomsByIdMessages).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not join a room for any other failed read", async () => {
+    getCmoOverviewForProject.mockResolvedValue({
+      data: { data: { ...cmoOverview(), ...onScreen } },
+      response: { status: 200 },
+    });
+    standardRoutes.getChatsRoomsByIdMessages.mockResolvedValue({
+      data: undefined,
+      response: { status: 500 },
+    });
+
+    await expect(loadMessages("project-2")).rejects.toThrow(
+      "Could not load chat",
+    );
+    expect(standardRoutes.postChatsRoomsByIdMembersMe).not.toHaveBeenCalled();
   });
 
   it("sends to the room the page names, without reading the Cuso again, and hands back the stored message", async () => {
