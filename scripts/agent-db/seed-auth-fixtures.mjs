@@ -602,6 +602,56 @@ export async function seedPlaywrightCoworker() {
 }
 
 /**
+ * Seeds an idempotent whitelisted chat Coworker with example first prompts for
+ * Playwright tests on a disposable database.
+ */
+export async function seedPlaywrightChatCoworker() {
+  const databaseUrl = playwrightDatabaseUrl();
+  const { default: pg } = await importFromCore("pg");
+  const vendorId = "00000000-0000-4000-8000-0000000e2e01";
+  const id = "e2e-hannah-coworker";
+  const slug = "e2e-hannah-coworker";
+  const name = "Hannah";
+  const metadata = {
+    profile: {
+      examples: [
+        "Draft a launch announcement for our new product",
+        "Summarize this week's open feedback",
+      ],
+    },
+  };
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      `INSERT INTO "shared"."vendor" (id, "updatedAt", name, slug)
+       VALUES ($1, NOW(), 'E2E Vendor', 'e2e-vendor')
+       ON CONFLICT DO NOTHING`,
+      [vendorId],
+    );
+    await client.query(
+      `INSERT INTO "shared"."coworker" (
+         id, "updatedAt", slug, name, "isWhitelisted", capabilities, "vendorId", "baseURL", metadata
+       ) VALUES ($1, NOW(), $2, $3, true, ARRAY['chat']::text[], $4, $5, $6::jsonb)
+       ON CONFLICT (id) DO UPDATE SET "baseURL" = EXCLUDED."baseURL", metadata = EXCLUDED.metadata`,
+      [
+        id,
+        slug,
+        name,
+        vendorId,
+        "https://coworker.e2e.invalid",
+        JSON.stringify(metadata),
+      ],
+    );
+    await client.query("COMMIT");
+    return { id, name };
+  } finally {
+    await client.end();
+  }
+}
+
+/**
  * The sign-up code Core stored for this address: a disposable stack sends no
  * email. Core keeps it encrypted with the auth secret (`storeOTP`).
  *
