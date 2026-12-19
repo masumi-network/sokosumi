@@ -20,6 +20,11 @@ const KEY_NAME = "E2E recipe sync";
 test.use(touchBelowDesktop);
 
 async function createApiKey(page: Page) {
+  await expect(
+    page.getByText("Create your first API key to get started."),
+  ).toBeVisible();
+  // Wait for client hydration so clicking Create opens the dialog reliably.
+  await page.waitForLoadState("networkidle");
   await page.getByRole("button", { name: "Create" }).click();
   const dialog = page.getByRole("dialog", { name: "Create new API key" });
   await dialog.getByRole("textbox", { name: "Name" }).fill(KEY_NAME);

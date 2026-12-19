@@ -52,6 +52,11 @@ test("a user plans a follow-up with someone who went quiet", async ({
   const recentId = await addContact(page, RECENT);
 
   await page.goto("/developer/api-keys");
+  await expect(
+    page.getByText("Create your first API key to get started."),
+  ).toBeVisible();
+  // Wait for client hydration so clicking Create opens the dialog reliably.
+  await page.waitForLoadState("networkidle");
   await page.getByRole("button", { name: "Create" }).click();
   await page
     .getByRole("dialog", { name: "Create new API key" })
@@ -137,10 +142,14 @@ test("a user plans a follow-up with someone who went quiet", async ({
   // The Calendar writes the reader's time zone into the URL once loaded;
   // a click before that is lost.
   await page.waitForURL(/timezone=/);
-  // Follow-ups is opt-in under Show, and Agenda is a switch there above phone width.
+  // Follow-ups is opt-in under Show. The Agenda radio is phone-only (phones
+  // open on it); above phone width, Agenda is a switch inside Show.
   await page.getByRole("button", { name: "Show", exact: true }).click();
   await page.getByRole("switch", { name: /Follow-ups/ }).click();
-  if (!(await page.getByRole("radio", { name: "Agenda" }).isVisible())) {
+  const agendaRadio = page.getByRole("radio", { name: "Agenda" });
+  if (await agendaRadio.isVisible()) {
+    await agendaRadio.check();
+  } else {
     await page.getByRole("switch", { name: "Agenda" }).click();
   }
   await page.keyboard.press("Escape");
