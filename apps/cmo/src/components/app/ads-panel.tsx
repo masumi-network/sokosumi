@@ -76,7 +76,7 @@ export function AdsPanel({
     accounts?.some((account) => account.failed);
 
   return (
-    <section className="card ads-panel">
+    <section className="card paid-panel">
       <div className="ads-actions">
         {openEntry ? (
           <h2 className="grow">Campaigns</h2>
@@ -232,7 +232,7 @@ export function AdsPanel({
         <AdEntries entries={missing} openEntry={openEntry} />
       ) : null}
       {!openEntry && metaConnected && overview.viewerCanApprove ? (
-        <div className="ads-panel">
+        <div className="paid-panel">
           {metaEntries.length ? (
             <>
               <label className="ads-form-field ads-form">

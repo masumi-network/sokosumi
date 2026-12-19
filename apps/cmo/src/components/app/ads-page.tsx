@@ -49,7 +49,7 @@ export function AdsPage({
           openView={openView}
           openEntry={openEntry}
         />
-        <section className="card ads-panel">
+        <section className="card paid-panel">
           <div className="ads-actions">
             <h2 className="grow">Drafts</h2>
             <ViewLink view="channels" open={openView}>

@@ -633,7 +633,7 @@ body:has(.app) .site-header {
   max-width: 360px;
   border-radius: var(--radius);
 }
-.ads-panel {
+.paid-panel {
   overflow-wrap: anywhere;
   min-width: 0;
   display: grid;
@@ -659,11 +659,11 @@ form.ads-actions :is(.ads-form-field input, .button) {
 }
 
 @media (max-width: 767px) {
-  .ads-panel .button-small {
+  .paid-panel .button-small {
     min-height: 44px;
   }
 
-  .ads-panel .crow > .grow {
+  .paid-panel .crow > .grow {
     flex-basis: 100%;
   }
 }
@@ -677,7 +677,7 @@ form.ads-actions :is(.ads-form-field input, .button) {
 
 .ads-form-field,
 .ads-form-field input,
-.ads-panel > .ads-actions {
+.paid-panel > .ads-actions {
   min-width: 0;
   max-width: 100%;
 }
@@ -690,14 +690,14 @@ form.ads-actions :is(.ads-form-field input, .button) {
 
 /* An amount is a short number, so its field keeps the width it has beside a
    button and does not stretch across the card. */
-.ads-panel > .ads-form-field:has(input[type="number"]) {
+.paid-panel > .ads-form-field:has(input[type="number"]) {
   justify-self: start;
   width: min(100%, 240px);
 }
 
 /* A checkbox takes its own line in an ads form, with the box centred on the
    first line of its text. */
-.ads-panel label:has(> input[type="checkbox"]) {
+.paid-panel label:has(> input[type="checkbox"]) {
   display: flex;
   flex-basis: 100%;
   gap: 8px;
@@ -705,7 +705,7 @@ form.ads-actions :is(.ads-form-field input, .button) {
   cursor: pointer;
 }
 
-.ads-panel label > input[type="checkbox"] {
+.paid-panel label > input[type="checkbox"] {
   flex: none;
   width: 16px;
   height: 16px;
@@ -3959,7 +3959,7 @@ video.draft-media {
   gap: 12px;
 }
 
-.page .ads-panel h2,
+.page .paid-panel h2,
 .page h3 {
   margin: 0 0 2px;
   font-size: 1rem;
@@ -9718,7 +9718,7 @@ body:has(.app) > .cookie-panel {
   bottom: auto;
 }
 
-.cookie-copy {
+.notice-copy {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -9776,7 +9776,7 @@ body:has(.app) > .cookie-panel {
     padding: 8px 16px calc(8px + env(safe-area-inset-bottom));
   }
 
-  .cookie-copy {
+  .notice-copy {
     gap: 2px 6px;
   }
 

@@ -71,7 +71,7 @@
 
 /* The receipt and Save show once the amount differs from what is saved. The
    status line stays in the page for a screen reader, out of the layout. */
-.ad-renewal > .ads-panel:empty {
+.ad-renewal > .paid-panel:empty {
   display: none;
 }
 

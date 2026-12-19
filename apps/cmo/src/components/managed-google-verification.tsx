@@ -186,7 +186,7 @@ export function GoogleApplication({
 
   return (
     <form
-      className="ads-panel"
+      className="paid-panel"
       aria-label="Advertiser details"
       action={apply}
       onReset={(event) => event.preventDefault()}
@@ -314,7 +314,7 @@ export function GoogleVerification({
     return (
       <>
         <form
-          className="ads-panel"
+          className="paid-panel"
           aria-label="Verify contact email"
           action={(form) =>
             run(async (send) => {
@@ -355,7 +355,7 @@ export function GoogleVerification({
         <details>
           <summary>Change email address</summary>
           <form
-            className="ads-panel"
+            className="paid-panel"
             aria-label="Update contact email"
             action={(form) =>
               run(async (send) => {
@@ -380,7 +380,7 @@ export function GoogleVerification({
     const question = state.question;
     return (
       <form
-        className="ads-panel"
+        className="paid-panel"
         aria-label="Answer review question"
         action={(form) =>
           run(async (send) => {
@@ -424,7 +424,7 @@ export function GoogleVerification({
   if (state.status === "documents") {
     return (
       <form
-        className="ads-panel"
+        className="paid-panel"
         aria-label="Advertiser documents"
         action={(form) =>
           run(async (send) => {

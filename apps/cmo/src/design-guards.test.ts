@@ -707,6 +707,18 @@ describe("visual system", () => {
     ).toEqual([]);
   });
 
+  // EasyList and Fanboy's lists hide these class names on every site, so an
+  // ad blocker blanks whatever carries them. Checked against the lists on
+  // 2026-12-19; add a name here when a blocker hides one.
+  it("uses no class name that ad blockers hide", () => {
+    expect(
+      findLines(
+        STYLED,
+        /(?<![\w/-])(?:ads-panel|share-head|cookie-copy)(?![\w-])/,
+      ),
+    ).toEqual([]);
+  });
+
   it("uses Iris as a fill, never as text or a line", () => {
     expect(findLines(STYLED, IRIS_TEXT)).toEqual([]);
   });

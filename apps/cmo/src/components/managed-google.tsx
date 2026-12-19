@@ -224,7 +224,7 @@ function ManagedSetup({
   return (
     <>
       <section
-        className="card ads-panel managed-google"
+        className="card paid-panel managed-google"
         aria-label="Managed Google Ads"
       >
         <div className="managed-google-head">
@@ -286,7 +286,7 @@ function ManagedSetup({
             ) : null}
             {showSettings ? (
               <form
-                className="ads-panel"
+                className="paid-panel"
                 aria-label="Google Ads spending"
                 action={save}
                 onReset={(event) => event.preventDefault()}
