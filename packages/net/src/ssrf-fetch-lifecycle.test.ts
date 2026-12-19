@@ -172,12 +172,12 @@ describe("whether a failed request ever left Core", () => {
     return { server, url: `http://127.0.0.1:${port}/mcp` };
   }
 
-  function failure(url: string) {
+  function failure(url: string, method = "POST") {
     const agent = new http.Agent({ keepAlive: false });
     useAgent.mockReturnValue(agent);
     return ssrfSafeFetch(url, {
-      method: "POST",
-      body: "{}",
+      method,
+      body: method === "POST" ? "{}" : undefined,
       maxResponseBytes: 1024,
     }).then(
       () => {
@@ -207,6 +207,22 @@ describe("whether a failed request ever left Core", () => {
     try {
       const error = await failure(url);
 
+      expect(isSsrfRequestUnsent(error)).toBe(false);
+    } finally {
+      server.close();
+    }
+  });
+
+  it("counts a redirect to a refused connection as sent: the first hop went out", async () => {
+    const closed = await listening();
+    await new Promise((resolve) => closed.server.close(resolve));
+    const { server, url } = await listening((_request, response) => {
+      response.writeHead(302, { location: closed.url }).end();
+    });
+    try {
+      const error = await failure(url, "GET");
+
+      expect(error).toMatchObject({ code: "ECONNREFUSED" });
       expect(isSsrfRequestUnsent(error)).toBe(false);
     } finally {
       server.close();

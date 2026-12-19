@@ -79,43 +79,63 @@ export function guardedFetch(
 }
 
 /**
- * `tools/call` went out and failed without the server saying it did not run
- * the tool: a timeout, a reset, any HTTP error but 401, or a malformed reply.
+ * `tools/call` went out and failed without the server answering this exact
+ * request with a refusal, so the tool may have run.
  */
 export class McpCallOutcomeUnknownError extends Error {}
 
 /** JSON-RPC errors a server answers before it runs anything. */
 const REFUSED_BEFORE_RUN_CODES = new Set([-32700, -32600, -32601, -32602]);
 
-/** A refusal code counts unless a 5xx says the server itself failed. */
-function refusedBeforeRun(error: unknown): boolean {
-  const { code, statusCode } = (error ?? {}) as {
-    code?: unknown;
-    statusCode?: unknown;
-  };
-  if (typeof statusCode === "number" && statusCode >= 500) return false;
-  return typeof code === "number" && REFUSED_BEFORE_RUN_CODES.has(code);
+interface ToolCallState {
+  sent: boolean;
+  refused: boolean;
 }
 
 /**
- * Marks whether the last `tools/call` request is out. Sign-in, metadata and
- * handshake requests share this fetch and run no tool. A connection that
- * never came up sent nothing, and a 401 is the server refusing the
- * credential before any tool runs; the client then signs in and sends again.
- * Any other HTTP error can come after the tool ran.
+ * Whether a reply below 500 is a JSON-RPC refusal of request `id`. An
+ * event-stream reply is not read here, so it never counts as one.
  */
-function trackToolCall(fetch: Fetch, call: { sent: boolean }): Fetch {
+async function refusesRequest(response: Response, id: unknown) {
+  if (!response.headers.get("content-type")?.includes("application/json"))
+    return false;
+  const reply: unknown = await response.json().catch(() => null);
+  const { id: replyId, error } = (reply ?? {}) as {
+    id?: unknown;
+    error?: { code?: unknown };
+  };
+  return (
+    id !== undefined &&
+    replyId === id &&
+    typeof error?.code === "number" &&
+    REFUSED_BEFORE_RUN_CODES.has(error.code)
+  );
+}
+
+/**
+ * Watches the `tools/call` request; sign-in, metadata and handshake requests
+ * share this fetch and run no tool. The call goes out at most once: a
+ * connection that never came up sent nothing, and only a refusal of this
+ * request below 500 shows the tool did not run. A 401 stops here, because
+ * the client would sign in again and send the call a second time.
+ */
+function trackToolCall(fetch: Fetch, call: ToolCallState): Fetch {
   return async (input, init) => {
-    const isToolCall =
-      typeof init?.body === "string" &&
-      init.body.includes('"method":"tools/call"');
-    if (!isToolCall) return fetch(input, init);
+    const body = typeof init?.body === "string" ? init.body : undefined;
+    if (!body?.includes('"method":"tools/call"')) return fetch(input, init);
+    if (call.sent) throw new Error("The tool call was already sent once");
     call.sent = true;
     const response = await fetch(input, init).catch((error: unknown) => {
       if (isSsrfRequestUnsent(error)) call.sent = false;
       throw error;
     });
-    if (response.status === 401) call.sent = false;
+    if (response.status === 401)
+      throw new Error("The server answered the tool call with 401");
+    if (response.status < 500)
+      call.refused = await refusesRequest(
+        response.clone(),
+        (JSON.parse(body) as { id?: unknown }).id,
+      );
     return response;
   };
 }
@@ -126,7 +146,7 @@ async function withMcpClient<T>(
   fetch?: Fetch,
 ): Promise<T> {
   const signal = AbortSignal.timeout(MCP_TIMEOUT_MS);
-  const call = { sent: false };
+  const call: ToolCallState = { sent: false, refused: false };
   const client = await createMCPClient({
     name: "sokosumi",
     // A retried write can run twice.
@@ -142,7 +162,7 @@ async function withMcpClient<T>(
   try {
     return await run(client);
   } catch (error) {
-    if (call.sent && !refusedBeforeRun(error))
+    if (call.sent && !call.refused)
       throw new McpCallOutcomeUnknownError(
         error instanceof Error ? error.message : String(error),
         { cause: error },

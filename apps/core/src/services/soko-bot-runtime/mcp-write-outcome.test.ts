@@ -235,12 +235,12 @@ describe("MCP write whose reply is lost or malformed (SOKOSUMI-CORE-7J)", () => 
 
   /** A JSON-RPC error reply to the request, with this HTTP status. */
   const rpcError =
-    (status: number, code: number) =>
+    (status: number, code: number, id?: number) =>
     (init: Parameters<typeof ssrfSafeFetch>[1]) =>
       Response.json(
         {
           jsonrpc: "2.0",
-          id: JSON.parse(String(init.body)).id,
+          id: id ?? JSON.parse(String(init.body)).id,
           error: { code, message: "Invalid params" },
         },
         { status },
@@ -274,14 +274,86 @@ describe("MCP write whose reply is lost or malformed (SOKOSUMI-CORE-7J)", () => 
     expect(receipt()).toMatchObject(refused);
   });
 
-  it("refuses a write the server turned away for its credential", async () => {
-    await run(
+  it("keeps a write UNKNOWN when a refusal answers another request id", async () => {
+    const error = await run(
+      "run_mcp_tool",
+      "tools/call",
+      rpcError(400, -32602, 9999),
+    );
+
+    expect(receipt()).toMatchObject(unknown);
+    expect(isUncertainToolOutcome(error)).toBe(true);
+  });
+
+  it("keeps a write UNKNOWN when the server answers an internal error", async () => {
+    const error = await run(
+      "run_mcp_tool",
+      "tools/call",
+      rpcError(200, -32603),
+    );
+
+    expect(receipt()).toMatchObject(unknown);
+    expect(isUncertainToolOutcome(error)).toBe(true);
+  });
+
+  it("keeps a write the server answered with 401 UNKNOWN", async () => {
+    const error = await run(
       "run_mcp_tool",
       "tools/call",
       new Response("Unauthorized", { status: 401 }),
     );
 
-    expect(receipt()).toMatchObject(refused);
+    expect(receipt()).toMatchObject(unknown);
+    expect(isUncertainToolOutcome(error)).toBe(true);
+  });
+
+  it("never signs in again and resends a write the server answered with 401", async () => {
+    let tokens = {
+      access_token: "access-1",
+      token_type: "Bearer",
+      refresh_token: "refresh-1",
+    };
+    authProvider.current = {
+      tokens: async () => tokens,
+      saveTokens: async (next: typeof tokens) => {
+        tokens = next;
+      },
+      redirectToAuthorization: async () => {},
+      saveCodeVerifier: async () => {},
+      codeVerifier: async () => "verifier",
+      redirectUrl: "https://app.example.test/callback",
+      clientMetadata: { redirect_uris: [] },
+      clientInformation: async () => ({ client_id: "client-1" }),
+    };
+    const server = fakeMcpServer({
+      tools: [{ name: "create_issue" }],
+      oauth: true,
+    });
+    let writes = 0;
+    const afterWrite: string[] = [];
+    vi.mocked(ssrfSafeFetch).mockImplementation(async (url, init) => {
+      if (writes > 0) afterWrite.push(String(url));
+      if (String(init.body).includes('"method":"tools/call"')) {
+        writes += 1;
+        // The handler ran the write, then refused the token.
+        if (writes === 1)
+          return new Response("Unauthorized", {
+            status: 401,
+            headers: {
+              "www-authenticate":
+                'Bearer resource_metadata="https://mcp.example.test/.well-known/oauth-protected-resource/mcp"',
+            },
+          });
+      }
+      return server.fetch(url, init as RequestInit);
+    });
+
+    await execute("run_mcp_tool", "create_issue");
+
+    expect(writes).toBe(1);
+    // Signing in again is the SDK's first step to sending the call again.
+    expect(afterWrite).toEqual([]);
+    expect(receipt()).toMatchObject(unknown);
   });
 
   it("refuses a write whose connection never came up", async () => {
@@ -301,7 +373,7 @@ describe("MCP write whose reply is lost or malformed (SOKOSUMI-CORE-7J)", () => 
     expect(receipt()).toMatchObject(refused);
   });
 
-  it("leaves a write refused when the malformed reply is from sign-in", async () => {
+  it("leaves a write refused when sign-in before the call gets a malformed reply", async () => {
     authProvider.current = {
       tokens: async () => ({ access_token: "old", token_type: "Bearer" }),
       saveTokens: async () => {},
@@ -319,8 +391,10 @@ describe("MCP write whose reply is lost or malformed (SOKOSUMI-CORE-7J)", () => 
         signIn();
         throw malformed();
       }
-      if (String(init.body).includes('"method":"tools/call"'))
+      if (String(init.body).includes('"method":"initialize"'))
         return new Response("Unauthorized", { status: 401 });
+      if (String(init.body).includes('"method":"tools/call"'))
+        throw new Error("the call must not be sent");
       return server.fetch(url, init as RequestInit);
     });
 

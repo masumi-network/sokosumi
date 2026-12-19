@@ -31,8 +31,8 @@ export class SsrfMalformedReplyError extends SsrfError {}
 const unsentErrors = new WeakSet<object>();
 
 /**
- * Whether {@link ssrfSafeFetch} failed before its connection was up (a DNS
- * failure, a refused or blocked address), so no byte of the request left.
+ * Whether {@link ssrfSafeFetch} failed before any hop's connection was up (a
+ * DNS failure, a refused or blocked address), so no byte of the request left.
  */
 export function isSsrfRequestUnsent(error: unknown): boolean {
   return typeof error === "object" && error !== null && unsentErrors.has(error);
@@ -300,7 +300,12 @@ export async function ssrfSafeFetch(
   for (let hop = 0; hop <= MAX_SSRF_FETCH_REDIRECTS; hop += 1) {
     const url = assertPublicHttpUrl(currentUrl);
 
-    const response = await guardedRequest(url, init);
+    const response = await guardedRequest(url, init).catch((error: unknown) => {
+      // An earlier hop went out, so the whole fetch did.
+      if (hop > 0 && typeof error === "object" && error !== null)
+        unsentErrors.delete(error);
+      throw error;
+    });
 
     const location = response.headers.get("location");
     const isRedirect =
