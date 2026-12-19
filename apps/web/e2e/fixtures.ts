@@ -239,6 +239,28 @@ export async function seedCoworker(): Promise<{ id: string; name: string }> {
   return seedPlaywrightCoworker();
 }
 
+/** One credit ledger top-up row for the seeded owner and Organization. */
+export async function seedTransaction(options: {
+  email: string;
+  organizationId: string;
+}): Promise<{ id: string }> {
+  const { seedPlaywrightTransaction } = await import(seedModule);
+  return seedPlaywrightTransaction(options);
+}
+
+/** A third-party Coworker plus Tasks with a pending spend approval and an open Masumi dispute window. */
+export async function seedCoworkerCreditSafety(options: {
+  email: string;
+  organizationId: string;
+}): Promise<{
+  coworkerName: string;
+  approvalTaskId: string;
+  disputeTaskId: string;
+}> {
+  const { seedPlaywrightCoworkerCreditSafety } = await import(seedModule);
+  return seedPlaywrightCoworkerCreditSafety(options);
+}
+
 /** A whitelisted chat Coworker ("Hannah") with example first prompts. */
 export async function seedChatCoworker(): Promise<{
   id: string;
@@ -246,6 +268,17 @@ export async function seedChatCoworker(): Promise<{
 }> {
   const { seedPlaywrightChatCoworker } = await import(seedModule);
   return seedPlaywrightChatCoworker();
+}
+
+/** A Project with NEEDS_APPROVAL Social posts (no time, no account). */
+export async function seedSocialDrafts(options: {
+  organizationId: string;
+  ownerEmail: string;
+  projectName?: string;
+  texts?: string[];
+}): Promise<{ projectId: string; projectName: string; postIds: string[] }> {
+  const { seedPlaywrightSocialDrafts } = await import(seedModule);
+  return seedPlaywrightSocialDrafts(options);
 }
 
 /** One completed free Job with the fixed catalog Agent for the seeded owner. */
