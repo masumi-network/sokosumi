@@ -1675,36 +1675,67 @@ textarea:focus {
 }
 
 /* The chat, set apart above the pages: always there, so it reads as the way
-   to Cuso, not one more page to pick. A plain row in the strip's ink with the
-   same corners as the pages below; Iris stays on his face, lined up with the
-   page labels. Like every button it stands on the Iris shadow and sinks into
-   it when pressed. */
+   to Cuso, not one more page to pick. A row like the pages below, taller,
+   led by the launcher's Iris speech bubble with his face in it and a second
+   line saying what the chat is for. */
 .nav a.nav-chat {
-  margin-block-end: 12px;
-  padding: 0 11px;
-  gap: 11px;
-  border-color: var(--strip);
-  background: var(--strip);
-  box-shadow: var(--shadow-button);
-  color: var(--strip-foreground);
+  height: 56px;
+  margin-block-end: 8px;
+  padding: 0 8px;
   font-weight: 600;
 }
 
-.nav a.nav-chat:active {
-  transform: translate(var(--offset), var(--offset));
-  box-shadow: none;
+/* The launcher's bubble, small: the app's corners, a tail at the bottom left. */
+.nav-chat-bubble {
+  position: relative;
+  flex: none;
+  width: 38px;
+  height: 32px;
+  margin-block-end: 6px;
+  border: var(--line-width) solid var(--here);
+  border-radius: var(--radius);
+  background: var(--iris);
+  filter: drop-shadow(2px 2px 0 var(--here));
 }
 
-.nav-chat .cuso-face {
+.nav-chat-bubble .cuso-face {
+  width: 100%;
+  height: 100%;
   border: 0;
+  border-radius: var(--radius-mark);
 }
 
-.nav-chat[aria-current="page"]::before {
+.nav-chat-bubble::before,
+.nav-chat-bubble::after {
   content: "";
-  order: 1;
+  position: absolute;
+  top: 100%;
+  left: 7px;
+  width: 9px;
+  height: 8px;
+  background: var(--here);
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+}
+
+.nav-chat-bubble::after {
+  left: 8px;
   width: 6px;
-  height: 6px;
-  background: currentColor;
+  height: 5px;
+  margin-top: -1px;
+  background: var(--iris);
+}
+
+.nav-chat .nav-label {
+  display: grid;
+  gap: 5px;
+}
+
+.nav-chat .nav-label small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 400;
+  text-overflow: ellipsis;
 }
 
 .nav-chat:focus-visible {
@@ -1713,11 +1744,11 @@ textarea:focus {
 }
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .nav-chat .cuso-face {
+  .nav-chat-bubble {
     transition: transform 180ms cubic-bezier(0.2, 0.9, 0.3, 1.4);
   }
-  .nav-chat:is(:hover, :focus-visible) .cuso-face {
-    transform: rotate(-10deg) scale(1.12);
+  .nav-chat:is(:hover, :focus-visible) .nav-chat-bubble {
+    transform: rotate(-6deg) scale(1.06);
   }
 }
 
@@ -2389,7 +2420,7 @@ button.cuso-says:focus-visible {
    composer. A phone's panel is always full, docked or not. */
 @media (min-width: 861px) {
   .app {
-    --chat-side: min(440px, 40vw);
+    --chat-side: min(380px, 36vw);
   }
 
   .chat-dock .suggest .chip {
@@ -2483,6 +2514,12 @@ button.cuso-says:focus-visible {
     padding-block: 0;
   }
 
+  /* Docked, the head's line is the strip's own hairline, so one line runs
+     across the page and the chat. */
+  .chat-dock.docked .chat-dock-head {
+    border-bottom-color: var(--border);
+  }
+
   .app[data-chat-docked] .month-strip {
     flex-wrap: nowrap;
   }
@@ -2571,7 +2608,7 @@ button.cuso-says:focus-visible {
   transform-origin: 50% 90%;
 }
 
-/* His face fills the round bubble, like his profile picture everywhere else. */
+/* His face fills the speech bubble: the app's corners, a tail at the bottom left. */
 .chat-bubble-icon,
 .chat-bubble-face {
   place-self: stretch;
