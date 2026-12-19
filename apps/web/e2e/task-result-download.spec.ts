@@ -147,6 +147,6 @@ test("a finished Task result downloads as Word", async ({
   expect(errors).toEqual([]);
 });
 
-test.skip("a finished Task result downloads as PDF", () => {
-  // Skipped: the nightly Playwright container does not install Puppeteer's Chrome for /api/export/pdf.
+test.fixme("a finished Task result downloads as PDF", () => {
+  // Fixme: the nightly Playwright container does not install Puppeteer's Chrome for /api/export/pdf.
 });

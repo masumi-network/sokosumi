@@ -6,7 +6,7 @@ Required before writing, converting or running a Vitest Browser Mode test (`*.br
 
 - **Vitest in Node or happy-dom** (`*.test.ts(x)`): logic, rendering, state and events. happy-dom has no layout or CSS, so a size, position, overflow, scroll or animation assertion there measures nothing.
 - **Vitest Browser Mode** (`*.browser.test.ts(x)`): one component with the app's CSS in real Chromium and WebKit, for anything measured: geometry, truncation, scrolling, hit testing, keyboard focus, animation, touch. It takes seconds where the matching journey took minutes. It cannot see server composition: a mounted list could not catch a second list replacing the Suspense fallback on the Chats server page (#9706). For the Chats route keep both the server-page test (`apps/web/src/app/(app)/chat/__tests__/chats-page-progressive-rooms.test.tsx`) and the e2e journey.
-- **Playwright Test journey** (`e2e/*.spec.ts`): a flow across routes, sessions or server data. Keep auth, routing, server composition and full-page touch flows here. Write new journeys as specs. The Vitest journeys (`e2e/*.test.ts`) left are the [ones the local stack cannot run](#legacy-vitest-journeys).
+- **Playwright Test journey** (`e2e/*.spec.ts`): a flow across routes, sessions or server data. Keep auth, routing, server composition and full-page touch flows here. Write new journeys as specs. All legacy Vitest journeys (`e2e/*.test.ts`) have been ported or deleted.
 
 Prove every new or converted test with a mutation ([conventions](./testing.md#testing-guidelines)).
 
@@ -96,6 +96,8 @@ For signed-in journeys import `test` from `./fixtures.ts` and request `signedInP
 
 ## Legacy Vitest journeys
 
+All legacy Vitest journeys (`e2e/*.test.ts`) have been ported to Playwright Test specs or deleted. The runner config remains only for historical reference:
+
 ```bash
 E2E_BASE_URL=https://<preview-host> pnpm --filter web e2e
 ```
@@ -104,26 +106,6 @@ E2E_BASE_URL=https://<preview-host> pnpm --filter web e2e
 - Deploy a preview first (`/deploy mainnet` on the PR, see [delivery](./delivery.md)). Do not start local Sokosumi services for this.
 - Each case signs up a new user per size with a disposable mail.tm inbox. Files run one at a time (`fileParallelism: false`) because mail.tm rate-limits bursts.
 - Screenshots go to `apps/web/e2e/results/` (gitignored).
-
-Each file stays until the local stack provides what it needs. "Blob" is Vercel Blob (`BLOB_READ_WRITE_TOKEN`); "design key" is `MASUMI_DESIGN_MD_API_KEY`.
-
-| File in `apps/web/e2e/`                   | Journey                                                      | Needs            |
-| ----------------------------------------- | ------------------------------------------------------------ | ---------------- |
-| `brand-kit.test.ts`                       | Download a Project's brand kit zip                           | Blob             |
-| `data-room-shared-answers.test.ts`        | Share and unshare a data room answer                         | Blob             |
-| `drive-combine-pdf.test.ts`               | Combine two PDFs                                             | Blob             |
-| `drive-crop-for-social.test.ts`           | Crop a photo for a Story                                     | Blob             |
-| `drive-empty-actions.test.ts`             | Empty folder and archived Table actions                      | Blob             |
-| `drive-folder-readme.test.ts`             | README shown at the top of a folder                          | Blob             |
-| `drive-markdown-download.test.ts`         | Download and export a Markdown file                          | Blob             |
-| `drive-recording-transcript.test.ts`      | Transcribe a recording (real model call)                     | Blob             |
-| `drive-room-company.test.ts`              | Pinned CSV headers, data room, Company tab, find and replace | Blob             |
-| `home-continue.test.ts`                   | Home lists recently opened items                             | Blob             |
-| `organization-design-md.test.ts`          | Edit and discard the Organization `DESIGN.md`                | Blob, design key |
-| `project-brand-from-organization.test.ts` | Copy the Organization brand to a Project                     | Blob, design key |
-| `projects-brand-recovery.test.ts`         | Recover from a failed `DESIGN.md` generation                 | Design key       |
-| `task-attach-table.test.ts`               | Attach a Table copy to a Task                                | Blob             |
-| `tiktok-studio.test.ts`                   | TikTok Studio up to the paid step                            | Blob             |
 
 ## Rules for all journeys
 
