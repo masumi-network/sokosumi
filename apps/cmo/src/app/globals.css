@@ -1677,15 +1677,22 @@ textarea:focus {
 /* The chat, set apart above the pages: always there, so it reads as the way
    to Cuso, not one more page to pick. A plain row in the strip's ink with the
    same corners as the pages below; Iris stays on his face, lined up with the
-   page labels. */
+   page labels. Like every button it stands on the Iris shadow and sinks into
+   it when pressed. */
 .nav a.nav-chat {
   margin-block-end: 12px;
   padding: 0 11px;
   gap: 11px;
   border-color: var(--strip);
   background: var(--strip);
+  box-shadow: var(--shadow-button);
   color: var(--strip-foreground);
   font-weight: 600;
+}
+
+.nav a.nav-chat:active {
+  transform: translate(var(--offset), var(--offset));
+  box-shadow: none;
 }
 
 .nav-chat .cuso-face {
@@ -1703,12 +1710,6 @@ textarea:focus {
 .nav-chat:focus-visible {
   outline: 2px solid var(--foreground);
   outline-offset: 2px;
-}
-
-@media (hover: hover) {
-  .nav a.nav-chat:hover:not(:active) {
-    filter: drop-shadow(var(--shadow-button));
-  }
 }
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
