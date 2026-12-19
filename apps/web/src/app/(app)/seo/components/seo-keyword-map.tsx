@@ -138,6 +138,7 @@ export function SeoKeywordMap({
     map: { points, ticks, minorTicks },
     assessments,
     seasonalKeywords,
+    contentMoves,
     canCompare,
     totalPlottableIdeas,
     effectiveMode,
@@ -194,6 +195,7 @@ export function SeoKeywordMap({
   const legendItems =
     legend.recommended > 0 ||
     legend.seasonal > 0 ||
+    legend.contentMove > 0 ||
     (!hasChecked && legend.otherShown > 0)
       ? seoMapLegendItems(legend)
       : [];
@@ -540,7 +542,10 @@ export function SeoKeywordMap({
                   const left = measured ? toX(point.x) : `${point.x}%`;
                   const top = measured ? toY(point.y) : `${point.y}%`;
                   const seasonal = seasonalOf(point);
-                  const recommended = reasonOf(point);
+                  const contentMove =
+                    !point.checked && contentMoves.has(point.group.lead.id);
+                  // A move in Actions is a diamond like a recommended idea, in its own colour.
+                  const recommended = reasonOf(point) || contentMove;
                   const highlighted = index === active || point === opened;
                   const compact =
                     !point.checked && !recommended && !highlighted;
@@ -568,6 +573,7 @@ export function SeoKeywordMap({
                           "ring-foreground ring-offset-background ring-offset-2",
                         seoMapDotFillClass({
                           seasonal,
+                          contentMove,
                           recommended,
                           checked: point.checked,
                           highlighted,

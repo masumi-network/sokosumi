@@ -2,6 +2,7 @@
 
 import { Activity, ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { useState } from "react";
 import type { SeoTab } from "../seo-query";
 import { SEO_INSIGHT_SOURCE_ICON } from "./seo-plan-brief";
 import {
@@ -9,6 +10,7 @@ import {
   type SeoPlanLeverKey,
   type SeoPlanMessageModel,
 } from "./seo-plan-message-model";
+import { SeoShowMore } from "./seo-shared";
 
 type InsightSource = SeoPlanMessageModel["insights"][number]["source"];
 
@@ -21,6 +23,9 @@ const SOURCE_TAB: Partial<Record<InsightSource, SeoTab>> = {
   crawl: "health",
 };
 
+/** The summary leads with the strongest signals: the rest wait behind one click. */
+const VISIBLE_SIGNALS = 3;
+
 const LEVER_CLASS =
   "group hover:bg-accent focus-visible:ring-ring -mx-1.5 flex w-[calc(100%+0.75rem)] min-w-0 items-start gap-3 rounded-md px-1.5 py-1 text-left outline-none focus-visible:ring-2";
 
@@ -29,7 +34,7 @@ const LINK_CLASS =
 
 /**
  * What the executive summary rests on, under the first steps, as one block in view: what the audit found, then
- * every focus area with how many actions it holds and why. Each signal opens the tab with its data, each focus
+ * every focus area with how many actions it holds and what it covers. Each signal opens the tab with its data, each focus
  * area its actions.
  */
 export function SeoPlanWhy({
@@ -48,6 +53,7 @@ export function SeoPlanWhy({
   part?: "found" | "focus";
 }) {
   const ui = useTranslations("App.Seo");
+  const [allSignals, setAllSignals] = useState(false);
   if (!message.levers.length && !message.insights.length) return null;
   if (part === "found" && !message.insights.length) return null;
   // The plan names the focus areas it weighed. The others are listed after them, so every area's actions are one
@@ -55,12 +61,12 @@ export function SeoPlanWhy({
   const areas = [
     ...message.levers.map((lever) => ({
       key: lever.lever,
-      why: lever.why,
       held: lever.status !== "in_plan" || lever.allStepsDismissed,
+      planned: lever.steps.length,
     })),
     ...SEO_PLAN_LEVERS.filter(
       (key) => !message.levers.some((lever) => lever.lever === key),
-    ).map((key) => ({ key, why: "", held: false })),
+    ).map((key) => ({ key, held: false, planned: 0 })),
   ];
 
   return (
@@ -74,7 +80,10 @@ export function SeoPlanWhy({
             {ui("planMessage.why.found")}
           </h4>
           <ul className="divide-border divide-y">
-            {message.insights.map((insight) => {
+            {(allSignals
+              ? message.insights
+              : message.insights.slice(0, VISIBLE_SIGNALS)
+            ).map((insight) => {
               const SourceIcon = Object.hasOwn(
                 SEO_INSIGHT_SOURCE_ICON,
                 insight.source,
@@ -121,16 +130,28 @@ export function SeoPlanWhy({
               );
             })}
           </ul>
+          {message.insights.length > VISIBLE_SIGNALS ? (
+            <SeoShowMore
+              more={ui("planMessage.why.moreSignals", {
+                count: message.insights.length - VISIBLE_SIGNALS,
+              })}
+              expanded={allSignals}
+              onToggle={() => setAllSignals((shown) => !shown)}
+            />
+          ) : null}
         </section>
       ) : null}
       {part === "found" ? null : (
-        <section className="space-y-2">
+        <section className="space-y-4 pt-4">
           <h4 className="text-foreground text-sm font-medium">
             {ui("planMessage.why.focus")}
           </h4>
           <ul className="divide-border divide-y">
             {areas.map((area) => {
               const count = actionsByLever[area.key];
+              // The reason names the area's planned steps, so the count says them apart from the rest.
+              const planned = area.held ? 0 : Math.min(area.planned, count);
+              const more = count - planned;
               return (
                 <li key={area.key} className="py-2.5 first:pt-0 last:pb-0">
                   <button
@@ -142,20 +163,21 @@ export function SeoPlanWhy({
                       <span className="text-foreground block text-sm font-medium">
                         {ui(`planMessage.levers.${area.key}`)}
                       </span>
-                      {area.why ? (
-                        <span
-                          lang="en"
-                          className="text-muted-foreground block text-xs leading-relaxed"
-                        >
-                          {area.why}
-                        </span>
-                      ) : null}
+                      {/* What the area covers, not the plan's own step: the steps above already say that. */}
+                      <span className="text-muted-foreground block text-xs leading-relaxed">
+                        {ui(`planMessage.leverAbout.${area.key}`)}
+                      </span>
                     </span>
                     <span className="text-muted-foreground group-hover:text-foreground mt-0.5 inline-flex shrink-0 items-center gap-0.5 text-xs tabular-nums">
                       {area.held
                         ? `${ui("planMessage.focusAreas.onHold")} · `
                         : null}
-                      {ui("planMessage.focusAreas.actionCount", { count })}
+                      {planned > 0 && more > 0
+                        ? ui("planMessage.focusAreas.plannedPlusMore", {
+                            planned,
+                            more,
+                          })
+                        : ui("planMessage.focusAreas.actionCount", { count })}
                       <ChevronRight aria-hidden className="size-3" />
                     </span>
                   </button>

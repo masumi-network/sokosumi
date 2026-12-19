@@ -128,7 +128,7 @@ it("says the trend in words, why a short check used one device and how many page
   );
   expect(
     screen.getByText(
-      "Pages not checked: 4. The audit checks a limited number of pages for speed.",
+      `4 more pages were not tested. ${messages.App.Seo.siteSpeed.gap.limit}`,
     ),
   ).toBeVisible();
   const pricing = within(screen.getByRole("row", { name: /pricing/ }));
@@ -199,7 +199,7 @@ it("says how many pages wait, and why, when the audit tested no page", () => {
   );
   expect(
     screen.getByText(
-      `Pages not checked: 4. ${messages.App.Seo.siteSpeed.gap.quota}`,
+      `4 pages were not tested. ${messages.App.Seo.siteSpeed.gap.quota}`,
     ),
   ).toBeVisible();
   expect(screen.queryByRole("table")).toBeNull();

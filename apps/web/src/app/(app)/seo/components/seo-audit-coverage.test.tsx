@@ -91,12 +91,18 @@ it("opens the verdict evidence on the SEO page and keeps research outside the ru
   expect(
     within(tile).getByText("2 passed, 1 flagged, 2 without a verdict"),
   ).toBeVisible();
+  // The audit's own wording and rule ids stay out of the page: the reader gets a plain reason and the pages.
   expect(
-    within(tile).getAllByText("Field measurements were unavailable."),
-  ).toHaveLength(1);
+    within(tile).queryByText("Field measurements were unavailable."),
+  ).toBeNull();
+  expect(tile).not.toHaveTextContent("EX-01");
+  expect(
+    within(tile).getByText(
+      "A check has no verdict when the audit could not measure or judge it on a page.",
+    ),
+  ).toBeVisible();
   expect(screen.getByText("Audit research")).toBeVisible();
-  expect(screen.getByText("Visitor action check")).not.toBeVisible();
-  fireEvent.click(screen.getByText("Research checks"));
+  expect(screen.getByText("Visitor action check")).toBeVisible();
   fireEvent.click(screen.getByText("Visitor action check"));
   expect(screen.getByText("No verified viewport.")).toBeVisible();
   fireEvent.click(screen.getByText("Google Trends"));
@@ -143,7 +149,6 @@ it("keeps the last full audit's research visible after a focused check and with 
     </NextIntlClientProvider>
   );
   const mounted = render(view(workspace));
-  fireEvent.click(screen.getByText("Research checks"));
   expect(screen.getByText("No new finding")).toBeVisible();
   mounted.rerender(view({ ...workspace, observations: [audit] }));
   expect(screen.getByText("Audit research")).toBeVisible();

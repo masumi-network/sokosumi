@@ -22,16 +22,19 @@ function ResearchRow({
   icon: Icon,
   title,
   summary,
+  open,
   children,
 }: {
   icon: LucideIcon;
   title: string;
   summary: ReactNode;
+  /** Starts open: the row the reader came for. */
+  open?: boolean;
   children: ReactNode;
 }) {
   return (
     <li>
-      <details>
+      <details open={open}>
         <SeoFoldSummary className="min-h-14 gap-3 px-4 py-3 sm:px-5 text-sm hover:bg-accent">
           <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
           <span className="flex min-w-0 flex-1 flex-col gap-x-3 sm:flex-row sm:items-baseline sm:justify-between">
@@ -105,6 +108,7 @@ export function SeoAuditResearch({
           <ResearchRow
             icon={ClipboardList}
             title={t("research.checks")}
+            open
             summary={
               partial
                 ? t("research.incomplete", {

@@ -20,7 +20,7 @@ import {
 import { SeoActionsUnified } from "./seo-actions-unified";
 import type { SeoPlanLeverKey } from "./seo-plan-message-model";
 import { seoTestObservation, seoTestWorkspace } from "./seo-test-fixture";
-import { type SeoWorkspaceModel, seoActionKey } from "./use-seo-workspace";
+import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 afterEach(cleanup);
 
@@ -349,16 +349,23 @@ function renderUnified(
   return { ...utils, onOpenSiteHealth, onOpenPromotion, model };
 }
 
+/** The page and focus area fields are in the Filters popover: opens it when it is closed. */
+async function openFilters(user: ReturnType<typeof userEvent.setup>) {
+  if (!screen.queryByTestId("seo-actions-page-filter")) {
+    await user.click(screen.getByTestId("seo-actions-filters-button"));
+  }
+  return screen.findByTestId("seo-actions-page-filter");
+}
+
 /** Opens the page Select and picks the option whose text matches. */
 async function choosePage(
   user: ReturnType<typeof userEvent.setup>,
   name: RegExp,
 ) {
   await user.click(
-    within(screen.getByTestId("seo-actions-page-filter")).getByRole(
-      "combobox",
-      { name: "Filter actions by page" },
-    ),
+    within(await openFilters(user)).getByRole("combobox", {
+      name: "Filter actions by page",
+    }),
   );
   await user.click(await screen.findByRole("option", { name }));
 }
@@ -369,12 +376,15 @@ describe("SeoActionsUnified", () => {
     const workspace = buildWorkspace();
     renderUnified(workspace);
 
-    const pageFilter = screen.getByTestId("seo-actions-page-filter");
+    const pageFilter = () => screen.getByTestId("seo-actions-page-filter");
+    await openFilters(user);
     const queueSection = screen
       .getByRole("heading", { name: "What to fix & improve" })
       .closest("section")!;
     // Page filter and category filter both live inside the What to fix & improve section.
-    expect(queueSection).toContainElement(pageFilter);
+    expect(queueSection).toContainElement(
+      screen.getByTestId("seo-actions-filters-button"),
+    );
     expect(queueSection).toContainElement(
       screen.getByTestId("seo-actions-category-filter"),
     );
@@ -387,7 +397,9 @@ describe("SeoActionsUnified", () => {
       ),
     ).toBeInTheDocument();
     expect(
-      within(worklist).getByText("Still open", { selector: "summary span" }),
+      within(worklist).getByText("Earlier audit", {
+        selector: "summary span",
+      }),
     ).toBeInTheDocument();
 
     // The page Select sits at the end of the Category row.
@@ -397,10 +409,10 @@ describe("SeoActionsUnified", () => {
       ),
     ).toBeNull();
     // The closed filter names the page only: a bare count there reads as a number of pages.
-    expect(within(pageFilter).getByRole("combobox")).toHaveTextContent(
+    expect(within(pageFilter()).getByRole("combobox")).toHaveTextContent(
       /^All pages$/,
     );
-    await user.click(within(pageFilter).getByRole("combobox"));
+    await user.click(within(pageFilter()).getByRole("combobox"));
     // All pages + /pricing (2: content plan + seasonal) + Home page (2: action + earlier) + /features (1: action)
     expect(
       screen.getAllByRole("option").map((option) => option.textContent),
@@ -409,7 +421,7 @@ describe("SeoActionsUnified", () => {
 
     // Filter to /features -> shows only the /features action, hides Home page earlier finding & /pricing content.
     await choosePage(user, /\/features/);
-    expect(within(pageFilter).getByRole("combobox")).toHaveTextContent(
+    expect(within(pageFilter()).getByRole("combobox")).toHaveTextContent(
       /^\/features$/,
     );
     expect(
@@ -433,7 +445,9 @@ describe("SeoActionsUnified", () => {
     await choosePage(user, /All pages/);
     const categoryFilter = screen.getByTestId("seo-actions-category-filter");
     await user.click(
-      within(categoryFilter).getByRole("button", { name: /Still open/ }),
+      within(categoryFilter).getByRole("button", {
+        name: /From earlier audits/,
+      }),
     );
     await choosePage(user, /\/pricing/);
     expect(
@@ -498,14 +512,16 @@ describe("SeoActionsUnified", () => {
 
     expect(screen.getByText(/Slow hero image preload/)).toBeInTheDocument();
     expect(
-      screen.getAllByText("Still open", { selector: "summary span" }).length,
+      screen.getAllByText("Earlier audit", { selector: "summary span" }).length,
     ).toBeGreaterThanOrEqual(1);
     // Should not render a separate "Still open from earlier checks" section heading.
     expect(screen.queryByText(/Still open from earlier checks/i)).toBeNull();
 
     const categoryFilter = screen.getByTestId("seo-actions-category-filter");
     await user.click(
-      within(categoryFilter).getByRole("button", { name: /Still open/ }),
+      within(categoryFilter).getByRole("button", {
+        name: /From earlier audits/,
+      }),
     );
 
     expect(screen.getByText(/Slow hero image preload/)).toBeInTheDocument();
@@ -629,7 +645,7 @@ describe("SeoActionsUnified", () => {
     expect(screen.queryByText(/September 2025/)).toBeNull();
   });
 
-  it("keeps a seasonal page due now in view above the closed fold under First wave", () => {
+  it("keeps a seasonal page due now above the other rows under First wave, with every row in view", () => {
     const workspace = buildWorkspace();
     const [idea] = workspace.seasonalIdeas!;
     workspace.seasonalIdeas!.push({
@@ -648,57 +664,16 @@ describe("SeoActionsUnified", () => {
       }),
     });
 
-    const fold = screen.getByText(/^\d+ more actions?$/).closest("details")!;
-    expect(fold).not.toHaveAttribute("open");
-    const due = screen.getByRole("list", { name: "Prepare now" });
-    expect(fold.contains(due)).toBe(false);
-    expect(within(due).getByText("black friday software deals")).toBeVisible();
-    // A seasonal page that is not due yet stays in the fold.
-    expect(within(fold).getByText("q4 budget planning")).toBeInTheDocument();
-    expect(within(due).queryByText("q4 budget planning")).toBeNull();
-  });
-
-  it("opens the folded worklist under First wave when a deep-linked action is highlighted or shown", () => {
-    const workspace = buildWorkspace();
-    const targetAction = workspace.actions[0]!;
-    const withFirstWave = (queue: SeoFixesQueue) => ({
-      ...queue,
-      hasFirstWave: true,
-      planMessage: {
-        steps: [],
-        dismissedSteps: [],
-      } as unknown as SeoFixesQueue["planMessage"],
-    });
-
-    const first = renderUnified(workspace, {
-      patchQueue: withFirstWave,
-      modelOverrides: { highlightedAction: seoActionKey(targetAction) },
-    });
-    const highlightedFold = screen
-      .getByText(/^\d+ more actions?$/)
-      .closest("details")!;
-    expect(highlightedFold).toHaveAttribute("open");
+    // One flat list: the page due now leads it, and the rest follows in view, not in a closed fold.
+    const worklist = screen.getByRole("list", { name: "Actions" });
+    const due = within(worklist).getByText("black friday software deals");
+    const later = within(worklist).getByText("q4 budget planning");
+    expect(due).toBeVisible();
+    expect(later).toBeVisible();
     expect(
-      within(highlightedFold).getByText("Add canonical tag on features"),
-    ).toBeVisible();
-    first.unmount();
-
-    const second = renderUnified(workspace, {
-      patchQueue: withFirstWave,
-      modelOverrides: { shownAction: seoActionKey(targetAction) },
-    });
-    expect(
-      screen.getByText(/^\d+ more actions?$/).closest("details"),
-    ).toHaveAttribute("open");
-    second.unmount();
-
-    renderUnified(workspace, {
-      patchQueue: withFirstWave,
-      modelOverrides: { shownStrategy: "list" },
-    });
-    expect(
-      screen.getByText(/^\d+ more actions?$/).closest("details"),
-    ).toHaveAttribute("open");
+      due.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(worklist.querySelector("li")).toContainElement(due);
   });
 
   it("links the Authority focus to Promotion, where its off-site work is, and no other focus", async () => {
@@ -713,9 +688,10 @@ describe("SeoActionsUnified", () => {
     unmount();
 
     renderUnified(buildWorkspace(), { activeFocus: "content" });
+    // The active focus area shows as a chip beside the Filters button.
     expect(
-      screen.getByRole("combobox", { name: "Focus area" }),
-    ).toHaveTextContent("Content");
+      screen.getByRole("button", { name: "Remove filter: Content" }),
+    ).toBeVisible();
     expect(screen.queryByRole("button", { name: /Open Promotion/ })).toBeNull();
   });
 

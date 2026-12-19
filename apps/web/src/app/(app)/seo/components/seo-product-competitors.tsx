@@ -1,12 +1,6 @@
 "use client";
 
-import {
-  ArrowUpRight,
-  BookmarkPlus,
-  Check,
-  MessageSquare,
-  Plus,
-} from "lucide-react";
+import { ArrowUpRight, BookmarkPlus, Check, Plus } from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import { Fragment, useState } from "react";
@@ -16,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { addCompetitor } from "@/lib/actions/competitors/action";
 import { cn } from "@/lib/utils";
+import { SeoAgentButton } from "./seo-agent-button";
 import {
   buildProductCompetitorComparison,
   matchProductCompetitors,
@@ -115,34 +110,14 @@ export function SeoProductCompetitors({ model }: { model: SeoWorkspaceModel }) {
       description={t("competitors.productHelp")}
       strong
       actions={
-        matched.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-1">
-            {canCompareWithAgent ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="text-muted-foreground hover:text-foreground"
-                onClick={() =>
-                  model.openChat(t("competitors.productComparePrompt"))
-                }
-              >
-                <MessageSquare className="size-3.5" aria-hidden />
-                <span>{t("competitors.productCompareAction")}</span>
-              </Button>
-            ) : null}
-            <Button
-              asChild
-              variant="ghost"
-              size="sm"
-              className="text-muted-foreground hover:text-foreground"
-            >
-              <Link href={competitorsHref}>
-                <span>{t("competitors.manageProduct")}</span>
-                <ArrowUpRight className="size-3.5" aria-hidden />
-              </Link>
-            </Button>
-          </div>
+        matched.length > 0 && canCompareWithAgent ? (
+          <SeoAgentButton
+            onClick={() =>
+              model.openChat(t("competitors.productComparePrompt"))
+            }
+          >
+            <span>{t("competitors.productCompareAction")}</span>
+          </SeoAgentButton>
         ) : undefined
       }
     >
@@ -451,6 +426,15 @@ export function SeoProductCompetitors({ model }: { model: SeoWorkspaceModel }) {
               );
             },
           )}
+          {/* The last row of the list: a rival added here is the next row of it. The header keeps the agent alone. */}
+          <li className="px-2 py-2">
+            <Button asChild variant="ghost" size="sm">
+              <Link href={competitorsHref}>
+                <Plus className="size-3.5" aria-hidden />
+                <span>{t("competitors.manageProduct")}</span>
+              </Link>
+            </Button>
+          </li>
         </ul>
       ) : (
         <div

@@ -893,7 +893,7 @@ describe("SEO product competitors", () => {
       </QueryClientProvider>,
     );
     expect(
-      screen.getByRole("link", { name: /Manage competitors/ }),
+      screen.getByRole("link", { name: /Add competitors/ }),
     ).toHaveAttribute("href", "/competitors?projectId=project-123");
     const list = screen.getByTestId("seo-product-competitors-list");
     expect(within(list).getByText("AlDente")).toBeVisible();

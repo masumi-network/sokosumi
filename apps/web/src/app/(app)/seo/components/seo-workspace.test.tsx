@@ -2655,10 +2655,12 @@ describe("SEO workspace integration", () => {
     ).toBeNull();
     const categoryFilter = screen.getByTestId("seo-actions-category-filter");
     await user.click(
-      within(categoryFilter).getByRole("button", { name: "Still open 2" }),
+      within(categoryFilter).getByRole("button", {
+        name: "From earlier audits 2",
+      }),
     );
     expect(
-      screen.getAllByText("Still open", {
+      screen.getAllByText("Earlier audit", {
         selector: "summary span",
       }),
     ).toHaveLength(2);
@@ -2683,7 +2685,7 @@ describe("SEO workspace integration", () => {
     );
     await user.click(screen.getByRole("tab", { name: "Actions" }));
     expect(
-      screen.queryAllByText("Still open", { selector: "summary span" }),
+      screen.queryAllByText("Earlier audit", { selector: "summary span" }),
     ).toHaveLength(0);
     expect(
       screen.getByRole("heading", { name: /Previous finding 2/ }),
@@ -9212,7 +9214,7 @@ describe("SEO workspace integration", () => {
       .closest("li");
     if (!earlierRow) throw new Error("Earlier finding row missing");
     expect(
-      within(earlierRow).getByText("Still open", {
+      within(earlierRow).getByText("Earlier audit", {
         selector: "summary span",
       }),
     ).toBeVisible();
@@ -10115,6 +10117,7 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   expect(
     screen.getByRole("button", { name: "Ask the SEO agent" }),
   ).toBeVisible();
+  await openPriorityPlan(user);
   const firstWave = within(await screen.findByTestId("seo-first-wave"));
   const steps = within(
     firstWave.getByRole("list", { name: "Steps of the plan" }),
@@ -10164,8 +10167,13 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   await user.click(nextToggle);
   expect(nextToggle.closest("details")!.open).toBe(true);
   expect(firstFold.open).toBe(true);
-  // The unlinked action waits below First wave in the collapsed Further actions fold, while linked actions are deduplicated.
-  await user.click(await screen.findByText("1 more action"));
+  // The unlinked action is a row of the full list under All, while linked actions are deduplicated.
+  await user.click(
+    within(screen.getByTestId("seo-actions-category-filter")).getByRole(
+      "button",
+      { name: /^All \d/ },
+    ),
+  );
   expect(await screen.findByText("Shorten the page title")).toBeVisible();
   expect(screen.queryByText("Make the markup price match the page")).toBeNull();
   // The way back to the plan keeps the handoff banner for the next visit.
@@ -10309,8 +10317,16 @@ it.each([true, false])(
 );
 
 /** The plan's focus areas sit on the Actions tab, folded above the queue: switch there and open the fold. */
+/** The plan's card, with its focus areas, is under the Priority plan chip. A plan with no open step has no chip. */
+async function openPriorityPlan(user: ReturnType<typeof userEvent.setup>) {
+  await screen.findByRole("tabpanel", { name: "Actions" });
+  const chip = screen.queryByRole("button", { name: /^Priority plan \d/ });
+  if (chip?.getAttribute("aria-pressed") === "false") await user.click(chip);
+}
+
 async function openPlanFocusAreas(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("tab", { name: "Actions" }));
+  await openPriorityPlan(user);
   await user.click(
     await screen.findByRole("button", { name: /Plan focus areas/ }),
   );
@@ -10524,7 +10540,8 @@ it("shows the brief and strategic posture on Agent, and rates and dismisses Firs
     within(card.getByTestId("seo-plan-bubble-steps")).getAllByRole("listitem"),
   ).toHaveLength(5);
   expect(card.queryByTestId("seo-plan-more-steps")).toBeNull();
-  expect(card.queryByRole("list", { name: "Key signals" })).toBeNull();
+  // The signals behind the plan are part of the summary, and nowhere else.
+  expect(card.getByText("2 prices on the home page")).toBeVisible();
   expect(card.queryByTestId("seo-plan-posture")).toBeNull();
   // Opening Actions reveals every First wave step in the plan's order and numbering.
   await user.click(
@@ -10532,11 +10549,7 @@ it("shows the brief and strategic posture on Agent, and rates and dismisses Firs
   );
   // The facts the plan stands on and its posture list, with both active and held levers, sit folded above the queue.
   const focusAreas = await openPlanFocusAreas(user);
-  expect(
-    within(focusAreas.getByRole("list", { name: "Key signals" })).getByText(
-      "2 prices on the home page",
-    ),
-  ).toBeVisible();
+  expect(focusAreas.queryByText("2 prices on the home page")).toBeNull();
   const posture = within(focusAreas.getByTestId("seo-plan-posture"));
   expect(posture.getByText("Content")).toBeVisible();
   expect(posture.getByText("Focus now")).toBeVisible();
@@ -10555,6 +10568,7 @@ it("shows the brief and strategic posture on Agent, and rates and dismisses Firs
   );
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await openPriorityPlan(user);
   const firstWave = within(await screen.findByTestId("seo-first-wave"));
   const steps = within(
     firstWave.getByRole("list", { name: "Steps of the plan" }),
@@ -10749,8 +10763,13 @@ it("previews action details in a popup from both focus pillars and chat replies,
   await user.click(
     within(planDialog).getByRole("button", { name: "Show in actions" }),
   );
-  const firstWave = await screen.findByTestId("seo-first-wave");
-  const highlightedStep = firstWave.querySelector('[data-highlighted="true"]');
+  // Under All the plan's steps are the first rows of the one list.
+  const actionsPanel = await screen.findByRole("tabpanel", { name: "Actions" });
+  const highlightedStep = await waitFor(() => {
+    const step = actionsPanel.querySelector('[data-highlighted="true"]');
+    if (!step) throw new Error("No highlighted step");
+    return step;
+  });
   expect(highlightedStep).not.toBeNull();
   expect(highlightedStep?.textContent).toContain(
     "Add FAQ answers to the guide",
@@ -10992,8 +11011,7 @@ it("counts every waiting recommendation of the selected check under the plan, le
       "true",
     ),
   );
-  // The rest waits collapsed below First wave.
-  await user.click(await screen.findByText(/^\d+ more actions?$/));
+  // The rest follows the plan's steps in the one list, in view.
   expect(await screen.findByText("Recommendation c1")).toBeVisible();
   // A keyboard reader lands in the list, not on the page body the pressed row left with the Agent tab.
   await waitFor(() =>
@@ -11166,8 +11184,9 @@ it("keeps the Actions category, page and sub-tab across a trip to another tab", 
   await user.click(
     within(categories).getByRole("button", { name: /^Page fixes/ }),
   );
+  await user.click(screen.getByTestId("seo-actions-filters-button"));
   await user.click(
-    screen.getByRole("combobox", { name: "Filter actions by page" }),
+    await screen.findByRole("combobox", { name: "Filter actions by page" }),
   );
   await user.click(await screen.findByRole("option", { name: /\/pricing/ }));
   const pricingRows = [
@@ -11188,9 +11207,10 @@ it("keeps the Actions category, page and sub-tab across a trip to another tab", 
   expect(
     within(again).getByRole("button", { name: /^Page fixes/ }),
   ).toHaveAttribute("aria-pressed", "true");
+  // The chosen page shows as a chip beside the Filters button.
   expect(
-    screen.getByRole("combobox", { name: "Filter actions by page" }),
-  ).toHaveTextContent("/pricing");
+    screen.getByRole("button", { name: /^Remove filter: .*\/pricing/ }),
+  ).toBeVisible();
   expect(shown()).toEqual(pricingRows);
   // The sub-tab survives too: Promotion stays chosen after the trip.
   await user.click(
@@ -11373,6 +11393,7 @@ it("keeps long audit text available on demand and background refresh below the s
   await waitFor(() => expect(refreshing).not.toBeInTheDocument());
   // Full step body text lives inside First wave on the Actions tab.
   await user.click(card.getByRole("button", { name: "Open actions" }));
+  await openPriorityPlan(user);
   const firstWave = within(await screen.findByTestId("seo-first-wave"));
   const body = firstWave.getByText(/Today\.$/);
   await user.click(body.closest("details")!.querySelector("summary")!);
@@ -11582,6 +11603,7 @@ it("keeps an older plan's guide action out of the home step, in its text and in 
   ).toBeVisible();
   // Open Actions to inspect First wave steps and their copied agent instructions.
   await user.click(card.getByRole("button", { name: "Open actions" }));
+  await openPriorityPlan(user);
   const firstWave = within(await screen.findByTestId("seo-first-wave"));
   const steps = within(
     firstWave.getByRole("list", { name: "Steps of the plan" }),
@@ -11896,13 +11918,13 @@ describe("SEO strategy brief follow-up interactions", () => {
       "New",
     );
 
-    // 2) On the Actions tab, the insight implication renders directly beneath the signal fact.
-    const focusAreas = await openPlanFocusAreas(user);
+    // 2) In the summary, the insight implication renders directly beneath the signal fact.
     expect(
-      focusAreas.getByText(
+      screen.getAllByText(
         "Build authority via editorial mentions on inner guides.",
-      ),
+      )[0],
     ).toBeVisible();
+    const focusAreas = await openPlanFocusAreas(user);
 
     // 3) No "N more" pill competes with the Actions tab count, and redundant "Focus now" pills are hidden
     // when all levers are active.
@@ -12041,8 +12063,8 @@ describe("SEO strategy brief follow-up interactions", () => {
     // verify multi-pass step comparison doesn't invert badges, and verify "Open actions" clears focus.
     renderWorkspace(workspace, "?tab=actions&focus=content");
     expect(
-      await screen.findByRole("combobox", { name: "Focus area" }),
-    ).toHaveTextContent("Content");
+      await screen.findByRole("button", { name: "Remove filter: Content" }),
+    ).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Ask the SEO agent" }));
     const sheet = within(
       await screen.findByRole("dialog", { name: "Ask the SEO agent" }),
@@ -12055,8 +12077,8 @@ describe("SEO strategy brief follow-up interactions", () => {
     await user.click(sheet.getByRole("button", { name: "Open actions" }));
     await waitFor(() =>
       expect(
-        screen.getByRole("combobox", { name: "Focus area" }),
-      ).toHaveTextContent("All focus areas"),
+        screen.queryByRole("button", { name: "Remove filter: Content" }),
+      ).toBeNull(),
     );
   });
 });

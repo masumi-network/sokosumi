@@ -19,6 +19,7 @@ import {
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoDismissalReason } from "./seo-dismissal-reason";
+import { SEO_FILTER_COUNT_CLASS, SeoFilterField } from "./seo-filter-field";
 import {
   SEO_LABEL_ITEM_CLASS,
   SEO_LABEL_LINE_CLASS,
@@ -161,12 +162,15 @@ export function SeoPromotionPlaces({ model }: { model: SeoWorkspaceModel }) {
       }
     >
       {showFilter ? (
-        <div className="flex px-2">
+        <SeoFilterField
+          label={t("filterLabels.type")}
+          className="items-start px-2"
+        >
           <fieldset
             className={cn(
               SEGMENTED_CONTROL_CLASS_NAME,
               SEGMENTED_CONTROL_ON_PANEL_CLASS_NAME,
-              "scroll-edge-x min-w-0 overflow-x-auto",
+              "scroll-edge-x max-w-full min-w-0 overflow-x-auto max-sm:flex max-sm:w-full",
             )}
           >
             <legend className="sr-only">
@@ -185,13 +189,11 @@ export function SeoPromotionPlaces({ model }: { model: SeoWorkspaceModel }) {
                 onClick={() => setFilter(id)}
               >
                 <span>{label}</span>
-                <span className="text-muted-foreground text-xs tabular-nums">
-                  {count}
-                </span>
+                <span className={SEO_FILTER_COUNT_CLASS}>{count}</span>
               </button>
             ))}
           </fieldset>
-        </div>
+        </SeoFilterField>
       ) : null}
 
       {active.length === 0 && dismissed.length === 0 && notes.length === 0 ? (

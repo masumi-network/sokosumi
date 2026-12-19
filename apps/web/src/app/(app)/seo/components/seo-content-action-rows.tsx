@@ -1,7 +1,7 @@
 "use client";
 
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
-import { Bot, PencilLine } from "lucide-react";
+import { PencilLine } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { useOptionalNewTaskWizard } from "@/app/components/new-task-wizard-provider";
@@ -15,6 +15,7 @@ import {
   seoQueueRowBucket,
   seoSeasonalStatus,
 } from "./seo-actions-queue-model";
+import { SeoAgentButton } from "./seo-agent-button";
 import type { contentPlanningIdeas } from "./seo-content-planning-model";
 import { seoKeywordBriefSite } from "./seo-keyword-map-model";
 import { seoDifficultyBand } from "./seo-keyword-rows-model";
@@ -240,17 +241,13 @@ export function SeoContentPlanRow({
               {ui("keywords.map.contentTask")}
             </Button>
           ) : null}
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
+          <SeoAgentButton
             onClick={() => {
               model.openChat(result("keywords.map.question", facts));
             }}
           >
-            <Bot aria-hidden />
             {ui("keywords.map.ask")}
-          </Button>
+          </SeoAgentButton>
         </div>
         <div className="text-muted-foreground flex flex-wrap items-center gap-x-2.5 gap-y-1">
           {idea.pageUrl ? (

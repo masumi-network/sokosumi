@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { Fragment, type ReactNode, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
+import { useSeoHighlightedScroll } from "@/hooks/effects/use-seo-highlighted-scroll";
 import { useSeoWorklistFocus } from "@/hooks/effects/use-seo-worklist-focus";
 import { cn } from "@/lib/utils";
 import {
@@ -41,6 +42,11 @@ export interface SeoWorklistOtherRow {
   node: ReactNode;
 }
 
+/** A row that leads the list in the order its owner gives it. */
+export interface SeoWorklistLeadRow extends SeoWorklistOtherRow {
+  /** A jump from the Agent tab or the chat asked for this row: the list opens far enough to show it. */
+  highlighted?: boolean;
+}
 type WorklistItem =
   | ProjectSeoAction
   | SeoEvidenceAction
@@ -66,6 +72,7 @@ export function SeoActionWorklist({
   evidence = [],
   findings = [],
   otherRows = [],
+  leadRows = [],
   severity,
   isExperiment = (action) => Boolean(action.decision),
   model,
@@ -81,6 +88,8 @@ export function SeoActionWorklist({
   findings?: SeoWorklistFindingItem[];
   /** Rows of the other queue sources, rendered by their owner, in the same impact order. */
   otherRows?: SeoWorklistOtherRow[];
+  /** Rows that lead the list in their own order, ahead of the sorted ones: the steps of the plan. */
+  leadRows?: SeoWorklistLeadRow[];
   isExperiment?: (action: ProjectSeoAction) => boolean;
   severity: (action: ProjectSeoAction) => SeoIssueSeverity | null;
   model: SeoWorkspaceModel;
@@ -139,11 +148,15 @@ export function SeoActionWorklist({
   // Rows due for another review lead the list.
   const due = (action: WorklistItem) =>
     "followUpReview" in action && Boolean(action.followUpReview);
-  const rows = [
+  const rows: WorklistItem[] = [
+    ...leadRows,
     ...ordered.filter(due),
     ...ordered.filter((action) => !due(action)),
   ];
-  const [expanded, setExpanded] = useState(false);
+  const [expandedByReader, setExpanded] = useState(false);
+  // A jump to a step past the fold shows the whole list: the step is not found in a closed one.
+  const leadHighlighted = leadRows.some((row) => row.highlighted);
+  const expanded = expandedByReader || leadHighlighted;
   const [led, setLed] = useState<false | "strategy" | "list">(false);
   const { shownStrategy, setShownStrategy } = model;
   if (shownStrategy && !led) {
@@ -185,6 +198,10 @@ export function SeoActionWorklist({
       key: highlightFocusKey,
       handled: () => setHighlightFocusKey(null),
     },
+  );
+  useSeoHighlightedScroll(
+    root,
+    leadHighlighted ? model.highlightedAction : null,
   );
   const firstStrategy = evidence.find((action) => action.strategy);
   const dismissedCount = dismissed.length + dismissedEvidence.length;

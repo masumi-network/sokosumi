@@ -44,6 +44,7 @@ export function SeoPlanStep({
   highlighted = false,
   lead,
   model,
+  className,
 }: {
   step: SeoPlanStepItem;
   index: number;
@@ -53,6 +54,8 @@ export function SeoPlanStep({
   /** The sentences the plan leads with: a reason that is one of them shows there, not here again. */
   lead: string;
   model: SeoWorkspaceModel;
+  /** The row's own inset, where the step stands in a list that is not the plan's card. */
+  className?: string;
 }) {
   const ui = useTranslations("App.Seo");
   const report = useSeoResultTranslations("App.Seo");
@@ -169,6 +172,7 @@ export function SeoPlanStep({
         "border-border border-b",
         highlighted &&
           "bg-senary ring-ring my-1 rounded-lg px-3 ring-2 ring-inset",
+        className,
       )}
     >
       <details

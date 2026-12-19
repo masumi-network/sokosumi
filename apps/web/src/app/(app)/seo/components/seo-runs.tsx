@@ -319,7 +319,7 @@ export function SeoRuns({
           role="group"
           aria-labelledby={titleId}
           // One row: the line, then its summary and the note on checks. A narrow card wraps the summary under it.
-          className="flex min-w-0 basis-full flex-wrap items-center gap-x-3"
+          className="flex min-w-0 basis-full flex-wrap items-center gap-x-6 gap-y-2"
         >
           <SeoRunsLine
             model={model}

@@ -1,6 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { useId } from "react";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -20,7 +22,7 @@ export interface SeoActionsPageFilterProps {
   onSelect: (pageId: string | null) => void;
 }
 
-/** One page Select at the end of the Category row of the Fixes & actions queue. */
+/** The page Select of the Fixes & actions queue, a field of its Filters popover. */
 export function SeoActionsPageFilter({
   options,
   totalCount,
@@ -28,18 +30,23 @@ export function SeoActionsPageFilter({
   onSelect,
 }: SeoActionsPageFilterProps) {
   const t = useTranslations("App.Seo");
+  const id = useId();
   if (!options.length) return null;
 
   return (
-    <div data-testid="seo-actions-page-filter" className="shrink-0">
+    <div data-testid="seo-actions-page-filter" className="space-y-1.5">
+      <Label htmlFor={id} className="text-muted-foreground text-xs font-normal">
+        {t("actions.queue.pageLabel")}
+      </Label>
       <Select
         value={selectedPageId ?? ALL_PAGES}
         onValueChange={(value) => onSelect(value === ALL_PAGES ? null : value)}
       >
         <SelectTrigger
+          id={id}
           size="sm"
           aria-label={t("actions.queue.pageFilterLabel")}
-          className="bg-background border-control-border h-8 max-w-60 gap-1.5 rounded-lg px-2.5 text-xs font-medium shadow-none max-sm:h-10 max-sm:w-full max-sm:max-w-none"
+          className="w-full"
         >
           {/* Only the page name: a bare count beside "All pages" reads as a number of pages. */}
           <SelectValue>
