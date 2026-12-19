@@ -381,21 +381,24 @@ export function SeoPlanBriefBubble({
                 ) : null}
                 {/* The search numbers lead, as one row of figures: each opens the tab with the full view. The thesis reads them. */}
                 {compact ? null : searchFigures}
-                {/* Names what the sentence under it is, so the thesis does not start cold. */}
-                {executiveSummary ? (
-                  <p className="text-muted-foreground -mb-1.5 text-xs font-medium">
-                    {ui("planMessage.strategyLabel")}
-                  </p>
-                ) : null}
-                <h3
-                  lang={usesLocalizedFallbackHeadline ? undefined : "en"}
-                  ref={titleRef}
-                  tabIndex={titleRef ? -1 : undefined}
-                  // The plan's thesis is a full sentence, so it reads as lead text: title size made it a wall of bold.
-                  className="text-foreground focus-visible:outline-ring max-w-prose rounded-sm text-base leading-relaxed font-normal break-words focus-visible:outline-2"
-                >
-                  {headline}
-                </h3>
+                {/* The label and the thesis are one block: the gap between them is theirs, not the column's. */}
+                <div className="space-y-1.5">
+                  {/* Names what the sentence under it is, so the thesis does not start cold. */}
+                  {executiveSummary ? (
+                    <p className="text-muted-foreground text-xs font-medium">
+                      {ui("planMessage.strategyLabel")}
+                    </p>
+                  ) : null}
+                  <h3
+                    lang={usesLocalizedFallbackHeadline ? undefined : "en"}
+                    ref={titleRef}
+                    tabIndex={titleRef ? -1 : undefined}
+                    // The plan's thesis is a full sentence, so it reads as lead text: title size made it a wall of bold.
+                    className="text-foreground focus-visible:outline-ring max-w-prose rounded-sm text-base leading-relaxed font-normal break-words focus-visible:outline-2"
+                  >
+                    {headline}
+                  </h3>
+                </div>
                 {supportingLead ? (
                   <p className="text-muted-foreground max-w-prose text-sm leading-relaxed break-words">
                     {supportingLead}

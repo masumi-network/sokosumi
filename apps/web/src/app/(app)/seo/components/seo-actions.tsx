@@ -181,15 +181,6 @@ export function SeoActions({
         </fieldset>
       </div>
 
-      {/* The plan's reasoning, folded: the chat keeps a short summary, the detail stands by its actions. */}
-      {activeSection === "fixes" && planMessage ? (
-        <SeoPlanFocusAreas
-          model={model}
-          message={planMessage}
-          report={selectedPlan.report}
-        />
-      ) : null}
-
       {activeSection === "fixes" ? (
         <SeoActionsUnified
           model={model}
@@ -198,6 +189,21 @@ export function SeoActions({
           activeFocus={activeFocus}
           focusCounts={seoActionsByLever(model, planMessage, result)}
           focusTotal={queue.total}
+          // The plan's reasoning, folded under the filters: it follows the focus area they pick.
+          planContext={
+            planMessage
+              ? (embedded) => (
+                  <SeoPlanFocusAreas
+                    key={activeFocus ?? "all"}
+                    model={model}
+                    message={planMessage}
+                    report={selectedPlan.report}
+                    focus={activeFocus}
+                    embedded={embedded}
+                  />
+                )
+              : undefined
+          }
           dismissedActions={dismissedActions}
           dismissedEvidence={dismissedEvidence}
           tracked={tracked}

@@ -2,9 +2,9 @@
 
 import type { ProjectSeoAction } from "@sokosumi/core-client";
 import { seoIssueKey } from "@sokosumi/utils";
-import { ArrowRight, ChevronUp, Play, Plug, Plus } from "lucide-react";
+import { ArrowRight, Play, Plug, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { Fragment, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import {
   HOLDER_CLASS,
@@ -24,6 +24,7 @@ import {
 import {
   SeoActionWorklist,
   type SeoWorklistFindingItem,
+  type SeoWorklistLeadRow,
   type SeoWorklistOtherRow,
 } from "./seo-action-worklist";
 import { SeoActionsQueueFilters } from "./seo-actions-queue-filters";
@@ -39,19 +40,22 @@ import {
 import { SeoCurrentDiscoveryActions } from "./seo-audit-discovery";
 import { SeoContentPlanRow, SeoSeasonalRow } from "./seo-content-action-rows";
 import { SeoDismissedFindings } from "./seo-overview";
-import { SeoPlanFirstWave } from "./seo-plan-first-wave";
-import type { SeoPlanLeverKey } from "./seo-plan-message-model";
+import {
+  SeoPlanFirstWave,
+  seoPlanStepHighlighted,
+  seoPlanStepLead,
+} from "./seo-plan-first-wave";
+import {
+  type SeoPlanLeverKey,
+  seoPlanStepLever,
+} from "./seo-plan-message-model";
+import { SeoPlanStep } from "./seo-plan-step";
 import {
   seasonalIdeaTiming,
   seasonalPlanningOrder,
   useSeasonalClock,
 } from "./seo-seasonal-ideas-model";
-import {
-  SEO_ROW_LIST_CLASS,
-  SeoEmpty,
-  SeoFoldSummary,
-  SeoSection,
-} from "./seo-shared";
+import { SeoEmpty, SeoSection } from "./seo-shared";
 import {
   SeoCrawlActionRow,
   SeoResearchActionRow,
@@ -59,7 +63,7 @@ import {
 import { seoSiteSpeedRows } from "./seo-speed-model";
 import { SeoSpeedPassingBar } from "./seo-speed-passing-bar";
 import type { SeoEvidenceAction } from "./seo-worklist-evidence";
-import { type SeoWorkspaceModel, seoActionKey } from "./use-seo-workspace";
+import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 export interface SeoActionsUnifiedProps {
   model: SeoWorkspaceModel;
@@ -71,6 +75,8 @@ export interface SeoActionsUnifiedProps {
   focusCounts: Record<SeoPlanLeverKey, number>;
   /** The rows of the queue with no focus area chosen. */
   focusTotal: number;
+  /** The plan's reasoning for the filtered rows, shown under the filters. */
+  planContext?: (embedded: boolean) => ReactNode;
   dismissedActions: ProjectSeoAction[];
   dismissedEvidence: SeoEvidenceAction[];
   tracked: boolean;
@@ -99,6 +105,7 @@ export function SeoActionsUnified({
   activeFocus,
   focusCounts,
   focusTotal,
+  planContext,
   dismissedActions,
   dismissedEvidence,
   tracked,
@@ -191,7 +198,50 @@ export function SeoActionsUnified({
     })),
   ];
   const now = useSeasonalClock(onPage.seasonalIdeas.length > 0);
+  const { canEdit } = model.data.availableActions;
+  const inFocus = (step: (typeof onPage.planSteps)[number]) =>
+    !activeFocus || seoPlanStepLever(step) === activeFocus;
+  const planSteps =
+    showPlan && hasFirstWave && planMessage
+      ? onPage.planSteps.filter(inFocus)
+      : [];
+  const planDismissed =
+    showPlan && hasFirstWave && planMessage && canEdit
+      ? onPage.planDismissed.filter(inFocus)
+      : [];
+  // Under its own category the plan is a card with its reasoning; under All its steps lead the one list.
+  // With no Priority plan chip to choose, All is the plan's only view: the card stays there.
+  const planChipShown = visibleCategories.includes("plan");
+  const planCardShown =
+    (activeCategory === "plan" || (showPlan && !planChipShown)) &&
+    (planSteps.length > 0 || planDismissed.length > 0);
   const firstWaveShown = showPlan && hasFirstWave && Boolean(planMessage);
+  const planLead = planMessage ? seoPlanStepLead(planMessage) : "";
+  const planRows: SeoWorklistLeadRow[] = planCardShown
+    ? []
+    : planSteps.map((step, index) => {
+        const highlighted = seoPlanStepHighlighted(
+          step,
+          model.highlightedAction,
+        );
+        return {
+          kind: "row" as const,
+          key: `step:${step.index}`,
+          bucket: "high" as const,
+          highlighted,
+          node: (
+            <SeoPlanStep
+              step={step}
+              index={index}
+              defaultOpen={highlighted}
+              highlighted={highlighted}
+              lead={planLead}
+              model={model}
+              className="px-4"
+            />
+          ),
+        };
+      });
   const seasonalRows = (shows("content") ? onPage.seasonalIdeas : [])
     .toSorted(
       (a, b) => seasonalPlanningOrder(a, now) - seasonalPlanningOrder(b, now),
@@ -257,6 +307,7 @@ export function SeoActionsUnified({
     worklistEvidence.length > 0 ||
     worklistFindings.length > 0 ||
     otherRows.length > 0 ||
+    planRows.length > 0 ||
     (activeCategory === "all" && hasDismissedWorklist) ||
     Boolean(model.shownAction);
   const visibleItemCount = categoryCounts[activeCategory];
@@ -265,28 +316,6 @@ export function SeoActionsUnified({
     worklistEvidence.length +
     worklistFindings.length +
     otherRows.length;
-  // Under the First wave the rest is a closed fold: the plan is the work to do now. A chip, a page or a focus the
-  // reader picked opens it, because then the rows are what they asked for.
-  const foldRest = firstWaveShown && restCount > 0;
-  const highlightedInWorklist =
-    Boolean(model.highlightedAction) &&
-    (worklistActions.some(
-      (action) => seoActionKey(action) === model.highlightedAction,
-    ) ||
-      dismissedActions.some(
-        (action) => seoActionKey(action) === model.highlightedAction,
-      ) ||
-      worklistFindings.some((item) => item.key === model.highlightedAction) ||
-      worklistEvidence.some((item) => item.key === model.highlightedAction) ||
-      otherRows.some((item) => item.key === model.highlightedAction));
-  const restOpen =
-    activeCategory !== "all" ||
-    effectivePageUrl !== null ||
-    Boolean(activeFocus) ||
-    highlightedInWorklist ||
-    Boolean(model.shownAction) ||
-    Boolean(model.shownStrategy);
-
   const hasAnyDismissed =
     hasDismissedWorklist ||
     (model.data.availableActions.canEdit &&
@@ -309,6 +338,8 @@ export function SeoActionsUnified({
       evidence={worklistEvidence}
       findings={worklistFindings}
       otherRows={otherRows}
+      // A seasonal page due now has a deadline: it follows the plan's steps, ahead of the sorted rows.
+      leadRows={[...planRows, ...dueSeasonal]}
       isExperiment={overview.isExperiment}
       severity={overview.actionSeverity}
       model={model}
@@ -384,9 +415,33 @@ export function SeoActionsUnified({
             </Button>
           </div>
         ) : null}
-
-        {showPlan && hasFirstWave && planMessage ? (
+        {planCardShown && planMessage ? (
           <SeoPlanFirstWave
+            model={model}
+            message={{
+              ...planMessage,
+              steps: onPage.planSteps,
+              dismissedSteps: onPage.planDismissed,
+            }}
+            reportId={reportId}
+            focusLever={activeFocus}
+            context={planContext?.(true)}
+          />
+        ) : activeFocus || !planChipShown ? (
+          // No Priority plan chip to open the card with: the plan's focus areas stand alone, so they stay reachable.
+          planContext?.(false)
+        ) : null}
+
+        {/* One flat list under every filter: the plan's steps lead, the rest follow in view. */}
+        {worklist && planCardShown && restCount > 0 ? (
+          <h3 className="text-foreground px-2 pt-1 text-sm font-medium">
+            {t("actions.queue.furtherActions", { count: restCount })}
+          </h3>
+        ) : null}
+        {worklist}
+        {!planCardShown && planMessage && planDismissed.length > 0 ? (
+          <SeoPlanFirstWave
+            dismissedOnly
             model={model}
             message={{
               ...planMessage,
@@ -397,51 +452,6 @@ export function SeoActionsUnified({
             focusLever={activeFocus}
           />
         ) : null}
-
-        {dueSeasonal.length > 0 ? (
-          <ul
-            role="list"
-            aria-label={t("keywords.seasonal.badge.now")}
-            className={SEO_ROW_LIST_CLASS}
-          >
-            {dueSeasonal.map((row) => (
-              <Fragment key={row.key}>{row.node}</Fragment>
-            ))}
-          </ul>
-        ) : null}
-
-        {worklist && foldRest ? (
-          <details
-            key={restOpen ? "open" : "closed"}
-            open={restOpen}
-            className="space-y-3"
-          >
-            <SeoFoldSummary className="text-foreground px-2 py-1 text-sm font-medium">
-              {t("actions.queue.furtherActions", { count: restCount })}
-            </SeoFoldSummary>
-            {worklist}
-            {/* A long list ends far from its head: the reader closes it where the reading ends. */}
-            <div className="px-1">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={(event) => {
-                  const fold = event.currentTarget.closest("details");
-                  if (!fold) return;
-                  fold.open = false;
-                  const head = fold.querySelector("summary");
-                  head?.focus({ preventScroll: true });
-                  head?.scrollIntoView({ block: "nearest" });
-                }}
-              >
-                {t("overview.showLess")}
-                <ChevronUp />
-              </Button>
-            </div>
-          </details>
-        ) : (
-          worklist
-        )}
 
         {effectivePageUrl && visibleItemCount === 0 ? (
           <div

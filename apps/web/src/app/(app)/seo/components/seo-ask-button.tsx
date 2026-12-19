@@ -1,8 +1,8 @@
 "use client";
 
-import { Bot } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useSeoAskButtonToastOffset } from "@/hooks/effects/use-seo-ask-button-toast-offset";
+import { SeoAgentMark } from "./seo-agent-mark";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 import "./seo-ask-button.css";
 
@@ -11,10 +11,10 @@ export const SEO_ASK_BUTTON_ID = "seo-ask-agent";
 
 /**
  * Space under the last row of the page, so the page end clears the button: its bottom offset, its height and a
- * 0.75rem gap. On a phone the offset grows with the home indicator; from sm up the button is 2.75rem at 1.5rem.
+ * 0.75rem gap. On a phone the offset grows with the home indicator; from sm up the button is 3.5rem at 1.5rem.
  */
 export const SEO_ASK_BUTTON_CLEARANCE_CLASS =
-  "pb-[calc(max(0.75rem,env(safe-area-inset-bottom))+3.25rem)] sm:pb-20" as const;
+  "pb-[calc(max(0.75rem,env(safe-area-inset-bottom))+3.25rem)] sm:pb-23" as const;
 
 /**
  * The one way to the SEO agent, in one place on every tab: a button that
@@ -35,10 +35,11 @@ export function SeoAskButton({ model }: { model: SeoWorkspaceModel }) {
       onClick={() => model.openChat()}
       // On a phone with a home indicator the button stays over it. There it has the 40 px of the other phone
       // controls and stands near the edge: it covers less of the row end under it while the page scrolls.
-      // The agent in the brand colour, as on its tab. The primary is a fill only: the glyph takes its foreground.
-      className="bg-primary text-primary-foreground hover:bg-primary-hover press focus-visible:ring-ring focus-visible:ring-offset-background fixed end-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 inline-flex size-10 items-center justify-center rounded-full shadow-lg transition-colors outline-none focus-visible:ring-2 focus-visible:ring-offset-2 sm:end-6 sm:bottom-6 sm:size-11"
+      // A chat bubble with the agent's face in it, as in the chat it opens: three round corners and one tight
+      // corner at the page edge, the tail of a bubble. The face carries the colour, so the bubble stays quiet.
+      className="bg-card border-border hover:bg-accent press focus-visible:ring-ring focus-visible:ring-offset-background fixed end-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 inline-flex size-10 items-center justify-center rounded-2xl rounded-ee-sm border shadow-lg transition-colors outline-none focus-visible:ring-2 focus-visible:ring-offset-2 sm:end-6 sm:bottom-6 sm:size-14"
     >
-      <Bot className="size-5" />
+      <SeoAgentMark className="size-7 sm:size-9" />
     </button>
   );
 }

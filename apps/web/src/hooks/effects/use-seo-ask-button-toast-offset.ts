@@ -4,7 +4,7 @@ import { useEffect } from "react";
 
 /** Toasts rise from the same corner: this keeps them over the button (its height plus both gaps). */
 const SEO_TOAST_BOTTOM_OFFSET =
-  "calc(max(1.5rem, env(safe-area-inset-bottom)) + 3.25rem)";
+  "calc(max(1.5rem, env(safe-area-inset-bottom)) + 4rem)";
 
 /** Marks the root while the button shows: seo-ask-button.css keys the scroll room under it on this. */
 export const SEO_ASK_BUTTON_ROOT_ATTRIBUTE = "data-seo-ask-button";

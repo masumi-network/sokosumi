@@ -28,6 +28,11 @@ import { SeoDate } from "./seo-date";
 import { seoDaySpan } from "./seo-day-span";
 import { SeoExportMenu } from "./seo-export-menu";
 import { seoKeywordsExport, seoKeywordsTableExport } from "./seo-export-model";
+import {
+  SEO_FILTER_COUNT_CLASS,
+  SEO_FILTER_ROW_CLASS,
+  SeoFilterField,
+} from "./seo-filter-field";
 import { SeoSelect } from "./seo-form-fields";
 import { SeoConversionNote } from "./seo-keyword-conversion";
 import { SeoKeywordIdeas } from "./seo-keyword-ideas";
@@ -326,6 +331,14 @@ export function SeoKeywords({
           strong={summary.read > 0}
           actions={
             <div className="flex items-center gap-1">
+              {/* The named action first, the menu of the table last: every header keeps the three dots at the right edge. */}
+              {model.data.availableActions.canEdit ? (
+                <SeoAddButton
+                  label={t("keywords.addButton")}
+                  lead={!rows.length}
+                  onClick={() => model.setDialog("keyword")}
+                />
+              ) : null}
               {all.checked.length ? (
                 <SeoExportMenu
                   name="keywords"
@@ -336,13 +349,6 @@ export function SeoKeywords({
                     seoKeywordsTableExport(ordered, report)
                   }
                   empty={!ordered.length}
-                />
-              ) : null}
-              {model.data.availableActions.canEdit ? (
-                <SeoAddButton
-                  label={t("keywords.addButton")}
-                  lead={!rows.length}
-                  onClick={() => model.setDialog("keyword")}
                 />
               ) : null}
             </div>
@@ -414,46 +420,55 @@ export function SeoKeywords({
             </SeoNextStepRow>
           ) : null}
           {showStatusFilter || sort || hasSearchBox ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 px-2 pb-1">
+            <div
+              className={cn(SEO_FILTER_ROW_CLASS, "pb-1 sm:justify-between")}
+            >
               {showStatusFilter ? (
-                <fieldset
-                  className={cn(
-                    SEGMENTED_CONTROL_CLASS_NAME,
-                    SEGMENTED_CONTROL_ON_PANEL_CLASS_NAME,
-                    "min-w-0 overflow-x-auto",
-                  )}
+                <SeoFilterField
+                  label={t("filterLabels.status")}
+                  className="max-w-full items-start"
                 >
-                  <legend className="sr-only">
-                    {t("keywords.statusFilter.label")}
-                  </legend>
-                  {offeredStatuses.map((key) => (
-                    <button
-                      key={key}
-                      type="button"
-                      aria-pressed={effectiveStatus === key}
-                      data-state={effectiveStatus === key ? "on" : "off"}
-                      className={cn(
-                        SEGMENTED_CONTROL_ITEM_CLASS_NAME,
-                        "flex-none max-sm:h-10",
-                      )}
-                      onClick={() => {
-                        void model.setFilters({
-                          tab: "keywords",
-                          keywords: "tracked",
-                          keywordStatus: key,
-                        });
-                        setExpanded(false);
-                      }}
-                    >
-                      {t(`keywords.statusFilter.${key}`)}
-                      <span className="tabular-nums">{statusCounts[key]}</span>
-                    </button>
-                  ))}
-                </fieldset>
+                  <fieldset
+                    className={cn(
+                      SEGMENTED_CONTROL_CLASS_NAME,
+                      SEGMENTED_CONTROL_ON_PANEL_CLASS_NAME,
+                      "scroll-edge-x max-w-full min-w-0 overflow-x-auto max-sm:flex max-sm:w-full",
+                    )}
+                  >
+                    <legend className="sr-only">
+                      {t("keywords.statusFilter.label")}
+                    </legend>
+                    {offeredStatuses.map((key) => (
+                      <button
+                        key={key}
+                        type="button"
+                        aria-pressed={effectiveStatus === key}
+                        data-state={effectiveStatus === key ? "on" : "off"}
+                        className={cn(
+                          SEGMENTED_CONTROL_ITEM_CLASS_NAME,
+                          "flex-none max-sm:h-10",
+                        )}
+                        onClick={() => {
+                          void model.setFilters({
+                            tab: "keywords",
+                            keywords: "tracked",
+                            keywordStatus: key,
+                          });
+                          setExpanded(false);
+                        }}
+                      >
+                        {t(`keywords.statusFilter.${key}`)}
+                        <span className={SEO_FILTER_COUNT_CLASS}>
+                          {statusCounts[key]}
+                        </span>
+                      </button>
+                    ))}
+                  </fieldset>
+                </SeoFilterField>
               ) : (
                 <span />
               )}
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 sm:min-h-10">
                 {hasSearchBox ? (
                   <SeoQueryFilter
                     model={model}

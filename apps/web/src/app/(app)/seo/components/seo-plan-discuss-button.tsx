@@ -1,8 +1,7 @@
 "use client";
 
-import { Bot } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { Button } from "@/components/ui/button";
+import { SeoAgentButton } from "./seo-agent-button";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 /**
@@ -25,9 +24,7 @@ export function SeoPlanDiscussButton({
   const ui = useTranslations("App.Seo");
   if (report.auditPlanChatAvailable === false) return null;
   return (
-    <Button
-      size="sm"
-      variant="secondary"
+    <SeoAgentButton
       onClick={() =>
         model.openChat(
           report.auditPlanAudience === "task"
@@ -40,8 +37,7 @@ export function SeoPlanDiscussButton({
         )
       }
     >
-      <Bot aria-hidden />
       {ui("planMessage.discuss")}
-    </Button>
+    </SeoAgentButton>
   );
 }

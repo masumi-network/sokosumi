@@ -109,19 +109,6 @@ export function SeoPlanHandoff({
             </p>
           ) : null}
         </div>
-        {/* One way to the Actions tab: where more steps wait, the link under the list is it. */}
-        {moreStepsLink ? null : (
-          <Button
-            size="sm"
-            variant="primary"
-            onClick={onOpenActions}
-            className="max-w-full shrink-0 max-sm:min-h-10"
-          >
-            <ListChecks aria-hidden className="size-3.5" />
-            {ui("planMessage.handoff.openActions")}
-            <ArrowRight aria-hidden className="size-3.5" />
-          </Button>
-        )}
       </div>
       {showSteps ? (
         <ol
@@ -144,8 +131,11 @@ export function SeoPlanHandoff({
               step.state === "open"
                 ? null
                 : ui(`actions.${STATE_KEY[step.state]}`),
+              // Why the step is in the plan sits in the side column, so every row keeps the height of its text.
+              ...(done ? [] : seoPlanStepReasons(step)).map((reason) =>
+                ui(`planMessage.stepReasons.${reason}`),
+              ),
             ].filter((tag): tag is string => tag !== null);
-            const reasons = done ? [] : seoPlanStepReasons(step);
             return (
               <li key={step.index}>
                 <button
@@ -175,21 +165,6 @@ export function SeoPlanHandoff({
                     )}
                   >
                     {step.action}
-                    {reasons.length > 0 ? (
-                      <span
-                        lang={undefined}
-                        className="mt-1.5 flex flex-wrap gap-1.5"
-                      >
-                        {reasons.map((reason) => (
-                          <span
-                            key={reason}
-                            className="bg-muted text-muted-foreground rounded-full px-2 py-0.5 text-xs font-normal whitespace-nowrap"
-                          >
-                            {ui(`planMessage.stepReasons.${reason}`)}
-                          </span>
-                        ))}
-                      </span>
-                    ) : null}
                   </span>
                   {tags.length > 0 ? (
                     <span
@@ -209,6 +184,7 @@ export function SeoPlanHandoff({
           })}
         </ol>
       ) : null}
+      {/* One way to the Actions tab, under the steps it continues. */}
       {moreStepsLink ? (
         <Button
           variant="primary"
@@ -224,7 +200,21 @@ export function SeoPlanHandoff({
             className="size-4 transition-transform duration-150 group-hover/more:translate-x-0.5 motion-reduce:transition-none rtl:rotate-180"
           />
         </Button>
-      ) : null}
+      ) : (
+        <Button
+          size="sm"
+          variant="primary"
+          onClick={onOpenActions}
+          className={cn(
+            "max-w-full shrink-0 max-sm:min-h-10",
+            showSteps && "mt-4",
+          )}
+        >
+          <ListChecks aria-hidden className="size-3.5" />
+          {ui("planMessage.handoff.openActions")}
+          <ArrowRight aria-hidden className="size-3.5" />
+        </Button>
+      )}
     </div>
   );
 }

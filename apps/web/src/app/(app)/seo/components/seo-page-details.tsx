@@ -1,15 +1,14 @@
 "use client";
 
-import { Bot } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useId, useState } from "react";
-import { Button } from "@/components/ui/button";
 import { useLayoutResizeObserver } from "@/hooks/effects/use-resize-observer";
 import {
   useSeoResultFormatter,
   useSeoResultTranslations,
 } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
+import { SeoAgentButton } from "./seo-agent-button";
 import { SeoDate } from "./seo-date";
 import { SeoFold } from "./seo-fold";
 import {
@@ -308,9 +307,7 @@ function PageDetail({
             </button>
           ) : null}
           {ask ? (
-            <Button
-              variant="outline"
-              size="sm"
+            <SeoAgentButton
               // Many rows have this button; their name and page tell them apart.
               aria-describedby={
                 showPage ? `${headingId} ${pageLabelId}` : headingId
@@ -335,9 +332,8 @@ function PageDetail({
                 )
               }
             >
-              <Bot />
               {t(measure ? "agent.draftFix" : "overview.askAgent")}
-            </Button>
+            </SeoAgentButton>
           ) : null}
           {showPage ? (
             <>

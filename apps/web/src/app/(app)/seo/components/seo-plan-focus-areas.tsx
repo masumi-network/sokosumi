@@ -14,7 +14,6 @@ import { cn } from "@/lib/utils";
 import { seoMoreActionsByLever } from "./seo-action-counts";
 import { SeoActionDialog } from "./seo-agent-steps";
 import { seoOverviewModel } from "./seo-overview-model";
-import { SeoPlanInsights } from "./seo-plan-brief";
 import {
   type SeoPlanLeverKey,
   type SeoPlanLeverSummary,
@@ -29,22 +28,29 @@ import { type SeoWorkspaceModel, seoActionKey } from "./use-seo-workspace";
 /**
  * The plan's reasoning on the Actions tab: the audit signals behind it and its strategic focus areas, folded
  * above the queue. The chat keeps a short summary of the plan; the detail lives here, next to the actions it
- * explains. A focus area opens the queue filtered to it.
+ * explains. A focus area opens the queue filtered to it. Under a focus area filter it speaks about that area only.
  */
 export function SeoPlanFocusAreas({
   model,
   message,
   report,
+  focus = null,
+  embedded = false,
 }: {
   model: SeoWorkspaceModel;
   message: SeoPlanMessageModel;
   /** The report the plan belongs to: a question about a focus area goes to its chat, in the chat sheet. */
   report: ReturnType<typeof useSelectedSeoPlan>["report"];
+  /** The focus area the queue is filtered to: the block then holds that area's reasoning and nothing else. */
+  focus?: SeoPlanLeverKey | null;
+  /** Inside the Priority plan card, as its last row: no card of its own. */
+  embedded?: boolean;
 }) {
   const ui = useTranslations("App.Seo");
   const reportText = useSeoResultTranslations("App.Seo");
   const [open, setOpen] = useState(false);
-  const [openLever, setOpenLever] = useState<string | null>(null);
+  // Under a focus area filter its reasoning is open: it is the one thing the block holds.
+  const [openLever, setOpenLever] = useState<string | null>(focus);
   const [inspectedActionKey, setInspectedActionKey] = useState<string | null>(
     null,
   );
@@ -73,7 +79,13 @@ export function SeoPlanFocusAreas({
   const activeLevers = message.levers.filter(
     (lever) => lever.status === "in_plan" && !lever.allStepsDismissed,
   );
-  if (!message.levers.length && !message.insights.length) return null;
+  const focusLever = focus
+    ? message.levers.find((lever) => lever.lever === focus)
+    : undefined;
+  // The plan did not weigh the filtered area: it has nothing to say about it.
+  if (focus ? !focusLever : !message.levers.length && !message.insights.length)
+    return null;
+  const shownLevers = focusLever ? [focusLever] : message.levers;
 
   const openFocus = (lever: SeoPlanLeverKey | null) => {
     void model.setFilters({
@@ -81,19 +93,6 @@ export function SeoPlanFocusAreas({
       focus: lever,
       category: null,
       actionsPage: null,
-    });
-  };
-
-  const selectSignalLever = (lever: SeoPlanLeverKey) => {
-    setOpenLever(lever);
-    requestAnimationFrame(() => {
-      const target = rootRef.current?.querySelector(
-        `[data-testid="seo-plan-lever-detail-${lever}"]`,
-      );
-      if (target instanceof HTMLElement) {
-        target.scrollIntoView({ behavior: "smooth", block: "nearest" });
-        target.focus({ preventScroll: true });
-      }
     });
   };
 
@@ -140,27 +139,48 @@ export function SeoPlanFocusAreas({
         <div
           ref={rootRef}
           data-testid="seo-plan-focus-areas"
-          className={cn(HOLDER_ITEM_CLASS, "min-w-0 rounded-xl")}
+          className={
+            embedded
+              ? "border-border -mx-4 mt-3 -mb-4 min-w-0 border-t sm:-mx-5 sm:-mb-5"
+              : cn(HOLDER_ITEM_CLASS, "min-w-0 rounded-xl")
+          }
         >
           <CollapsibleTrigger asChild>
             <button
               ref={triggerRef}
               type="button"
-              className="hover:bg-accent focus-visible:ring-ring flex w-full items-center gap-2 rounded-xl px-4 py-3 text-left text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset max-sm:min-h-11"
+              className={cn(
+                "hover:bg-accent focus-visible:ring-ring flex w-full items-center gap-2 px-4 py-3 text-left text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset max-sm:min-h-11",
+                embedded
+                  ? "rounded-b-lg data-[state=open]:rounded-none sm:px-5"
+                  : "rounded-xl",
+              )}
             >
               <Compass
                 aria-hidden
                 className="text-muted-foreground size-4 shrink-0"
               />
-              <span className="text-foreground font-medium">
-                {ui("planMessage.focusAreas.title")}
+              <span className="text-foreground shrink-0 font-medium">
+                {focusLever
+                  ? ui("planMessage.focusAreas.titleFor", {
+                      lever: ui(`planMessage.levers.${focusLever.lever}`),
+                    })
+                  : ui("planMessage.focusAreas.title")}
               </span>
-              <span className="text-muted-foreground min-w-0 truncate text-xs tabular-nums">
-                {ui("planMessage.focusAreas.summary", {
-                  areas: activeLevers.length,
-                  signals: message.insights.length,
-                })}
-              </span>
+              {focusLever ? (
+                <span
+                  lang="en"
+                  className="text-muted-foreground min-w-0 truncate text-xs"
+                >
+                  {focusLever.why}
+                </span>
+              ) : (
+                <span className="text-muted-foreground min-w-0 truncate text-xs tabular-nums">
+                  {ui("planMessage.focusAreas.summary", {
+                    areas: activeLevers.length,
+                  })}
+                </span>
+              )}
               <ChevronDown
                 aria-hidden
                 className={cn(
@@ -170,14 +190,14 @@ export function SeoPlanFocusAreas({
               />
             </button>
           </CollapsibleTrigger>
-          <CollapsibleContent className="space-y-6 px-4 pb-5 [&>section:first-child]:border-t-0 [&>section:first-child]:pt-0">
-            <SeoPlanInsights
-              insights={message.insights}
-              levers={message.levers}
-              onSelectLever={selectSignalLever}
-            />
+          <CollapsibleContent
+            className={cn(
+              "space-y-6 px-4 pb-5 [&>section:first-child]:border-t-0 [&>section:first-child]:pt-0",
+              embedded && "sm:px-5",
+            )}
+          >
             <SeoPlanPosture
-              levers={message.levers}
+              levers={shownLevers}
               siteUrl={seoSiteUrl(model.data)}
               openLever={openLever}
               onOpenLeverChange={setOpenLever}

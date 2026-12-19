@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, ArrowUpRight, ChevronDown, RotateCcw } from "lucide-react";
+import { ArrowUpRight, ChevronDown, RotateCcw } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useId, useRef, useState } from "react";
@@ -25,7 +25,14 @@ import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoExportMenu } from "./seo-export-menu";
 import { seoKeywordIdeasExport } from "./seo-export-model";
+import {
+  SEO_FILTER_COUNT_CLASS,
+  SEO_FILTER_ROW_CLASS,
+  SEO_FILTER_SLOT_CLASS,
+  SeoFilterField,
+} from "./seo-filter-field";
 import { SeoField, SeoSelect } from "./seo-form-fields";
+import { SeoIdeaMovesStrip } from "./seo-idea-moves-strip";
 import {
   SEO_DIFFICULTY_COLUMN_CLASS,
   SeoDifficultyCell,
@@ -190,6 +197,7 @@ export function SeoKeywordIdeas({
     ideas,
     comparisonIdeas,
     seasonalKeywords: moves.seasonalKeywords,
+    actionLeadIds: moves.actionLeadIds,
     sort,
     requestedFilter: controlledFilter ?? localFilter ?? "all",
     expanded,
@@ -309,43 +317,55 @@ export function SeoKeywordIdeas({
     >
       {view.filterable || hasSearchBox || showSeasonalCount ? (
         // The worklist's segmented control and attached search box. On a phone the parts wrap cleanly.
-        <div className="flex flex-wrap items-center justify-between gap-2 px-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div className={cn(SEO_FILTER_ROW_CLASS, "sm:justify-between")}>
+          <div className="flex min-w-0 flex-wrap items-end gap-2">
             {view.filterable ? (
-              <fieldset
-                className={cn(
-                  SEGMENTED_CONTROL_CLASS_NAME,
-                  SEGMENTED_CONTROL_ON_PANEL_CLASS_NAME,
-                  "min-w-0 overflow-x-auto",
-                )}
+              <SeoFilterField
+                label={t("filterLabels.show")}
+                className="max-w-full items-start"
               >
-                <legend className="sr-only">
-                  {t("keywords.ideas.filter.label")}
-                </legend>
-                {view.offered.map((key) => (
-                  <button
-                    key={key}
-                    type="button"
-                    aria-pressed={view.filter === key}
-                    data-state={view.filter === key ? "on" : "off"}
-                    className={cn(
-                      SEGMENTED_CONTROL_ITEM_CLASS_NAME,
-                      "flex-none max-sm:h-10",
-                    )}
-                    onClick={() => {
-                      if (key === view.filter) return;
-                      applyFilter(key);
-                      setExpanded(false);
-                    }}
-                  >
-                    {t(`keywords.ideas.filter.${key}`)}
-                    <span className="tabular-nums">{view.counts[key]}</span>
-                  </button>
-                ))}
-              </fieldset>
+                <fieldset
+                  className={cn(
+                    SEGMENTED_CONTROL_CLASS_NAME,
+                    SEGMENTED_CONTROL_ON_PANEL_CLASS_NAME,
+                    "scroll-edge-x max-w-full min-w-0 overflow-x-auto max-sm:flex max-sm:w-full",
+                  )}
+                >
+                  <legend className="sr-only">
+                    {t("keywords.ideas.filter.label")}
+                  </legend>
+                  {view.offered.map((key) => (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={view.filter === key}
+                      data-state={view.filter === key ? "on" : "off"}
+                      className={cn(
+                        SEGMENTED_CONTROL_ITEM_CLASS_NAME,
+                        "flex-none max-sm:h-10",
+                      )}
+                      onClick={() => {
+                        if (key === view.filter) return;
+                        applyFilter(key);
+                        setExpanded(false);
+                      }}
+                    >
+                      {t(`keywords.ideas.filter.${key}`)}
+                      <span className={SEO_FILTER_COUNT_CLASS}>
+                        {view.counts[key]}
+                      </span>
+                    </button>
+                  ))}
+                </fieldset>
+              </SeoFilterField>
             ) : null}
             {showSeasonalCount ? (
-              <span className="text-muted-foreground text-xs tabular-nums">
+              <span
+                className={cn(
+                  SEO_FILTER_SLOT_CLASS,
+                  "text-muted-foreground text-xs tabular-nums",
+                )}
+              >
                 {t("keywords.ideas.includesSeasonal", {
                   count: moves.activeSeasonalIdeaCount,
                 })}
@@ -353,11 +373,13 @@ export function SeoKeywordIdeas({
             ) : null}
           </div>
           {hasSearchBox ? (
-            <SeoQueryFilter
-              model={model}
-              rows={comparisonIdeas.length}
-              mode="ideas"
-            />
+            <div className={SEO_FILTER_SLOT_CLASS}>
+              <SeoQueryFilter
+                model={model}
+                rows={comparisonIdeas.length}
+                mode="ideas"
+              />
+            </div>
           ) : null}
         </div>
       ) : null}
@@ -534,9 +556,14 @@ function SeoIdeaRow({
       <TableRow
         data-state={open ? "selected" : undefined}
         data-seasonal={seasonalStatus ?? undefined}
+        data-content-move={hasContentMove || undefined}
         className={cn(
           "cursor-pointer",
-          seasonalStatus && "bg-card-background border-s-chart-2 border-s-2",
+          // A move in Actions marks its row, in the colour of its dot on the map.
+          seasonalStatus
+            ? "bg-card-background border-s-chart-2 border-s-2"
+            : hasContentMove &&
+                "bg-card-background border-s-chart-3 border-s-2",
         )}
         onClick={(event) => {
           if (
@@ -695,39 +722,6 @@ function SeoIdeaRow({
         </TableRow>
       )}
     </>
-  );
-}
-
-function SeoIdeaMovesStrip({
-  count,
-  onOpen,
-}: {
-  count: number;
-  onOpen: () => void;
-}) {
-  const t = useTranslations("App.Seo.keywords.ideas");
-  return (
-    <div
-      data-testid="seo-ideas-moves-strip"
-      className={cn(
-        HOLDER_ITEM_CLASS,
-        "flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm",
-      )}
-    >
-      <span className="text-muted-foreground text-xs font-medium">
-        {t("movesStrip", { count })}
-      </span>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className="h-auto px-2 py-1 text-xs"
-        onClick={onOpen}
-      >
-        {t("viewInActions")}
-        <ArrowRight aria-hidden className="size-3.5" />
-      </Button>
-    </div>
   );
 }
 
