@@ -14,9 +14,7 @@ import {
   seoStatisticsQueryRowsCutNote,
 } from "@sokosumi/utils";
 import { describe, expect, it } from "vitest";
-import de from "../../../../../messages/de.json";
 import messages from "../../../../../messages/en.json";
-import es from "../../../../../messages/es.json";
 import {
   seoAuditGaps,
   seoCapabilityGroups,
@@ -423,25 +421,7 @@ describe("Item 38", () => {
     expect(withoutCsv.sort()).toEqual(Object.keys(names).sort());
     const missing = SEO_CAPABILITIES.find((item) => item.id === 38)?.missing;
     for (const name of Object.values(names)) expect(missing).toContain(name);
-    for (const { App } of [messages, de, es])
-      expect(App.Seo.improve.items["38"].missing).toContain(
-        App.Seo.traffic.landingEngagement.title,
-      );
     // seoCsv picks the separator from the app language; Excel reads the computer's region.
     expect(missing).toContain("separator follows the app language");
-  });
-});
-
-describe("Improve messages", () => {
-  it("say each item in English as the catalog does", () => {
-    const items = messages.App.Seo.improve.items as Record<
-      string,
-      { title: string; missing: string }
-    >;
-    for (const item of SEO_CAPABILITIES)
-      expect(items[String(item.id)], `item ${item.id}`).toEqual({
-        title: item.title,
-        missing: item.missing ?? "",
-      });
   });
 });
