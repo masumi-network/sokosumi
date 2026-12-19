@@ -4,8 +4,97 @@ import { test as base, expect, type Page } from "@playwright/test";
 
 import { rejectNonEssentialCookies } from "./sign-up.ts";
 
-// Load the Node seed at runtime so Web's ES2017 compiler skips database sources.
+// Load the Node seed and local Blob stand-in at runtime so Web's ES2017 compiler skips Core/database sources.
 const seedModule = "../../../scripts/agent-db/seed-auth-fixtures.mjs";
+const localBlobModule = "../../core/src/lib/evals/local-blob.ts";
+
+const LOCAL_BLOB_CORS_HEADERS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "GET, HEAD, PUT, OPTIONS",
+  "access-control-allow-headers": "*",
+};
+
+/**
+ * When EVAL_LOCAL_BLOB_DIR is set, answers browser requests to the evals'
+ * stand-in Blob host from disk so direct uploads and reads work without a real
+ * Vercel Blob store. No-op when unset.
+ */
+async function installLocalBlobRoute(page: Page) {
+  if (!process.env.EVAL_LOCAL_BLOB_DIR) return;
+  const {
+    BlobAccessError,
+    BlobError,
+    LOCAL_BLOB_HOST,
+    readLocalBlob,
+    writeLocalBlob,
+  } = await import(localBlobModule);
+  await page.route(`https://${LOCAL_BLOB_HOST}/**`, async (route) => {
+    const request = route.request();
+    const method = request.method();
+    if (method === "OPTIONS") {
+      await route.fulfill({ status: 204, headers: LOCAL_BLOB_CORS_HEADERS });
+      return;
+    }
+    if (method === "PUT") {
+      try {
+        const headers = request.headers();
+        const stored = await writeLocalBlob(
+          request.url(),
+          new Uint8Array(request.postDataBuffer() ?? []),
+          headers["x-content-type"] ?? headers["content-type"] ?? null,
+        );
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          headers: LOCAL_BLOB_CORS_HEADERS,
+          body: JSON.stringify(stored),
+        });
+      } catch (error) {
+        if (!(error instanceof BlobError)) throw error;
+        await route.fulfill({
+          status: error instanceof BlobAccessError ? 403 : 400,
+          contentType: "application/json",
+          headers: LOCAL_BLOB_CORS_HEADERS,
+          body: JSON.stringify({
+            error: {
+              message: error instanceof Error ? error.message : String(error),
+            },
+          }),
+        });
+      }
+      return;
+    }
+    if (method !== "GET" && method !== "HEAD") {
+      await route.fulfill({
+        status: 405,
+        contentType: "application/json",
+        headers: { ...LOCAL_BLOB_CORS_HEADERS, allow: "GET, HEAD, PUT" },
+        body: JSON.stringify({
+          error: { message: `Method ${method} is not allowed` },
+        }),
+      });
+      return;
+    }
+    const found = await readLocalBlob(request.url());
+    if (!found) {
+      await route.fulfill({
+        status: 404,
+        headers: LOCAL_BLOB_CORS_HEADERS,
+        body: "Not found",
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      headers: {
+        ...LOCAL_BLOB_CORS_HEADERS,
+        "content-type": found.contentType,
+        "content-length": String(found.bytes.length),
+      },
+      body: method === "HEAD" ? undefined : found.bytes,
+    });
+  });
+}
 
 interface Credentials {
   email: string;
@@ -48,7 +137,12 @@ export async function signIn(
 }
 
 /** Collects browser 5xx responses and console errors the local stack does not explain. */
-export function watchConsole(page: Page, baseURL: string, notFound?: RegExp) {
+export function watchConsole(
+  page: Page,
+  baseURL: string,
+  notFound?: RegExp,
+  conflict?: RegExp,
+) {
   const errors: string[] = [];
   page.on("response", (response) => {
     if (response.status() >= 500) {
@@ -66,6 +160,13 @@ export function watchConsole(page: Page, baseURL: string, notFound?: RegExp) {
       notFound?.test(url) &&
       text.startsWith(
         "Failed to load resource: the server responded with a status of 404",
+      )
+    )
+      return;
+    if (
+      conflict?.test(url) &&
+      text.startsWith(
+        "Failed to load resource: the server responded with a status of 409",
       )
     )
       return;
@@ -117,6 +218,8 @@ export const test = base.extend<{
   signedInPage: Page;
   /** A URL whose 404 the journey asks for on purpose. */
   notFound: RegExp | undefined;
+  /** A URL whose 409 the journey triggers on purpose (e.g. duplicate Save as document). */
+  conflict: RegExp | undefined;
   /** A second browser signed in as `owner.teammate`, in the same Organization. */
   teammatePage: Page;
   seeded: {
@@ -127,21 +230,26 @@ export const test = base.extend<{
 }>({
   owner: [{}, { option: true }],
   notFound: [undefined, { option: true }],
+  conflict: [undefined, { option: true }],
   seeded: async ({ owner }, use) => {
     const { seedPlaywrightUser } = await import(seedModule);
     const { email, password, organizationId, teammate } =
       await seedPlaywrightUser(owner);
     await use({ owner: { email, password }, teammate, organizationId });
   },
-  signedInPage: async ({ page, baseURL, owner, seeded, notFound }, use) => {
+  signedInPage: async (
+    { page, baseURL, owner, seeded, notFound, conflict },
+    use,
+  ) => {
     coreUrl(baseURL);
+    await installLocalBlobRoute(page);
     await signIn(
       page,
       baseURL!,
       seeded.owner,
       owner.organization ? seeded.organizationId : undefined,
     );
-    const errors = watchConsole(page, baseURL!, notFound);
+    const errors = watchConsole(page, baseURL!, notFound, conflict);
     await use(page);
     expect(errors).toEqual([]);
   },
@@ -156,6 +264,7 @@ export const test = base.extend<{
       hasTouch,
     });
     const page = await context.newPage();
+    await installLocalBlobRoute(page);
     await signIn(page, baseURL!, seeded.teammate!, seeded.organizationId);
     const errors = watchConsole(page, baseURL!);
     await use(page);

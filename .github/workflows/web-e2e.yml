@@ -24,17 +24,27 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U user -d soko_e2e"
           --health-interval 5s --health-timeout 5s --health-retries 12
+      redis:
+        image: redis:7-alpine
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 12
     env:
       DATABASE_URL: postgresql://user:password@postgres:5432/soko_e2e
       DATABASE_URL_UNPOOLED: postgresql://user:password@postgres:5432/soko_e2e
       DATABASE_SCHEMA_SHARED: shared
       DATABASE_SCHEMA_MAINNET: mainnet
       DATABASE_SCHEMA_PREPROD: preprod
+      REDIS_URL: redis://redis:6379
       WEB_APP_BASE_URL: http://localhost:3000
       E2E_BASE_URL: http://localhost:3000
       CORE_APP_BASE_URL: http://localhost:8787
       NEXT_PUBLIC_CORE_APP_BASE_URL: http://localhost:8787
       BETTER_AUTH_URL: http://localhost:8787
+      # Local on-disk Vercel Blob stand-in shared between Core and Playwright.
+      # No real Blob token or remote store is used.
+      EVAL_LOCAL_BLOB_DIR: ${{ runner.temp }}/soko-e2e-blob
+      BLOB_READ_WRITE_TOKEN: vercel_blob_rw_local-evals-stand-in_e2e_placeholder
       # Sign-up journeys meet a Soko Bot that answers without a model.
       SOKO_BOT_ENABLED: "true"
       SOKO_BOT_RUNTIME_ADAPTER: in-memory
@@ -55,8 +65,11 @@ jobs:
         run: node ../../node_modules/eve/bin/eve.js build --skip-sandbox-prewarm
       - name: Run Playwright Test
         run: |
-          PORT=8787 pnpm --filter @sokosumi/core start &
-          pnpm --filter web start &
+          mkdir -p "$EVAL_LOCAL_BLOB_DIR"
+          NODE_OPTIONS="--import=$GITHUB_WORKSPACE/apps/core/scripts/e2e-local-blob.mjs" \
+            PORT=8787 pnpm --filter @sokosumi/core start &
+          NODE_OPTIONS="--import=$GITHUB_WORKSPACE/apps/core/scripts/e2e-local-blob.mjs" \
+            pnpm --filter web start &
           curl -fsS --retry 30 --retry-connrefused --retry-delay 1 "$CORE_APP_BASE_URL/auth/get-session" >/dev/null
           curl -fsS --retry 30 --retry-connrefused --retry-delay 1 "$E2E_BASE_URL/signin" >/dev/null
           pnpm --filter web exec playwright test

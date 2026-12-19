@@ -51,8 +51,9 @@ For signed-in journeys import `test` from `./fixtures.ts` and request `signedInP
 
 ### Local stack limits
 
-- **No Redis.** `/api/tasks/tag-suggestions` answers 503: stub it in the spec, not in the fixture. Background tagging and its status line need the worker; unit tests cover them (`task-tags.test.tsx`, `task-tags.test.ts`).
-- **No Vercel Blob.** A journey that stores a file (Drive uploads, data rooms, `DESIGN.md`, TikTok Studio's photo) stays [legacy](#legacy-vitest-journeys). For Projects, check empty `DESIGN.md` rejection locally, and assert upload results on the Brand card itself: a page-wide "Ready" match passes after a failed upload.
+- **Redis.** The nightly runs a `redis:7-alpine` service container and sets `REDIS_URL`, so `POST /v1/exports/leases` works. Local stacks without Redis get 503 from `/api/tasks/tag-suggestions` (stub it in the spec, not in the fixture) and `/v1/exports/leases`. Background tagging and its status line need the worker; unit tests cover them (`task-tags.test.tsx`, `task-tags.test.ts`).
+- **Vercel Blob.** The nightly and local stacks run Core with `apps/core/scripts/e2e-local-blob.mjs` and set `EVAL_LOCAL_BLOB_DIR` plus a placeholder `BLOB_READ_WRITE_TOKEN`, reusing the evals' on-disk stand-in (`apps/core/src/lib/evals/local-blob.ts`). `signedInPage` routes browser requests to the stand-in host from the same directory, so `POST /v1/drive/files`, chat uploads and `DESIGN.md` round trips work without real Blob tokens. For Projects, assert upload results on the Brand card itself: a page-wide "Ready" match passes after a failed upload.
+- **No Puppeteer Chrome.** The nightly Playwright container does not install Puppeteer's Chrome, so `task-result-download.spec.ts` exercises the Word export path and leaves `/api/export/pdf` untested in the nightly.
 - **No Vercel analytics, Ably credentials or Gravatar.** The fixture excuses exactly those console errors and the Ably 502.
 - **External hosts.** Stub third-party requests in the spec, redirects included (`www.google.com/s2/favicons` redirects to `t*.gstatic.com`).
 - **Collation.** The database needs Unicode case mapping (`en_US.UTF-8` or `C.UTF-8`). Plain `C` (`initdb --no-locale`) folds only ASCII in `ILIKE`.
@@ -102,35 +103,27 @@ E2E_BASE_URL=https://<preview-host> pnpm --filter web e2e
 - `E2E_BASE_URL` is required. `e2e/base-url.ts` accepts only `localhost`, `127.0.0.1`, `*.preview.sokosumi.com` and `*.vercel.app`, and refuses everything else, including production and the retired Preprod hosts.
 - Deploy a preview first (`/deploy mainnet` on the PR, see [delivery](./delivery.md)). Do not start local Sokosumi services for this.
 - Each case signs up a new user per size with a disposable mail.tm inbox. Files run one at a time (`fileParallelism: false`) because mail.tm rate-limits bursts.
-- The `task-result-*` files write through Core only on a PR preview and skip elsewhere.
-- `chat-csv-to-table.test.ts` skips sign-up when `E2E_STORAGE_STATE` holds a disposable user's storage state, created per run and never committed.
 - Screenshots go to `apps/web/e2e/results/` (gitignored).
 
 Each file stays until the local stack provides what it needs. "Blob" is Vercel Blob (`BLOB_READ_WRITE_TOKEN`); "design key" is `MASUMI_DESIGN_MD_API_KEY`.
 
-| File in `apps/web/e2e/`                   | Journey                                                      | Needs                                                                                 |
-| ----------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
-| `brand-kit.test.ts`                       | Download a Project's brand kit zip                           | Blob                                                                                  |
-| `chat-csv-to-table.test.ts`               | Open a CSV posted in chat as a Table                         | Blob                                                                                  |
-| `data-room-shared-answers.test.ts`        | Share and unshare a data room answer                         | Blob                                                                                  |
-| `drive-combine-pdf.test.ts`               | Combine two PDFs                                             | Blob                                                                                  |
-| `drive-crop-for-social.test.ts`           | Crop a photo for a Story                                     | Blob                                                                                  |
-| `drive-csv-to-table.test.ts`              | Open an uploaded CSV as a Table                              | Blob                                                                                  |
-| `drive-empty-actions.test.ts`             | Empty folder and archived Table actions                      | Blob                                                                                  |
-| `drive-folder-readme.test.ts`             | README shown at the top of a folder                          | Blob                                                                                  |
-| `drive-markdown-download.test.ts`         | Download and export a Markdown file                          | Blob                                                                                  |
-| `drive-recording-transcript.test.ts`      | Transcribe a recording (real model call)                     | Blob                                                                                  |
-| `drive-room-company.test.ts`              | Pinned CSV headers, data room, Company tab, find and replace | Blob                                                                                  |
-| `drive-xlsx-to-table.test.ts`             | Open a workbook sheet as a Table                             | Blob                                                                                  |
-| `home-continue.test.ts`                   | Home lists recently opened items                             | Blob                                                                                  |
-| `organization-design-md.test.ts`          | Edit and discard the Organization `DESIGN.md`                | Blob, design key                                                                      |
-| `project-brand-from-organization.test.ts` | Copy the Organization brand to a Project                     | Blob, design key                                                                      |
-| `projects.test.ts`                        | Upload and edit a Project `DESIGN.md`                        | Blob                                                                                  |
-| `projects-brand-recovery.test.ts`         | Recover from a failed `DESIGN.md` generation                 | Design key                                                                            |
-| `task-attach-table.test.ts`               | Attach a Table copy to a Task                                | Blob                                                                                  |
-| `task-result-document.test.ts`            | Save a Task result as a Document                             | Blob (`POST /v1/drive/files`)                                                         |
-| `task-result-download.test.ts`            | Export a Task result as PDF and Word                         | Redis (`POST /v1/exports/leases` returns 503), Puppeteer Chrome for `/api/export/pdf` |
-| `tiktok-studio.test.ts`                   | TikTok Studio up to the paid step                            | Blob                                                                                  |
+| File in `apps/web/e2e/`                   | Journey                                                      | Needs            |
+| ----------------------------------------- | ------------------------------------------------------------ | ---------------- |
+| `brand-kit.test.ts`                       | Download a Project's brand kit zip                           | Blob             |
+| `data-room-shared-answers.test.ts`        | Share and unshare a data room answer                         | Blob             |
+| `drive-combine-pdf.test.ts`               | Combine two PDFs                                             | Blob             |
+| `drive-crop-for-social.test.ts`           | Crop a photo for a Story                                     | Blob             |
+| `drive-empty-actions.test.ts`             | Empty folder and archived Table actions                      | Blob             |
+| `drive-folder-readme.test.ts`             | README shown at the top of a folder                          | Blob             |
+| `drive-markdown-download.test.ts`         | Download and export a Markdown file                          | Blob             |
+| `drive-recording-transcript.test.ts`      | Transcribe a recording (real model call)                     | Blob             |
+| `drive-room-company.test.ts`              | Pinned CSV headers, data room, Company tab, find and replace | Blob             |
+| `home-continue.test.ts`                   | Home lists recently opened items                             | Blob             |
+| `organization-design-md.test.ts`          | Edit and discard the Organization `DESIGN.md`                | Blob, design key |
+| `project-brand-from-organization.test.ts` | Copy the Organization brand to a Project                     | Blob, design key |
+| `projects-brand-recovery.test.ts`         | Recover from a failed `DESIGN.md` generation                 | Design key       |
+| `task-attach-table.test.ts`               | Attach a Table copy to a Task                                | Blob             |
+| `tiktok-studio.test.ts`                   | TikTok Studio up to the paid step                            | Blob             |
 
 ## Rules for all journeys
 
