@@ -1361,6 +1361,17 @@ function WorkspaceCalendarView({
       />
     ) : null;
 
+  // Each opening mounts a new sheet. Reused while still closing, it dismisses
+  // itself on the tap that reopened it, or lands under its own new overlay.
+  const sheetOpen = panelNode !== null;
+  const [sheet, setSheet] = useState({ open: sheetOpen, openings: 0 });
+  if (sheet.open !== sheetOpen) {
+    setSheet({
+      open: sheetOpen,
+      openings: sheet.openings + (sheetOpen ? 1 : 0),
+    });
+  }
+
   return (
     <div
       ref={root}
@@ -1787,8 +1798,9 @@ function WorkspaceCalendarView({
       ) : null}
       {isMobile ? (
         <Sheet
+          key={sheet.openings}
           onOpenChange={(open) => (open ? undefined : setPanel(null))}
-          open={panelNode !== null}
+          open={sheetOpen}
         >
           <SheetContent
             className="max-h-[72dvh] overflow-y-auto rounded-t-xl p-0"

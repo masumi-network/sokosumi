@@ -57,17 +57,9 @@ test("Follow up on a past meeting opens a prefilled New task", async ({
   await form.getByRole("button", { name: "Create" }).click();
   await expect(form).toBeHidden();
 
-  const entry = page.getByTestId("calendar-entry").filter({ hasText: MEETING });
-  const followUp = page
-    .getByTestId("calendar-detail")
-    .getByRole("button", { name: "Follow up" });
-  // The grid is still settling after Create, and a tap on a moving entry does
-  // not open it. Tap again until its details show.
-  await expect(async () => {
-    if (!(await followUp.isVisible())) await entry.click();
-    await expect(followUp).toBeVisible({ timeout: 2_000 });
-  }).toPass({ timeout: 20_000 });
-  await followUp.click();
+  await page.getByTestId("calendar-entry").filter({ hasText: MEETING }).click();
+  const detail = page.getByTestId("calendar-detail");
+  await detail.getByRole("button", { name: "Follow up" }).click();
 
   const newTask = page.getByRole("dialog", { name: "New task" });
   const taskName = newTask.getByRole("textbox", { name: "Task name" });
