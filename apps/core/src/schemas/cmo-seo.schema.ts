@@ -1,4 +1,6 @@
 import { z } from "@hono/zod-openapi";
+import { seoAuditPlanSchema } from "./seo-audit-plan.schema";
+import { searchConsoleDate } from "./seo-impact.schema";
 
 const at = z.string().datetime();
 
@@ -24,6 +26,20 @@ export const cmoSeoEvidenceSchema = z
   .openapi("CmoSeoEvidence");
 export type CmoSeoEvidence = z.infer<typeof cmoSeoEvidenceSchema>;
 
+/** What a change that went live did, once Google has data for the weeks after it. */
+export const cmoSeoImpactSchema = z
+  .object({
+    /** waiting: the weeks after the change are not complete yet. */
+    /** up, down: the page's clicks moved that way against the rest of the site. */
+    state: z.enum(["waiting", "up", "down", "no_effect", "not_measurable"]),
+    changedAt: at,
+    /** The compared weeks; null until Google has crawled the change. */
+    windowStart: searchConsoleDate.nullable(),
+    windowEnd: searchConsoleDate.nullable(),
+  })
+  .openapi("CmoSeoImpact");
+export type CmoSeoImpact = z.infer<typeof cmoSeoImpactSchema>;
+
 export const cmoSeoSuggestionSchema = z
   .object({
     id: z.string().uuid(),
@@ -48,6 +64,8 @@ export const cmoSeoSuggestionSchema = z
     createdAt: at,
     doneAt: at.nullable(),
     verifiedAt: at.nullable(),
+    /** A change marked done whose effect Core tracks. Absent for the rest. */
+    impact: cmoSeoImpactSchema.optional(),
   })
   .openapi("CmoSeoSuggestion");
 export type CmoSeoSuggestion = z.infer<typeof cmoSeoSuggestionSchema>;
@@ -198,6 +216,12 @@ export const cmoSeoSchema = z
         "This member’s active Google authorization for this Project’s CMO audits.",
       ),
     searchConsole: cmoSearchConsoleSchema,
+    /** Clicks on searches that name the brand and on the others, of the searches Search Console names. */
+    brandClicks: z
+      .object({ brand: z.number().int(), other: z.number().int() })
+      .optional(),
+    /** The latest audit's plan. Absent for an audit that wrote none. */
+    plan: seoAuditPlanSchema.optional(),
     articles: z.array(cmoSeoSuggestionSchema),
     pageChanges: z.array(cmoSeoSuggestionSchema),
     /** Pages for searches that name a competitor, for the owner to publish. */

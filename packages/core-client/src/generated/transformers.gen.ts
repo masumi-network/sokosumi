@@ -6761,6 +6761,11 @@ const cmoSeoEvidenceSchemaResponseTransformer = (data: any) => {
     return data;
 };
 
+const cmoSeoImpactSchemaResponseTransformer = (data: any) => {
+    data.changedAt = new Date(data.changedAt);
+    return data;
+};
+
 const cmoChatSeoSuggestionSchemaResponseTransformer = (data: any) => {
     if (data.evidence) {
         data.evidence = data.evidence.map((item: any) => cmoSeoEvidenceSchemaResponseTransformer(item));
@@ -6773,6 +6778,9 @@ const cmoChatSeoSuggestionSchemaResponseTransformer = (data: any) => {
     }
     if (data.verifiedAt) {
         data.verifiedAt = new Date(data.verifiedAt);
+    }
+    if (data.impact) {
+        data.impact = cmoSeoImpactSchemaResponseTransformer(data.impact);
     }
     return data;
 };
@@ -7135,6 +7143,9 @@ const cmoSeoSuggestionSchemaResponseTransformer = (data: any) => {
     }
     if (data.verifiedAt) {
         data.verifiedAt = new Date(data.verifiedAt);
+    }
+    if (data.impact) {
+        data.impact = cmoSeoImpactSchemaResponseTransformer(data.impact);
     }
     return data;
 };

@@ -20320,6 +20320,7 @@ export type CmoChatSeoSuggestion = {
     createdAt?: Date;
     doneAt?: Date | null;
     verifiedAt?: Date | null;
+    impact?: CmoSeoImpact;
     /**
      * Whether Cuso has already written a full article draft for this suggestion. Included in the slim projection.
      */
@@ -20333,6 +20334,13 @@ export type CmoSeoEvidence = {
     value: string;
     source: 'keyword_research' | 'search_console' | 'weekly_audit';
     observedAt: Date;
+};
+
+export type CmoSeoImpact = {
+    state: 'waiting' | 'up' | 'down' | 'no_effect' | 'not_measurable';
+    changedAt: Date;
+    windowStart: string | null;
+    windowEnd: string | null;
 };
 
 export type CmoPictures = {
@@ -20772,6 +20780,11 @@ export type CmoSeo = {
     audit: CmoSeoAudit;
     googleAuditAccess?: CmoAuditAccess;
     searchConsole: CmoSearchConsole;
+    brandClicks?: {
+        brand: number;
+        other: number;
+    };
+    plan?: SeoAuditPlan;
     articles: Array<CmoSeoSuggestion>;
     pageChanges: Array<CmoSeoSuggestion>;
     landingPages: Array<CmoSeoSuggestion>;
@@ -20887,6 +20900,7 @@ export type CmoSeoSuggestion = {
     createdAt: Date;
     doneAt: Date | null;
     verifiedAt: Date | null;
+    impact?: CmoSeoImpact;
 };
 
 export type CmoKeywordSearch = {

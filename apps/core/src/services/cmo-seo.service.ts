@@ -36,6 +36,7 @@ import {
   pageCarriesText,
   readCmoSeoAudit,
 } from "./cmo-seo-audit.service";
+import { cmoBrandClicks, cmoSeoImpacts, cmoSeoPlan } from "./cmo-seo-briefing";
 import { cmoSeoMarket } from "./cmo-seo-market";
 import {
   normalizeKeyword,
@@ -595,8 +596,8 @@ export async function readCmoSeo(
   const [
     market,
     audit,
-    [searchConsole, site],
-    suggestions,
+    [searchConsole, site, brandClicks],
+    [suggestions, impacts, plan],
     searches,
     left,
     googleAuditAccess,
@@ -608,15 +609,21 @@ export async function readCmoSeo(
         [
           searchConsole,
           await siteSearchesFor(cuso.projectId, latestAudit),
+          await cmoBrandClicks(cuso.projectId, await latestAudit),
         ] as const,
     ),
     latestAudit.then(async (latest) => {
       await seedAuditPageChanges(cuso.projectId, latest);
-      return prisma.projectSeoSuggestion.findMany({
+      const rows = await prisma.projectSeoSuggestion.findMany({
         where: { projectId: cuso.projectId, status: { not: "dismissed" } },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: 100,
       });
+      const impacts = await cmoSeoImpacts(
+        cuso.projectId,
+        rows.flatMap((row) => (row.doneAt ? [row.id] : [])),
+      );
+      return [rows, impacts, cmoSeoPlan(latest)] as const;
     }),
     recentKeywordSearches(cuso.projectId, KEYWORD_SEARCHES_SHOWN),
     keywordSearchesLeft(cuso.projectId, now),
@@ -626,7 +633,10 @@ export async function readCmoSeo(
         )
       : undefined,
   ]);
-  const all = suggestions.map(toSuggestion);
+  const all = suggestions.map((row) => ({
+    ...toSuggestion(row),
+    impact: impacts.get(row.id),
+  }));
   return {
     websiteUrl: cuso.websiteUrl,
     countryCode: market.countryCode,
@@ -634,6 +644,8 @@ export async function readCmoSeo(
     audit,
     ...(googleAuditAccess && { googleAuditAccess }),
     searchConsole,
+    ...(brandClicks && { brandClicks }),
+    ...(plan && { plan }),
     articles: all.filter((item) => item.kind === "article"),
     pageChanges: all.filter((item) => item.kind === "page_change"),
     landingPages: all.filter((item) => item.kind === "landing_page"),

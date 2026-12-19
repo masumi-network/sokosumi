@@ -86523,6 +86523,9 @@ export const CmoChatSeoSuggestionSchema = {
             ],
             format: 'date-time'
         },
+        impact: {
+            $ref: '#/components/schemas/CmoSeoImpact'
+        },
         hasDraft: {
             type: 'boolean',
             description: 'Whether Cuso has already written a full article draft for this suggestion. Included in the slim projection.'
@@ -86592,6 +86595,48 @@ export const CmoSeoEvidenceSchema = {
         'value',
         'source',
         'observedAt'
+    ]
+} as const;
+
+export const CmoSeoImpactSchema = {
+    type: 'object',
+    properties: {
+        state: {
+            type: 'string',
+            enum: [
+                'waiting',
+                'up',
+                'down',
+                'no_effect',
+                'not_measurable'
+            ]
+        },
+        changedAt: {
+            type: 'string',
+            format: 'date-time'
+        },
+        windowStart: {
+            type: [
+                'string',
+                'null'
+            ],
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            example: '2026-11-27'
+        },
+        windowEnd: {
+            type: [
+                'string',
+                'null'
+            ],
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            example: '2026-11-27'
+        }
+    },
+    required: [
+        'state',
+        'changedAt',
+        'windowStart',
+        'windowEnd'
     ]
 } as const;
 
@@ -88253,6 +88298,24 @@ export const CmoSeoSchema = {
         searchConsole: {
             $ref: '#/components/schemas/CmoSearchConsole'
         },
+        brandClicks: {
+            type: 'object',
+            properties: {
+                brand: {
+                    type: 'integer'
+                },
+                other: {
+                    type: 'integer'
+                }
+            },
+            required: [
+                'brand',
+                'other'
+            ]
+        },
+        plan: {
+            $ref: '#/components/schemas/SeoAuditPlan'
+        },
         articles: {
             type: 'array',
             items: {
@@ -88810,6 +88873,9 @@ export const CmoSeoSuggestionSchema = {
                 'null'
             ],
             format: 'date-time'
+        },
+        impact: {
+            $ref: '#/components/schemas/CmoSeoImpact'
         }
     },
     required: [
