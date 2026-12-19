@@ -14,6 +14,7 @@ import { HOLDER_CLASS } from "@/components/ui/holder-surface";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { useLocationReplace } from "@/hooks/effects/use-location-replace";
+import { useResumeOrganizationHandoff } from "@/hooks/effects/use-resume-organization-handoff";
 import { WorkspaceGateErrorCode } from "@/lib/actions/errors/error-codes/workspace-gate";
 import { createPersonalWorkspaceAction } from "@/lib/actions/workspace-gate/action";
 import { activateOrganizationWorkspace } from "@/lib/activate-organization-workspace";
@@ -34,6 +35,11 @@ interface IdentityOnboardingFormProps {
   /** False when sign-up already gave a valid first and last name. */
   askName: boolean;
   workspaceReady: boolean;
+  /**
+   * The organization to activate on arrival: the workspace is ready but the
+   * session has none in scope, so setup's handoff never ran.
+   */
+  resumeOrganizationId?: string | null;
   /** Where setup ends: a sanitized same-origin path. */
   returnUrl: string;
 }
@@ -44,18 +50,28 @@ export function IdentityOnboardingForm({
   initialLastName,
   askName,
   workspaceReady,
+  resumeOrganizationId = null,
   returnUrl,
 }: IdentityOnboardingFormProps) {
   const t = useTranslations("WorkspaceGate.Identity");
+  const tGate = useTranslations("WorkspaceGate");
   const tSchema = useTranslations("Library.Auth.Schema");
   const [choice, setChoice] = useState<WorkspaceChoice>("personal");
   const [wizardOpen, setWizardOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  // An organization activation that failed twice. Leaving would loop: the
+  // app sends a session with no workspace back here. Setup offers a retry.
+  const [failedOrganizationId, setFailedOrganizationId] = useState<
+    string | null
+  >(null);
   const leavingGateRef = useRef(false);
   // Only someone who gets their first workspace here is offered the
-  // assistant; a visit to an already-ready gate goes straight on.
+  // assistant; a visit to an already-ready gate goes straight on. A resumed
+  // handoff is the first workspace, so it is offered too.
   const [leaveUrl] = useState(() =>
-    workspaceReady ? returnUrl : setupAssistantPath(returnUrl),
+    workspaceReady && !resumeOrganizationId
+      ? returnUrl
+      : setupAssistantPath(returnUrl),
   );
 
   const form = useForm<FirstAndLastNameFormType>({
@@ -75,7 +91,23 @@ export function IdentityOnboardingForm({
   }, [leaveUrl]);
 
   useLocationReplace(
-    workspaceReady && !wizardOpen && !leavingGateRef.current ? leaveUrl : null,
+    workspaceReady &&
+      !resumeOrganizationId &&
+      failedOrganizationId === null &&
+      !wizardOpen &&
+      !leavingGateRef.current
+      ? leaveUrl
+      : null,
+  );
+  // Not while the wizard is open or a leave is under way: readiness can
+  // change mid-wizard, and the wizard hands its organization over itself.
+  useResumeOrganizationHandoff(
+    wizardOpen || submitting || failedOrganizationId !== null
+      ? null
+      : resumeOrganizationId,
+    (organizationId) => {
+      void leaveGateAfterWorkspace(organizationId);
+    },
   );
 
   async function leaveGateAfterWorkspace(organizationId: string | null) {
@@ -99,7 +131,11 @@ export function IdentityOnboardingForm({
             "Identity onboarding organization activation retry failed",
             retryError,
           );
-          toast.error(t("organizationActivateError"));
+          leavingGateRef.current = false;
+          setSubmitting(false);
+          setWizardOpen(false);
+          setFailedOrganizationId(organizationId);
+          return;
         }
       }
     }
@@ -182,10 +218,27 @@ export function IdentityOnboardingForm({
   const { isSubmitting } = form.formState;
   const busy = submitting || isSubmitting;
 
-  const showIdentityFields = !workspaceReady;
+  // The organization exists once its activation fails: offer the retry.
+  const showIdentityFields = !workspaceReady && failedOrganizationId === null;
+
+  // One live region for the whole recovery, so a retry's progress and its
+  // failure are both announced; it is empty until an activation fails.
+  const recoveryStatus =
+    failedOrganizationId === null
+      ? ""
+      : submitting
+        ? t("organizationActivating")
+        : t("organizationActivateError");
 
   return (
     <>
+      <p
+        role="status"
+        className="text-muted-foreground text-center text-sm empty:sr-only"
+        data-testid="workspace-gate-recovery-status"
+      >
+        {recoveryStatus}
+      </p>
       {showIdentityFields ? (
         <Form {...form}>
           <form
@@ -292,12 +345,20 @@ export function IdentityOnboardingForm({
           </form>
         </Form>
       ) : (
-        <div
-          className="flex justify-center py-6"
-          data-testid="workspace-gate-leaving"
-        >
-          <Loader2 className="size-4 animate-spin motion-reduce:animate-pulse" />
-        </div>
+        <GateLeaving
+          retry={
+            failedOrganizationId === null
+              ? null
+              : {
+                  label: tGate("retry"),
+                  loading: submitting,
+                  // Stays mounted through the retry, so focus stays on it.
+                  onClick: () => {
+                    void leaveGateAfterWorkspace(failedOrganizationId);
+                  },
+                }
+          }
+        />
       )}
       <CreateOrganizationWizard
         open={wizardOpen}
@@ -307,5 +368,32 @@ export function IdentityOnboardingForm({
         }}
       />
     </>
+  );
+}
+
+/** Setup on its way out, or the retry after an activation that failed. */
+function GateLeaving({
+  retry,
+}: {
+  retry: { label: string; loading: boolean; onClick: () => void } | null;
+}) {
+  return (
+    <div
+      className="flex justify-center py-6"
+      data-testid="workspace-gate-leaving"
+    >
+      {retry === null ? (
+        <Loader2 className="size-4 animate-spin motion-reduce:animate-pulse" />
+      ) : (
+        <Button
+          type="button"
+          variant="primary"
+          loading={retry.loading}
+          onClick={retry.onClick}
+        >
+          {retry.label}
+        </Button>
+      )}
+    </div>
   );
 }

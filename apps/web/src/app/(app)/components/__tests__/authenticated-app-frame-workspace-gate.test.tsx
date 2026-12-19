@@ -268,6 +268,30 @@ describe("AuthenticatedAppFrame workspace gate", () => {
     ).rejects.toThrow("REDIRECT:/setup");
   });
 
+  it("sends a session with no workspace in scope back to setup to activate its organization", async () => {
+    // No active organization and no Personal workspace: every Core read would
+    // answer 403 (a reload before setup's handoff).
+    getRequestPathMock.mockResolvedValue("/personal-assistant");
+    const { workspaces } = await getMyWorkspacesMock();
+    getMyWorkspacesMock.mockResolvedValue({
+      workspaces: workspaces.filter(
+        ({ kind }: { kind: string }) => kind === "organization",
+      ),
+      pendingInvitationCount: 0,
+    });
+
+    const { default: AuthenticatedAppFrame } = await import(
+      "../authenticated-app-frame"
+    );
+
+    await expect(
+      AuthenticatedAppFrame({ children: <div>app</div> }),
+    ).rejects.toThrow("REDIRECT:");
+    expect(redirectMock).toHaveBeenCalledWith(
+      "/setup?next=%2Fpersonal-assistant",
+    );
+  });
+
   it("allows ready users through to the app chrome", async () => {
     const { default: AuthenticatedAppFrame } = await import(
       "../authenticated-app-frame"
