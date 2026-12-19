@@ -166,16 +166,12 @@ vi.mock("./markdown-editor", () => ({
       onChange,
       id,
       placeholder,
-      onAttachClick,
-      attachLabel,
       mentions,
     }: {
       value: string;
       onChange: (value: string) => void;
       id: string;
       placeholder: string;
-      onAttachClick?: () => void;
-      attachLabel?: string;
       mentions?: Record<string, { value: string }>;
     },
     ref,
@@ -184,7 +180,6 @@ vi.mock("./markdown-editor", () => ({
       value,
       id,
       placeholder,
-      attachLabel,
       mentions,
     });
 
@@ -204,11 +199,6 @@ vi.mock("./markdown-editor", () => ({
           value={value}
           onChange={(event) => onChange(event.target.value)}
         />
-        {onAttachClick ? (
-          <button type="button" onClick={onAttachClick}>
-            {attachLabel ?? "Attach"}
-          </button>
-        ) : null}
       </div>
     );
   }),

@@ -142,10 +142,13 @@ export function seoRunDays(
       reviewDismissals: workspace.reviewDismissals ?? [],
     };
     for (const entry of days.values()) {
+      // Core's per-run actionsCount reflects that observation's own actions; workspace.actions moves recurring
+      // actions forward to the newest observation, so only fall back when Core did not supply a count.
+      if (entry.actions !== null || entry.pageCheckOnly) continue;
       const obs = entry.check
         ? workspace.observations.find((item) => item.id === entry.check)
         : undefined;
-      if (obs && !entry.pageCheckOnly) {
+      if (obs) {
         entry.actions = seoObservationActionCount(actionCtx, obs);
       }
     }

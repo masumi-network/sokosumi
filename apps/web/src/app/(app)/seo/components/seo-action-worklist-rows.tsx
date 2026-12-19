@@ -18,7 +18,10 @@ import {
   type SeoActionBucket,
   type SeoIssueSeverity,
 } from "./seo-overview-model";
-import type { SeoPlanPriority } from "./seo-plan-message-model";
+import type {
+  SeoPlanPriority,
+  seoActionHeldReason,
+} from "./seo-plan-message-model";
 import { SeoPropertyPageFacts } from "./seo-property-page-discovery";
 import { seoReviewDismissals } from "./seo-review-dismissals";
 import {
@@ -84,7 +87,7 @@ export function SeoWorklistRow({
   /** The worker's rating of the plan step the action belongs to; null where the plan rated none. */
   priority?: SeoPlanPriority | null;
   /** The worker's reason for leaving the action's focus area out of the plan for now; null where it gave none. */
-  heldReason?: string | null;
+  heldReason?: ReturnType<typeof seoActionHeldReason>;
   recommendedTest?: boolean;
   rail: string;
   model: SeoWorkspaceModel;
@@ -180,7 +183,12 @@ export function SeoWorklistRow({
               ),
               // Why the plan does not hold the action: the worker's own reason opens on the label.
               !dismissed && heldReason
-                ? tip(t("actions.heldArea"), heldReason)
+                ? heldReason.kind === "area"
+                  ? tip(t("actions.heldArea"), heldReason.why)
+                  : tip(
+                      t("actions.heldLater"),
+                      t("actions.heldLaterHint", { count: heldReason.steps }),
+                    )
                 : null,
               // Once a Task exists its state counts more than the effort.
               !dismissed &&

@@ -1012,16 +1012,12 @@ export interface LoadAppOptions {
  */
 export async function loadApp(
   projectId: string,
-  options?: string | LoadAppOptions,
+  opts: LoadAppOptions = {},
 ): Promise<{
   overview: PolledOverview | null;
   messages?: CusoMessage[];
   work?: ChatWork[];
 }> {
-  const opts: LoadAppOptions =
-    typeof options === "string"
-      ? { calendarRevision: options, view: "chat" }
-      : (options ?? { view: "chat" });
   const view = opts.view ?? "chat";
   const wantChat = view === "chat";
   const wantMessages = view === "chat" || view === "brain";

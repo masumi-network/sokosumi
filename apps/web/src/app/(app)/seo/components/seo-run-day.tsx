@@ -97,10 +97,8 @@ export function SeoRunDayHover({
   const digest = seoStopDigest(nodes);
   const newest = digest.newestCheck;
   const result = newest ? seoNodeResult(workspace, newest) : null;
-  const actionsCount = seoObservationActionCount(
-    workspace,
-    newest?.observation,
-  );
+  const actionsCount =
+    actions ?? seoObservationActionCount(workspace, newest?.observation);
   const coverage = newest?.observation?.coverage;
   const hasDetails = nodes.length > 0 || hasComparison;
   const headlineText = (() => {

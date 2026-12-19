@@ -797,7 +797,9 @@ describe("the app's poll", () => {
       response: { status: 200 },
     });
 
-    const next = await loadApp("project-1", first.overview?.monthRevision);
+    const next = await loadApp("project-1", {
+      calendarRevision: first.overview?.monthRevision,
+    });
 
     expect(next.overview?.approvedStrategy).toEqual(rewritten);
     expect(next.overview?.monthRevision).toBe("cal-r2");
