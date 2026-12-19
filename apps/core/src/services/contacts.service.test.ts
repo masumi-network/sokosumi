@@ -143,7 +143,7 @@ describe("contactFilterWhere", () => {
       ],
     });
     const sql = sqlOf(queryRaw.mock.calls.at(-1)?.[0]);
-    expect(sql).toContain('unaccent("location") ILIKE unaccent(');
+    expect(sql).toContain('public.unaccent("location") ILIKE public.unaccent(');
     expect(sql).toContain('"location" NOT ILIKE');
     expect(sql).toContain('"mergedIntoId" IS NULL');
   });

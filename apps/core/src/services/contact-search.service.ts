@@ -89,8 +89,8 @@ export async function rankContacts(
         { contactId: string; method: string; rank: number }[]
       >`
         WITH q AS (
-          SELECT lower(unaccent(${query})) AS text,
-            websearch_to_tsquery('simple', lower(unaccent(${query}))) AS tsq
+          SELECT lower(public.unaccent(${query})) AS text,
+            websearch_to_tsquery('simple', lower(public.unaccent(${query}))) AS tsq
         ),
         base AS NOT MATERIALIZED (${base}),
         words AS (
@@ -103,10 +103,10 @@ export async function rankContacts(
         ),
         parts AS (
           SELECT b."contactId", row_number() OVER (
-            ORDER BY word_similarity(q.text, b."document") DESC, b."contactId"
+            ORDER BY public.word_similarity(q.text, b."document") DESC, b."contactId"
           ) AS rank
           FROM base b, q
-          WHERE q.text <% b."document"
+          WHERE q.text OPERATOR(public.<%) b."document"
           ORDER BY rank LIMIT ${perMethod}
         )
         SELECT "contactId"::text AS "contactId", 'words' AS method, rank::int AS rank FROM words
@@ -123,10 +123,10 @@ export async function rankContacts(
         >`
           WITH base AS NOT MATERIALIZED (${base}),
           near AS (
-            SELECT b."contactId", 1 - (b."embedding" <=> ${vector}::vector) AS similarity
+            SELECT b."contactId", 1 - (b."embedding" OPERATOR(public.<=>) ${vector}::public.vector) AS similarity
             FROM base b
             WHERE b."embedding" IS NOT NULL
-            ORDER BY b."embedding" <=> ${vector}::vector
+            ORDER BY b."embedding" OPERATOR(public.<=>) ${vector}::public.vector
             LIMIT ${perMethod}
           ),
           kept AS (
@@ -226,7 +226,7 @@ export async function embedStaleContacts(
     // One statement per batch; a document changed meanwhile stays stale.
     embedded += await prisma.$executeRaw`
       UPDATE ${sharedTable("contact_search")} cs
-      SET "embedding" = v.vector::vector, "embeddedHash" = v.hash
+      SET "embedding" = v.vector::public.vector, "embeddedHash" = v.hash
       FROM unnest(
         ${done.map((row) => row.contactId)}::uuid[],
         ${done.map((row) => row.vector)}::text[],

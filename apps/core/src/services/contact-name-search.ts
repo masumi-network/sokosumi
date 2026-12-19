@@ -75,7 +75,7 @@ async function locationSearchWhere(
     SELECT DISTINCT "location" FROM ${sharedTable("contact")}
     WHERE "workspaceId" = ${workspaceId}::uuid
       AND "mergedIntoId" IS NULL
-      AND unaccent("location") ILIKE unaccent(${pattern}) ESCAPE '\\'
+      AND public.unaccent("location") ILIKE public.unaccent(${pattern}) ESCAPE '\\'
       AND "location" NOT ILIKE ${pattern} ESCAPE '\\'
     LIMIT ${maxFilterIds + 1}`);
   const plain: Prisma.ContactWhereInput = {
