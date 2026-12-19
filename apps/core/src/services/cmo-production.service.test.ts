@@ -222,6 +222,7 @@ vi.mock("@/services/cmo-industry.service", async (importOriginal) => ({
 }));
 
 import { cmoPostMediaProblem } from "@/helpers/cmo-post-plan";
+import { scheduleCmoIndustry } from "./cmo-industry.service";
 import {
   advanceCmoProduction,
   type CmoPiece,
@@ -246,6 +247,7 @@ import {
   retryOwedCmoScopes,
   syncCmoProduction,
 } from "./cmo-production.service";
+import { resumeCmoMonthFinishes } from "./cmo-strategy.service";
 
 const NOW = new Date("2026-11-02T08:00:00Z");
 
@@ -2994,13 +2996,49 @@ describe("syncCmoProduction", () => {
     );
   });
 
+  it("advances every Cuso's month before any other step, on the invocation's clock", async () => {
+    const order: string[] = [];
+    const hire = (sokoBotId: string) => ({
+      ...(cuso([post({ draft: "Done." })]) as object),
+      sokoBotId,
+    });
+    listCusos.mockResolvedValue([hire("bot-1"), hire("bot-2")]);
+    scheduleUpdateMany.mockImplementation(async () => {
+      order.push("rhythms");
+      return { count: 0 };
+    });
+    advanceMedia.mockImplementation(async (context) => {
+      order.push(`month:${context.harnessChain?.startedAtMs}`);
+    });
+    vi.mocked(resumeCmoMonthFinishes).mockImplementationOnce(async () => {
+      order.push("finishes");
+      return 0;
+    });
+    vi.mocked(scheduleCmoIndustry).mockImplementationOnce(async () => {
+      order.push("industry");
+    });
+
+    await syncCmoProduction(() => true, NOW, 1_234);
+
+    // A short video starts only in the sync's first 80 s, so nothing that
+    // can take minutes runs before a Cuso's month.
+    expect(order).toEqual([
+      "month:1234",
+      "month:1234",
+      "finishes",
+      "industry",
+      "rhythms",
+      "rhythms",
+    ]);
+  });
+
   it("logs each Cuso it skipped as its own event, without the error text", async () => {
     const warnings = expectCoreLogWhys(
       "warn",
       "CMO production sync skipped a Cuso",
       [
-        "Advancing this Cuso's production threw",
-        "Advancing this Cuso's production threw",
+        "Advancing this Cuso's production or one of its sync steps threw",
+        "Advancing this Cuso's production or one of its sync steps threw",
       ],
     );
     const hire = (sokoBotId: string) => ({

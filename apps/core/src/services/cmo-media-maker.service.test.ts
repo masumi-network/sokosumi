@@ -249,6 +249,7 @@ vi.mock("@vercel/blob", () => ({
 }));
 
 import { coreEvlogMiddleware } from "@/lib/evlog";
+import { enterShortVideoRun } from "@/lib/heavy-work";
 import { VIDEO_REVIEW_FAILED } from "@/lib/image-studio/talking-video";
 import {
   type CmoBrandVideo,
@@ -6253,6 +6254,16 @@ describe("a cmo-v11 picture", () => {
         lambdaBudgetMs: 680_000,
       });
       expect(createShortVideoJob).not.toHaveBeenCalled();
+
+      // Two runs of other Projects already encode in this instance.
+      const others = [enterShortVideoRun(), enterShortVideoRun()];
+      await run({
+        startedAtMs: Date.now(),
+        localJobsStarted: 0,
+        lambdaBudgetMs: 680_000,
+      });
+      expect(createShortVideoJob).not.toHaveBeenCalled();
+      for (const leave of others) leave();
 
       // A fresh sync starts one, for the post that goes out first.
       await run({

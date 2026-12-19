@@ -53,6 +53,7 @@ import prisma from "@/lib/db/prisma";
 import { readDesignMdContent } from "@/lib/design-md-blob";
 import { isEvalProjectNow } from "@/lib/evals/eval-lane-lookup";
 import { recordCoreWarning } from "@/lib/evlog";
+import { shortVideoRunsHere } from "@/lib/heavy-work";
 import { renderStudioPng } from "@/lib/image-studio/brand-overlay";
 import { imageModel } from "@/lib/image-studio/catalog";
 import {
@@ -3549,6 +3550,12 @@ export async function advanceCmoMedia(
             (harnessChain.lambdaBudgetMs ?? CREATIVE_HARNESS_LAMBDA_BUDGET_MS) -
             (Date.now() - harnessChain.startedAtMs);
           if (remainingLambdaBudgetMs < SHORT_VIDEO_HARNESS_MIN_BUDGET_MS)
+            continue;
+          // Across Projects: the next sync gives the rest their turn.
+          if (
+            shortVideoRunsHere() >=
+            LIMITS.CMO_SHORT_VIDEO_HARNESS_RUNS_PER_INSTANCE
+          )
             continue;
         }
         const startKey = jobKey(

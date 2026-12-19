@@ -94,6 +94,14 @@ export const LIMITS = {
    */
   CMO_CREATIVE_HARNESS_CONCURRENT_JOBS: 2,
   /**
+   * Short Video Harness runs one instance may run at once, across Projects.
+   * Each encodes with FFmpeg in the instance and holds its clips in memory;
+   * a sync starts one per Project, so eight Projects would run eight. Two is
+   * the most seen side by side without a memory kill (Dec 17 to 19, 2026),
+   * kept until a run measures their peak together.
+   */
+  CMO_SHORT_VIDEO_HARNESS_RUNS_PER_INSTANCE: 2,
+  /**
    * Max serialized local-Chromium creative harness jobs started within a single
    * serverless invocation chain (when `CMO_CREATIVE_RENDER_SNAPSHOT_ID` is unset)
    * so `waitUntil` nudges never outlive Vercel's 300s `maxDuration`.

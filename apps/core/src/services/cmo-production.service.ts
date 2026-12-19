@@ -2718,8 +2718,34 @@ function syncStepFailed<T>(fallback: T, step: string): (error: unknown) => T {
 export async function syncCmoProduction(
   shouldContinue: () => boolean = () => true,
   now: Date = new Date(),
+  syncStartedAtMs: number = Date.now(),
 ): Promise<{ checked: number; skipped: number }> {
-  const syncStartedAtMs = Date.now();
+  const hires = cmoSyncOrder(await listCusosWithApprovedStrategy(), now);
+  // Every Cuso's production pass comes first, before any other step: a Short
+  // Video Harness run starts only where its 600 s fit in the sync's 680, so
+  // in the sync's first 80 s. A pass only starts jobs, which run in the
+  // background; the steps after it can take minutes (2026-12-18 20:44, one
+  // sync ran into its 275 s deadline).
+  const advanced: Cuso[] = [];
+  let skipped = 0;
+  for (const cuso of hires) {
+    if (!shouldContinue()) break;
+    try {
+      await serializeCmoPass(cuso.sokoBotId, async () => {
+        await advanceCmoProduction(cuso, undefined, {
+          harnessChain: {
+            startedAtMs: syncStartedAtMs,
+            localJobsStarted: 0,
+            lambdaBudgetMs: CREATIVE_HARNESS_SYNC_LAMBDA_BUDGET_MS,
+          },
+        });
+      });
+      advanced.push(cuso);
+    } catch (error) {
+      skipped += 1;
+      cusoSkipped(cuso, error);
+    }
+  }
   await pauseSeoAuditsOfEndedCusos();
   // A hiring strategy left short gets its next finish turn (or its fit).
   await import("@/services/cmo-strategy.service")
@@ -2729,7 +2755,6 @@ export async function syncCmoProduction(
   await import("@/services/cmo-apply-changes.service")
     .then(({ recoverStaleCmoApplies }) => recoverStaleCmoApplies(now))
     .catch(syncStepFailed(undefined, "stale_applies"));
-  const hires = cmoSyncOrder(await listCusosWithApprovedStrategy(), now);
   // In the background from the start, so it has the whole run; one browser
   // a sync, so the site's pages wait for a sync without a brand capture.
   const capturing = await scheduleMissingCmoBrandIndex(hires).catch(
@@ -2744,20 +2769,10 @@ export async function syncCmoProduction(
     syncStepFailed(undefined, "industry"),
   );
   let checked = 0;
-  let skipped = 0;
-  for (const cuso of hires) {
+  for (const cuso of advanced) {
     if (!shouldContinue()) break;
     try {
       await keepCmoRhythmsWithRunner(cuso);
-      await serializeCmoPass(cuso.sokoBotId, async () => {
-        await advanceCmoProduction(cuso, undefined, {
-          harnessChain: {
-            startedAtMs: syncStartedAtMs,
-            localJobsStarted: 0,
-            lambdaBudgetMs: CREATIVE_HARNESS_SYNC_LAMBDA_BUDGET_MS,
-          },
-        });
-      });
       await retryOwedCmoScopes(cuso, now.getTime());
       await keepCmoSeo(cuso, now);
       await keepCmoCompetitors(cuso, now);
@@ -2776,17 +2791,21 @@ export async function syncCmoProduction(
       checked += 1;
     } catch (error) {
       skipped += 1;
-      // One event per Cuso skipped; the error can quote the plan or a prompt.
-      recordCoreWarning(
-        { operation: "cmo_production_sync", sokoBot: { id: cuso.sokoBotId } },
-        {
-          message: "CMO production sync skipped a Cuso",
-          why: "Advancing this Cuso's production threw",
-          fix: "The next sync tries again. If it repeats, look up the error name and code under failure.",
-        },
-        { failure: messageSafeErrorFields(error) },
-      );
+      cusoSkipped(cuso, error);
     }
   }
   return { checked, skipped };
+}
+
+/** One event per Cuso skipped; the error can quote the plan or a prompt. */
+function cusoSkipped(cuso: Cuso, error: unknown): void {
+  recordCoreWarning(
+    { operation: "cmo_production_sync", sokoBot: { id: cuso.sokoBotId } },
+    {
+      message: "CMO production sync skipped a Cuso",
+      why: "Advancing this Cuso's production or one of its sync steps threw",
+      fix: "The next sync tries again. If it repeats, look up the error name and code under failure.",
+    },
+    { failure: messageSafeErrorFields(error) },
+  );
 }
