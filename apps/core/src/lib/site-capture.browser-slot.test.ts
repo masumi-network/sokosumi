@@ -117,7 +117,8 @@ describe("the instance's one browser", () => {
         }),
     );
     const controller = new AbortController();
-    const starting = withBrowser(async () => "never", {
+    const lateWork = vi.fn(async () => "never");
+    const starting = withBrowser(lateWork, {
       signal: controller.signal,
     });
     await vi.waitFor(() => expect(launch).toHaveBeenCalledOnce());
@@ -133,6 +134,8 @@ describe("the instance's one browser", () => {
     await expect(next).resolves.toBe("next");
     expect(browsers[0]!.close).toHaveBeenCalled();
     expect(peak).toBe(1);
+    // The caller left at the abort: its work never starts on the late browser.
+    expect(lateWork).not.toHaveBeenCalled();
   });
 
   it("waits out a heavy step, runs inside one without waiting, and keeps settlement and preparation out while it runs", async () => {

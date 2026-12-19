@@ -800,6 +800,7 @@ async function runShortVideoWithRenderer(
   renderer: CreativeRenderer,
   abortSignal: AbortSignal,
   deadlineMs: number,
+  musicLoad?: Promise<Buffer | null>,
 ): Promise<ShortVideoHarnessResult> {
   const runStartedAtMs = Date.now();
   const remainingMs = () => Math.max(0, deadlineMs - Date.now());
@@ -962,11 +963,6 @@ async function runShortVideoWithRenderer(
   let resolvedSentenceTimings:
     | readonly { start: number; end?: number; text: string }[]
     | undefined;
-  // Fails open: a Reel goes on without music, as `ensureBrandMusicBedForProject` does.
-  const musicLoad =
-    input.musicAudio === undefined
-      ? input.loadMusicAudio?.().catch(() => null)
-      : undefined;
   let resolvedMusicAudio: Buffer | null = input.musicAudio ?? null;
   let resolvedTalkingVideo: Buffer | null = input.talkingCharacterVideo ?? null;
   let resolvedTalkingClips: ReadonlyMap<number, Buffer> | undefined;
@@ -2278,17 +2274,30 @@ export async function runShortVideoPieceHarness(
     );
   }
   const abortSignal = composeSignal(timeoutMs, input.signal);
-  if (input.renderer) {
-    return await runShortVideoWithRenderer(
+  let musicLoad: Promise<Buffer | null> | undefined;
+  const run = (renderer: CreativeRenderer) => {
+    // Bought once the run has its renderer; fails open to no music.
+    if (input.musicAudio === undefined)
+      musicLoad = input.loadMusicAudio?.().catch(() => null);
+    return runShortVideoWithRenderer(
       input,
-      input.renderer,
+      renderer,
       abortSignal,
       deadlineMs,
+      musicLoad,
     );
+  };
+  try {
+    return input.renderer
+      ? await run(input.renderer)
+      : await withCreativeRenderer(run, {
+          jobId: input.jobId,
+          signal: abortSignal,
+          timeoutMs,
+        });
+  } finally {
+    // A track bought for a run that failed or was aborted is in the ledger
+    // before the caller records the run's spend.
+    await musicLoad;
   }
-  return await withCreativeRenderer(
-    (renderer) =>
-      runShortVideoWithRenderer(input, renderer, abortSignal, deadlineMs),
-    { jobId: input.jobId, signal: abortSignal, timeoutMs },
-  );
 }

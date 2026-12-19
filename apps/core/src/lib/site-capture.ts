@@ -261,6 +261,9 @@ export async function withBrowser<T>(
   };
   let started = false;
   const run = browser.then((open) => {
+    // Aborted while Chromium started: the caller already left, so its work
+    // must not start after it, outside the slot it gave back.
+    signal?.throwIfAborted();
     started = true;
     return work(open);
   });

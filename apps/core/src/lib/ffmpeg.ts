@@ -8,6 +8,7 @@ import path from "node:path";
 import { gunzipSync } from "node:zlib";
 
 import { getEnv } from "@/config/env";
+import { joinHeavyHold } from "@/lib/heavy-work";
 import { MIN_FREE_TEMP_BYTES, requireTempSpace } from "@/lib/temp-space";
 
 interface PinnedFile {
@@ -119,11 +120,26 @@ export async function runFfmpeg(
     stdin?: AsyncIterable<Uint8Array>;
   },
 ): Promise<void> {
-  const { ensureBundledFontconfig } = await import("@/lib/fontconfig");
-  ensureBundledFontconfig();
-  const binary = await ffmpegBinary();
-  const { stdin } = options;
-  await new Promise<void>((resolve, reject) => {
+  // Inside a heavy step, the process holds the slot until it exits, even when
+  // the step was aborted and released first (`lib/heavy-work.ts`).
+  const leaveHeavy = joinHeavyHold();
+  try {
+    const { ensureBundledFontconfig } = await import("@/lib/fontconfig");
+    ensureBundledFontconfig();
+    const binary = await ffmpegBinary();
+    await runChild(binary, args, options, options.stdin);
+  } finally {
+    leaveHeavy?.();
+  }
+}
+
+function runChild(
+  binary: string,
+  args: string[],
+  options: { cwd: string; timeoutMs: number },
+  stdin: AsyncIterable<Uint8Array> | undefined,
+): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
     const child = spawn(
       binary,
       ["-v", "error", ...(stdin ? [] : ["-nostdin"]), "-y", ...args],

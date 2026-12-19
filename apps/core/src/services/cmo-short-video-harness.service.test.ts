@@ -1397,6 +1397,32 @@ describe("cmo-short-video-harness.service", () => {
     expect(renderShortVideoBeatsMock.mock.calls[0]?.[0].musicAudio).toBe(music);
   });
 
+  it("settles only after a music bed bought for a run that failed early, so its spend is recorded", async () => {
+    const { input } = await shortVideoFixture();
+    let deliverMusic!: () => void;
+    const loadMusicAudio = vi.fn(
+      () =>
+        new Promise<Buffer | null>((resolve) => {
+          deliverMusic = () => resolve(Buffer.from("music"));
+        }),
+    );
+    agentGenerateMock.mockRejectedValueOnce(new Error("agent failed"));
+    let settled = false;
+    const run = runShortVideoPieceHarness({ ...input, loadMusicAudio }).finally(
+      () => {
+        settled = true;
+      },
+    );
+    run.catch(() => undefined);
+    await vi.waitFor(() => expect(loadMusicAudio).toHaveBeenCalledOnce());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(settled).toBe(false);
+
+    deliverMusic();
+    await expect(run).rejects.toThrow();
+    expect(settled).toBe(true);
+  });
+
   it("fails render_short_video loudly when a talking beat has no lip-sync clip instead of rendering a still portrait", async () => {
     const { input, draft } = await shortVideoFixture();
     const prepareAudioAndCharacter = vi.fn().mockResolvedValue({
