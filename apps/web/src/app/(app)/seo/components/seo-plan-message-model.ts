@@ -397,21 +397,24 @@ export function seoPlanStepReasons(
  * Why an action is outside the plan, where the worker said so: the plan left the action's focus area out for
  * now. The text is the worker's own reason for the area. Null for an action a plan step names, and for an
  * area the plan holds or did not weigh.
+ *
+ * An action whose area the plan does hold is later work: the plan's steps come first. It gets the step count.
  */
 export function seoActionHeldReason(
   data: Pick<ProjectSeoWorkspace, "observations" | "findings">,
   action: ProjectSeoAction,
-): string | null {
+): { kind: "area"; why: string } | { kind: "later"; steps: number } | null {
   const plan = data.observations.find(
     (row) => row.id === action.observationId,
   )?.auditPlan;
   if (!plan || plan.steps.some((step) => step.actionIds.includes(action.id)))
     return null;
   const lever = seoActionLever(action, data.findings);
-  return (
-    plan.levers?.find((row) => row.lever === lever && row.status === "not_now")
-      ?.why ?? null
-  );
+  const weighed = plan.levers?.find((row) => row.lever === lever);
+  if (!weighed) return null;
+  return weighed.status === "not_now"
+    ? { kind: "area", why: weighed.why }
+    : { kind: "later", steps: plan.steps.length };
 }
 
 function seoPlanStepTarget(

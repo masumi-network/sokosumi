@@ -107,7 +107,11 @@ export function SeoProductCompetitors({ model }: { model: SeoWorkspaceModel }) {
   return (
     <SeoSection
       title={t("competitors.productTitle")}
-      description={t("competitors.productHelp")}
+      description={t(
+        projectId
+          ? "competitors.productHelp"
+          : "competitors.productHelpNoProject",
+      )}
       strong
       actions={
         matched.length > 0 && canCompareWithAgent ? (

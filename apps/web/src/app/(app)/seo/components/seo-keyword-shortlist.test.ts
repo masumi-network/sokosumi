@@ -2,6 +2,8 @@ import { expect, it } from "vitest";
 import { keywordGroups } from "./seo-keyword-rows-model";
 import {
   assessKeywordIdeas,
+  ideaFilterCounts,
+  offeredIdeaFilters,
   priorityFirst,
   shortlistCause,
 } from "./seo-keyword-shortlist";
@@ -181,4 +183,23 @@ it("shows the SEO bot's decision on an idea and never recomputes it; a check fro
     seasonal.get(ideas.find((g) => g.lead.keyword === "unranked")!.lead.id)
       ?.reason,
   ).toBe("priority");
+});
+
+it("counts the ideas an action already names and offers that filter only when it narrows the list", () => {
+  const rows = [idea("a", 5000), idea("b", 4000), idea("c", 10)];
+  const { ideas } = keywordGroups(rows);
+  const review = assessKeywordIdeas(ideas);
+  const counts = ideaFilterCounts(ideas, review, new Set(["b"]));
+  expect(counts.inActions).toBe(1);
+  expect(counts.all).toBe(3);
+  expect(offeredIdeaFilters(counts)).toContain("inActions");
+  // No action names an idea, or every idea is in one: the filter would change nothing.
+  expect(
+    offeredIdeaFilters(ideaFilterCounts(ideas, review, new Set())),
+  ).not.toContain("inActions");
+  expect(
+    offeredIdeaFilters(
+      ideaFilterCounts(ideas, review, new Set(["a", "b", "c"])),
+    ),
+  ).not.toContain("inActions");
 });
