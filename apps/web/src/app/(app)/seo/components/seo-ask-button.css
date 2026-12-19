@@ -12,7 +12,7 @@
 
 @media (width >= 40rem) {
   :where([data-seo-ask-button]) main[data-app-main] {
-    scroll-padding-block-end: 5rem;
+    scroll-padding-block-end: 5.75rem;
   }
 }
 
