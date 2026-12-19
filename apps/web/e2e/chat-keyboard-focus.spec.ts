@@ -59,11 +59,14 @@ async function send(page: Page, text: string, shownAs = text) {
 }
 
 /** From the composer, Shift+Tab onto the last message's actions button. */
-async function tabToLastMessageActions(page: Page) {
+async function tabToLastMessageActions(page: Page, name: string) {
   await page.getByRole("textbox", { name: "Message #Launch Plans" }).click();
   await page.keyboard.press("Shift+Tab");
   // Phone puts the compact "More composer options" button before the textbox.
-  if ((await focused(page)).name === "More composer options") {
+  if (name === "phone") {
+    await expect(
+      page.getByRole("button", { name: "More composer options" }),
+    ).toBeFocused();
     await page.keyboard.press("Shift+Tab");
   }
 }
@@ -129,26 +132,27 @@ test("room heading, visible row focus and focus kept when a thread closes", asyn
   await send(page, "Checklist lives in the shared drive.");
 
   // A thread with no replies: focus goes back to the message's actions.
-  await tabToLastMessageActions(page);
+  const checklistActions = page
+    .getByRole("article")
+    .filter({ hasText: "Checklist lives in the shared drive." })
+    .getByRole("button", { name: "Message actions" });
+  await tabToLastMessageActions(page, name);
+  await expect(checklistActions).toBeFocused();
   const onActions = await focused(page);
-  expect(onActions.name).toBe("Message actions");
   expect(onActions.focusVisible).toBe(true);
-  expect(onActions.rowText).toMatch(/Checklist lives in the shared drive/);
   expect(onActions.rowMarked, "focused row shows a ring").toBe(true);
 
   await openThreadFromActions(page);
   await closeThread(page);
-  await expect
-    .poll(() => focused(page))
-    .toMatchObject({
-      name: "Message actions",
-      rowText: expect.stringMatching(/Checklist lives in the shared drive/),
-    });
+  await expect(checklistActions).toBeFocused();
 
   // Reply in the first message's thread, then close it.
   // Automatic tags can add stops between the rows, so walk back until
   // the first message's actions button has focus.
-  await tabToLastMessageActions(page);
+  const announcementRow = page
+    .getByRole("article")
+    .filter({ hasText: "announcement post by Friday" });
+  await tabToLastMessageActions(page, name);
   for (let step = 0; step < 12; step++) {
     const now = await focused(page);
     if (
@@ -159,6 +163,9 @@ test("room heading, visible row focus and focus kept when a thread closes", asyn
     }
     await page.keyboard.press("Shift+Tab");
   }
+  await expect(
+    announcementRow.getByRole("button", { name: "Message actions" }),
+  ).toBeFocused();
   await openThreadFromActions(page);
   await page
     .getByRole("textbox", { name: "Reply in thread" })
@@ -171,25 +178,27 @@ test("room heading, visible row focus and focus kept when a thread closes", asyn
     .click();
   // On a phone or tablet the thread covers the room, so the bar is in
   // the page but not on screen until the thread closes.
-  await expect(page.getByRole("button", { name: "1 reply" })).toBeAttached();
+  const replyBar = announcementRow.getByRole("button", { name: "1 reply" });
+  await expect(replyBar).toBeAttached();
   await closeThread(page, "Escape");
+  await expect(replyBar).toBeFocused();
   await expect
     .poll(() => focused(page))
     .toMatchObject({
-      name: "1 reply",
       focusVisible: true,
-      rowText: expect.stringMatching(/announcement post by Friday/),
       ringInsideClip: true,
     });
 
   // Threads, opened with Enter from the header (its menu below md), then
   // Escape at once: focus never moved into the pane.
+  const threadsOpener =
+    name === "phone"
+      ? page.getByRole("button", { name: /^More chat options/ })
+      : page.getByRole("button", { name: /^Threads/ });
+  await threadsOpener.focus();
   if (name === "phone") {
-    await page.getByRole("button", { name: /^More chat options/ }).focus();
     await page.keyboard.press("Enter");
     await page.getByRole("menuitem", { name: "Threads" }).focus();
-  } else {
-    await page.getByRole("button", { name: /^Threads/ }).focus();
   }
   await page.keyboard.press("Enter");
   const closeThreads = page.getByRole("button", { name: "Close threads" });
@@ -200,24 +209,18 @@ test("room heading, visible row focus and focus kept when a thread closes", asyn
   }
   await page.keyboard.press("Escape");
   await expect(closeThreads).toBeHidden();
-  await expect
-    .poll(() => focused(page))
-    .toMatchObject({
-      name: expect.stringMatching(
-        name === "phone" ? /^More chat options/ : /^Threads/,
-      ),
-      focusVisible: true,
-    });
+  await expect(threadsOpener).toBeFocused();
+  await expect.poll(() => focused(page)).toMatchObject({ focusVisible: true });
 
   // Message yourself: its heading leaves the avatar's initials out.
   if (name === "phone") {
     await page.getByRole("link", { name: "Back to chats" }).click();
-    await expect(page).toHaveURL(/\/chat(\/rooms)?$/);
+    // Back to chats navigates to the mobile rooms list at /chat/rooms.
+    await expect(page).toHaveURL(/\/chat\/rooms$/);
   }
   await showChatList(page, name);
-  await page
-    .getByRole("button", { name: /^(Start a message|New direct message)$/ })
-    .click();
+  // With no direct messages yet the sidebar renders "Start a message" instead of "New direct message".
+  await page.getByRole("button", { name: "Start a message" }).click();
   await page.getByRole("button", { name: /Message yourself/ }).click();
   await page.getByRole("button", { name: "Create" }).click();
   await expect(
