@@ -1,3 +1,4 @@
+import { Parser } from "htmlparser2";
 import { isPrismaRecordNotFoundError } from "@/helpers/prisma";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning } from "@/lib/evlog";
@@ -7,9 +8,66 @@ import { normalizeSeoUrl } from "@/services/project-seo-store";
 import { updateSeoSuggestion } from "@/services/seo-impact-record";
 import { latestCmoSeoAudit, pageCarriesText } from "./cmo-seo-audit.service";
 
-/** Whether the page now carries the new text (its title, description or heading included). */
-async function pageShowsText(pageUrl: string, text: string): Promise<boolean> {
-  return (await pageCarriesText(pageUrl, text)) === true;
+/**
+ * One part of a page, each occurrence on its own: the document's title (the
+ * first one, not a drawing's), its description, or each heading.
+ */
+export function pageElementTexts(
+  html: string,
+  element: "title" | "description" | "heading",
+): string[] {
+  const found: string[] = [];
+  let open: string[] | null = null;
+  const wanted = (name: string) =>
+    element === "title"
+      ? name === "title"
+      : element === "heading" && /^h[1-6]$/.test(name);
+  const parser = new Parser(
+    {
+      onopentag(name, attributes) {
+        if (wanted(name) && !open) open = [];
+        if (
+          element === "description" &&
+          name === "meta" &&
+          attributes.name?.toLowerCase() === "description" &&
+          attributes.content
+        )
+          found.push(attributes.content);
+      },
+      ontext(text) {
+        open?.push(text);
+      },
+      onclosetag(name) {
+        if (wanted(name) && open) {
+          found.push(open.join("").trim());
+          open = null;
+        }
+      },
+    },
+    { decodeEntities: true },
+  );
+  parser.write(html);
+  parser.end();
+  return element === "title" ? found.slice(0, 1) : found;
+}
+
+/**
+ * Whether the page now carries the new text, in the part it is for: a new
+ * title that a heading already says is not live yet. Text with no part
+ * named may stand anywhere on the page.
+ */
+async function pageShowsText(
+  pageUrl: string,
+  text: string,
+  element?: "title" | "description" | "heading",
+): Promise<boolean> {
+  return (
+    (await pageCarriesText(
+      pageUrl,
+      text,
+      element ? (html) => pageElementTexts(html, element) : undefined,
+    )) === true
+  );
 }
 
 /**
@@ -17,6 +75,11 @@ async function pageShowsText(pageUrl: string, text: string): Promise<boolean> {
  * checked: an audit's own finding counts as fixed once the audit ran its
  * check on the page and it passed (a check it could not run confirms
  * nothing); a change Cuso wrote counts once its new text is on the page.
+ * A change the owner approved is checked the same way, so one that went
+ * live with nobody marking it done is found: by an audit that ran after the
+ * approval, and for a title, description or heading only in that part of
+ * the page, where the text was not before. It keeps no done time: nobody
+ * knows the day it went live, so its effect is not measured from a guess.
  */
 export async function verifyCmoSeoChanges(cuso: Cuso): Promise<void> {
   const latest = await latestCmoSeoAudit(cuso.projectId);
@@ -25,9 +88,15 @@ export async function verifyCmoSeoChanges(cuso: Cuso): Promise<void> {
     where: {
       projectId: cuso.projectId,
       kind: "page_change",
-      status: "done",
-      doneAt: { lt: latest.observedAt },
-      OR: [{ checkedAt: null }, { checkedAt: { lt: latest.observedAt } }],
+      AND: [
+        {
+          OR: [
+            { status: "done", doneAt: { lt: latest.observedAt } },
+            { status: "approved", updatedAt: { lt: latest.observedAt } },
+          ],
+        },
+        { OR: [{ checkedAt: null }, { checkedAt: { lt: latest.observedAt } }] },
+      ],
     },
   });
   const firing = new Set(
@@ -54,7 +123,24 @@ export async function verifyCmoSeoChanges(cuso: Cuso): Promise<void> {
             return passed.has(key) && !firing.has(key);
           });
       } else if (suggestion.pageUrl && suggestion.newText) {
-        fixed = await pageShowsText(suggestion.pageUrl, suggestion.newText);
+        const { element } = suggestion;
+        // An approved change is only found live where it belongs. One whose
+        // page Core could not read when it was saved names no part: that
+        // one waits for the owner to say it is done.
+        if (suggestion.status !== "approved")
+          fixed = await pageShowsText(suggestion.pageUrl, suggestion.newText);
+        else if (
+          element === "title" ||
+          element === "description" ||
+          element === "heading"
+        )
+          fixed = await pageShowsText(
+            suggestion.pageUrl,
+            suggestion.newText,
+            element,
+          );
+        else if (element === "text")
+          fixed = await pageShowsText(suggestion.pageUrl, suggestion.newText);
       }
     } catch (error) {
       recordCoreWarning(
@@ -73,8 +159,9 @@ export async function verifyCmoSeoChanges(cuso: Cuso): Promise<void> {
       // audit's check that ran meanwhile stands.
       where: {
         id: suggestion.id,
-        status: "done",
+        status: suggestion.status,
         doneAt: suggestion.doneAt,
+        updatedAt: suggestion.updatedAt,
         OR: [{ checkedAt: null }, { checkedAt: { lt: latest.observedAt } }],
       },
       data: {

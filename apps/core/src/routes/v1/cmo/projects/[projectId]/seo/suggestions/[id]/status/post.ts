@@ -17,7 +17,7 @@ const route = createRoute({
   operationId: "setCmoSeoSuggestionStatusForProject",
   tags: ["CMO"],
   description:
-    "Marks a page change or article done (the next weekly audit checks a page change), dismisses it, or opens it again.",
+    "Approves a suggestion, marks it done (the next weekly audit checks a page change), dismisses it, or opens it again.",
   request: {
     params: cmoSeoSuggestionParamsSchema,
     body: {
@@ -40,12 +40,16 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const { userId } = requireUserAuthContext(c.var.authContext);
     const { projectId, id } = c.req.valid("param");
-    const { status } = c.req.valid("json");
+    const { status, newText } = c.req.valid("json");
     return ok(
       c,
-      await setCmoSeoSuggestionStatus({ userId, projectId }, id, status).catch(
-        rethrow,
-      ),
+      await setCmoSeoSuggestionStatus(
+        { userId, projectId },
+        id,
+        status,
+        new Date(),
+        newText,
+      ).catch(rethrow),
     );
   });
 }

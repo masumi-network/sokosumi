@@ -1,4 +1,7 @@
 import { z } from "@hono/zod-openapi";
+import { cmoSiteBuilderSchema } from "./cmo-seo-builder.schema";
+import { seoAuditPlanSchema } from "./seo-audit-plan.schema";
+import { searchConsoleDate } from "./seo-impact.schema";
 
 const at = z.string().datetime();
 
@@ -24,10 +27,25 @@ export const cmoSeoEvidenceSchema = z
   .openapi("CmoSeoEvidence");
 export type CmoSeoEvidence = z.infer<typeof cmoSeoEvidenceSchema>;
 
+/** What a change that went live did, once Google has data for the weeks after it. */
+export const cmoSeoImpactSchema = z
+  .object({
+    /** waiting: the weeks after the change are not complete yet. */
+    /** up, down: the page's clicks moved that way against the rest of the site. */
+    state: z.enum(["waiting", "up", "down", "no_effect", "not_measurable"]),
+    changedAt: at,
+    /** The compared weeks; null until Google has crawled the change. */
+    windowStart: searchConsoleDate.nullable(),
+    windowEnd: searchConsoleDate.nullable(),
+  })
+  .openapi("CmoSeoImpact");
+export type CmoSeoImpact = z.infer<typeof cmoSeoImpactSchema>;
+
 export const cmoSeoSuggestionSchema = z
   .object({
     id: z.string().uuid(),
-    kind: z.enum(["article", "page_change", "landing_page"]),
+    /** idea: something the audit suggests doing off the page, or with no failed check behind it. */
+    kind: z.enum(["article", "page_change", "landing_page", "idea"]),
     source: z.enum(["audit", "cuso"]),
     title: z.string(),
     keyword: z.string().nullable(),
@@ -44,10 +62,13 @@ export const cmoSeoSuggestionSchema = z
       z.object({ text: z.string(), sourceUrl: z.string(), quote: z.string() }),
     ),
     evidence: z.array(cmoSeoEvidenceSchema),
-    status: z.enum(["open", "done", "verified", "dismissed"]),
+    /** approved: the owner said yes, and it is not on the site yet. */
+    status: z.enum(["open", "approved", "done", "verified", "dismissed"]),
     createdAt: at,
     doneAt: at.nullable(),
     verifiedAt: at.nullable(),
+    /** A change marked done whose effect Core tracks. Absent for the rest. */
+    impact: cmoSeoImpactSchema.optional(),
   })
   .openapi("CmoSeoSuggestion");
 export type CmoSeoSuggestion = z.infer<typeof cmoSeoSuggestionSchema>;
@@ -198,6 +219,18 @@ export const cmoSeoSchema = z
         "This member’s active Google authorization for this Project’s CMO audits.",
       ),
     searchConsole: cmoSearchConsoleSchema,
+    /** Clicks on searches that name the brand and on the others, of the searches Search Console names. */
+    brandClicks: z
+      .object({ brand: z.number().int(), other: z.number().int() })
+      .optional(),
+    /** The latest audit's plan. Absent for an audit that wrote none. */
+    plan: seoAuditPlanSchema.optional(),
+    /** Who puts approved changes on the site. Absent from a Core older than it. */
+    siteBuilder: cmoSiteBuilderSchema.optional(),
+    /** Up to three open suggestions to do first, the first one leading. */
+    next: z.array(z.string().uuid()).max(3).optional(),
+    /** The latest audit's ideas. Absent from a Core older than them. */
+    ideas: z.array(cmoSeoSuggestionSchema).optional(),
     articles: z.array(cmoSeoSuggestionSchema),
     pageChanges: z.array(cmoSeoSuggestionSchema),
     /** Pages for searches that name a competitor, for the owner to publish. */
@@ -220,7 +253,13 @@ export const cmoSeoSuggestionParamsSchema = z.object({
 });
 
 export const cmoSeoSuggestionStatusRequestSchema = z
-  .object({ status: z.enum(["open", "done", "dismissed"]) })
+  .object({
+    status: z.enum(["open", "approved", "done", "dismissed"]),
+    newText: z.string().nullable().optional().openapi({
+      description:
+        "With approved: the new text the owner read. Core refuses the approval when the suggestion says something else by now.",
+    }),
+  })
   .strict()
   .openapi("CmoSeoSuggestionStatusRequest");
 

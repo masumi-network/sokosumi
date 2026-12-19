@@ -1390,6 +1390,7 @@ export function CmoApp({
                     <SeoPage
                       timeZone={overview.timeZone}
                       actions={actions}
+                      compose={compose}
                       measurement={overview.measurement}
                       measureError={nav.measureError}
                     />

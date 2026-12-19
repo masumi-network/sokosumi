@@ -7,6 +7,7 @@ import type {
 import { AGENT_NAME } from "./agent";
 import { connectedNetworks } from "./calendar";
 import { planningLine } from "./production";
+import { brandShare } from "./seo-briefing";
 import { isSiteFix, trendLine } from "./seo-next";
 import { strategyApproved } from "./strategy";
 import { dayIn, monthMade, waitingPosts } from "./today";
@@ -218,12 +219,22 @@ export function seoLead(
 ): PageLeadText {
   const latest = seo.audit.latest;
   const { totals, previousTotals } = seo.searchConsole;
-  if (totals)
+  if (totals) {
+    const brand = brandShare(seo);
     return {
       kicker: `SEO · ${hostOf(seo.websiteUrl)} on Google`,
-      title: `${count(totals.clicks, "click", "clicks")} from Google.`,
-      line: trendLine(totals, previousTotals),
+      // Mostly found by name: the count alone would read as a win it is not.
+      ...(brand
+        ? {
+            title: "Most people find you by typing your name.",
+            line: `At least ${brand} in 10 clicks came from searches for your name. ${count(totals.clicks, "click", "clicks")} in all. ${trendLine(totals, previousTotals)}`,
+          }
+        : {
+            title: `${count(totals.clicks, "click", "clicks")} from Google.`,
+            line: trendLine(totals, previousTotals),
+          }),
     };
+  }
   const kicker = latest
     ? `SEO · audit of ${hostOf(seo.websiteUrl)}, ${shortDate(latest.observedAt)}`
     : "SEO";

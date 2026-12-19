@@ -1419,7 +1419,7 @@ describe.skipIf(!enabled)("CMO SEO against PostgreSQL", () => {
 
     // Thirty open suggestions: a new page change is refused, as an article is.
     const open = await prisma.projectSeoSuggestion.count({
-      where: { projectId, status: "open" },
+      where: { projectId, status: "open", kind: { not: "idea" } },
     });
     await prisma.projectSeoSuggestion.createMany({
       data: Array.from({ length: 30 - open }, (_, at) => ({

@@ -16,8 +16,10 @@ const STATUS_WRITE_ATTEMPTS = 3;
 export async function setCmoSeoSuggestionStatus(
   target: CusoTarget,
   id: string,
-  status: "open" | "done" | "dismissed",
+  status: "open" | "approved" | "done" | "dismissed",
   now: Date = new Date(),
+  /** With approved: the new text the owner read. */
+  seenNewText?: string | null,
 ): Promise<CmoSeoSuggestion> {
   const cuso = await requireCuso(target);
   for (let attempt = 1; ; attempt += 1) {
@@ -25,12 +27,35 @@ export async function setCmoSeoSuggestionStatus(
       where: { id, projectId: cuso.projectId },
     });
     if (!row) throw new CmoNotFoundError("Suggestion not found");
+    // Only a change to a page waits on a builder. An approved article could
+    // not be drafted, and Cuso would read an approved landing page as live.
+    if (status === "approved" && row.kind !== "page_change")
+      throw new CmoConflictError("Only a page change can be approved");
+    // Cuso may have rewritten it since the owner's page loaded: a yes only
+    // counts for the wording the owner read, also when another tab already
+    // said yes to the new one.
+    if (
+      status === "approved" &&
+      (row.status === "open" || row.status === "approved") &&
+      (seenNewText ?? null) !== row.newText
+    )
+      throw new CmoConflictError(
+        "The wording changed. Read it again, then approve it.",
+      );
     // A retried request changes nothing: a second done would record a second
     // change. Done on a verified change asks for a new check and records it,
-    // unless a done that won the race was verified since.
+    // unless a done that won the race was verified since. A change found
+    // live while only approved has no done time, so its done is still new.
+    // Approving what is already done changes nothing too: a stale page
+    // would take the done time away.
     if (
       row.status === status ||
-      (attempt > 1 && status === "done" && row.status === "verified")
+      (attempt > 1 &&
+        status === "done" &&
+        row.status === "verified" &&
+        row.doneAt !== null) ||
+      (status === "approved" &&
+        (row.status === "done" || row.status === "verified"))
     )
       return toSuggestion(row);
     try {
@@ -38,7 +63,12 @@ export async function setCmoSeoSuggestionStatus(
         await updateSeoSuggestion({
           // Only from the change read above: of two requests at once, one
           // writes, and a newer done that was verified since is no match.
-          where: { id, status: row.status, doneAt: row.doneAt },
+          where: {
+            id,
+            status: row.status,
+            doneAt: row.doneAt,
+            ...(status === "approved" ? { newText: row.newText } : {}),
+          },
           data: {
             status,
             doneAt: status === "done" ? now : null,

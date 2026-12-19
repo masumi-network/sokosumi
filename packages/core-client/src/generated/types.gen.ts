@@ -18288,6 +18288,20 @@ export type CmoPlan = {
     }>;
 };
 
+export type SharedCmoSeoChanges = {
+    businessName: string;
+    websiteUrl: string;
+    changes: Array<{
+        id: string;
+        title: string;
+        pageUrl: string | null;
+        element: 'title' | 'description' | 'heading' | 'text' | null;
+        currentText: string | null;
+        newText: string | null;
+        note: string | null;
+    }>;
+};
+
 export type PublicSharedResourceResponse = ({
     kind: 'job';
 } & PublicSharedJobResource) | ({
@@ -20315,7 +20329,7 @@ export type CmoChatTable = {
 
 export type CmoChatSeoSuggestion = {
     id: string;
-    kind: 'article' | 'page_change' | 'landing_page';
+    kind: 'article' | 'page_change' | 'landing_page' | 'idea';
     source?: 'audit' | 'cuso';
     title: string;
     keyword: string | null;
@@ -20332,10 +20346,11 @@ export type CmoChatSeoSuggestion = {
         quote: string;
     }>;
     evidence?: Array<CmoSeoEvidence>;
-    status?: 'open' | 'done' | 'verified' | 'dismissed';
+    status?: 'open' | 'approved' | 'done' | 'verified' | 'dismissed';
     createdAt?: Date;
     doneAt?: Date | null;
     verifiedAt?: Date | null;
+    impact?: CmoSeoImpact;
     /**
      * Whether Cuso has already written a full article draft for this suggestion. Included in the slim projection.
      */
@@ -20349,6 +20364,13 @@ export type CmoSeoEvidence = {
     value: string;
     source: 'keyword_research' | 'search_console' | 'weekly_audit';
     observedAt: Date;
+};
+
+export type CmoSeoImpact = {
+    state: 'waiting' | 'up' | 'down' | 'no_effect' | 'not_measurable';
+    changedAt: Date;
+    windowStart: string | null;
+    windowEnd: string | null;
 };
 
 export type CmoPictures = {
@@ -20788,6 +20810,14 @@ export type CmoSeo = {
     audit: CmoSeoAudit;
     googleAuditAccess?: CmoAuditAccess;
     searchConsole: CmoSearchConsole;
+    brandClicks?: {
+        brand: number;
+        other: number;
+    };
+    plan?: SeoAuditPlan;
+    siteBuilder?: CmoSiteBuilder;
+    next?: Array<string>;
+    ideas?: Array<CmoSeoSuggestion>;
     articles: Array<CmoSeoSuggestion>;
     pageChanges: Array<CmoSeoSuggestion>;
     landingPages: Array<CmoSeoSuggestion>;
@@ -20880,9 +20910,16 @@ export type CmoSearchConsole = {
     }>;
 };
 
+export type CmoSiteBuilder = {
+    name: string | null;
+    email: string | null;
+    sentAt: Date | null;
+    shareUrl: string;
+};
+
 export type CmoSeoSuggestion = {
     id: string;
-    kind: 'article' | 'page_change' | 'landing_page';
+    kind: 'article' | 'page_change' | 'landing_page' | 'idea';
     source: 'audit' | 'cuso';
     title: string;
     keyword: string | null;
@@ -20899,10 +20936,11 @@ export type CmoSeoSuggestion = {
         quote: string;
     }>;
     evidence: Array<CmoSeoEvidence>;
-    status: 'open' | 'done' | 'verified' | 'dismissed';
+    status: 'open' | 'approved' | 'done' | 'verified' | 'dismissed';
     createdAt: Date;
     doneAt: Date | null;
     verifiedAt: Date | null;
+    impact?: CmoSeoImpact;
 };
 
 export type CmoKeywordSearch = {
@@ -20926,12 +20964,21 @@ export type CmoKeywordIdea = {
     clicks: number | null;
 };
 
+export type CmoSiteBuilderUpdate = {
+    name: string | null;
+    email: string | null;
+};
+
 export type CmoKeywordSearchRequest = {
     topic: string;
 };
 
 export type CmoSeoSuggestionStatusRequest = {
-    status: 'open' | 'done' | 'dismissed';
+    status: 'open' | 'approved' | 'done' | 'dismissed';
+    /**
+     * With approved: the new text the owner read. Core refuses the approval when the suggestion says something else by now.
+     */
+    newText?: string | null;
 };
 
 export type CmoLandingPageLive = {
@@ -104750,6 +104797,51 @@ export type GetSharedCmoStrategyResponses = {
 
 export type GetSharedCmoStrategyResponse = GetSharedCmoStrategyResponses[keyof GetSharedCmoStrategyResponses];
 
+export type GetSharedCmoSeoChangesData = {
+    body?: never;
+    path: {
+        token: string;
+    };
+    query?: never;
+    url: '/share/cmo-seo-changes/{token}';
+};
+
+export type GetSharedCmoSeoChangesErrors = {
+    /**
+     * Shared changes not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetSharedCmoSeoChangesError = GetSharedCmoSeoChangesErrors[keyof GetSharedCmoSeoChangesErrors];
+
+export type GetSharedCmoSeoChangesResponses = {
+    /**
+     * Approved SEO changes for the site builder
+     */
+    200: {
+        data: SharedCmoSeoChanges;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetSharedCmoSeoChangesResponse = GetSharedCmoSeoChangesResponses[keyof GetSharedCmoSeoChangesResponses];
+
 export type GetShareByTokenData = {
     body?: never;
     path: {
@@ -112067,6 +112159,171 @@ export type GetCmoSeoForProjectResponses = {
 };
 
 export type GetCmoSeoForProjectResponse = GetCmoSeoForProjectResponses[keyof GetCmoSeoForProjectResponses];
+
+export type SetCmoSiteBuilderForProjectData = {
+    body: CmoSiteBuilderUpdate;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/seo/builder';
+};
+
+export type SetCmoSiteBuilderForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type SetCmoSiteBuilderForProjectError = SetCmoSiteBuilderForProjectErrors[keyof SetCmoSiteBuilderForProjectErrors];
+
+export type SetCmoSiteBuilderForProjectResponses = {
+    /**
+     * Site builder saved
+     */
+    200: {
+        data: CmoSiteBuilder;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type SetCmoSiteBuilderForProjectResponse = SetCmoSiteBuilderForProjectResponses[keyof SetCmoSiteBuilderForProjectResponses];
+
+export type SendCmoSeoChangesToBuilderForProjectData = {
+    body?: never;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/seo/builder/send';
+};
+
+export type SendCmoSeoChangesToBuilderForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * No builder email, no approved change, or sent in the last hour
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type SendCmoSeoChangesToBuilderForProjectError = SendCmoSeoChangesToBuilderForProjectErrors[keyof SendCmoSeoChangesToBuilderForProjectErrors];
+
+export type SendCmoSeoChangesToBuilderForProjectResponses = {
+    /**
+     * Sent to the site builder
+     */
+    200: {
+        data: CmoSiteBuilder;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type SendCmoSeoChangesToBuilderForProjectResponse = SendCmoSeoChangesToBuilderForProjectResponses[keyof SendCmoSeoChangesToBuilderForProjectResponses];
 
 export type SetCmoGoogleAuditAccessForProjectData = {
     body: {

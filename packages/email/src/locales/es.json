@@ -405,7 +405,19 @@
       "yourCode": "Tu código",
       "needsYou": "Te toca",
       "monthReady": "Mes listo",
-      "newFromCuso": "Nuevo de Cuso"
+      "newFromCuso": "Nuevo de Cuso",
+      "siteChanges": "Cambios"
+    },
+    "siteBuilder": {
+      "subject": "{businessName}: {changeCount} cambios de texto para el sitio",
+      "subjectOne": "{businessName}: 1 cambio de texto para el sitio",
+      "preview": "Aprobados y listos para el sitio.",
+      "title": "Cambios para el sitio de {businessName}",
+      "body": "{ownerName} aprobó {changeCount} cambios de texto para el sitio de {businessName}. La página detrás del botón muestra cada uno: qué página, el texto que hay ahora y el texto nuevo.",
+      "bodyOne": "{ownerName} aprobó 1 cambio de texto para el sitio de {businessName}. La página detrás del botón muestra qué página, el texto que hay ahora y el texto nuevo.",
+      "ownerFallback": "El propietario",
+      "button": "Abrir los cambios",
+      "footer": "Recibes este correo porque {ownerName} te nombró como la persona que construye el sitio de {businessName}. Responde para contactarle."
     },
     "replyPanel": "<b>Responde a este correo</b> para contestar a Cuso. Tu respuesta aparece en tu chat con él."
   },

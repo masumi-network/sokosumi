@@ -78268,6 +78268,84 @@ export const CmoPlanSchema = {
     ]
 } as const;
 
+export const SharedCmoSeoChangesSchema = {
+    type: 'object',
+    properties: {
+        businessName: {
+            type: 'string'
+        },
+        websiteUrl: {
+            type: 'string'
+        },
+        changes: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    id: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    title: {
+                        type: 'string'
+                    },
+                    pageUrl: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    },
+                    element: {
+                        type: [
+                            'string',
+                            'null'
+                        ],
+                        enum: [
+                            'title',
+                            'description',
+                            'heading',
+                            'text',
+                            null
+                        ]
+                    },
+                    currentText: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    },
+                    newText: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    },
+                    note: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    }
+                },
+                required: [
+                    'id',
+                    'title',
+                    'pageUrl',
+                    'element',
+                    'currentText',
+                    'newText',
+                    'note'
+                ]
+            }
+        }
+    },
+    required: [
+        'businessName',
+        'websiteUrl',
+        'changes'
+    ]
+} as const;
+
 export const PublicSharedResourceResponseSchema = {
     oneOf: [
         {
@@ -86467,7 +86545,8 @@ export const CmoChatSeoSuggestionSchema = {
             enum: [
                 'article',
                 'page_change',
-                'landing_page'
+                'landing_page',
+                'idea'
             ]
         },
         source: {
@@ -86561,6 +86640,7 @@ export const CmoChatSeoSuggestionSchema = {
             type: 'string',
             enum: [
                 'open',
+                'approved',
                 'done',
                 'verified',
                 'dismissed'
@@ -86583,6 +86663,9 @@ export const CmoChatSeoSuggestionSchema = {
                 'null'
             ],
             format: 'date-time'
+        },
+        impact: {
+            $ref: '#/components/schemas/CmoSeoImpact'
         },
         hasDraft: {
             type: 'boolean',
@@ -86653,6 +86736,48 @@ export const CmoSeoEvidenceSchema = {
         'value',
         'source',
         'observedAt'
+    ]
+} as const;
+
+export const CmoSeoImpactSchema = {
+    type: 'object',
+    properties: {
+        state: {
+            type: 'string',
+            enum: [
+                'waiting',
+                'up',
+                'down',
+                'no_effect',
+                'not_measurable'
+            ]
+        },
+        changedAt: {
+            type: 'string',
+            format: 'date-time'
+        },
+        windowStart: {
+            type: [
+                'string',
+                'null'
+            ],
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            example: '2026-11-27'
+        },
+        windowEnd: {
+            type: [
+                'string',
+                'null'
+            ],
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            example: '2026-11-27'
+        }
+    },
+    required: [
+        'state',
+        'changedAt',
+        'windowStart',
+        'windowEnd'
     ]
 } as const;
 
@@ -88314,6 +88439,41 @@ export const CmoSeoSchema = {
         searchConsole: {
             $ref: '#/components/schemas/CmoSearchConsole'
         },
+        brandClicks: {
+            type: 'object',
+            properties: {
+                brand: {
+                    type: 'integer'
+                },
+                other: {
+                    type: 'integer'
+                }
+            },
+            required: [
+                'brand',
+                'other'
+            ]
+        },
+        plan: {
+            $ref: '#/components/schemas/SeoAuditPlan'
+        },
+        siteBuilder: {
+            $ref: '#/components/schemas/CmoSiteBuilder'
+        },
+        next: {
+            type: 'array',
+            items: {
+                type: 'string',
+                format: 'uuid'
+            },
+            maxItems: 3
+        },
+        ideas: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoSeoSuggestion'
+            }
+        },
         articles: {
             type: 'array',
             items: {
@@ -88743,6 +88903,41 @@ export const CmoSearchConsoleSchema = {
     ]
 } as const;
 
+export const CmoSiteBuilderSchema = {
+    type: 'object',
+    properties: {
+        name: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        email: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        sentAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time'
+        },
+        shareUrl: {
+            type: 'string',
+            format: 'uri'
+        }
+    },
+    required: [
+        'name',
+        'email',
+        'sentAt',
+        'shareUrl'
+    ]
+} as const;
+
 export const CmoSeoSuggestionSchema = {
     type: 'object',
     properties: {
@@ -88755,7 +88950,8 @@ export const CmoSeoSuggestionSchema = {
             enum: [
                 'article',
                 'page_change',
-                'landing_page'
+                'landing_page',
+                'idea'
             ]
         },
         source: {
@@ -88849,6 +89045,7 @@ export const CmoSeoSuggestionSchema = {
             type: 'string',
             enum: [
                 'open',
+                'approved',
                 'done',
                 'verified',
                 'dismissed'
@@ -88871,6 +89068,9 @@ export const CmoSeoSuggestionSchema = {
                 'null'
             ],
             format: 'date-time'
+        },
+        impact: {
+            $ref: '#/components/schemas/CmoSeoImpact'
         }
     },
     required: [
@@ -89010,6 +89210,32 @@ export const CmoKeywordIdeaSchema = {
     ]
 } as const;
 
+export const CmoSiteBuilderUpdateSchema = {
+    type: 'object',
+    properties: {
+        name: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 120
+        },
+        email: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 254,
+            format: 'email'
+        }
+    },
+    required: [
+        'name',
+        'email'
+    ],
+    additionalProperties: false
+} as const;
+
 export const CmoKeywordSearchRequestSchema = {
     type: 'object',
     properties: {
@@ -89032,9 +89258,17 @@ export const CmoSeoSuggestionStatusRequestSchema = {
             type: 'string',
             enum: [
                 'open',
+                'approved',
                 'done',
                 'dismissed'
             ]
+        },
+        newText: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'With approved: the new text the owner read. Core refuses the approval when the suggestion says something else by now.'
         }
     },
     required: [

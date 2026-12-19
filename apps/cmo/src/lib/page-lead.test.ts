@@ -191,10 +191,19 @@ const withoutConsole = {
 
 describe("seoLead", () => {
   it("leads with clicks from Google and their trend once Search Console is in", () => {
-    expect(seoLead(seo, BERLIN, NOW)).toEqual({
+    const { brandClicks: _, ...plain } = seo;
+    expect(seoLead(plain, BERLIN, NOW)).toEqual({
       kicker: "SEO · acme.io on Google",
       title: "412 clicks from Google.",
       line: "In the last 28 days, +12% on the 28 days before.",
+    });
+  });
+
+  it("leads with the name when most clicks come from it, so the count does not read as a win", () => {
+    expect(seoLead(seo, BERLIN, NOW)).toEqual({
+      kicker: "SEO · acme.io on Google",
+      title: "Most people find you by typing your name.",
+      line: "At least 7 in 10 clicks came from searches for your name. 412 clicks in all. In the last 28 days, +12% on the 28 days before.",
     });
   });
 

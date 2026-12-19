@@ -113,6 +113,7 @@ import {
   searchCmoKeywordsForProject,
   sendCmoNewsletterIssueForProject,
   sendCmoNewsletterIssueTestForProject,
+  sendCmoSeoChangesToBuilderForProject,
   setCmoAdBudgetForProject,
   setCmoAdCampaignStatusForProject,
   setCmoChannelProductionModeForProject,
@@ -121,6 +122,7 @@ import {
   setCmoMetaAdBudgetForProject,
   setCmoPresenterForProject,
   setCmoSeoSuggestionStatusForProject,
+  setCmoSiteBuilderForProject,
   setCmoTimeZoneForProject,
   setCmoVideoSettingsForProject,
   skipCmoSubscriptionForProject,
@@ -2284,15 +2286,44 @@ export async function searchKeywords(
 export async function setSeoSuggestionStatus(
   projectId: string,
   id: string,
-  status: "open" | "done" | "dismissed",
+  status: "open" | "approved" | "done" | "dismissed",
+  /** With approved: the new text the owner read. */
+  newText?: string | null,
 ): Promise<string | null> {
   const core = await requireCore();
   const { error } = await setCmoSeoSuggestionStatusForProject({
     ...core,
     path: { projectId, id },
-    body: { status },
+    body: status === "approved" ? { status, newText } : { status },
   });
   return error ? errorText(error, "Could not save that") : null;
+}
+
+/** Saves who puts the approved SEO changes on the site; a null email removes them. */
+export async function setSiteBuilder(
+  projectId: string,
+  name: string | null,
+  email: string | null,
+): Promise<string | null> {
+  const core = await requireCore();
+  const { error } = await setCmoSiteBuilderForProject({
+    ...core,
+    path: { projectId },
+    body: { name, email },
+  });
+  return error ? errorText(error, "Could not save that") : null;
+}
+
+/** Emails the site builder a link to the approved SEO changes. */
+export async function sendSeoChangesToBuilder(
+  projectId: string,
+): Promise<string | null> {
+  const core = await requireCore();
+  const { error } = await sendCmoSeoChangesToBuilderForProject({
+    ...core,
+    path: { projectId },
+  });
+  return error ? errorText(error, "Could not send that") : null;
 }
 
 /**

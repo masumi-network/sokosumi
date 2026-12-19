@@ -59,6 +59,8 @@ function stubActions(): CmoAppActions {
     loadSeo: async () => null,
     searchKeywords: async () => ({ search: null, error: null }),
     setSeoSuggestionStatus: noop,
+    setSiteBuilder: noop,
+    sendSeoChangesToBuilder: noop,
     markLandingPageLive: async () => ({ note: null, error: null }),
     askCusoForArticles: noop,
     approveStrategy: async () => cmoOverview(),

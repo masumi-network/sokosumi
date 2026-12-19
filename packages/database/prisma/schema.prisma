@@ -657,6 +657,10 @@ model Project {
   /// The ad budget the owner set while Cuso was busy, as
   /// `{ monthly, currency, userId }`: Cuso plans it when his turn ends.
   cmoPendingAdBudget      Json?
+  /// Who puts approved SEO changes on the site, as
+  /// `{ name, email, linkVersion, sentAt }`. A null email means the owner
+  /// does it. A link signed with an older linkVersion no longer opens.
+  cmoSiteBuilder          Json?
   /// When a member turned the weekly competitor check on for this Project;
   /// null while it is off. A CMO Project's check does not need it: it runs
   /// while its Cuso is paid for.
