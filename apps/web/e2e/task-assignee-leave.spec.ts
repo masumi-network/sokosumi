@@ -43,6 +43,9 @@ test("leave shows in the assignee picker and over the due date", async ({
   // hits React hydration error #418 (tracked by the test.fail() test below and
   // fixed by PR #9830). Clear only that load's error so the rest of the journey
   // fails on any real error.
+  expect(
+    errors.filter((m) => !m.startsWith("Minified React error #418;")),
+  ).toEqual([]);
   errors.length = 0;
 
   await page.getByRole("button", { name: "Record days away" }).click();
