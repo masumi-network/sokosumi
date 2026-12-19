@@ -405,7 +405,19 @@
       "yourCode": "Your code",
       "needsYou": "Needs you",
       "monthReady": "Month ready",
-      "newFromCuso": "New from Cuso"
+      "newFromCuso": "New from Cuso",
+      "siteChanges": "Site changes"
+    },
+    "siteBuilder": {
+      "subject": "{businessName}: {changeCount} wording changes for the site",
+      "subjectOne": "{businessName}: 1 wording change for the site",
+      "preview": "Approved and ready to put on the site.",
+      "title": "Changes for the {businessName} site",
+      "body": "{ownerName} approved {changeCount} wording changes for the {businessName} site. The page behind the button lists each one: which page, the text there now, and the text to put in.",
+      "bodyOne": "{ownerName} approved 1 wording change for the {businessName} site. The page behind the button shows which page, the text there now, and the text to put in.",
+      "ownerFallback": "The owner",
+      "button": "Open the changes",
+      "footer": "You got this email because {ownerName} named you as the person who builds the {businessName} site. Reply to reach them."
     },
     "replyPanel": "<b>Reply to this email</b> to answer Cuso. Your reply shows up in your chat with him."
   },

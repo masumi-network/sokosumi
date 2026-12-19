@@ -17,7 +17,7 @@ const route = createRoute({
   operationId: "setCmoSeoSuggestionStatusForProject",
   tags: ["CMO"],
   description:
-    "Marks a page change or article done (the next weekly audit checks a page change), dismisses it, or opens it again.",
+    "Approves a suggestion, marks it done (the next weekly audit checks a page change), dismisses it, or opens it again.",
   request: {
     params: cmoSeoSuggestionParamsSchema,
     body: {

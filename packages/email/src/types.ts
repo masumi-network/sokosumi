@@ -228,6 +228,16 @@ export interface CmoMonthReadyEmailProps {
   recipientName?: null | string;
 }
 
+/** An owner approved changes to their site's wording; the action opens the page that lists them for who builds the site. */
+export interface CmoSiteBuilderEmailProps {
+  actionUrl: string;
+  businessName: string;
+  changeCount: number;
+  locale: string;
+  ownerName?: null | string;
+  recipientName?: null | string;
+}
+
 /** Payment failures stay in-app; Stripe already mailed those. */
 export type BillingFollowUpReason = "lowBalance";
 

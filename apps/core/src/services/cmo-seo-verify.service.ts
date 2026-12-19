@@ -17,6 +17,9 @@ async function pageShowsText(pageUrl: string, text: string): Promise<boolean> {
  * checked: an audit's own finding counts as fixed once the audit ran its
  * check on the page and it passed (a check it could not run confirms
  * nothing); a change Cuso wrote counts once its new text is on the page.
+ * A change the owner approved is checked the same way, so one that went
+ * live with nobody marking it done is found. It keeps no done time: nobody
+ * knows the day it went live, so its effect is not measured from a guess.
  */
 export async function verifyCmoSeoChanges(cuso: Cuso): Promise<void> {
   const latest = await latestCmoSeoAudit(cuso.projectId);
@@ -25,9 +28,15 @@ export async function verifyCmoSeoChanges(cuso: Cuso): Promise<void> {
     where: {
       projectId: cuso.projectId,
       kind: "page_change",
-      status: "done",
-      doneAt: { lt: latest.observedAt },
-      OR: [{ checkedAt: null }, { checkedAt: { lt: latest.observedAt } }],
+      AND: [
+        {
+          OR: [
+            { status: "done", doneAt: { lt: latest.observedAt } },
+            { status: "approved" },
+          ],
+        },
+        { OR: [{ checkedAt: null }, { checkedAt: { lt: latest.observedAt } }] },
+      ],
     },
   });
   const firing = new Set(
@@ -73,7 +82,7 @@ export async function verifyCmoSeoChanges(cuso: Cuso): Promise<void> {
       // audit's check that ran meanwhile stands.
       where: {
         id: suggestion.id,
-        status: "done",
+        status: suggestion.status,
         doneAt: suggestion.doneAt,
         OR: [{ checkedAt: null }, { checkedAt: { lt: latest.observedAt } }],
       },

@@ -16,7 +16,7 @@ const STATUS_WRITE_ATTEMPTS = 3;
 export async function setCmoSeoSuggestionStatus(
   target: CusoTarget,
   id: string,
-  status: "open" | "done" | "dismissed",
+  status: "open" | "approved" | "done" | "dismissed",
   now: Date = new Date(),
 ): Promise<CmoSeoSuggestion> {
   const cuso = await requireCuso(target);
@@ -25,12 +25,24 @@ export async function setCmoSeoSuggestionStatus(
       where: { id, projectId: cuso.projectId },
     });
     if (!row) throw new CmoNotFoundError("Suggestion not found");
+    // Only a change to a page waits on a builder. An approved article could
+    // not be drafted, and Cuso would read an approved landing page as live.
+    if (status === "approved" && row.kind !== "page_change")
+      throw new CmoConflictError("Only a page change can be approved");
     // A retried request changes nothing: a second done would record a second
     // change. Done on a verified change asks for a new check and records it,
-    // unless a done that won the race was verified since.
+    // unless a done that won the race was verified since. A change found
+    // live while only approved has no done time, so its done is still new.
+    // Approving what is already done changes nothing too: a stale page
+    // would take the done time away.
     if (
       row.status === status ||
-      (attempt > 1 && status === "done" && row.status === "verified")
+      (attempt > 1 &&
+        status === "done" &&
+        row.status === "verified" &&
+        row.doneAt !== null) ||
+      (status === "approved" &&
+        (row.status === "done" || row.status === "verified"))
     )
       return toSuggestion(row);
     try {

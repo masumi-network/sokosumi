@@ -405,7 +405,19 @@
       "yourCode": "Dein Code",
       "needsYou": "Du bist dran",
       "monthReady": "Monat fertig",
-      "newFromCuso": "Neu von Cuso"
+      "newFromCuso": "Neu von Cuso",
+      "siteChanges": "Änderungen"
+    },
+    "siteBuilder": {
+      "subject": "{businessName}: {changeCount} Textänderungen für die Website",
+      "subjectOne": "{businessName}: 1 Textänderung für die Website",
+      "preview": "Freigegeben und bereit für die Website.",
+      "title": "Änderungen für die Website von {businessName}",
+      "body": "{ownerName} hat {changeCount} Textänderungen für die Website von {businessName} freigegeben. Die Seite hinter dem Button listet jede einzeln auf: welche Seite, der Text dort jetzt und der neue Text.",
+      "bodyOne": "{ownerName} hat 1 Textänderung für die Website von {businessName} freigegeben. Die Seite hinter dem Button zeigt, welche Seite, den Text dort jetzt und den neuen Text.",
+      "ownerFallback": "Der Inhaber",
+      "button": "Änderungen öffnen",
+      "footer": "Du erhältst diese E-Mail, weil {ownerName} dich als die Person genannt hat, die die Website von {businessName} baut. Antworte, um sie zu erreichen."
     },
     "replyPanel": "<b>Antworte auf diese E-Mail</b>, um Cuso zu antworten. Deine Antwort erscheint in deinem Chat mit ihm."
   },

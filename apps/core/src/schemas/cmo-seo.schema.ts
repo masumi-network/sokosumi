@@ -1,4 +1,5 @@
 import { z } from "@hono/zod-openapi";
+import { cmoSiteBuilderSchema } from "./cmo-seo-builder.schema";
 import { seoAuditPlanSchema } from "./seo-audit-plan.schema";
 import { searchConsoleDate } from "./seo-impact.schema";
 
@@ -61,7 +62,8 @@ export const cmoSeoSuggestionSchema = z
       z.object({ text: z.string(), sourceUrl: z.string(), quote: z.string() }),
     ),
     evidence: z.array(cmoSeoEvidenceSchema),
-    status: z.enum(["open", "done", "verified", "dismissed"]),
+    /** approved: the owner said yes, and it is not on the site yet. */
+    status: z.enum(["open", "approved", "done", "verified", "dismissed"]),
     createdAt: at,
     doneAt: at.nullable(),
     verifiedAt: at.nullable(),
@@ -223,6 +225,8 @@ export const cmoSeoSchema = z
       .optional(),
     /** The latest audit's plan. Absent for an audit that wrote none. */
     plan: seoAuditPlanSchema.optional(),
+    /** Who puts approved changes on the site. Absent from a Core older than it. */
+    siteBuilder: cmoSiteBuilderSchema.optional(),
     /** Up to three open suggestions to do first, the first one leading. */
     next: z.array(z.string().uuid()).max(3).optional(),
     /** The latest audit's ideas. Absent from a Core older than them. */
@@ -249,7 +253,7 @@ export const cmoSeoSuggestionParamsSchema = z.object({
 });
 
 export const cmoSeoSuggestionStatusRequestSchema = z
-  .object({ status: z.enum(["open", "done", "dismissed"]) })
+  .object({ status: z.enum(["open", "approved", "done", "dismissed"]) })
   .strict()
   .openapi("CmoSeoSuggestionStatusRequest");
 

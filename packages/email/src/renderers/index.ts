@@ -11,6 +11,7 @@ export {
   renderLowBalanceEmail,
 } from "./billing.js";
 export { renderCmoSignupRecoveryEmail } from "./cmo-signup-recovery.js";
+export { renderCmoSiteBuilderEmail } from "./cmo-site-builder.js";
 export { renderCmoWelcomeEmail } from "./cmo-welcome.js";
 export { renderCusoAskEmail } from "./cuso-ask.js";
 export { renderCusoChatEmail } from "./cuso-chat.js";

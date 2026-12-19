@@ -278,9 +278,9 @@ export function toSuggestion(
     draft: row.draft,
     sources: row.kind === "landing_page" ? landingPageSources(row.body) : [],
     evidence: evidence.success ? evidence.data : [],
-    status: (["open", "done", "verified", "dismissed"] as const).find(
-      (status) => status === row.status,
-    )!,
+    status: (
+      ["open", "approved", "done", "verified", "dismissed"] as const
+    ).find((status) => status === row.status)!,
     createdAt: row.createdAt.toISOString(),
     doneAt: row.doneAt?.toISOString() ?? null,
     verifiedAt: row.verifiedAt?.toISOString() ?? null,

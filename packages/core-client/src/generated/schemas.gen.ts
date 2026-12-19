@@ -78211,6 +78211,84 @@ export const CmoPlanSchema = {
     ]
 } as const;
 
+export const SharedCmoSeoChangesSchema = {
+    type: 'object',
+    properties: {
+        businessName: {
+            type: 'string'
+        },
+        websiteUrl: {
+            type: 'string'
+        },
+        changes: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    id: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    title: {
+                        type: 'string'
+                    },
+                    pageUrl: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    },
+                    element: {
+                        type: [
+                            'string',
+                            'null'
+                        ],
+                        enum: [
+                            'title',
+                            'description',
+                            'heading',
+                            'text',
+                            null
+                        ]
+                    },
+                    currentText: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    },
+                    newText: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    },
+                    note: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    }
+                },
+                required: [
+                    'id',
+                    'title',
+                    'pageUrl',
+                    'element',
+                    'currentText',
+                    'newText',
+                    'note'
+                ]
+            }
+        }
+    },
+    required: [
+        'businessName',
+        'websiteUrl',
+        'changes'
+    ]
+} as const;
+
 export const PublicSharedResourceResponseSchema = {
     oneOf: [
         {
@@ -86501,6 +86579,7 @@ export const CmoChatSeoSuggestionSchema = {
             type: 'string',
             enum: [
                 'open',
+                'approved',
                 'done',
                 'verified',
                 'dismissed'
@@ -88317,6 +88396,9 @@ export const CmoSeoSchema = {
         plan: {
             $ref: '#/components/schemas/SeoAuditPlan'
         },
+        siteBuilder: {
+            $ref: '#/components/schemas/CmoSiteBuilder'
+        },
         next: {
             type: 'array',
             items: {
@@ -88760,6 +88842,41 @@ export const CmoSearchConsoleSchema = {
     ]
 } as const;
 
+export const CmoSiteBuilderSchema = {
+    type: 'object',
+    properties: {
+        name: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        email: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        sentAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time'
+        },
+        shareUrl: {
+            type: 'string',
+            format: 'uri'
+        }
+    },
+    required: [
+        'name',
+        'email',
+        'sentAt',
+        'shareUrl'
+    ]
+} as const;
+
 export const CmoSeoSuggestionSchema = {
     type: 'object',
     properties: {
@@ -88867,6 +88984,7 @@ export const CmoSeoSuggestionSchema = {
             type: 'string',
             enum: [
                 'open',
+                'approved',
                 'done',
                 'verified',
                 'dismissed'
@@ -89031,6 +89149,32 @@ export const CmoKeywordIdeaSchema = {
     ]
 } as const;
 
+export const CmoSiteBuilderUpdateSchema = {
+    type: 'object',
+    properties: {
+        name: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 120
+        },
+        email: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 254,
+            format: 'email'
+        }
+    },
+    required: [
+        'name',
+        'email'
+    ],
+    additionalProperties: false
+} as const;
+
 export const CmoKeywordSearchRequestSchema = {
     type: 'object',
     properties: {
@@ -89053,6 +89197,7 @@ export const CmoSeoSuggestionStatusRequestSchema = {
             type: 'string',
             enum: [
                 'open',
+                'approved',
                 'done',
                 'dismissed'
             ]
