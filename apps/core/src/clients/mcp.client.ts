@@ -4,7 +4,7 @@ import {
   type ListToolsResult,
   type OAuthClientProvider,
 } from "@ai-sdk/mcp";
-import { SsrfMalformedReplyError, ssrfSafeFetch } from "@sokosumi/net";
+import { ssrfSafeFetch } from "@sokosumi/net";
 
 /** Where Core calls an MCP server, and the headers that carry its credential. */
 export interface McpServerTarget {
@@ -78,24 +78,36 @@ export function guardedFetch(
   };
 }
 
-/** `tools/call` got a malformed reply: the server may have run the tool. */
-export class McpCallReplyMalformedError extends Error {}
+/**
+ * `tools/call` went out and failed without the server saying it did not run
+ * the tool: a timeout, a reset, a 5xx or a malformed reply.
+ */
+export class McpCallOutcomeUnknownError extends Error {}
+
+/** JSON-RPC errors a server answers before it runs anything. */
+const REFUSED_BEFORE_RUN_CODES = new Set([-32700, -32600, -32601, -32602]);
+
+function refusedBeforeRun(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === "number" && REFUSED_BEFORE_RUN_CODES.has(code);
+}
 
 /**
- * Tags a malformed reply to the `tools/call` request itself. Sign-in,
- * metadata and handshake requests share this fetch and run no tool.
+ * Marks whether the last `tools/call` request is out. Sign-in, metadata and
+ * handshake requests share this fetch and run no tool, and a 4xx reply is
+ * the server turning the call away.
  */
-function tagToolCallReply(fetch: Fetch): Fetch {
-  return (input, init) =>
-    fetch(input, init).catch((error: unknown) => {
-      if (
-        error instanceof SsrfMalformedReplyError &&
-        typeof init?.body === "string" &&
-        init.body.includes('"method":"tools/call"')
-      )
-        throw new McpCallReplyMalformedError(error.message);
-      throw error;
-    });
+function trackToolCall(fetch: Fetch, call: { sent: boolean }): Fetch {
+  return async (input, init) => {
+    const isToolCall =
+      typeof init?.body === "string" &&
+      init.body.includes('"method":"tools/call"');
+    if (!isToolCall) return fetch(input, init);
+    call.sent = true;
+    const response = await fetch(input, init);
+    if (response.status >= 400 && response.status < 500) call.sent = false;
+    return response;
+  };
 }
 
 async function withMcpClient<T>(
@@ -104,18 +116,28 @@ async function withMcpClient<T>(
   fetch?: Fetch,
 ): Promise<T> {
   const signal = AbortSignal.timeout(MCP_TIMEOUT_MS);
+  const call = { sent: false };
   const client = await createMCPClient({
     name: "sokosumi",
+    // A retried write can run twice.
+    maxRetries: 0,
     transport: {
       type: "http",
       url: target.url,
       headers: target.headers,
       authProvider: target.authProvider,
-      fetch: tagToolCallReply(fetch ?? guardedFetch(target, signal)),
+      fetch: trackToolCall(fetch ?? guardedFetch(target, signal), call),
     },
   });
   try {
     return await run(client);
+  } catch (error) {
+    if (call.sent && !refusedBeforeRun(error))
+      throw new McpCallOutcomeUnknownError(
+        error instanceof Error ? error.message : String(error),
+        { cause: error },
+      );
+    throw error;
   } finally {
     await client.close().catch(() => undefined);
   }

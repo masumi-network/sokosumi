@@ -102,16 +102,23 @@ const authorized = {
 const malformed = () =>
   new SsrfMalformedReplyError("Unsupported response status: 999");
 
-/** A server where the request for `failOn` rejects with `failure`. */
+/**
+ * A server where the request for `failOn` rejects with `failure`, or is
+ * answered with it when it is a `Response`.
+ */
 async function run(
   capability: "run_mcp_tool" | "read_mcp_tool",
   failOn = "tools/call",
-  failure: Error = malformed(),
+  failure: Error | Response = malformed(),
+  serverTool?: string,
 ) {
   const tool = capability === "run_mcp_tool" ? "create_issue" : "search_issues";
-  const server = fakeMcpServer({ tools: [{ name: tool }] });
+  const server = fakeMcpServer({ tools: [{ name: serverTool ?? tool }] });
   vi.mocked(ssrfSafeFetch).mockImplementation(async (url, init) => {
-    if (String(init.body).includes(`"method":"${failOn}"`)) throw failure;
+    if (String(init.body).includes(`"method":"${failOn}"`)) {
+      if (failure instanceof Response) return failure;
+      throw failure;
+    }
     return server.fetch(url, init as RequestInit);
   });
   return execute(capability, tool);
@@ -140,7 +147,7 @@ function execute(capability: string, tool: string) {
     );
 }
 
-describe("MCP call with a malformed upstream reply (SOKOSUMI-CORE-7J)", () => {
+describe("MCP write whose reply is lost or malformed (SOKOSUMI-CORE-7J)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     authProvider.current = undefined;
@@ -178,12 +185,58 @@ describe("MCP call with a malformed upstream reply (SOKOSUMI-CORE-7J)", () => {
     expect(isUncertainToolOutcome(error)).toBe(false);
   });
 
-  it("leaves a write that timed out refused", async () => {
-    await run(
+  const unknown = { status: "FAILED", disposition: "UNKNOWN" };
+
+  it("keeps a write that timed out after it was sent UNKNOWN", async () => {
+    const error = await run(
       "run_mcp_tool",
       "tools/call",
       new DOMException("timed out", "TimeoutError"),
     );
+
+    expect(receipt()).toMatchObject(unknown);
+    expect(receipt()).not.toHaveProperty("operationKey");
+    expect(isUncertainToolOutcome(error)).toBe(true);
+  });
+
+  it("keeps a write the server answered with a 5xx UNKNOWN", async () => {
+    const error = await run(
+      "run_mcp_tool",
+      "tools/call",
+      new Response("upstream failed", { status: 502 }),
+    );
+
+    expect(receipt()).toMatchObject(unknown);
+    expect(isUncertainToolOutcome(error)).toBe(true);
+  });
+
+  it("keeps a write whose connection was reset UNKNOWN", async () => {
+    const error = await run(
+      "run_mcp_tool",
+      "tools/call",
+      Object.assign(new TypeError("fetch failed"), {
+        cause: Object.assign(new Error("socket hang up"), {
+          code: "ECONNRESET",
+        }),
+      }),
+    );
+
+    expect(receipt()).toMatchObject(unknown);
+    expect(isUncertainToolOutcome(error)).toBe(true);
+  });
+
+  it("refuses a write the server turned away with a 4xx", async () => {
+    await run(
+      "run_mcp_tool",
+      "tools/call",
+      new Response("Too many requests", { status: 429 }),
+    );
+
+    expect(receipt()).toMatchObject(refused);
+  });
+
+  it("refuses a write naming a tool the server does not have", async () => {
+    await run("run_mcp_tool", "none", malformed(), "other_tool");
 
     expect(receipt()).toMatchObject(refused);
   });

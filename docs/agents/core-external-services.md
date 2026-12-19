@@ -21,4 +21,4 @@ Paths are relative to `apps/core/` unless stated otherwise.
 ## Untrusted HTTP replies
 
 - Node's HTTP parser accepts any three-digit status and reason phrases that `new Response` refuses, and a throw inside a request or stream listener ends the process (SOKOSUMI-CORE-7J). Build the `Response` inside `try`/`catch` and reject the promise, as `responseFrom` callers in `packages/net/src/ssrf-fetch.ts` do.
-- A malformed reply (`SsrfMalformedReplyError`) means the server got the request. A write must then stay UNKNOWN with its operation key, not `SokoBotRefusedUnsentError` (see `McpCallReplyMalformedError` in `apps/core/src/clients/mcp.client.ts`).
+- Once an MCP `tools/call` request is sent, a timeout, reset, 5xx or malformed reply (`SsrfMalformedReplyError`) does not show the tool did not run. A write must then stay UNKNOWN with its operation key, not `SokoBotRefusedUnsentError`; only a 4xx reply or a JSON-RPC parse, request, method or params error counts as refused (`McpCallOutcomeUnknownError` in `apps/core/src/clients/mcp.client.ts`). Core calls the server with `maxRetries: 0`: a retried write can run twice.
