@@ -389,6 +389,20 @@ async function showTasksLink(page: Page) {
   return link!;
 }
 
+async function assertBoardFitsViewport(page: Page) {
+  const { pageScroll, mainWidth } = await page.evaluate(() => {
+    const main = document.querySelector("main");
+    return {
+      pageScroll: main ? main.scrollHeight - main.clientHeight : -1,
+      mainWidth: main?.clientWidth ?? 0,
+    };
+  });
+  expect(
+    pageScroll,
+    `the board page scrolls ${pageScroll}px (main ${mainWidth}px wide)`,
+  ).toBe(0);
+}
+
 test("create, rename, archive, restore and complete a task", async ({
   signedInPage: page,
 }, testInfo) => {
@@ -416,25 +430,13 @@ test("create, rename, archive, restore and complete a task", async ({
     (await showTasksLink(page)).click(),
   );
 
-  // From md up the loaded board fits the screen: the page itself does not
-  // scroll. Measured with the sidebar closed: beside an open sidebar at
-  // 768px the toolbar wraps to two rows, which this check does not cover.
-  // At 768px with the 84px app rail, main is 684px wide and the toolbar wraps.
+  // Desktop checks that the loaded board fits the screen without main scrolling.
+  // Tablet (768px) currently scrolls 44px and has its own test.fail() test below.
   if (viewport.width >= 1024) {
-    const { pageScroll, mainWidth } = await page.evaluate(() => {
-      const main = document.querySelector("main");
-      return {
-        pageScroll: main ? main.scrollHeight - main.clientHeight : -1,
-        mainWidth: main?.clientWidth ?? 0,
-      };
-    });
-    expect(
-      pageScroll,
-      `the board page scrolls ${pageScroll}px (main ${mainWidth}px wide)`,
-    ).toBe(0);
+    await assertBoardFitsViewport(page);
   }
 
-  // Phone: the floating Create task button. Tablet: open the sidebar first.
+  // Alt+N opens New task at every width (the sidebar button is hidden on tablet).
   await expect(
     page.getByRole("button", { name: "View options" }),
   ).toBeVisible();
@@ -490,7 +492,8 @@ test("create, rename, archive, restore and complete a task", async ({
 
   // Automatic tags and the "Checking tags for the latest changes…" status
   // need the background tagging worker (absent on the disposable stack);
-  // apps/web/src/app/(app)/tasks/components/task-tags.test.tsx covers them.
+  // apps/web/src/app/(app)/tasks/components/task-tags.test.tsx and
+  // apps/core/src/helpers/task-tags.test.ts:36 cover them.
 
   const edit = page.getByRole("dialog", { name: "Edit task" });
   const field = edit.getByRole("textbox", { name: "Task name" });
@@ -770,18 +773,38 @@ test("create, rename, archive, restore and complete a task", async ({
   await expect(donePill).toBeVisible();
   // The shortcuts own a row above the columns: they never cover a card or
   // take its taps, at any size.
-  const navBox = await edge.boundingBox();
-  const boardBox = await page
+  const boardScroller = page
     .locator("main [data-board-scroller]")
-    .filter({ visible: true })
-    .boundingBox();
-  expect(navBox && boardBox, "no board or shortcut row").toBeTruthy();
+    .filter({ visible: true });
+  let navBox: Awaited<ReturnType<typeof edge.boundingBox>> = null;
+  let boardBox: Awaited<ReturnType<typeof boardScroller.boundingBox>> = null;
+  await expect
+    .poll(
+      async () => {
+        navBox = await edge.boundingBox();
+        boardBox = await boardScroller.boundingBox();
+        return Boolean(navBox && boardBox);
+      },
+      { message: "no board or shortcut row" },
+    )
+    .toBe(true);
   expect(
     navBox!.y + navBox!.height <= boardBox!.y,
     `the shortcuts overlap the board (${navBox!.y + navBox!.height} > ${boardBox!.y})`,
   ).toBe(true);
   await donePill.click();
   const done = page.getByRole("region", { name: "Done" });
+  await expect
+    .poll(
+      async () => {
+        const box = await done.boundingBox();
+        return (
+          box !== null && box.x >= 0 && box.x + box.width <= viewport.width + 1
+        );
+      },
+      { message: "the whole Done column does not fit horizontally in view" },
+    )
+    .toBe(true);
   await expect(done, "focus does not move to Done").toBeFocused();
   await expect(done.getByRole("link", { name: LONG_NAME })).toBeInViewport();
   await expect(edge).toBeHidden();
@@ -789,12 +812,40 @@ test("create, rename, archive, restore and complete a task", async ({
   await checkPageErrors(page);
 });
 
+test("tablet board page fits the viewport without scrolling", async ({
+  signedInPage: page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "tablet", "tablet-only 768px check");
+  test.fail(
+    true,
+    "At 768px with the 72px app rail (layout.tsx:61), main is 684px wide and the toolbar wraps while tasks-view.tsx:282 hard-codes max-h-[calc(100dvh-150px-var(--app-strip-height,0px))], scrolling 44px.",
+  );
+  await openDocument(page, "/tasks");
+  await rejectNonEssentialCookies(page);
+  await expect(
+    page.getByRole("button", { name: "View options" }),
+  ).toBeVisible();
+  const sidebarOpen = () =>
+    page.evaluate(
+      () =>
+        (document
+          .querySelector('[data-sidebar="sidebar"]')
+          ?.getBoundingClientRect().left ?? -1) >= 0,
+    );
+  if (await sidebarOpen()) {
+    // The sidebar's own shortcut; an open sidebar has no close button.
+    await page.keyboard.press("Control+b");
+    await expect.poll(sidebarOpen).toBe(false);
+  }
+  await assertBoardFitsViewport(page);
+});
+
 test("archived rows open where the loading frame drew them", async ({
   signedInPage: page,
 }) => {
   test.fail(
     true,
-    "Archived rows shift 2px (284 -> 286px) between loading shell (archived-tasks-loading.tsx:45) and loaded list (archived-tasks-list.tsx:100).",
+    "Archived rows shift 2px (284 -> 286px) because archived-tasks-header.tsx:27 renders a shell h1 with text-xl (28px line) while TaskTitleHeading at archived-tasks-header.tsx:32 uses leading-normal (30px line).",
   );
   trackPrefetches(page);
   await openDocument(page, "/tasks");
