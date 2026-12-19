@@ -84,7 +84,26 @@ function headersFrom(message: IncomingMessage): Headers {
   return headers;
 }
 
-const NULL_BODY_STATUSES = new Set([101, 103, 204, 205, 304]);
+const NULL_BODY_STATUSES = new Set([204, 205, 304]);
+
+/**
+ * Throws for a reply `Response` cannot represent. The parser accepts any three
+ * digits, so callers must catch: a throw in a stream listener ends the process.
+ */
+function responseFrom(
+  message: IncomingMessage,
+  body: Buffer<ArrayBuffer> | ReadableStream<Uint8Array> | null,
+): Response {
+  const status = message.statusCode ?? 502;
+  if (status < 200 || status > 599) {
+    throw new SsrfError(`Unsupported response status: ${status}`);
+  }
+  return new Response(NULL_BODY_STATUSES.has(status) ? null : body, {
+    status,
+    statusText: message.statusMessage ?? "",
+    headers: headersFrom(message),
+  });
+}
 
 /**
  * Sent when the caller passes no `User-Agent`. `node:http` sends none (unlike
@@ -188,17 +207,11 @@ function guardedRequest(url: URL, init: SsrfSafeFetchInit): Promise<Response> {
           if (rejectedForSize) {
             return;
           }
-          const status = message.statusCode ?? 502;
-          const body = NULL_BODY_STATUSES.has(status)
-            ? null
-            : Buffer.concat(chunks);
-          resolve(
-            new Response(body, {
-              status,
-              statusText: message.statusMessage ?? "",
-              headers: headersFrom(message),
-            }),
-          );
+          try {
+            resolve(responseFrom(message, Buffer.concat(chunks)));
+          } catch (error) {
+            reject(error);
+          }
         });
         message.on("error", (error) => {
           if (!rejectedForSize) {
@@ -327,7 +340,6 @@ export async function ssrfSafeStreamFetch(
         }
 
         try {
-          const status = message.statusCode ?? 502;
           let received = 0;
           // Node and DOM declare different types for the same Web stream.
           const source = Readable.toWeb(message, {
@@ -352,15 +364,9 @@ export async function ssrfSafeStreamFetch(
           );
           const hasBody =
             init.method?.toUpperCase() !== "HEAD" &&
-            !NULL_BODY_STATUSES.has(status);
+            !NULL_BODY_STATUSES.has(message.statusCode ?? 502);
           if (!hasBody) void body.cancel().catch(() => {});
-          resolve(
-            new Response(hasBody ? body : null, {
-              status,
-              statusText: message.statusMessage ?? "",
-              headers: headersFrom(message),
-            }),
-          );
+          resolve(responseFrom(message, hasBody ? body : null));
         } catch (error) {
           message.destroy();
           reject(error);

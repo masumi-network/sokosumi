@@ -111,3 +111,42 @@ describe("SSRF invariant: HTTP protocol changes cannot escape the guarded fetch 
     },
   );
 });
+
+// SOKOSUMI-CORE-7J: the parser hands over any three-digit status, `Response`
+// takes 200-599 only, and a throw in a stream listener kills the process.
+describe("SSRF fetch: a reply Response cannot represent is an error, not a crash", () => {
+  it.each(["099", "101", "600", "999"])(
+    "rejects upstream status %s in both APIs",
+    async (status) => {
+      for (const fetchResponse of [ssrfSafeFetch, ssrfSafeStreamFetch]) {
+        const { socket, agent } = syntheticConnection(
+          `HTTP/1.1 ${status} Odd\r\nContent-Length: 0\r\n\r\n`,
+        );
+        try {
+          await expect(
+            fetchResponse("http://tool.example/", { maxResponseBytes: 1024 }),
+          ).rejects.toThrow(`Unsupported response status: ${Number(status)}`);
+        } finally {
+          socket.destroy();
+          agent.destroy();
+        }
+      }
+    },
+  );
+
+  it("rejects a status text that Response refuses", async () => {
+    for (const fetchResponse of [ssrfSafeFetch, ssrfSafeStreamFetch]) {
+      const { socket, agent } = syntheticConnection(
+        "HTTP/1.1 200 O\u0001K\r\nContent-Length: 0\r\n\r\n",
+      );
+      try {
+        await expect(
+          fetchResponse("http://tool.example/", { maxResponseBytes: 1024 }),
+        ).rejects.toThrow(/statusText/);
+      } finally {
+        socket.destroy();
+        agent.destroy();
+      }
+    }
+  });
+});

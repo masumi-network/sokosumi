@@ -17,3 +17,7 @@ Paths are relative to `apps/core/` unless stated otherwise.
 - Read a toolkit's real contract from the API before coding against it, not from Composio's docs or a summary of them: those miss tools and get casing and units wrong. `GET https://backend.composio.dev/api/v3/tools?toolkit_slug=<slug>&limit=500&toolkit_versions=latest` lists the tools, and `GET …/api/v3/tools/<SLUG>?toolkit_versions=latest&version=latest` gives `input_parameters` and `output_parameters`. Without `toolkit_versions=latest` the list is an old base set. Make test fixtures match `output_parameters`.
 - Composio's tool search returns a tool only when it has every word of the query. `listIntegrationTools` searches word by word after a miss; do not answer an empty search with "no such tool".
 - A `run_integration_tool` result never proves the owner's request happened (`externalActionReceipt`), so the answer says "I couldn't confirm". An owner request that is common and needs many calls (marking all of Slack read) gets a native path that does the whole job in one call and returns counts, like `update_emails` with provider `slack`, not a loop of generic tool calls or a background run.
+
+## Untrusted HTTP replies
+
+- Node's HTTP parser accepts any three-digit status and reason phrases that `new Response` refuses, and a throw inside a request or stream listener ends the process (SOKOSUMI-CORE-7J). Build the `Response` inside `try`/`catch` and reject the promise, as `responseFrom` callers in `packages/net/src/ssrf-fetch.ts` do.
