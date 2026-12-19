@@ -128,8 +128,6 @@ export function seoSectionClass(shown: boolean) {
 
 /** A search box helps only in a list longer than about one screen. */
 export const SEO_SEARCH_MIN_ROWS = 20;
-/** The mark of the chosen one in a set of bordered toggle buttons. */
-export const SEO_CHOSEN_CLASS = "bg-quinary border-foreground";
 /**
  * A long label wraps inside a narrow column; the app's buttons do not by default.
  * 5px of padding and the 1px border keep one line at the 32px of a small button.

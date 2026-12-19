@@ -1979,65 +1979,15 @@
       }
     },
     "Chat": {
-      "Metadata": {
-        "title": "Chat",
-        "description": "Chat with your AI coworkers"
-      },
       "title": "Chat",
       "description": "Chat with your AI coworkers",
       "Chat": {
-        "emptyState": {
-          "title": "Start a conversation",
-          "description": "This chat is empty.{specialization} Send a message to get started!",
-          "suggestionTitle": "Try asking:"
-        },
-        "emptyTitle": "Start a conversation",
-        "emptyDescription": "Ask me anything and I'll help you out. You can start a new chat or continue an existing one.",
-        "assistant": "Assistant",
-        "filterAll": "All",
-        "filterActive": "Active",
-        "statusActive": "Active",
-        "justNow": "Just now",
-        "deleteDialog": {
-          "title": "Delete chat",
-          "description": "Are you sure you want to delete this chat? This action cannot be undone.",
-          "cancel": "Cancel",
-          "delete": "Delete"
-        },
-        "comingSoon": "Coming soon",
-        "attachmentMenu": {
-          "trigger": "Add",
-          "uploadFile": "Upload file"
-        },
-        "createImageChip": {
-          "label": "Create image",
-          "remove": "Remove create image"
-        },
-        "ConversationsSidebar": {
-          "searchPlaceholder": "Search conversations...",
-          "clearSearch": "Clear search",
-          "resultsCount": "{found} of {total}",
-          "noResults": "No matching conversations",
-          "deleteDialog": {
-            "title": "Delete chat",
-            "description": "Are you sure you want to delete this chat? This action cannot be undone.",
-            "cancel": "Cancel",
-            "delete": "Delete"
-          }
-        },
-        "uploadFileError": "Failed to upload file",
-        "uploadFileErrorRetry": "Failed to upload file, please try again!",
-        "resend": "Resend",
-        "fileLabel": "File",
-        "userAvatarAlt": "User avatar",
-        "authorize": "Authorize",
         "typing": {
           "one": "{name} is typing…",
           "two": "{first} and {second} are typing…",
           "many": "Several people are typing…"
         },
         "reasoning": {
-          "processing": "Processing...",
           "thinking": "Thinking...",
           "thoughtForDuration": "Thought for {duration}",
           "expandSteps": "Show thought"
@@ -2045,8 +1995,6 @@
         "chatErrorTitle": "Chat error",
         "errorFallbackDescription": "Something went wrong with the chat interface. Please try refreshing or contact support if the issue persists.",
         "errorReference": "Reference: room {roomId}",
-        "errorTitle": "Error",
-        "errorDescription": "An error occurred while processing your message. Please try again.",
         "tryAgain": "Try again"
       },
       "Landing": {
@@ -2265,11 +2213,6 @@
         "updateStatus": "Failed to update task status",
         "loadMore": "Failed to load more tasks",
         "loadCreateTask": "Failed to load create task form"
-      },
-      "Card": {
-        "comments": "Comments",
-        "coworker": "Coworker",
-        "date": "Date"
       },
       "Display": {
         "button": "View options",
@@ -3217,38 +3160,7 @@
         "pinError": "Could not change the Pin. Try again.",
         "stats": {
           "tasks": "Tasks",
-          "jobs": "Jobs",
-          "total": "{count, plural, =0 {0 total} =1 {1 total} other {# total}}",
-          "taskStatusAbbreviations": {
-            "DRAFT": "Draft",
-            "QUEUED": "Scheduled",
-            "READY": "Ready",
-            "GRANT_PENDING": "Grant",
-            "INPUT_REQUIRED": "Input",
-            "APPROVAL_REQUIRED": "Approval",
-            "AUTHENTICATION_REQUIRED": "Auth",
-            "OUT_OF_CREDITS": "Credits",
-            "CREDITS_TOPPED_UP": "Funded",
-            "RUNNING": "Running",
-            "AWAITING_EXTERNAL": "Waiting",
-            "COMPLETED": "Complete",
-            "FAILED": "Failed",
-            "CANCELED": "Canceled"
-          },
-          "jobStatusAbbreviations": {
-            "started": "Started",
-            "completed": "Done",
-            "processing": "Working",
-            "input_required": "Input",
-            "result_pending": "Result",
-            "failed": "Failed",
-            "payment_pending": "Paying",
-            "payment_failed": "Payment failed",
-            "refund_pending": "Refunding",
-            "refund_resolved": "Refunded",
-            "dispute_pending": "Dispute",
-            "dispute_resolved": "Resolved"
-          }
+          "jobs": "Jobs"
         },
         "emptyClosed": {
           "title": "No closed projects",
@@ -4112,26 +4024,10 @@
             "contentUnavailable": "This version's content is no longer stored."
           }
         },
-        "jobs": {
-          "title": "Jobs",
-          "empty": "No jobs linked yet. Add one to keep its results here.",
-          "add": "Add job",
-          "remove": "Remove job",
-          "viewAll": "View all jobs",
-          "untitled": "Untitled job"
-        },
-        "tasks": {
-          "title": "Tasks",
-          "empty": "No tasks linked yet. Add one to keep it with this project.",
-          "add": "Add task",
-          "viewAll": "View all"
-        },
         "actions": {
           "moreActions": "More actions",
-          "viewDetails": "View details",
           "edit": "Edit",
-          "close": "Close",
-          "remove": "Remove"
+          "close": "Close"
         },
         "close": {
           "dialog": {
@@ -4182,9 +4078,6 @@
         "errors": {
           "create": "Failed to create project",
           "update": "Failed to update project",
-          "addJob": "Failed to add job",
-          "removeJob": "Failed to remove job",
-          "addTask": "Failed to add task",
           "loadMore": "Failed to load more projects",
           "contextMd": "Couldn't load project memory",
           "brand": "Couldn't update project brand context"
@@ -6574,9 +6467,6 @@
           "omi": "Omi",
           "beta": "Beta"
         },
-        "ChatLists": {
-          "title": "Recent chats"
-        },
         "SeatRequired": {
           "title": "Assigned seat required",
           "description": "You can keep using chat. Tasks, projects, files, and the rest of the organization product need an assigned Seat.",
@@ -6636,10 +6526,6 @@
       }
     },
     "Header": {
-      "Credit": {
-        "extraCredits": "{credits, plural, =0 {0 available} =1 {1 available} other {# available}}",
-        "unavailable": "Credits unavailable"
-      },
       "Plan": {
         "getMoreCredits": "Get more credits"
       },
@@ -12996,28 +12882,6 @@
           "get_video": "Checking a video",
           "preview_result": "Preparing a result preview"
         },
-        "composer": {
-          "label": "Message",
-          "placeholder": "Message {bot}…",
-          "hint": "Enter to send, Shift+Enter for a new line",
-          "send": "Send",
-          "stop": "Stop",
-          "hints": {
-            "0": "Try: what's the status of my open Tasks?",
-            "1": "Try: delegate a research brief to a Coworker",
-            "2": "Try: find an Agent that can summarise this week's Jobs",
-            "3": "Try: every weekday at 9am, brief me on overdue work"
-          }
-        },
-        "welcome": {
-          "title": "Ready when you are",
-          "hint": "{bot} manages work for you: it answers directly when it can, delegates Tasks to Coworkers, and hires Agents for Jobs. It asks before anything that costs credits.",
-          "suggestions": {
-            "0": "What's the status of my open Tasks?",
-            "1": "Delegate a research brief to a Coworker",
-            "2": "Find an Agent that can draft a weekly report"
-          }
-        },
         "chips": {
           "schedules": "Schedules",
           "memory": "Memory",
@@ -13784,8 +13648,6 @@
       "sheet": {
         "sum": "Sum {value}",
         "average": "Average {value}",
-        "min": "Min {value}",
-        "max": "Max {value}",
         "rowCount": "{count, plural, one {# row} other {# rows}}",
         "saved": "Saved",
         "saving": "Saving…",
@@ -13905,18 +13767,15 @@
       "showArchivedRows": "Show archived rows",
       "archivedRowsBadge": "Archived rows",
       "empty": "No tables yet",
-      "emptyDescription": "Create a table to organize work with your team and agents.",
       "columnCount": "{count, plural, one {# column} other {# columns}}",
       "firstPage": "First page",
       "nextPage": "Next page",
       "unknown": "Unknown",
       "yes": "Yes",
       "no": "No",
-      "openLink": "Open link: {column}",
       "wrapText": "Wrap text",
       "fitColumn": "Fit width to content",
       "resizeColumn": "Resize {column}. Drag, or press the left and right arrow keys. Double-click to fit the content.",
-      "discard": "Discard draft",
       "editColumn": "Edit column",
       "addColumn": "Add column",
       "columnDescription": "Descriptions help people and agents understand values. Column IDs stay stable.",
@@ -13937,9 +13796,7 @@
       "view": "Saved view",
       "allRows": "All rows",
       "configureView": "View settings",
-      "selected": "{count, plural, one {# selected} other {# selected}}",
       "askAgent": "Ask an agent",
-      "selectAll": "Select all rows on this page",
       "columnMenu": "Column options: {column}",
       "moveLeft": "Move left",
       "moveRight": "Move right",
@@ -14048,15 +13905,9 @@
         "csvWidth": "Every CSV row must have the same number of columns.",
         "layout": "Column layout wasn't saved and was reset. {reason}"
       },
-      "showMore": "Show more",
-      "showLess": "Show less",
       "previousPosition": "Previous position",
       "newPosition": "New position",
       "anyOption": "Any option",
-      "dnd": {
-        "over": "{item} is over {target}.",
-        "cancelled": "Moving {item} was cancelled."
-      },
       "clearFilter": "Clear",
       "clearFilters": "Clear filters",
       "removeFilter": "Remove filter: {column}",
@@ -18002,19 +17853,6 @@
           "rankings": "Prioritizes fixes and uses available search data to compare keywords and competitors.",
           "traffic": "Shows search traffic and key events when your Google accounts provide them."
         },
-        "groups": {
-          "technical": "Technical",
-          "content": "Content",
-          "keywords": "Keywords and ranks",
-          "links": "Links",
-          "local": "Local",
-          "measurement": "Measurement and conversion",
-          "ai": "AI search",
-          "workflow": "Workflow and automation"
-        },
-        "request": "Copy request",
-        "copied": "Request copied. Send it to the Sokosumi team.",
-        "copyFailed": "Could not copy the request. Select the text and copy it by hand.",
         "summary": {
           "title": "What you handle",
           "site": "Plan full-site crawls and migrations.",
@@ -18061,188 +17899,6 @@
           "connect_ga4": "Set up statistics",
           "sync": "Google connections",
           "run_check": "Run a check"
-        },
-        "items": {
-          "1": {
-            "title": "Full-site crawl",
-            "missing": "Only the pages you add are checked, not every page of the site."
-          },
-          "2": {
-            "title": "Site-wide broken links and redirect chains",
-            "missing": "Broken links and redirect chains are not listed for the whole site."
-          },
-          "3": {
-            "title": "Index coverage for all URLs",
-            "missing": "Google's index state does not show for every page of the site."
-          },
-          "4": {
-            "title": "Orphan pages",
-            "missing": "No list of pages that no other page links to."
-          },
-          "5": {
-            "title": "Near-duplicate pages",
-            "missing": "No list of pages with almost the same text."
-          },
-          "6": {
-            "title": "Core Web Vitals in the SEO tab",
-            "missing": "Real-user measurements require enough Chrome user experience data for the URL or its site."
-          },
-          "7": {
-            "title": "Site migration check",
-            "missing": "No check of the redirects of a domain or URL move."
-          },
-          "8": {
-            "title": "Googlebot crawl data",
-            "missing": "No import of server logs or of the Crawl Stats report."
-          },
-          "9": {
-            "title": "Content brief for a target keyword",
-            "missing": "No outline of what a new page for a keyword should cover."
-          },
-          "10": {
-            "title": "Body text drafts and rewrites",
-            "missing": "The agent drafts titles and descriptions only, not body text."
-          },
-          "11": {
-            "title": "Content refresh queue",
-            "missing": "No list of older pages to update first."
-          },
-          "12": {
-            "title": "Cannibalization from Search Console",
-            "missing": "No list of searches where two of your pages compete."
-          },
-          "13": {
-            "title": "Author, About and Contact signals",
-            "missing": ""
-          },
-          "14": {
-            "title": "Publication date checks",
-            "missing": ""
-          },
-          "15": {
-            "title": "Topic cluster map",
-            "missing": "No map of the site's topics and of the topics with no page."
-          },
-          "16": {
-            "title": "Rank history for tracked keywords",
-            "missing": ""
-          },
-          "17": {
-            "title": "SERP features over time",
-            "missing": ""
-          },
-          "18": {
-            "title": "City-level rank",
-            "missing": "Ranks are read per country only, not per city."
-          },
-          "19": {
-            "title": "Share of voice",
-            "missing": ""
-          },
-          "20": {
-            "title": "Branded and non-branded traffic split",
-            "missing": ""
-          },
-          "21": {
-            "title": "Seasonality",
-            "missing": "Each keyword shows one monthly search count and its trend, not the 12 months behind it."
-          },
-          "22": {
-            "title": "Search intent and conversion class per keyword",
-            "missing": "Keywords have a chance to convert, but no label for what the searcher wants to do."
-          },
-          "23": {
-            "title": "Own backlink profile",
-            "missing": "Your pages show how many sites link to them, not which links they are."
-          },
-          "24": {
-            "title": "New and lost referring domains",
-            "missing": "No list of domains that started or stopped linking to the site."
-          },
-          "25": {
-            "title": "Link intersect",
-            "missing": "No list of domains that link to competitors but not to the site."
-          },
-          "26": {
-            "title": "Unlinked brand mentions",
-            "missing": "No search for pages that name the brand without a link."
-          },
-          "27": {
-            "title": "Anchor text profile",
-            "missing": "No view of the anchor texts of inbound links."
-          },
-          "28": {
-            "title": "Outreach tracker",
-            "missing": "Post texts can be copied, but pitches and won links are not tracked."
-          },
-          "29": {
-            "title": "Business Profile connection",
-            "missing": "No connection to Google Business Profile."
-          },
-          "30": {
-            "title": "Review monitoring and reply drafts",
-            "missing": "No list of new Google reviews and no reply drafts."
-          },
-          "31": {
-            "title": "Local pack grid",
-            "missing": "No map pack rank at points around the business."
-          },
-          "32": {
-            "title": "Search Console history past 16 months",
-            "missing": "A sync reads the last 90 days. No history is kept past 16 months."
-          },
-          "33": {
-            "title": "Traffic and rank drop alerts",
-            "missing": "No alert is sent when traffic or ranks drop."
-          },
-          "34": {
-            "title": "Google update markers on charts",
-            "missing": ""
-          },
-          "35": {
-            "title": "Organic conversions per landing page",
-            "missing": "Revenue per landing page does not show. Key events show only in the Top pages table, which needs Search Console query rows and 2 or more pages, and only after they are set up in Google Analytics."
-          },
-          "36": {
-            "title": "Before and after impact per action",
-            "missing": "No clicks and position before and after a done action in the tab."
-          },
-          "37": {
-            "title": "Discover, News, Image and Video performance",
-            "missing": ""
-          },
-          "38": {
-            "title": "Export and date presets",
-            "missing": "No comparison with the same period last year. Export is unavailable for “Countries and devices”, “AI assistants”, “What changed in organic visits”, “Site speed”, and “Markets and countries”. The CSV separator follows the app language, not the computer's region."
-          },
-          "39": {
-            "title": "AI Overview citation history",
-            "missing": "You get no alert when an AI Overview stops citing your page."
-          },
-          "40": {
-            "title": "AI assistant referral traffic",
-            "missing": ""
-          },
-          "41": {
-            "title": "Brand mentions in LLM answers",
-            "missing": "No check if AI answers name the brand."
-          },
-          "42": {
-            "title": "Apply fixes in the CMS or as a pull request",
-            "missing": "Fixes are not written to the CMS or sent as a pull request."
-          },
-          "43": {
-            "title": "Weekly digest",
-            "missing": "No weekly email or message with the main changes."
-          },
-          "44": {
-            "title": "Recheck and recrawl after a fix",
-            "missing": "No automatic recheck and index check after a fix is done."
-          },
-          "45": {
-            "title": "Shareable client report",
-            "missing": "No read-only link or PDF of the audit for clients."
-          }
         }
       },
       "shareOfVoice": {
