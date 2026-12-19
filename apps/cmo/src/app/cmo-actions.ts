@@ -88,6 +88,7 @@ import {
   type ProjectTrendSourceCreate,
   type PutCmoNewsletterRequest,
   pauseCmoCalendarEntryForProject,
+  postChatsRoomsByIdMembersMe,
   postChatsRoomsByIdMessages,
   postChatsRoomsByIdRead,
   postComposioCallbackComplete,
@@ -703,12 +704,25 @@ async function messagesFor(
   overview: Pick<CmoOverview, "organizationSlug" | "roomId">,
 ): Promise<CusoMessage[]> {
   const headers = chatHeaders(core, overview);
-  const { data } = await getChatsRoomsByIdMessages({
-    client: core.client,
-    headers,
-    path: { id: overview.roomId },
-    query: { limit: 50 },
-  });
+  const read = () =>
+    getChatsRoomsByIdMessages({
+      client: core.client,
+      headers,
+      path: { id: overview.roomId },
+      query: { limit: 50 },
+    });
+  let { data, response } = await read();
+  // Hiring adds only the hirer to Cuso's room. Another workspace member who
+  // opens this CMO joins it here; until then Core answers 404, the thread
+  // stays empty and the unread count can never be cleared.
+  if (!data && response?.status === 404) {
+    const joined = await postChatsRoomsByIdMembersMe({
+      client: core.client,
+      headers,
+      path: { id: overview.roomId },
+    });
+    if (joined.data) ({ data, response } = await read());
+  }
   if (!data) throw new Error("Could not load chat");
   const messages = data.data;
   // An email thread shows folded under its first email (ADR 0093).
