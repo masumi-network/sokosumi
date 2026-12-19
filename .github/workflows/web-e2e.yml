@@ -12,7 +12,7 @@ jobs:
   playwright:
     name: Web journeys (advisory)
     runs-on: ubuntu-latest
-    container: mcr.microsoft.com/playwright:v1.65.2-noble
+    container: mcr.microsoft.com/playwright:v1.66.1-noble
     timeout-minutes: 30
     services:
       postgres:

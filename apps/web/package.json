@@ -135,7 +135,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.2",
+    "@playwright/test": "1.66.1",
     "@tailwindcss/postcss": "4.3.5",
     "@tailwindcss/typography": "0.5.20",
     "@testing-library/dom": "10.4.2",
@@ -157,7 +157,7 @@
     "@vitejs/plugin-react": "6.3.0",
     "@vitest/browser-playwright": "5.1.2",
     "nanostores": "1.5.5",
-    "playwright": "1.65.2",
+    "playwright": "1.66.1",
     "postcss": "8.5.33",
     "puppeteer": "25.19.0",
     "tailwindcss": "4.3.5",

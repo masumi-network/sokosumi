@@ -239,6 +239,15 @@ export async function seedCoworker(): Promise<{ id: string; name: string }> {
   return seedPlaywrightCoworker();
 }
 
+/** A whitelisted chat Coworker ("Hannah") with example first prompts. */
+export async function seedChatCoworker(): Promise<{
+  id: string;
+  name: string;
+}> {
+  const { seedPlaywrightChatCoworker } = await import(seedModule);
+  return seedPlaywrightChatCoworker();
+}
+
 /** One completed free Job with the fixed catalog Agent for the seeded owner. */
 export async function seedAgentJob(
   email: string,
