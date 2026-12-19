@@ -58,6 +58,7 @@ import {
   CREATIVE_PAGE_NAME_SHIM,
   CreativeRenderValidationError,
   embeddedInterFontRules,
+  LATE_WORK_GRACE_MS,
   loadFallbackFontRule,
   mobilePreviewPng,
   stitchContactSheet,
@@ -686,6 +687,56 @@ describe("creative-harness-renderer", () => {
       const after = tryTakeHeavySlot();
       expect(after).not.toBeNull();
       after?.release();
+    });
+
+    it("keeps the heavy slot after an abort until the render's work ends", async () => {
+      // withBrowser rejects at once on abort while the work (FFmpeg) runs on.
+      let finishWork!: () => void;
+      withBrowserMock.mockImplementation(
+        async (fn: (browser: unknown) => Promise<unknown>) => {
+          void fn({});
+          throw new Error("aborted");
+        },
+      );
+      await expect(
+        withCreativeRenderer(
+          () =>
+            new Promise<void>((resolve) => {
+              finishWork = resolve;
+            }),
+        ),
+      ).rejects.toThrow("aborted");
+      expect(tryTakeHeavySlot()).toBeNull();
+
+      finishWork();
+      await vi.waitFor(() => {
+        const after = tryTakeHeavySlot();
+        expect(after).not.toBeNull();
+        after?.release();
+      });
+    });
+
+    it("frees the heavy slot after the grace when aborted work never ends", async () => {
+      vi.useFakeTimers();
+      try {
+        withBrowserMock.mockImplementation(
+          async (fn: (browser: unknown) => Promise<unknown>) => {
+            void fn({});
+            throw new Error("aborted");
+          },
+        );
+        await expect(
+          withCreativeRenderer(() => new Promise<void>(() => undefined)),
+        ).rejects.toThrow("aborted");
+        vi.advanceTimersByTime(LATE_WORK_GRACE_MS - 1);
+        expect(tryTakeHeavySlot()).toBeNull();
+        vi.advanceTimersByTime(1);
+        const after = tryTakeHeavySlot();
+        expect(after).not.toBeNull();
+        after?.release();
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("keeps the sandbox path outside the heavy slot", async () => {

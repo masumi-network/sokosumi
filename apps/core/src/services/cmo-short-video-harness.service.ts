@@ -247,6 +247,12 @@ export interface ShortVideoHarnessInput {
   videoAssets?: Readonly<Record<string, Buffer>>;
   voiceoverAudio?: Buffer | null;
   musicAudio?: Buffer | null;
+  /**
+   * The paid music bed, started only once the run has its renderer
+   * (`withCreativeRenderer` may defer a run as capacity first), so a deferred
+   * run buys none. `musicAudio` wins when both are given.
+   */
+  loadMusicAudio?: () => Promise<Buffer | null>;
   talkingCharacterVideo?: Buffer | null;
   subtitles?: boolean;
   /**
@@ -956,6 +962,11 @@ async function runShortVideoWithRenderer(
   let resolvedSentenceTimings:
     | readonly { start: number; end?: number; text: string }[]
     | undefined;
+  // Fails open: a Reel goes on without music, as `ensureBrandMusicBedForProject` does.
+  const musicLoad =
+    input.musicAudio === undefined
+      ? input.loadMusicAudio?.().catch(() => null)
+      : undefined;
   let resolvedMusicAudio: Buffer | null = input.musicAudio ?? null;
   let resolvedTalkingVideo: Buffer | null = input.talkingCharacterVideo ?? null;
   let resolvedTalkingClips: ReadonlyMap<number, Buffer> | undefined;
@@ -1602,7 +1613,7 @@ async function runShortVideoWithRenderer(
             voiceoverDurationSec: resolvedVoiceoverDurationSec,
             wordTimings: resolvedWordTimings,
             subtitles: input.subtitles ?? true,
-            musicAudio: resolvedMusicAudio,
+            musicAudio: resolvedMusicAudio ?? (await musicLoad) ?? null,
             talkingCharacterVideo: resolvedTalkingVideo,
             talkingCharacterClips: resolvedTalkingClips,
             previousBeats: beatCache,

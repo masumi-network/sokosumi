@@ -1322,11 +1322,13 @@ export async function renderShortVideoBeats(
         });
         costUsd = generated.costUsd;
         modelUsed = generated.model;
-        const resized = await decodeImage(() =>
-          sharp(generated.png)
-            .resize(SHORT_VIDEO_WIDTH, SHORT_VIDEO_HEIGHT, { fit: "cover" })
-            .png()
-            .toBuffer(),
+        const resized = await decodeImage(
+          () =>
+            sharp(generated.png)
+              .resize(SHORT_VIDEO_WIDTH, SHORT_VIDEO_HEIGHT, { fit: "cover" })
+              .png()
+              .toBuffer(),
+          input.abortSignal,
         );
         const scenePath = path.join(workDir, `beat-${index + 1}-scene.png`);
         await writeFile(scenePath, resized);
@@ -1377,7 +1379,7 @@ export async function renderShortVideoBeats(
                       .toBuffer()
                   : rawScaled,
             };
-          });
+          }, input.abortSignal);
           const mobilePath = path.join(
             workDir,
             `beat-${index + 1}-mobile-site.png`,
@@ -1438,14 +1440,16 @@ export async function renderShortVideoBeats(
               overlayPath: mobileOverlayPath,
             });
           } else {
-            const padded = await decodeImage(() =>
-              sharp(scaledBuf)
-                .resize(SHORT_VIDEO_WIDTH, SHORT_VIDEO_HEIGHT, {
-                  fit: "cover",
-                  position: "top",
-                })
-                .png()
-                .toBuffer(),
+            const padded = await decodeImage(
+              () =>
+                sharp(scaledBuf)
+                  .resize(SHORT_VIDEO_WIDTH, SHORT_VIDEO_HEIGHT, {
+                    fit: "cover",
+                    position: "top",
+                  })
+                  .png()
+                  .toBuffer(),
+              input.abortSignal,
             );
             await writeFile(mobilePath, padded);
             await renderKenBurnsClip({

@@ -177,13 +177,22 @@ const decodes = new Slot();
  * instance, so at most one decode runs beside one heavy step. Inside a heavy
  * step it runs at once: the step's hold already bounds it. Only the decode
  * waits, not its downloads or uploads, and only until the deadline
- * (`runBefore`), then it throws `DecodeBusy`.
+ * (`runBefore`), then it throws `DecodeBusy`. `signal` is the caller's own
+ * budget: ending first, the wait rejects with its reason, never a decode
+ * for a job that is already over.
  */
-export async function decodeImage<T>(decode: () => Promise<T>): Promise<T> {
+export async function decodeImage<T>(
+  decode: () => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
   if ((holding.getStore()?.count ?? 0) > 0) return await decode();
+  signal?.throwIfAborted();
+  const deadline = deadlineSignal();
   const release = await decodes.take(
-    deadlineSignal(),
-    (reason) => new DecodeBusy(reason),
+    signal && deadline
+      ? AbortSignal.any([signal, deadline])
+      : (signal ?? deadline),
+    (reason) => (signal?.aborted ? signal.reason : new DecodeBusy(reason)),
   );
   try {
     return await decode();

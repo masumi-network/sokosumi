@@ -885,14 +885,41 @@ export async function withCreativeRenderer<T>(
   const heavy = tryTakeHeavySlot();
   if (!heavy)
     throw new BrowserBusy(new Error("The instance's heavy slot is busy"));
+  let working: Promise<void> | undefined;
+  let running = false;
   try {
     return await heavy.run(() =>
-      renderLocally(work, fallbackFontRule, options),
+      renderLocally(
+        (renderer) => {
+          running = true;
+          const run = work(renderer);
+          const ended = () => {
+            running = false;
+          };
+          working = run.then(ended, ended);
+          return run;
+        },
+        fallbackFontRule,
+        options,
+      ),
     );
   } finally {
-    heavy.release();
+    if (!running || !working) heavy.release();
+    else {
+      // An abort returns at once, but the work's FFmpeg can still run: the
+      // slot stays held until it ends, at most LATE_WORK_GRACE_MS, so a
+      // wedged step cannot keep settlements out for good.
+      const grace = setTimeout(heavy.release, LATE_WORK_GRACE_MS);
+      void working.then(() => {
+        clearTimeout(grace);
+        heavy.release();
+      });
+    }
   }
 }
+
+/** The longest single FFmpeg step in a harness render (75 s), plus margin. */
+export const LATE_WORK_GRACE_MS = 90_000;
 
 async function renderLocally<T>(
   work: (renderer: CreativeRenderer) => Promise<T>,
