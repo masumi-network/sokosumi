@@ -821,18 +821,20 @@ describe("the app's poll", () => {
     expect(polled.work).toBeUndefined();
   });
 
-  it("returns no overview when /shell returns 404", async () => {
+  it("falls back to legacy overview when /shell returns 404 on old Core", async () => {
     forProject.getCmoOverviewShellForProject.mockResolvedValueOnce({
       data: undefined,
       response: { status: 404 },
     });
-
-    expect(await loadApp("project-1")).toEqual({
-      overview: null,
-      messages: [],
-      work: [],
+    getCmoOverviewForProject.mockResolvedValueOnce({
+      data: { data: month },
+      response: { status: 200 },
     });
-    expect(getCmoOverviewForProject).not.toHaveBeenCalled();
+
+    const polled = await loadApp("project-1", { view: "chat" });
+    expect(getCmoOverviewForProject).toHaveBeenCalledTimes(1);
+    expect(polled.overview?.businessName).toBe("Acme");
+    expect(polled.overview?.approvedStrategy).toEqual(cmoStrategy);
   });
 
   it("does not advance updatesRevision on off-tab polls so switching to chat/results fetches new reports (limit 60)", async () => {
