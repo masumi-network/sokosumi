@@ -829,6 +829,60 @@ export async function seedPlaywrightChatCoworker() {
 }
 
 /**
+ * One completed free Job with the fixed catalog Agent, owned by the given
+ * user in their personal Workspace. Ensures the catalog Agent exists first.
+ *
+ * @param {string} email
+ */
+export async function seedPlaywrightAgentJob(email) {
+  await seedPlaywrightCatalogAgent();
+  const databaseUrl = playwrightDatabaseUrl();
+  const { default: pg } = await importFromCore("pg");
+  const agentId = "e2e-catalog-agent";
+  const jobId = uuidv7();
+  const eventId = uuidv7();
+  const agentJobId = `e2e-agent-job-${randomUUID()}`;
+  const jobName = "E2E sample research job";
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    await client.query("BEGIN");
+    const userResult = await client.query(
+      `SELECT u.id AS "userId", w.id AS "workspaceId"
+       FROM ${sharedTable("user")} u
+       INNER JOIN ${sharedTable("workspace")} w ON w."userId" = u.id
+       WHERE u.email = $1
+       LIMIT 1`,
+      [email],
+    );
+    const row = userResult.rows[0];
+    if (!row) {
+      throw new Error(`No user/personal workspace found for ${email}`);
+    }
+    await client.query(
+      `INSERT INTO "mainnet"."Job" (
+         id, "updatedAt", "ownerId", "creatorUserId", "agentId",
+         "agentJobId", "jobType", name, "workspaceId"
+       ) VALUES ($1, NOW(), $2, $2, $3, $4, 'FREE', $5, $6)`,
+      [jobId, row.userId, agentId, agentJobId, jobName, row.workspaceId],
+    );
+    await client.query(
+      `INSERT INTO "mainnet"."jobEvent" (
+         id, "updatedAt", "jobId", status, result
+       ) VALUES ($1, NOW(), $2, 'COMPLETED', 'Sample research summary for E2E.')`,
+      [eventId, jobId],
+    );
+    await client.query("COMMIT");
+    return { agentId, jobId, jobName };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    await client.end();
+  }
+}
+
+/**
  * The sign-up code Core stored for this address: a disposable stack sends no
  * email. Core keeps it encrypted with the auth secret (`storeOTP`).
  *
