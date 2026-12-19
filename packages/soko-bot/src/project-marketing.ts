@@ -885,6 +885,17 @@ const strategyPlanShape = {
       monthly: z.number().min(0).max(10_000_000),
       /** ISO 4217, such as "EUR". */
       currency: z.string().trim().length(3),
+      /**
+       * Set by Core: the monthly budget the owner gave their own Meta ad
+       * account, in its currency. The owner pays Meta directly; this is
+       * apart from `monthly`, the managed budget.
+       */
+      meta: z
+        .object({
+          monthly: z.number().min(0).max(10_000_000),
+          currency: z.string().trim().length(3),
+        })
+        .optional(),
       expect: shortText,
       without: shortText,
       /** The owner set the amount; Cuso keeps it. */

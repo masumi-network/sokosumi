@@ -273,7 +273,7 @@ export const overview: CmoOverview = cmoOverview({
       personalProfile: false,
     },
   ],
-  adProviders: ["google_ads"],
+  adProviders: ["google_ads", "meta_ads"],
   postRevisions: Object.fromEntries(
     calendar.flatMap((item) =>
       item.socialPostId ? [[item.socialPostId, 1]] : [],

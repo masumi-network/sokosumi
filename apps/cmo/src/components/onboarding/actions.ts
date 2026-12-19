@@ -61,7 +61,6 @@ export interface OnboardingPlanActions {
   /** The owner's own monthly ad budget; Cuso re-plans around it. */
   setAdBudget: (
     monthly: number,
-    currency: string,
   ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
   answerPlanQuestion: (answer: AnswerInput) => Promise<CmoOverview>;
   applyPlanAnswers: () => Promise<{

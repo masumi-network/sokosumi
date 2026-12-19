@@ -217,7 +217,7 @@ interface PlanStepProps {
   /** Cuso writes or changes the plan; a refusal comes back as text. */
   onRequest: (note?: string) => Promise<string | null>;
   /** The owner's own monthly ad budget; a refusal comes back as text. */
-  onSetAds: (monthly: number, currency: string) => Promise<string | null>;
+  onSetAds: (monthly: number) => Promise<string | null>;
   onAnswer: (
     questionId: string,
     answer: Answer,
@@ -621,16 +621,16 @@ export function PlanReview({
 
   const ads = strategy.ads;
   // A no the plan already follows is only kept; anything else re-plans.
-  async function setAds(monthly: number, currency: string) {
+  async function setAds(monthly: number) {
     if (monthly === 0 && ads?.monthly === 0) {
-      const refused = await onSetAds(0, currency);
+      const refused = await onSetAds(0);
       setRefusal(refused);
       if (refused) throw new Error(refused);
       return;
     }
     await send(
-      monthly > 0 ? `Ad budget: ${currency} ${monthly} a month` : "No ads",
-      () => onSetAds(monthly, currency),
+      monthly > 0 ? `Ad budget: USD ${monthly} a month` : "No ads",
+      () => onSetAds(monthly),
     );
   }
   // An approval covers what the owner said yes or no to, not what stayed open.

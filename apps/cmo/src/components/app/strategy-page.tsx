@@ -80,7 +80,7 @@ interface StrategyPageProps {
   /** Opens Chat prefilled to convene the marketing council on this strategy. */
   onAskCouncil?: () => void;
   /** The owner's Yes or No to ads; returns why it did not go through. */
-  onSetAds: (monthly: number, currency: string) => Promise<string | null>;
+  onSetAds: (monthly: number) => Promise<string | null>;
   /** Approves an earlier version again: Cuso goes back to that plan. */
   onApprove?: (versionId: string) => Promise<void>;
   /** Asks for a whole new strategy; returns why it could not start. */

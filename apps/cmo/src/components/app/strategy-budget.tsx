@@ -2,6 +2,7 @@
 
 import type { CmoOverview } from "@sokosumi/core-client";
 import { useState } from "react";
+import { managedBudget } from "../../lib/ads";
 import { AGENT_NAME } from "../../lib/agent";
 import { strategyApproved } from "../../lib/strategy";
 import type { View } from "../../lib/views";
@@ -17,11 +18,14 @@ export function StrategyBudgetStatus({ overview }: { overview: CmoOverview }) {
     overview.work.status === "running" ? (
     <p role="status">{AGENT_NAME} is updating your strategy.</p>
   ) : latest && !strategyApproved(overview) ? (
-    <p>Awaiting approval · {money(latest.monthly, latest.currency)} a month</p>
+    <p>Awaiting approval · {money(managedBudget(latest), "USD")} a month</p>
   ) : null;
 }
 
-/** The strategy's monthly ad budget, and the form that asks for another. */
+/**
+ * The strategy's monthly budget for fully managed ads, in US dollars, and the
+ * form that asks for another.
+ */
 export function StrategyBudget({
   overview,
   setAdBudget,
@@ -35,34 +39,27 @@ export function StrategyBudget({
 }) {
   const approved = overview.approvedStrategy?.ads;
   const latest = overview.strategy?.ads;
-  const currency = latest?.currency ?? approved?.currency;
   const [error, setError] = useState<string | null>(null);
   const [requested, setRequested] = useState(false);
   const [amount, setAmount] = useState<string | null>(null);
-  const [billingCode, setBillingCode] = useState("");
-  const [useUsd, setUseUsd] = useState(false);
-  const requestedCurrency = useUsd ? "USD" : currency;
 
   async function request(form: FormData) {
     const monthly = Number(form.get("monthly"));
-    const code =
-      requestedCurrency ?? String(form.get("currency")).toUpperCase();
     setError(null);
     setRequested(false);
     if (
       monthly === latest?.monthly &&
       latest.setByOwner &&
-      code === latest.currency
+      latest.currency === "USD"
     ) {
       setError("Enter a different monthly amount.");
       return;
     }
     try {
-      const result = await setAdBudget(monthly, code);
+      const result = await setAdBudget(monthly);
       if (result.overview) onChange(result.overview);
       if (result.error) setError(result.error);
       else {
-        setUseUsd(false);
         setAmount(null);
         setRequested(true);
       }
@@ -75,7 +72,7 @@ export function StrategyBudget({
 
   return (
     <section className="card paid-panel">
-      <h2>Monthly strategy budget</h2>
+      <h2>Managed ads budget</h2>
       <StrategyBudgetStatus overview={overview} />
       {!overview.strategy ? (
         <p>{AGENT_NAME} needs to write your strategy first.</p>
@@ -85,7 +82,8 @@ export function StrategyBudget({
         <>
           <p>
             {AGENT_NAME} will update your strategy for approval. Enter zero to
-            leave ads out. To stop a running campaign, pause it in Ads.
+            leave fully managed ads out. To stop a running campaign, pause it in
+            Ads.
           </p>
           <form
             className="ads-actions"
@@ -95,37 +93,8 @@ export function StrategyBudget({
               setRequested(false);
             }}
           >
-            {currency && currency !== "USD" ? (
-              <label>
-                <input
-                  type="checkbox"
-                  name="useUsd"
-                  checked={useUsd}
-                  onChange={(event) => {
-                    setUseUsd(event.target.checked);
-                    setAmount(event.target.checked ? "" : null);
-                  }}
-                />{" "}
-                Request a USD strategy budget for Google Ads
-              </label>
-            ) : null}
-            {!currency ? (
-              <label className="ads-form-field">
-                Billing currency
-                <input
-                  name="currency"
-                  value={billingCode}
-                  onChange={(event) => setBillingCode(event.target.value)}
-                  required
-                  pattern="[A-Za-z]{3}"
-                  maxLength={3}
-                  placeholder="USD"
-                />
-              </label>
-            ) : null}
             <label className="ads-form-field">
-              Amount per month
-              {requestedCurrency ? " (" + requestedCurrency + ")" : ""}
+              Monthly budget (USD)
               <input
                 type="number"
                 inputMode="decimal"
@@ -134,7 +103,14 @@ export function StrategyBudget({
                 min={0}
                 max={10000000}
                 step="any"
-                value={amount ?? latest?.monthly ?? approved?.monthly ?? ""}
+                value={
+                  amount ??
+                  (latest
+                    ? managedBudget(latest)
+                    : approved
+                      ? managedBudget(approved)
+                      : "")
+                }
                 onChange={(event) => setAmount(event.target.value)}
               />
             </label>
