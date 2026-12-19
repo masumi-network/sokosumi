@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { access, chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
@@ -23,7 +23,7 @@ beforeAll(async () => {
   // `ffmpegBinary` resolves once: one binary that behaves by its last argument.
   binary.path = await standIn(
     "ffmpeg",
-    'for last; do :; done\ncase "$last" in\n  reads) cat > /dev/null ;;\n  dies) echo "broken input" >&2; exit 3 ;;\nesac',
+    'for last; do :; done\ncase "$last" in\n  reads) cat > /dev/null ;;\n  dies) echo "broken input" >&2; exit 3 ;;\n  lingers) sleep 0.3 ;;\n  touches) touch spawned ;;\nesac',
   );
 });
 afterAll(async () => {
@@ -79,4 +79,33 @@ it("fails with ffmpeg's exit when ffmpeg dies while frames are still being fed",
   ).rejects.toThrow("ffmpeg exited with 3: broken input");
   // The feed stopped with it: it did not go on drawing every frame.
   expect(fed).toBeLessThan(10_000);
+});
+
+it("holds the heavy step's slot until the process exits, past the step's release", async () => {
+  const { runFfmpeg } = await import("./ffmpeg");
+  const { tryTakeHeavySlot } = await import("./heavy-work");
+  const step = tryTakeHeavySlot()!;
+  const running = step.run(() =>
+    runFfmpeg(["lingers"], { cwd, timeoutMs: 10_000 }),
+  );
+  // The step is aborted and releases while its FFmpeg still runs.
+  step.release();
+  expect(tryTakeHeavySlot()).toBeNull();
+  await running;
+  const after = tryTakeHeavySlot();
+  expect(after).not.toBeNull();
+  after?.release();
+});
+
+it("starts no later stage once the step's signal aborted", async () => {
+  const { ffmpegUntil, runFfmpeg } = await import("./ffmpeg");
+  const step = new AbortController();
+  await expect(
+    ffmpegUntil(step.signal, async () => {
+      await runFfmpeg(["lingers"], { cwd, timeoutMs: 10_000 });
+      step.abort(new Error("step aborted"));
+      await runFfmpeg(["touches"], { cwd, timeoutMs: 10_000 });
+    }),
+  ).rejects.toThrow("step aborted");
+  await expect(access(join(cwd, "spawned"))).rejects.toThrow();
 });

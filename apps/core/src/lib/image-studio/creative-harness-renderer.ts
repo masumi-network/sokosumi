@@ -6,10 +6,15 @@ import type { Browser } from "puppeteer-core";
 import sharp from "sharp";
 import { getEnv } from "@/config/env";
 import { recordCoreWarning } from "@/lib/evlog";
-import { CAPTION_FONT_FAMILY, captionFontsDir } from "@/lib/ffmpeg";
+import {
+  CAPTION_FONT_FAMILY,
+  captionFontsDir,
+  ffmpegUntil,
+} from "@/lib/ffmpeg";
 import { ensureBundledFontconfig } from "@/lib/fontconfig";
+import { tryTakeHeavySlot } from "@/lib/heavy-work";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
-import { withBrowser } from "@/lib/site-capture";
+import { BrowserBusy, withBrowser } from "@/lib/site-capture";
 import { sandboxCredentials } from "@/lib/vercel-sandbox-credentials";
 import { interFont } from "@/services/cmo-feed-canvas";
 
@@ -877,9 +882,31 @@ export async function withCreativeRenderer<T>(
     }
   }
 
+  // Core's own Chromium, with the harness's FFmpeg renders and decodes beside
+  // it, is a heavy step (`lib/heavy-work.ts`): it takes the instance's slot or
+  // defers as capacity, never joins or waits behind a settlement. Sandbox
+  // outages ran these beside settlements on Dec 16, 2026 and killed Core.
+  const heavy = tryTakeHeavySlot();
+  if (!heavy)
+    throw new BrowserBusy(new Error("The instance's heavy slot is busy"));
+  try {
+    return await heavy.run(() =>
+      renderLocally(work, fallbackFontRule, options),
+    );
+  } finally {
+    // Its browser and any FFmpeg still running hold the slot until they end.
+    heavy.release();
+  }
+}
+
+async function renderLocally<T>(
+  work: (renderer: CreativeRenderer) => Promise<T>,
+  fallbackFontRule: string,
+  options: WithCreativeRendererOptions,
+): Promise<T> {
   // withBrowser runs one Chromium per instance and closes it when aborted.
   return await withBrowser(
-    async (browser) => {
+    async (browser, signal) => {
       const render = (input: CreativeRenderInput) =>
         renderInBrowser(browser, input, fallbackFontRule);
       const renderer: CreativeRenderer = {
@@ -901,7 +928,7 @@ export async function withCreativeRenderer<T>(
           return outputs;
         },
       };
-      return await work(renderer);
+      return await ffmpegUntil(signal, () => work(renderer));
     },
     { signal: options.signal },
   );

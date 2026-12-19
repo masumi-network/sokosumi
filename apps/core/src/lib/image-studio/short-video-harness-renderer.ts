@@ -3,6 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import { CAPTION_FONT_FAMILY, captionFontsDir, runFfmpeg } from "@/lib/ffmpeg";
+import { decodeImage } from "@/lib/heavy-work";
 import {
   type CreativeRenderer,
   stitchContactSheet,
@@ -1321,10 +1322,14 @@ export async function renderShortVideoBeats(
         });
         costUsd = generated.costUsd;
         modelUsed = generated.model;
-        const resized = await sharp(generated.png)
-          .resize(SHORT_VIDEO_WIDTH, SHORT_VIDEO_HEIGHT, { fit: "cover" })
-          .png()
-          .toBuffer();
+        const resized = await decodeImage(
+          () =>
+            sharp(generated.png)
+              .resize(SHORT_VIDEO_WIDTH, SHORT_VIDEO_HEIGHT, { fit: "cover" })
+              .png()
+              .toBuffer(),
+          input.abortSignal,
+        );
         const scenePath = path.join(workDir, `beat-${index + 1}-scene.png`);
         await writeFile(scenePath, resized);
         await renderKenBurnsClip({
@@ -1352,25 +1357,29 @@ export async function renderShortVideoBeats(
           // Full-bleed vertical phone capture: scale cleanly to 1080px wide and
           // scroll smoothly down the real mobile UI so every word is giant and
           // phone-readable (never a tiny desktop screenshot shrunk into a box).
-          const rawScaled = await sharp(siteBytes)
-            .resize({ width: SHORT_VIDEO_WIDTH, withoutEnlargement: false })
-            .png()
-            .toBuffer();
-          const rawMeta = await sharp(rawScaled).metadata();
-          const rawHeight = rawMeta.height ?? SHORT_VIDEO_HEIGHT;
-          const scaledHeight = Math.min(rawHeight, MAX_PHONE_SCROLL_HEIGHT);
-          const scaledBuf =
-            rawHeight > MAX_PHONE_SCROLL_HEIGHT
-              ? await sharp(rawScaled)
-                  .extract({
-                    left: 0,
-                    top: 0,
-                    width: rawMeta.width ?? SHORT_VIDEO_WIDTH,
-                    height: MAX_PHONE_SCROLL_HEIGHT,
-                  })
-                  .png()
-                  .toBuffer()
-              : rawScaled;
+          const { scaledHeight, scaledBuf } = await decodeImage(async () => {
+            const rawScaled = await sharp(siteBytes)
+              .resize({ width: SHORT_VIDEO_WIDTH, withoutEnlargement: false })
+              .png()
+              .toBuffer();
+            const rawMeta = await sharp(rawScaled).metadata();
+            const rawHeight = rawMeta.height ?? SHORT_VIDEO_HEIGHT;
+            return {
+              scaledHeight: Math.min(rawHeight, MAX_PHONE_SCROLL_HEIGHT),
+              scaledBuf:
+                rawHeight > MAX_PHONE_SCROLL_HEIGHT
+                  ? await sharp(rawScaled)
+                      .extract({
+                        left: 0,
+                        top: 0,
+                        width: rawMeta.width ?? SHORT_VIDEO_WIDTH,
+                        height: MAX_PHONE_SCROLL_HEIGHT,
+                      })
+                      .png()
+                      .toBuffer()
+                  : rawScaled,
+            };
+          }, input.abortSignal);
           const mobilePath = path.join(
             workDir,
             `beat-${index + 1}-mobile-site.png`,
@@ -1431,13 +1440,17 @@ export async function renderShortVideoBeats(
               overlayPath: mobileOverlayPath,
             });
           } else {
-            const padded = await sharp(scaledBuf)
-              .resize(SHORT_VIDEO_WIDTH, SHORT_VIDEO_HEIGHT, {
-                fit: "cover",
-                position: "top",
-              })
-              .png()
-              .toBuffer();
+            const padded = await decodeImage(
+              () =>
+                sharp(scaledBuf)
+                  .resize(SHORT_VIDEO_WIDTH, SHORT_VIDEO_HEIGHT, {
+                    fit: "cover",
+                    position: "top",
+                  })
+                  .png()
+                  .toBuffer(),
+              input.abortSignal,
+            );
             await writeFile(mobilePath, padded);
             await renderKenBurnsClip({
               workDir,

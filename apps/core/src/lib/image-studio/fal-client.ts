@@ -707,18 +707,19 @@ export async function downloadMedia<T = never>(
     contentType: string,
   ) => Promise<T> | undefined,
 ): Promise<{ bytes: Uint8Array; contentType: string } | T> {
+  const signal = AbortSignal.timeout(
+    maxBytes > LARGE_MEDIA_DOWNLOAD_THRESHOLD_BYTES
+      ? LARGE_MEDIA_DOWNLOAD_TIMEOUT_MS
+      : DOWNLOAD_TIMEOUT_MS,
+  );
   let current = url;
   for (let hop = 0; ; hop += 1) {
     if (!isAllowedMediaUrl(current)) {
       throw new Error("image URL is not an allowed provider host");
     }
-    const downloadTimeoutMs =
-      maxBytes > LARGE_MEDIA_DOWNLOAD_THRESHOLD_BYTES
-        ? LARGE_MEDIA_DOWNLOAD_TIMEOUT_MS
-        : DOWNLOAD_TIMEOUT_MS;
     const response = await fetch(current, {
       redirect: "manual",
-      signal: AbortSignal.timeout(downloadTimeoutMs),
+      signal,
     });
 
     if (response.status >= 300 && response.status < 400) {

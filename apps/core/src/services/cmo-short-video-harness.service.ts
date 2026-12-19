@@ -247,6 +247,12 @@ export interface ShortVideoHarnessInput {
   videoAssets?: Readonly<Record<string, Buffer>>;
   voiceoverAudio?: Buffer | null;
   musicAudio?: Buffer | null;
+  /**
+   * The paid music bed, started only once the run has its renderer
+   * (`withCreativeRenderer` may defer a run as capacity first), so a deferred
+   * run buys none. `musicAudio` wins when both are given.
+   */
+  loadMusicAudio?: () => Promise<Buffer | null>;
   talkingCharacterVideo?: Buffer | null;
   subtitles?: boolean;
   /**
@@ -794,6 +800,7 @@ async function runShortVideoWithRenderer(
   renderer: CreativeRenderer,
   abortSignal: AbortSignal,
   deadlineMs: number,
+  musicLoad?: Promise<Buffer | null>,
 ): Promise<ShortVideoHarnessResult> {
   const runStartedAtMs = Date.now();
   const remainingMs = () => Math.max(0, deadlineMs - Date.now());
@@ -1602,7 +1609,7 @@ async function runShortVideoWithRenderer(
             voiceoverDurationSec: resolvedVoiceoverDurationSec,
             wordTimings: resolvedWordTimings,
             subtitles: input.subtitles ?? true,
-            musicAudio: resolvedMusicAudio,
+            musicAudio: resolvedMusicAudio ?? (await musicLoad) ?? null,
             talkingCharacterVideo: resolvedTalkingVideo,
             talkingCharacterClips: resolvedTalkingClips,
             previousBeats: beatCache,
@@ -2274,17 +2281,30 @@ export async function runShortVideoPieceHarness(
     );
   }
   const abortSignal = composeSignal(timeoutMs, input.signal);
-  if (input.renderer) {
-    return await runShortVideoWithRenderer(
+  let musicLoad: Promise<Buffer | null> | undefined;
+  const run = (renderer: CreativeRenderer) => {
+    // Bought once the run has its renderer; fails open to no music.
+    if (input.musicAudio === undefined)
+      musicLoad = input.loadMusicAudio?.().catch(() => null);
+    return runShortVideoWithRenderer(
       input,
-      input.renderer,
+      renderer,
       abortSignal,
       deadlineMs,
+      musicLoad,
     );
+  };
+  try {
+    return input.renderer
+      ? await run(input.renderer)
+      : await withCreativeRenderer(run, {
+          jobId: input.jobId,
+          signal: abortSignal,
+          timeoutMs,
+        });
+  } finally {
+    // A track bought for a run that failed or was aborted is in the ledger
+    // before the caller records the run's spend.
+    await musicLoad;
   }
-  return await withCreativeRenderer(
-    (renderer) =>
-      runShortVideoWithRenderer(input, renderer, abortSignal, deadlineMs),
-    { jobId: input.jobId, signal: abortSignal, timeoutMs },
-  );
 }

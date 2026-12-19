@@ -54,17 +54,19 @@ export class Slot {
 
 /**
  * The instance's memory-heavy work, one step at a time: a media settlement,
- * a video's preparation, or a Chromium session outside them. Each takes from
+ * a video's preparation, a creative harness rendering in Core's own Chromium
+ * (its sandbox down), or a Chromium session outside them. Each takes from
  * hundreds of MB to about 1.2 GB, and side by side they ran Core past its
  * 4 GB on Dec 12 and Dec 14, 2026. Serialized until a mixed run on Vercel's
  * runtime measures their peak together.
  *
- * A hold is a count: the step itself plus every browser that joined it.
- * Only Chromium joins (a settlement drawing its cards, a preparation
- * capturing the site); settlement and preparation never do. The slot frees
- * when the count reaches zero, so a joined browser that was aborted, or that
- * background work keeps running, never outlives it, and the step itself
- * never waits for a browser to close.
+ * A hold is a count: the step itself plus every browser and FFmpeg process
+ * that joined it. Only Chromium (a settlement drawing its cards, a
+ * preparation capturing the site) and FFmpeg join; settlement and
+ * preparation never do. The slot frees when the count reaches zero, so a
+ * joined browser that was aborted, or that background work keeps running,
+ * never outlives it, an FFmpeg an aborted step left running holds it until
+ * it exits, and the step itself never waits for a browser to close.
  */
 const heavy = new Slot();
 
@@ -110,12 +112,19 @@ export function takeHeavySlotForBrowser(
   signal: AbortSignal | undefined,
   busy: (reason: unknown) => Error,
 ): Promise<() => void> {
+  const leave = joinHeavyHold();
+  return leave ? Promise.resolve(leave) : heavy.take(signal, busy);
+}
+
+/**
+ * A place in the live hold of the step this runs in, or undefined outside
+ * one. FFmpeg joins at spawn and leaves when the process exits.
+ */
+export function joinHeavyHold(): (() => void) | undefined {
   const hold = holding.getStore();
-  if (hold && hold.count > 0) {
-    hold.count += 1;
-    return Promise.resolve(leaver(hold));
-  }
-  return heavy.take(signal, busy);
+  if (!hold || hold.count === 0) return undefined;
+  hold.count += 1;
+  return leaver(hold);
 }
 
 let shortVideoRuns = 0;
@@ -176,15 +185,26 @@ const decodes = new Slot();
  * instance, so at most one decode runs beside one heavy step. Inside a heavy
  * step it runs at once: the step's hold already bounds it. Only the decode
  * waits, not its downloads or uploads, and only until the deadline
- * (`runBefore`), then it throws `DecodeBusy`.
+ * (`runBefore`), then it throws `DecodeBusy`. `signal` is the caller's own
+ * budget: ending first, the wait rejects with its reason, never a decode
+ * for a job that is already over.
  */
-export async function decodeImage<T>(decode: () => Promise<T>): Promise<T> {
+export async function decodeImage<T>(
+  decode: () => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  signal?.throwIfAborted();
   if ((holding.getStore()?.count ?? 0) > 0) return await decode();
+  const deadline = deadlineSignal();
   const release = await decodes.take(
-    deadlineSignal(),
-    (reason) => new DecodeBusy(reason),
+    signal && deadline
+      ? AbortSignal.any([signal, deadline])
+      : (signal ?? deadline),
+    (reason) => (signal?.aborted ? signal.reason : new DecodeBusy(reason)),
   );
   try {
+    // A turn handed over just as the job ended: the decode never starts.
+    signal?.throwIfAborted();
     return await decode();
   } finally {
     release();

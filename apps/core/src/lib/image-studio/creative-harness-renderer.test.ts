@@ -9,12 +9,16 @@ const {
   withBrowserMock,
   recordCoreWarningMock,
   captionFontsDirMock,
+  ffmpegUntilMock,
   envState,
 } = vi.hoisted(() => ({
   sandboxCreateMock: vi.fn(),
   withBrowserMock: vi.fn(),
   recordCoreWarningMock: vi.fn(),
   captionFontsDirMock: vi.fn(),
+  ffmpegUntilMock: vi.fn(
+    (_signal: AbortSignal | undefined, work: () => unknown) => work(),
+  ),
   envState: {
     CMO_CREATIVE_RENDER_SNAPSHOT_ID: undefined as string | undefined,
     VERCEL_SANDBOX_TOKEN: "tok-1",
@@ -38,15 +42,20 @@ vi.mock("@/lib/evlog", async (importOriginal) => ({
   recordCoreWarning: recordCoreWarningMock,
 }));
 
-vi.mock("@/lib/site-capture", () => ({
+vi.mock("@/lib/site-capture", async (importOriginal) => ({
+  BrowserBusy: (await importOriginal<typeof import("@/lib/site-capture")>())
+    .BrowserBusy,
   withBrowser: withBrowserMock,
 }));
 
 vi.mock("@/lib/ffmpeg", () => ({
   CAPTION_FONT_FAMILY: "Montserrat",
   captionFontsDir: captionFontsDirMock,
+  ffmpegUntil: ffmpegUntilMock,
 }));
 
+import { joinHeavyHold, tryTakeHeavySlot } from "@/lib/heavy-work";
+import { BrowserBusy } from "@/lib/site-capture";
 import {
   buildCreativeDocument,
   CREATIVE_CSP,
@@ -631,9 +640,12 @@ describe("creative-harness-renderer", () => {
       expect(contextCloseMock).toHaveBeenCalledTimes(1);
     });
 
-    it("hands its signal to withBrowser, which bounds the wait and the session", async () => {
+    it("gives FFmpeg the effective browser signal, including its invocation deadline", async () => {
+      const browserSignal = new AbortController().signal;
       withBrowserMock.mockImplementation(
-        async (fn: (browser: unknown) => Promise<unknown>) => fn({}),
+        async (
+          fn: (browser: unknown, signal: AbortSignal) => Promise<unknown>,
+        ) => fn({}, browserSignal),
       );
       const controller = new AbortController();
       await withCreativeRenderer(async () => "done", {
@@ -642,6 +654,89 @@ describe("creative-harness-renderer", () => {
       expect(withBrowserMock).toHaveBeenCalledWith(expect.any(Function), {
         signal: controller.signal,
       });
+      expect(ffmpegUntilMock).toHaveBeenLastCalledWith(
+        browserSignal,
+        expect.any(Function),
+      );
+    });
+
+    it("defers the local fallback as capacity while a settlement holds the heavy slot", async () => {
+      const settlement = tryTakeHeavySlot();
+      expect(settlement).not.toBeNull();
+      try {
+        await expect(
+          withCreativeRenderer(async () => "done"),
+        ).rejects.toBeInstanceOf(BrowserBusy);
+        expect(withBrowserMock).not.toHaveBeenCalled();
+      } finally {
+        settlement?.release();
+      }
+    });
+
+    it("holds the heavy slot for the whole local render, then frees it", async () => {
+      let heldDuringWork: boolean | undefined;
+      withBrowserMock.mockImplementation(
+        async (fn: (browser: unknown) => Promise<unknown>) => fn({}),
+      );
+      await withCreativeRenderer(async () => {
+        const other = tryTakeHeavySlot();
+        heldDuringWork = other === null;
+        other?.release();
+        return "done";
+      });
+      expect(heldDuringWork).toBe(true);
+      const after = tryTakeHeavySlot();
+      expect(after).not.toBeNull();
+      after?.release();
+    });
+
+    it("frees the heavy slot when the local render fails", async () => {
+      withBrowserMock.mockRejectedValue(new Error("chromium failed"));
+      await expect(withCreativeRenderer(async () => "done")).rejects.toThrow(
+        "chromium failed",
+      );
+      const after = tryTakeHeavySlot();
+      expect(after).not.toBeNull();
+      after?.release();
+    });
+
+    it("keeps the heavy slot after an abort until the render's FFmpeg exits", async () => {
+      // withBrowser rejects at once on abort while an FFmpeg started by the
+      // work runs on; FFmpeg joins the hold at spawn (`runFfmpeg`).
+      let ffmpegExit!: () => void;
+      withBrowserMock.mockImplementation(
+        async (fn: (browser: unknown) => Promise<unknown>) => {
+          void fn({});
+          throw new Error("aborted");
+        },
+      );
+      await expect(
+        withCreativeRenderer(async () => {
+          const leave = joinHeavyHold();
+          ffmpegExit = () => leave?.();
+        }),
+      ).rejects.toThrow("aborted");
+      expect(tryTakeHeavySlot()).toBeNull();
+
+      ffmpegExit();
+      const after = tryTakeHeavySlot();
+      expect(after).not.toBeNull();
+      after?.release();
+    });
+
+    it("keeps the sandbox path outside the heavy slot", async () => {
+      envState.CMO_CREATIVE_RENDER_SNAPSHOT_ID = "snap_creative_v1";
+      sandboxCreateMock.mockResolvedValue({
+        stop: vi.fn().mockResolvedValue(undefined),
+      });
+      const settlement = tryTakeHeavySlot();
+      try {
+        await expect(withCreativeRenderer(async () => "done")).resolves.toBe(
+          "done",
+        );
+      } finally {
+        settlement?.release();
+      }
     });
   });
 });

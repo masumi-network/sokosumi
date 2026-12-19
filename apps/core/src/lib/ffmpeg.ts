@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { once as onceEvent } from "node:events";
@@ -8,6 +9,7 @@ import path from "node:path";
 import { gunzipSync } from "node:zlib";
 
 import { getEnv } from "@/config/env";
+import { joinHeavyHold } from "@/lib/heavy-work";
 import { MIN_FREE_TEMP_BYTES, requireTempSpace } from "@/lib/temp-space";
 
 interface PinnedFile {
@@ -110,6 +112,19 @@ export const captionFontsDir = once(async () => {
 });
 
 /** Runs ffmpeg and rejects with the end of its error output when it fails. */
+const stopAt = new AsyncLocalStorage<AbortSignal>();
+
+/**
+ * Runs `work` so that no FFmpeg it starts spawns once `signal` has aborted:
+ * an aborted step's later stages never start beside the next step.
+ */
+export function ffmpegUntil<T>(
+  signal: AbortSignal | undefined,
+  work: () => Promise<T>,
+): Promise<T> {
+  return signal ? stopAt.run(signal, work) : work();
+}
+
 export async function runFfmpeg(
   args: string[],
   options: {
@@ -119,11 +134,27 @@ export async function runFfmpeg(
     stdin?: AsyncIterable<Uint8Array>;
   },
 ): Promise<void> {
-  const { ensureBundledFontconfig } = await import("@/lib/fontconfig");
-  ensureBundledFontconfig();
-  const binary = await ffmpegBinary();
-  const { stdin } = options;
-  await new Promise<void>((resolve, reject) => {
+  // Inside a heavy step, the process holds the slot until it exits, even when
+  // the step was aborted and released first (`lib/heavy-work.ts`).
+  const leaveHeavy = joinHeavyHold();
+  try {
+    const { ensureBundledFontconfig } = await import("@/lib/fontconfig");
+    ensureBundledFontconfig();
+    const binary = await ffmpegBinary();
+    stopAt.getStore()?.throwIfAborted();
+    await runChild(binary, args, options, options.stdin);
+  } finally {
+    leaveHeavy?.();
+  }
+}
+
+function runChild(
+  binary: string,
+  args: string[],
+  options: { cwd: string; timeoutMs: number },
+  stdin: AsyncIterable<Uint8Array> | undefined,
+): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
     const child = spawn(
       binary,
       ["-v", "error", ...(stdin ? [] : ["-nostdin"]), "-y", ...args],

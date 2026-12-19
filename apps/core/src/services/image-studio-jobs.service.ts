@@ -2673,48 +2673,36 @@ export async function createShortVideoHarnessJob(
           throw new Error("Short video deadline expired before preparation.");
         }
         const runSignal = AbortSignal.timeout(remainingMs);
-        const [
-          { assets, assetDescriptions },
-          videoAssets,
-          brandCast,
-          brandMusicAudio,
-        ] = await Promise.all([
-          loadHarnessReferenceAssets({
-            workspaceId: input.workspaceId,
-            userId: input.userId,
-            organizationId: access.organizationId,
-            referenceFileIds: input.referenceFileIds ?? [],
-            namedReferenceFiles: input.namedReferenceFiles,
-          }),
-          loadHarnessBrandVideos({
-            workspaceId: input.workspaceId,
-            userId: input.userId,
-            organizationId: access.organizationId,
-            fileIds: input.brandVideoFileIds ?? [],
-          }),
-          input.brand?.businessName
-            ? ensureBrandCastForProject({
-                projectId: input.projectId,
-                businessName: input.brand.businessName,
-                website: input.brand.website ?? null,
-                brandSummary: input.brand.brandSummary ?? null,
-                audience: input.audience ?? null,
-                voiceTone: input.brand.voiceTone ?? null,
-                designDirection: input.brand.designDirection ?? null,
-                colours: input.brand.colours,
-                ledger,
-                signal: runSignal,
-              })
-            : Promise.resolve([]),
-          ensureBrandMusicBedForProject({
-            projectId: input.projectId,
-            signal: runSignal,
-            ledger,
-            ...(input.brand
-              ? { brand: { voiceTone: input.brand.voiceTone ?? null } }
-              : {}),
-          }),
-        ]);
+        const [{ assets, assetDescriptions }, videoAssets, brandCast] =
+          await Promise.all([
+            loadHarnessReferenceAssets({
+              workspaceId: input.workspaceId,
+              userId: input.userId,
+              organizationId: access.organizationId,
+              referenceFileIds: input.referenceFileIds ?? [],
+              namedReferenceFiles: input.namedReferenceFiles,
+            }),
+            loadHarnessBrandVideos({
+              workspaceId: input.workspaceId,
+              userId: input.userId,
+              organizationId: access.organizationId,
+              fileIds: input.brandVideoFileIds ?? [],
+            }),
+            input.brand?.businessName
+              ? ensureBrandCastForProject({
+                  projectId: input.projectId,
+                  businessName: input.brand.businessName,
+                  website: input.brand.website ?? null,
+                  brandSummary: input.brand.brandSummary ?? null,
+                  audience: input.audience ?? null,
+                  voiceTone: input.brand.voiceTone ?? null,
+                  designDirection: input.brand.designDirection ?? null,
+                  colours: input.brand.colours,
+                  ledger,
+                  signal: runSignal,
+                })
+              : Promise.resolve([]),
+          ]);
 
         // Compute the harness timeout AFTER cold-path Brand Cast generation so
         // the video run never overshoots the Lambda budget and gets hard-killed.
@@ -2824,7 +2812,16 @@ export async function createShortVideoHarnessJob(
             ? { assetDescriptions }
             : {}),
           ...(Object.keys(videoAssets).length > 0 ? { videoAssets } : {}),
-          musicAudio: brandMusicAudio,
+          loadMusicAudio: () =>
+            ensureBrandMusicBedForProject({
+              projectId: input.projectId,
+              signal: runSignal,
+              deadlineMs,
+              ledger,
+              ...(input.brand
+                ? { brand: { voiceTone: input.brand.voiceTone ?? null } }
+                : {}),
+            }),
           maxUsd,
           ledger,
           deadlineMs,
@@ -2862,7 +2859,7 @@ export async function createShortVideoHarnessJob(
               !existingVoiceover ||
               talkingWindows.length === 0
             ) {
-              return { musicAudio: brandMusicAudio, costUsd: 0 };
+              return { costUsd: 0 };
             }
             const generated = await generateShortVideoHeyGenClips({
               portraitPng: chosen.portraitPng,
@@ -2873,7 +2870,6 @@ export async function createShortVideoHarnessJob(
               signal: runSignal,
             });
             return {
-              musicAudio: brandMusicAudio,
               talkingCharacterClips: generated.clips,
               costUsd: generated.costUsd,
             };
