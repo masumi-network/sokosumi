@@ -15893,6 +15893,10 @@
           "seasonalNowTag": "Seasonal · prepare now",
           "seasonalUpcomingTag": "Seasonal · upcoming",
           "movesStrip": "{count, plural, one {# content or seasonal move ready to brief} other {# content & seasonal moves ready to brief}}",
+          "seasonalOnlyLabel": "Seasonal moves with no keyword idea:",
+          "seasonalOnlyNow": "prepare now",
+          "seasonalOnlyUpcoming": "upcoming",
+          "seasonalOnlyMore": "+{count} more",
           "viewInActions": "View in actions",
           "includesSeasonal": "{count, plural, one {Includes # seasonal} other {Includes # seasonal}}"
         },
@@ -16208,6 +16212,7 @@
         "copyAgentLead": "Make this SEO change on the website. Change only what it names, then check the page again.",
         "evidence": "Evidence",
         "reviewAgain": "Review again",
+        "heldArea": "Not in the plan for now",
         "needs_review": "Review again",
         "laterMeasurement": "Later audit",
         "markReviewed": "Mark reviewed",
@@ -18467,6 +18472,7 @@
         "mix": "Page loads: {phone} phone · {desktop} desktop · {tablet} tablet",
         "notChecked": "{some, select, yes {{count, plural, one {<pages># more page</pages> was not tested} other {<pages># more pages</pages> were not tested}}} other {{count, plural, one {<pages># page</pages> was not tested} other {<pages># pages</pages> were not tested}}}}. {reason}",
         "notCheckedTitle": "Pages without a speed test",
+        "notCheckedMore": "{count, plural, one {# more page is} other {# more pages are}} not listed here.",
         "gap": {
           "limit": "The audit tests a limited number of pages for speed in one run. That is a limit of the audit, not a fault of these pages.",
           "deadline": "The audit ran out of time.",

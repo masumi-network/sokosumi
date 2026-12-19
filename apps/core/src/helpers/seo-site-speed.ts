@@ -1,3 +1,4 @@
+import { seoUrlSchema } from "@/schemas/seo-page.schema";
 import {
   type PageSpeedRows,
   seoPageSpeedRow,
@@ -6,6 +7,7 @@ import {
 import {
   SITE_SPEED_CAUSES,
   SITE_SPEED_GROUP_CHARS,
+  SITE_SPEED_NOT_CHECKED_PAGES,
   SITE_SPEED_ROWS,
   SITE_SPEED_TIERS,
   SITE_SPEED_WHY_CHARS,
@@ -177,13 +179,19 @@ function publicGroup(value: unknown) {
     : undefined;
 }
 
-function readNotChecked(value: unknown): StoredSiteSpeed["notChecked"] {
+function readNotChecked(
+  value: unknown,
+  start: URL,
+  tested: ReadonlySet<string>,
+): StoredSiteSpeed["notChecked"] {
   const raw = reportObject(value);
   if (!raw || !Number.isSafeInteger(raw.count) || Number(raw.count) < 0)
     return undefined;
+  const pages = leftOutPages(raw.pages, start, tested);
+  const named = pages.length ? { pages } : {};
   // The worker's own code: the page limit of the speed check.
   if (raw.code === "limit")
-    return { count: Number(raw.count), reason: "limit" };
+    return { count: Number(raw.count), reason: "limit", ...named };
   // A reason that is no string has no code: String() can throw on it.
   const text = typeof raw.reason === "string" ? raw.reason : "";
   const code = gapCode(text);
@@ -191,7 +199,30 @@ function readNotChecked(value: unknown): StoredSiteSpeed["notChecked"] {
     count: Number(raw.count),
     // Legacy: reports from before seo-bot code (masumi-network/seo-bot#676). Remove when no shown report predates it.
     reason: code === "other" && /limit|up to/i.test(text) ? "limit" : code,
+    ...named,
   };
+}
+
+/**
+ * The pages the worker left out of the speed check, by address only. Each one passes the guards of a table
+ * row that is no audited page: a public URL on the start page's host. A tested page and a repeated page are
+ * no left-out page.
+ */
+function leftOutPages(value: unknown, start: URL, tested: ReadonlySet<string>) {
+  if (!Array.isArray(value)) return [];
+  const pages = new Set<string>();
+  for (const item of value.slice(0, SITE_SPEED_NOT_CHECKED_PAGES)) {
+    const url = speedPageUrl(reportObject(item)?.url);
+    // The stored summary is read with the schema again: an address the schema refuses would take the count with it.
+    if (
+      publicSpeedUrl(url) &&
+      !tested.has(url) &&
+      publicLanding(start, url) &&
+      seoUrlSchema.safeParse(url).success
+    )
+      pages.add(url);
+  }
+  return [...pages];
 }
 
 /**
@@ -218,7 +249,7 @@ function rowVerdict(
 /**
  * A site Report's speed table. It names pages outside the audit's frozen scope, so each one is bound to the
  * start page's host. A row Core cannot trust is dropped and counted: this never fails the import. The worker's
- * `source`, `clicks`, `n`, `note` and the names of pages it left out are not read, so no Search Console value reaches the stored audit as a field.
+ * `source`, `clicks`, `n` and `note` are not read, so no Search Console value reaches the stored audit as a field. A page it left out is read by its address only, with the guards of a row.
  * A row's `why` is the worker's free text: only the public text guard reads it.
  */
 export function readSiteSpeed(
@@ -306,7 +337,16 @@ export function readSiteSpeed(
   return {
     rows,
     dropped: speed.pages.length - rows.length,
-    notChecked: readNotChecked(speed.notChecked),
+    // A page of the table is a tested page, also where Core dropped its row.
+    notChecked: readNotChecked(
+      speed.notChecked,
+      start,
+      new Set(
+        speed.pages.flatMap(
+          (item) => speedPageUrl(reportObject(item)?.url) ?? [],
+        ),
+      ),
+    ),
   };
 }
 

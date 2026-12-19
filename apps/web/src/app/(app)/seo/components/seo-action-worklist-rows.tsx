@@ -67,6 +67,7 @@ export function SeoWorklistRow({
   aside,
   severity,
   priority = null,
+  heldReason = null,
   recommendedTest = false,
   rail,
   model,
@@ -82,6 +83,8 @@ export function SeoWorklistRow({
   severity: SeoIssueSeverity | null;
   /** The worker's rating of the plan step the action belongs to; null where the plan rated none. */
   priority?: SeoPlanPriority | null;
+  /** The worker's reason for leaving the action's focus area out of the plan for now; null where it gave none. */
+  heldReason?: string | null;
   recommendedTest?: boolean;
   rail: string;
   model: SeoWorkspaceModel;
@@ -175,6 +178,10 @@ export function SeoWorklistRow({
                       : undefined,
                 )
               ),
+              // Why the plan does not hold the action: the worker's own reason opens on the label.
+              !dismissed && heldReason
+                ? tip(t("actions.heldArea"), heldReason)
+                : null,
               // Once a Task exists its state counts more than the effort.
               !dismissed &&
                 (action.status === "recommended" && action.effort !== "unknown"

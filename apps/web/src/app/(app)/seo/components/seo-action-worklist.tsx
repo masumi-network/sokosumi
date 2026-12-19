@@ -21,6 +21,7 @@ import {
   type SeoIssueSeverity,
   seoActionBucket,
 } from "./seo-overview-model";
+import { seoActionHeldReason } from "./seo-plan-message-model";
 import { seoActionPlanPriority } from "./seo-report-plan-model";
 import { SEO_ROW_LIST_CLASS, SeoFoldSummary, SeoShowMore } from "./seo-shared";
 import type { SeoEvidenceAction } from "./seo-worklist-evidence";
@@ -292,6 +293,7 @@ export function SeoActionWorklist({
                 highlighted={seoActionKey(action) === highlightedAction}
                 recommendedTest={isExperiment(action)}
                 priority={seoActionPlanPriority(model.data, action)}
+                heldReason={seoActionHeldReason(model.data, action)}
                 severity={severity(action)}
                 rail={WORKLIST_RAIL[bucket(action)]}
                 model={model}

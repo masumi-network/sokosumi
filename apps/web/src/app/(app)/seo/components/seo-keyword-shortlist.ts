@@ -106,9 +106,23 @@ export function seoIdeaMovesSummary(
     if (seasonalByKeyword.has(normalizeQuery(group.lead.keyword)))
       actionLeadIds.add(group.lead.id);
   }
+  // A seasonal move whose keyword is no idea has no row in the table: the strip names it.
+  const ideaKeywords = new Set(
+    ideas.map((group) => normalizeQuery(group.lead.keyword)),
+  );
+  const named = new Set<string>();
+  const seasonalOnly: { keyword: string; status: ActiveSeasonalStatus }[] = [];
+  for (const item of seasonalIdeas ?? []) {
+    const key = normalizeQuery(item.keyword);
+    const status = seasonalByKeyword.get(key);
+    if (!status || ideaKeywords.has(key) || named.has(key)) continue;
+    named.add(key);
+    seasonalOnly.push({ keyword: item.keyword, status });
+  }
   return {
     seasonalByKeyword,
     seasonalKeywords,
+    seasonalOnly,
     actionLeadIds,
     contentMoveIds,
     contentMovesCount: contentPlans.length,
