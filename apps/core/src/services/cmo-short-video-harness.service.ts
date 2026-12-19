@@ -1006,8 +1006,11 @@ async function runShortVideoWithRenderer(
     final: { rationale: string; review: string } | null;
   } = { final: null };
 
+  /** Each step's tools and seconds, and every refused tool call, so a run that times out says where its time went. */
+  const timeline: string[] = [];
   const fail = (message: string) => {
     lastFeedback = message;
+    timeline.push(`refused: ${message.slice(0, 160)}`);
     return { error: message };
   };
 
@@ -2095,6 +2098,9 @@ async function runShortVideoWithRenderer(
       };
     },
     onStepEnd: (stepResult) => {
+      timeline.push(
+        `${(stepResult.toolCalls ?? []).map((call) => call.toolName).join("+") || "text"} ${Math.round((performance.now() - stepStartedAt) / 1000)}s`,
+      );
       if (activeHold) {
         ledger.settle(
           activeHold,
@@ -2128,6 +2134,10 @@ async function runShortVideoWithRenderer(
       (lastRender?.reviews.claudeReview ?? previousReview?.claudeReview)
         ?.craftScore ?? null,
     bestCraftScore: bestCut?.craftScore ?? null,
+    timeline: [
+      ...timeline.slice(-12),
+      `in step ${Math.round((performance.now() - stepStartedAt) / 1000)}s`,
+    ],
   });
 
   const hasApprovedCut = () =>

@@ -851,6 +851,9 @@ describe("cmo-short-video-harness.service", () => {
                 `[claude director p0 ${category}] The spoken opening is flat`,
               ),
             ],
+            timeline: expect.arrayContaining([
+              expect.stringMatching(/^in step \d+s$/),
+            ]),
           },
         });
         return;

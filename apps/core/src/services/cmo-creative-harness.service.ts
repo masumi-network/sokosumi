@@ -262,6 +262,8 @@ export interface CreativeHarnessRunDiagnostics {
   readonly blockingIssues?: readonly string[];
   readonly craftScore?: number | null;
   readonly bestCraftScore?: number | null;
+  /** Steps with their seconds, and refused tool calls, newest last. */
+  readonly timeline?: readonly string[];
 }
 
 export class CreativeHarnessRunError extends Error {
