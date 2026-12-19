@@ -12,7 +12,7 @@ interface Credentials {
   password: string;
 }
 
-function coreUrl(baseURL: string | undefined) {
+export function coreUrl(baseURL: string | undefined) {
   const core = new URL(process.env.CORE_APP_BASE_URL ?? "");
   if (
     !baseURL ||
@@ -26,7 +26,7 @@ function coreUrl(baseURL: string | undefined) {
   return core;
 }
 
-async function signIn(
+export async function signIn(
   page: Page,
   baseURL: string,
   { email, password }: Credentials,

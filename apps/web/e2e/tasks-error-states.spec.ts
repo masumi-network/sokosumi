@@ -1,6 +1,13 @@
 import { expect } from "@playwright/test";
 
-import { collectPageErrors, test, touchBelowDesktop } from "./fixtures.ts";
+import {
+  collectPageErrors,
+  coreUrl,
+  signIn,
+  test,
+  touchBelowDesktop,
+  watchConsole,
+} from "./fixtures.ts";
 import { rejectNonEssentialCookies } from "./sign-up.ts";
 
 /**
@@ -17,67 +24,9 @@ test("search, comment and archived-link dead ends explain themselves", async ({
   baseURL,
   seeded,
 }) => {
-  const core = new URL(process.env.CORE_APP_BASE_URL ?? "");
-  const post = async (path: string, data: object) => {
-    const response = await page.request.post(new URL(path, core).href, {
-      data,
-      headers: { Origin: baseURL! },
-      maxRedirects: 0,
-    });
-    expect(response.ok(), `Seeded ${path} failed (${response.status()})`).toBe(
-      true,
-    );
-  };
-  await post("/auth/sign-in/email", seeded.owner);
-  await post("/auth/organization/set-active", {
-    organizationId: seeded.organizationId,
-  });
-
-  // Collect console/5xx errors in-spec so intentional offline comment errors
-  // are ignored without adding a global fixture exception.
-  let offline = false;
-  const consoleErrors: string[] = [];
-  page.on("response", (response) => {
-    if (response.status() >= 500) {
-      const path = new URL(response.url()).pathname;
-      if (path === "/api/ably/auth" && response.status() === 502) return;
-      consoleErrors.push(`HTTP ${response.status()} ${path}`);
-    }
-  });
-  page.on("console", (message) => {
-    if (message.type() !== "error") return;
-    const text = message.text();
-    const url = message.location().url;
-    if (
-      offline &&
-      (text.includes("ERR_INTERNET_DISCONNECTED") ||
-        text.includes("Failed to fetch"))
-    )
-      return;
-    if (
-      text.startsWith(
-        "Failed to load resource: the server responded with a status of 404",
-      ) &&
-      (/\/_vercel\/(speed-)?insights\/script\.js$/.test(url) ||
-        url.startsWith("https://gravatar.com/avatar/"))
-    )
-      return;
-    if (
-      text.startsWith("Refused to execute script from") &&
-      /\/_vercel\/(speed-)?insights\/script\.js'/.test(text)
-    )
-      return;
-    if (
-      url.startsWith(`${baseURL}/api/ably/auth?`) &&
-      text.startsWith(
-        "Failed to load resource: the server responded with a status of 502",
-      )
-    )
-      return;
-    if (text.includes("Ably auth failed (502):")) return;
-    consoleErrors.push(url ? `${text} (${url})` : text);
-  });
-
+  coreUrl(baseURL);
+  await signIn(page, baseURL!, seeded.owner, seeded.organizationId);
+  const consoleErrors = watchConsole(page, baseURL!);
   const errors = collectPageErrors(page);
 
   // The local stack has no Redis, so suggestTaskTags throws unavailable (HTTP 503).
@@ -128,14 +77,22 @@ test("search, comment and archived-link dead ends explain themselves", async ({
   const taskId = taskUrl.split("/").at(-1);
   const title = await page.getByRole("heading", { level: 1 }).innerText();
 
-  offline = true;
+  const errorsBeforeOffline = consoleErrors.length;
   await context.setOffline(true);
   await page.getByRole("textbox", { name: "Write a comment..." }).click();
   await page.keyboard.type("Use the bakery case.");
   await page.getByRole("button", { name: "Submit" }).click();
   await expect(page.getByText("Failed to post comment")).toBeVisible();
   await context.setOffline(false);
-  offline = false;
+  // Drop only the expected offline failures recorded during setOffline(true).
+  const offlineErrors = consoleErrors.splice(errorsBeforeOffline);
+  consoleErrors.push(
+    ...offlineErrors.filter(
+      (entry) =>
+        !entry.includes("ERR_INTERNET_DISCONNECTED") &&
+        !entry.includes("Failed to fetch"),
+    ),
+  );
 
   await page.getByRole("button", { name: "Archive" }).click();
   await expect(page).toHaveURL(/\/tasks(\?|$)/);
@@ -143,6 +100,7 @@ test("search, comment and archived-link dead ends explain themselves", async ({
   // row, or the archived link still finds a live Task and opens it.
   await page.goto("/tasks/archived");
   await page.getByRole("link", { name: title }).click();
+  // Wait for navigation so Restore targets the task page, not the list row.
   await expect(page).toHaveURL(`/tasks/archived/${taskId}`);
   await page.getByRole("button", { name: "Restore" }).click();
   await expect(page).toHaveURL(taskUrl);

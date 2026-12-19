@@ -45,6 +45,7 @@ test("a Project's client link shows progress signed out and stops", async ({
   ).toBeVisible();
 
   const openShare = async () => {
+    // Both compact and desktop layouts render a More actions button.
     await page
       .getByRole("button", { name: "More actions" })
       .filter({ visible: true })

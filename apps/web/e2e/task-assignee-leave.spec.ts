@@ -25,15 +25,6 @@ test.use({ owner: { name: "Ada Tester", organization: true } });
 test("leave shows in the assignee picker and over the due date", async ({
   signedInPage: page,
 }) => {
-  // App bug: /company/holidays renders <WorkspaceCalendar defaultView="team" />
-  // (apps/web/src/app/(app)/company/holidays/page.tsx), which hits React hydration
-  // error #418 because workspace-calendar.tsx:516 dateTimeRange renders thin
-  // spaces on Node ICU and plain spaces in Chromium. A separate fix PR removes
-  // this test.fail() marker.
-  test.fail(
-    true,
-    "workspace-calendar.tsx:516: formatRange separators differ between Node and Chromium ICU",
-  );
   const errors = collectPageErrors(page);
 
   // The local stack has no Redis, so suggestTaskTags throws unavailable (HTTP 503).
@@ -48,6 +39,12 @@ test("leave shows in the assignee picker and over the due date", async ({
   // A day either side of today covers "today" in any time zone.
   await page.goto("/company/holidays");
   await rejectNonEssentialCookies(page);
+  // /company/holidays renders <WorkspaceCalendar defaultView="team" />, which
+  // hits React hydration error #418 (tracked by the test.fail() test below and
+  // fixed by PR #9830). Clear only that load's error so the rest of the journey
+  // fails on any real error.
+  errors.length = 0;
+
   await page.getByRole("button", { name: "Record days away" }).click();
   const record = page.getByRole("dialog", { name: "Record days away" });
   await record.getByLabel("From").fill(day(-1));
@@ -86,5 +83,25 @@ test("leave shows in the assignee picker and over the due date", async ({
   await expect(page.getByText(/^Away until /)).toBeVisible();
 
   // No hydration error: the server and browser write the range alike.
+  expect(errors).toEqual([]);
+});
+
+test("holidays page hydrates without errors", async ({
+  signedInPage: page,
+}) => {
+  // App bug: /company/holidays renders <WorkspaceCalendar defaultView="team" />
+  // (apps/web/src/app/(app)/company/holidays/page.tsx), which hits React hydration
+  // error #418 because workspace-calendar.tsx:516 dateTimeRange renders thin
+  // spaces on Node ICU and plain spaces in Chromium. PR #9830 fixes it and
+  // removes this test.fail() marker.
+  test.fail(
+    true,
+    "workspace-calendar.tsx:516: formatRange separators differ between Node and Chromium ICU",
+  );
+  const errors = collectPageErrors(page);
+
+  await page.goto("/company/holidays");
+  await rejectNonEssentialCookies(page);
+
   expect(errors).toEqual([]);
 });
