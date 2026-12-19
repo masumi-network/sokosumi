@@ -6,7 +6,10 @@ import { ME_SOKO_BOT, memberSokoBot } from "@/helpers/soko-bot-resolver";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireUserAuthContext } from "@/middleware/auth";
 import { requireWorkspaceContext } from "@/middleware/workspace";
-import { sokoBotUncertainActionSchema } from "@/schemas/soko-bot-uncertain-action.schema";
+import {
+  sokoBotUncertainActionSchema,
+  uncertainActionsQuery,
+} from "@/schemas/soko-bot-uncertain-action.schema";
 import { listUncertainSokoBotActions } from "@/services/soko-bot-uncertain-action.service";
 
 const listRoute = createRoute({
@@ -14,14 +17,16 @@ const listRoute = createRoute({
   path: "/me/uncertain-actions",
   operationId: "listMySokoBotUncertainActions",
   tags: ["Soko Bots"],
+  request: { query: uncertainActionsQuery },
   responses: {
     200: jsonSuccessResponse(
       z.array(sokoBotUncertainActionSchema),
-      "MCP writes your Soko Bot sent that the server never confirmed, newest first",
+      "MCP writes your Soko Bot sent that the server never confirmed and that are no longer in flight, newest first",
     ),
     401: jsonErrorResponse("Unauthorized"),
     403: jsonErrorResponse("Forbidden"),
     404: jsonErrorResponse("Not Found"),
+    422: jsonErrorResponse("Unprocessable Entity"),
   },
 });
 
@@ -38,7 +43,12 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       c,
       z
         .array(sokoBotUncertainActionSchema)
-        .parse(await listUncertainSokoBotActions(bot.id)),
+        .parse(
+          await listUncertainSokoBotActions(
+            bot.id,
+            c.req.valid("query").turnId,
+          ),
+        ),
     );
   });
 }

@@ -22,6 +22,7 @@ const {
       startTurn: vi.fn(),
       resolveDecision: vi.fn(),
       resolveUncertainAction: vi.fn(),
+      listUncertainActions: vi.fn(),
       createSchedule: vi.fn(),
       createScoped: vi.fn(),
       archive: vi.fn(),
@@ -74,6 +75,7 @@ import {
   createScopedSokoBotAction,
   createSokoBotAction,
   createSokoBotScheduleAction,
+  listMySokoBotUncertainActionsAction,
   reactivateSokoBotAction,
   renameSokoBotAction,
   resetSokoBotMemoryAction,
@@ -153,6 +155,20 @@ describe("soko-bot actions", () => {
     expect(serviceMock.resolveUncertainAction).toHaveBeenCalledWith("a1", {
       outcome: "DID_NOT_RUN",
     });
+  });
+
+  it("listMySokoBotUncertainActionsAction reads one turn by uuid only", async () => {
+    const bad = await listMySokoBotUncertainActionsAction({ turnId: "nope" });
+    expect(bad.ok).toBe(false);
+    expect(serviceMock.listUncertainActions).not.toHaveBeenCalled();
+
+    serviceMock.listUncertainActions.mockResolvedValue([]);
+    const turnId = "01960001-0001-7001-8001-000000000001";
+    expect(await listMySokoBotUncertainActionsAction({ turnId })).toEqual({
+      ok: true,
+      value: [],
+    });
+    expect(serviceMock.listUncertainActions).toHaveBeenCalledWith(turnId);
   });
 
   it("resolveSokoBotDecisionAction only accepts ACCEPT/REJECT", async () => {

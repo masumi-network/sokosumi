@@ -38,6 +38,7 @@ const resolveRoute = createRoute({
     401: jsonErrorResponse("Unauthorized"),
     403: jsonErrorResponse("Forbidden"),
     404: jsonErrorResponse("Not Found"),
+    409: jsonErrorResponse("Settled concurrently; read the list again"),
     422: jsonErrorResponse("Unprocessable Entity"),
   },
 });

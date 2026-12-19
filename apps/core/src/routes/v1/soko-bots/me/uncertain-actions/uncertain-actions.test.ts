@@ -144,7 +144,32 @@ describe("/me/uncertain-actions", () => {
     expect((await response.json()).data).toEqual([
       { ...action, createdAt: "2026-12-19T10:00:00.000Z" },
     ]);
-    expect(listMock).toHaveBeenCalledWith(BOT_ID);
+    expect(listMock).toHaveBeenCalledWith(BOT_ID, undefined);
+  });
+
+  it("looks up one turn's open writes", async () => {
+    const response = await request(
+      "GET",
+      `/me/uncertain-actions?turnId=${action.turnId}`,
+    );
+
+    expect(response.status).toBe(200);
+    expect(listMock).toHaveBeenCalledWith(BOT_ID, action.turnId);
+  });
+
+  it("answers 422 for a turn id that is not a uuid", async () => {
+    expect(
+      (await request("GET", "/me/uncertain-actions?turnId=nope")).status,
+    ).toBe(422);
+  });
+
+  it("documents the 409 a lost settle race returns", () => {
+    const post = app.getOpenAPIDocument({
+      openapi: "3.0.0",
+      info: { title: "t", version: "1" },
+    }).paths?.["/me/uncertain-actions/{actionId}"]?.post;
+
+    expect(post?.responses).toHaveProperty("409");
   });
 
   it("settles one on the owner's word", async () => {

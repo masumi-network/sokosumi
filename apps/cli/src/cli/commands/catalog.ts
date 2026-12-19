@@ -2540,7 +2540,7 @@ export const CLI_COMMAND_CATALOG = [
   },
   {
     command: "soko-bots my-uncertain-actions",
-    usage: "",
+    usage: "[--query turnId=ID]",
     operation: "GET /soko-bots/me/uncertain-actions",
   },
   {

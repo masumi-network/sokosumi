@@ -474,8 +474,8 @@ export const sokoBotService = {
     return response.data;
   },
 
-  async listUncertainActions() {
-    const response = await coreClient.listMySokoBotUncertainActions();
+  async listUncertainActions(turnId?: string) {
+    const response = await coreClient.listMySokoBotUncertainActions(turnId);
     return response.data;
   },
 

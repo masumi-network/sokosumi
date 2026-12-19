@@ -1,14 +1,16 @@
 import { SsrfMalformedReplyError, ssrfSafeFetch } from "@sokosumi/net";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeMcpServer } from "@/lib/evals/fake-mcp-server";
 import { isUncertainToolOutcome } from "@/lib/soko-bot/tool-errors";
 import type { AuthorizedSokoBotRuntime } from "@/services/soko-bot-runtime.service";
 import { testNetworkScope } from "@/test-fixtures/network-scope";
+import { rowStore } from "@/test-fixtures/where-match";
 
 const { toolCall } = vi.hoisted(() => ({
   toolCall: {
     findUnique: vi.fn(),
     findMany: vi.fn(),
+    findFirst: vi.fn(),
     count: vi.fn(),
     create: vi.fn(),
     updateMany: vi.fn(),
@@ -73,6 +75,10 @@ vi.mock("@/services/soko-bot-mcp.service", async (load) => {
     }),
   };
 });
+vi.mock("@/services/soko-bot-outcome.service", async (load) => ({
+  ...(await load<typeof import("@/services/soko-bot-outcome.service")>()),
+  assessSokoBotIntentOutcome: async () => {},
+}));
 vi.mock("@/lib/evals/eval-mcp-server", () => ({
   evalMcpFetch: async () => null,
 }));
@@ -82,6 +88,10 @@ vi.mock("@sokosumi/net", async (load) => ({
 }));
 
 import { SokoBotRuntimeService } from "@/services/soko-bot-runtime.service";
+import {
+  listUncertainSokoBotActions,
+  resolveUncertainSokoBotAction,
+} from "@/services/soko-bot-uncertain-action.service";
 
 const authorized = {
   provenance: { network: "mainnet" },
@@ -132,7 +142,7 @@ async function run(
   return execute(capability, tool);
 }
 
-function execute(capability: string, tool: string) {
+function execute(capability: string, tool: string, toolCallId = "call-1") {
   const runtime = new SokoBotRuntimeService();
   vi.spyOn(runtime, "authorize").mockResolvedValue(authorized);
   vi.spyOn(runtime, "requireMutationAuthority").mockResolvedValue(
@@ -146,7 +156,7 @@ function execute(capability: string, tool: string) {
       turnId: authorized.turn.id,
       sessionId: "session-1",
       capability,
-      toolCallId: "call-1",
+      toolCallId,
       input: { server: "Linear", tool, arguments: {} },
     } as never)
     .then(
@@ -395,5 +405,92 @@ describe("MCP write whose reply is lost or malformed (SOKOSUMI-CORE-7J)", () => 
     await run("run_mcp_tool", "initialize");
 
     expect(receipt()).toMatchObject(refused);
+  });
+});
+
+describe("owner settling an MCP write while it is in flight", () => {
+  afterEach(() => {
+    for (const fn of Object.values(toolCall)) fn.mockReset();
+  });
+
+  it("cannot free the write until its dispatch ends, so a retry never sends it twice", async () => {
+    const store = rowStore<Record<string, unknown>>([]);
+    toolCall.findUnique.mockImplementation(
+      async ({
+        where,
+      }: {
+        where: {
+          operationKey?: string;
+          turnId_toolCallId?: { toolCallId: string };
+        };
+      }) =>
+        store.rows.find((row) =>
+          where.operationKey
+            ? row.operationKey === where.operationKey
+            : row.toolCallId === where.turnId_toolCallId?.toolCallId,
+        ) ?? null,
+    );
+    toolCall.create.mockImplementation(async ({ data }) => {
+      store.rows.push({
+        id: `row-${store.rows.length + 1}`,
+        status: "PENDING",
+        disposition: null,
+        verification: "NONE",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        ...data,
+      });
+    });
+    toolCall.count.mockResolvedValue(0);
+    toolCall.updateMany.mockImplementation(store.updateMany);
+    toolCall.findFirst.mockImplementation(store.findFirst);
+    toolCall.findMany.mockImplementation(store.findMany);
+    const server = fakeMcpServer({ tools: [{ name: "create_issue" }] });
+    let sends = 0;
+    let dropReply!: (error: unknown) => void;
+    const reply = new Promise<Response>((_, reject) => {
+      dropReply = reject;
+    });
+    vi.mocked(ssrfSafeFetch).mockImplementation(async (url, init) => {
+      if (String(init.body).includes('"method":"tools/call"')) {
+        sends += 1;
+        return reply;
+      }
+      return server.fetch(url, init as RequestInit);
+    });
+    const botId = authorized.turn.sokoBotId;
+
+    const first = execute("run_mcp_tool", "create_issue");
+    await vi.waitFor(() => expect(sends).toBe(1));
+    const sent = store.rows[0]!;
+    expect(sent).toMatchObject({ status: "PENDING", disposition: "UNKNOWN" });
+
+    // The server holds its reply: the owner can neither see nor free the write.
+    expect(await listUncertainSokoBotActions(botId)).toEqual([]);
+    expect(
+      await resolveUncertainSokoBotAction(
+        botId,
+        String(sent.id),
+        "DID_NOT_RUN",
+      ),
+    ).toBeNull();
+    expect(sent.operationKey).toBeTruthy();
+    const retry = await execute("run_mcp_tool", "create_issue", "call-2");
+    expect(isUncertainToolOutcome(retry)).toBe(true);
+    expect(sends).toBe(1);
+
+    // The reply is lost: the dispatch has ended, and now the owner decides.
+    dropReply(new DOMException("timed out", "TimeoutError"));
+    await first;
+    expect(sent).toMatchObject({ status: "FAILED", disposition: "UNKNOWN" });
+    expect(await listUncertainSokoBotActions(botId)).toHaveLength(1);
+    expect(
+      await resolveUncertainSokoBotAction(
+        botId,
+        String(sent.id),
+        "DID_NOT_RUN",
+      ),
+    ).toMatchObject({ outcome: "DID_NOT_RUN" });
+    expect(sent).toMatchObject({ disposition: "REJECTED", operationKey: null });
   });
 });

@@ -1,8 +1,12 @@
 import type { Prisma } from "@sokosumi/database";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
-import { settleAuthoritySpend } from "@/lib/soko-bot/authority-spend";
+import {
+  releaseAuthoritySpendOnOwnerWord,
+  settleAuthoritySpend,
+} from "@/lib/soko-bot/authority-spend";
 import { assessSokoBotIntentOutcome } from "@/services/soko-bot-outcome.service";
+import { TOOL_CALL_STALE_MS } from "@/services/soko-bot-runtime/execution-limits";
 
 /** What the owner says happened on the MCP server. */
 export const SOKO_BOT_UNCERTAIN_ACTION_OUTCOMES = [
@@ -13,17 +17,31 @@ export type SokoBotUncertainActionOutcome =
   (typeof SOKO_BOT_UNCERTAIN_ACTION_OUTCOMES)[number];
 
 /**
- * An MCP write that was sent but never confirmed. Only these have a person
- * to ask: the server is the owner's own, and only they can check it.
+ * An MCP write that was sent, never confirmed, and whose dispatch has ended.
+ * Only these have a person to ask: the server is the owner's own, and only
+ * they can check it. The dispatch has ended when the runtime recorded the
+ * failure (FAILED), or when the reservation is older than the stale window,
+ * which outlasts the MCP call timeout, so its worker died mid-call. A PENDING
+ * row inside that window may still be waiting on the server, and a COMPLETED
+ * one got an answer; settling either could free a write that then lands.
  */
-const OPEN_UNCERTAIN_MCP_WRITE = {
-  capability: "run_mcp_tool",
-  disposition: "UNKNOWN",
-} satisfies Prisma.SokoBotToolCallWhereInput;
+function settleableUncertainMcpWrite(): Prisma.SokoBotToolCallWhereInput {
+  return {
+    capability: "run_mcp_tool",
+    disposition: "UNKNOWN",
+    OR: [
+      { status: "FAILED" },
+      {
+        status: "PENDING",
+        updatedAt: { lt: new Date(Date.now() - TOOL_CALL_STALE_MS) },
+      },
+    ],
+  };
+}
 
 const LIST_LIMIT = 20;
-// shortcut: no index covers UNKNOWN receipts by bot, so the list reads the
-// last two weeks of turns only; add a partial index if owners need older ones.
+// shortcut: no index covers UNKNOWN receipts by bot, so the bot-wide list reads
+// the last two weeks of turns only; older ones stay reachable by turn.
 const LIST_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 
 const ACTION_SELECT = {
@@ -53,14 +71,22 @@ function toAction(row: ActionRow) {
   };
 }
 
-export async function listUncertainSokoBotActions(sokoBotId: string) {
+/** Open writes of one turn when `turnId` is given, else of the last weeks. */
+export async function listUncertainSokoBotActions(
+  sokoBotId: string,
+  turnId?: string,
+) {
   const rows = await prisma.sokoBotToolCall.findMany({
     where: {
-      ...OPEN_UNCERTAIN_MCP_WRITE,
-      turn: {
-        sokoBotId,
-        createdAt: { gte: new Date(Date.now() - LIST_WINDOW_MS) },
-      },
+      ...settleableUncertainMcpWrite(),
+      ...(turnId
+        ? { turnId, turn: { sokoBotId } }
+        : {
+            turn: {
+              sokoBotId,
+              createdAt: { gte: new Date(Date.now() - LIST_WINDOW_MS) },
+            },
+          }),
     },
     orderBy: { createdAt: "desc" },
     take: LIST_LIMIT,
@@ -80,15 +106,21 @@ export function resolveUncertainSokoBotAction(
   outcome: SokoBotUncertainActionOutcome,
 ) {
   return serializableTransaction(async (tx) => {
+    const open = {
+      id: actionId,
+      ...settleableUncertainMcpWrite(),
+      turn: { sokoBotId },
+    } satisfies Prisma.SokoBotToolCallWhereInput;
     const row = await tx.sokoBotToolCall.findFirst({
-      where: { id: actionId, ...OPEN_UNCERTAIN_MCP_WRITE, turn: { sokoBotId } },
+      where: open,
       select: ACTION_SELECT,
     });
     if (!row) return null;
     const action = toAction(row);
     const ran = outcome === "RAN";
+    // The same predicate again, so the check and the change are one write.
     const settled = await tx.sokoBotToolCall.updateMany({
-      where: { id: row.id, disposition: "UNKNOWN" },
+      where: open,
       data: ran
         ? {
             status: "COMPLETED",
@@ -105,11 +137,9 @@ export function resolveUncertainSokoBotAction(
         : { status: "FAILED", disposition: "REJECTED", operationKey: null },
     });
     if (settled.count !== 1) return null;
-    await settleAuthoritySpend(
-      tx,
-      { turnId: row.turnId, toolCallId: row.toolCallId },
-      ran ? "SETTLED" : "RELEASED",
-    );
+    const key = { turnId: row.turnId, toolCallId: row.toolCallId };
+    if (ran) await settleAuthoritySpend(tx, key, "SETTLED");
+    else await releaseAuthoritySpendOnOwnerWord(tx, key);
     await assessSokoBotIntentOutcome(tx, row.turnId);
     return { ...action, outcome };
   }, "Uncertain action was settled concurrently");

@@ -386,11 +386,15 @@ export const resolveSokoBotDecisionAction = withSession<
 
 /** The MCP writes the caller's own bot sent that no server confirmed. */
 export const listMySokoBotUncertainActionsAction = withSession<
-  AuthenticatedRequest,
+  AuthenticatedRequest & { turnId?: unknown },
   ActionResultDto<SokoBotUncertainAction[], ActionError>
->(async () => {
+>(async ({ turnId }) => {
+  const parsed = z.string().uuid().optional().safeParse(turnId);
+  if (!parsed.success) return toActionResult(err(invalidInput()));
   try {
-    return toActionResult(ok(await sokoBotService.listUncertainActions()));
+    return toActionResult(
+      ok(await sokoBotService.listUncertainActions(parsed.data)),
+    );
   } catch (error) {
     return toActionResult(err(toCoreApiActionError(error)));
   }

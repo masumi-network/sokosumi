@@ -759,11 +759,15 @@ export function createSokoBotClient(getClient: GetCoreClient) {
     );
   }
 
-  async function listMySokoBotUncertainActions() {
+  async function listMySokoBotUncertainActions(turnId?: string) {
     return executeCoreOperation(
       getClient,
       (client) =>
-        coreListMySokoBotUncertainActions({ client, cache: "no-store" }),
+        coreListMySokoBotUncertainActions({
+          client,
+          cache: "no-store",
+          query: { turnId },
+        }),
       "Failed to list uncertain Soko Bot actions",
     );
   }

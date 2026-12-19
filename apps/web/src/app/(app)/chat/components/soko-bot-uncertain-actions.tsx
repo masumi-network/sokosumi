@@ -15,9 +15,9 @@ import {
   listMySokoBotUncertainActionsAction,
   resolveMySokoBotUncertainActionAction,
 } from "@/lib/actions/soko-bot/action";
+import { useSession } from "@/lib/auth/auth.client";
 import { sokoBotTurnId } from "./soko-bot-message-footer";
 
-/** One read per room view: every bot message filters the same list. */
 const UNCERTAIN_ACTIONS_KEY = ["soko-bot", "uncertain-actions"] as const;
 
 /**
@@ -28,17 +28,25 @@ const UNCERTAIN_ACTIONS_KEY = ["soko-bot", "uncertain-actions"] as const;
 export function SokoBotUncertainActions({ metadata }: { metadata: unknown }) {
   const t = useTranslations("App.Chat.SokoBot.uncertain");
   const queryClient = useQueryClient();
+  const { data: session } = useSession();
   const [settling, setSettling] = useState<string | null>(null);
-  const { data = [] } = useQuery({
-    queryKey: UNCERTAIN_ACTIONS_KEY,
+  const turnId = sokoBotTurnId(metadata);
+  // Read per turn: a new reply is a new key, so it is read when it arrives,
+  // and a turn of any age stays reachable.
+  const { data: actions = [] } = useQuery({
+    queryKey: [
+      ...UNCERTAIN_ACTIONS_KEY,
+      session?.user.id,
+      session?.session.activeOrganizationId ?? null,
+      turnId,
+    ],
     queryFn: async (): Promise<SokoBotUncertainAction[]> => {
-      const result = await listMySokoBotUncertainActionsAction({});
+      const result = await listMySokoBotUncertainActionsAction({ turnId });
       return result.ok ? result.value : [];
     },
+    enabled: turnId !== null,
     staleTime: 30_000,
   });
-  const turnId = sokoBotTurnId(metadata);
-  const actions = data.filter((action) => action.turnId === turnId);
   if (actions.length === 0) return null;
 
   async function handleSettle(
@@ -51,6 +59,8 @@ export function SokoBotUncertainActions({ metadata }: { metadata: unknown }) {
       outcome,
     });
     setSettling(null);
+    // Also after a failure: another tab may have settled it already.
+    await queryClient.invalidateQueries({ queryKey: UNCERTAIN_ACTIONS_KEY });
     if (!result.ok) {
       toast.error(t("error"));
       return;
@@ -60,7 +70,6 @@ export function SokoBotUncertainActions({ metadata }: { metadata: unknown }) {
         ? t("settledRan")
         : t("settledDidNotRun"),
     );
-    await queryClient.invalidateQueries({ queryKey: UNCERTAIN_ACTIONS_KEY });
   }
 
   return (

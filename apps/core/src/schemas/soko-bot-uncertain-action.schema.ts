@@ -34,3 +34,15 @@ export const actionIdParams = z.object({
       example: "01960001-0001-7001-8001-0000000000a1",
     }),
 });
+
+export const uncertainActionsQuery = z.object({
+  turnId: z
+    .string()
+    .uuid()
+    .optional()
+    .openapi({
+      param: { name: "turnId", in: "query" },
+      description:
+        "Only this turn's open writes, however old the turn is. Without it, the last two weeks.",
+    }),
+});

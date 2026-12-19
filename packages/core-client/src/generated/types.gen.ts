@@ -116649,7 +116649,12 @@ export type ResolveMySokoBotDecisionResponse = ResolveMySokoBotDecisionResponses
 export type ListMySokoBotUncertainActionsData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Only this turn's open writes, however old the turn is. Without it, the last two weeks.
+         */
+        turnId?: string;
+    };
     url: '/soko-bots/me/uncertain-actions';
 };
 
@@ -116699,13 +116704,28 @@ export type ListMySokoBotUncertainActionsErrors = {
             method: string;
         };
     };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
 };
 
 export type ListMySokoBotUncertainActionsError = ListMySokoBotUncertainActionsErrors[keyof ListMySokoBotUncertainActionsErrors];
 
 export type ListMySokoBotUncertainActionsResponses = {
     /**
-     * MCP writes your Soko Bot sent that the server never confirmed, newest first
+     * MCP writes your Soko Bot sent that the server never confirmed and that are no longer in flight, newest first
      */
     200: {
         data: Array<SokoBotUncertainAction>;
@@ -116763,6 +116783,21 @@ export type ResolveMySokoBotUncertainActionErrors = {
      * Not Found
      */
     404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Settled concurrently; read the list again
+     */
+    409: {
         error: string;
         message: string;
         kind?: string;

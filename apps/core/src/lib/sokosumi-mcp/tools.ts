@@ -3015,7 +3015,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     name: "soko_bots_my_uncertain_actions",
     operation: "GET /soko-bots/me/uncertain-actions",
     description:
-      "List MCP writes your personal Soko Bot sent that the server never confirmed. The bot will not send one again until you settle it.",
+      "List MCP writes your personal Soko Bot sent that the server never confirmed and that are no longer in flight. The bot will not send one again until you settle it. `query.turnId` looks up one turn however old it is; without it, the last two weeks.",
   },
   {
     name: "soko_bots_resolve_my_uncertain_action",
