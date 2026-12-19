@@ -7166,6 +7166,9 @@ const cmoKeywordSearchSchemaResponseTransformer = (data: any) => {
 const cmoSeoSchemaResponseTransformer = (data: any) => {
     data.audit = cmoSeoAuditSchemaResponseTransformer(data.audit);
     data.searchConsole = cmoSearchConsoleSchemaResponseTransformer(data.searchConsole);
+    if (data.ideas) {
+        data.ideas = data.ideas.map((item: any) => cmoSeoSuggestionSchemaResponseTransformer(item));
+    }
     data.articles = data.articles.map((item: any) => cmoSeoSuggestionSchemaResponseTransformer(item));
     data.pageChanges = data.pageChanges.map((item: any) => cmoSeoSuggestionSchemaResponseTransformer(item));
     data.landingPages = data.landingPages.map((item: any) => cmoSeoSuggestionSchemaResponseTransformer(item));

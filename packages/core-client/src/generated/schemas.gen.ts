@@ -86406,7 +86406,8 @@ export const CmoChatSeoSuggestionSchema = {
             enum: [
                 'article',
                 'page_change',
-                'landing_page'
+                'landing_page',
+                'idea'
             ]
         },
         source: {
@@ -88316,6 +88317,20 @@ export const CmoSeoSchema = {
         plan: {
             $ref: '#/components/schemas/SeoAuditPlan'
         },
+        next: {
+            type: 'array',
+            items: {
+                type: 'string',
+                format: 'uuid'
+            },
+            maxItems: 3
+        },
+        ideas: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoSeoSuggestion'
+            }
+        },
         articles: {
             type: 'array',
             items: {
@@ -88757,7 +88772,8 @@ export const CmoSeoSuggestionSchema = {
             enum: [
                 'article',
                 'page_change',
-                'landing_page'
+                'landing_page',
+                'idea'
             ]
         },
         source: {

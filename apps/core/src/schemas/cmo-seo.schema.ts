@@ -43,7 +43,8 @@ export type CmoSeoImpact = z.infer<typeof cmoSeoImpactSchema>;
 export const cmoSeoSuggestionSchema = z
   .object({
     id: z.string().uuid(),
-    kind: z.enum(["article", "page_change", "landing_page"]),
+    /** idea: something the audit suggests doing off the page, or with no failed check behind it. */
+    kind: z.enum(["article", "page_change", "landing_page", "idea"]),
     source: z.enum(["audit", "cuso"]),
     title: z.string(),
     keyword: z.string().nullable(),
@@ -222,6 +223,10 @@ export const cmoSeoSchema = z
       .optional(),
     /** The latest audit's plan. Absent for an audit that wrote none. */
     plan: seoAuditPlanSchema.optional(),
+    /** Up to three open suggestions to do first, the first one leading. */
+    next: z.array(z.string().uuid()).max(3).optional(),
+    /** The latest audit's ideas. Absent from a Core older than them. */
+    ideas: z.array(cmoSeoSuggestionSchema).optional(),
     articles: z.array(cmoSeoSuggestionSchema),
     pageChanges: z.array(cmoSeoSuggestionSchema),
     /** Pages for searches that name a competitor, for the owner to publish. */

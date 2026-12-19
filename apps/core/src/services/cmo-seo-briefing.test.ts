@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { brandClicksOf, cmoImpactOf } from "./cmo-seo-briefing";
+import {
+  auditSeeds,
+  brandClicksOf,
+  cmoImpactOf,
+  cmoSeoNext,
+} from "./cmo-seo-briefing";
 
 const audit = (brandTerms?: string[]) =>
   ({
@@ -92,5 +97,129 @@ describe("cmoImpactOf", () => {
       expect(stateOf(state)).toBe("waiting");
     expect(stateOf("not_measurable")).toBe("not_measurable");
     expect(stateOf("measured", "garbage")).toBe("not_measurable");
+  });
+});
+
+describe("auditSeeds", () => {
+  const pageUrl = "https://acme.test/shoes";
+  const action = (over: object) => ({
+    id: "1",
+    pageUrl,
+    findingIds: [],
+    title: "Shorten the title",
+    why: "It is cut off in Google.",
+    effort: "low",
+    expectedEffect: "More people click.",
+    edit: null,
+    ...over,
+  });
+  const seeds = (actions: object[], strategyActions: object[] = []) =>
+    auditSeeds("p", {
+      id: "obs",
+      observedAt: new Date("2026-12-01T00:00:00Z"),
+      payload: {
+        findings: [
+          { id: "0:f1", rowId: "title-length", pageUrl, title: "Long" },
+        ],
+        actions,
+        strategy: { actions: strategyActions },
+      },
+    } as unknown as Parameters<typeof auditSeeds>[1]);
+
+  it("makes a fix for a failed check a page change with the audit's rank", () => {
+    const [seed] = seeds([
+      action({
+        findingIds: ["0:f1"],
+        siteRank: 2,
+        edit: { target: "title", before: "Old", after: "New" },
+      }),
+    ]);
+    expect(seed).toMatchObject({
+      kind: "page_change",
+      key: "audit:https://acme.test/shoes:title-length",
+      newText: "New",
+      body: 'Change the title from "Old".',
+      rank: 2,
+    });
+  });
+
+  it("makes an action with no failed check, and a strategy action, an idea", () => {
+    const made = seeds(
+      [action({ priority: "high" })],
+      [
+        {
+          kind: "promotion",
+          title: "Get listed on Shoe Hub",
+          why: "Buyers compare there.",
+          expectedEffect: "Visits from the list.",
+          effort: "low",
+          limit: null,
+          place: { name: "Shoe Hub", url: "https://hub.test/", form: "list" },
+          draft: "Acme makes running shoes.",
+        },
+      ],
+    );
+    expect(made.map((seed) => [seed.kind, seed.rank])).toEqual([
+      ["idea", 10],
+      ["idea", 25],
+    ]);
+    expect(made[0]?.key).toMatch(/^audit:idea:[0-9a-f]{16}$/);
+    expect(made[1]).toMatchObject({
+      pageUrl: "https://hub.test/",
+      draft: "Acme makes running shoes.",
+    });
+    expect(made[0]?.key).not.toBe(made[1]?.key);
+  });
+
+  it("keeps the same idea's key from one audit to the next", () => {
+    expect(seeds([action({})])[0]?.key).toBe(
+      seeds([action({ id: "7" })])[0]?.key,
+    );
+  });
+});
+
+describe("cmoSeoNext", () => {
+  const row = (id: string, over: object = {}) => ({
+    id,
+    key: id,
+    kind: "page_change",
+    status: "open",
+    newText: "text",
+    ...over,
+  });
+
+  it("puts the audit's first rank in the lead and skips what is not open", () => {
+    const rows = [row("a"), row("done", { status: "done" }), row("b")];
+    expect(
+      cmoSeoNext(
+        rows,
+        new Map([
+          ["b", 1],
+          ["done", 1],
+        ]),
+      ),
+    ).toEqual(["b", "a"]);
+  });
+
+  it("gives the third place to something other than a text change", () => {
+    const rows = [
+      row("t1"),
+      row("t2"),
+      row("t3"),
+      row("idea", { kind: "idea", newText: null }),
+    ];
+    const ranks = new Map([
+      ["t1", 1],
+      ["t2", 2],
+      ["t3", 3],
+      ["idea", 25],
+    ]);
+    expect(cmoSeoNext(rows, ranks)).toEqual(["t1", "t2", "idea"]);
+  });
+
+  it("fills up with text changes when nothing else is open", () => {
+    expect(
+      cmoSeoNext([row("t1"), row("t2"), row("t3"), row("t4")], new Map()),
+    ).toEqual(["t1", "t2", "t3"]);
   });
 });

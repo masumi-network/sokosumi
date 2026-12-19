@@ -31,12 +31,11 @@ import {
 } from "@/services/cmo-seo-landing-pages.service";
 import { normalizeSeoUrl } from "@/services/project-seo-store";
 import {
-  auditSuggestionKey,
   latestCmoSeoAudit,
   pageCarriesText,
   readCmoSeoAudit,
 } from "./cmo-seo-audit.service";
-import { cmoBrandClicks, cmoSeoImpacts, cmoSeoPlan } from "./cmo-seo-briefing";
+import { cmoBrandClicks, cmoSeoSuggestionRows } from "./cmo-seo-briefing";
 import { cmoSeoMarket } from "./cmo-seo-market";
 import {
   normalizeKeyword,
@@ -252,62 +251,6 @@ async function pageEvidence(
   return evidence.slice(0, 8);
 }
 
-/** The latest audit's own fixes, as page changes on the to-do list. Made once each. */
-async function seedAuditPageChanges(
-  projectId: string,
-  audit: Awaited<ReturnType<typeof latestCmoSeoAudit>>,
-): Promise<void> {
-  if (!audit) return;
-  const at = audit.observedAt.toISOString();
-  const rowIdOf = new Map(
-    audit.payload.findings.map((finding) => [finding.id, finding.rowId]),
-  );
-  const suggestions = audit.payload.actions.flatMap((action) => {
-    // A report of several pages prefixes its finding ids with the page's index.
-    const rowIds = action.findingIds.flatMap((id) => rowIdOf.get(id) ?? []);
-    if (rowIds.length === 0) return [];
-    const key = auditSuggestionKey(action.pageUrl, rowIds);
-    const findings = audit.payload.findings.filter(
-      (finding) =>
-        rowIds.includes(finding.rowId) &&
-        normalizeSeoUrl(finding.pageUrl) === normalizeSeoUrl(action.pageUrl),
-    );
-    const evidence: CmoSeoEvidence[] = [
-      ...new Map(findings.map((f) => [f.rowId, f])).values(),
-    ].map((finding) => ({
-      metric: "auditIssue",
-      keyword: null,
-      pageUrl: action.pageUrl,
-      value: finding.title,
-      source: "weekly_audit",
-      observedAt: at,
-    }));
-    return [
-      {
-        projectId,
-        kind: "page_change",
-        key,
-        source: "audit",
-        observationId: audit.id,
-        title: action.title,
-        pageUrl: action.pageUrl,
-        why: action.why,
-        body: action.edit
-          ? `Change the ${action.edit.target}${action.edit.before ? ` from "${action.edit.before}"` : ""}.`
-          : action.expectedEffect,
-        newText: action.edit?.after ?? null,
-        evidence,
-      },
-    ];
-  });
-  if (suggestions.length > 0) {
-    await prisma.projectSeoSuggestion.createMany({
-      data: suggestions,
-      skipDuplicates: true,
-    });
-  }
-}
-
 export function toSuggestion(
   row: Prisma.ProjectSeoSuggestionGetPayload<object>,
 ): CmoSeoSuggestion {
@@ -315,7 +258,9 @@ export function toSuggestion(
   return {
     id: row.id,
     kind:
-      row.kind === "article" || row.kind === "landing_page"
+      row.kind === "article" ||
+      row.kind === "landing_page" ||
+      row.kind === "idea"
         ? row.kind
         : "page_change",
     source: row.source === "audit" ? "audit" : "cuso",
@@ -379,7 +324,8 @@ export async function saveCmoSeoSuggestions(
       `Save at most ${CMO_SEO_SUGGESTIONS_PER_SAVE} suggestions at once.`,
     );
   const open = await prisma.projectSeoSuggestion.count({
-    where: { projectId: cuso.projectId, status: "open" },
+    // The audit's ideas are not Cuso's to fill the list with.
+    where: { projectId: cuso.projectId, status: "open", kind: { not: "idea" } },
   });
   const market = await cmoSeoMarket(cuso);
   const saved: Array<{ id: string; title: string }> = [];
@@ -597,7 +543,7 @@ export async function readCmoSeo(
     market,
     audit,
     [searchConsole, site, brandClicks],
-    [suggestions, impacts, plan],
+    { rows: suggestions, impacts, plan, next },
     searches,
     left,
     googleAuditAccess,
@@ -612,19 +558,7 @@ export async function readCmoSeo(
           await cmoBrandClicks(cuso.projectId, await latestAudit),
         ] as const,
     ),
-    latestAudit.then(async (latest) => {
-      await seedAuditPageChanges(cuso.projectId, latest);
-      const rows = await prisma.projectSeoSuggestion.findMany({
-        where: { projectId: cuso.projectId, status: { not: "dismissed" } },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        take: 100,
-      });
-      const impacts = await cmoSeoImpacts(
-        cuso.projectId,
-        rows.flatMap((row) => (row.doneAt ? [row.id] : [])),
-      );
-      return [rows, impacts, cmoSeoPlan(latest)] as const;
-    }),
+    latestAudit.then((latest) => cmoSeoSuggestionRows(cuso.projectId, latest)),
     recentKeywordSearches(cuso.projectId, KEYWORD_SEARCHES_SHOWN),
     keywordSearchesLeft(cuso.projectId, now),
     "userId" in target
@@ -646,6 +580,8 @@ export async function readCmoSeo(
     searchConsole,
     ...(brandClicks && { brandClicks }),
     ...(plan && { plan }),
+    ...(next.length > 0 && { next }),
+    ideas: all.filter((item) => item.kind === "idea"),
     articles: all.filter((item) => item.kind === "article"),
     pageChanges: all.filter((item) => item.kind === "page_change"),
     landingPages: all.filter((item) => item.kind === "landing_page"),

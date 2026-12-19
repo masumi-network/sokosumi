@@ -20299,7 +20299,7 @@ export type CmoChatTable = {
 
 export type CmoChatSeoSuggestion = {
     id: string;
-    kind: 'article' | 'page_change' | 'landing_page';
+    kind: 'article' | 'page_change' | 'landing_page' | 'idea';
     source?: 'audit' | 'cuso';
     title: string;
     keyword: string | null;
@@ -20785,6 +20785,8 @@ export type CmoSeo = {
         other: number;
     };
     plan?: SeoAuditPlan;
+    next?: Array<string>;
+    ideas?: Array<CmoSeoSuggestion>;
     articles: Array<CmoSeoSuggestion>;
     pageChanges: Array<CmoSeoSuggestion>;
     landingPages: Array<CmoSeoSuggestion>;
@@ -20879,7 +20881,7 @@ export type CmoSearchConsole = {
 
 export type CmoSeoSuggestion = {
     id: string;
-    kind: 'article' | 'page_change' | 'landing_page';
+    kind: 'article' | 'page_change' | 'landing_page' | 'idea';
     source: 'audit' | 'cuso';
     title: string;
     keyword: string | null;
