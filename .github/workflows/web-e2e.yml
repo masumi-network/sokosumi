@@ -87,4 +87,5 @@ jobs:
           path: |
             apps/web/e2e/results/playwright/**/*.png
             apps/web/e2e/results/playwright/**/trace.zip
+            apps/web/e2e/results/playwright/**/error-context.md
           retention-days: 7
