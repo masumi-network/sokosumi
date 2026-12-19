@@ -13645,6 +13645,7 @@
       "newTable": "Nueva tabla",
       "openAsTable": "Abrir como tabla",
       "loadingFile": "Leyendo el archivo…",
+      "sheetLabel": "Hoja",
       "sheet": {
         "sum": "Suma {value}",
         "average": "Promedio {value}",
