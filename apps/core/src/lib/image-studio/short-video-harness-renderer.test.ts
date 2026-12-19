@@ -13,6 +13,7 @@ import {
   pickShortVideoLogoAsset,
   type RenderShortVideoBeatsInput,
   renderShortVideoBeats,
+  solidBandHeight,
 } from "./short-video-harness-renderer";
 
 vi.mock("@/lib/ffmpeg", async (original) => ({
@@ -202,6 +203,48 @@ describe("short-video-harness-renderer logo selection", () => {
     });
     expect(noSubtitles).toContain("background: transparent;");
     expect(noSubtitles).not.toContain("#11f250 71%");
+    expect(onPage).toContain("top: 0; left: 0; width: 1080px;");
+    expect(onPage).not.toContain("border-radius: 28px");
+  });
+
+  it("measures how far a full-width opaque band reaches down an overlay", async () => {
+    const band = await sharp({
+      create: {
+        width: 1080,
+        height: 1920,
+        channels: 4,
+        background: { r: 0, g: 0, b: 0, alpha: 0 },
+      },
+    })
+      .composite([
+        {
+          input: {
+            create: {
+              width: 1080,
+              height: 430,
+              channels: 4,
+              background: { r: 20, g: 30, b: 20, alpha: 1 },
+            },
+          },
+          top: 0,
+          left: 0,
+        },
+      ])
+      .png()
+      .toBuffer();
+    expect(await solidBandHeight(band)).toBe(430);
+
+    const empty = await sharp({
+      create: {
+        width: 1080,
+        height: 1920,
+        channels: 4,
+        background: { r: 0, g: 0, b: 0, alpha: 0 },
+      },
+    })
+      .png()
+      .toBuffer();
+    expect(await solidBandHeight(empty)).toBe(0);
   });
 
   it("builds synced word-by-word ASS subtitles with accent highlight and skips excluded CTA ranges", () => {
