@@ -133,34 +133,21 @@ test("a user plans a follow-up with someone who went quiet", async ({
   await saved;
   await expect(page.getByText(PLANNED)).toBeVisible();
 
-  await page.goto("/calendar?view=agenda");
+  await page.goto("/calendar");
   // The Calendar writes the reader's time zone into the URL once loaded;
   // a click before that is lost.
   await page.waitForURL(/timezone=/);
-  // Follow-ups is opt-in under Show.
+  // Follow-ups is opt-in under Show, and Agenda is a switch there above phone width.
   await page.getByRole("button", { name: "Show", exact: true }).click();
   await page.getByRole("switch", { name: /Follow-ups/ }).click();
+  if (!(await page.getByRole("radio", { name: "Agenda" }).isVisible())) {
+    await page.getByRole("switch", { name: "Agenda" }).click();
+  }
   await page.keyboard.press("Escape");
   await expect(
     page.getByRole("button", { name: `all day ${QUIET}` }),
   ).toBeVisible();
 
   await expectNoSidewaysScroll(page);
-  expect(errors).toEqual([]);
-});
-
-test("Calendar default view hydrates without React #418", async ({
-  signedInPage: page,
-}) => {
-  // App bug: any server-rendered week view hits React hydration error #418
-  // because workspace-calendar.tsx:516 dateTimeRange renders thin spaces on
-  // Node ICU and plain spaces in Chromium. A separate fix PR removes this test.
-  test.fail(
-    true,
-    "workspace-calendar.tsx:516: formatRange separators differ between Node and Chromium ICU",
-  );
-  const errors = collectPageErrors(page);
-  await page.goto("/calendar");
-  await page.waitForURL(/timezone=/);
   expect(errors).toEqual([]);
 });
