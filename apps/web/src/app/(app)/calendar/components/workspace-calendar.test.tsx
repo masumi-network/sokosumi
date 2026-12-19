@@ -809,9 +809,9 @@ describe("WorkspaceCalendar", () => {
     expect(screen.queryByText("empty.filtered")).toBeNull();
   });
 
-  // Ranges come from Intl, which pads the dash with thin spaces.
-  const heading = () =>
-    screen.getByRole("heading", { level: 1 }).textContent?.replace(/\s/g, " ");
+  // Exact text: Node's Intl pads the dash with thin spaces and browsers may
+  // not, so anything but plain spaces would break hydration.
+  const heading = () => screen.getByRole("heading", { level: 1 }).textContent;
 
   it.each([
     ["en-US", "2026-12-16", "Dec 14 – 20 2026"],
@@ -832,6 +832,57 @@ describe("WorkspaceCalendar", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveClass(
       "max-md:whitespace-normal",
     );
+  });
+
+  it("opens a fresh sheet when a phone's tap lands while one is closing", async () => {
+    isMobileMock.mockReturnValue(true);
+    // jsdom runs no CSS: name an animation per state, so a closing sheet stays
+    // mounted until its `animationend`, as in a browser.
+    const computed = window.getComputedStyle.bind(window);
+    const styles = vi
+      .spyOn(window, "getComputedStyle")
+      .mockImplementation((node, pseudo) => {
+        const style = computed(node, pseudo);
+        return new Proxy(style, {
+          // Radix keeps the style object, so read the state on each access.
+          get: (target, key) => {
+            const state = node.getAttribute("data-state");
+            return key === "animationName" && state
+              ? `sheet-${state}`
+              : Reflect.get(target, key);
+          },
+        });
+      });
+    const part = (name: string) =>
+      document.querySelector(`[data-slot="sheet-${name}"]`);
+    // Radix listens for outside presses one tick after a sheet opens.
+    const tick = () => act(() => new Promise((resolve) => setTimeout(resolve)));
+    renderCalendar("?view=week&timezone=UTC");
+    const [newEvent] = screen.getAllByRole("button", {
+      name: "toolbar.newEvent",
+    });
+    fireEvent.click(newEvent!);
+    await tick();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    // The overlay's shorter animation ends first; the content is still leaving.
+    const ended = new Event("animationend", { bubbles: true });
+    Object.defineProperty(ended, "animationName", { value: "sheet-closed" });
+    fireEvent(part("overlay")!, ended);
+    expect(part("overlay")).toBeNull();
+    expect(part("content")).toHaveAttribute("data-state", "closed");
+
+    // A finger tap; jsdom has no PointerEvent, so `pointerType` is set by hand.
+    const down = new MouseEvent("pointerdown", { bubbles: true, button: 0 });
+    Object.defineProperty(down, "pointerType", { value: "touch" });
+    fireEvent(newEvent!, down);
+    fireEvent.click(newEvent!);
+
+    // Still open, and the scrim is under the sheet, not over it.
+    expect(part("content")).toHaveAttribute("data-state", "open");
+    expect(part("overlay")!.compareDocumentPosition(part("content")!)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    styles.mockRestore();
   });
 
   it("says when the browser is offline", () => {
