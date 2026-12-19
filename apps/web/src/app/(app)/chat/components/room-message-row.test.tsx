@@ -34,6 +34,9 @@ vi.mock("@/app/chat/actions", () => ({
 }));
 
 vi.mock("sonner", () => ({ toast: toastMock }));
+vi.mock("./soko-bot-uncertain-actions", () => ({
+  SokoBotUncertainActions: () => <div data-testid="uncertain-actions" />,
+}));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: routerPushMock }),
@@ -3303,6 +3306,20 @@ describe("ChatMessageRow", () => {
 
     expect(onRemoveUnfurl).toHaveBeenCalledWith(message, "https://ably.com");
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("ChatMessageRow uncertain MCP writes", () => {
+  it("asks the owner of the bot about them", () => {
+    renderRow({ message: sokoBotMessage(), currentUserId: "user-1" });
+
+    expect(screen.getByTestId("uncertain-actions")).toBeTruthy();
+  });
+
+  it("asks no one else", () => {
+    renderRow({ message: sokoBotMessage(), currentUserId: "user-2" });
+
+    expect(screen.queryByTestId("uncertain-actions")).toBeNull();
   });
 });
 

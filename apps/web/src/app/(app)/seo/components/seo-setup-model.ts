@@ -180,14 +180,17 @@ export function seoRunProgress(workspace: ProjectSeoWorkspace, now: Date) {
     };
   if (check.progress !== undefined && taskId) {
     const live = check.progress;
-    const remaining = live
-      ? new Date(live.estimatedFinishAt).getTime() - now.getTime()
-      : null;
+    // Delivery at 99% means the report is ready but the final cost is still pending.
+    const checkingCost = live?.stage === "delivery" && live.percent === 99;
+    const remaining =
+      live && !checkingCost
+        ? new Date(live.estimatedFinishAt).getTime() - now.getTime()
+        : null;
     return {
       queued,
       needsAttention,
       taskId,
-      stage: live?.stage,
+      stage: checkingCost ? ("checkingCost" as const) : live?.stage,
       share: live ? live.percent / 100 : null,
       minutesLeft:
         remaining && remaining > 0 ? Math.ceil(remaining / MINUTE_MS) : null,

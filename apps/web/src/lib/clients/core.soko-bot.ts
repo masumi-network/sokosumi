@@ -5,6 +5,7 @@ import type {
   CreateSokoBotScheduleRequest,
   JudgeSokoBotLabTurnRequest,
   ResolveSokoBotDecisionRequest,
+  ResolveSokoBotUncertainActionRequest,
   SokoBotLabIngestRequest,
   StartSokoBotTurnRequest,
   UpdateSokoBotScheduleRequest,
@@ -53,6 +54,7 @@ import {
   listMySokoBotLabRuns as coreListMySokoBotLabRuns,
   listMySokoBotSkills as coreListMySokoBotSkills,
   listMySokoBotTurns as coreListMySokoBotTurns,
+  listMySokoBotUncertainActions as coreListMySokoBotUncertainActions,
   listSokoBotIntegrations as coreListSokoBotIntegrations,
   listSokoBotMcpServers as coreListSokoBotMcpServers,
   listSokoBotSecrets as coreListSokoBotSecrets,
@@ -67,6 +69,7 @@ import {
   resetMySokoBotMemory as coreResetMySokoBotMemory,
   resetSokoBotMemory as coreResetSokoBotMemory,
   resolveMySokoBotDecision as coreResolveMySokoBotDecision,
+  resolveMySokoBotUncertainAction as coreResolveMySokoBotUncertainAction,
   resolveSokoBotDecision as coreResolveSokoBotDecision,
   runMySokoBotLabIngest as coreRunMySokoBotLabIngest,
   saveSokoBotSecret as coreSaveSokoBotSecret,
@@ -756,6 +759,35 @@ export function createSokoBotClient(getClient: GetCoreClient) {
     );
   }
 
+  async function listMySokoBotUncertainActions(turnId?: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreListMySokoBotUncertainActions({
+          client,
+          cache: "no-store",
+          query: { turnId },
+        }),
+      "Failed to list uncertain Soko Bot actions",
+    );
+  }
+
+  async function resolveMySokoBotUncertainAction(
+    actionId: string,
+    body: ResolveSokoBotUncertainActionRequest,
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreResolveMySokoBotUncertainAction({
+          client,
+          path: { actionId },
+          body,
+        }),
+      "Failed to settle uncertain Soko Bot action",
+    );
+  }
+
   async function getMySokoBotTurnResults(turnId: string, sokoBotId?: string) {
     return executeCoreOperation(
       getClient,
@@ -832,6 +864,8 @@ export function createSokoBotClient(getClient: GetCoreClient) {
     updateMySokoBotSchedule,
     deleteMySokoBotSchedule,
     resolveMySokoBotDecision,
+    listMySokoBotUncertainActions,
+    resolveMySokoBotUncertainAction,
     getMySokoBotTurnResults,
   };
 }

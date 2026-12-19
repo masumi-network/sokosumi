@@ -469,6 +469,8 @@ src/app/(app)/chat/components/soko-bot-connect-prompt.client.tsx#SokoBotConnectP
 src/app/(app)/chat/components/soko-bot-connect-prompt.client.tsx#SokoBotConnectPrompt|query|useQuery|1
 src/app/(app)/chat/components/soko-bot-connect-prompt.client.tsx#fetchPrompt|fetch|fetch|1
 src/app/(app)/chat/components/soko-bot-connect-prompt.client.tsx#readDismissed|storage|getItem|1
+src/app/(app)/chat/components/soko-bot-uncertain-actions.tsx#SokoBotUncertainActions/handleSettle|query-client|invalidateQueries|1
+src/app/(app)/chat/components/soko-bot-uncertain-actions.tsx#SokoBotUncertainActions|query|useQuery|1
 src/app/(app)/chat/components/thread-list-panel.tsx#ThreadListPanel/handleMarkAllRead/isTargetActive|query-client|find|1
 src/app/(app)/chat/components/thread-list-panel.tsx#ThreadListPanel/handleMarkAllRead/isTargetActive|query-client|getQueryCache|1
 src/app/(app)/chat/components/thread-list-panel.tsx#ThreadListPanel/handleMarkAllRead|query-client|cancelQueries|1

@@ -90645,6 +90645,78 @@ export const ResolveSokoBotDecisionRequestSchema = {
     additionalProperties: false
 } as const;
 
+export const SokoBotUncertainActionSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        turnId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        server: {
+            type: 'string'
+        },
+        tool: {
+            type: 'string'
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'id',
+        'turnId',
+        'server',
+        'tool',
+        'createdAt'
+    ]
+} as const;
+
+export const ResolvedSokoBotUncertainActionSchema = {
+    allOf: [
+        {
+            $ref: '#/components/schemas/SokoBotUncertainAction'
+        },
+        {
+            type: 'object',
+            properties: {
+                outcome: {
+                    $ref: '#/components/schemas/SokoBotUncertainActionOutcome'
+                }
+            },
+            required: [
+                'outcome'
+            ]
+        }
+    ]
+} as const;
+
+export const SokoBotUncertainActionOutcomeSchema = {
+    type: 'string',
+    enum: [
+        'RAN',
+        'DID_NOT_RUN'
+    ]
+} as const;
+
+export const ResolveSokoBotUncertainActionRequestSchema = {
+    type: 'object',
+    properties: {
+        outcome: {
+            $ref: '#/components/schemas/SokoBotUncertainActionOutcome'
+        }
+    },
+    required: [
+        'outcome'
+    ],
+    additionalProperties: false
+} as const;
+
 export const SokoBotIntegrationsSchema = {
     type: 'object',
     properties: {

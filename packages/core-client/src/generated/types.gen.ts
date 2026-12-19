@@ -21299,6 +21299,26 @@ export type ResolveSokoBotDecisionRequest = {
     resolution: 'ACCEPT' | 'REJECT';
 };
 
+export type SokoBotUncertainAction = {
+    id: string;
+    turnId: string;
+    server: string;
+    tool: string;
+    createdAt: Date;
+};
+
+export type ResolvedSokoBotUncertainAction = SokoBotUncertainAction & {
+    outcome: SokoBotUncertainActionOutcome;
+};
+
+export const SokoBotUncertainActionOutcome = { RAN: 'RAN', DID_NOT_RUN: 'DID_NOT_RUN' } as const;
+
+export type SokoBotUncertainActionOutcome = typeof SokoBotUncertainActionOutcome[keyof typeof SokoBotUncertainActionOutcome];
+
+export type ResolveSokoBotUncertainActionRequest = {
+    outcome: SokoBotUncertainActionOutcome;
+};
+
 export type SokoBotIntegrations = {
     configured: boolean;
     integrations: Array<SokoBotIntegration>;
@@ -117036,6 +117056,204 @@ export type ResolveMySokoBotDecisionResponses = {
 };
 
 export type ResolveMySokoBotDecisionResponse = ResolveMySokoBotDecisionResponses[keyof ResolveMySokoBotDecisionResponses];
+
+export type ListMySokoBotUncertainActionsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Only this turn's open writes, however old the turn is. Without it, the last two weeks.
+         */
+        turnId?: string;
+    };
+    url: '/soko-bots/me/uncertain-actions';
+};
+
+export type ListMySokoBotUncertainActionsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ListMySokoBotUncertainActionsError = ListMySokoBotUncertainActionsErrors[keyof ListMySokoBotUncertainActionsErrors];
+
+export type ListMySokoBotUncertainActionsResponses = {
+    /**
+     * MCP writes your Soko Bot sent that the server never confirmed and that are no longer in flight, newest first
+     */
+    200: {
+        data: Array<SokoBotUncertainAction>;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ListMySokoBotUncertainActionsResponse = ListMySokoBotUncertainActionsResponses[keyof ListMySokoBotUncertainActionsResponses];
+
+export type ResolveMySokoBotUncertainActionData = {
+    body?: ResolveSokoBotUncertainActionRequest;
+    path: {
+        actionId: string;
+    };
+    query?: never;
+    url: '/soko-bots/me/uncertain-actions/{actionId}';
+};
+
+export type ResolveMySokoBotUncertainActionErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Settled concurrently; read the list again
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ResolveMySokoBotUncertainActionError = ResolveMySokoBotUncertainActionErrors[keyof ResolveMySokoBotUncertainActionErrors];
+
+export type ResolveMySokoBotUncertainActionResponses = {
+    /**
+     * The settled action
+     */
+    200: {
+        data: ResolvedSokoBotUncertainAction;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ResolveMySokoBotUncertainActionResponse = ResolveMySokoBotUncertainActionResponses[keyof ResolveMySokoBotUncertainActionResponses];
 
 export type ListMySokoBotIntegrationsData = {
     body?: never;

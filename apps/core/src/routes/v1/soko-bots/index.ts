@@ -74,6 +74,8 @@ import mountListMySokoBotTurns, {
 import mountStartMySokoBotTurn, {
   mountById as mountStartSokoBotTurn,
 } from "./me/turns/post.js";
+import mountResolveMySokoBotUncertainAction from "./me/uncertain-actions/[actionId]/post.js";
+import mountListMySokoBotUncertainActions from "./me/uncertain-actions/get.js";
 import mountGetMySokoBotUsage, {
   mountById as mountGetSokoBotUsage,
 } from "./me/usage/get.js";
@@ -113,6 +115,8 @@ mountCreateMySokoBotSchedule(app);
 mountUpdateMySokoBotSchedule(app);
 mountDeleteMySokoBotSchedule(app);
 mountResolveMySokoBotDecision(app);
+mountListMySokoBotUncertainActions(app);
+mountResolveMySokoBotUncertainAction(app);
 mountGetMySokoBotIntegrations(app);
 mountGetIntegrationsCatalog(app);
 mountConnectMySokoBotIntegration(app);

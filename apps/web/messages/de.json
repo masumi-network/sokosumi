@@ -2109,6 +2109,15 @@
           "totals": "{cost} · {time} · {models}",
           "loading": "Wird geladen…",
           "error": "Das Gespräch konnte nicht geladen werden."
+        },
+        "uncertain": {
+          "title": "{server} hat {tool} möglicherweise ausgeführt",
+          "body": "{server} hat diesen Aufruf nie bestätigt, deshalb sendet dein Assistent ihn nicht erneut. Prüfe {server} und sag dann, was passiert ist.",
+          "ran": "Wurde ausgeführt",
+          "didNotRun": "Wurde nicht ausgeführt",
+          "settledRan": "Gespeichert. Dein Assistent sendet ihn nicht erneut.",
+          "settledDidNotRun": "Gespeichert. Dein Assistent kann ihn erneut senden.",
+          "error": "Deine Antwort konnte nicht gespeichert werden. Versuch es noch einmal."
         }
       }
     },
@@ -17515,7 +17524,8 @@
           "opportunities": "Verbesserungen werden ermittelt",
           "plan": "Nächste Schritte werden geplant",
           "report": "Bericht wird erstellt",
-          "delivery": "Bericht wird gespeichert"
+          "delivery": "Bericht wird gespeichert",
+          "checkingCost": "Endbetrag wird geprüft"
         },
         "checkRunningBadge": "Prüfung läuft",
         "checkFailed": "Die letzte Prüfung wurde nicht abgeschlossen. Starte sie erneut.",

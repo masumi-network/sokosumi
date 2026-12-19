@@ -1242,3 +1242,28 @@ export async function settleAuthoritySpend(
     },
   });
 }
+
+/**
+ * The owner checked the provider and says an uncertain action did not run.
+ * Only this owner reconciliation may release a spend already held `UNKNOWN`;
+ * `settleAuthoritySpend` keeps runtime releases limited to `RESERVED`.
+ */
+export async function releaseAuthoritySpendOnOwnerWord(
+  client: SpendUpdateClient,
+  key: { turnId: string; toolCallId: string },
+): Promise<void> {
+  if (typeof client.sokoBotAuthoritySpend?.updateMany !== "function") return;
+  await client.sokoBotAuthoritySpend.updateMany({
+    where: {
+      turnId: key.turnId,
+      toolCallId: key.toolCallId,
+      status: {
+        in: [AUTHORITY_SPEND_STATUS.RESERVED, AUTHORITY_SPEND_STATUS.UNKNOWN],
+      },
+    },
+    data: {
+      status: AUTHORITY_SPEND_STATUS.RELEASED,
+      operationKey: null,
+    },
+  });
+}

@@ -110,6 +110,22 @@ describe("SeoCheckRunning", () => {
   });
 });
 
+it("shows the cost check without a countdown or a delay warning", () => {
+  renderCheck(
+    withCheck({
+      taskId: "task-1",
+      status: "running",
+      progress: {
+        stage: "delivery",
+        percent: 99,
+        estimatedFinishAt: new Date(NOW.getTime() - 60_000),
+      },
+    }),
+  );
+  expect(screen.getByText("99% · Checking the final cost")).toBeVisible();
+  expect(screen.queryByText(/min left|longer than/i)).toBeNull();
+});
+
 it("shows completed work and the worker ETA, holds it through missed and older polls, and resets per task", () => {
   const update = (percent: number | null, taskId = "task-1") =>
     withCheck({
