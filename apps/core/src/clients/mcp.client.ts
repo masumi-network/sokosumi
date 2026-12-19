@@ -78,6 +78,26 @@ export function guardedFetch(
   };
 }
 
+/** `tools/call` got a malformed reply: the server may have run the tool. */
+export class McpCallReplyMalformedError extends Error {}
+
+/**
+ * Tags a malformed reply to the `tools/call` request itself. Sign-in,
+ * metadata and handshake requests share this fetch and run no tool.
+ */
+function tagToolCallReply(fetch: Fetch): Fetch {
+  return (input, init) =>
+    fetch(input, init).catch((error: unknown) => {
+      if (
+        error instanceof SsrfMalformedReplyError &&
+        typeof init?.body === "string" &&
+        init.body.includes('"method":"tools/call"')
+      )
+        throw new McpCallReplyMalformedError(error.message);
+      throw error;
+    });
+}
+
 async function withMcpClient<T>(
   target: McpServerTarget,
   run: (client: Awaited<ReturnType<typeof createMCPClient>>) => Promise<T>,
@@ -91,7 +111,7 @@ async function withMcpClient<T>(
       url: target.url,
       headers: target.headers,
       authProvider: target.authProvider,
-      fetch: fetch ?? guardedFetch(target, signal),
+      fetch: tagToolCallReply(fetch ?? guardedFetch(target, signal)),
     },
   });
   try {
@@ -164,9 +184,6 @@ function resultText(result: CallToolResult): string {
     : JSON.stringify(result.structuredContent);
 }
 
-/** `tools/call` got a malformed reply: the server may have run the tool. */
-export class McpCallReplyMalformedError extends Error {}
-
 /** Runs one tool. A tool's own failure comes back as `isError`, not a throw. */
 export function callMcpServerTool(
   target: McpServerTarget,
@@ -177,13 +194,7 @@ export function callMcpServerTool(
   return withMcpClient(
     target,
     async (client) => {
-      const result = await client
-        .callTool({ name, arguments: args })
-        .catch((error: unknown) => {
-          if (error instanceof SsrfMalformedReplyError)
-            throw new McpCallReplyMalformedError(error.message);
-          throw error;
-        });
+      const result = await client.callTool({ name, arguments: args });
       const text = resultText(result);
       return {
         isError: result.isError === true,

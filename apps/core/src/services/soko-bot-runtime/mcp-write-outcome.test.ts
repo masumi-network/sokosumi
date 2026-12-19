@@ -58,6 +58,21 @@ vi.mock("@/lib/soko-bot/turn-loop", async (load) => ({
     append = async () => {};
   },
 }));
+const { authProvider } = vi.hoisted(() => ({
+  authProvider: { current: undefined as unknown },
+}));
+vi.mock("@/services/soko-bot-mcp.service", async (load) => {
+  const real = await load<typeof import("@/services/soko-bot-mcp.service")>();
+  return {
+    ...real,
+    mcpServerTarget: async (
+      server: Parameters<typeof real.mcpServerTarget>[0],
+    ) => ({
+      ...(await real.mcpServerTarget(server)),
+      authProvider: authProvider.current,
+    }),
+  };
+});
 vi.mock("@/lib/evals/eval-mcp-server", () => ({
   evalMcpFetch: async () => null,
 }));
@@ -99,6 +114,10 @@ async function run(
     if (String(init.body).includes(`"method":"${failOn}"`)) throw failure;
     return server.fetch(url, init as RequestInit);
   });
+  return execute(capability, tool);
+}
+
+function execute(capability: string, tool: string) {
   const runtime = new SokoBotRuntimeService();
   vi.spyOn(runtime, "authorize").mockResolvedValue(authorized);
   vi.spyOn(runtime, "requireMutationAuthority").mockResolvedValue(
@@ -124,6 +143,7 @@ async function run(
 describe("MCP call with a malformed upstream reply (SOKOSUMI-CORE-7J)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    authProvider.current = undefined;
     toolCall.findUnique.mockResolvedValue(null);
     toolCall.count.mockResolvedValue(0);
     toolCall.updateMany.mockResolvedValue({ count: 1 });
@@ -165,6 +185,35 @@ describe("MCP call with a malformed upstream reply (SOKOSUMI-CORE-7J)", () => {
       new DOMException("timed out", "TimeoutError"),
     );
 
+    expect(receipt()).toMatchObject(refused);
+  });
+
+  it("leaves a write refused when the malformed reply is from sign-in", async () => {
+    authProvider.current = {
+      tokens: async () => ({ access_token: "old", token_type: "Bearer" }),
+      saveTokens: async () => {},
+      redirectToAuthorization: async () => {},
+      saveCodeVerifier: async () => {},
+      codeVerifier: async () => "verifier",
+      redirectUrl: "https://app.example.test/callback",
+      clientMetadata: { redirect_uris: [] },
+      clientInformation: async () => ({ client_id: "client" }),
+    };
+    const server = fakeMcpServer({ tools: [{ name: "create_issue" }] });
+    const signIn = vi.fn();
+    vi.mocked(ssrfSafeFetch).mockImplementation(async (url, init) => {
+      if (String(url) !== "https://mcp.example.test/mcp") {
+        signIn();
+        throw malformed();
+      }
+      if (String(init.body).includes('"method":"tools/call"'))
+        return new Response("Unauthorized", { status: 401 });
+      return server.fetch(url, init as RequestInit);
+    });
+
+    await execute("run_mcp_tool", "create_issue");
+
+    expect(signIn).toHaveBeenCalled();
     expect(receipt()).toMatchObject(refused);
   });
 
