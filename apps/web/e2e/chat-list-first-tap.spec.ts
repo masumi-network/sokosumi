@@ -18,7 +18,6 @@ test.use({
 
 test("a dialog opened from the chat list stays open while the list loads", async ({
   signedInPage: page,
-  baseURL,
 }, testInfo) => {
   const name = testInfo.project.name;
   const errors = collectPageErrors(page);
@@ -34,10 +33,8 @@ test("a dialog opened from the chat list stays open while the list loads", async
   for (let round = 1; round <= ROUNDS; round++) {
     if (name === "phone") {
       await nav.getByRole("link", { name: "Home" }).click();
-      // On phone, /chat renders Home (the Chats tab opens /chat/rooms).
-      await page.waitForURL(
-        (url) => url.href === `${baseURL}/` || url.href === `${baseURL}/chat`,
-      );
+      // Home lives at /chat (proxy redirects / to /chat at every size).
+      await page.waitForURL((url) => url.pathname === "/chat");
       await nav.getByRole("link", { name: "Chats" }).click();
     } else {
       await page.goto("/");

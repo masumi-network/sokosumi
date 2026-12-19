@@ -72,7 +72,7 @@ Sign-up, the Soko Bot's first chat and three chat journeys run the same way: `on
 
 `projects-keyboard.spec.ts`, `similar-tasks.spec.ts` and `tasks-unassigned-jev.spec.ts` are signed-in ports too. `projects-brand-recovery.test.ts` stays in legacy because generating DESIGN.md from `example.com` needs `MASUMI_DESIGN_MD_API_KEY`. In `similar-tasks.spec.ts` and `tasks-unassigned-jev.spec.ts`, the local stack has no Redis/LLM for tag suggestions, so both stub `/api/tasks/tag-suggestions` in-spec rather than adding a global fixture exception. The legacy `"Added by Jev"` icon and status text were removed when automatic tags moved into the `Tags` region, so `tasks-unassigned-jev.spec.ts` checks the suggested tag directly inside `Tags`. In `projects-keyboard.spec.ts`, reload focus is checked with `expect.poll` against `document.activeElement` because Playwright's `toBeFocused()` treats `<body>` as inactive.
 
-`chat-catch-up-placeholder.spec.ts`, `chat-list-first-tap.spec.ts` and `home-welcome.spec.ts` are signed-in ports too. `home-welcome.spec.ts` signs up through the disposable mailbox (`createSeededMailbox`) so it exercises `/setup/assistant` leaving at the Connect step and verifies the bot's unread welcome row clears once opened and read.
+`chat-catch-up-placeholder.spec.ts` and `chat-list-first-tap.spec.ts` are signed-in ports too. `home-welcome.spec.ts` is a Playwright port that signs up through the disposable mailbox (`createSeededMailbox`) so it exercises `/setup/assistant` leaving at the Connect step and verifies the bot's unread welcome row clears once opened and read.
 
 On a local stack, check that `apps/web/.env` and `apps/core/.env` do not name a remote database before starting it: `pnpm env:bootstrap` can copy one from the main checkout.
 
