@@ -304,11 +304,3 @@ export async function decodeForBeats(
     );
   });
 }
-
-/** The beat of an audio file, or null when it has none that can be found. */
-export async function musicBeatGrid(
-  audio: Uint8Array,
-  expectedBpm?: number,
-): Promise<BeatGrid | null> {
-  return beatGrid(await decodeForBeats(audio), expectedBpm);
-}

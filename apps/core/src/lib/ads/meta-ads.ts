@@ -588,7 +588,7 @@ async function graph(
   return data;
 }
 
-export async function verifyMetaCurrency(input: MetaInput) {
+async function verifyMetaCurrency(input: MetaInput) {
   const account = actAccountId(input.adAccountId);
   if (!/^act_\d+$/.test(account))
     throw conflict("Reconnect your Meta ad account.");
