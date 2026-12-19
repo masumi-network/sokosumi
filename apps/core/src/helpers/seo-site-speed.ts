@@ -1,3 +1,4 @@
+import { seoUrlSchema } from "@/schemas/seo-page.schema";
 import {
   type PageSpeedRows,
   seoPageSpeedRow,
@@ -212,7 +213,13 @@ function leftOutPages(value: unknown, start: URL, tested: ReadonlySet<string>) {
   const pages = new Set<string>();
   for (const item of value.slice(0, SITE_SPEED_NOT_CHECKED_PAGES)) {
     const url = speedPageUrl(reportObject(item)?.url);
-    if (publicSpeedUrl(url) && !tested.has(url) && publicLanding(start, url))
+    // The stored summary is read with the schema again: an address the schema refuses would take the count with it.
+    if (
+      publicSpeedUrl(url) &&
+      !tested.has(url) &&
+      publicLanding(start, url) &&
+      seoUrlSchema.safeParse(url).success
+    )
       pages.add(url);
   }
   return [...pages];
@@ -330,7 +337,16 @@ export function readSiteSpeed(
   return {
     rows,
     dropped: speed.pages.length - rows.length,
-    notChecked: readNotChecked(speed.notChecked, start, seen),
+    // A page of the table is a tested page, also where Core dropped its row.
+    notChecked: readNotChecked(
+      speed.notChecked,
+      start,
+      new Set(
+        speed.pages.flatMap(
+          (item) => speedPageUrl(reportObject(item)?.url) ?? [],
+        ),
+      ),
+    ),
   };
 }
 
