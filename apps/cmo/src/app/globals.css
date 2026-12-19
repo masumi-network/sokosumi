@@ -688,6 +688,32 @@ form.ads-actions :is(.ads-form-field input, .button) {
   gap: 6px;
 }
 
+/* An amount is a short number, so its field keeps the width it has beside a
+   button and does not stretch across the card. */
+.ads-panel > .ads-form-field:has(input[type="number"]) {
+  justify-self: start;
+  width: min(100%, 240px);
+}
+
+/* A checkbox takes its own line in an ads form, with the box centred on the
+   first line of its text. */
+.ads-panel label:has(> input[type="checkbox"]) {
+  display: flex;
+  flex-basis: 100%;
+  gap: 8px;
+  align-items: start;
+  cursor: pointer;
+}
+
+.ads-panel label > input[type="checkbox"] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: calc((1lh - 16px) / 2) 0 0;
+  padding: 0;
+  accent-color: var(--foreground);
+}
+
 .ads-form-full {
   grid-column: 1 / -1;
 }
@@ -1304,6 +1330,22 @@ textarea:focus {
 
 .tools-button:active:not(:disabled) {
   background: var(--press);
+}
+
+/* The dot the flyout puts on the open page also sits on the closed trigger,
+   so the sidebar says a tool is open without the flyout. */
+.tools-button[data-active]::before {
+  order: 1;
+  margin-left: auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--foreground);
+  content: "";
+}
+
+.tools-button[data-active] > svg {
+  order: 2;
 }
 
 .tools-button:focus-visible {
@@ -7243,7 +7285,7 @@ button.cal-card.cal-placeholder:hover {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 28px;
+  gap: 32px;
 }
 
 .tomorrow-row,
@@ -7289,10 +7331,6 @@ button.cal-card.cal-placeholder:hover {
 .today-week {
   flex: 1 0 auto;
   grid-template-rows: auto minmax(200px, 1fr);
-}
-
-.today-needs {
-  margin-top: auto;
 }
 
 .today-parked {
@@ -7461,7 +7499,7 @@ button.cal-card.cal-placeholder:hover {
   }
 
   .today {
-    gap: 18px;
+    gap: 24px;
   }
 
   .today-says {
@@ -7626,12 +7664,20 @@ button.cal-card.cal-placeholder:hover {
   place-items: center;
   width: 28px;
   height: 28px;
-  border: var(--line-width) solid var(--border);
-  border-radius: 50%;
-  background: var(--surface);
+}
+
+/* A channel shows its own logo with no disc around it. */
+.needs-channel-icon svg {
+  width: 22px;
+  height: 22px;
 }
 
 .needs-mark {
+  justify-self: center;
+  width: 24px;
+  height: 24px;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-mark);
   background: var(--warn);
   color: var(--primary-foreground);
   font-weight: 600;

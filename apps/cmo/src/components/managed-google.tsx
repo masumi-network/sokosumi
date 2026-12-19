@@ -273,23 +273,25 @@ function ManagedSetup({
               <p id={trackingHint} className="note">
                 See which new ads bring visitors to your site.
               </p>
-              <SubmitButton className="button">
-                {fresh
-                  ? onboarding
-                    ? "Continue to setup"
-                    : "Set up Google ads"
-                  : "Save settings"}
-              </SubmitButton>
-              {editing ? (
-                <button
-                  className="button button-ghost"
-                  type="button"
-                  disabled={pending}
-                  onClick={() => setEditing(false)}
-                >
-                  Cancel changes
-                </button>
-              ) : null}
+              <div className="ads-actions">
+                <SubmitButton className="button">
+                  {fresh
+                    ? onboarding
+                      ? "Continue to setup"
+                      : "Set up Google ads"
+                    : "Save settings"}
+                </SubmitButton>
+                {editing ? (
+                  <button
+                    className="button button-ghost"
+                    type="button"
+                    disabled={pending}
+                    onClick={() => setEditing(false)}
+                  >
+                    Cancel changes
+                  </button>
+                ) : null}
+              </div>
             </form>
           ) : (
             <>
