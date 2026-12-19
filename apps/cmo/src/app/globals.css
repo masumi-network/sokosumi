@@ -651,9 +651,11 @@ form.ads-actions {
   align-items: end;
 }
 
-/* As tall as the field beside it: a 21px line, 10px around it and its two 1px lines. */
-form.ads-actions .button {
-  min-height: 43px;
+/* The field and the button beside it are one height, whatever size the
+   field's text is set in. */
+form.ads-actions :is(.ads-form-field input, .button) {
+  box-sizing: border-box;
+  min-height: 44px;
 }
 
 @media (max-width: 767px) {

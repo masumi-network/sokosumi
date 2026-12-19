@@ -145,7 +145,7 @@ export function FunnelPlan({
           const { label, people } = STAGES[stage.stage];
           const share = shares?.get(stage.stage);
           return (
-            <li key={stage.stage} className="sc-stage">
+            <li key={stage.stage} className="sc-stage" tabIndex={0}>
               <div className="sc-stage-head">
                 <span
                   className={`sc-stage-number num ${sliceFill(index, stages.length)}`}
