@@ -161,6 +161,66 @@ describe("public SEO report trust boundary", () => {
       strategy(Array.from({ length: 12 }, (_, i) => `Brand ${i}`))?.brandTerms,
     ).toHaveLength(10);
   });
+  it("keeps other audited pages’ ranks separate and excludes disputed buyer opportunities", () => {
+    const raw = siteStrategyReport();
+    const hit = { page: 2, keyword: "example", device: "mobile", rank: 10 };
+    const second = {
+      ...legacyReport(),
+      request: { url: SEO_TEST_SECOND_PAGE },
+      snapshotId: "second",
+    };
+    const report = parsePublicSeoArtifact({
+      ...raw,
+      pages: [...raw.pages, second],
+      strategy: {
+        ...raw.strategy,
+        purpose: "sales",
+        purposeOpportunity: {
+          page: 1,
+          keyword: "example",
+          demand: 47,
+          reach: "in reach",
+        },
+        groups: [
+          {
+            ...raw.strategy.groups[0],
+            disputedIntent: true,
+            otherRankings: [
+              hit,
+              hit,
+              { ...hit, device: "desktop", rank: 9 },
+              { ...hit, page: 1 },
+              { ...hit, page: 999 },
+              { ...hit, keyword: "other" },
+              { ...hit, rank: -1 },
+            ],
+          },
+        ],
+      },
+    });
+    const strategy = publicSeoPayloadSchema.parse(
+      JSON.parse(JSON.stringify(report)),
+    ).strategy;
+    expect(strategy?.groups[0]).toMatchObject({
+      position: null,
+      disputedIntent: true,
+      otherRankings: [
+        {
+          pageUrl: SEO_TEST_SECOND_PAGE,
+          keyword: "example",
+          device: "mobile",
+          rank: 10,
+        },
+        {
+          pageUrl: SEO_TEST_SECOND_PAGE,
+          keyword: "example",
+          device: "desktop",
+          rank: 9,
+        },
+      ],
+    });
+    expect(strategy?.purposeOpportunity).toBeUndefined();
+  });
   it("keeps observed forum questions on an audited group and discards unsafe source links", () => {
     const raw = siteStrategyReport();
     const questions = [

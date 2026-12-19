@@ -36,7 +36,10 @@ import {
   importProjectSeoAudit,
   reconcileProjectSeoTaskFile,
 } from "./project-seo-import.service";
-import { SEO_WORKSPACE_EVIDENCE_LIMIT } from "./project-seo-store";
+import {
+  SEO_MULTI_PAGE_REPORT_MAX_BYTES,
+  SEO_WORKSPACE_EVIDENCE_LIMIT,
+} from "./project-seo-store";
 import { requestSeoCrawlNext } from "./seo-crawl-next.service";
 import { archiveTaskRecord } from "./task-domain-archive";
 
@@ -1150,10 +1153,12 @@ describe.skipIf(!enabled)("crawl continuation request", () => {
         { fetchImpl: async () => new Response(body) },
       );
     };
-    await expect(upload(report(9 * 1024 * 1024))).rejects.toMatchObject({
+    await expect(
+      upload(report(SEO_MULTI_PAGE_REPORT_MAX_BYTES)),
+    ).rejects.toMatchObject({
       message: "The SEO report has an invalid size",
     });
-    expect(await upload(report(3 * 1024 * 1024))).toMatchObject({
+    expect(await upload(report(16 * 1024 * 1024))).toMatchObject({
       kind: "crawl_next",
     });
   });

@@ -175,7 +175,16 @@ export const importedSeoForumQuestions = z
   )
   .max(maxForumQuestions);
 
+export const seoOtherRanking = z.object({
+  pageUrl: url,
+  keyword: text.min(1),
+  device: z.enum(["mobile", "desktop"]),
+  rank: z.number().int().positive(),
+});
+
 const seoStrategyGroup = z.object({
+  otherRankings: z.array(seoOtherRanking).max(2000).optional(),
+  disputedIntent: z.literal(true).optional(),
   lead: text,
   keywords: z.array(text).max(100),
   pageUrl: url.nullable(),

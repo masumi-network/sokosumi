@@ -538,6 +538,9 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
     backlinks: null,
     referringDomains: row.referringDomains ?? null,
     source: row.source,
+    ...(row.source === "search" && row.relevance
+      ? { relevance: row.relevance }
+      : {}),
     sourceRef: result.snapshotId,
     observedAt: at,
   }));

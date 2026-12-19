@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 import {
+  seoCompetitorRelevanceSchema,
   seoEditorialKeywordSchema,
   seoIdeaRankSchema,
   seoUrlSchema,
@@ -51,6 +52,7 @@ export const competitor = source.extend({
   pageUrl: seoUrlSchema,
   scopePageUrls: z.array(seoUrlSchema).max(10).optional(),
   role: z.enum(["page", "competitor"]),
+  relevance: seoCompetitorRelevanceSchema.optional(),
   backlinks: nullableNumber,
   referringDomains: nullableNumber,
   rank: nullableNumber.optional(),

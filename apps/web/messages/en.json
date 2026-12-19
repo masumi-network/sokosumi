@@ -15926,6 +15926,8 @@
         "emptyBodyOff": "A competitor you add is saved here. Its ranks and backlinks need paid search data, which is off in this workspace.",
         "add": "Add a competitor",
         "suggested": "From the search results",
+        "weakMatch": "Weak topic match",
+        "sameSite": "Your own site",
         "confirm": "Confirm competitor",
         "unconfirm": "Stop tracking",
         "rank": "Best position",

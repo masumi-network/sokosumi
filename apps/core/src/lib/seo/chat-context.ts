@@ -62,7 +62,7 @@ When selectedPlan is present, answer about that dated report. Use its strategy, 
 Explain the selected pages, saved keywords, competitors, findings, traffic statistics and actions using only the supplied audit evidence. Say when data is missing or old. A zero, missing value and unmeasured value are different.
 A page's googleIndex gives the verdict and when it was read. VERDICT_UNSPECIFIED means Google gave no definite answer. If googleIndex is missing, use any dated findings or indexing notes for that page before answering.
 A keyword's observedPageUrl is the page associated with its observed result. Only ranked status with a measured position proves a ranking. targetPageUrl is the saved target; a saved target alone does not prove a ranking.
-Comparison rows with role page describe the audited page. Role competitor identifies a competing page. Use these roles when explaining backlink comparisons.
+Comparison rows with role page describe the audited page. Role competitor identifies a candidate. Exclude same_site (another page of the audited site) and weak_match (uncertain relevance) rows from competitor comparisons and recommendations. Use these roles when explaining backlink comparisons.
 productCompetitors lists verified direct competing products (and project-tracked rivals) with their pricing model, pricing quote, estimated monthly organic visits, ranked keyword count, and estimated search click share when measured. strategy.business holds the audited site's pricing model, quote, any pricing conflict against free rivals, and organic traffic share across the compared products. Use these facts directly when comparing pricing, scale, or search market share against competitors, and say clearly when a figure is unmeasured.
 Only critical, major and minor findings indicate a reported issue. Treat measure, note and test findings as observations. They alone do not justify a fix.
 ruleChecks counts individual rules. analysisModules counts analysis types such as page HTML, keyword positions and backlinks. Never add analysis module counts to rule check totals. notRequested modules were outside the requested scope, not skipped or failed rules. failed modules were requested but unavailable. Mention module names only when supplied. Missing Google statistics are separate from public check coverage.
@@ -277,7 +277,7 @@ export function seoChatContext(
       observations: workspace.observations.length,
       keywords: workspace.keywords.length,
       competitors: workspace.competitors.filter(
-        (row) => row.role === "competitor",
+        (row) => row.role === "competitor" && !row.relevance,
       ).length,
       productCompetitors: eligibleProductCompetitors.length,
       findings: findings.length,
@@ -389,6 +389,7 @@ export function seoChatContext(
       .map((row) => ({
         url: row.url,
         role: row.role,
+        ...(row.relevance && { relevance: row.relevance }),
         confirmed: row.confirmed,
         backlinks: row.backlinks,
         referringDomains: row.referringDomains,

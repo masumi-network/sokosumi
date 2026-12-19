@@ -562,6 +562,55 @@ describe("SEO competitor baselines", () => {
     expect(screen.queryByRole("searchbox")).toBeNull();
   });
 
+  it("labels the matching page without calling the whole site a weak competitor", async () => {
+    const user = userEvent.setup();
+    const workspace = seoTestWorkspace();
+    const result = {
+      id: "lead",
+      url: "https://rival.example/a",
+      role: "competitor" as const,
+      confirmed: false,
+      source: "search",
+      rank: 2,
+      backlinks: null,
+      referringDomains: null,
+      observedAt: null,
+      observationId: "check",
+      version: 0,
+      canConfirm: true,
+      exclusionReason: null,
+    };
+    workspace.competitors = [
+      result,
+      {
+        ...result,
+        id: "weak",
+        url: "https://rival.example/b",
+        rank: 5,
+        relevance: "weak_match",
+      },
+      {
+        ...result,
+        id: "own",
+        url: "https://example.test/other",
+        rank: 4,
+        relevance: "same_site",
+      },
+      {
+        ...result,
+        id: "chosen",
+        url: "https://chosen.example/",
+        confirmed: true,
+        relevance: "weak_match",
+      },
+    ];
+    renderWorkspace(workspace);
+    expect(screen.getByText("Your own site")).toBeVisible();
+    expect(screen.queryByText(/Weak topic match/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "2 pages" }));
+    expect(screen.getByText("Position 5 · Weak topic match")).toBeVisible();
+  });
+
   it("marks a found site only in a list that also holds a chosen one", () => {
     const workspace = seoTestWorkspace();
     const row = {

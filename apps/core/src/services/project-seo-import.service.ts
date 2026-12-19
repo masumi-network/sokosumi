@@ -157,30 +157,26 @@ async function readSeoArtifact(
   if (!response.ok || !response.body)
     throw unprocessableEntity("The SEO report file is not available yet");
   const declared = Number(response.headers.get("content-length"));
-  if (Number.isFinite(declared) && declared > maxBytes)
-    throw badRequest("The SEO report exceeds the import limit");
-  const reader = response.body.getReader(),
-    chunks: Uint8Array[] = [];
+  const reader = response.body.getReader();
+  // Decode incrementally so a large report does not also need a second contiguous byte buffer.
+  const decoder = new TextDecoder();
   let length = 0;
+  let text = "";
   try {
+    if (Number.isFinite(declared) && declared > maxBytes)
+      throw badRequest("The SEO report exceeds the import limit");
     for (;;) {
       const next = await reader.read();
       if (next.done) break;
       length += next.value.byteLength;
       if (length > maxBytes)
         throw badRequest("The SEO report exceeds the import limit");
-      chunks.push(next.value);
+      text += decoder.decode(next.value, { stream: true });
     }
   } finally {
     await reader.cancel();
   }
-  const bytes = new Uint8Array(length);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder().decode(bytes);
+  return text + decoder.decode();
 }
 
 function recoveryStrategy(

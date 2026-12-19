@@ -7,6 +7,7 @@ import {
   SEO_STRATEGY_PLACES_NOTES_MAX,
   SEO_STRATEGY_TEXT_MAX_LENGTH,
   type SeoStrategyPayload,
+  seoOtherRanking,
   seoStrategyIntentDemand,
   seoStrategyMissingDemand,
   seoStrategyOpportunity,
@@ -56,6 +57,18 @@ const source = z.object({
     groups: z.array(
       z.object({
         lead: z.string(),
+        disputedIntent: z.literal(true).optional().catch(undefined),
+        otherRankings: z
+          .array(
+            seoOtherRanking
+              .omit({ pageUrl: true })
+              .extend({ page: z.number().int().positive() })
+              .nullable()
+              .catch(null),
+          )
+          .max(2000)
+          .optional()
+          .catch(undefined),
         keywords: z.array(z.string()),
         page: z.number().int().optional(),
         volume: count,
@@ -195,6 +208,7 @@ export function publicSeoStrategy(
     groups.some(
       (group) =>
         (group.page ?? START_PAGE) === opportunity.page &&
+        !group.disputedIntent &&
         group.lead === opportunity.keyword &&
         group.keywords.includes(opportunity.keyword) &&
         group.reach === opportunity.reach &&
@@ -237,19 +251,44 @@ export function publicSeoStrategy(
       sumBuckets(missingDemandByIntent) === missingTotal && {
         missingDemandByIntent,
       }),
-    groups: groups.map(({ page, forums, forumQuestions, ...group }) => ({
-      ...group,
-      ...(forums !== undefined &&
-        verifiedPages.get(page ?? START_PAGE) && { forums }),
-      ...(forums &&
-        forumQuestions?.length &&
-        verifiedPages.has(page ?? START_PAGE) && { forumQuestions }),
-      // The worker leaves the page number out when only the start page has keywords.
-      pageUrl:
-        verifiedPages.get(page ?? START_PAGE) ??
-        pages.get(page ?? START_PAGE) ??
-        null,
-    })),
+    groups: groups.map(
+      ({ page, forums, forumQuestions, otherRankings, ...group }) => {
+        const current = verifiedPages.get(page ?? START_PAGE);
+        // Resolve both endpoints from the audit. Never replace the focus page's position with a sibling's.
+        const seen = new Set<string>();
+        const siblings = otherRankings?.flatMap((hit) => {
+          if (!hit || !current || !group.keywords.includes(hit.keyword))
+            return [];
+          const pageUrl = verifiedPages.get(hit.page);
+          if (!pageUrl || pageUrl === current) return [];
+          const identity = JSON.stringify([pageUrl, hit.keyword, hit.device]);
+          if (seen.has(identity)) return [];
+          seen.add(identity);
+          return [
+            {
+              pageUrl,
+              keyword: hit.keyword,
+              device: hit.device,
+              rank: hit.rank,
+            },
+          ];
+        });
+        return {
+          ...group,
+          ...(siblings?.length && { otherRankings: siblings }),
+          ...(forums !== undefined &&
+            verifiedPages.get(page ?? START_PAGE) && { forums }),
+          ...(forums &&
+            forumQuestions?.length &&
+            verifiedPages.has(page ?? START_PAGE) && { forumQuestions }),
+          // The worker leaves the page number out when only the start page has keywords.
+          pageUrl:
+            verifiedPages.get(page ?? START_PAGE) ??
+            pages.get(page ?? START_PAGE) ??
+            null,
+        };
+      },
+    ),
     actions: actions.map(
       ({ whatToExpect, targets, place, draft, ...action }) => {
         // The place is a link too. Without a plain web address the action stays and names no place.

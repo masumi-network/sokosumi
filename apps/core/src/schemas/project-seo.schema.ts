@@ -492,6 +492,7 @@ export const seoKeywordSchema = z
     positionHistoryCut: z.boolean().optional(),
   })
   .openapi("ProjectSeoKeyword");
+export const seoCompetitorRelevanceSchema = z.enum(["weak_match", "same_site"]);
 export const seoCompetitorSchema = z
   .object({
     id: z.string(),
@@ -499,6 +500,7 @@ export const seoCompetitorSchema = z
     role: z.enum(["page", "competitor"]),
     confirmed: z.boolean(),
     source: z.string(),
+    relevance: seoCompetitorRelevanceSchema.optional(),
     rank: z.number().nullable(),
     backlinks: z.number().nullable(),
     referringDomains: z.number().nullable(),

@@ -466,9 +466,12 @@ export function projectSeoProjection(
             .map(normalizeSeoUrl)
             .filter((pageUrl) => selectedUrls.has(pageUrl))
         : undefined;
+      const relevance = item.source === "search" ? item.relevance : undefined;
       const existing = seenCompetitors.get(identity);
       if (existing) {
         mergeProjectedCompetitor(existing, {
+          observationId: row.id,
+          relevance,
           keywords: item.keywords,
           scopePageUrls: matchingScopePages,
         });
@@ -487,6 +490,7 @@ export function projectSeoProjection(
         role: item.role,
         confirmed: choice?.confirmed ?? false,
         source: item.source ?? "links",
+        ...(relevance ? { relevance } : {}),
         rank: item.rank ?? null,
         backlinks: item.backlinks,
         referringDomains: item.referringDomains,
