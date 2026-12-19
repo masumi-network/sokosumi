@@ -42,7 +42,7 @@ export function ProjectsLoadingView() {
             (locale flash). */}
         <Skeleton
           data-testid="projects-loading-state"
-          className="h-10 w-52 shrink-0 rounded-md"
+          className="h-10 w-full shrink-0 rounded-md @2xl/page-toolbar:w-52"
         />
         <PageSearchActions>
           <Skeleton className="h-10 min-w-36 flex-1 rounded-md @2xl/page-toolbar:h-8 @2xl/page-toolbar:w-64 @2xl/page-toolbar:flex-none" />
