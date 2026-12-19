@@ -47,6 +47,8 @@ vi.mock("@/lib/site-capture", async (importOriginal) => ({
 vi.mock("@/lib/ffmpeg", () => ({
   CAPTION_FONT_FAMILY: "Montserrat",
   captionFontsDir: captionFontsDirMock,
+  ffmpegUntil: (_signal: AbortSignal | undefined, work: () => unknown) =>
+    work(),
 }));
 
 import { joinHeavyHold, tryTakeHeavySlot } from "@/lib/heavy-work";

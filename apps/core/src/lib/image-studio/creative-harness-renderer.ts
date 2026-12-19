@@ -6,7 +6,11 @@ import type { Browser } from "puppeteer-core";
 import sharp from "sharp";
 import { getEnv } from "@/config/env";
 import { recordCoreWarning } from "@/lib/evlog";
-import { CAPTION_FONT_FAMILY, captionFontsDir } from "@/lib/ffmpeg";
+import {
+  CAPTION_FONT_FAMILY,
+  captionFontsDir,
+  ffmpegUntil,
+} from "@/lib/ffmpeg";
 import { ensureBundledFontconfig } from "@/lib/fontconfig";
 import { tryTakeHeavySlot } from "@/lib/heavy-work";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
@@ -887,7 +891,9 @@ export async function withCreativeRenderer<T>(
     throw new BrowserBusy(new Error("The instance's heavy slot is busy"));
   try {
     return await heavy.run(() =>
-      renderLocally(work, fallbackFontRule, options),
+      ffmpegUntil(options.signal, () =>
+        renderLocally(work, fallbackFontRule, options),
+      ),
     );
   } finally {
     // Its browser and any FFmpeg still running hold the slot until they end.

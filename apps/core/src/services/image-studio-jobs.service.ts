@@ -2816,6 +2816,7 @@ export async function createShortVideoHarnessJob(
             ensureBrandMusicBedForProject({
               projectId: input.projectId,
               signal: runSignal,
+              deadlineMs,
               ledger,
               ...(input.brand
                 ? { brand: { voiceTone: input.brand.voiceTone ?? null } }

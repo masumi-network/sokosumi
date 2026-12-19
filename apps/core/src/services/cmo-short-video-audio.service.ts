@@ -72,6 +72,13 @@ const HEYGEN_POLL_INTERVAL_MS = 3_000;
 const HEYGEN_CLIP_TIMEOUT_MS = 110_000;
 const LYRIA_MUSIC_COST_USD = TALKING_VIDEO_PRICE.musicUsd;
 const LYRIA_MUSIC_TIMEOUT_MS = 45_000;
+/**
+ * A purchase starts only with this much of the job left: Lyria2 (45 s), the
+ * download (fal-client's 60 s), the Blob writes (30 s and 10 s) and 10 s for
+ * the caller to record the spend. A job killed mid-purchase loses its cost.
+ */
+const MUSIC_PURCHASE_BUDGET_MS =
+  LYRIA_MUSIC_TIMEOUT_MS + 60_000 + 40_000 + 10_000;
 const MAX_BRAND_MUSIC_BYTES = 25 * 1024 * 1024;
 
 const inFlightMusicByPath = new Map<string, Promise<Buffer | null>>();
@@ -422,6 +429,8 @@ async function lastBrandMusicSlot(projectId: string): Promise<number | null> {
 export async function ensureBrandMusicBedForProject(input: {
   projectId: string;
   signal?: AbortSignal;
+  /** When the job ends; too close, nothing is bought. */
+  deadlineMs?: number;
   ledger?: CreativeBudgetLedger;
   brand?: { voiceTone?: string | null };
 }): Promise<Buffer | null> {
@@ -483,6 +492,7 @@ async function ensureMusicBed(
   input: {
     projectId: string;
     signal?: AbortSignal;
+    deadlineMs?: number;
     ledger?: CreativeBudgetLedger;
   },
   bed: { token: string; pathname: string; music: Record<string, unknown> },
@@ -522,6 +532,12 @@ async function ensureMusicBed(
   if (pending) return raceWithAbort(pending, input.signal);
 
   if (input.ledger && input.ledger.remainingUsd() < LYRIA_MUSIC_COST_USD) {
+    return null;
+  }
+  if (
+    input.deadlineMs !== undefined &&
+    input.deadlineMs - Date.now() < MUSIC_PURCHASE_BUDGET_MS
+  ) {
     return null;
   }
   const hold = input.ledger?.reserve(0, "ugc/music", LYRIA_MUSIC_COST_USD);

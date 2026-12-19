@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { once as onceEvent } from "node:events";
@@ -111,6 +112,19 @@ export const captionFontsDir = once(async () => {
 });
 
 /** Runs ffmpeg and rejects with the end of its error output when it fails. */
+const stopAt = new AsyncLocalStorage<AbortSignal>();
+
+/**
+ * Runs `work` so that no FFmpeg it starts spawns once `signal` has aborted:
+ * an aborted step's later stages never start beside the next step.
+ */
+export function ffmpegUntil<T>(
+  signal: AbortSignal | undefined,
+  work: () => Promise<T>,
+): Promise<T> {
+  return signal ? stopAt.run(signal, work) : work();
+}
+
 export async function runFfmpeg(
   args: string[],
   options: {
@@ -127,6 +141,7 @@ export async function runFfmpeg(
     const { ensureBundledFontconfig } = await import("@/lib/fontconfig");
     ensureBundledFontconfig();
     const binary = await ffmpegBinary();
+    stopAt.getStore()?.throwIfAborted();
     await runChild(binary, args, options, options.stdin);
   } finally {
     leaveHeavy?.();

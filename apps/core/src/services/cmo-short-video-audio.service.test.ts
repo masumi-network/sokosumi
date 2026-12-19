@@ -315,6 +315,19 @@ describe("cmo-short-video-audio.service", () => {
     expect(submitToQueueMock).not.toHaveBeenCalled();
   });
 
+  it("buys no music bed when the job has too little time left to record its spend", async () => {
+    readStoredAssetBytesMock.mockResolvedValue(null);
+    const ledger = new CreativeBudgetLedger(1);
+    const audio = await ensureBrandMusicBedForProject({
+      projectId: "p-late",
+      ledger,
+      deadlineMs: Date.now() + 60_000,
+    });
+    expect(audio).toBeNull();
+    expect(ledger.charges()).toHaveLength(0);
+    expect(submitToQueueMock).not.toHaveBeenCalled();
+  });
+
   it("generates Lyria2 music on cold cache, records cost, caches in Studio Blob, and deduplicates concurrent callers", async () => {
     vi.useFakeTimers();
     try {
