@@ -6903,6 +6903,10 @@
           "cmoWaitlist": {
             "title": "CMO-Warteliste",
             "description": "CMO.XYZ-Wartelisten-Anmeldungen, Empfehlungen, Cuso-Karten und VIP-Einladungen verwalten."
+          },
+          "cmoVideoFormats": {
+            "title": "Videoformate",
+            "description": "Kurze Referenzvideos, deren Format Cuso übernehmen kann. Gespeichert werden nur die Formatkarten."
           }
         }
       },
@@ -9320,6 +9324,74 @@
           "description": "{email} aus der CMO-Warteliste archivieren?",
           "cancel": "Abbrechen",
           "confirm": "Archivieren"
+        }
+      },
+      "CmoVideoFormats": {
+        "title": "Videoformate",
+        "description": "Kurze Referenzvideos hinzufügen. Core sieht jedes Video einmal an und speichert zwei kleine Karten zu Format und Ton, nie das Video.",
+        "loadFailed": "Die Videoformate konnten nicht geladen werden. Lade die Seite neu.",
+        "Form": {
+          "title": "Referenzvideo hinzufügen",
+          "description": "Füge den Link eines X-Posts mit einem kurzen Video ein. Die Analyse dauert etwa eine Minute.",
+          "url": "Link zum X-Post",
+          "urlPlaceholder": "https://x.com/name/status/123",
+          "kinds": "Arten",
+          "needsPresenter": "Braucht eine Person vor der Kamera",
+          "submit": "Hinzufügen"
+        },
+        "Kinds": {
+          "brand_ident": "Marken-Ident",
+          "product_demo": "Produktdemo",
+          "hook": "Hook",
+          "list": "Liste",
+          "story": "Story",
+          "meme": "Meme"
+        },
+        "Statuses": {
+          "ANALYZING": "Wird analysiert",
+          "READY": "Bereit",
+          "FAILED": "Fehlgeschlagen"
+        },
+        "Table": {
+          "format": "Format",
+          "kinds": "Arten",
+          "aspect": "Seitenverhältnis",
+          "length": "Länge",
+          "cuts": "Schnitte",
+          "status": "Status",
+          "enabled": "Aktiv",
+          "enabledLabel": "{title} verwenden",
+          "actions": "Aktionen",
+          "empty": "Noch keine Videoformate. Füge oben einen X-Link hinzu.",
+          "noKinds": "Keine",
+          "seconds": "{seconds} s"
+        },
+        "Details": {
+          "title": "Titel",
+          "saveTitle": "Speichern",
+          "format": "Format",
+          "beats": "{count, plural, =1 {# Abschnitt} other {# Abschnitte}}",
+          "sound": "Ton, {bpm} BPM",
+          "noCard": "Noch keine Formatkarte."
+        },
+        "Actions": {
+          "retry": "Erneut versuchen",
+          "delete": "Löschen",
+          "openSource": "X-Post öffnen"
+        },
+        "Toasts": {
+          "added": "Video hinzugefügt. Die Analyse läuft.",
+          "alreadyAdded": "Dieses Video ist schon in der Bibliothek.",
+          "updated": "Format aktualisiert",
+          "retried": "Die Analyse läuft erneut",
+          "deleted": "Format gelöscht",
+          "actionFailed": "Aktion fehlgeschlagen"
+        },
+        "DeleteConfirm": {
+          "title": "Dieses Format löschen?",
+          "description": "Die Karten werden endgültig entfernt. Du kannst den Link später erneut hinzufügen.",
+          "cancel": "Abbrechen",
+          "confirm": "Löschen"
         }
       }
     },

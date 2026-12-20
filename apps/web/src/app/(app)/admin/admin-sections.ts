@@ -7,6 +7,7 @@ import {
   Building,
   Building2,
   CheckCheck,
+  Clapperboard,
   Coins,
   FlaskConical,
   LifeBuoy,
@@ -171,6 +172,12 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     key: "cmoWaitlist",
     href: "/admin/cmo-waitlist",
     Icon: Ticket,
+    group: "operations",
+  },
+  {
+    key: "cmoVideoFormats",
+    href: "/admin/cmo-video-formats",
+    Icon: Clapperboard,
     group: "operations",
   },
   {

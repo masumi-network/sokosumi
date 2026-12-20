@@ -420,6 +420,38 @@ model CmoAdReservation {
   @@map("cmo_ad_reservation")
 }
 
+enum CmoVideoFormatStatus {
+  ANALYZING
+  READY
+  FAILED
+}
+
+
+/// A reference short video's format, kept as cards: the video itself is never stored.
+model CmoVideoFormat {
+  id             String               @id @default(uuid(7)) @db.Uuid
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  createdById    String
+  sourceUrl      String               @unique
+  title          String               @default("")
+  /// From the fixed set in Core: brand_ident, product_demo, hook, list, story, meme.
+  kinds          String[]             @default([])
+  needsPresenter Boolean              @default(false)
+  aspectRatio    String?
+  durationSec    Float?
+  /// Seconds of each detected hard cut, ascending.
+  cutTimes       Json?
+  card           Json?
+  soundCard      Json?
+  status         CmoVideoFormatStatus @default(ANALYZING)
+  error          String?
+  enabled        Boolean              @default(true)
+
+  @@index([createdAt])
+  @@map("cmo_video_format")
+}
+
 // ---------------------------------------------------------------------------
 // Company: an organization's own records on its workspace: profile, team,
 // holidays and the round (docs/adr/0088-company-tab.md). Who

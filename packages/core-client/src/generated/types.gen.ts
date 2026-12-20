@@ -666,6 +666,90 @@ export type AdminCmoReviewRegenerateRequest = {
     target?: 'copy' | 'visual' | 'both';
 };
 
+export type AdminCmoVideoFormat = {
+    id: string;
+    createdAt: Date;
+    updatedAt: Date;
+    createdById: string;
+    sourceUrl: string;
+    title: string;
+    kinds: Array<CmoVideoFormatKind>;
+    needsPresenter: boolean;
+    aspectRatio: string | null;
+    durationSec: number | null;
+    cutTimes: Array<number> | null;
+    card: CmoVideoFormatCard | null;
+    soundCard: CmoVideoSoundCard | null;
+    status: CmoVideoFormatStatus;
+    error: string | null;
+    enabled: boolean;
+};
+
+export const CmoVideoFormatKind = {
+    BRAND_IDENT: 'brand_ident',
+    PRODUCT_DEMO: 'product_demo',
+    HOOK: 'hook',
+    LIST: 'list',
+    STORY: 'story',
+    MEME: 'meme'
+} as const;
+
+export type CmoVideoFormatKind = typeof CmoVideoFormatKind[keyof typeof CmoVideoFormatKind];
+
+export type CmoVideoFormatCard = {
+    /**
+     * A 2 to 5 word name for the format, without the brand, e.g. Logo-locked rapid montage
+     */
+    name: string;
+    summary: string;
+    durationSec: number;
+    constants: Array<string>;
+    palette: string;
+    typography: string;
+    sound: string;
+    beats: Array<{
+        startSec: number;
+        durationSec: number;
+        kind: string;
+        picture: string;
+        motion: string;
+        text: string;
+    }>;
+};
+
+export type CmoVideoSoundCard = {
+    summary: string;
+    bpm: number;
+    genre: Array<string>;
+    sections: Array<{
+        startSec: number;
+        endSec: number;
+        text: string;
+        styles: Array<string>;
+    }>;
+};
+
+export const CmoVideoFormatStatus = {
+    ANALYZING: 'ANALYZING',
+    READY: 'READY',
+    FAILED: 'FAILED'
+} as const;
+
+export type CmoVideoFormatStatus = typeof CmoVideoFormatStatus[keyof typeof CmoVideoFormatStatus];
+
+export type CreateAdminCmoVideoFormatRequest = {
+    url: string;
+    kinds?: Array<CmoVideoFormatKind>;
+    needsPresenter?: boolean;
+};
+
+export type UpdateAdminCmoVideoFormatRequest = {
+    title?: string;
+    kinds?: Array<CmoVideoFormatKind>;
+    needsPresenter?: boolean;
+    enabled?: boolean;
+};
+
 export type AdminCmoWaitlistList = {
     tableId: string;
     summary: AdminCmoWaitlistSummary;
@@ -26511,6 +26595,411 @@ export type RegenerateAdminCmoReviewPostResponses = {
 };
 
 export type RegenerateAdminCmoReviewPostResponse = RegenerateAdminCmoReviewPostResponses[keyof RegenerateAdminCmoReviewPostResponses];
+
+export type ListAdminCmoVideoFormatsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/admin/cmo-video-formats';
+};
+
+export type ListAdminCmoVideoFormatsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ListAdminCmoVideoFormatsError = ListAdminCmoVideoFormatsErrors[keyof ListAdminCmoVideoFormatsErrors];
+
+export type ListAdminCmoVideoFormatsResponses = {
+    /**
+     * Video formats, newest first
+     */
+    200: {
+        data: Array<AdminCmoVideoFormat>;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ListAdminCmoVideoFormatsResponse = ListAdminCmoVideoFormatsResponses[keyof ListAdminCmoVideoFormatsResponses];
+
+export type CreateAdminCmoVideoFormatData = {
+    body?: CreateAdminCmoVideoFormatRequest;
+    path?: never;
+    query?: never;
+    url: '/admin/cmo-video-formats';
+};
+
+export type CreateAdminCmoVideoFormatErrors = {
+    /**
+     * Bad Request - not an X post link
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - validation failed
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type CreateAdminCmoVideoFormatError = CreateAdminCmoVideoFormatErrors[keyof CreateAdminCmoVideoFormatErrors];
+
+export type CreateAdminCmoVideoFormatResponses = {
+    /**
+     * The link is already in the library
+     */
+    200: {
+        data: AdminCmoVideoFormat;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+    /**
+     * The new format, analyzing
+     */
+    201: {
+        data: AdminCmoVideoFormat;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type CreateAdminCmoVideoFormatResponse = CreateAdminCmoVideoFormatResponses[keyof CreateAdminCmoVideoFormatResponses];
+
+export type DeleteAdminCmoVideoFormatData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/admin/cmo-video-formats/{id}';
+};
+
+export type DeleteAdminCmoVideoFormatErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type DeleteAdminCmoVideoFormatError = DeleteAdminCmoVideoFormatErrors[keyof DeleteAdminCmoVideoFormatErrors];
+
+export type DeleteAdminCmoVideoFormatResponses = {
+    /**
+     * Deleted
+     */
+    204: void;
+};
+
+export type DeleteAdminCmoVideoFormatResponse = DeleteAdminCmoVideoFormatResponses[keyof DeleteAdminCmoVideoFormatResponses];
+
+export type UpdateAdminCmoVideoFormatData = {
+    body?: UpdateAdminCmoVideoFormatRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/admin/cmo-video-formats/{id}';
+};
+
+export type UpdateAdminCmoVideoFormatErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - validation failed
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type UpdateAdminCmoVideoFormatError = UpdateAdminCmoVideoFormatErrors[keyof UpdateAdminCmoVideoFormatErrors];
+
+export type UpdateAdminCmoVideoFormatResponses = {
+    /**
+     * The updated format
+     */
+    200: {
+        data: AdminCmoVideoFormat;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type UpdateAdminCmoVideoFormatResponse = UpdateAdminCmoVideoFormatResponses[keyof UpdateAdminCmoVideoFormatResponses];
+
+export type RetryAdminCmoVideoFormatData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/admin/cmo-video-formats/{id}/retry';
+};
+
+export type RetryAdminCmoVideoFormatErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict - ready or still analyzing
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type RetryAdminCmoVideoFormatError = RetryAdminCmoVideoFormatErrors[keyof RetryAdminCmoVideoFormatErrors];
+
+export type RetryAdminCmoVideoFormatResponses = {
+    /**
+     * The format, analyzing again
+     */
+    200: {
+        data: AdminCmoVideoFormat;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type RetryAdminCmoVideoFormatResponse = RetryAdminCmoVideoFormatResponses[keyof RetryAdminCmoVideoFormatResponses];
 
 export type ListAdminCmoWaitlistData = {
     body?: never;
