@@ -113,6 +113,43 @@ const GEMINI_REVIEW_MIN_REMAINING_SEC = 20;
 const CLAUDE_REVIEW_MIN_REMAINING_SEC = 35;
 const SCRIPT_REVIEW_MIN_REMAINING_SEC = 45;
 const REVIEW_CALL_TIMEOUT_MS = 30_000;
+/**
+ * Provider rate limits (429) and outages failed reviews silently, and the
+ * director re-ran inspect_visual until the film timed out.
+ */
+const REVIEW_ATTEMPTS = 2;
+const REVIEW_RETRY_DELAY_MS = 3_000;
+const MAX_MISSING_REVIEW_REFUSALS = 2;
+const DIRECTOR_MAX_RETRIES = 2;
+
+function errorStatus(error: unknown): number | undefined {
+  if (typeof error !== "object" || error === null) return undefined;
+  const { statusCode, status } = error as {
+    statusCode?: unknown;
+    status?: unknown;
+  };
+  if (typeof statusCode === "number") return statusCode;
+  return typeof status === "number" ? status : undefined;
+}
+
+function retryableStatus(status: number | undefined): boolean {
+  return status === 429 || (status !== undefined && status >= 500);
+}
+
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason);
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        reject(signal.reason);
+      },
+      { once: true },
+    );
+  });
+}
 /** A repair render must leave time for both required reviews, which run one after the other (SOKOSUMI-CORE-7F). */
 const PASS2_MIN_REMAINING_MS =
   60_000 + REVIEW_CALL_TIMEOUT_MS + CLAUDE_REVIEW_MIN_REMAINING_SEC * 1000;
@@ -986,6 +1023,7 @@ async function runShortVideoWithRenderer(
   const scriptReviewsByTextKey = new Map<string, ClaudeCreativeReviewResult>();
   let previousReview: CutReviews | null = null;
   let acceptedCreativeNotes = false;
+  let missingReviewRefusals = 0;
   let bestCut: {
     cut: ShortVideoCut;
     script: ShortVideoScript;
@@ -1109,34 +1147,45 @@ async function runShortVideoWithRenderer(
     minRemainingSec: number,
     review: (signal: AbortSignal) => Promise<T>,
   ): Promise<T | null> {
-    if (
-      remainingMs() < minRemainingSec * 1000 ||
-      ledger.remainingUsd() < holdUsd
-    ) {
-      return null;
-    }
-    checkDeadline();
-    const hold = ledger.reserve(currentStep, kind, holdUsd);
-    const started = performance.now();
-    try {
-      const verdict = await review(
-        composeSignal(REVIEW_CALL_TIMEOUT_MS, abortSignal),
-      );
-      ledger.settleUsd(
-        hold,
-        verdict.costUsd,
-        Math.round(performance.now() - started),
-      );
-      return verdict;
-    } catch (error) {
-      ledger.settle(
-        hold,
-        gatewayRefusedRequest(error) ? { gateway: { cost: 0 } } : undefined,
-        undefined,
-        Math.round(performance.now() - started),
-      );
-      abortSignal.throwIfAborted();
-      return null;
+    for (let attempt = 1; ; attempt++) {
+      if (remainingMs() < minRemainingSec * 1000) {
+        timeline.push(`${kind} skipped: too little time left`);
+        return null;
+      }
+      if (ledger.remainingUsd() < holdUsd) {
+        timeline.push(`${kind} skipped: film budget spent`);
+        return null;
+      }
+      checkDeadline();
+      const hold = ledger.reserve(currentStep, kind, holdUsd);
+      const started = performance.now();
+      try {
+        const verdict = await review(
+          composeSignal(REVIEW_CALL_TIMEOUT_MS, abortSignal),
+        );
+        ledger.settleUsd(
+          hold,
+          verdict.costUsd,
+          Math.round(performance.now() - started),
+        );
+        return verdict;
+      } catch (error) {
+        ledger.settle(
+          hold,
+          gatewayRefusedRequest(error) ? { gateway: { cost: 0 } } : undefined,
+          undefined,
+          Math.round(performance.now() - started),
+        );
+        abortSignal.throwIfAborted();
+        const status = errorStatus(error);
+        timeline.push(
+          `${kind} failed (attempt ${attempt}): ${status ?? ""} ${error instanceof Error ? error.message.slice(0, 120) : ""}`.trim(),
+        );
+        if (attempt >= REVIEW_ATTEMPTS || !retryableStatus(status)) {
+          return null;
+        }
+        await sleep(REVIEW_RETRY_DELAY_MS * attempt, abortSignal);
+      }
     }
   }
 
@@ -1773,6 +1822,27 @@ async function runShortVideoWithRenderer(
               { diagnostics: runDiagnostics() },
             );
           }
+          missingReviewRefusals += 1;
+          if (missingReviewRefusals >= MAX_MISSING_REVIEW_REFUSALS) {
+            if (
+              shipBestCut(
+                "A required review kept failing. The best reviewed cut ships with its creative notes.",
+              )
+            ) {
+              return {
+                finalized: true,
+                durationSeconds: lastRender.durationSeconds,
+              };
+            }
+            throw new CreativeHarnessRunError(
+              `Short video review kept failing: ${timeline
+                .filter((entry) => entry.includes("review"))
+                .slice(-2)
+                .join(" | ")}`,
+              ledger.settledUsd(),
+              { diagnostics: runDiagnostics() },
+            );
+          }
           return fail(
             `Missing a required review. Retry inspect_visual before finalizing. ${blockingReviewIssues().join(" ")}`,
           );
@@ -1884,7 +1954,7 @@ async function runShortVideoWithRenderer(
     instructions: SHORT_VIDEO_HARNESS_INSTRUCTIONS,
     tools,
     toolChoice: "required",
-    maxRetries: 0,
+    maxRetries: DIRECTOR_MAX_RETRIES,
     providerOptions: harnessModelId.startsWith("openai/")
       ? {
           ...modelRequest.providerOptions,
