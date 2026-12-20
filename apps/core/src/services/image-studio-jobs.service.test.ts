@@ -8,6 +8,7 @@ import {
   expect,
   it,
   type MockInstance,
+  onTestFinished,
   vi,
 } from "vitest";
 import prisma from "@/lib/db/prisma";
@@ -114,8 +115,10 @@ vi.mock("@/services/cmo-short-video-audio.service", () => ({
 }));
 const { withCreativeRendererMock, ensureBrandCastMock } = vi.hoisted(() => ({
   withCreativeRendererMock: vi.fn(
-    (work: (renderer: { backend: "sandbox" }) => Promise<unknown>) =>
-      work({ backend: "sandbox" }),
+    (
+      work: (renderer: { backend: "sandbox" }) => Promise<unknown>,
+      _options?: { timeoutMs?: number },
+    ) => work({ backend: "sandbox" }),
   ),
   ensureBrandCastMock: vi.fn(async () => []),
 }));
@@ -1147,6 +1150,42 @@ describe("image studio job submission", () => {
           }),
         }),
       );
+    });
+
+    it("opens a sync video's sandbox for the job's whole remaining time, past a slow cold preparation", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const startedAtMs = Date.UTC(2026, 11, 20, 12);
+      vi.setSystemTime(startedAtMs);
+      jobCreateMock.mockImplementation(({ data }) => jobRow(data));
+      // A cold Brand Cast and format lookup take 285 s of the job.
+      ensureBrandCastMock.mockImplementationOnce(async () => {
+        vi.setSystemTime(startedAtMs + 285_000);
+        return [];
+      });
+      let renderAtMs = 0;
+      runShortVideoHarnessMock.mockImplementationOnce(async () => {
+        renderAtMs = Date.now() + 25_000; // its first render, at 310 s
+        throw new Error("stop after the render check");
+      });
+      expectCoreLog("warn", "Short video harness job failed", 1);
+      await createShortVideoHarnessJob({
+        ...videoInput,
+        brand: { businessName: "Acme Books", colours: [] },
+        harnessChain: { startedAtMs, lambdaBudgetMs: 680_000 },
+      });
+      await Promise.all(waitUntilMock.mock.calls.map(([work]) => work));
+      // The sandbox is asked to live the job's whole time (600 s here, the
+      // harness cap), so it outlives a render after a slow preparation;
+      // `withCreativeRenderer` adds 30 s to it.
+      const { timeoutMs } = withCreativeRendererMock.mock.calls[0]![1] as {
+        timeoutMs: number;
+      };
+      expect(timeoutMs).toBe(600_000);
+      expect(renderAtMs).toBe(startedAtMs + 310_000);
+      expect(startedAtMs + timeoutMs).toBeGreaterThan(renderAtMs);
     });
 
     it("records a render sandbox outage as an outage, uncharged and before any paid preparation, so the piece retries without losing a try", async () => {

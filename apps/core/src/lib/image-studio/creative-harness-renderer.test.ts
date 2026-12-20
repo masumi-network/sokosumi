@@ -421,7 +421,7 @@ describe("creative-harness-renderer", () => {
       expect(frames[1]?.metrics.minMobileFontPx).toBe(14);
     });
 
-    it("threads timeoutMs into sandbox lifetime with 30s buffer clamped to 300s", async () => {
+    it("lives as long as its job plus 30s, up to the platform's 45 min", async () => {
       envState.CMO_CREATIVE_RENDER_SNAPSHOT_ID = "snap_creative_v1";
       const stopMock = vi.fn().mockResolvedValue(undefined);
       sandboxCreateMock.mockResolvedValue({ stop: stopMock });
@@ -434,12 +434,21 @@ describe("creative-harness-renderer", () => {
         expect.objectContaining({ timeout: 120_000 }),
       );
 
+      // A sync's short video with 600 s left outlives its first render.
       await withCreativeRenderer(async () => "ok", {
         jobId: "long-run",
-        timeoutMs: 400_000,
+        timeoutMs: 600_000,
       });
       expect(sandboxCreateMock).toHaveBeenLastCalledWith(
-        expect.objectContaining({ timeout: 300_000 }),
+        expect.objectContaining({ timeout: 630_000 }),
+      );
+
+      await withCreativeRenderer(async () => "ok", {
+        jobId: "endless-run",
+        timeoutMs: 4 * 60 * 60_000,
+      });
+      expect(sandboxCreateMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ timeout: 45 * 60_000 }),
       );
     });
 

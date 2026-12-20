@@ -28,7 +28,12 @@ const BANNED_EXTERNAL_ATTR_URL =
 const PAGE_LOAD_TIMEOUT_MS = 16_000;
 const DEFAULT_HARNESS_TIMEOUT_MS = 180_000;
 const SANDBOX_TIMEOUT_BUFFER_MS = 30_000;
-const MAX_SANDBOX_TIMEOUT_MS = 300_000;
+/**
+ * Vercel Sandbox's Hobby maximum (Pro allows 5 h). A sandbox lives as long as
+ * its job plus the buffer: a short video runs up to 720 s, and a 300 s cap
+ * let its sandbox expire mid-run.
+ */
+const MAX_SANDBOX_TIMEOUT_MS = 45 * 60_000;
 const SANDBOX_REGION = "fra1";
 const SANDBOX_VCPUS = 2;
 const SANDBOX_RENDER_SCRIPT_PATH = "/tmp/render.mjs";
