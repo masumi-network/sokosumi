@@ -49,8 +49,31 @@ const MARKDOWN: readonly { pattern: RegExp; label: string }[] = [
   { pattern: /`[^`\n]+`/, label: "`code`" },
 ];
 
+/** Inflated expressions and filler openers the natural-voice skill cuts. */
+const INFLATED_COPY: readonly { pattern: RegExp; problem: string }[] = [
+  {
+    pattern:
+      /\b(?:enables|allows|empowers) (?:you|users|teams|businesses|customers) to\b/i,
+    problem: 'inflates a plain expression ("enables you to"): say "you can"',
+  },
+  {
+    pattern:
+      /\bit(?:['’]s| is) (?:worth noting|important to note)\b|\bneedless to say\b|\bin today['’]?s (?:world|landscape|digital age)\b/i,
+    problem:
+      'opens with filler ("It\'s worth noting", "In today\'s world"): get straight to the point',
+  },
+];
+
+/** What a reply or post says in a roundabout way, for the bot to rewrite. */
+export function inflatedCopyProblems(text: string): string[] {
+  return INFLATED_COPY.filter(({ pattern }) => pattern.test(text)).map(
+    ({ problem }) => problem,
+  );
+}
+
 /** Lines that make a post read like AI or an ad, with what to tell the bot. */
 const BANNED_COPY: readonly { pattern: RegExp; problem: string }[] = [
+  ...INFLATED_COPY,
   {
     pattern: /\bit'?s not [^.,;]{1,40}, it'?s\b/i,
     problem: "uses \"it's not X, it's Y\"",

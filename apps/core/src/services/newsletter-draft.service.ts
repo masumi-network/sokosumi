@@ -1,4 +1,7 @@
-import { CMO_NATURAL_WRITING } from "@sokosumi/soko-bot";
+import {
+  NATURAL_VOICE_WRITING_SKILL,
+  renderWritingSkill,
+} from "@sokosumi/soko-bot";
 import { head } from "@vercel/blob";
 import { generateText, type LanguageModel, Output } from "ai";
 import { getEnv } from "@/config/env";
@@ -143,7 +146,9 @@ export async function generateNewsletterDraft(
       const result = await generateText({
         telemetry: { functionId: "newsletter-draft" },
         model,
-        system: scope.isCmo ? `${system}\n${CMO_NATURAL_WRITING}` : system,
+        system: scope.isCmo
+          ? `${system}\n${renderWritingSkill(NATURAL_VOICE_WRITING_SKILL)}`
+          : system,
         prompt: attempt
           ? `${prompt}\nThe previous output failed validation. Repair the response to match the schema and use only supplied image URLs.`
           : prompt,
