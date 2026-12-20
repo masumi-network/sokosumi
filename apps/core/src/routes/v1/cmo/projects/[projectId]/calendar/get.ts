@@ -1,6 +1,7 @@
 import { createRoute } from "@hono/zod-openapi";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
+import { tryUseLiveLogger } from "@/lib/evlog";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireUserAuthContext } from "@/middleware/auth";
 import { requireCalendar } from "@/routes/v1/cmo/helpers";
@@ -37,6 +38,13 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const { userId } = requireUserAuthContext(c.var.authContext);
     const { projectId } = c.req.valid("param");
     const options = c.req.valid("query");
-    return ok(c, await requireCalendar({ userId, projectId }, options));
+    const calendar = await requireCalendar({ userId, projectId }, options);
+    // c.json serializes here, before the first byte.
+    const started = performance.now();
+    const response = ok(c, calendar);
+    tryUseLiveLogger()?.set({
+      cmoCalendarRead: { stringifyMs: Math.round(performance.now() - started) },
+    });
+    return response;
   });
 }
