@@ -5,6 +5,7 @@ import {
   bannedCopyProblems,
   bareBulletOpenerProblem,
   inflatedCopyProblems,
+  offPlanPitchProblem,
   SOCIAL_POST_WRITING_GUIDES,
   shortVideoCaption,
   socialPostFormattingError,
@@ -53,6 +54,44 @@ describe("short video captions", () => {
         script,
       ),
     ).toBe("Lies mit uns. #a #b #c");
+  });
+  it("drops a link with the words that led into it", () => {
+    expect(
+      shortVideoCaption(
+        "instagram",
+        "reel",
+        "Accounts are free.\n\nSee Studio pricing at https://nmkr.io/pricing\nBudget for minting: https://nmkr.io/pricing",
+        hook,
+        script,
+      ),
+    ).toBe("Accounts are free.\n\nSee Studio pricing.\nBudget for minting.");
+  });
+});
+
+describe("off-plan sales pitch", () => {
+  it("names the pitch in a post that is not an offer piece", () => {
+    expect(
+      offPlanPitchProblem(
+        "Show who gets a free claim. Start with a free NMKR Studio account. See Studio pricing in the reply.",
+      ),
+    ).toContain('"Start with a free NMKR Studio account"');
+    expect(
+      offPlanPitchProblem("Accounts are free, with no monthly subscription."),
+    ).toContain("no monthly subscription");
+    expect(
+      offPlanPitchProblem(
+        "Book a call with our team today.",
+        "Book a call with our team",
+      ),
+    ).toContain("Book a call");
+  });
+  it("leaves plain facts and short offer words alone", () => {
+    expect(
+      offPlanPitchProblem(
+        "At a 20 ADA sale price, the 2 ADA minimum is 10% of the sale.",
+        "Mint",
+      ),
+    ).toBeNull();
   });
 });
 

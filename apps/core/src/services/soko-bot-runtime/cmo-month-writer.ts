@@ -61,6 +61,7 @@ import {
 } from "@/lib/safe-error-fields";
 import {
   bareBulletOpenerProblem,
+  offPlanPitchProblem,
   socialPostFormattingError,
   stackedCaveatsProblem,
   thirdPartyFirstPersonProblem,
@@ -3255,6 +3256,10 @@ export async function writeCmoMonthPieces(
                 ),
               );
               if (repeated) preflight.push(repeated);
+              const pitch = offers.has(piece.id)
+                ? null
+                : offPlanPitchProblem(draft, strategy.offer?.action);
+              if (pitch) preflight.push(pitch);
               if (isCmoMemePiece(piece) && !memeLines(draft).length)
                 preflight.push(
                   "Give the meme a buyer setup and punchline on separate lines.",
