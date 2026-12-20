@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { SharedSeoChangesView } from "../../../../components/share/shared-seo-changes-view";
 import { anonymousCoreClient } from "../../../../lib/core";
+import { shareMetadata } from "../../../../lib/link-preview";
 
 interface ShareSeoChangesPageProps {
   params: Promise<{ token: string }>;
@@ -24,11 +25,13 @@ export async function generateMetadata({
 }: ShareSeoChangesPageProps): Promise<Metadata> {
   const { token } = await params;
   const shared = await loadSharedChanges(token).catch(() => undefined);
+  const title = shared
+    ? `Website changes for ${shared.businessName} | CMO.XYZ`
+    : "Website changes | CMO.XYZ";
   return {
-    title: shared
-      ? `Website changes for ${shared.businessName} | CMO.XYZ`
-      : "Website changes | CMO.XYZ",
+    title,
     robots: { index: false, follow: false },
+    ...shareMetadata(title),
   };
 }
 

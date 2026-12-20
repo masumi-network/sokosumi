@@ -8,6 +8,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { getAuth, hasSessionCookie, renewSession } from "./lib/auth";
 import { asSignedInPersonInPage } from "./lib/core";
 import { LAST_CUSO_COOKIE, lastCusoCookie } from "./lib/last-cuso";
+import { isLinkPreviewBot, linkPreviewPage } from "./lib/link-preview";
 import { CMO_SIGN_IN_ERROR } from "./lib/sign-in-errors";
 import { SIGNED_OUT_COOKIE } from "./lib/signed-out";
 import { viewFromPath } from "./lib/views";
@@ -24,6 +25,17 @@ import {
  * reloads the page with them, so the page always renders the current state.
  */
 export async function proxy(request: NextRequest) {
+  if (
+    request.method === "GET" &&
+    isLinkPreviewBot(request.headers.get("user-agent"))
+  ) {
+    return new NextResponse(linkPreviewPage(request.nextUrl.href), {
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store",
+      },
+    });
+  }
   const auth = getAuth();
   // A preview's sign in returns to its branch alias, so a flow started on
   // the deployment URL would lose its state cookie. Only on previews: there

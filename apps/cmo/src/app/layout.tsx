@@ -10,6 +10,7 @@ import { Analytics } from "../components/analytics";
 import { Logo } from "../components/logo";
 import { analyticsConsent, CONSENT_COOKIE } from "../lib/analytics";
 import { getAuth } from "../lib/auth";
+import { shareMetadata } from "../lib/link-preview";
 import { readTheme, THEME_COOKIE } from "../lib/theme";
 import { readAnalyticsUser } from "./actions";
 
@@ -25,6 +26,7 @@ export const metadata: Metadata = {
     ],
     apple: "/apple-icon.png",
   },
+  ...shareMetadata(),
 };
 
 // CMO.XYZ landing + app type system (design-system.md): Dela Gothic One for
