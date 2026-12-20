@@ -932,6 +932,19 @@ describe("ContextPacketBuilder", () => {
     expect(brandBrainFindUniqueMock).not.toHaveBeenCalled();
   });
 
+  it("keeps memory out of an assistant hop even when the actor is the personal bot's owner", async () => {
+    const { packet } = await new ContextPacketBuilder().build({
+      ...buildInput(),
+      audience: "OWNER",
+      askedByKind: "ASSISTANT",
+    });
+    expect(memoryFindFirstMock).not.toHaveBeenCalled();
+    expect(packet.memory).toMatchObject({
+      markdown: "# Soko Bot memory",
+      version: 0,
+    });
+  });
+
   it("reads nothing of the owner's for anyone else asking a personal bot", async () => {
     memoryFindFirstMock.mockResolvedValue({
       id: "memory-1",

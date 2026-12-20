@@ -102,6 +102,7 @@ vi.mock("@/helpers/chat-human-mentions", () => ({
 
 import { publishChatRoomsChanged } from "@/lib/ably/publish";
 import prisma from "@/lib/db/prisma";
+import { guestContextPacket } from "@/lib/soko-bot/context-packet";
 
 import {
   ANSWERED_DIRECTLY,
@@ -126,6 +127,8 @@ const {
 function completedTurn(overrides: Record<string, unknown> = {}) {
   return {
     id: "turn-a",
+    sokoBot: { userId: "owner-a" },
+    contextSnapshot: { packet: { trigger: { askedBy: { kind: "OWNER" } } } },
     status: "COMPLETED",
     finalAnswer: "The answer is ready.",
     errorKind: null,
@@ -228,7 +231,11 @@ describe("persistSokoBotChatTurn", () => {
     // A teammate asking sees the tools used, never the owner-side summary.
     messageUpdate.mockClear();
     turnFindUnique.mockResolvedValue(
-      completedTurn({ events, askedByUserId: "teammate-a" }),
+      completedTurn({
+        events,
+        askedByUserId: "teammate-a",
+        contextSnapshot: { packet: guestContextPacket({}) },
+      }),
     );
     await prisma.$transaction((tx) => persistSokoBotChatTurn("turn-a", tx));
     const teammateReasoning =
@@ -257,6 +264,7 @@ describe("persistSokoBotChatTurn", () => {
       completedTurn({
         events,
         versionId: "cmo-v1",
+        sokoBot: { userId: null },
         askedByUserId: "teammate-a",
       }),
     );

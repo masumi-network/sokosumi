@@ -1,3 +1,4 @@
+import { ownerTurnSnapshot } from "@/test-fixtures/soko-bot-owner-snapshot";
 import "@hono/zod-openapi";
 import { ssrfSafeFetch } from "@sokosumi/net";
 import { Client } from "pg";
@@ -1441,6 +1442,7 @@ describe.runIf(
         requestedByUserId: world.ids.user,
         source: "CHAT",
         clientTurnId: "usage-only",
+        contextSnapshot: ownerTurnSnapshot(),
         userMessage: "Turn usage",
         capabilityNames: [],
         deadlineAt: new Date(),

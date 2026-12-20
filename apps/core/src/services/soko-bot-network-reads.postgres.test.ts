@@ -107,7 +107,12 @@ vi.mock("@/lib/ably/client", async () =>
   (await import("@/test/ably-client")).fakeAblyClientModule(),
 );
 vi.mock("@vercel/sandbox", () => ({
-  Sandbox: { get: async () => ({ stop: async () => undefined }) },
+  Sandbox: {
+    get: async () => ({
+      status: "running",
+      stop: async () => ({ status: "stopped" }),
+    }),
+  },
   Drive: {},
 }));
 vi.mock("@sokosumi/masumi", async (load) => ({

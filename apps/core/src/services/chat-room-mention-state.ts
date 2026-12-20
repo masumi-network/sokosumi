@@ -277,6 +277,41 @@ export async function holdsSokoBotMention(
   return !options.running || !ENDED_TURN_STATUSES.includes(holder.status);
 }
 
+/** Withdraw only the attempt that still owns the mention, including a persisted reply. */
+export async function withdrawSokoBotReply(
+  tx: Prisma.TransactionClient,
+  turnId: string,
+  mentionId: string,
+  messageId: string,
+): Promise<boolean> {
+  if (!(await holdsSokoBotMention(tx, turnId, mentionId))) return false;
+  const published = await tx.sokoBotDelivery.findFirst({
+    where: { turnId, messageId, status: "PUBLISHED" },
+    select: { id: true },
+  });
+  if (published) return false;
+  await tx.chatRoomMention.updateMany({
+    where: {
+      id: mentionId,
+      responseMessageId: messageId,
+      status: { in: ["pending", "sent", "responded"] },
+    },
+    data: {
+      status: "failed",
+      error: "The room changed before the reply was ready",
+    },
+  });
+  const result = await tx.chatRoomMessage.updateMany({
+    where: {
+      id: messageId,
+      deletedAt: null,
+      mentionResponseFor: { id: mentionId },
+    },
+    data: { content: "", metadata: {}, deletedAt: new Date() },
+  });
+  return result.count === 1;
+}
+
 /**
  * The thread a Soko Bot's reply goes in: the asker's thread, else top-level.
  * An email that starts an Email thread starts the room thread too, so Cuso's

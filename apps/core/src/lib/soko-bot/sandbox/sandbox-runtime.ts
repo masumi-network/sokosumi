@@ -31,7 +31,10 @@ import {
   resetStoredSession,
   streamStoredEvents,
 } from "@/lib/soko-bot/in-process-runtime";
-import { SANDBOX_RUNTIME_VERSION } from "@/lib/soko-bot/runtime-version";
+import {
+  IN_PROCESS_RUNTIME_VERSION,
+  SANDBOX_RUNTIME_VERSION,
+} from "@/lib/soko-bot/runtime-version";
 import {
   announceTurn,
   closeTurn,
@@ -50,6 +53,7 @@ const SANDBOX_IMAGE = "vercel/sandbox/universal";
 /** EU: workspaces and VMs stay in Frankfurt, like the model routing. */
 const SANDBOX_REGION = "fra1";
 const SANDBOX_VCPUS = 2;
+const SANDBOX_DEADLINE_GRACE_MS = 60_000;
 
 /**
  * Private and link-local ranges: nothing inside our infrastructure. The
@@ -119,14 +123,48 @@ function networkPolicy(turnId: string, token: string): NetworkPolicy {
   };
 }
 
-/** Stops a turn's VM. A failed stop only costs the VM's remaining timeout. */
-export async function stopTurnSandbox(turnId: string): Promise<void> {
+/** A cutover obligation is complete when the VM is gone or its lifetime has elapsed. */
+export async function confirmTurnSandboxStopped(
+  turnId: string,
+  deadlineAt?: Date,
+): Promise<void> {
+  if (
+    deadlineAt &&
+    (await databaseNow()).getTime() >=
+      deadlineAt.getTime() + SANDBOX_DEADLINE_GRACE_MS
+  )
+    return;
+  const signal = AbortSignal.timeout(10_000);
+  let sandbox: Sandbox;
   try {
-    const sandbox = await Sandbox.get({
+    sandbox = await Sandbox.get({
       ...sandboxCredentials(),
       name: turnSandboxName(turnId),
+      resume: false,
+      signal,
     });
-    await sandbox.stop();
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      "response" in error &&
+      typeof error.response === "object" &&
+      error.response !== null &&
+      "status" in error.response &&
+      error.response.status === 404
+    )
+      return;
+    throw error;
+  }
+  const ended = ["stopped", "failed", "aborted"];
+  if (ended.includes(sandbox.status)) return;
+  const final = await sandbox.stop({ signal });
+  if (!ended.includes(final.status))
+    throw new Error("Sandbox stop is still pending");
+}
+
+export async function stopTurnSandbox(turnId: string): Promise<void> {
+  try {
+    await confirmTurnSandboxStopped(turnId);
   } catch (error) {
     // A turn's settlement or cancel request, or the launch in the background.
     recordCoreWarning(
@@ -175,7 +213,7 @@ async function launch(sessionId: string, input: RuntimeTurnInput) {
       turnId: input.turnId,
       sessionId,
       reconciliationLeaseToken: input.reconciliationLeaseToken,
-      expiresAt: turn.deadlineAt.getTime() + 60_000,
+      expiresAt: turn.deadlineAt.getTime() + SANDBOX_DEADLINE_GRACE_MS,
     });
     // A background run works on its own disk: the Drive attaches to one VM
     // at a time, and taking it would stop the chat's turn (or be stopped by
@@ -190,8 +228,10 @@ async function launch(sessionId: string, input: RuntimeTurnInput) {
       region: SANDBOX_REGION,
       resources: { vcpus: SANDBOX_VCPUS },
       timeout: Math.max(
-        60_000,
-        turn.deadlineAt.getTime() - (await databaseNow()).getTime() + 60_000,
+        SANDBOX_DEADLINE_GRACE_MS,
+        turn.deadlineAt.getTime() -
+          (await databaseNow()).getTime() +
+          SANDBOX_DEADLINE_GRACE_MS,
       ),
       networkPolicy: networkPolicy(input.turnId, token),
       ...(drive ? { mounts: { [SANDBOX_WORKSPACE]: drive } } : {}),
@@ -283,10 +323,11 @@ export class SandboxSokoBotRuntime implements SokoBotRuntime {
     // ends anything it started.
     const turn = await prisma.sokoBotTurn.findFirst({
       where: { eveSessionId: input.sessionId },
-      select: { id: true },
+      select: { id: true, runtimeVersion: true },
     });
     if (!turn) return;
-    waitUntil(runAsBackgroundWork(() => stopTurnSandbox(turn.id)));
+    if (turn.runtimeVersion !== IN_PROCESS_RUNTIME_VERSION)
+      waitUntil(runAsBackgroundWork(() => stopTurnSandbox(turn.id)));
     // The runner exits without reporting, so nothing else marks the session
     // idle and the reconciler never settles: a stopped background run stayed
     // CANCEL_REQUESTED until its six-hour deadline failed it.

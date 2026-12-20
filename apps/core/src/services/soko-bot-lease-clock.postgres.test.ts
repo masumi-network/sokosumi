@@ -9,6 +9,7 @@
  * duplicate's drain step back, and no recovery path takes over on it.
  * RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… pnpm --filter @sokosumi/core test src/services/soko-bot-lease-clock.postgres.test.ts
  */
+
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
@@ -56,6 +57,7 @@ import mountCmoSpend from "@/routes/v1/admin/soko-bots/cmo-spend/get";
 import sokoBotRuntimeRoutes from "@/routes/v1/soko-bot-runtime";
 import mountStartTurn, { mountById } from "@/routes/v1/soko-bots/me/turns/post";
 import { coreLogEvents, expectCoreLog } from "@/test/core-log";
+import { ownerTurnSnapshot } from "@/test-fixtures/soko-bot-owner-snapshot";
 import { cmoActivity } from "./cmo-hiring.service";
 
 const { pending } = vi.hoisted(() => ({ pending: [] as Promise<unknown>[] }));
@@ -222,6 +224,7 @@ describe.skipIf(!enabled)("turn ownership under application clock skew", () => {
     const at = (offsetMs: number) => new Date(now.getTime() + offsetMs);
     const created = await prisma.sokoBotTurn.create({
       data: {
+        contextSnapshot: ownerTurnSnapshot(),
         network: "mainnet",
         sokoBotId: botId,
         requestedByUserId: userId,
@@ -379,6 +382,7 @@ describe.skipIf(!enabled)("turn ownership under application clock skew", () => {
       createdAgoMs: 3 * MINUTE,
       leaseInMs: 13 * MINUTE,
     });
+    await prisma.sokoBotContextSnapshot.delete({ where: { turnId } });
     await skewApplicationClock(-5 * MINUTE);
 
     // The fixture has no context snapshot, so the claimed replay stops there.
@@ -1441,12 +1445,9 @@ describe.skipIf(!enabled)("turn ownership under application clock skew", () => {
       leaseInMs: 16 * MINUTE,
       deadlineInMs: 16 * MINUTE,
     });
-    await prisma.sokoBotContextSnapshot.create({
+    await prisma.sokoBotContextSnapshot.update({
+      where: { turnId },
       data: {
-        turnId,
-        generatedAt: now,
-        schemaVersion: 1,
-        hash: "fixture",
         packet: {
           trigger: { askedBy: { kind: "OWNER" } },
           recentTurns: [
