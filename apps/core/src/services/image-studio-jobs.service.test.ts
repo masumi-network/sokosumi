@@ -112,6 +112,28 @@ vi.mock("@/services/cmo-short-video-audio.service", () => ({
   loadHarnessBrandVideos: vi.fn(async () => ({})),
   ensureBrandMusicBedForProject: vi.fn(async () => null),
 }));
+const { withCreativeRendererMock, ensureBrandCastMock } = vi.hoisted(() => ({
+  withCreativeRendererMock: vi.fn(
+    (work: (renderer: { backend: "sandbox" }) => Promise<unknown>) =>
+      work({ backend: "sandbox" }),
+  ),
+  ensureBrandCastMock: vi.fn(async () => []),
+}));
+vi.mock(
+  "@/lib/image-studio/creative-harness-renderer",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("@/lib/image-studio/creative-harness-renderer")
+    >()),
+    withCreativeRenderer: withCreativeRendererMock,
+  }),
+);
+vi.mock("@/services/cmo-brand-cast-store.service", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/services/cmo-brand-cast-store.service")
+  >()),
+  ensureBrandCastForProject: ensureBrandCastMock,
+}));
 vi.mock("@/services/cmo-ugc-formats.service", () => ({
   resolveUgcFormatForPiece: vi.fn(async () => null),
 }));
@@ -1127,17 +1149,25 @@ describe("image studio job submission", () => {
       );
     });
 
-    it("records a render sandbox outage as an outage, uncharged, so the piece retries without losing a try", async () => {
+    it("records a render sandbox outage as an outage, uncharged and before any paid preparation, so the piece retries without losing a try", async () => {
       const { CreativeRendererUnavailable } = await import(
         "@/lib/image-studio/creative-harness-renderer"
       );
       jobCreateMock.mockImplementation(({ data }) => jobRow(data));
-      runShortVideoHarnessMock.mockRejectedValueOnce(
+      // The real sandbox gate refuses before `work` runs.
+      withCreativeRendererMock.mockRejectedValueOnce(
         new CreativeRendererUnavailable(new Error("sandbox down")),
       );
       expectCoreLog("warn", "Short video harness job failed", 1);
-      await createShortVideoHarnessJob(videoInput);
+      await createShortVideoHarnessJob({
+        ...videoInput,
+        brand: { businessName: "Acme Books", colours: [] },
+      });
       await Promise.all(waitUntilMock.mock.calls.map(([work]) => work));
+      // Neither paid preparation step started: no Brand Cast, no ranking.
+      expect(ensureBrandCastMock).not.toHaveBeenCalled();
+      expect(vi.mocked(resolveUgcFormatForPiece)).not.toHaveBeenCalled();
+      expect(runShortVideoHarnessMock).not.toHaveBeenCalled();
       expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
       expect(recordSokoBotCheckUsageMock).not.toHaveBeenCalled();
       expect(studioPutSpy).not.toHaveBeenCalled();

@@ -124,7 +124,10 @@ import {
   type Story,
 } from "@/lib/image-studio/commercial-board";
 import type { CommercialRenderStage } from "@/lib/image-studio/commercial-edit";
-import { CREATIVE_SAFE_ASSET_NAME } from "@/lib/image-studio/creative-harness-renderer";
+import {
+  CREATIVE_SAFE_ASSET_NAME,
+  withCreativeRenderer,
+} from "@/lib/image-studio/creative-harness-renderer";
 import {
   HARNESS_OUTAGE_REASON,
   type ImageJobFailureReason,
@@ -2676,209 +2679,222 @@ export async function createShortVideoHarnessJob(
           throw new Error("Short video deadline expired before preparation.");
         }
         const runSignal = AbortSignal.timeout(remainingMs);
-        const [{ assets, assetDescriptions }, videoAssets, brandCast] =
-          await Promise.all([
-            loadHarnessReferenceAssets({
-              workspaceId: input.workspaceId,
-              userId: input.userId,
-              organizationId: access.organizationId,
-              referenceFileIds: input.referenceFileIds ?? [],
-              namedReferenceFiles: input.namedReferenceFiles,
-            }),
-            loadHarnessBrandVideos({
-              workspaceId: input.workspaceId,
-              userId: input.userId,
-              organizationId: access.organizationId,
-              fileIds: input.brandVideoFileIds ?? [],
-            }),
-            input.brand?.businessName
-              ? ensureBrandCastForProject({
-                  projectId: input.projectId,
-                  businessName: input.brand.businessName,
-                  website: input.brand.website ?? null,
-                  brandSummary: input.brand.brandSummary ?? null,
-                  audience: input.audience ?? null,
-                  voiceTone: input.brand.voiceTone ?? null,
-                  designDirection: input.brand.designDirection ?? null,
-                  colours: input.brand.colours,
-                  ledger,
-                  signal: runSignal,
-                })
-              : Promise.resolve([]),
-          ]);
+        // The render sandbox before anything paid: an outage ends the job
+        // before Brand Cast or the format ranking spends (Core never renders).
+        const { result, ugcFormat, character } = await withCreativeRenderer(
+          async (renderer) => {
+            const [{ assets, assetDescriptions }, videoAssets, brandCast] =
+              await Promise.all([
+                loadHarnessReferenceAssets({
+                  workspaceId: input.workspaceId,
+                  userId: input.userId,
+                  organizationId: access.organizationId,
+                  referenceFileIds: input.referenceFileIds ?? [],
+                  namedReferenceFiles: input.namedReferenceFiles,
+                }),
+                loadHarnessBrandVideos({
+                  workspaceId: input.workspaceId,
+                  userId: input.userId,
+                  organizationId: access.organizationId,
+                  fileIds: input.brandVideoFileIds ?? [],
+                }),
+                input.brand?.businessName
+                  ? ensureBrandCastForProject({
+                      projectId: input.projectId,
+                      businessName: input.brand.businessName,
+                      website: input.brand.website ?? null,
+                      brandSummary: input.brand.brandSummary ?? null,
+                      audience: input.audience ?? null,
+                      voiceTone: input.brand.voiceTone ?? null,
+                      designDirection: input.brand.designDirection ?? null,
+                      colours: input.brand.colours,
+                      ledger,
+                      signal: runSignal,
+                    })
+                  : Promise.resolve([]),
+              ]);
 
-        // Compute the harness timeout AFTER cold-path Brand Cast generation so
-        // the video run never overshoots the Lambda budget and gets hard-killed.
-        if (deadlineMs - Date.now() < 45_000) {
-          throw new Error(
-            "Insufficient Lambda budget remaining after Brand Cast setup",
-          );
-        }
-
-        const recentShortJobs = await prisma.projectImageJob
-          .findMany({
-            where: {
-              projectId: input.projectId,
-              model: CREATIVE_HARNESS_MODEL,
-              status: ProjectImageJobStatus.SUCCEEDED,
-              id: { not: job.id },
-              asset: { is: { contentType: "video/mp4" } },
-            },
-            orderBy: { createdAt: "desc" },
-            take: RECENT_SHORT_VIDEOS,
-            select: { id: true, projectId: true },
-          })
-          .catch(() => []);
-        // Newest first.
-        const recentOutcomes = (
-          await Promise.all(
-            (Array.isArray(recentShortJobs) ? recentShortJobs : []).map(
-              (recent) => readPieceHarnessOutcome(recent).catch(() => null),
-            ),
-          )
-        ).filter((outcome) => outcome !== null);
-        const recentFormatIds = recentOutcomes
-          .slice(0, 2)
-          .map((outcome) => outcome.archetypeUsed);
-        const character = pickBrandCastCharacter(
-          brandCast,
-          job.idempotencyKey ?? job.id,
-          input.angle ?? null,
-          recentOutcomes.flatMap((outcome) =>
-            outcome.video?.presenterId ? [outcome.video.presenterId] : [],
-          ),
-        );
-        const closing = pickShortVideoClosing({
-          hasCharacter: Boolean(character),
-          hasPhonePage: Object.keys(assets).some((name) =>
-            name.startsWith("mobile-site-"),
-          ),
-          recent: recentOutcomes.flatMap(
-            (outcome) => outcome.video?.closing ?? [],
-          ),
-        });
-        const brandContext = [
-          input.brand?.businessName,
-          input.brand?.brandSummary,
-          input.audience,
-        ]
-          .map((v) => v?.trim())
-          .filter((v): v is string => Boolean(v))
-          .join(" — ");
-
-        const ugcFormat = await resolveUgcFormatForPiece({
-          brief: input.prompt,
-          brandContext: brandContext || null,
-          language: input.languageCode ?? "en",
-          hasCharacter: Boolean(character),
-          hasWebsiteVideo: Object.keys(videoAssets).length > 0,
-          recentFormatIds,
-          recentHookTypes: recentOutcomes
-            .slice(0, 3)
-            .flatMap((outcome) => outcome.video?.hookTypes.slice(0, 1) ?? []),
-          recentExampleSlugs: recentOutcomes.flatMap(
-            (outcome) => outcome.video?.exampleSlugs ?? [],
-          ),
-          signal: AbortSignal.timeout(UGC_LOOKUP_BUDGET_MS),
-        }).catch(() => null);
-
-        const result = await runShortVideoPieceHarness({
-          jobId: job.id,
-          brief: input.prompt,
-          channel: input.channel,
-          angle: input.angle ?? null,
-          trendFormat: input.trendFormat ?? null,
-          seedCaption: input.seedCaption ?? null,
-          seedScript: input.seedScript ?? null,
-          seedHook: input.seedHook ?? null,
-          languageCode: input.languageCode,
-          verifiedFacts: input.verifiedFacts,
-          recentPieces: input.recentPieces,
-          closing,
-          recentHooks: recentOutcomes.flatMap(
-            (outcome) => outcome.hookLine ?? [],
-          ),
-          brand: input.brand,
-          ugcFormat,
-          ...(input.sitePages?.length ? { sitePages: input.sitePages } : {}),
-          brandCharacter: character
-            ? {
-                id: character.id,
-                name: character.name,
-                role: character.role,
-                vibe: character.vibe,
-                voice: character.voice,
-                portraitPng: character.portraitPng,
-              }
-            : null,
-          assets,
-          ...(Object.keys(assetDescriptions).length > 0
-            ? { assetDescriptions }
-            : {}),
-          ...(Object.keys(videoAssets).length > 0 ? { videoAssets } : {}),
-          loadMusicAudio: () =>
-            ensureBrandMusicBedForProject({
-              projectId: input.projectId,
-              signal: runSignal,
-              deadlineMs,
-              ledger,
-              ...(input.brand
-                ? { brand: { voiceTone: input.brand.voiceTone ?? null } }
-                : {}),
-            }),
-          maxUsd,
-          ledger,
-          deadlineMs,
-          signal: runSignal,
-          prepareVoiceover: async ({ voiceover, character: chosen }) => {
-            const voice = chosen?.voice ?? DEFAULT_TALKING_VIDEO_VOICE;
-            const tts = await speakVoiceover({
-              text: voiceover,
-              voice,
-              languageCode: input.languageCode ?? undefined,
-              signal: runSignal,
-            });
-            const voiceoverAudio = Buffer.from(tts.bytes);
-            const durationSeconds =
-              tts.durationSeconds ??
-              Math.max(4, voiceoverAudio.byteLength / MP3_BYTES_PER_SECOND);
-            return {
-              voiceoverAudio,
-              durationSeconds,
-              wordTimings: tts.words,
-              sentenceTimings: tts.sentences,
-              costUsd: tts.costUsd,
-            };
-          },
-          prepareAudioAndCharacter: async ({
-            usesTalkingCharacter,
-            talkingWindows,
-            clipCache,
-            character: chosen,
-            existingVoiceover,
-          }) => {
-            if (
-              !usesTalkingCharacter ||
-              !chosen?.portraitPng ||
-              !existingVoiceover ||
-              talkingWindows.length === 0
-            ) {
-              return { costUsd: 0 };
+            // Compute the harness timeout AFTER cold-path Brand Cast generation so
+            // the video run never overshoots the Lambda budget and gets hard-killed.
+            if (deadlineMs - Date.now() < 45_000) {
+              throw new Error(
+                "Insufficient Lambda budget remaining after Brand Cast setup",
+              );
             }
-            const generated = await generateShortVideoHeyGenClips({
-              portraitPng: chosen.portraitPng,
-              voiceoverMp3: existingVoiceover.audio,
-              voiceoverDurationSec: existingVoiceover.durationSeconds,
-              talkingWindows,
-              clipCache,
-              signal: runSignal,
+
+            const recentShortJobs = await prisma.projectImageJob
+              .findMany({
+                where: {
+                  projectId: input.projectId,
+                  model: CREATIVE_HARNESS_MODEL,
+                  status: ProjectImageJobStatus.SUCCEEDED,
+                  id: { not: job.id },
+                  asset: { is: { contentType: "video/mp4" } },
+                },
+                orderBy: { createdAt: "desc" },
+                take: RECENT_SHORT_VIDEOS,
+                select: { id: true, projectId: true },
+              })
+              .catch(() => []);
+            // Newest first.
+            const recentOutcomes = (
+              await Promise.all(
+                (Array.isArray(recentShortJobs) ? recentShortJobs : []).map(
+                  (recent) => readPieceHarnessOutcome(recent).catch(() => null),
+                ),
+              )
+            ).filter((outcome) => outcome !== null);
+            const recentFormatIds = recentOutcomes
+              .slice(0, 2)
+              .map((outcome) => outcome.archetypeUsed);
+            const character = pickBrandCastCharacter(
+              brandCast,
+              job.idempotencyKey ?? job.id,
+              input.angle ?? null,
+              recentOutcomes.flatMap((outcome) =>
+                outcome.video?.presenterId ? [outcome.video.presenterId] : [],
+              ),
+            );
+            const closing = pickShortVideoClosing({
+              hasCharacter: Boolean(character),
+              hasPhonePage: Object.keys(assets).some((name) =>
+                name.startsWith("mobile-site-"),
+              ),
+              recent: recentOutcomes.flatMap(
+                (outcome) => outcome.video?.closing ?? [],
+              ),
             });
-            return {
-              talkingCharacterClips: generated.clips,
-              costUsd: generated.costUsd,
-            };
+            const brandContext = [
+              input.brand?.businessName,
+              input.brand?.brandSummary,
+              input.audience,
+            ]
+              .map((v) => v?.trim())
+              .filter((v): v is string => Boolean(v))
+              .join(" — ");
+
+            const ugcFormat = await resolveUgcFormatForPiece({
+              brief: input.prompt,
+              brandContext: brandContext || null,
+              language: input.languageCode ?? "en",
+              hasCharacter: Boolean(character),
+              hasWebsiteVideo: Object.keys(videoAssets).length > 0,
+              recentFormatIds,
+              recentHookTypes: recentOutcomes
+                .slice(0, 3)
+                .flatMap(
+                  (outcome) => outcome.video?.hookTypes.slice(0, 1) ?? [],
+                ),
+              recentExampleSlugs: recentOutcomes.flatMap(
+                (outcome) => outcome.video?.exampleSlugs ?? [],
+              ),
+              signal: AbortSignal.timeout(UGC_LOOKUP_BUDGET_MS),
+            }).catch(() => null);
+
+            const result = await runShortVideoPieceHarness({
+              renderer,
+              jobId: job.id,
+              brief: input.prompt,
+              channel: input.channel,
+              angle: input.angle ?? null,
+              trendFormat: input.trendFormat ?? null,
+              seedCaption: input.seedCaption ?? null,
+              seedScript: input.seedScript ?? null,
+              seedHook: input.seedHook ?? null,
+              languageCode: input.languageCode,
+              verifiedFacts: input.verifiedFacts,
+              recentPieces: input.recentPieces,
+              closing,
+              recentHooks: recentOutcomes.flatMap(
+                (outcome) => outcome.hookLine ?? [],
+              ),
+              brand: input.brand,
+              ugcFormat,
+              ...(input.sitePages?.length
+                ? { sitePages: input.sitePages }
+                : {}),
+              brandCharacter: character
+                ? {
+                    id: character.id,
+                    name: character.name,
+                    role: character.role,
+                    vibe: character.vibe,
+                    voice: character.voice,
+                    portraitPng: character.portraitPng,
+                  }
+                : null,
+              assets,
+              ...(Object.keys(assetDescriptions).length > 0
+                ? { assetDescriptions }
+                : {}),
+              ...(Object.keys(videoAssets).length > 0 ? { videoAssets } : {}),
+              loadMusicAudio: () =>
+                ensureBrandMusicBedForProject({
+                  projectId: input.projectId,
+                  signal: runSignal,
+                  deadlineMs,
+                  ledger,
+                  ...(input.brand
+                    ? { brand: { voiceTone: input.brand.voiceTone ?? null } }
+                    : {}),
+                }),
+              maxUsd,
+              ledger,
+              deadlineMs,
+              signal: runSignal,
+              prepareVoiceover: async ({ voiceover, character: chosen }) => {
+                const voice = chosen?.voice ?? DEFAULT_TALKING_VIDEO_VOICE;
+                const tts = await speakVoiceover({
+                  text: voiceover,
+                  voice,
+                  languageCode: input.languageCode ?? undefined,
+                  signal: runSignal,
+                });
+                const voiceoverAudio = Buffer.from(tts.bytes);
+                const durationSeconds =
+                  tts.durationSeconds ??
+                  Math.max(4, voiceoverAudio.byteLength / MP3_BYTES_PER_SECOND);
+                return {
+                  voiceoverAudio,
+                  durationSeconds,
+                  wordTimings: tts.words,
+                  sentenceTimings: tts.sentences,
+                  costUsd: tts.costUsd,
+                };
+              },
+              prepareAudioAndCharacter: async ({
+                usesTalkingCharacter,
+                talkingWindows,
+                clipCache,
+                character: chosen,
+                existingVoiceover,
+              }) => {
+                if (
+                  !usesTalkingCharacter ||
+                  !chosen?.portraitPng ||
+                  !existingVoiceover ||
+                  talkingWindows.length === 0
+                ) {
+                  return { costUsd: 0 };
+                }
+                const generated = await generateShortVideoHeyGenClips({
+                  portraitPng: chosen.portraitPng,
+                  voiceoverMp3: existingVoiceover.audio,
+                  voiceoverDurationSec: existingVoiceover.durationSeconds,
+                  talkingWindows,
+                  clipCache,
+                  signal: runSignal,
+                });
+                return {
+                  talkingCharacterClips: generated.clips,
+                  costUsd: generated.costUsd,
+                };
+              },
+            });
+            return { result, ugcFormat, character };
           },
-        });
+          { jobId: job.id, signal: runSignal, timeoutMs: remainingMs },
+        );
 
         harnessSettledUsd = result.settledUsd;
         const checksum = crypto
