@@ -1641,7 +1641,13 @@ describe("SokoBotRuntimeService authorization", () => {
       askedByUserId: null,
       parentTurnId: null,
       capabilityNames: ["get_seo_workspace", "request_seo_analysis"],
-      contextSnapshot: { id: DECISION_ID, packet: { memory: { version: 1 } } },
+      contextSnapshot: {
+        id: DECISION_ID,
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
+      },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
       createdAt: new Date(),
@@ -1766,7 +1772,9 @@ describe("SokoBotRuntimeService authorization", () => {
         });
         expect(transactionChatMessageCreateMock).not.toHaveBeenCalled();
       } else {
-        await expect(result).rejects.toThrow("owner's requests");
+        await expect(result).rejects.toThrow(
+          /owner's requests|someone other than the owner asks/,
+        );
         expect(taskFindFirstMock).not.toHaveBeenCalled();
       }
     },
@@ -1914,7 +1922,10 @@ describe("SokoBotRuntimeService authorization", () => {
         capabilityNames: ["update_memory", "get_task_status"],
         contextSnapshot: {
           id: "01960001-0001-7001-8001-000000000004",
-          packet: { memory: { version: 1 } },
+          packet: {
+            memory: { version: 1 },
+            trigger: { askedBy: { kind: "OWNER" } },
+          },
         },
         eveSessionId: SCOPE.sessionId,
         status: "RUNNING",
@@ -2004,7 +2015,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["create_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "CANCEL_REQUESTED",
@@ -2214,7 +2228,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["create_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
@@ -2252,7 +2269,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["create_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "CANCEL_REQUESTED",
@@ -2283,7 +2303,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["get_task_status"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: null,
       status: "STARTING",
@@ -2337,7 +2360,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["get_task_status"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: null,
       status: "STARTING",
@@ -2400,7 +2426,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["get_task_status"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: null,
       status: "STARTING",
@@ -2448,7 +2477,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["get_task_status"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: null,
       status: "STARTING",
@@ -2490,7 +2522,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["get_task_status"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: null,
       status: "STARTING",
@@ -2549,7 +2584,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["create_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
@@ -2605,7 +2643,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["create_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
@@ -2654,7 +2695,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["get_task_status"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
@@ -3084,7 +3128,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["list_tasks"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
@@ -3226,7 +3273,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["list_tasks"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
@@ -3293,7 +3343,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["list_tasks"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
@@ -3558,7 +3611,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["get_task_status"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
@@ -3601,7 +3657,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["get_task_status"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       userMessage: "Check task",
@@ -3656,7 +3715,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["get_task_status"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       userMessage: "Check task",
@@ -3704,7 +3766,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["get_task_status"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       userMessage: "Check task",
@@ -3764,7 +3829,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["get_task_status"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       userMessage: "Check task",
@@ -3829,7 +3897,10 @@ describe("SokoBotRuntimeService authorization", () => {
         capabilityNames: [capability],
         contextSnapshot: {
           id: "01960001-0001-7001-8001-000000000004",
-          packet: { memory: { version: 1 } },
+          packet: {
+            memory: { version: 1 },
+            trigger: { askedBy: { kind: "OWNER" } },
+          },
         },
         eveSessionId: SCOPE.sessionId,
         status: "RUNNING",
@@ -3879,7 +3950,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["create_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
@@ -3949,7 +4023,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["create_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
@@ -4311,7 +4388,10 @@ describe("SokoBotRuntimeService authorization", () => {
           capabilityNames: ["create_task"],
           contextSnapshot: {
             id: "01960001-0001-7001-8001-000000000004",
-            packet: { memory: { version: 1 } },
+            packet: {
+              memory: { version: 1 },
+              trigger: { askedBy: { kind: "OWNER" } },
+            },
           },
           eveSessionId: SCOPE.sessionId,
           status: "RUNNING",
@@ -4717,7 +4797,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["create_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
@@ -4899,7 +4982,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["create_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
@@ -5316,7 +5402,10 @@ describe("SokoBotRuntimeService authorization", () => {
         capabilityNames: ["create_task"],
         contextSnapshot: {
           id: "01960001-0001-7001-8001-000000000004",
-          packet: { memory: { version: 1 } },
+          packet: {
+            memory: { version: 1 },
+            trigger: { askedBy: { kind: "OWNER" } },
+          },
         },
         eveSessionId: SCOPE.sessionId,
         status: "RUNNING",
@@ -5589,7 +5678,10 @@ describe("SokoBotRuntimeService authorization", () => {
         capabilityNames: ["create_task"],
         contextSnapshot: {
           id: "01960001-0001-7001-8001-000000000004",
-          packet: { memory: { version: 1 } },
+          packet: {
+            memory: { version: 1 },
+            trigger: { askedBy: { kind: "OWNER" } },
+          },
         },
         eveSessionId: SCOPE.sessionId,
         status: "RUNNING",
@@ -6100,7 +6192,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["create_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
@@ -6147,7 +6242,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["assign_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       userMessage: "Assign it",
@@ -6166,7 +6264,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["assign_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       status: TaskStatus.DRAFT,
       assigneeId: null,
@@ -6223,7 +6324,10 @@ describe("SokoBotRuntimeService authorization", () => {
         capabilityNames: [capability],
         contextSnapshot: {
           id: "01960001-0001-7001-8001-000000000004",
-          packet: { memory: { version: 1 } },
+          packet: {
+            memory: { version: 1 },
+            trigger: { askedBy: { kind: "OWNER" } },
+          },
         },
         eveSessionId: SCOPE.sessionId,
         userMessage: "Do it",
@@ -7142,7 +7246,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["update_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       userMessage: "Actually make it unassigned",
@@ -7546,7 +7653,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["update_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
@@ -7591,7 +7701,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["update_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       classification: { confidence: 1 },
@@ -7629,7 +7742,10 @@ describe("SokoBotRuntimeService authorization", () => {
       capabilityNames: ["update_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
@@ -7675,7 +7791,10 @@ describe("SokoBotRuntimeService memory updates", () => {
       capabilityNames: ["update_memory"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
@@ -8365,7 +8484,10 @@ describe("SokoBotRuntimeService hire decisions", () => {
       capabilityNames: ["create_task"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       status: TaskStatus.DRAFT,
       assigneeId: null,
@@ -9122,7 +9244,10 @@ describe("SokoBotRuntimeService turn session attachment by member", () => {
       capabilityNames: ["get_task_status"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: null,
       status: "STARTING",
@@ -10904,7 +11029,10 @@ describe("get_agent_input_schema", () => {
       capabilityNames: ["get_agent_input_schema"],
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
-        packet: { memory: { version: 1 } },
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
       },
       eveSessionId: SCOPE.sessionId,
       userMessage: "What does this agent need?",
@@ -12326,6 +12454,15 @@ describe("Soko Bot project social tools", () => {
       baseTurn({
         source: "CHAT",
         versionId: "cmo-v30",
+        // A shared CMO bot: every member's chat acts as owner (ADR 0061).
+        sokoBot: {
+          archivedAt: null,
+          adminPausedAt: null,
+          status: "RUNNING",
+          userId: null,
+          projectId: "project-1",
+          workspaceId: "workspace-1",
+        },
         contextSnapshot: {
           id: "snapshot",
           packet: {
@@ -13324,7 +13461,9 @@ describe("Soko Bot project social tools", () => {
             toolCallId: "ads-wrong-audience",
             input: { projectId },
           }),
-        ).rejects.toThrow("Project ads tools are only available for the owner");
+        ).rejects.toThrow(
+          /Project ads tools are only available for the owner|someone other than the owner asks/,
+        );
         expect(ads.accounts).not.toHaveBeenCalled();
       },
     );
@@ -13472,7 +13611,9 @@ describe("Soko Bot project social tools", () => {
               toolCallId: "market-wrong-audience",
               input: { projectId },
             }),
-          ).rejects.toThrow("only available for the owner");
+          ).rejects.toThrow(
+            /only available for the owner|someone other than the owner asks/,
+          );
           expect(ads.marketProfile).not.toHaveBeenCalled();
         },
       );
@@ -14013,7 +14154,7 @@ describe("Soko Bot project social tools", () => {
           },
         });
         await expect(run(search)).rejects.toThrow(
-          "only available for the owner",
+          /only available for the owner|someone other than the owner asks/,
         );
         expect(ads.create).not.toHaveBeenCalled();
       },
@@ -14384,7 +14525,9 @@ describe("Soko Bot project social tools", () => {
           toolCallId: "wrong-audience",
           input: { projectId, postId },
         }),
-      ).rejects.toThrow("only available for the owner");
+      ).rejects.toThrow(
+        /only available for the owner|someone other than the owner asks/,
+      );
       expect(social.refreshStatistics).not.toHaveBeenCalled();
       await expect(
         new SokoBotRuntimeService().executeTool({
@@ -14393,7 +14536,9 @@ describe("Soko Bot project social tools", () => {
           toolCallId: "wrong-account-audience",
           input: { projectId, connectionId: accountId },
         }),
-      ).rejects.toThrow("only available for the owner");
+      ).rejects.toThrow(
+        /only available for the owner|someone other than the owner asks/,
+      );
       expect(social.refreshAccountStatistics).not.toHaveBeenCalled();
     },
   );
@@ -18570,7 +18715,13 @@ describe("find_agents", () => {
       requestedByUserId: SCOPE.userId,
       workspaceId: SCOPE.workspaceId,
       capabilityNames: ["find_agents"],
-      contextSnapshot: { id: "snapshot", packet: { memory: { version: 1 } } },
+      contextSnapshot: {
+        id: "snapshot",
+        packet: {
+          memory: { version: 1 },
+          trigger: { askedBy: { kind: "OWNER" } },
+        },
+      },
       eveSessionId: SCOPE.sessionId,
       status: "RUNNING",
       createdAt: new Date(),

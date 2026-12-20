@@ -618,37 +618,33 @@ export const SOKO_BOT_BOT_TO_BOT_CAPABILITIES = [
 ] as const satisfies readonly SokoBotCapability[];
 
 /**
- * Tools that reach an account the owner connected: mail, other apps and the
- * owner's MCP servers. A turn someone else asked of a personal bot never gets
- * them, so a teammate cannot read or act through the owner's accounts.
+ * What a guest turn may call: a turn someone other than a personal bot's owner
+ * asked. It gets the asker's reach, never the owner's, so this is an allowlist:
+ * a tool missing here is denied, and a new tool is denied until someone adds it.
+ *
+ * - Task and Job reads answer from the turn's reader, which a guest limits to
+ *   what the asker may see.
+ * - `list_chats` and `read_chat` are narrowed to rooms the asker is in.
+ * - `list_calendar_events` answers with busy blocks and nothing else.
+ * - `update_plan` only edits the turn's own plan, which a plan-loop version
+ *   needs on every turn.
+ * - `read_skill` reads the version's built-in skill text, which holds no
+ *   owner data.
  */
-export const SOKO_BOT_OWNER_ACCOUNT_CAPABILITIES = [
-  "search_inbox",
-  "read_email",
-  "update_emails",
-  "draft_email",
-  "send_email_draft",
-  "save_email_attachment",
-  "write_owner_email",
-  "list_integrations",
-  "find_integrations",
-  "list_integration_tools",
-  "read_integration_tool",
-  "run_integration_tool",
-  "list_mcp_tools",
-  "read_mcp_tool",
-  "run_mcp_tool",
-] as const satisfies readonly SokoBotCapability[];
-
-/** The owner-account tool a non-owner asker may still call, as free/busy blocks only. */
-export const SOKO_BOT_FREE_BUSY_CAPABILITIES = [
+export const SOKO_BOT_GUEST_CAPABILITIES = [
+  "refresh_context",
+  "get_task_status",
+  "list_tasks",
+  "get_job_status",
+  "list_chats",
+  "read_chat",
   "list_calendar_events",
+  "update_plan",
+  "read_skill",
 ] as const satisfies readonly SokoBotCapability[];
 
-export function isSokoBotOwnerAccountCapability(value: string): boolean {
-  return (SOKO_BOT_OWNER_ACCOUNT_CAPABILITIES as readonly string[]).includes(
-    value,
-  );
+export function isSokoBotGuestCapability(value: string): boolean {
+  return (SOKO_BOT_GUEST_CAPABILITIES as readonly string[]).includes(value);
 }
 
 /**

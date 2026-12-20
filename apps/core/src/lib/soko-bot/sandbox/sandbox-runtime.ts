@@ -15,6 +15,7 @@ import {
 import { waitUntil } from "@vercel/functions";
 import { Drive, type NetworkPolicy, Sandbox } from "@vercel/sandbox";
 import { getBetterAuthPublicBaseUrl, getEnv } from "@/config/env";
+import { isGuestTurn } from "@/helpers/soko-bot-owner";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
 import {
@@ -167,7 +168,13 @@ async function launch(sessionId: string, input: RuntimeTurnInput) {
   try {
     const turn = await prisma.sokoBotTurn.findUniqueOrThrow({
       where: { id: input.turnId },
-      select: { deadlineAt: true, parentTurnId: true },
+      select: {
+        deadlineAt: true,
+        parentTurnId: true,
+        askedByUserId: true,
+        sokoBot: { select: { userId: true } },
+        contextSnapshot: { select: { packet: true } },
+      },
     });
     const token = issueTurnToken({
       turnId: input.turnId,
@@ -180,7 +187,11 @@ async function launch(sessionId: string, input: RuntimeTurnInput) {
     // the next one). What a run needs goes in its brief; what it makes goes
     // to Files, tables, Tasks or its answer.
     const background = Boolean(turn.parentTurnId);
-    const drive = background ? null : await workspaceDrive(input.sokoBotId);
+    // A guest turn never mounts the owner's persistent disk.
+    const drive =
+      background || isGuestTurn(turn)
+        ? null
+        : await workspaceDrive(input.sokoBotId);
     const sandbox = await Sandbox.create({
       ...sandboxCredentials(),
       name: turnSandboxName(input.turnId),

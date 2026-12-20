@@ -5,8 +5,11 @@ import {
   type AuthorizedSokoBotRuntime,
   SokoBotRuntimeValidationError,
 } from "../soko-bot-runtime.service";
-import { ownerDirectReader, ownerDirectWhere } from "./acting-scope";
+import { guestView, ownerDirectReader, ownerDirectWhere } from "./acting-scope";
 import { type RuntimeOperations } from "./operations";
+
+/** Matches no user: a guest turn without a recorded asker reads no room. */
+const NO_ASKER = "00000000-0000-0000-0000-000000000000";
 
 /** Everything a project manager needs to act on a Task without opening it. */
 /**
@@ -151,6 +154,14 @@ export async function chatRoomScope(
     archivedAt: null,
     sokoBotMembers: { some: { sokoBotId: sokoBotId } },
     organizationId: workspace?.organizationId ?? null,
+    // A guest reads only rooms the asker is in too.
+    ...(guestView(authorized)
+      ? {
+          userMembers: {
+            some: { userId: authorized.turn.askedByUserId ?? NO_ASKER },
+          },
+        }
+      : {}),
   };
 }
 

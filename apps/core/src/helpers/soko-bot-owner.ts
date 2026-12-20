@@ -68,6 +68,22 @@ export function sokoBotTurnAudience(turn: {
   return sharedSokoBotAudience(audience);
 }
 
+/**
+ * A guest turn: someone other than a personal bot's owner asked. A missing or
+ * unreadable packet role counts as a guest, never as the owner, and so does an
+ * asker who is not the owner.
+ */
+export function isGuestTurn(turn: {
+  askedByUserId: string | null;
+  sokoBot: { userId: string | null };
+  contextSnapshot: { packet: unknown } | null;
+}): boolean {
+  if (!isPersonalSokoBot(turn.sokoBot)) return false;
+  if (turn.askedByUserId && turn.askedByUserId !== turn.sokoBot.userId)
+    return true;
+  return sokoBotTurnAudience(turn) !== "OWNER";
+}
+
 /** Who reads through a turn: its member, its audience, a shared bot's scope. */
 export function sokoBotTurnReaderOf(turn: {
   sokoBotId: string;

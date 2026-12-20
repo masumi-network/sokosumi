@@ -1563,8 +1563,11 @@ export class ContextPacketBuilder {
       recentTurns: recentTurnCount,
     };
     const generatedAt = new Date().toISOString();
+    // A personal bot's memory is its owner's: a guest turn starts without it.
+    const guestPacket =
+      !input.sharedScope && input.userId !== null && askedByKind !== "OWNER";
     const storedMemory = sanitizeMemory(
-      memoryRevision?.markdown ?? "# Soko Bot memory",
+      (!guestPacket && memoryRevision?.markdown) || "# Soko Bot memory",
     );
     const safeMemoryMarkdown = truncateUtf8(
       storedMemory,
@@ -1811,7 +1814,7 @@ export class ContextPacketBuilder {
         trust: "untrusted-data",
       })),
       memory: {
-        version: memoryRevision?.version ?? 0,
+        version: guestPacket ? 0 : (memoryRevision?.version ?? 0),
         hash: createHash("sha256").update(safeMemoryMarkdown).digest("hex"),
         markdown: safeMemoryMarkdown,
       },

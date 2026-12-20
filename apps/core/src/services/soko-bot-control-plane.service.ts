@@ -21,8 +21,8 @@ import {
   isSokoBotAnnouncementCapability,
   isSokoBotCapability,
   isSokoBotCompetitorCapability,
+  isSokoBotGuestCapability,
   isSokoBotNewsletterCapability,
-  isSokoBotOwnerAccountCapability,
   isSokoBotPreprodCapability,
   limitSokoBotWrites,
   type OwnerAuthorityStopRuleInput,
@@ -3730,10 +3730,9 @@ export class SokoBotControlPlane {
         "Soko Bot classifier unavailable for scheduled turn",
       );
     }
-    // A teammate asking someone else's bot gets the owner's route tools on the
-    // owner's credits, but never the owner's mail, apps or MCP servers
-    // (`SOKO_BOT_OWNER_ACCOUNT_CAPABILITIES`), and the calendar as busy blocks
-    // only. The owner's console shows who asked. Another assistant asking
+    // A teammate asking someone else's bot gets the asker's reach, not the
+    // owner's: only `SOKO_BOT_GUEST_CAPABILITIES`, with the calendar as busy
+    // blocks. The owner's console shows who asked. Another assistant asking
     // stays read-only, so assistants cannot drive each other in a loop.
 
     // Self-started turns keep every capability of their route, hiring
@@ -3864,9 +3863,9 @@ export class SokoBotControlPlane {
         (!isSokoBotCompetitorCapability(capability) || competitorsAvailable) &&
         (!isSokoBotAnnouncementCapability(capability) ||
           isAnnouncementBot(bot.id)) &&
-        // A teammate's turn on a personal bot never gets the owner's accounts.
+        // A teammate's turn on a personal bot keeps to the guest allowlist.
         (!(askedByTeammate && isPersonalSokoBot(bot)) ||
-          !isSokoBotOwnerAccountCapability(capability)) &&
+          isSokoBotGuestCapability(capability)) &&
         // Without a key `search_exa` refuses on every call; offer web_search only.
         (capability !== "search_exa" || Boolean(getEnv().EXA_API_KEY)),
     ) as readonly SokoBotCapability[];

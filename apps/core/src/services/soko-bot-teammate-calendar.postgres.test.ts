@@ -1,10 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { isSokoBotOwnerAccountCapability } from "@sokosumi/soko-bot";
+import {
+  isSokoBotGuestCapability,
+  SOKO_BOT_CAPABILITIES,
+} from "@sokosumi/soko-bot";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 /**
- * Item 735: a teammate's chat mention of another person's Soko Bot gets busy
- * blocks from that person's calendar and none of their mail or accounts.
+ * Item 735: a teammate's chat mention of another person's Soko Bot runs a guest
+ * turn: busy blocks from the owner's calendar, the rooms the teammate is in,
+ * and nothing else of the owner's.
  * Real dispatch, turn start, grant and tool call; only the model, the classifier and Google are faked.
  */
 
@@ -94,14 +98,49 @@ const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
   process.env.DATABASE_URL?.startsWith("postgres");
 
+const DENIED = "not available when someone other than the owner asks";
+
 describe.skipIf(!enabled)("a teammate asks someone else's Soko Bot", () => {
   const ownerId = randomUUID();
   const teammateId = randomUUID();
   const organizationId = randomUUID();
   const workspaceId = randomUUID();
   const botId = randomUUID();
-  const roomId = randomUUID();
+  const sharedRoomId = randomUUID();
+  const privateRoomId = randomUUID();
   let db: typeof import("@/lib/db/prisma").default;
+  let runtime: import("./soko-bot-runtime.service").SokoBotRuntimeService;
+  let turn: { id: string; eveSessionId: string };
+  let dispatchGrant: string[] = [];
+
+  const call = (
+    capability: string,
+    input: unknown = {},
+    toolCallId = randomUUID(),
+  ) =>
+    runtime.executeTool({
+      sessionId: turn.eveSessionId,
+      turnId: turn.id,
+      capability: capability as never,
+      toolCallId,
+      input,
+    });
+
+  /** Rewrites who the stored turn says asked: a guest, the owner, or no packet role at all. */
+  async function setAsker(kind: "TEAMMATE" | "OWNER" | "missing") {
+    await db.sokoBotTurn.update({
+      where: { id: turn.id },
+      data: {
+        askedByUserId: kind === "TEAMMATE" ? teammateId : null,
+        contextSnapshot: {
+          update: {
+            packet:
+              kind === "missing" ? {} : { trigger: { askedBy: { kind } } },
+          },
+        },
+      },
+    });
+  }
 
   beforeAll(async () => {
     db = (await import("@/lib/db/prisma")).default;
@@ -147,34 +186,49 @@ describe.skipIf(!enabled)("a teammate asks someone else's Soko Bot", () => {
         status: "ACTIVE",
       },
     });
-    // A channel the owner added their bot to.
-    await db.chatRoom.create({
+    await db.sokoBotMemoryRevision.create({
       data: {
-        id: roomId,
-        name: "general",
-        slug: "general",
-        kind: "channel",
-        discoverability: "public",
-        organizationId,
-        createdByUserId: ownerId,
-        userMembers: {
-          create: [{ userId: ownerId }, { userId: teammateId }],
-        },
-        sokoBotMembers: { create: { sokoBotId: botId } },
+        sokoBotId: botId,
+        version: 1,
+        hash: "h",
+        source: "test",
+        markdown: "# Memory\nOlga's salary is secret",
       },
     });
-  }, 60_000);
+    for (const [id, slug, discoverability, members] of [
+      [sharedRoomId, "general", "public", [ownerId, teammateId]],
+      [privateRoomId, "owner-only", "private", [ownerId]],
+    ] as const) {
+      await db.chatRoom.create({
+        data: {
+          id,
+          name: slug,
+          slug,
+          kind: "channel",
+          discoverability,
+          organizationId,
+          createdByUserId: ownerId,
+          userMembers: { create: members.map((userId) => ({ userId })) },
+          sokoBotMembers: { create: { sokoBotId: botId } },
+        },
+      });
+    }
+    await db.chatRoomMessage.create({
+      data: {
+        roomId: privateRoomId,
+        senderUserId: ownerId,
+        content: "Private plans",
+      },
+    });
 
-  it("gets free/busy blocks and no owner account tools", async () => {
     const { runSokoBotMentionDispatch } = await import(
       "./chat-room-soko-bot-dispatch.service"
     );
-    const { sokoBotRuntimeService } = await import(
-      "./soko-bot-runtime.service"
-    );
+    runtime = (await import("./soko-bot-runtime.service"))
+      .sokoBotRuntimeService;
     const message = await db.chatRoomMessage.create({
       data: {
-        roomId,
+        roomId: sharedRoomId,
         senderUserId: teammateId,
         content: "What is on Olga's calendar this week?",
       },
@@ -189,7 +243,6 @@ describe.skipIf(!enabled)("a teammate asks someone else's Soko Bot", () => {
         message: { include: { room: true, senderUser: true } },
       },
     });
-
     await runSokoBotMentionDispatch({
       mentionId: id,
       provenance: { network: "mainnet" },
@@ -201,30 +254,41 @@ describe.skipIf(!enabled)("a teammate asks someone else's Soko Bot", () => {
       askedByBot: false,
       chainDepth: 0,
     });
-
-    console.log(await db.chatRoomMention.findUnique({ where: { id } }));
-    const turn = await db.sokoBotTurn.findFirstOrThrow({
+    const stored = await db.sokoBotTurn.findFirstOrThrow({
       where: { sokoBotId: botId },
     });
-    // The turn runs as the owner; the teammate is only recorded as asker.
-    expect(turn).toMatchObject({
+    turn = { id: stored.id, eveSessionId: stored.eveSessionId! };
+    expect(stored).toMatchObject({
       requestedByUserId: ownerId,
       askedByUserId: teammateId,
     });
-    expect(turn.capabilityNames).toContain("list_calendar_events");
-    expect(
-      turn.capabilityNames.filter(isSokoBotOwnerAccountCapability),
-    ).toEqual([]);
-
-    const result = await sokoBotRuntimeService.executeTool({
-      sessionId: turn.eveSessionId!,
-      turnId: turn.id,
-      capability: "list_calendar_events",
-      toolCallId: randomUUID(),
-      input: {},
+    dispatchGrant = stored.capabilityNames;
+    // Everything granted, so only the guest rule can refuse a tool.
+    await db.sokoBotTurn.update({
+      where: { id: turn.id },
+      data: { capabilityNames: [...SOKO_BOT_CAPABILITIES] },
     });
+  }, 60_000);
+
+  it("grants only the guest allowlist at dispatch", () => {
+    expect(dispatchGrant).toContain("list_calendar_events");
+    expect(
+      dispatchGrant.filter((name) => !isSokoBotGuestCapability(name)),
+    ).toEqual([]);
+  });
+
+  it("refuses every tool outside the allowlist, one by one", async () => {
+    await setAsker("TEAMMATE");
+    for (const capability of SOKO_BOT_CAPABILITIES) {
+      if (isSokoBotGuestCapability(capability)) continue;
+      await expect(call(capability), capability).rejects.toThrow(DENIED);
+    }
+  }, 120_000);
+
+  it("answers the calendar with busy blocks and no hidden counts", async () => {
+    await setAsker("TEAMMATE");
+    const result = await call("list_calendar_events");
     const [event] = (result as { events: Record<string, unknown>[] }).events;
-    expect(event).toMatchObject({ busy: true });
     expect(Object.keys(event!).sort()).toEqual([
       "allDay",
       "busy",
@@ -236,20 +300,56 @@ describe.skipIf(!enabled)("a teammate asks someone else's Soko Bot", () => {
     expect(JSON.stringify(result)).not.toMatch(
       /Oncology|clinic|scan results|Olga|dr@/,
     );
+    expect(JSON.stringify(result)).not.toMatch(/scannedCount|omittedCount/);
+  });
 
-    // A grant stored before this rule still cannot open the owner's mail.
-    await db.sokoBotTurn.update({
-      where: { id: turn.id },
-      data: { capabilityNames: [...turn.capabilityNames, "search_inbox"] },
-    });
+  it("does not replay a full calendar receipt stored before the rule", async () => {
+    const toolCallId = randomUUID();
+    await setAsker("OWNER");
+    const first = await call("list_calendar_events", {}, toolCallId);
+    expect(JSON.stringify(first)).toContain("Oncology follow-up");
+    await setAsker("TEAMMATE");
+    const replay = await call("list_calendar_events", {}, toolCallId);
+    expect(JSON.stringify(replay)).not.toMatch(
+      /Oncology|clinic|dr@|scannedCount/,
+    );
+    expect((replay as { events: { busy: boolean }[] }).events[0]).toMatchObject(
+      { busy: true },
+    );
+  });
+
+  it("treats a turn with no recorded asker role as a guest, never the owner", async () => {
+    await setAsker("missing");
+    await expect(call("read_memory")).rejects.toThrow(DENIED);
+    const result = await call("list_calendar_events");
+    expect(JSON.stringify(result)).not.toContain("Oncology");
+  });
+
+  it("lists and reads only rooms the asker is in", async () => {
+    await setAsker("TEAMMATE");
+    const { rooms } = (await call("list_chats")) as {
+      rooms: { roomId: string }[];
+    };
+    expect(rooms.map((room) => room.roomId)).toEqual([sharedRoomId]);
     await expect(
-      sokoBotRuntimeService.executeTool({
-        sessionId: turn.eveSessionId!,
-        turnId: turn.id,
-        capability: "search_inbox",
-        toolCallId: randomUUID(),
-        input: {},
-      }),
-    ).rejects.toThrow("not available when someone else asks");
-  }, 60_000);
+      call("read_chat", { roomId: privateRoomId }),
+    ).rejects.toThrow();
+    await expect(
+      call("read_chat", { roomId: sharedRoomId }),
+    ).resolves.toBeTruthy();
+  });
+
+  it("leaves the owner's own turn whole", async () => {
+    await setAsker("OWNER");
+    await expect(call("read_memory")).resolves.toBeTruthy();
+    const { rooms } = (await call("list_chats")) as {
+      rooms: { roomId: string }[];
+    };
+    expect(rooms.map((room) => room.roomId).sort()).toEqual(
+      [sharedRoomId, privateRoomId].sort(),
+    );
+    expect(JSON.stringify(await call("list_calendar_events"))).toContain(
+      "Oncology follow-up",
+    );
+  });
 });

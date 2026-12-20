@@ -18,8 +18,10 @@ import {
 } from "@/services/soko-bot-integrations.service";
 import {
   type AuthorizedSokoBotRuntime,
+  SokoBotRuntimeAuthorizationError,
   SokoBotRuntimeValidationError,
 } from "../soko-bot-runtime.service";
+import { guestView } from "./acting-scope";
 
 interface CalendarReader {
   grant: Pick<AuthorizedSokoBotRuntime["grant"], "capabilities">;
@@ -145,11 +147,7 @@ async function withContactReferences(
   });
 }
 
-/**
- * A personal bot's calendar answers anyone but its owner with busy blocks:
- * when, never what or with whom.
- */
-function blocksTime(event: SokoBotCalendarEvent) {
+function blocksTime(event: Partial<SokoBotCalendarEvent>) {
   return (
     !event.declined &&
     event.status !== "cancelled" &&
@@ -158,12 +156,44 @@ function blocksTime(event: SokoBotCalendarEvent) {
   );
 }
 
-function busyBlock(event: SokoBotCalendarEvent) {
-  return {
+/**
+ * What anyone but a personal bot's owner sees of its calendar: when, never
+ * what or with whom. It reads a fresh result and a stored receipt alike, and
+ * drops every count that includes hidden events. A result it cannot read as
+ * events is refused rather than passed on.
+ */
+export function guestCalendarResult(result: unknown) {
+  const full = result as {
+    timeZone?: string;
+    coverage?: Record<string, unknown>;
+    failedSources?: unknown;
+    note?: unknown;
+    events?: (Partial<SokoBotCalendarEvent> & {
+      startsAtLocal?: string | null;
+      endsAtLocal?: string | null;
+    })[];
+  } | null;
+  if (!full || !Array.isArray(full.events))
+    throw new SokoBotRuntimeAuthorizationError("Result unavailable");
+  const events = full.events.filter(blocksTime).map((event) => ({
     startsAt: event.startsAt,
-    endsAt: event.endsAt,
-    allDay: event.allDay,
+    endsAt: event.endsAt ?? null,
+    allDay: event.allDay ?? false,
     busy: true as const,
+    startsAtLocal: event.startsAtLocal ?? null,
+    endsAtLocal: event.endsAtLocal ?? null,
+  }));
+  const {
+    scannedCount: _scanned,
+    omittedCount: _omitted,
+    ...coverage
+  } = full.coverage ?? {};
+  return {
+    timeZone: full.timeZone,
+    coverage: { ...coverage, includedCount: events.length },
+    failedSources: full.failedSources,
+    note: full.note,
+    events,
   };
 }
 
@@ -186,10 +216,7 @@ export async function listCalendarEvents(
       "Calendar window must end after it starts",
     );
   const limit = parsed.limit ?? 50;
-  const freeBusyOnly =
-    !authorized.reader?.sharedScope &&
-    (authorized.askedByKind === "TEAMMATE" ||
-      authorized.askedByKind === "ASSISTANT");
+  const freeBusyOnly = guestView(authorized);
   const result = await readSokoBotSource({
     source: "CALENDAR",
     filters: { from: from.toISOString(), to: to.toISOString() },
@@ -198,8 +225,7 @@ export async function listCalendarEvents(
         fetchCalendarEvents(integration, { from, to, limit }),
     ),
   });
-  const rows = freeBusyOnly ? result.rows.filter(blocksTime) : result.rows;
-  const returned = rows
+  const returned = result.rows
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
     .slice(0, limit);
   // An unavailable Contacts directory does not make a successful calendar read fail.
@@ -224,19 +250,20 @@ export async function listCalendarEvents(
           minute: "2-digit",
         }).format(new Date(iso))
       : null;
-  return {
+  const full = {
     timeZone,
     coverage: {
       ...result.coverage,
-      includedCount: Math.min(rows.length, limit),
-      omittedCount: Math.max(0, rows.length - limit),
+      includedCount: Math.min(result.rows.length, limit),
+      omittedCount: Math.max(0, result.rows.length - limit),
     },
     failedSources: result.failedSources,
     note: result.note,
     events: events.map((event) => ({
-      ...(freeBusyOnly ? busyBlock(event) : event),
+      ...event,
       startsAtLocal: local(event.startsAt),
       endsAtLocal: local(event.endsAt),
     })),
   };
+  return freeBusyOnly ? guestCalendarResult(full) : full;
 }

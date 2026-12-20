@@ -1,13 +1,13 @@
 import { type Prisma } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
-  isSokoBotOwnerAccountCapability,
+  isSokoBotGuestCapability,
   isSokoBotPreprodCapability,
   type SokoBotCapability,
 } from "@sokosumi/soko-bot";
 import { getEnv } from "@/config/env";
-import { isPersonalSokoBot } from "@/helpers/soko-bot-kind";
 import {
+  isGuestTurn,
   sokoBotTurnAudience,
   sokoBotTurnReaderOf,
 } from "@/helpers/soko-bot-owner";
@@ -172,15 +172,14 @@ export async function authorize(
       "Capability is not granted for this turn",
     );
   }
-  // A stored grant from before this rule cannot reopen the owner's accounts.
+  // Guest turns keep to the allowlist, whatever their stored grant says.
   if (
     input.capability &&
-    isSokoBotOwnerAccountCapability(input.capability) &&
-    isPersonalSokoBot(turn.sokoBot) &&
-    ["TEAMMATE", "ASSISTANT"].includes(sokoBotTurnAudience(turn) ?? "OWNER")
+    isGuestTurn(turn) &&
+    !isSokoBotGuestCapability(input.capability)
   ) {
     throw new SokoBotRuntimeAuthorizationError(
-      "This tool uses the owner's connected accounts and is not available when someone else asks",
+      "This tool is not available when someone other than the owner asks",
     );
   }
   let storedSessionId = turn.eveSessionId;

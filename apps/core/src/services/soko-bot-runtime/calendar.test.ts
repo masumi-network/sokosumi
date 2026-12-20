@@ -3,7 +3,7 @@ import type {
   SokoBotCapability,
 } from "@sokosumi/soko-bot";
 import { beforeEach, expect, it, vi } from "vitest";
-import { listCalendarEvents } from "./calendar";
+import { guestCalendarResult, listCalendarEvents } from "./calendar";
 
 const { findChannels, findTurn, fetchEvents } = vi.hoisted(() => ({
   findChannels: vi.fn(),
@@ -59,6 +59,7 @@ const capabilities: SokoBotCapability[] = [
   "search_contacts",
 ];
 const scope = {
+  askedByKind: "OWNER" as const,
   turn: {
     id: "turn",
     sokoBotId: "bot",
@@ -238,4 +239,39 @@ it("keeps full events for the owner and for a shared bot's members", async () =>
       attendees: event.attendees,
     });
   }
+});
+
+it("gives a turn with no recorded asker role busy blocks, never the owner's events", async () => {
+  fetchEvents.mockImplementation(async ({ id }: { id: string }) =>
+    id === "later-account" ? [event] : [],
+  );
+  const { askedByKind: _owner, ...unknownAsker } = scope;
+  const result = await listCalendarEvents(unknownAsker, {});
+  expect(JSON.stringify(result)).not.toContain(event.title);
+});
+
+it("projects a stored full result to busy blocks and drops hidden counts", () => {
+  const stored = {
+    timeZone: "UTC",
+    coverage: {
+      source: "CALENDAR",
+      scannedCount: 9,
+      includedCount: 2,
+      omittedCount: 7,
+    },
+    failedSources: 0,
+    note: "n",
+    events: [
+      { ...event, startsAtLocal: "a", endsAtLocal: null },
+      { ...event, id: "x", declined: true },
+    ],
+  };
+  const result = guestCalendarResult(stored);
+  expect(result.events).toHaveLength(1);
+  expect(JSON.stringify(result)).not.toMatch(
+    /Review|Micah|scannedCount|omittedCount/,
+  );
+  expect(() =>
+    guestCalendarResult({ truncated: true, preview: "{}" }),
+  ).toThrow();
 });

@@ -122,6 +122,7 @@ describe.skipIf(!enabled)(
         (
           await listCalendarEvents(
             {
+              askedByKind: "OWNER",
               turn: {
                 id: turnId,
                 sokoBotId,
