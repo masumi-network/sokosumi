@@ -19532,6 +19532,10 @@ export type CmoProduction = {
      */
     withoutPicture: Array<string>;
     /**
+     * Local date (YYYY-MM-DD) of the soonest entry in the window that is not ready yet; null when every entry is.
+     */
+    unreadyFrom?: string | null;
+    /**
      * When a stuck month's next production run starts, or when Core next tries to write a month it is still planning after tries that added no post. Null otherwise.
      */
     retryAt: string | null;

@@ -8,7 +8,7 @@ import { useMediaQuery } from "../../hooks/use-media-query";
 import { AGENT_NAME } from "../../lib/agent";
 import { dayName, nextWeeklyReview } from "../../lib/page-lead";
 import { pointAtNeeds } from "../../lib/point-at-needs";
-import { liveMonthGeneration } from "../../lib/production";
+import { liveMonthGeneration, onlyLaterPostsLeft } from "../../lib/production";
 import { strategyApproved } from "../../lib/strategy";
 import {
   type CusoPose,
@@ -162,6 +162,9 @@ function productionVisual(overview: CmoOverview): {
   }
   if (live?.stage === "scheduling") {
     return { art: "correct", clip: "correct", line: madeLine(overview) };
+  }
+  if (!live && onlyLaterPostsLeft(overview)) {
+    return { art: "creating", clip: "create", line: "Next days ready" };
   }
   return { art: "writing", clip: "write", line: madeLine(overview) };
 }

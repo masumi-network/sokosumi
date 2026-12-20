@@ -16,6 +16,8 @@ import {
   type MonthStatus,
   monthGivenUp,
   monthStatus,
+  onlyLaterPostsLeft,
+  readyThroughLabel,
   retryWhen,
 } from "./production";
 import { isAd, strategyApproved } from "./strategy";
@@ -499,6 +501,11 @@ export function todayLine(
     return "I'm planning your month, topic by topic. It takes a few minutes, then I make every post.";
   }
   if (state === "running" || state === "starting") {
+    const through = onlyLaterPostsLeft(overview, now)
+      ? readyThroughLabel(overview)
+      : null;
+    if (through)
+      return `Everything through ${through} is ready. I'm making the rest.`;
     if (total && ready === total)
       return `${plural(ready, "post is", "posts are")} ready on your calendar.`;
     return `I'm making your month: ${ready} of ${total} ready.`;
