@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { ssrfSafeFetch, ssrfSafeStreamFetch } from "@sokosumi/net";
 import type { Browser, HTTPRequest, HTTPResponse, Page } from "puppeteer-core";
+import sharp from "sharp";
 
 import { getEnv } from "@/config/env";
 import {
@@ -112,6 +113,20 @@ const SETTLE_MS = 1_500;
 const MAX_RESOURCE_BYTES = 8_000_000;
 const JPEG_QUALITY = 72;
 const LAZY_IMAGE_WAIT_MS = 4_000;
+/**
+ * A shot whose colours spread less than this is one flat colour, a page that
+ * never drew: studio.nmkr.io blank measured 0, nmkr.io and cmo.xyz 35 to 52.
+ */
+const MIN_PAGE_COLOUR_SPREAD = 2;
+
+/** Whether a screenshot is one flat colour. */
+export async function isBlank(image: Buffer): Promise<boolean> {
+  const { channels } = await sharp(image).stats();
+  return (
+    Math.max(...channels.map((channel) => channel.stdev)) <
+    MIN_PAGE_COLOUR_SPREAD
+  );
+}
 const FORWARDED_REQUEST_HEADERS = [
   "accept",
   "accept-language",
@@ -387,6 +402,8 @@ async function capture(
       return null;
     await declineCookies(page);
     await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
+    await loadLazyImages(page);
+    await waitForContent(page);
     // Lazy pictures load only once they scroll into view.
     const scrollThrough = () =>
       page
@@ -406,21 +423,29 @@ async function capture(
         window.scrollTo(0, 0);
         return document.documentElement.scrollHeight;
       });
-      await new Promise((resolve) => setTimeout(resolve, 300));
       clip = {
         x: 0,
         y: 0,
         width,
         height: Math.max(height, Math.min(pageHeight, height * screens)),
       };
+      await waitForContent(page, { areaHeight: clip.height });
     }
-    const screenshot = Buffer.from(
-      await page.screenshot({
-        type: "jpeg",
-        quality: JPEG_QUALITY,
-        ...(clip ? { clip } : {}),
-      }),
-    );
+    const shoot = async () =>
+      Buffer.from(
+        await page.screenshot({
+          type: "jpeg",
+          quality: JPEG_QUALITY,
+          ...(clip ? { clip } : {}),
+        }),
+      );
+    let screenshot = await shoot();
+    if (await isBlank(screenshot)) {
+      await waitForContent(page, { areaHeight: clip?.height ?? 0 });
+      screenshot = await shoot();
+      // Still one flat colour, the page did not draw: a video must not show it.
+      if (await isBlank(screenshot)) return null;
+    }
     if (!clip) await scrollThrough();
     const fullPage = viewport.fullScreens
       ? await fullPageShot(page, width, height * viewport.fullScreens)
@@ -812,6 +837,111 @@ async function loadLazyImages(page: Page): Promise<void> {
     .catch(() => undefined);
 }
 
+/**
+ * The longest a page gets to finish drawing before a screenshot is taken
+ * anyway; a capture with 20 s to load and 8 s for its network still fits
+ * the 40 s `talking-video-brand` gives a whole capture.
+ */
+const CONTENT_WAIT_MS = 8_000;
+/** How long the page must stop changing to count as drawn. */
+const QUIET_MS = 700;
+
+/**
+ * Runs in the page: resolves once its fonts are in, the pictures on screen
+ * have loaded, no loading placeholder (skeleton, shimmer, spinner,
+ * `aria-busy`) is visible, and nothing in it has changed for `quietMs`, or
+ * at `maxMs` regardless. A quiet network is not enough: apps fetch their
+ * data after it and show grey placeholder bars until then, and a video
+ * reviewer failed a short video for a shot of them (NMKR, 2026-12-19).
+ */
+export async function settleInPage(
+  maxMs: number,
+  quietMs: number,
+  areaHeight: number,
+): Promise<void> {
+  const deadline = performance.now() + maxMs;
+  const pause = (ms: number) =>
+    new Promise((resolve) => setTimeout(resolve, ms));
+  await Promise.race([document.fonts.ready, pause(maxMs)]);
+  let lastChange = performance.now();
+  const observer = new MutationObserver(() => {
+    lastChange = performance.now();
+  });
+  // New content, not animation: a carousel restyles itself forever.
+  observer.observe(document.documentElement, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributeFilter: ["src", "srcset"],
+  });
+  const placeholder =
+    /(^|[\s_-])(skeleton|shimmer|spinner|loader|loading|placeholder|pulse)([\s_-]|$)/i;
+  const onScreen = (element: Element) => {
+    const box = element.getBoundingClientRect();
+    if (box.width < 4 || box.height < 4) return false;
+    if (box.bottom < 0 || box.top > Math.max(window.innerHeight, areaHeight))
+      return false;
+    const style = getComputedStyle(element);
+    return (
+      style.visibility !== "hidden" &&
+      style.display !== "none" &&
+      Number(style.opacity) > 0.05
+    );
+  };
+  const stillLoading = () => {
+    for (const element of document.querySelectorAll("body *")) {
+      const name = `${typeof element.className === "string" ? element.className : ""} ${element.id}`;
+      if (
+        (placeholder.test(name) ||
+          element.getAttribute("aria-busy") === "true") &&
+        onScreen(element)
+      )
+        return true;
+    }
+    for (const image of document.images)
+      if (image.getAttribute("src") && !image.complete && onScreen(image))
+        return true;
+    return false;
+  };
+  try {
+    while (performance.now() < deadline) {
+      if (!stillLoading() && performance.now() - lastChange >= quietMs) return;
+      await pause(150);
+    }
+  } finally {
+    observer.disconnect();
+  }
+}
+
+/** Waits for the page to finish drawing what is on screen; see `settleInPage`. */
+async function waitForContent(
+  page: Page,
+  { maxMs = CONTENT_WAIT_MS, areaHeight = 0 } = {},
+): Promise<void> {
+  const deadline = Date.now() + maxMs;
+  // A page that sends itself on (studio.nmkr.io to its sign-in) ends the
+  // wait with it: the new page is waited for and settled instead, since a
+  // shot taken between the two is blank.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const left = deadline - Date.now();
+    if (left <= 0) return;
+    const navigated = await page
+      .evaluate(settleInPage, left, QUIET_MS, areaHeight)
+      .then(
+        () => false,
+        (error: unknown) =>
+          error instanceof Error &&
+          /context was destroyed|navigat/i.test(error.message),
+      );
+    if (!navigated) return;
+    await page
+      .waitForFunction('document.readyState === "complete"', {
+        timeout: Math.max(1, deadline - Date.now()),
+      })
+      .catch(() => undefined);
+  }
+}
+
 /** The page from the top down to `maxHeight`, lazy content already loaded. */
 async function fullPageShot(
   page: Page,
@@ -824,12 +954,13 @@ async function fullPageShot(
       window.scrollTo(0, 0);
       return document.documentElement.scrollHeight;
     });
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    const shotHeight = Math.min(pageHeight, maxHeight);
+    await waitForContent(page, { areaHeight: shotHeight });
     return Buffer.from(
       await page.screenshot({
         type: "jpeg",
         quality: JPEG_QUALITY,
-        clip: { x: 0, y: 0, width, height: Math.min(pageHeight, maxHeight) },
+        clip: { x: 0, y: 0, width, height: shotHeight },
       }),
     );
   } catch {
@@ -943,6 +1074,8 @@ interface SectionBox {
 const MIN_SECTION_HEIGHT = 220;
 /** How long a section gets to finish fading in before its screenshot. */
 const SECTION_SETTLE_MS = 600;
+/** The longest a section waits for its content, on top of the page's own wait. */
+const SECTION_CONTENT_WAIT_MS = 3_000;
 /** A JPEG this small for its size is an empty block. */
 const MIN_BYTES_PER_PIXEL = 0.012;
 
@@ -982,6 +1115,7 @@ async function pageSections(page: Page, limit: number): Promise<SiteSection[]> {
         box.height,
       );
       await new Promise((resolve) => setTimeout(resolve, SECTION_SETTLE_MS));
+      await waitForContent(page, { maxMs: SECTION_CONTENT_WAIT_MS });
       const screenshot = Buffer.from(
         await page.screenshot({
           type: "jpeg",
