@@ -151,6 +151,7 @@ import {
 import { expectCoreLog } from "@/test/core-log";
 import {
   autoScheduleCmoCommercial,
+  commercialAutoScheduledAt,
   listCmoCommercials,
   reviewAndScheduleCmoCommercial,
   scheduleCmoCommercial,
@@ -320,7 +321,7 @@ describe("weekly commercial retry", () => {
     },
   };
 
-  it("uses the saved brief and weekly reserve, then schedules the replacement in the same slot on connected strategy channels", async () => {
+  it("uses the saved brief and weekly reserve, then schedules the replacement from the next day on connected strategy channels", async () => {
     projectImageJobFindFirst.mockResolvedValueOnce(failed);
     createCommercialVideoJob.mockResolvedValueOnce({
       id: JOB_ID_2,
@@ -376,7 +377,7 @@ describe("weekly commercial retry", () => {
       expect.objectContaining({
         socialConnectionId: "conn-x",
         commercialJobId: JOB_ID_2,
-        scheduledAt: new Date("2026-12-09T09:00:00Z"),
+        scheduledAt: new Date("2026-12-10T10:00:00Z"),
         media: [expect.objectContaining({ kind: "video" })],
       }),
       mockTx,
@@ -1028,6 +1029,28 @@ describe("scheduleCmoCommercial", () => {
   });
 });
 
+describe("commercialAutoScheduledAt", () => {
+  it("posts on a future slot at 10:00 local and never on the day it is made", () => {
+    const now = new Date("2026-12-20T06:15:00.000Z");
+    expect(
+      commercialAutoScheduledAt("2026-12-24", now, "Europe/Berlin"),
+    ).toEqual(new Date("2026-12-24T09:00:00.000Z"));
+    expect(
+      commercialAutoScheduledAt("2026-12-14", now, "Europe/Berlin"),
+    ).toEqual(new Date("2026-12-21T09:00:00.000Z"));
+    expect(
+      commercialAutoScheduledAt(
+        "2026-12-20",
+        new Date("2026-12-20T03:00:00.000Z"),
+        "America/Los_Angeles",
+      ),
+    ).toEqual(new Date("2026-12-20T18:00:00.000Z"));
+    expect(commercialAutoScheduledAt("2026-12-20", now)).toEqual(
+      new Date("2026-12-21T10:00:00.000Z"),
+    );
+  });
+});
+
 describe("autoScheduleCmoCommercial", () => {
   const succeededJob = {
     id: JOB_ID_1,
@@ -1087,8 +1110,9 @@ describe("autoScheduleCmoCommercial", () => {
       },
     ]);
 
-    const now = new Date("2026-12-14T11:00:00.000Z"); // past 09:00 UTC slot -> schedules at now + 30m
-    const expectedAt = new Date("2026-12-14T11:30:00.000Z");
+    // The slot day is today: the film waits for tomorrow, 10:00 in Berlin.
+    const now = new Date("2026-12-14T11:00:00.000Z");
+    const expectedAt = new Date("2026-12-15T09:00:00.000Z");
     const result = await autoScheduleCmoCommercial({
       jobId: JOB_ID_1,
       projectId: "proj-1",
