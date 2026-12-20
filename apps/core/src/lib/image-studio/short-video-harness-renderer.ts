@@ -701,6 +701,21 @@ function subtitlePanelBackground(accent: string): string {
   return `linear-gradient(180deg,rgba(8,10,14,0) 0%,rgba(8,10,14,0) 71%,${accent} 71%,${accent} 71.3%,color-mix(in srgb,${accent} 14%,#0b0d12) 71.3%,color-mix(in srgb,${accent} 14%,#0b0d12) 100%)`;
 }
 
+/** The subtitle panel alone, as a transparent full-frame PNG to lay over a page or product video. */
+async function renderSubtitlePanel(
+  renderer: CreativeRenderer,
+  accent: string,
+): Promise<Buffer> {
+  const rendered = await renderer.render({
+    width: SHORT_VIDEO_WIDTH,
+    height: SHORT_VIDEO_HEIGHT,
+    html: `<!doctype html><html><body style="margin:0;width:${SHORT_VIDEO_WIDTH}px;height:${SHORT_VIDEO_HEIGHT}px;background:${subtitlePanelBackground(accent)};"></body></html>`,
+    assets: {},
+    transparent: true,
+  });
+  return rendered.png;
+}
+
 /**
  * Renders a crisp 1080x1920 safe-zone editorial overlay PNG with transparent
  * background above a bottom-weighted editorial gradient scrim, leaving Reels
@@ -1493,13 +1508,33 @@ export async function renderShortVideoBeats(
         }
         const sourceVideoPath = path.join(workDir, `src-${index + 1}.mp4`);
         await writeFile(sourceVideoPath, videoBytes);
+        // The brand's own product footage is full of its own words: without
+        // the phone page's panel the subtitles sat on them and reviews failed
+        // the video for it.
+        let videoOverlayPath = overlayPath;
+        if (input.subtitles !== false) {
+          const panel = await renderSubtitlePanel(input.renderer, accent);
+          videoOverlayPath = path.join(
+            workDir,
+            `beat-${index + 1}-video-panel.png`,
+          );
+          await writeFile(
+            videoOverlayPath,
+            overlayPath
+              ? await sharp(panel)
+                  .composite([{ input: await readFile(overlayPath) }])
+                  .png()
+                  .toBuffer()
+              : panel,
+          );
+        }
         await renderWebsiteVideoClip({
           workDir,
           sourceVideoPath,
           outputPath: clipPath,
           startSec: beat.clipStartSec ?? 0,
           durationSec,
-          overlayPath,
+          overlayPath: videoOverlayPath,
         });
       } else if (beat.kind === "studio_scene") {
         const model = beat.studioModel ?? "mai-image-2-7";
@@ -1610,19 +1645,14 @@ export async function renderShortVideoBeats(
           }
           if (!mobileOverlayPath && input.subtitles !== false) {
             // A panel in the brand's own dark under the page for the subtitles: laid over the page they sit on its own words, and a fade reads as the page cut off.
-            const scrimHtml = `<!doctype html><html><body style="margin:0;width:${SHORT_VIDEO_WIDTH}px;height:${SHORT_VIDEO_HEIGHT}px;background:${subtitlePanelBackground(accent)};"></body></html>`;
-            const scrimRendered = await input.renderer.render({
-              width: SHORT_VIDEO_WIDTH,
-              height: SHORT_VIDEO_HEIGHT,
-              html: scrimHtml,
-              assets: {},
-              transparent: true,
-            });
             mobileOverlayPath = path.join(
               workDir,
               `beat-${index + 1}-mobile-scrim.png`,
             );
-            await writeFile(mobileOverlayPath, scrimRendered.png);
+            await writeFile(
+              mobileOverlayPath,
+              await renderSubtitlePanel(input.renderer, accent),
+            );
           }
           if (pageTopInset > 0) {
             // The page starts under the words' band instead of behind it: a box over the page's headline cut it into fragments.
