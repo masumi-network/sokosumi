@@ -102,6 +102,12 @@ export const LIMITS = {
    */
   CMO_SHORT_VIDEO_HARNESS_RUNS_PER_INSTANCE: 2,
   /**
+   * Short Video Harness runs one Project may have going at once. One a sync
+   * made NMKR's week of 19 videos take over three hours (2026-12-20): a run
+   * takes 4 to 10 minutes and the next waited for the following sync.
+   */
+  CMO_SHORT_VIDEO_HARNESS_RUNS_PER_PROJECT: 2,
+  /**
    * Max serialized local-Chromium creative harness jobs started within a single
    * serverless invocation chain (when `CMO_CREATIVE_RENDER_SNAPSHOT_ID` is unset)
    * so `waitUntil` nudges never outlive Vercel's 300s `maxDuration`.

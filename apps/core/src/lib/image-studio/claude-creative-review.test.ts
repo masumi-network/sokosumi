@@ -155,7 +155,11 @@ describe("claude-creative-review", () => {
       brandName: "Acme",
       channel: "x",
     });
-    expect(generateTextMock.mock.calls.at(-1)?.[0].output).toBeDefined();
+    const request = generateTextMock.mock.calls.at(-1)?.[0];
+    expect(request.output).toBeDefined();
+    // Thinking shares the output cap: 1,200 tokens cut verdicts off.
+    expect(request.maxOutputTokens).toBe(4_000);
+    expect(request.providerOptions.anthropic).toEqual({ effort: "low" });
     expect(out.craftScore).toBe(10);
     expect(out.pass).toBe(true);
   });
