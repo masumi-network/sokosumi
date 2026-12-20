@@ -37,42 +37,23 @@ export type X402AgentPaymentSourceRow = Pick<
 };
 
 /**
- * Distinct pricing misconfigurations already reported to Sentry this process.
+ * Pricing misconfigurations already reported to Sentry by this process.
  *
- * The gates below run on every request-serving listing GET and again on every
- * pay attempt, so an unthrottled capture would let any authenticated caller
- * convert ONE lingering operator error into per-request Sentry volume
- * (`limit=100`, looped) — burning quota and drowning real alerts. The
- * misconfiguration is deployment STATE, not a request event: once per process
- * per distinct error is the signal's whole information content. A process
- * restart re-reports, which is the desired refresh cadence.
- *
- * Keys are error name + message (bounded: the duplicate-CreditCost message
- * carries a canonical CAIP-19 unit; the name keeps two different error
- * classes with one coincidental message from suppressing each other). The
- * cap guards the set against a pathological error source; overflowing it
- * clears the set — mirroring `reportUnknownPurchaseValue` — which costs at
- * most one repeated report per cycle instead of unbounded per-request volume
- * for every error past the cap.
+ * The gates run on every listing GET and pay attempt, so an unthrottled capture
+ * would let any authenticated caller turn one operator error into per-request
+ * Sentry volume. Keys are error name + message, so two error classes with one
+ * message do not suppress each other. A full set is cleared, not left to report
+ * every later error on every request.
  */
 const REPORTED_PRICING_MISCONFIGURATION_CAP = 100;
 const reportedPricingMisconfigurations = new Set<string>();
-// The outer catch cannot trust key derivation for the values that land in it,
-// so it throttles with this single flag instead of the set: one capture per
-// process for ALL hostile values combined. Without it, a persistent hostile
-// thrower would re-open the exact per-request Sentry volume the set above
-// exists to close (its own header doc names the scenario).
+// One capture per process for all values that defeat key derivation: without a
+// flag they would reopen the per-request Sentry volume.
 let hasReportedHostileClassifierFailure = false;
 
 /**
- * Best-effort dedupe key. BOTH arms can throw for hostile-enough values —
- * `String(error)` on a ToPrimitive failure, the Error arm on a throwing
- * `name`/`message` accessor — so the whole derivation is guarded, and even
- * the fallback is not airtight (Object.prototype.toString reads
- * Symbol.toStringTag, which a Proxy can poison): the caller's outer catch is
- * the actual never-throw floor. Everything the fallback catches shares the
- * one `[object …]` key; acceptable: no current thrower produces such values,
- * and colliding exotics still capture once.
+ * Best-effort dedupe key. Even the fallback can throw (a Proxy can poison
+ * Symbol.toStringTag): the caller's outer catch is the never-throw floor.
  */
 function toPricingMisconfigurationKey(error: unknown): string {
   try {
@@ -89,15 +70,9 @@ function toPricingMisconfigurationKey(error: unknown): string {
  * Classifies a `calculateCentsFromX402Amount` throw and reports
  * misconfigurations to Sentry (once per process per distinct error).
  *
- * Returns `false` only for the helper's own 422s — unpriced asset,
- * non-positive CreditCost row, bad legacy amounts — which the pay endpoint
- * enforces identically pre-charge. EVERYTHING else returns `true`: today that
- * is the duplicate-CreditCost 500, but the branch is deliberately the ELSE
- * arm rather than an `instanceof`+status allowlist of one, so a future
- * programming error in the pricing helper (a TypeError, an HTTPException from
- * a dual-loaded hono) surfaces as misconfiguration instead of silently
- * dropping agents as "unpriced" — the exact swallow this helper exists to
- * close.
+ * Returns `false` only for the helper's own 422s, which the pay endpoint
+ * enforces identically pre-charge. Everything else returns `true`, so an
+ * unforeseen error surfaces instead of silently dropping agents as "unpriced".
  */
 export function reportX402PricingMisconfiguration(error: unknown): boolean {
   try {
@@ -117,16 +92,9 @@ export function reportX402PricingMisconfiguration(error: unknown): boolean {
     }
     return true;
   } catch {
-    // THE never-throw floor. The guarded key derivation is not enough on its
-    // own: the `error.status` read above runs before it and a hostile
-    // accessor there would throw, and even the derivation's own fallback
-    // reads Symbol.toStringTag, which a Proxy get-trap can poison. Anything
-    // that hostile is by definition not a known 422, so classify it as
-    // misconfiguration. Capture is throttled by the module flag, not the
-    // set — key derivation is exactly what failed — so all hostile values
-    // share one capture per process; distinct-per-key reporting is
-    // deliberately given up to keep the volume bound. Give even the capture
-    // no way to take the listing down.
+    // Never-throw floor: the `error.status` read and the key derivation can both
+    // throw on a hostile value. Such a value is not a known 422, so it counts
+    // as misconfiguration.
     if (!hasReportedHostileClassifierFailure) {
       hasReportedHostileClassifierFailure = true;
       try {
@@ -140,35 +108,18 @@ export function reportX402PricingMisconfiguration(error: unknown): boolean {
 }
 
 /**
- * The identity gates every advertised x402 source must pass before either
- * builder advertises it — ONE implementation on purpose: the fixed and
- * dynamic builders both feed the pay endpoint's source matching, so a gate
- * fixed in one copy but not the other would let listing and pay drift apart
- * per pricing type.
+ * The identity gates every advertised x402 source must pass. Shared by the fixed
+ * and dynamic builders, which both feed the pay endpoint's source matching, so
+ * listing and pay cannot drift apart per pricing type.
  *
- * Scheme: `scheme` decides WHAT the payer signs, and the registry mirrors it
- * verbatim into a nullable column (`AgentPaymentSource.scheme`) — a Bazaar
- * entry writes `"exact"`, a Cardano or pre-x402 entry writes null (those are
- * filtered out before these gates; non-x402 rails are excluded per spec).
- * The allowlist is the SAME `X402_SUPPORTED_SCHEMES` the 402 parser and
- * settlement enforce, matched case-insensitively because registry text is
- * capitalized (`"Exact"`) while the wire value is lowercase. The pay-side
- * `sourceIdentityMatches` compares the demand's scheme against the source's
- * directly, so growing this allowlist cannot let a demand for one scheme
- * match a source registered for another.
+ * Scheme: matched case-insensitively because registry text is capitalized
+ * (`"Exact"`) while the wire value is lowercase. Non-x402 rails write null.
  *
- * `payTo`: the pay endpoint's `payTo` comes out of an
- * EVM_ADDRESS_PATTERN-validated 402, so a recipient that is not an EVM
- * address can never be matched: listing it advertises a demand the pay
- * endpoint is guaranteed to reject after the coworker already called the
- * agent. Mixed case is accepted — the registry serves checksummed addresses
- * and only the dedupe key case-folds.
+ * `payTo`: the pay endpoint only accepts an EVM_ADDRESS_PATTERN-validated 402,
+ * so any other recipient could never be matched.
  *
- * The sibling registry columns `chain` and `paymentSourceType` are
- * deliberately NOT gated: both are free-form registry text with no fixed
- * vocabulary for EVM rails, so any predicate over them would be a guess. The
- * chain a payment settles on is pinned by the CAIP-2 `network` allowlist,
- * which is authoritative and checked here.
+ * `chain` and `paymentSourceType` are deliberately not gated: both are free-form
+ * registry text. The CAIP-2 `network` allowlist is what pins the chain.
  */
 function gateX402SourceIdentity(
   source: X402AgentPaymentSourceRow,
@@ -198,56 +149,32 @@ function gateX402SourceIdentity(
 }
 
 /**
- * Why an agent was not advertised. Carried out of the gate loop so the route
- * can report WHICH gate emptied a listing — "nothing registered", "nothing
- * priced", and "everything failed the network gate" are indistinguishable
- * from an empty array alone. Also carries the ONE non-drop tally
- * (`unpriced_dynamic_preview`) so the route's single per-request pipeline can
- * log that state too.
+ * Why an agent was not advertised, so the route can report which gate emptied a
+ * listing. Also carries the one non-drop tally, `unpriced_dynamic_preview`.
  */
 export type X402ListingDropReason =
-  /** Type-specific discovery endpoint is absent, malformed, or non-HTTP(S). */
   | "invalid_discovery_url"
-  /** The agent registered no payment source at all. */
   | "no_payment_source"
-  /** A source is FREE/DYNAMIC/UNKNOWN priced — no price to verify against. */
   | "pricing_not_fixed"
-  /** A preview source is not DYNAMIC priced. */
   | "pricing_not_dynamic"
-  /** A source records no `payTo` recipient. */
   | "missing_pay_to"
-  /** A source's `payTo` is not a well-formed EVM address. */
   | "malformed_pay_to"
-  /** A source advertises a scheme other than x402 `exact`. */
   | "unsupported_scheme"
-  /** A source's CAIP-2 network is outside this environment's allowlist. */
   | "network_not_allowed"
-  /** A FIXED source's amount rows are missing. */
   | "no_amount_rows"
-  /** An amount row has no recorded decimals. */
   | "missing_decimals"
-  /** The (network, asset) pair is not buy-side ready on the payment node. */
   | "not_buy_side_ready"
-  /** The asset has no positive CAIP-19 `CreditCost` row. */
   | "unpriced_asset"
   /**
-   * Multiple CreditCost rows normalize to one unit — an operator
-   * configuration error, not a missing price. Reported to Sentry when
-   * detected: adding another price row (the `unpriced_asset` remedy) makes
-   * this state WORSE, so it must never be tallied as unpriced.
+   * CreditCost rows collide on one normalized unit (operator error). Never
+   * tally as unpriced: adding another price row makes it worse.
    */
   | "pricing_misconfigured"
-  /** One (payTo, network, asset) triple is advertised at two prices. */
   | "conflicting_price"
   /**
-   * NOT a drop — the agent stays listed as a non-payable dynamic preview,
-   * but a source's network has buy-side-ready pairs, none is priced, and at
-   * least one lacks a positive CreditCost row (a sibling pair may instead be
-   * misconfigured — that signal is Sentry's, and the two are independent).
-   * Tallied because the state is otherwise silent: the same operator error
-   * on a fixed agent tallies as `unpriced_asset`, and the sync side records
-   * the pair READY — so without this, "all dynamic agents non-payable" has
-   * no surface naming the missing CreditCost row.
+   * Not a drop: the agent stays listed as a non-payable dynamic preview. A
+   * network has buy-side-ready pairs but none has a price. Without this tally a
+   * missing CreditCost row is silent for dynamic agents.
    */
   | "unpriced_dynamic_preview";
 
@@ -260,13 +187,8 @@ export type X402DynamicListingResult =
       status: "listed";
       isPayable: boolean;
       /**
-       * True when some source's non-payability is specifically "ready but
-       * unpriced": its network HAS buy-side-ready pairs, no probe succeeded,
-       * and at least one threw the pricing helper's own 422 (a sibling pair
-       * may additionally be misconfigured and have fired Sentry — the two
-       * signals are independent). Set only when that source ended
-       * non-payable, so `true` implies `isPayable: false`. The route tallies
-       * it as `unpriced_dynamic_preview` — see that reason's doc.
+       * True when a source is non-payable because its network has ready pairs
+       * but none is priced. Implies `isPayable: false`.
        */
       hasUnpricedReadyPair: boolean;
       paymentSources: X402DynamicAgentPaymentSource[];
@@ -304,25 +226,8 @@ export type X402AgentPricingListingResult =
  * Maps an x402 agent's registered payment sources to the listing response, or
  * reports why the agent must be dropped (PR1-SPEC §2, fail closed).
  *
- * Listed ⇒ payable is a per-AGENT promise: EVERY advertised source must pass
- * every gate, because the agent — not Soko — picks which source its 402
- * demands. A single unpayable source means a 402 the pay endpoint would have
- * to reject after the coworker already did the work of calling the agent, so
- * the agent is hidden instead:
- *
- * - the source advertises a fixed price (`FIXED` with at least one amount —
- *   Free/Dynamic/unknown pricing has no chargeable price to verify against),
- * - `payTo` is present and a well-formed EVM address (the pay endpoint
- *   verifies the 402's payTo against it),
- * - the scheme is x402 `exact` (see {@link X402_SUPPORTED_SCHEMES}),
- * - the CAIP-2 network is in the per-environment allowlist,
- * - the amount row records decimals at all (a registry sanity gate — the scale
- *   the charge actually uses comes from the ready pair, never from here),
- * - the (network, asset) pair is buy-side ready on the payment node, which is
- *   also where the advertised and charged `decimals` come from,
- * - the asset resolves to a positive CAIP-19 `CreditCost` row,
- * - no two amount rows advertise the same `(payTo, network, asset)` triple at
- *   different prices (see {@link toAdvertisedPriceKey}).
+ * Listed ⇒ payable is a per-agent promise: EVERY advertised source must pass
+ * every gate, because the agent, not Soko, picks which source its 402 demands.
  */
 export function buildX402AgentPaymentSources(
   paymentSources: readonly X402AgentPaymentSourceRow[],
@@ -333,11 +238,9 @@ export function buildX402AgentPaymentSources(
     return { status: "dropped", reason: "no_payment_source" };
   }
 
-  // Advertised entries keyed by (payTo, network, asset) — the triple the pay
-  // endpoint resolves a 402's demand against. Deduped agent-wide, not per
-  // source: the pay side scans sources in order and stops at the first with a
-  // matching asset, so a second source repeating the triple is the same
-  // ambiguity as a repeat inside one source.
+  // Keyed by the (payTo, network, asset) triple the pay endpoint resolves a
+  // demand against. Agent-wide: the pay side stops at the first source with a
+  // matching asset, so a repeat in a second source is just as ambiguous.
   const advertisedByTriple = new Map<string, X402FixedAgentPaymentSource>();
   const listed: X402FixedAgentPaymentSource[] = [];
   for (const source of paymentSources) {
@@ -355,19 +258,13 @@ export function buildX402AgentPaymentSources(
     }
     const { payTo, caip2Network } = identity;
     for (const amount of source.amounts) {
-      // Registry sanity ONLY — this value never reaches the charge or the
-      // advertised entry (see the ready pair's `decimals` below). A FIXED row
-      // that records no scale at all describes an amount nobody can interpret,
-      // which is a malformed registry entry rather than a priced one, so the
-      // agent still drops.
+      // Registry sanity only: an amount with no recorded scale is malformed. The
+      // value never reaches the charge (see `decimals` below).
       if (amount.decimals === null) {
         return { status: "dropped", reason: "missing_decimals" };
       }
-      // One canonical spelling per amount row, hoisted like `caip2Network`
-      // above and used by the gates AND the advertised entry alike. Ingestion
-      // keeps whatever the registry wrote, and each consumer canonicalizing
-      // separately is what let a padded unit pass every gate while deduping as
-      // a second asset — advertising one triple at two prices.
+      // One canonical spelling for gates, dedupe and the advertised entry: a
+      // padded unit must not count as a second asset.
       const asset = amount.unit.trim().toLowerCase();
       const readySource = findX402ReadySource(
         caip2Network,
@@ -377,33 +274,22 @@ export function buildX402AgentPaymentSources(
       if (!readySource) {
         return { status: "dropped", reason: "not_buy_side_ready" };
       }
-      // The node's `defaultAssetDecimals` for this pair, NEVER the agent's
-      // `amount.decimals`. The scale divides the charge, so an agent that
-      // registers 18 for a 6-decimals USDC would advertise — and be charged —
-      // 10^12 too little while Soko's managed wallet signs away the real
-      // token, and the pay endpoint's ceiling check cannot catch it because it
-      // compares the demand against that same agent-registered amount. The
-      // ready pair is the only copy of this number Soko did not get from the
-      // agent, and it already failed closed on anything unusable
-      // (`getX402ReadySources` re-validates it with `isUsableAssetDecimals`).
+      // The node's scale for this pair, NEVER the agent's `amount.decimals`. The
+      // scale divides the charge: an agent registering 18 for 6-decimals USDC
+      // would be charged 10^12 too little while Soko's wallet signs away the real
+      // token, and the pay ceiling compares against that same agent amount.
       const decimals = readySource.decimals;
       let cents: bigint;
       try {
-        // The ready pair travels as ONE argument: `findX402ReadySource` just
-        // matched it on (caip2Network, asset), so its identity and its scale
-        // provably describe the same asset. Passing them as loose scalars is
-        // what would let a future edit price one asset with another's scale.
+        // The ready pair travels as one argument so an asset cannot be priced
+        // with another's scale.
         cents = calculateCentsFromX402Amount(
           { pair: readySource, amount: amount.amount.toString() },
           context.creditCosts,
         );
       } catch (error) {
-        // Only the helper's own 422s mean "unpriced" (pre-charge 422s the pay
-        // endpoint enforces identically; bad legacy amounts land there too).
-        // Anything else is a misconfiguration the pay path cannot surface for
-        // fixed agents — its listing gate re-runs this very code — so this
-        // catch is the only place it can reach an operator. Report it (once
-        // per process) and drop under its own reason.
+        // Anything but the helper's own 422s is a misconfiguration. The pay path
+        // re-runs this code, so only this report reaches an operator.
         if (reportX402PricingMisconfiguration(error)) {
           return { status: "dropped", reason: "pricing_misconfigured" };
         }
@@ -424,22 +310,13 @@ export function buildX402AgentPaymentSources(
           alreadyAdvertised.amount !== advertised.amount ||
           alreadyAdvertised.decimals !== advertised.decimals
         ) {
-          // Two prices for one triple. The pay endpoint resolves the triple to
-          // exactly ONE amount row and rejects a demand above it, so which
-          // price is real depends on unordered row identity — listed would
-          // stop implying payable. Fail closed on the whole agent.
-          //
-          // Only `amount` can differ today: `decimals` now comes from the ready
-          // pair, which the triple's own (network, asset) selects, so two
-          // entries under one key always carry the same scale. The comparison
-          // stays because it guards the invariant rather than the current
-          // lookup — a scale that ever varied per row would be a second price.
+          // The pay endpoint resolves a triple to one amount row, so which of two
+          // prices applies would be arbitrary. Fail closed on the whole agent.
+          // `decimals` cannot differ today; the check guards the invariant.
           return { status: "dropped", reason: "conflicting_price" };
         }
-        // Ingestion permits duplicate units within one source's fixed amounts
-        // (agent-sync.projection zips decimals positionally). Rows that agree
-        // are one advertised price, not two — including rows whose REGISTRY
-        // decimals disagree, since that field no longer prices anything.
+        // Ingestion permits duplicate units within one source; rows that agree are
+        // one advertised price.
         continue;
       }
       advertisedByTriple.set(tripleKey, advertised);
@@ -479,13 +356,8 @@ export function buildX402DynamicAgentPaymentSources(
   }
 
   const listed: X402DynamicAgentPaymentSource[] = [];
-  // Mirrors the fixed builder's `advertisedByTriple`, minus the asset a
-  // dynamic source doesn't register: ingestion permits one registry entry to
-  // repeat a source at distinct sourceIndex values, and a repeat is one
-  // preview, not two. Skipped BEFORE the probe — the duplicate's probe
-  // outcome is identical by construction, so neither payability nor the
-  // unpriced flag can change. Only `payTo` needs the case-fold, for the same
-  // reason as `toAdvertisedPriceKey`.
+  // Ingestion permits repeating a source at distinct sourceIndex values; a
+  // repeat is one preview. `payTo` is case-folded as in `toAdvertisedPriceKey`.
   const advertisedByPair = new Set<string>();
   let isPayable = true;
   let hasUnpricedReadyPair = false;
@@ -500,24 +372,14 @@ export function buildX402DynamicAgentPaymentSources(
       continue;
     }
     advertisedByPair.add(pairKey);
-    // Probe EVERY matching pair, deliberately not `.some()`: a short-circuit
-    // at the first healthy pair would leave a misconfigured pair sorted after
-    // it unprobed — and this probe is that pair's only pre-pay signal (the
-    // pay path would first surface it as a 500 after the coworker already
-    // called the agent). Compose records one pair per chain today, so the
-    // exhaustive scan costs nothing extra; the once-per-process report dedupe
-    // bounds Sentry volume either way. Payability itself is unchanged: one
-    // healthy priced pair suffices, and a misconfigured pair reads as
-    // unpriced (fail closed) rather than payable.
+    // Probe every matching pair, not `.some()`: this probe is a misconfigured
+    // pair's only pre-pay signal. One healthy priced pair still makes the source
+    // payable.
     let hasPricedReadyAsset = false;
     let sawUnpricedReadyPair = false;
     for (const readySource of context.readySources) {
-      // Normalized like `findX402ReadySource` on the fixed path — the cache
-      // rows ARE canonical (getX402ReadySources lowercases on read), but a
-      // raw compare would make this probe the one consumer that silently
-      // depends on that, and a non-canonical row from any future context
-      // builder would skip a priced pair here while the fixed gate matched
-      // it — reopening the mixed-arm flag the comment below proves closed.
+      // Normalized like `findX402ReadySource`, so this probe cannot disagree
+      // with the fixed gate.
       if (readySource.caip2Network.trim().toLowerCase() !== caip2Network) {
         continue;
       }
@@ -528,11 +390,8 @@ export function buildX402DynamicAgentPaymentSources(
         );
         hasPricedReadyAsset = true;
       } catch (error) {
-        // Same classification as the fixed path; silently converting an
-        // operator error into `isPayable: false` would leave it with no loud
-        // surface at all. A plain 422 (ready but no positive CreditCost row)
-        // is not reported here — it feeds the per-source flag below and the
-        // route's `unpriced_dynamic_preview` tally instead.
+        // A plain 422 (no positive CreditCost row) is not reported; it feeds the
+        // route's `unpriced_dynamic_preview` tally.
         if (!reportX402PricingMisconfiguration(error)) {
           sawUnpricedReadyPair = true;
         }
@@ -630,14 +489,8 @@ export function buildX402AgentPricingListing(
     status: "listed",
     pricingType: "mixed",
     isPayable: dynamic.isPayable,
-    // Provably always false while the per-environment allowlist holds ONE
-    // network: reaching this arm means a fixed source listed, i.e. its asset
-    // is ready AND priced on the only network the dynamic sources can share —
-    // so their probe finds that priced pair and the flag stays down. It is
-    // propagated (not hardcoded false) so growing the allowlist cannot
-    // silently lose the tally for a mixed agent whose dynamic network is a
-    // DIFFERENT, unpriced chain; untestable until then for the same reason —
-    // whoever grows the allowlist adds that test.
+    // Always false while each environment allows one network. Propagated so a
+    // larger allowlist keeps the tally; whoever grows it adds that test.
     hasUnpricedReadyPair: dynamic.hasUnpricedReadyPair,
     paymentSources: [...fixed.paymentSources, ...dynamic.paymentSources],
   };
@@ -645,16 +498,10 @@ export function buildX402AgentPricingListing(
 
 /**
  * Identity of an advertised price: the `(payTo, network, asset)` triple a 402
- * demand is matched on. All three fields arrive canonical (trimmed, and
- * lowercase for network and asset), so the key only case-folds `payTo` — the
- * one field advertised in its registry spelling, because the registry serves
- * mixed-case checksummed EVM addresses and the pay side compares them
- * case-insensitively. Two spellings of one recipient are one recipient here.
- *
- * Canonicalizing at the assignment above rather than in this key is what keeps
- * the gates and the dedupe in agreement: a key that normalized more than the
- * advertised value would hide a padded asset that no 402 can ever match, and a
- * key that normalized less would let one triple be advertised twice.
+ * demand is matched on. Only `payTo` is case-folded here: it is advertised in
+ * its registry (checksummed) spelling and the pay side compares it
+ * case-insensitively. Normalizing more here than in the advertised value would
+ * let the gates and the dedupe disagree.
  */
 function toAdvertisedPriceKey(advertised: X402FixedAgentPaymentSource): string {
   return [

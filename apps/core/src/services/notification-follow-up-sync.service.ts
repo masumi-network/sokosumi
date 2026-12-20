@@ -28,132 +28,66 @@ const NOTIFICATION_FOLLOW_UP_DELAY_MS = 24 * 60 * 60 * 1000;
 /**
  * How far back of the day-old mark one run looks.
  *
- * The run is hourly, so a two-hour window reads each notification about twice
- * and survives one run that was late or never happened. The write is idempotent,
- * so reading one twice costs a query and changes nothing.
- *
- * Bounded on purpose. "Everything still unread after a day" grows without limit
- * and re-reads rows nobody will ever open. The price of the bound is that an
- * outage longer than the window loses the follow-ups inside it, which for a
- * reminder is the cheaper of the two failures.
+ * Two hours against an hourly run survives one late or missed run. Bounded so a
+ * run never re-reads every old unread row; an outage longer than the window
+ * loses those reminders.
  */
 const NOTIFICATION_FOLLOW_UP_WINDOW_MS = 2 * 60 * 60 * 1000;
 
 /**
- * How many notifications one read returns.
+ * Page size, not a cap on the run. Not measured.
  *
- * A page, not a cap on the run. The run pages through every eligible row,
- * oldest first, so a backlog larger than one read is no longer left behind by
- * a row count that had nothing to do with how much time the run had.
- *
- * This still does not promise every eligible row a reminder. The handler's
- * deadline ends a run wherever it falls, and what that costs depends on where
- * in the window the rows it did not reach sit. Consecutive windows overlap by
- * one hour, the newer half, so a row left behind in the newer half is read
- * again by the next run and a row left behind in the older half is not. The
- * run goes oldest first, so it reaches the older half first: losing those
- * takes a run too short to finish the oldest hour. `reachedEnd` on the result
- * says when the deadline ended a run, which is not the same as saying rows
- * were left: a run aborted before its first read reports it too.
- *
- * The deadline can land anywhere, page boundary or not, which is why it is
- * asked about per row and not only per page. The number below is the row cap
- * this used to have, kept as the page size because it was already far above
- * the rate this is expected to see. Nothing here was measured.
+ * The handler's deadline can end a run anywhere. Consecutive windows overlap by
+ * one hour, so an unreached row in the newer half is read again and one in the
+ * older half is lost. The run goes oldest first.
  */
 export const NOTIFICATION_FOLLOW_UP_PAGE_SIZE = 500;
 
 export interface SendFollowUpsOptions {
   now?: Date;
-  /**
-   * Ends the run wherever it has got to, the same as the deadline below.
-   *
-   * Asked before every read, before every row, and again after the reader's
-   * preferences come back. One that arrives before the first read therefore
-   * costs no query at all, and one that arrives mid-run costs only the row
-   * in hand.
-   */
+  /** Ends the run early, checked at the same places as `shouldContinue`. */
   abortSignal?: AbortSignal;
   /**
-   * Asked at the same three places as `abortSignal`: before every read,
-   * before every row, and again after the reader's preferences come back. A
-   * run therefore stops on the handler's deadline at a page boundary or
-   * inside one.
-   *
-   * With neither this nor `abortSignal`, a run reads every eligible row. That
-   * is bounded by the window rather than by anything here, so the cron route
-   * passes both.
+   * Asked before every read, before every row, and again after the reader's
+   * preferences come back. With neither this nor `abortSignal`, a run reads
+   * every eligible row.
    */
   shouldContinue?: () => boolean;
 }
 
 export interface SendFollowUpsResult {
   /**
-   * Notifications this run considered writing a follow-up for.
-   *
-   * Not the number of rows read. Each page reads one row past itself to learn
-   * whether another page follows, and that row is counted only once the page
-   * that handles it gets to it, which on a truncated run is never.
+   * Notifications this run considered writing a follow-up for. Not the number
+   * of rows read: each page reads one extra row.
    */
   examined: number;
   /**
-   * Follow-ups this run wrote and left standing. A reminder written for a
-   * message that was deleted before its email left is taken back, and is
-   * not counted here once its row is gone; one whose release failed, read
-   * or not, still stands and is counted.
+   * Follow-ups this run wrote and left standing. One taken back because its
+   * message was deleted is not counted once its row is gone.
    *
-   * Lower than `examined` without anything being wrong, and by more than one
-   * cause. Several rows about the same room or task on one day share one
-   * reminder, so all but the first are refused as duplicates. A source row
-   * also stays unread after its follow-up, so while it remains in the window a
-   * later run reads it again and is refused the same way. Readers who silenced
-   * the category are skipped before the write, and so is a row whose message
-   * parameters will not read. How much of the gap is any of those, against how
-   * much is failed writes, is not something this says: the failures are the
-   * ones in Sentry.
+   * Normally lower than `examined`: rows sharing a reference and day share one
+   * reminder, and silenced or unreadable rows are skipped. Failed writes are in
+   * Sentry.
    */
   sent: number;
   /**
-   * Reminder emails this run handed to Resend.
-   *
-   * Never higher than `sent`, because an email is built only for a follow-up
-   * that was actually written. Lower when readers have switched the email cell
-   * off, and lower when a chunk was refused: a refused chunk is reported to
-   * Sentry and counted nowhere, because nothing in it arrived.
-   *
-   * Handed over, not delivered. What Resend does with a batch afterwards is
-   * not something this run can see.
+   * Reminder emails Resend accepted (not necessarily delivered). A refused
+   * chunk is reported to Sentry and not counted.
    */
   emailed: number;
   /**
-   * Whether the run reached the end of the eligible rows.
-   *
-   * False when the deadline or an abort ended it first, including an abort
-   * that arrived before the first read, where nothing is known about who was
-   * waiting. Whether anything was lost depends on how far through the window
-   * the run got, which this does not say: it is the signal that the deadline,
-   * not the work, is deciding how much gets done.
-   *
-   * True does not mean nothing was lost. A row whose write throws is caught,
-   * reported to Sentry, and left out of `sent` while the run carries on to
-   * the end.
+   * False when the deadline or an abort ended the run first, even before the
+   * first read, so it does not imply rows were lost. True does not imply none
+   * were: a row whose write throws is skipped.
    */
   reachedEnd: boolean;
 }
 
-/**
- * The columns a follow-up is built from.
- *
- * Named once and used as the query's `select`, so the read asks for exactly
- * what is read and Prisma types `FollowUpSource` from the same list. The type
- * and the read cannot then drift apart, and neither can drift from the schema
- * without a type error.
- */
+/** The columns a follow-up is built from: both the `select` and the type. */
 const FOLLOW_UP_SOURCE_COLUMNS = {
   id: true,
-  // Two jobs. The next page continues after this row's position, and the
-  // position is (createdAt, id). It is also the day the follow-up's event id
-  // is scoped to, so that one room's reminder does not mute the room for good.
+  // Pages continue after (createdAt, id), and the day scopes the follow-up's
+  // event id so one reminder does not mute a room for good.
   createdAt: true,
   userId: true,
   kind: true,
@@ -168,22 +102,11 @@ type FollowUpSource = Prisma.NotificationGetPayload<{
 }>;
 
 /**
- * How many rows of this kind the reader still has unread in this room or
- * task.
+ * Unread rows like this one in its room or task, for the email to count them.
+ * Same message key only, and counted as of now: what the reader will find.
  *
- * The reminder is one per reference per day, so it already speaks for every
- * row it found. The email says so: one row is quoted, several are counted
- * (SOK-1142). Counted now rather than for the reminder's day, because the
- * sentence is about what is waiting, and what is waiting is what the reader
- * will find when they open it.
- *
- * Narrowed to the source row's own key, so a reminder about mentions counts
- * mentions. The room's other messages are not things waiting on the reader
- * and would inflate a sentence about what is.
- *
- * Never throws. The reminder is already written by the time this is asked,
- * and a failed count must cost the number rather than the email: null reads
- * as one, which is the sentence the email had before this existed.
+ * Never throws: the reminder is already written, so a failed count costs the
+ * number, not the email. null reads as one.
  */
 async function unreadRowsLike(source: FollowUpSource): Promise<null | number> {
   try {
@@ -208,27 +131,16 @@ async function unreadRowsLike(source: FollowUpSource): Promise<null | number> {
   }
 }
 
-/** Where a reminder email is sent, and who it greets. */
 interface FollowUpReader {
   email: string;
   name: null | string;
 }
 
 /**
- * Reads the reader an email is about to be addressed to, once per run.
+ * Reads the reader an email is addressed to, cached for the run, misses
+ * included. A separate read because `Notification` has no `user` relation.
  *
- * A separate read rather than a column on the notification, because
- * `Notification` carries a `userId` and no `user` relation: the model declares
- * no relation field, so a `select` naming one resolves to `never` rather than
- * to a row.
- *
- * Cached for the run, and only ever consulted for a reminder that is going to
- * be emailed. A reader with three rooms waiting costs one read, and a run
- * where nobody wants reminder emails costs none. The cache holds the misses
- * too, so a deleted account is not asked about once per row.
- *
- * Never throws. The follow-up notification is already written by the time this
- * is called, and a failed read must cost the email alone.
+ * Never throws: a failed read must cost the email alone.
  */
 function createReaderCache() {
   const readers = new Map<string, FollowUpReader | null>();
@@ -262,15 +174,7 @@ function createReaderCache() {
   };
 }
 
-/**
- * The follow-up this notification would be, or null when it is not one to send.
- *
- * A source key with no mapping is skipped rather than guessed at. The query
- * already asks only for mapped keys, so that half answers for the type rather
- * than for anything that path produces. A row whose message parameters will
- * not read is skipped for a reason that is not about types at all, and that
- * one does happen.
- */
+/** The follow-up this notification would be, or null when it is not one to send. */
 function toFollowUpInput(
   source: FollowUpSource,
 ): CreateNotificationInput | null {
@@ -280,17 +184,11 @@ function toFollowUpInput(
     return null;
   }
 
-  // The reminder says what the original said, so it carries what the original
-  // carried: the same parameters for the words, the same metadata for the
-  // destination.
+  // The reminder carries the original's parameters and metadata.
   //
-  // A row whose parameters will not read is skipped rather than reminded
-  // about without them. It used to be reminded about with an empty object, on
-  // the grounds that a reminder missing a name beats no reminder. That stopped
-  // being true when reminders started sharing one event id per room and day: a
-  // wordless reminder built from the oldest row would take the key, and the
-  // healthy rows behind it could no longer produce a correct one. The damaged
-  // row is already reported by `readNotificationRowJson`.
+  // Unreadable parameters skip the row: reminders share one event id per room
+  // and day, so a wordless one would take the key from healthy rows behind it.
+  // `readNotificationRowJson` reports the damage.
   const messageParams = readNotificationRowJson(
     source.messageParams,
     source.id,
@@ -300,10 +198,8 @@ function toFollowUpInput(
   if (!messageParams) {
     return null;
   }
-  // Metadata is not held to the same bar. It decides where the reminder opens
-  // rather than what it says, and a row that legitimately carries none is
-  // indistinguishable here from one whose metadata will not read, so refusing
-  // on it would refuse reminders that are fine.
+  // Metadata only decides where the reminder opens, and a row may have none, so
+  // it is not required.
   const metadata = source.metadata
     ? readNotificationRowJson(source.metadata, source.id, "metadata")
     : null;
@@ -319,25 +215,6 @@ function toFollowUpInput(
   };
 }
 
-/**
- * Hand a batch of reminder emails to Resend.
- *
- * Empties what it is given, so a caller can flush repeatedly through a run
- * without tracking what already went. Returns how many Resend accepted, and
- * how many written reminders it took back because their source was gone.
- *
- * Chunked here rather than handed over whole, even though `sendEmails` chunks
- * again inside. It throws on the first chunk Resend refuses and says nothing
- * about the rest, so one refusal in the middle of a page would both lose the
- * emails behind it and report the ones in front of it as unsent. The
- * follow-up rows are already written, and the next run refuses them as
- * duplicates, so those readers would never be mailed at all. Chunking here
- * costs one refused chunk instead.
- *
- * Never throws. A refused chunk goes to Sentry and the run carries on: it
- * must not cost the rest of the work or make it look like the reminders
- * themselves failed.
- */
 interface PendingFollowUpEmail {
   notificationId: string;
   email: SendEmailInput;
@@ -369,6 +246,17 @@ async function recordFollowUpEmails(
   );
 }
 
+/**
+ * Hands the pending reminder emails to Resend and empties the list. Returns how
+ * many were accepted, and how many reminders were taken back because their
+ * source was gone.
+ *
+ * Chunked here although `sendEmails` chunks too: it throws on the first refused
+ * chunk, and the written rows are refused as duplicates next run, so the
+ * readers behind it would never be mailed.
+ *
+ * Never throws: a refused chunk goes to Sentry and the run carries on.
+ */
 async function flushFollowUpEmails(
   pending: PendingFollowUpEmail[],
 ): Promise<{ accepted: number; dropped: number }> {
@@ -457,32 +345,14 @@ async function flushFollowUpEmails(
 /**
  * Say once more what nobody opened (SOK-916).
  *
- * A notification that waits on the reader and is still unread a day later gets
- * exactly one follow-up. Unread is the whole of the signal: opening the room,
- * the notification or the task all mark it read, so a row still unread is one
- * nothing has happened to.
+ * A notification still unread a day later gets one follow-up. Only rows
+ * delivered in the app are eligible, so silenced categories stay silent.
  *
- * Only rows that were delivered in the app are eligible. A notification the
- * reader's preferences silenced was stored with that decision on it, and
- * reminding someone of what they switched off would be the feature working
- * against them.
+ * One follow-up per thing per day: the event id derives from the reference and
+ * the day, so the notification table's uniqueness stops the second.
  *
- * One follow-up per thing per day. The event id is derived from what is being
- * reminded about and the day it arrived, rather than from the row that
- * triggered it, so the uniqueness the notification table already enforces is
- * what stops the second, and this needs no record of its own that a run
- * happened. Twenty unread mentions in one room are twenty rows and one
- * reminder; a mention in the same room next week is a reminder again.
- *
- * A row whose write throws costs that one reminder and nothing else: the run
- * carries on through the rest. The preference read sits inside the same try,
- * so it is covered too, but `resolveDelivery` answers with a fallback rather
- * than throwing, so everything Sentry reports from here is a failed write.
- * Failed reads are reported by that helper instead, under the error type
- * `notification-delivery-read`.
- *
- * Whether the next run finds that row again depends on where in the window it
- * sits: rows in the newer half are read again, rows in the older half are not.
+ * A row whose write throws costs that reminder only. It is read again only if
+ * it sits in the newer half of the window.
  */
 export async function sendFollowUps(
   options: SendFollowUpsOptions = {},
@@ -493,7 +363,6 @@ export async function sendFollowUps(
     waitedUntil.getTime() - NOTIFICATION_FOLLOW_UP_WINDOW_MS,
   );
 
-  /** Whether the handler has stopped wanting this run to do more work. */
   const outOfTime = () =>
     options.abortSignal?.aborted === true ||
     options.shouldContinue?.() === false;
@@ -504,15 +373,9 @@ export async function sendFollowUps(
   /** Reminder emails written this page, handed over when the page ends. */
   const pendingEmails: PendingFollowUpEmail[] = [];
   const readerFor = createReaderCache();
-  /** The last row this run finished, and where the next page starts after. */
   let after: { createdAt: Date; id: string } | undefined;
-  /** Whether the run ended before the eligible rows did. */
   let stopped = false;
 
-  // Every way out is a `break`, so the condition is not the thing that ends
-  // this. The flag carries the reason out instead: an inner `break` leaves
-  // only the page, and the guard after the page reads the flag to end the
-  // run as well. `reachedEnd` then reports it.
   while (true) {
     if (outOfTime()) {
       stopped = true;
@@ -527,27 +390,16 @@ export async function sendFollowUps(
         AND: [NON_PREPROD_NOTIFICATION_WHERE],
         messageKey: { in: [...FOLLOW_UP_SOURCE_MESSAGE_KEYS] },
         createdAt: {
-          // The first page opens at the window. Every later one opens at the
-          // instant the last page ended on, so a read that goes by `createdAt`
-          // can start there rather than at the window and walk over the rows
-          // already handled. Whether it does was not measured: no `EXPLAIN`
-          // was taken. The paging clause below decides either way; this only
-          // narrows where to start looking.
+          // Later pages start at the last page's instant; the OR below does the
+          // actual paging.
           ...(after === undefined
             ? { gt: windowOpened }
             : { gte: after.createdAt }),
           lte: waitedUntil,
         },
-        // Where the last page ended, said as a plain filter rather than
-        // Prisma's `cursor`. A follow-up leaves its source row unread, so the
-        // next page cannot be "whatever still matches" and has to continue
-        // from a position. `cursor` names that position by row id and the row
-        // has to still be there for the next page to start; the pair of values
-        // below is held in memory instead, so a row that goes away between two
-        // pages cannot lose the place. Whether `cursor` would in fact stumble
-        // there was not established: the Prisma documentation does not say
-        // whether the cursor row must still match `where`, and no test here
-        // pins it.
+        // A plain filter rather than Prisma's `cursor`: the position is held in
+        // memory, so a row removed between pages cannot lose the place. Source
+        // rows stay unread, so "whatever still matches" would not advance.
         ...(after === undefined
           ? {}
           : {
@@ -560,10 +412,8 @@ export async function sendFollowUps(
       // `createdAt` alone leaves the order of two rows in the same instant to
       // chance, and the filter above would then skip or repeat them.
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      // One more than the page, to learn whether another page exists without
-      // reading again. Without it a backlog that is an exact multiple of the
-      // page costs an extra turn of the loop, and a deadline landing on that
-      // turn reports a run that finished everything as one that ran out.
+      // One extra row tells whether another page exists, so a deadline cannot
+      // report a finished run as cut short.
       take: NOTIFICATION_FOLLOW_UP_PAGE_SIZE + 1,
     });
 
@@ -630,9 +480,7 @@ export async function sendFollowUps(
             ? { ...resolvedDelivery, email: false }
             : resolvedDelivery;
 
-        // Asked again. The read above is itself an await, so it can be the
-        // thing that crosses the deadline, and the check at the top of the
-        // loop answered for a moment that has passed.
+        // Asked again: the read above can cross the deadline.
         if (outOfTime()) {
           stopped = true;
           break;
@@ -654,9 +502,8 @@ export async function sendFollowUps(
           continue;
         }
 
-        // The answer above, not a second read. Between two reads the reader
-        // can switch the category off, and the write would then store a row
-        // nobody sees while this run counted a reminder as sent.
+        // The answer above, not a second read: a preference changed in between
+        // would store a hidden row and count it as sent.
         const { notification, created } = await createNotification(
           input,
           prisma,
@@ -669,10 +516,8 @@ export async function sendFollowUps(
 
         sent += 1;
 
-        // Only for a row this run actually wrote, which is what makes one
-        // email per reminder true. The uniqueness the notification table
-        // enforces already stops the second reminder, so it stops the second
-        // email too, with no second mechanism to keep in step.
+        // Only for a row this run wrote, so the table's uniqueness also means one
+        // email per reminder.
         if (!delivery.email) {
           continue;
         }
