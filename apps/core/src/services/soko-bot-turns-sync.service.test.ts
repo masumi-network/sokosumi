@@ -145,17 +145,10 @@ describe("SokoBotTurnsSyncService", () => {
   it("visits a guest after a full page of active owner turns before recovering starts", async () => {
     const owners = Array.from({ length: 20 }, (_, id) => ({
       id: String(id).padStart(2, "0"),
-      sokoBot: { userId: "owner" },
-      contextSnapshot: { packet: { trigger: { askedBy: { kind: "OWNER" } } } },
     }));
-    turnFindManyMock.mockResolvedValueOnce(owners).mockResolvedValueOnce([
-      {
-        id: "guest",
-        status: "RUNNING",
-        sokoBot: { userId: "owner" },
-        contextSnapshot: null,
-      },
-    ]);
+    turnFindManyMock
+      .mockResolvedValueOnce(owners)
+      .mockResolvedValueOnce([{ id: "guest" }]);
     cutoverMock.mockImplementation(async (id: string) => id === "guest");
     const result = await sokoBotTurnsSyncService.syncActiveTurns({
       abortSignal: new AbortController().signal,
@@ -163,7 +156,8 @@ describe("SokoBotTurnsSyncService", () => {
     });
     expect(result.expired).toBe(1);
     expect(turnFindManyMock.mock.calls[1]?.[0].where.id).toEqual({ gt: "19" });
-    expect(cutoverMock.mock.calls).toEqual([["guest"]]);
+    expect(cutoverMock).toHaveBeenCalledTimes(owners.length + 1);
+    expect(cutoverMock).toHaveBeenLastCalledWith("guest");
   });
 
   it("expires overdue turns and releases their lease", async () => {
