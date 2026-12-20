@@ -24,12 +24,12 @@ import {
 describe("claude-creative-review", () => {
   it("reviews non-English text in the strategy language", async () => {
     generateTextMock.mockResolvedValueOnce({
-      text: JSON.stringify({
+      output: {
         pass: true,
         craftScore: 9,
         summary: "Klar und prägnant.",
         findings: [],
-      }),
+      },
     });
     await reviewTextPieceWithClaude({
       caption: "Das erste Beispiel ist fertig.",
@@ -45,7 +45,7 @@ describe("claude-creative-review", () => {
 
   it("blocks pass on a still when Claude reports a p0 repetition finding", async () => {
     generateTextMock.mockResolvedValueOnce({
-      text: JSON.stringify({
+      output: {
         pass: true,
         craftScore: 6,
         summary: "Repeats the same 4-box flowchart as two recent posts.",
@@ -57,7 +57,7 @@ describe("claude-creative-review", () => {
             fix: "Re-art-direct with a tactile editorial photo metaphor.",
           },
         ],
-      }),
+      },
       providerMetadata: { gateway: { cost: "0.0055" } },
     });
 
@@ -77,12 +77,12 @@ describe("claude-creative-review", () => {
 
   it("passes a high-craft Reel when Claude approves with score >= 8", async () => {
     generateTextMock.mockResolvedValueOnce({
-      text: JSON.stringify({
+      output: {
         pass: true,
         craftScore: 9,
         summary: "Authentic UGC hook, legible mobile capture, clean captions.",
         findings: [],
-      }),
+      },
       providerMetadata: { gateway: { cost: "0.0061" } },
     });
 
@@ -112,7 +112,7 @@ describe("claude-creative-review", () => {
 
   it("checks short-video script clarity before TTS and rejects unexplained personas", async () => {
     generateTextMock.mockResolvedValueOnce({
-      text: JSON.stringify({
+      output: {
         pass: false,
         craftScore: 5,
         summary: "Voiceover drops an unexplained name.",
@@ -125,7 +125,7 @@ describe("claude-creative-review", () => {
             fix: "Introduce Valt or open directly on the wallet issue.",
           },
         ],
-      }),
+      },
       providerMetadata: { gateway: { cost: "0.0021" } },
     });
 
@@ -143,5 +143,20 @@ describe("claude-creative-review", () => {
     const prompt = generateTextMock.mock.calls.at(-1)?.[0].messages[0].content;
     expect(prompt).toContain("BEFORE voiceover synthesis");
     expect(prompt).toContain("Valt found a wallet issue");
+  });
+
+  it("asks for a structured verdict and keeps an out-of-range score in 1 to 10", async () => {
+    generateTextMock.mockResolvedValueOnce({
+      output: { pass: true, craftScore: 12, summary: "Sharp.", findings: [] },
+    });
+    const out = await reviewTextPieceWithClaude({
+      caption: "Ship it.",
+      brief: "Launch",
+      brandName: "Acme",
+      channel: "x",
+    });
+    expect(generateTextMock.mock.calls.at(-1)?.[0].output).toBeDefined();
+    expect(out.craftScore).toBe(10);
+    expect(out.pass).toBe(true);
   });
 });
