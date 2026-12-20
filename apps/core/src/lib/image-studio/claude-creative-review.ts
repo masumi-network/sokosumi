@@ -61,12 +61,24 @@ function extractGatewayCostUsd(providerMetadata: unknown): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 }
 
+/**
+ * Sonnet 5 thinks by default and its thinking counts against the output cap:
+ * on 2026-12-20 a 1,200-token cap went 856 tokens on thinking and cut the
+ * verdict off, so the review failed to parse on most short videos.
+ */
+const REVIEW_MAX_OUTPUT_TOKENS = 4_000;
+
 async function runClaudeReview(
   request: Parameters<typeof generateText>[0],
 ): Promise<ClaudeCreativeReviewResult> {
   const res = await generateText({
     ...request,
     telemetry: request.telemetry,
+    maxOutputTokens: REVIEW_MAX_OUTPUT_TOKENS,
+    providerOptions: {
+      ...request.providerOptions,
+      anthropic: { effort: "low" },
+    },
     output: Output.object({ schema: reviewOutputSchema }),
   });
   const output = res.output as z.infer<typeof reviewOutputSchema>;
@@ -186,7 +198,6 @@ export async function reviewStillOrCarouselWithClaude(input: {
   return runClaudeReview({
     ...req,
     telemetry: { functionId: "cmo-claude-creative-review-still" },
-    maxOutputTokens: 1_800,
     abortSignal: input.abortSignal,
     messages: [{ role: "user", content }],
   });
@@ -246,7 +257,6 @@ export async function reviewShortVideoScriptWithClaude(input: {
   return runClaudeReview({
     ...req,
     telemetry: { functionId: "cmo-claude-creative-review-short-script" },
-    maxOutputTokens: 900,
     abortSignal: input.abortSignal,
     messages: [{ role: "user", content: text }],
   });
@@ -308,7 +318,6 @@ export async function reviewShortVideoCreativeWithClaude(input: {
   return runClaudeReview({
     ...req,
     telemetry: { functionId: "cmo-claude-creative-review-reel" },
-    maxOutputTokens: 1_800,
     abortSignal: input.abortSignal,
     messages: [{ role: "user", content }],
   });
@@ -363,7 +372,6 @@ export async function reviewTextPieceWithClaude(input: {
   return runClaudeReview({
     ...req,
     telemetry: { functionId: "cmo-claude-creative-review-text" },
-    maxOutputTokens: 1_200,
     abortSignal: input.abortSignal,
     messages: [{ role: "user", content: text }],
   });

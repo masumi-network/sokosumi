@@ -3235,8 +3235,8 @@ export async function advanceCmoMedia(
       !(piece.feedCopy && !piece.draft?.trim() && feedTreatment(piece)),
   );
   const pieces = await withoutOutdatedPictures(context, ready);
-  // Soonest post first: capacity, above all one Short Video Harness job at a
-  // time, goes to what posts next. NMKR, 2026-12-18: videos for the 23rd and
+  // Soonest post first: capacity, above all the few Short Video Harness runs,
+  // goes to what posts next. NMKR, 2026-12-18: videos for the 23rd and
   // 25th were made while the 19th's still waited.
   const wanted = cmoSoonestFirst(
     pieces.filter(
@@ -3323,11 +3323,15 @@ export async function advanceCmoMedia(
   let harnessCapacity = chainExhausted
     ? 0
     : Math.max(0, maxConcurrentHarness - inFlightHarness);
-  // Short Video Harness runs FFmpeg inside the Core Lambda; cap to 1 per pass
-  // so two heavy video encodes never contend for Lambda RAM/CPU and OOM-kill.
+  // Short Video Harness runs FFmpeg inside the Core Lambda: the instance cap
+  // below keeps the encodes in one instance to what its memory holds.
   let shortVideoHarnessCapacity = chainExhausted
     ? 0
-    : Math.max(0, 1 - inFlightShortVideoHarness);
+    : Math.max(
+        0,
+        LIMITS.CMO_SHORT_VIDEO_HARNESS_RUNS_PER_PROJECT -
+          inFlightShortVideoHarness,
+      );
   if (isLocalHarness) {
     harnessCapacity = Math.min(
       harnessCapacity,

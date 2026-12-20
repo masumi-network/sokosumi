@@ -6276,6 +6276,29 @@ describe("a cmo-v11 picture", () => {
       expect(createShortVideoJob.mock.calls[0]![0]).toMatchObject({
         idempotencyKey: expect.stringContaining(":soonest:"),
       });
+
+      // Deployed, a sync starts a Project's next video beside it: one at a
+      // time made NMKR's week of videos take over three hours.
+      vi.clearAllMocks();
+      const envMod = await import("@/config/env");
+      const envSpy = vi.spyOn(envMod, "getEnv").mockReturnValue({
+        ...envMod.getEnv(),
+        CMO_CREATIVE_RENDER_SNAPSHOT_ID: "snap_creative_v1",
+      });
+      try {
+        await run({
+          startedAtMs: Date.now(),
+          localJobsStarted: 0,
+          lambdaBudgetMs: 680_000,
+        });
+      } finally {
+        envSpy.mockRestore();
+      }
+      expect(
+        createShortVideoJob.mock.calls.map(
+          ([job]) => job.idempotencyKey.split(":")[2],
+        ),
+      ).toEqual(["soonest", "later"]);
     });
 
     beforeEach(() => {
