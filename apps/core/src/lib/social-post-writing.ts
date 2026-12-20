@@ -333,6 +333,31 @@ const UNLINKED_SIGNUP_CTA_RE =
  * Flags a waitlist or free-signup pitch when neither the post nor firstComment
  * carries an approved destination URL.
  */
+const SALES_PITCH_RE =
+  /\b(?:see|check|view)\s+(?:our\s+|the\s+)?(?:[\p{L}\p{N}]+\s+)?pricing\b|\b(?:start|open|create|get)\s+(?:with\s+)?(?:a\s+)?free\s+(?:[\p{L}]+\s+){0,2}account\b|\bno\s+(?:monthly\s+)?subscription\b|\bsign\s+up\s+(?:for|today|now|free)\b|\bstart\s+(?:your\s+)?free\s+trial\b/iu;
+
+/**
+ * The sales pitch in a post that is not one of the month's offer pieces.
+ * NMKR's 2026-12-20 month closed 20 of its first 31 posts with "free
+ * account, no monthly subscription, see Studio pricing", which reads as a
+ * bot in a feed.
+ */
+export function offPlanPitchProblem(
+  text: string,
+  offerAction?: string | null,
+): string | null {
+  const action = offerAction?.trim() ?? "";
+  const pitch =
+    text.match(SALES_PITCH_RE)?.[0] ??
+    (action.split(/\s+/).length >= 3 &&
+    text.toLowerCase().includes(action.toLowerCase())
+      ? action
+      : null);
+  return pitch
+    ? `This is not an offer piece, so drop its sales pitch ("${pitch}"). One post a week per network carries the offer; the others end on their own point.`
+    : null;
+}
+
 export function unlinkedCtaProblem(input: {
   text: string;
   firstComment?: string | null;
@@ -347,6 +372,29 @@ export function unlinkedCtaProblem(input: {
   }
   if (!UNLINKED_SIGNUP_CTA_RE.test(input.text)) return null;
   return "it pitches joining a waitlist or claiming a free offer, but no approved destination URL or firstComment is attached; keep the post self-contained without an unlinked signup CTA";
+}
+
+/**
+ * Drops URLs with the words that led into them, so "See pricing at https://…"
+ * becomes "See pricing." rather than a sentence ending in "at" (NMKR,
+ * 2026-12-20).
+ */
+function withoutUrls(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => {
+      const endedWithUrl = /https?:\/\/\S+[ \t]*$/i.test(line);
+      const kept = line
+        .replace(
+          /[ \t]*(?:\b(?:at|here|via|on)\b[ \t]*)?[:→–—-]?[ \t]*https?:\/\/\S+/gi,
+          "",
+        )
+        .replace(/[ \t]+/g, " ")
+        .trimEnd();
+      return endedWithUrl && /[\p{L}\p{N}]$/u.test(kept) ? `${kept}.` : kept;
+    })
+    .join("\n")
+    .trim();
 }
 
 const YOUTUBE_TITLE_MIN = 40;
@@ -367,11 +415,7 @@ export function shortVideoCaption(
     .replace(HASHTAG, (tag) => (++tags <= MAX_HASHTAGS[provider] ? tag : ""))
     .trim();
   if (LINK_PENALTY.has(provider) || UNCLICKABLE_LINKS.has(provider)) {
-    text =
-      text
-        .replace(/https?:\/\/\S+/gi, "")
-        .replace(/[ \t]+/g, " ")
-        .trim() || hook;
+    text = withoutUrls(text) || hook;
   }
   if (
     provider === "youtube" &&
