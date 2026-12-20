@@ -19,6 +19,7 @@ import {
   EDITORIAL_GROUNDING,
   EDITORIAL_SLATE,
   FLAGSHIP_VISUALS,
+  MAIN_TOPICS_RULE,
   PILLAR_MIX,
 } from "../cmo-editorial-context";
 
@@ -314,7 +315,7 @@ You are NOT filling out a JSON form yet. Focus 100% on strategic clarity, positi
 Core principles:
 1. **Find the unfair wedge (Logo-Swap Test).** Never write a generic category plan that could belong to any competitor. Anchor the Core Thesis and positioning strictly in this business's own product mechanic, market wedge, pricing truth, category differentiation, or build-in-public narrative that ONLY this business can credibly own right now, NEVER around a single customer, client, or case study. Named customers and case studies belong inside the Social Proof pillar and example posts, never as the headline thesis of the whole brand's strategy.
 2. **Respect every Hard Owner Directive as an absolute constraint.** If the owner excluded specific networks or set paid ads to 0, honor it completely. Never smuggle excluded networks back into the plan.
-3. **Content pillars.** ${PILLAR_MIX}
+3. **Content pillars.** ${PILLAR_MIX} ${MAIN_TOPICS_RULE}
    Keep support/billing QA checklists in help docs. If Trend Radar supplies a relevant format, name the mechanic you will adapt.
 4. **Zero fictional props and zero invented facts.** Never invent a "fictional founder's planner", fake stats, fake URLs, or unverified claims. Every price, feature, metric, customer name, and URL must come strictly from the dossier. Where proof is thin, use real product walkthroughs, real site teardowns, or honest build-in-public documentation of the brand itself.
 5. **Real strategic trade-offs.** Choose ONE primary buyer segment and offer wedge for this 30-day window, and name 2 genuinely competing strategic paths (why each could win, and why we are betting on our wedge first).

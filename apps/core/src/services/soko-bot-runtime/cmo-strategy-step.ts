@@ -104,6 +104,7 @@ import {
   cmoPillarEvidence,
   EDITORIAL_GROUNDING,
   EDITORIAL_SLATE,
+  MAIN_TOPICS_RULE,
   PILLAR_MIX,
 } from "../cmo-editorial-context";
 import {
@@ -292,6 +293,7 @@ export function cmoStrategyStepSystem(
     `Answer with one ${ANSWER_TOOL} call. strategy holds everything your strategy skill and the brief ask you to save: every field of the plan and the example posts in calendar. Where they say to save with save_strategy, in parts or calls, put all of it in this one answer instead: Core saves it. toOwner is what you tell the owner afterwards, in their language: one or two sentences on what the strategy does first (for a change, one sentence on what changed). Never mention tools, saves, Core or checks.`,
     "Saving a strategy only writes planned calendar entries, never drafted posts or ads. In changes[], campaigns[].assets, and toOwner, describe added or edited calendar entries as planned entries, briefs, or proposed ads, never as created drafts or ad drafts.",
     PILLAR_MIX,
+    MAIN_TOPICS_RULE,
     PILLAR_EVIDENCE,
     EDITORIAL_SLATE,
     EDITORIAL_GROUNDING,
