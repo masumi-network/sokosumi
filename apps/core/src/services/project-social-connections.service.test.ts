@@ -1529,6 +1529,51 @@ describe("project social connections service", () => {
     expect(socialConnectionIntentDeleteMock).not.toHaveBeenCalled();
   });
 
+  it("reconnects the account when Connect signs in to one whose sign-in expired", async () => {
+    socialConnectionIntentFindUniqueMock.mockResolvedValue(
+      createIntent("connect"),
+    );
+    socialConnectionIntentFindUniqueInTransactionMock.mockResolvedValue(
+      createIntent("connect"),
+    );
+    socialConnectionFindFirstMock.mockResolvedValue({
+      ...socialConnection,
+      status: "reauthorization_required",
+    });
+    socialConnectionUpdateMock.mockResolvedValue({
+      ...socialConnection,
+      composioConnectedAccountId: CONNECTION_ID,
+      status: "active",
+    });
+    const { finalizeProjectSocialConnection } = await import(
+      "./project-social-connections.service"
+    );
+
+    await expect(
+      finalizeProjectSocialConnection({
+        projectId: PROJECT_ID,
+        workspaceId: WORKSPACE_ID,
+        userId: USER_ID,
+        connectionId: CONNECTION_ID,
+      }),
+    ).resolves.toMatchObject({ id: SOCIAL_CONNECTION_ID, status: "active" });
+
+    expect(socialConnectionCreateMock).not.toHaveBeenCalled();
+    expect(socialConnectionUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: SOCIAL_CONNECTION_ID },
+        data: expect.objectContaining({
+          composioConnectedAccountId: CONNECTION_ID,
+          status: "active",
+          activeExternalAccountKey: "x:123",
+        }),
+      }),
+    );
+    expect(socialConnectionAuditCreateMock).toHaveBeenCalledWith({
+      data: expect.objectContaining({ action: "reconnect" }),
+    });
+  });
+
   it("maps a finalization write race to a retryable conflict", async () => {
     socialConnectionIntentFindUniqueMock.mockResolvedValue(
       createIntent("connect"),

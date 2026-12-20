@@ -638,6 +638,7 @@ export async function finalizeProjectSocialConnection(
         throw notFound("Unknown or expired connection");
       }
       const key = activeExternalAccountKey(currentIntent.provider, identity.id);
+      let action = currentIntent.action;
       let target: ProjectSocialConnectionRecord | null = null;
       if (currentIntent.action !== "connect") {
         target = await tx.projectSocialConnection.findFirst({
@@ -683,7 +684,18 @@ export async function finalizeProjectSocialConnection(
             ...(target ? { NOT: { id: target.id } } : {}),
           },
         });
-        if (duplicate) {
+        // Connect on an account whose sign-in expired reconnects it: the app
+        // offers Connect there, and cmo.xyz's X stayed unconnectable,
+        // 2026-12-20, because the expired row kept the account's key.
+        if (
+          duplicate &&
+          currentIntent.action === "connect" &&
+          duplicate.provider === currentIntent.provider &&
+          duplicate.status === "reauthorization_required"
+        ) {
+          target = duplicate;
+          action = "reconnect";
+        } else if (duplicate) {
           throw conflict(
             "This social account is already connected to the Project",
           );
@@ -706,7 +718,7 @@ export async function finalizeProjectSocialConnection(
 
       let connection: ProjectSocialConnectionRecord;
       let retiredConnection: RetiredProjectSocialConnection | undefined;
-      if (currentIntent.action === "reconnect" && target) {
+      if (action === "reconnect" && target) {
         if (target.composioConnectedAccountId !== connectedAccountId) {
           const retirementAudit = await tx.projectSocialConnectionAudit.create({
             data: {
@@ -766,7 +778,7 @@ export async function finalizeProjectSocialConnection(
             connectedAt: now,
           },
         });
-        if (currentIntent.action === "replace" && target) {
+        if (action === "replace" && target) {
           await tx.socialPost.updateMany({
             where: {
               projectId: input.projectId,
@@ -812,7 +824,7 @@ export async function finalizeProjectSocialConnection(
       await tx.projectSocialConnectionAudit.create({
         data: {
           projectSocialConnectionId: connection.id,
-          action: currentIntent.action,
+          action,
           actorId: input.userId,
           externalAccountId: identity.id,
           externalHandle: identity.handle,
@@ -828,9 +840,7 @@ export async function finalizeProjectSocialConnection(
         // Only a reconnect overwrites the row's avatar. A replaced account's
         // row stays, and its old posts still show that avatar.
         replacedAvatarUrl:
-          currentIntent.action === "reconnect" &&
-          avatarUrl &&
-          target?.avatarUrl !== avatarUrl
+          action === "reconnect" && avatarUrl && target?.avatarUrl !== avatarUrl
             ? (target?.avatarUrl ?? null)
             : null,
       };
