@@ -21,6 +21,10 @@
             "values": ["<funded person's bot>", "0"]
           },
           {
+            "sql": "SELECT \"public\".\"soko_bot_context_snapshot\".\"id\", \"public\".\"soko_bot_context_snapshot\".\"packet\", \"public\".\"soko_bot_context_snapshot\".\"turnId\" FROM \"public\".\"soko_bot_context_snapshot\" WHERE \"public\".\"soko_bot_context_snapshot\".\"turnId\" = $1 OFFSET $2",
+            "values": ["<turn funded>", "0"]
+          },
+          {
             "sql": "SELECT \"public\".\"soko_bot_schedule_run\".\"id\", \"public\".\"soko_bot_schedule_run\".\"scheduleId\", \"public\".\"soko_bot_schedule_run\".\"status\"::text, \"public\".\"soko_bot_schedule_run\".\"attempt\", \"public\".\"soko_bot_schedule_run\".\"leaseToken\", \"public\".\"soko_bot_schedule_run\".\"turnId\" FROM \"public\".\"soko_bot_schedule_run\" WHERE \"public\".\"soko_bot_schedule_run\".\"turnId\" = $1 OFFSET $2",
             "values": ["<turn funded>", "0"]
           },
@@ -413,6 +417,10 @@
           {
             "sql": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"userId\" FROM \"public\".\"soko_bot\" WHERE \"public\".\"soko_bot\".\"id\" = $1 OFFSET $2",
             "values": ["<funded Organization's bot>", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"soko_bot_context_snapshot\".\"id\", \"public\".\"soko_bot_context_snapshot\".\"packet\", \"public\".\"soko_bot_context_snapshot\".\"turnId\" FROM \"public\".\"soko_bot_context_snapshot\" WHERE \"public\".\"soko_bot_context_snapshot\".\"turnId\" = $1 OFFSET $2",
+            "values": ["<turn Organization>", "0"]
           },
           {
             "sql": "SELECT \"public\".\"soko_bot_schedule_run\".\"id\", \"public\".\"soko_bot_schedule_run\".\"scheduleId\", \"public\".\"soko_bot_schedule_run\".\"status\"::text, \"public\".\"soko_bot_schedule_run\".\"attempt\", \"public\".\"soko_bot_schedule_run\".\"leaseToken\", \"public\".\"soko_bot_schedule_run\".\"turnId\" FROM \"public\".\"soko_bot_schedule_run\" WHERE \"public\".\"soko_bot_schedule_run\".\"turnId\" = $1 OFFSET $2",
@@ -930,6 +938,10 @@
             "values": ["<short person's bot>", "0"]
           },
           {
+            "sql": "SELECT \"public\".\"soko_bot_context_snapshot\".\"id\", \"public\".\"soko_bot_context_snapshot\".\"packet\", \"public\".\"soko_bot_context_snapshot\".\"turnId\" FROM \"public\".\"soko_bot_context_snapshot\" WHERE \"public\".\"soko_bot_context_snapshot\".\"turnId\" = $1 OFFSET $2",
+            "values": ["<turn partial>", "0"]
+          },
+          {
             "sql": "SELECT \"public\".\"soko_bot_schedule_run\".\"id\", \"public\".\"soko_bot_schedule_run\".\"scheduleId\", \"public\".\"soko_bot_schedule_run\".\"status\"::text, \"public\".\"soko_bot_schedule_run\".\"attempt\", \"public\".\"soko_bot_schedule_run\".\"leaseToken\", \"public\".\"soko_bot_schedule_run\".\"turnId\" FROM \"public\".\"soko_bot_schedule_run\" WHERE \"public\".\"soko_bot_schedule_run\".\"turnId\" = $1 OFFSET $2",
             "values": ["<turn partial>", "0"]
           },
@@ -1340,6 +1352,10 @@
             "values": ["<empty person's bot>", "0"]
           },
           {
+            "sql": "SELECT \"public\".\"soko_bot_context_snapshot\".\"id\", \"public\".\"soko_bot_context_snapshot\".\"packet\", \"public\".\"soko_bot_context_snapshot\".\"turnId\" FROM \"public\".\"soko_bot_context_snapshot\" WHERE \"public\".\"soko_bot_context_snapshot\".\"turnId\" = $1 OFFSET $2",
+            "values": ["<turn empty>", "0"]
+          },
+          {
             "sql": "SELECT \"public\".\"soko_bot_schedule_run\".\"id\", \"public\".\"soko_bot_schedule_run\".\"scheduleId\", \"public\".\"soko_bot_schedule_run\".\"status\"::text, \"public\".\"soko_bot_schedule_run\".\"attempt\", \"public\".\"soko_bot_schedule_run\".\"leaseToken\", \"public\".\"soko_bot_schedule_run\".\"turnId\" FROM \"public\".\"soko_bot_schedule_run\" WHERE \"public\".\"soko_bot_schedule_run\".\"turnId\" = $1 OFFSET $2",
             "values": ["<turn empty>", "0"]
           },
@@ -1623,6 +1639,10 @@
             "values": ["<drained person's bot>", "0"]
           },
           {
+            "sql": "SELECT \"public\".\"soko_bot_context_snapshot\".\"id\", \"public\".\"soko_bot_context_snapshot\".\"packet\", \"public\".\"soko_bot_context_snapshot\".\"turnId\" FROM \"public\".\"soko_bot_context_snapshot\" WHERE \"public\".\"soko_bot_context_snapshot\".\"turnId\" = $1 OFFSET $2",
+            "values": ["<turn drained>", "0"]
+          },
+          {
             "sql": "SELECT \"public\".\"soko_bot_schedule_run\".\"id\", \"public\".\"soko_bot_schedule_run\".\"scheduleId\", \"public\".\"soko_bot_schedule_run\".\"status\"::text, \"public\".\"soko_bot_schedule_run\".\"attempt\", \"public\".\"soko_bot_schedule_run\".\"leaseToken\", \"public\".\"soko_bot_schedule_run\".\"turnId\" FROM \"public\".\"soko_bot_schedule_run\" WHERE \"public\".\"soko_bot_schedule_run\".\"turnId\" = $1 OFFSET $2",
             "values": ["<turn drained>", "0"]
           },
@@ -1834,6 +1854,10 @@
           {
             "sql": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"userId\" FROM \"public\".\"soko_bot\" WHERE \"public\".\"soko_bot\".\"id\" = $1 OFFSET $2",
             "values": ["<rolled back person's bot>", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"soko_bot_context_snapshot\".\"id\", \"public\".\"soko_bot_context_snapshot\".\"packet\", \"public\".\"soko_bot_context_snapshot\".\"turnId\" FROM \"public\".\"soko_bot_context_snapshot\" WHERE \"public\".\"soko_bot_context_snapshot\".\"turnId\" = $1 OFFSET $2",
+            "values": ["<turn rolled back>", "0"]
           },
           {
             "sql": "SELECT \"public\".\"soko_bot_schedule_run\".\"id\", \"public\".\"soko_bot_schedule_run\".\"scheduleId\", \"public\".\"soko_bot_schedule_run\".\"status\"::text, \"public\".\"soko_bot_schedule_run\".\"attempt\", \"public\".\"soko_bot_schedule_run\".\"leaseToken\", \"public\".\"soko_bot_schedule_run\".\"turnId\" FROM \"public\".\"soko_bot_schedule_run\" WHERE \"public\".\"soko_bot_schedule_run\".\"turnId\" = $1 OFFSET $2",
@@ -2122,6 +2146,10 @@
           {
             "sql": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"userId\" FROM \"public\".\"soko_bot\" WHERE \"public\".\"soko_bot\".\"id\" = $1 OFFSET $2",
             "values": ["<Preprod person's bot>", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"soko_bot_context_snapshot\".\"id\", \"public\".\"soko_bot_context_snapshot\".\"packet\", \"public\".\"soko_bot_context_snapshot\".\"turnId\" FROM \"public\".\"soko_bot_context_snapshot\" WHERE \"public\".\"soko_bot_context_snapshot\".\"turnId\" = $1 OFFSET $2",
+            "values": ["<turn stale Preprod>", "0"]
           },
           {
             "sql": "SELECT \"public\".\"soko_bot_schedule_run\".\"id\", \"public\".\"soko_bot_schedule_run\".\"scheduleId\", \"public\".\"soko_bot_schedule_run\".\"status\"::text, \"public\".\"soko_bot_schedule_run\".\"attempt\", \"public\".\"soko_bot_schedule_run\".\"leaseToken\", \"public\".\"soko_bot_schedule_run\".\"turnId\" FROM \"public\".\"soko_bot_schedule_run\" WHERE \"public\".\"soko_bot_schedule_run\".\"turnId\" = $1 OFFSET $2",
@@ -2832,6 +2860,10 @@
             "values": ["<first holds's bot>", "0"]
           },
           {
+            "sql": "SELECT \"public\".\"soko_bot_context_snapshot\".\"id\", \"public\".\"soko_bot_context_snapshot\".\"packet\", \"public\".\"soko_bot_context_snapshot\".\"turnId\" FROM \"public\".\"soko_bot_context_snapshot\" WHERE \"public\".\"soko_bot_context_snapshot\".\"turnId\" = $1 OFFSET $2",
+            "values": ["<turn first holds 0>", "0"]
+          },
+          {
             "sql": "SELECT \"public\".\"soko_bot_schedule_run\".\"id\", \"public\".\"soko_bot_schedule_run\".\"scheduleId\", \"public\".\"soko_bot_schedule_run\".\"status\"::text, \"public\".\"soko_bot_schedule_run\".\"attempt\", \"public\".\"soko_bot_schedule_run\".\"leaseToken\", \"public\".\"soko_bot_schedule_run\".\"turnId\" FROM \"public\".\"soko_bot_schedule_run\" WHERE \"public\".\"soko_bot_schedule_run\".\"turnId\" = $1 OFFSET $2",
             "values": ["<turn first holds 0>", "0"]
           },
@@ -2895,6 +2927,10 @@
           {
             "sql": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"userId\" FROM \"public\".\"soko_bot\" WHERE \"public\".\"soko_bot\".\"id\" = $1 OFFSET $2",
             "values": ["<first holds's bot>", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"soko_bot_context_snapshot\".\"id\", \"public\".\"soko_bot_context_snapshot\".\"packet\", \"public\".\"soko_bot_context_snapshot\".\"turnId\" FROM \"public\".\"soko_bot_context_snapshot\" WHERE \"public\".\"soko_bot_context_snapshot\".\"turnId\" = $1 OFFSET $2",
+            "values": ["<turn first holds 1>", "0"]
           },
           {
             "sql": "SELECT \"public\".\"soko_bot_schedule_run\".\"id\", \"public\".\"soko_bot_schedule_run\".\"scheduleId\", \"public\".\"soko_bot_schedule_run\".\"status\"::text, \"public\".\"soko_bot_schedule_run\".\"attempt\", \"public\".\"soko_bot_schedule_run\".\"leaseToken\", \"public\".\"soko_bot_schedule_run\".\"turnId\" FROM \"public\".\"soko_bot_schedule_run\" WHERE \"public\".\"soko_bot_schedule_run\".\"turnId\" = $1 OFFSET $2",
@@ -3076,6 +3112,10 @@
           {
             "sql": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"userId\" FROM \"public\".\"soko_bot\" WHERE \"public\".\"soko_bot\".\"id\" = $1 OFFSET $2",
             "values": ["<first holds's bot>", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"soko_bot_context_snapshot\".\"id\", \"public\".\"soko_bot_context_snapshot\".\"packet\", \"public\".\"soko_bot_context_snapshot\".\"turnId\" FROM \"public\".\"soko_bot_context_snapshot\" WHERE \"public\".\"soko_bot_context_snapshot\".\"turnId\" = $1 OFFSET $2",
+            "values": ["<turn first holds 0>", "0"]
           },
           {
             "sql": "SELECT \"public\".\"soko_bot_schedule_run\".\"id\", \"public\".\"soko_bot_schedule_run\".\"scheduleId\", \"public\".\"soko_bot_schedule_run\".\"status\"::text, \"public\".\"soko_bot_schedule_run\".\"attempt\", \"public\".\"soko_bot_schedule_run\".\"leaseToken\", \"public\".\"soko_bot_schedule_run\".\"turnId\" FROM \"public\".\"soko_bot_schedule_run\" WHERE \"public\".\"soko_bot_schedule_run\".\"turnId\" = $1 OFFSET $2",
@@ -3574,6 +3614,10 @@
             "values": ["<second holds's bot>", "0"]
           },
           {
+            "sql": "SELECT \"public\".\"soko_bot_context_snapshot\".\"id\", \"public\".\"soko_bot_context_snapshot\".\"packet\", \"public\".\"soko_bot_context_snapshot\".\"turnId\" FROM \"public\".\"soko_bot_context_snapshot\" WHERE \"public\".\"soko_bot_context_snapshot\".\"turnId\" = $1 OFFSET $2",
+            "values": ["<turn second holds 1>", "0"]
+          },
+          {
             "sql": "SELECT \"public\".\"soko_bot_schedule_run\".\"id\", \"public\".\"soko_bot_schedule_run\".\"scheduleId\", \"public\".\"soko_bot_schedule_run\".\"status\"::text, \"public\".\"soko_bot_schedule_run\".\"attempt\", \"public\".\"soko_bot_schedule_run\".\"leaseToken\", \"public\".\"soko_bot_schedule_run\".\"turnId\" FROM \"public\".\"soko_bot_schedule_run\" WHERE \"public\".\"soko_bot_schedule_run\".\"turnId\" = $1 OFFSET $2",
             "values": ["<turn second holds 1>", "0"]
           },
@@ -3637,6 +3681,10 @@
           {
             "sql": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"userId\" FROM \"public\".\"soko_bot\" WHERE \"public\".\"soko_bot\".\"id\" = $1 OFFSET $2",
             "values": ["<second holds's bot>", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"soko_bot_context_snapshot\".\"id\", \"public\".\"soko_bot_context_snapshot\".\"packet\", \"public\".\"soko_bot_context_snapshot\".\"turnId\" FROM \"public\".\"soko_bot_context_snapshot\" WHERE \"public\".\"soko_bot_context_snapshot\".\"turnId\" = $1 OFFSET $2",
+            "values": ["<turn second holds 0>", "0"]
           },
           {
             "sql": "SELECT \"public\".\"soko_bot_schedule_run\".\"id\", \"public\".\"soko_bot_schedule_run\".\"scheduleId\", \"public\".\"soko_bot_schedule_run\".\"status\"::text, \"public\".\"soko_bot_schedule_run\".\"attempt\", \"public\".\"soko_bot_schedule_run\".\"leaseToken\", \"public\".\"soko_bot_schedule_run\".\"turnId\" FROM \"public\".\"soko_bot_schedule_run\" WHERE \"public\".\"soko_bot_schedule_run\".\"turnId\" = $1 OFFSET $2",
@@ -3818,6 +3866,10 @@
           {
             "sql": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"userId\" FROM \"public\".\"soko_bot\" WHERE \"public\".\"soko_bot\".\"id\" = $1 OFFSET $2",
             "values": ["<second holds's bot>", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"soko_bot_context_snapshot\".\"id\", \"public\".\"soko_bot_context_snapshot\".\"packet\", \"public\".\"soko_bot_context_snapshot\".\"turnId\" FROM \"public\".\"soko_bot_context_snapshot\" WHERE \"public\".\"soko_bot_context_snapshot\".\"turnId\" = $1 OFFSET $2",
+            "values": ["<turn second holds 1>", "0"]
           },
           {
             "sql": "SELECT \"public\".\"soko_bot_schedule_run\".\"id\", \"public\".\"soko_bot_schedule_run\".\"scheduleId\", \"public\".\"soko_bot_schedule_run\".\"status\"::text, \"public\".\"soko_bot_schedule_run\".\"attempt\", \"public\".\"soko_bot_schedule_run\".\"leaseToken\", \"public\".\"soko_bot_schedule_run\".\"turnId\" FROM \"public\".\"soko_bot_schedule_run\" WHERE \"public\".\"soko_bot_schedule_run\".\"turnId\" = $1 OFFSET $2",

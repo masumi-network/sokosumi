@@ -21,9 +21,13 @@ import {
   SokosumiJobStatus,
 } from "@sokosumi/utils";
 import { DAY_MS } from "@/config/constants";
-import { isGuestTurn, taskOwnerLabel } from "@/helpers/soko-bot-owner";
+import { isPersonalSokoBot } from "@/helpers/soko-bot-kind";
+import { taskOwnerLabel } from "@/helpers/soko-bot-owner";
 import { SETTLED_TASK_STATUSES } from "@/helpers/task-settled-statuses";
-import { sokoBotTurnReader } from "@/helpers/task-visibility";
+import {
+  readSokoBotPacketAudience,
+  sokoBotTurnReader,
+} from "@/helpers/task-visibility";
 import { searchForBot } from "@/lib/agent-catalog/bot";
 import { buildCreditsPayload } from "@/lib/credits/funding";
 import {
@@ -874,17 +878,23 @@ export function guestContextPacket(source: unknown): SokoBotContextPacket {
  * stored packet is more than the guest packet, so it ran with the owner's
  * tools and its answer and receipts may hold the owner's. Such a turn is
  * ended without a charge and its output is never delivered. Every turn is
- * written with its packet, so one without is no such turn.
+ * written with its packet, and the builder before the cutover always named
+ * the asker's role, so a guest here is a non-owner asker or a non-owner role:
+ * a packet without a role (hand-written, never built) is no such turn.
  */
-export function isPreCutoverGuestTurn(
-  turn: Parameters<typeof isGuestTurn>[0],
-): boolean {
+export function isPreCutoverGuestTurn(turn: {
+  askedByUserId: string | null;
+  sokoBot: { userId: string | null };
+  contextSnapshot: { packet: unknown } | null;
+}): boolean {
   const packet = turn.contextSnapshot?.packet as { hash?: unknown } | null;
-  return (
-    !!packet &&
-    isGuestTurn(turn) &&
-    packet.hash !== guestContextPacket(packet).hash
-  );
+  if (!packet || !isPersonalSokoBot(turn.sokoBot)) return false;
+  const role = readSokoBotPacketAudience(packet);
+  const guest =
+    (turn.askedByUserId !== null &&
+      turn.askedByUserId !== turn.sokoBot.userId) ||
+    (role !== undefined && role !== "OWNER");
+  return guest && packet.hash !== guestContextPacket(packet).hash;
 }
 
 /** {@link isPreCutoverGuestTurn} by id; false for no such turn. */
