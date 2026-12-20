@@ -57,9 +57,7 @@ import type {
   DeleteJobsByIdShareError,
   DeleteProjectsByIdAdsAccountsByAccountIdData,
   DeleteProjectsByIdAdsConnectionsByAdConnectionIdData,
-  DeleteProjectsByIdJobsByJobIdData,
   DeleteProjectsByIdSocialConnectionsByConnectionIdData,
-  DeleteProjectsByIdTasksByTaskIdData,
   DeleteTasksByIdShareError,
   DraftNewsletterIssueRequest,
   GetAgentsByIdJobsData,
@@ -98,7 +96,6 @@ import type {
   GetProjectsByIdSocialConnectionsByConnectionIdSuggestedTimesData,
   GetProjectsByIdSocialConnectionsStatisticsData,
   GetProjectsByIdSocialPostsData,
-  GetProjectsByIdSocialPostsStatisticsData,
   GetProjectsData,
   GetProjectsStatsData,
   GetPublicNewslettersByPublicSlugIssuesData,
@@ -166,7 +163,6 @@ import type {
   PostProjectsByIdImageStudioTalkingVideoJobsData,
   PostProjectsByIdImageStudioTalkingVideoScriptsData,
   PostProjectsByIdImageStudioVideoJobsData,
-  PostProjectsByIdJobsData,
   PostProjectsByIdSocialAccountPostsByAccountPostIdRecycleData,
   PostProjectsByIdSocialConnectionsByConnectionIdStatisticsRefreshData,
   PostProjectsByIdSocialConnectionsFinalizeData,
@@ -263,14 +259,12 @@ import {
   deleteProjectsByIdAdsConnectionsByAdConnectionId as coreDeleteProjectsByIdAdsConnectionsByAdConnectionId,
   deleteProjectsByIdDesignMd as coreDeleteProjectsByIdDesignMd,
   deleteProjectsByIdHide as coreDeleteProjectsByIdHide,
-  deleteProjectsByIdJobsByJobId as coreDeleteProjectsByIdJobsByJobId,
   deleteProjectsByIdNewsletterIssuesByIssueId as coreDeleteProjectsByIdNewsletterIssuesByIssueId,
   deleteProjectsByIdNewsletterSendingDomain as coreDeleteProjectsByIdNewsletterSendingDomain,
   deleteProjectsByIdNewsletterSubscribersBySubscriberId as coreDeleteProjectsByIdNewsletterSubscribersBySubscriberId,
   deleteProjectsByIdShare as coreDeleteProjectsByIdShare,
   deleteProjectsByIdSocialConnectionsByConnectionId as coreDeleteProjectsByIdSocialConnectionsByConnectionId,
   deleteProjectsByIdStar as coreDeleteProjectsByIdStar,
-  deleteProjectsByIdTasksByTaskId as coreDeleteProjectsByIdTasksByTaskId,
   deleteTasksById as coreDeleteTasksById,
   deleteTasksByIdLinksByLinkId as coreDeleteTasksByIdLinksByLinkId,
   deleteTasksByIdParticipantsByUserId as coreDeleteTasksByIdParticipantsByUserId,
@@ -394,7 +388,6 @@ import {
   getProjectsByIdSocialConnectionsStatistics as coreGetProjectsByIdSocialConnectionsStatistics,
   getProjectsByIdSocialPosts as coreGetProjectsByIdSocialPosts,
   getProjectsByIdSocialPostsByPostId as coreGetProjectsByIdSocialPostsByPostId,
-  getProjectsByIdSocialPostsStatistics as coreGetProjectsByIdSocialPostsStatistics,
   getProjectsByIdSocialQueueSlots as coreGetProjectsByIdSocialQueueSlots,
   getProjectsStarred as coreGetProjectsStarred,
   getProjectsStats as coreGetProjectsStats,
@@ -540,7 +533,6 @@ import {
   postProjectsByIdImageStudioTalkingVideoJobs as corePostProjectsByIdImageStudioTalkingVideoJobs,
   postProjectsByIdImageStudioTalkingVideoScripts as corePostProjectsByIdImageStudioTalkingVideoScripts,
   postProjectsByIdImageStudioVideoJobs as corePostProjectsByIdImageStudioVideoJobs,
-  postProjectsByIdJobs as corePostProjectsByIdJobs,
   postProjectsByIdNewsletterIssues as corePostProjectsByIdNewsletterIssues,
   postProjectsByIdNewsletterIssuesByIssueIdApprove as corePostProjectsByIdNewsletterIssuesByIssueIdApprove,
   postProjectsByIdNewsletterIssuesByIssueIdCancel as corePostProjectsByIdNewsletterIssuesByIssueIdCancel,
@@ -4879,23 +4871,6 @@ export function createCoreClient(getClient: GetCoreClient) {
     );
   }
 
-  async function getProjectsByIdSocialPostsStatistics(
-    id: string,
-    query?: GetProjectsByIdSocialPostsStatisticsData["query"],
-  ) {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        coreGetProjectsByIdSocialPostsStatistics({
-          client,
-          path: { id },
-          query,
-          cache: "no-store",
-        }),
-      "Failed to fetch Project Social statistics",
-    );
-  }
-
   async function postProjectsByIdSocialPostsByPostIdStatisticsRefresh(
     id: string,
     postId: string,
@@ -5607,36 +5582,6 @@ export function createCoreClient(getClient: GetCoreClient) {
     );
   }
 
-  async function postProjectsByIdJobs(
-    id: string,
-    body: NonNullable<PostProjectsByIdJobsData["body"]>,
-  ) {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        corePostProjectsByIdJobs({
-          client,
-          path: { id },
-          body,
-        }),
-      "Failed to add job to project",
-    );
-  }
-
-  async function deleteProjectsByIdJobsByJobId(
-    path: DeleteProjectsByIdJobsByJobIdData["path"],
-  ) {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        coreDeleteProjectsByIdJobsByJobId({
-          client,
-          path,
-        }),
-      "Failed to remove job from project",
-    );
-  }
-
   async function postProjectsByIdTasks(
     id: string,
     body: NonNullable<PostProjectsByIdTasksData["body"]>,
@@ -5650,20 +5595,6 @@ export function createCoreClient(getClient: GetCoreClient) {
           body,
         }),
       "Failed to add task to project",
-    );
-  }
-
-  async function deleteProjectsByIdTasksByTaskId(
-    path: DeleteProjectsByIdTasksByTaskIdData["path"],
-  ) {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        coreDeleteProjectsByIdTasksByTaskId({
-          client,
-          path,
-        }),
-      "Failed to remove task from project",
     );
   }
 
@@ -7536,9 +7467,7 @@ export function createCoreClient(getClient: GetCoreClient) {
     deleteProjectsByIdDesignMd,
     deleteProjectsByIdAdsAccountsByAccountId,
     deleteProjectsByIdAdsConnectionsByAdConnectionId,
-    deleteProjectsByIdJobsByJobId,
     deleteProjectsByIdSocialConnectionsByConnectionId,
-    deleteProjectsByIdTasksByTaskId,
     deleteTaskShare,
     deleteTaskLink,
     deleteTaskParticipant,
@@ -7841,7 +7770,6 @@ export function createCoreClient(getClient: GetCoreClient) {
     postProjectsByIdImageStudioTalkingVideoScripts,
     getProjectsByIdSocialPosts,
     getWorkspacesSocialPosts,
-    getProjectsByIdSocialPostsStatistics,
     getProjectsByIdSocialQueueSlots,
     getProjectsByIdSocialConnectionsByConnectionIdSuggestedTimes,
     getProjectsByIdSocialConnectionsByConnectionIdTiktokCreator,
@@ -7878,7 +7806,6 @@ export function createCoreClient(getClient: GetCoreClient) {
     postProjectsByIdClose,
     postProjectsByIdCloseCancelOwed,
     postProjectsByIdCloseRetry,
-    postProjectsByIdJobs,
     postProjectsByIdAdsAccounts,
     postProjectsByIdAdsAccountsByAccountIdCampaigns,
     postProjectsByIdAdsConnectionsFinalize,
