@@ -6,6 +6,7 @@ import { TasksPageSkeletonHost } from "@/app/tasks/components/tasks-page-skeleto
 import { TASK_CARD_DENSITY_CLASS } from "@/app/tasks/constants";
 
 let searchParams = new URLSearchParams();
+const prefetch = vi.fn();
 
 vi.mock("@/app/tasks/actions", () => ({
   saveTasksView: vi.fn(async () => true),
@@ -14,7 +15,7 @@ vi.mock("@/app/tasks/actions", () => ({
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/tasks",
-  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+  useRouter: () => ({ replace: vi.fn(), push: vi.fn(), prefetch }),
   useSearchParams: () => searchParams,
 }));
 
@@ -66,6 +67,12 @@ function renderHost() {
 }
 
 describe("TasksPageSkeletonHost", () => {
+  it("loads Archived's loading shell before the menu with its link opens", () => {
+    renderHost();
+
+    expect(prefetch).toHaveBeenCalledWith("/tasks/archived", expect.anything());
+  });
+
   it("draws compact card placeholders when the density cookie says compact", () => {
     document.cookie = "tasks_view_mode=board; path=/";
     document.cookie = "tasks_density=compact; path=/";

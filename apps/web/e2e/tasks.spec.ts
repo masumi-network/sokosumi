@@ -813,7 +813,7 @@ test("tablet board page fits the viewport without scrolling", async ({
 
 // App bug: while the server answer is slow, the old page can stay up with only
 // a progress bar instead of the next page's loading shell. It does so only some
-// of the time, so these are fixme: test.fail() would be red whenever it painted.
+// of the time, so this is fixme: test.fail() would be red whenever it painted.
 test.fixme("the board opens where its loading shell drew the columns", async ({
   signedInPage: page,
 }) => {
@@ -827,7 +827,7 @@ test.fixme("the board opens where its loading shell drew the columns", async ({
   );
 });
 
-test.fixme("Archived draws its loading shell at once", async ({
+test("Archived draws its loading shell at once", async ({
   signedInPage: page,
 }) => {
   trackPrefetches(page);
@@ -836,14 +836,15 @@ test.fixme("Archived draws its loading shell at once", async ({
   await expect(
     page.getByRole("button", { name: "View options" }),
   ).toBeVisible();
-  await page
-    .getByRole("button", { name: "View options" })
-    .filter({ visible: true })
-    .press("Enter");
-  // Heading, search and loading status, with row frames for the rows.
+  // Heading, search and loading status, with row frames for the rows. The menu
+  // opens inside `navigate`: the shell must be there before the link is.
   const archived = await measureShellToPage(page, {
     pathname: "/tasks/archived",
     navigate: async () => {
+      await page
+        .getByRole("button", { name: "View options" })
+        .filter({ visible: true })
+        .press("Enter");
       await page.getByRole("link", { name: "Archived", exact: true }).click();
       await expect(
         page.getByRole("heading", { level: 1, name: "Archived tasks" }),
