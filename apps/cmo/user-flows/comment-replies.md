@@ -14,7 +14,7 @@
 **They expect**
 
 - Changing a filter clears the previous comments. A failed request lets you retry the selected filters.
-- Cuso reads the full original post and answers in the commenter's language. A short thanks fits praise. When someone shares their own example, he picks out a detail and says why it matters. He only asks a question if he needs clarification to answer theirs. If the reply would just repeat the comment, Cuso skips it. He avoids canned agreement, forced questions and dashes used as pauses.
+- Cuso reads the full original post and answers in the commenter's language. A short thanks fits praise. When someone shares their own example, he picks out a detail and says why it matters. He only asks a question if he needs clarification to answer theirs. If the reply would just repeat the comment, Cuso skips it. He avoids canned agreement, forced questions, inflated phrases ("enables you to", "It's worth noting") and dashes used as pauses; Core sends a reply with those back for a rewrite.
 - No reply that could embarrass them, no em dashes, and no replies to obvious spam bots; when in doubt, Cuso leaves it to them.
 - To read the full post, comment, and reply thread directly in CMO and jump straight to the comment or reply on the social network.
 - Leads and complaints never get a canned answer.

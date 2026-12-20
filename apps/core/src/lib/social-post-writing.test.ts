@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   bannedCopyProblems,
   bareBulletOpenerProblem,
+  inflatedCopyProblems,
   SOCIAL_POST_WRITING_GUIDES,
   shortVideoCaption,
   socialPostFormattingError,
@@ -373,6 +374,26 @@ describe("the copy rules code checks", () => {
       bannedCopyProblems("We are excited to announce our v2 launch."),
     ).toHaveLength(1);
     expect(bannedCopyProblems("We cut our fees to 3%.")).toEqual([]);
+  });
+
+  it("catches inflated expressions and filler openers the natural-voice skill cuts", () => {
+    for (const inflated of [
+      "Our app enables you to send invoices from your phone.",
+      "The new plan allows teams to share one inbox.",
+      "It’s worth noting that prices rise in May.",
+      "It is important to note that we ship on Fridays.",
+      "In today's world, every bakery needs a website.",
+    ]) {
+      expect(inflatedCopyProblems(inflated)).toHaveLength(1);
+      expect(bannedCopyProblems(inflated)).toHaveLength(1);
+    }
+    for (const plain of [
+      "You can send invoices from your phone.",
+      "Worth noting: we ship on Fridays.",
+      "The oven allows a second tray.",
+      "Today's world record bake was 3 metres long.",
+    ])
+      expect(inflatedCopyProblems(plain)).toEqual([]);
   });
 
   it("rejects LinkedIn 'first comment' phrasing on X and catches broadened orphan reply pointers", () => {

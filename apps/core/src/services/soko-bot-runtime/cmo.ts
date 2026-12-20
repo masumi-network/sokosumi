@@ -27,6 +27,7 @@ import {
 } from "@/lib/evlog";
 import { failOpen } from "@/lib/fail-open";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import { inflatedCopyProblems } from "@/lib/social-post-writing";
 import { commitActionReceipt } from "@/lib/soko-bot/action-receipts";
 import { SOKO_BOT_JEV_MODEL } from "@/lib/soko-bot/jev";
 import { persistedToolResult } from "@/lib/soko-bot/persisted-value";
@@ -171,6 +172,12 @@ export async function handleCmoComment(
     if (/[—–]/.test(parsed.reply ?? "")) {
       throw new SokoBotRuntimeValidationError(
         "Rewrite the reply without em dashes or en dashes; use a comma, period, or colon instead.",
+      );
+    }
+    const inflated = inflatedCopyProblems(parsed.reply ?? "");
+    if (inflated.length > 0) {
+      throw new SokoBotRuntimeValidationError(
+        `Rewrite the reply: it ${inflated.join("; it ")}.`,
       );
     }
     const check = await cmoReplySafety({
