@@ -37,6 +37,7 @@ const CLIENT_VERDICTS = {
 const NO_CLIENT_OF_THEIR_OWN = [
   "browser-network.ts",
   "core.admin-agents.ts",
+  "core.cmo-video-formats.ts",
   "core.evals-admin.ts",
   "core.job-share.ts",
   "core.omi.ts",
