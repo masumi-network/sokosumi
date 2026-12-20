@@ -2,19 +2,12 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { Sandbox } from "@vercel/sandbox";
-import type { Browser } from "puppeteer-core";
 import sharp from "sharp";
 import { getEnv } from "@/config/env";
 import { recordCoreWarning } from "@/lib/evlog";
-import {
-  CAPTION_FONT_FAMILY,
-  captionFontsDir,
-  ffmpegUntil,
-} from "@/lib/ffmpeg";
+import { CAPTION_FONT_FAMILY, captionFontsDir } from "@/lib/ffmpeg";
 import { ensureBundledFontconfig } from "@/lib/fontconfig";
-import { tryTakeHeavySlot } from "@/lib/heavy-work";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
-import { BrowserBusy, withBrowser } from "@/lib/site-capture";
 import { sandboxCredentials } from "@/lib/vercel-sandbox-credentials";
 import { interFont } from "@/services/cmo-feed-canvas";
 
@@ -47,7 +40,16 @@ const CONTACT_SHEET_CELL_WIDTH = 540;
 const CONTACT_SHEET_LABEL_HEIGHT = 44;
 const CONTACT_SHEET_GAP = 16;
 
-export const CREATIVE_PAGE_NAME_SHIM = "globalThis.__name = (fn) => fn";
+/**
+ * The render sandbox is not configured or could not start. Core never renders
+ * creatives itself: a harness job fails as an outage and is retried later.
+ */
+export class CreativeRendererUnavailable extends Error {
+  constructor(cause?: unknown) {
+    super("The creative render sandbox is unavailable", { cause });
+    this.name = "CreativeRendererUnavailable";
+  }
+}
 
 export class CreativeRenderValidationError extends Error {
   constructor(message: string) {
@@ -96,9 +98,9 @@ export interface CreativeRenderOutput {
 }
 
 export interface CreativeRenderer {
-  readonly backend: "sandbox" | "browser";
+  readonly backend: "sandbox";
   render(input: CreativeRenderInput): Promise<CreativeRenderOutput>;
-  /** Renders every frame in one Chromium launch, in order (a carousel's slides). */
+  /** Renders every frame in one sandbox run, in order (a carousel's slides). */
   renderBatch(
     inputs: readonly CreativeRenderInput[],
   ): Promise<CreativeRenderOutput[]>;
@@ -265,120 +267,6 @@ function creativeDocumentPrefix(fallbackFontRule: string): string {
   return `<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CREATIVE_CSP}"><style>${fallbackFontRule}*{box-sizing:border-box;animation:none!important;transition:none!important}html,body{margin:0;width:100%;height:100%;overflow:hidden;font-family:"Inter",sans-serif}</style>`;
 }
 
-/**
- * Prepends strict CSP, deterministic reset CSS, and fallback embedded font,
- * and inlines ONLY registered `asset:<safeName>.png` tokens as PNG data URIs.
- */
-export function buildCreativeDocument(
-  html: string,
-  assets: Readonly<Record<string, Buffer>> | undefined,
-  fallbackFontRule: string,
-): string {
-  let rendered = tagCreativeAssetImages(html);
-  if (assets) {
-    for (const [key, data] of Object.entries(assets)) {
-      if (!CREATIVE_SAFE_ASSET_NAME.test(key)) continue;
-      rendered = rendered.replaceAll(
-        `asset:${key}`,
-        () => `data:image/png;base64,${data.toString("base64")}`,
-      );
-    }
-  }
-  return creativeDocumentPrefix(fallbackFontRule) + rendered;
-}
-
-/** Evaluates DOM readiness, image decoding, and text-frame overflow inside the page. */
-async function collectDomMetrics(): Promise<CreativeRenderMetrics> {
-  await document.fonts.ready;
-  await Promise.all(
-    [...document.images].map((image) => image.decode().catch(() => undefined)),
-  );
-  const issues: string[] = [];
-  const textSizes: Array<{ text: string; px: number }> = [];
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  while (walker.nextNode()) {
-    const node = walker.currentNode;
-    const text = node.textContent ?? "";
-    if (
-      !text.trim() ||
-      !node.parentElement ||
-      node.parentElement.closest("style,script,title,desc")
-    ) {
-      continue;
-    }
-    const range = document.createRange();
-    range.selectNodeContents(node);
-    const rect = range.getBoundingClientRect();
-    const px = Number.parseFloat(getComputedStyle(node.parentElement).fontSize);
-    if (rect.width > 0 && Number.isFinite(px)) {
-      textSizes.push({ text: text.trim().slice(0, 80), px });
-    }
-    const clippedByAncestor = (el: HTMLElement | null, r: DOMRect) => {
-      for (
-        let cur = el;
-        cur && cur !== document.body && cur !== document.documentElement;
-        cur = cur.parentElement
-      ) {
-        const style = getComputedStyle(cur);
-        const clippedX =
-          style.overflowX === "hidden" || style.overflowX === "clip";
-        const clippedY =
-          style.overflowY === "hidden" || style.overflowY === "clip";
-        if (!clippedX && !clippedY) continue;
-        const box = cur.getBoundingClientRect();
-        if (clippedX && (r.left < box.left - 1 || r.right > box.right + 1)) {
-          return true;
-        }
-        if (clippedY && (r.top < box.top - 1 || r.bottom > box.bottom + 1)) {
-          return true;
-        }
-      }
-      return false;
-    };
-    if (
-      rect.width > 0 &&
-      (rect.left < 0 ||
-        rect.right > window.innerWidth + 1 ||
-        rect.top < 0 ||
-        rect.bottom > window.innerHeight + 1 ||
-        clippedByAncestor(node.parentElement, rect))
-    ) {
-      issues.push(`Outside frame: ${text.trim().slice(0, 70)}`);
-    } else if (
-      rect.width > 0 &&
-      Number.isFinite(px) &&
-      px >= 28 &&
-      (rect.top < 12 ||
-        rect.left < 12 ||
-        rect.right > window.innerWidth - 12 ||
-        rect.bottom > window.innerHeight - 12)
-    ) {
-      issues.push(`Tight frame margin: ${text.trim().slice(0, 70)}`);
-    }
-  }
-  textSizes.sort((a, b) => a.px - b.px);
-  const visibleText = document.body.innerText ?? "";
-  return {
-    width: window.innerWidth,
-    height: window.innerHeight,
-    images: document.images.length,
-    missing: [...document.images].filter((image) => !image.naturalWidth).length,
-    issues: issues.slice(0, 6),
-    copy: visibleText.slice(0, 900),
-    logoRects: [
-      ...document.querySelectorAll('img[data-creative-asset^="logo"]'),
-    ].map((image) => {
-      const box = image.getBoundingClientRect();
-      return { x: box.x, y: box.y, width: box.width, height: box.height };
-    }),
-    textSizes: textSizes.slice(0, 12),
-    minMobileFontPx: textSizes[0]
-      ? (textSizes[0].px * 375) / window.innerWidth
-      : null,
-    visibleText: visibleText.slice(0, 4000),
-  };
-}
-
 /** Fills what a page's report left out, and bounds what it sent. */
 function normalizeMetrics(
   raw: Partial<CreativeRenderMetrics>,
@@ -411,58 +299,6 @@ async function verifyPngDimensions(
     throw new Error(
       `Rendered PNG dimensions ${metadata.width ?? 0}x${metadata.height ?? 0} did not match requested ${width}x${height}.`,
     );
-  }
-}
-
-async function renderInBrowser(
-  browser: Browser,
-  input: CreativeRenderInput,
-  fallbackFontRule: string,
-): Promise<CreativeRenderOutput> {
-  validateCreativeHtml(input);
-  const documentHtml = buildCreativeDocument(
-    input.html,
-    input.assets,
-    fallbackFontRule,
-  );
-  const context = await browser.createBrowserContext();
-  let page: Awaited<ReturnType<typeof context.newPage>> | null = null;
-  try {
-    page = await context.newPage();
-    await page.setOfflineMode(true);
-    await page.setJavaScriptEnabled(false);
-    await page.setRequestInterception(true);
-    page.on("request", (request) => {
-      if (request.url().startsWith("data:")) void request.continue();
-      else void request.abort();
-    });
-    await page.setViewport({
-      width: input.width,
-      height: input.height,
-      deviceScaleFactor: 1,
-    });
-    await page.setContent(documentHtml, {
-      waitUntil: "load",
-      timeout: PAGE_LOAD_TIMEOUT_MS,
-    });
-    await page.evaluate(CREATIVE_PAGE_NAME_SHIM);
-    const metrics = normalizeMetrics(await page.evaluate(collectDomMetrics));
-    if (metrics.missing > 0) {
-      throw new Error(
-        `Image missing (${metrics.missing} broken <img>). Use a registered asset:filename.png.`,
-      );
-    }
-    const rawPng = await page.screenshot({
-      type: "png",
-      omitBackground: Boolean(input.transparent),
-      clip: { x: 0, y: 0, width: input.width, height: input.height },
-    });
-    const png = Buffer.from(rawPng);
-    await verifyPngDimensions(png, input.width, input.height);
-    return { png, hash: sha256(png), metrics };
-  } finally {
-    await page?.close().catch(() => undefined);
-    await context.close().catch(() => undefined);
   }
 }
 
@@ -771,165 +607,100 @@ export async function mobilePreviewPng(png: Uint8Array): Promise<Buffer> {
 }
 
 /**
- * Opens ONE credential-free renderer session per harness job and unconditionally
- * closes/stops it in `finally`.
+ * Opens ONE credential-free `deny-all` Vercel Sandbox (the
+ * `CMO_CREATIVE_RENDER_SNAPSHOT_ID` snapshot) per harness job and
+ * unconditionally stops it in `finally`.
  *
- * Uses a `deny-all` Vercel Sandbox snapshot when `CMO_CREATIVE_RENDER_SNAPSHOT_ID`
- * is configured, falling back to Core's local/serverless headless Chromium when
- * unset or when sandbox creation fails.
+ * Core never renders creatives itself: without a configured snapshot, or when
+ * the sandbox cannot start, this throws `CreativeRendererUnavailable` before
+ * `work` (and anything it buys) starts. Core's own Chromium ran 55 renders
+ * beside settlements in the Dec 16, 2026 sandbox outage and was killed twice.
  */
 export async function withCreativeRenderer<T>(
   work: (renderer: CreativeRenderer) => Promise<T>,
   options: WithCreativeRendererOptions = {},
 ): Promise<T> {
   const snapshotId = getEnv().CMO_CREATIVE_RENDER_SNAPSHOT_ID;
+  if (!snapshotId) throw new CreativeRendererUnavailable();
   const fallbackFontRule = await loadFallbackFontRule();
 
-  if (snapshotId) {
-    const sandboxTimeoutMs = Math.min(
-      MAX_SANDBOX_TIMEOUT_MS,
-      Math.max(
-        PAGE_LOAD_TIMEOUT_MS,
-        (options.timeoutMs ?? DEFAULT_HARNESS_TIMEOUT_MS) +
-          SANDBOX_TIMEOUT_BUFFER_MS,
-      ),
-    );
-    let sandbox: Sandbox | null = null;
-    const createSandbox = (region?: string) =>
-      Sandbox.create({
-        ...sandboxCredentials(),
-        name: `cmo-creative-${sanitizeSandboxJobId(options.jobId)}`,
-        source: { type: "snapshot", snapshotId },
-        ...(region ? { region } : {}),
-        resources: { vcpus: SANDBOX_VCPUS },
-        timeout: sandboxTimeoutMs,
-        networkPolicy: "deny-all",
-        env: {},
-        tags: { app: "cmo-creative" },
-        ...(options.signal ? { signal: options.signal } : {}),
-      });
-    try {
-      sandbox = await createSandbox(SANDBOX_REGION);
-    } catch (error) {
-      const fields = messageSafeErrorFields(error);
-      if (fields.code === "snapshot_region_mismatch") {
-        recordCoreWarning(
-          { operation: "cmo_creative_renderer" },
-          {
-            message:
-              "Creative sandbox snapshot region mismatch; retrying in snapshot's native region",
-            why: "CMO_CREATIVE_RENDER_SNAPSHOT_ID was created outside fra1",
-            fix: "Recreate CMO_CREATIVE_RENDER_SNAPSHOT_ID in fra1 to remove cross-region latency.",
-          },
-          {
-            jobId: options.jobId ?? null,
-            failure: fields,
-          },
-        );
-        try {
-          sandbox = await createSandbox(undefined);
-        } catch (retryError) {
-          recordCoreWarning(
-            { operation: "cmo_creative_renderer" },
-            {
-              message:
-                "Creative sandbox creation failed; falling back to headless browser",
-              why: "Sandbox.create threw even after retrying without region override",
-              fix: "Recreate CMO_CREATIVE_RENDER_SNAPSHOT_ID in fra1 and check Vercel Sandbox quota.",
-            },
-            {
-              jobId: options.jobId ?? null,
-              failure: messageSafeErrorFields(retryError),
-            },
-          );
-        }
-      } else {
-        recordCoreWarning(
-          { operation: "cmo_creative_renderer" },
-          {
-            message:
-              "Creative sandbox creation failed; falling back to headless browser",
-            why: "Sandbox.create threw when starting the creative render snapshot",
-            fix: "Check CMO_CREATIVE_RENDER_SNAPSHOT_ID and Vercel Sandbox quota if this repeats.",
-          },
-          {
-            jobId: options.jobId ?? null,
-            failure: fields,
-          },
-        );
-      }
-    }
-
-    if (sandbox) {
-      const activeSandbox = sandbox;
-      try {
-        const renderBatch = (inputs: readonly CreativeRenderInput[]) =>
-          renderInSandbox(
-            activeSandbox,
-            inputs,
-            fallbackFontRule,
-            options.signal,
-          );
-        const renderer: CreativeRenderer = {
-          backend: "sandbox",
-          render: async (input) => (await renderBatch([input]))[0]!,
-          renderBatch,
-        };
-        return await work(renderer);
-      } finally {
-        await activeSandbox.stop().catch(() => undefined);
-      }
-    }
-  }
-
-  // Core's own Chromium, with the harness's FFmpeg renders and decodes beside
-  // it, is a heavy step (`lib/heavy-work.ts`): it takes the instance's slot or
-  // defers as capacity, never joins or waits behind a settlement. Sandbox
-  // outages ran these beside settlements on Dec 16, 2026 and killed Core.
-  const heavy = tryTakeHeavySlot();
-  if (!heavy)
-    throw new BrowserBusy(new Error("The instance's heavy slot is busy"));
-  try {
-    return await heavy.run(() =>
-      renderLocally(work, fallbackFontRule, options),
-    );
-  } finally {
-    // Its browser and any FFmpeg still running hold the slot until they end.
-    heavy.release();
-  }
-}
-
-async function renderLocally<T>(
-  work: (renderer: CreativeRenderer) => Promise<T>,
-  fallbackFontRule: string,
-  options: WithCreativeRendererOptions,
-): Promise<T> {
-  // withBrowser runs one Chromium per instance and closes it when aborted.
-  return await withBrowser(
-    async (browser, signal) => {
-      const render = (input: CreativeRenderInput) =>
-        renderInBrowser(browser, input, fallbackFontRule);
-      const renderer: CreativeRenderer = {
-        backend: "browser",
-        render,
-        renderBatch: async (inputs) => {
-          const outputs: CreativeRenderOutput[] = [];
-          for (const [index, input] of inputs.entries()) {
-            try {
-              outputs.push(await render(input));
-            } catch (error) {
-              if (inputs.length === 1) throw error;
-              throw new Error(
-                `Slide ${index + 1}: ${error instanceof Error ? error.message : "render failed"}`,
-                { cause: error },
-              );
-            }
-          }
-          return outputs;
-        },
-      };
-      return await ffmpegUntil(signal, () => work(renderer));
-    },
-    { signal: options.signal },
+  const sandboxTimeoutMs = Math.min(
+    MAX_SANDBOX_TIMEOUT_MS,
+    Math.max(
+      PAGE_LOAD_TIMEOUT_MS,
+      (options.timeoutMs ?? DEFAULT_HARNESS_TIMEOUT_MS) +
+        SANDBOX_TIMEOUT_BUFFER_MS,
+    ),
   );
+  const createSandbox = (region?: string) =>
+    Sandbox.create({
+      ...sandboxCredentials(),
+      name: `cmo-creative-${sanitizeSandboxJobId(options.jobId)}`,
+      source: { type: "snapshot", snapshotId },
+      ...(region ? { region } : {}),
+      resources: { vcpus: SANDBOX_VCPUS },
+      timeout: sandboxTimeoutMs,
+      networkPolicy: "deny-all",
+      env: {},
+      tags: { app: "cmo-creative" },
+      ...(options.signal ? { signal: options.signal } : {}),
+    });
+  let sandbox: Sandbox;
+  try {
+    sandbox = await createSandbox(SANDBOX_REGION);
+  } catch (error) {
+    const fields = messageSafeErrorFields(error);
+    if (fields.code !== "snapshot_region_mismatch") {
+      recordCoreWarning(
+        { operation: "cmo_creative_renderer" },
+        {
+          message: "Creative sandbox creation failed; the job waits for it",
+          why: "Sandbox.create threw when starting the creative render snapshot",
+          fix: "Check CMO_CREATIVE_RENDER_SNAPSHOT_ID and Vercel Sandbox quota if this repeats.",
+        },
+        { jobId: options.jobId ?? null, failure: fields },
+      );
+      throw new CreativeRendererUnavailable(error);
+    }
+    recordCoreWarning(
+      { operation: "cmo_creative_renderer" },
+      {
+        message:
+          "Creative sandbox snapshot region mismatch; retrying in snapshot's native region",
+        why: "CMO_CREATIVE_RENDER_SNAPSHOT_ID was created outside fra1",
+        fix: "Recreate CMO_CREATIVE_RENDER_SNAPSHOT_ID in fra1 to remove cross-region latency.",
+      },
+      { jobId: options.jobId ?? null, failure: fields },
+    );
+    try {
+      sandbox = await createSandbox(undefined);
+    } catch (retryError) {
+      recordCoreWarning(
+        { operation: "cmo_creative_renderer" },
+        {
+          message: "Creative sandbox creation failed; the job waits for it",
+          why: "Sandbox.create threw even after retrying without region override",
+          fix: "Recreate CMO_CREATIVE_RENDER_SNAPSHOT_ID in fra1 and check Vercel Sandbox quota.",
+        },
+        {
+          jobId: options.jobId ?? null,
+          failure: messageSafeErrorFields(retryError),
+        },
+      );
+      throw new CreativeRendererUnavailable(retryError);
+    }
+  }
+
+  try {
+    const renderBatch = (inputs: readonly CreativeRenderInput[]) =>
+      renderInSandbox(sandbox, inputs, fallbackFontRule, options.signal);
+    const renderer: CreativeRenderer = {
+      backend: "sandbox",
+      render: async (input) => (await renderBatch([input]))[0]!,
+      renderBatch,
+    };
+    return await work(renderer);
+  } finally {
+    await sandbox.stop().catch(() => undefined);
+  }
 }

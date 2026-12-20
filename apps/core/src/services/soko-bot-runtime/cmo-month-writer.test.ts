@@ -409,7 +409,6 @@ describe("writeCmoMonthPieces", () => {
     expect(m.startCmoProduction).toHaveBeenCalledWith("bot-1", {
       harnessChain: {
         startedAtMs: expect.any(Number),
-        localJobsStarted: 0,
       },
     });
     // Each save is its own child call of this one.
@@ -1353,7 +1352,6 @@ describe("writeCmoMonthPieces", () => {
       onlyForEntryIds: ["entry-new"],
       harnessChain: {
         startedAtMs: expect.any(Number),
-        localJobsStarted: 0,
       },
     });
   });

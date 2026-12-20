@@ -2445,10 +2445,6 @@ export async function kickCmoProduction(
           equal.harnessChain.startedAtMs,
           options.harnessChain.startedAtMs,
         ),
-        localJobsStarted: Math.max(
-          equal.harnessChain.localJobsStarted,
-          options.harnessChain.localJobsStarted,
-        ),
         ...(mergedBudgetMs !== undefined
           ? { lambdaBudgetMs: mergedBudgetMs }
           : {}),
@@ -2744,7 +2740,6 @@ export async function syncCmoProduction(
         await advanceCmoProduction(cuso, undefined, {
           harnessChain: {
             startedAtMs: syncStartedAtMs,
-            localJobsStarted: 0,
             lambdaBudgetMs: CREATIVE_HARNESS_SYNC_LAMBDA_BUDGET_MS,
           },
         });

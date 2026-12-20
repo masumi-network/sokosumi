@@ -605,7 +605,6 @@ export async function startCmoProduction(
     onlyForEntryIds?: readonly string[];
     harnessChain?: {
       startedAtMs: number;
-      localJobsStarted: number;
       lambdaBudgetMs?: number;
     };
   },
@@ -626,7 +625,6 @@ export async function startCmoProductionForProject(
   options?: {
     harnessChain?: {
       startedAtMs: number;
-      localJobsStarted: number;
       lambdaBudgetMs?: number;
     };
   },

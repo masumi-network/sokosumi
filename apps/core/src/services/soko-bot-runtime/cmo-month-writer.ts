@@ -3879,7 +3879,7 @@ export async function writeCmoMonthPieces(
 
     // Core schedules what was saved and starts the pictures now, not at the
     // next sync. Share `startedAt` so waitUntil harnesses respect this 300s invocation budget.
-    const writerHarnessChain = { startedAtMs: startedAt, localJobsStarted: 0 };
+    const writerHarnessChain = { startedAtMs: startedAt };
     if (turnSnapshot?.entryIds) {
       await startCmoProduction(cuso.sokoBotId, {
         onlyForEntryIds: turnSnapshot.entryIds,

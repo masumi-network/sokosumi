@@ -382,8 +382,6 @@ const UGC_LOOKUP_BUDGET_MS = 30_000;
 export interface CreativeHarnessChainBudget {
   /** Wall-clock timestamp (ms) when the first harness job in this invocation started. */
   startedAtMs: number;
-  /** Local-Chromium harness jobs already started in this invocation chain. */
-  localJobsStarted: number;
   /** Optional wall-clock ceiling (ms) for this invocation (e.g. 680s on api/sync.mjs maxDuration 800s). */
   lambdaBudgetMs?: number;
 }
@@ -397,15 +395,16 @@ export function creativeHarnessQuoteCredits(maxUsd?: number): number {
 
 const OUTAGE_ERROR_NAMES = new Set([
   "BrowserBusy",
+  "CreativeRendererUnavailable",
   "DecodeBusy",
   "AiGatewayBudgetError",
 ]);
 
 /**
  * Whether a harness run stopped because a dependency was down or full (a
- * busy browser, a spent AI budget, a provider answering 429 or 5xx, an
- * instance whose temp directory is full), not because its own work failed a
- * review or ran out of time.
+ * busy browser, the render sandbox down, a spent AI budget, a provider
+ * answering 429 or 5xx, an instance whose temp directory is full), not
+ * because its own work failed a review or ran out of time.
  */
 export function isHarnessOutage(error: unknown): boolean {
   if (isDiskFull(error)) return true;
@@ -2310,7 +2309,6 @@ export async function createCreativeHarnessJob(
 
   const harnessChain: CreativeHarnessChainBudget = input.harnessChain ?? {
     startedAtMs: Date.now(),
-    localJobsStarted: env.CMO_CREATIVE_RENDER_SNAPSHOT_ID ? 0 : 1,
   };
 
   waitUntil(
@@ -2659,7 +2657,6 @@ export async function createShortVideoHarnessJob(
 
   const harnessChain: CreativeHarnessChainBudget = input.harnessChain ?? {
     startedAtMs,
-    localJobsStarted: env.CMO_CREATIVE_RENDER_SNAPSHOT_ID ? 0 : 1,
   };
   const deadlineMs = Math.min(
     startedAtMs + SHORT_VIDEO_HARNESS_TIMEOUT_MS,

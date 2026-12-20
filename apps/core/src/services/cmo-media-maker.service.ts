@@ -3300,10 +3300,9 @@ export async function advanceCmoMedia(
   const inFlightShortVideoHarness = jobs.filter(
     (job) => isVideoHarnessJob(job) && isCmoMediaJobLive(job),
   ).length;
-  const isLocalHarness = !getEnv().CMO_CREATIVE_RENDER_SNAPSHOT_ID;
   const harnessChain: CreativeHarnessChainBudget = context.harnessChain
     ? { ...context.harnessChain }
-    : { startedAtMs: Date.now(), localJobsStarted: 0 };
+    : { startedAtMs: Date.now() };
   const chainCutoffMs =
     context.harnessChain?.lambdaBudgetMs !== undefined
       ? Math.max(
@@ -3313,16 +3312,13 @@ export async function advanceCmoMedia(
       : LIMITS.CMO_CREATIVE_HARNESS_CHAIN_CUTOFF_MS;
   const chainExhausted =
     context.harnessChain !== undefined &&
-    (Date.now() - context.harnessChain.startedAtMs >= chainCutoffMs ||
-      (isLocalHarness &&
-        context.harnessChain.localJobsStarted >=
-          LIMITS.CMO_LOCAL_CREATIVE_HARNESS_MAX_PER_INVOCATION));
-  const maxConcurrentHarness = isLocalHarness
-    ? 1
-    : LIMITS.CMO_CREATIVE_HARNESS_CONCURRENT_JOBS;
+    Date.now() - context.harnessChain.startedAtMs >= chainCutoffMs;
   let harnessCapacity = chainExhausted
     ? 0
-    : Math.max(0, maxConcurrentHarness - inFlightHarness);
+    : Math.max(
+        0,
+        LIMITS.CMO_CREATIVE_HARNESS_CONCURRENT_JOBS - inFlightHarness,
+      );
   // Short Video Harness runs FFmpeg inside the Core Lambda: the instance cap
   // below keeps the encodes in one instance to what its memory holds.
   let shortVideoHarnessCapacity = chainExhausted
@@ -3332,16 +3328,6 @@ export async function advanceCmoMedia(
         LIMITS.CMO_SHORT_VIDEO_HARNESS_RUNS_PER_PROJECT -
           inFlightShortVideoHarness,
       );
-  if (isLocalHarness) {
-    harnessCapacity = Math.min(
-      harnessCapacity,
-      Math.max(
-        0,
-        LIMITS.CMO_LOCAL_CREATIVE_HARNESS_MAX_PER_INVOCATION -
-          harnessChain.localJobsStarted,
-      ),
-    );
-  }
   const liveCountNow = Date.now();
   let capacity =
     (picker
@@ -3739,8 +3725,6 @@ export async function advanceCmoMedia(
               ? {
                   harnessChain: {
                     startedAtMs: harnessChain.startedAtMs,
-                    localJobsStarted:
-                      harnessChain.localJobsStarted + (isLocalHarness ? 1 : 0),
                     ...(harnessChain.lambdaBudgetMs !== undefined
                       ? { lambdaBudgetMs: harnessChain.lambdaBudgetMs }
                       : {}),
@@ -3758,7 +3742,6 @@ export async function advanceCmoMedia(
               if (isShortVideoHarnessAttempt) {
                 shortVideoHarnessCapacity -= 1;
               }
-              if (isLocalHarness) harnessChain.localJobsStarted += 1;
             }
           } else if (outcome === "stop_harness") {
             harnessCapacity = 0;

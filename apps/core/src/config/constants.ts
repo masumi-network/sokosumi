@@ -108,12 +108,6 @@ export const LIMITS = {
    */
   CMO_SHORT_VIDEO_HARNESS_RUNS_PER_PROJECT: 2,
   /**
-   * Max serialized local-Chromium creative harness jobs started within a single
-   * serverless invocation chain (when `CMO_CREATIVE_RENDER_SNAPSHOT_ID` is unset)
-   * so `waitUntil` nudges never outlive Vercel's 300s `maxDuration`.
-   */
-  CMO_LOCAL_CREATIVE_HARNESS_MAX_PER_INVOCATION: 2,
-  /**
    * Elapsed wall-clock cutoff (ms) after which a `waitUntil`-chained CMO
    * production pass stops starting additional creative harness jobs in the same
    * aging Lambda invocation.

@@ -6,19 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   sandboxCreateMock,
-  withBrowserMock,
   recordCoreWarningMock,
   captionFontsDirMock,
-  ffmpegUntilMock,
   envState,
 } = vi.hoisted(() => ({
   sandboxCreateMock: vi.fn(),
-  withBrowserMock: vi.fn(),
   recordCoreWarningMock: vi.fn(),
   captionFontsDirMock: vi.fn(),
-  ffmpegUntilMock: vi.fn(
-    (_signal: AbortSignal | undefined, work: () => unknown) => work(),
-  ),
   envState: {
     CMO_CREATIVE_RENDER_SNAPSHOT_ID: undefined as string | undefined,
     VERCEL_SANDBOX_TOKEN: "tok-1",
@@ -42,25 +36,15 @@ vi.mock("@/lib/evlog", async (importOriginal) => ({
   recordCoreWarning: recordCoreWarningMock,
 }));
 
-vi.mock("@/lib/site-capture", async (importOriginal) => ({
-  BrowserBusy: (await importOriginal<typeof import("@/lib/site-capture")>())
-    .BrowserBusy,
-  withBrowser: withBrowserMock,
-}));
-
 vi.mock("@/lib/ffmpeg", () => ({
   CAPTION_FONT_FAMILY: "Montserrat",
   captionFontsDir: captionFontsDirMock,
-  ffmpegUntil: ffmpegUntilMock,
 }));
 
-import { joinHeavyHold, tryTakeHeavySlot } from "@/lib/heavy-work";
-import { BrowserBusy } from "@/lib/site-capture";
 import {
-  buildCreativeDocument,
   CREATIVE_CSP,
   CREATIVE_MAX_HTML_LENGTH,
-  CREATIVE_PAGE_NAME_SHIM,
+  CreativeRendererUnavailable,
   CreativeRenderValidationError,
   embeddedInterFontRules,
   loadFallbackFontRule,
@@ -223,29 +207,7 @@ describe("creative-harness-renderer", () => {
     });
   });
 
-  describe("buildCreativeDocument", () => {
-    it("prepends strict CSP and inlines only registered asset:<safeName>.png tokens", () => {
-      const pngBytes = Buffer.from("fake-png-bytes");
-      const doc = buildCreativeDocument(
-        '<img src="asset:photo-1.png"><img src="asset:unregistered.png">',
-        { "photo-1.png": pngBytes },
-        '@font-face{font-family:"Montserrat";src:url(data:font/ttf;base64,AA==)}',
-      );
-      expect(doc).toContain(`content="${CREATIVE_CSP}"`);
-      expect(doc).toContain(
-        `src="data:image/png;base64,${pngBytes.toString("base64")}"`,
-      );
-      expect(doc).toContain('src="asset:unregistered.png"');
-      expect(doc).toContain('font-family:"Montserrat"');
-    });
-
-    it("defaults the page to Inter so no text falls back to a serif", () => {
-      const doc = buildCreativeDocument("<div>Hi</div>", undefined, "");
-      expect(doc).toContain(
-        'html,body{margin:0;width:100%;height:100%;overflow:hidden;font-family:"Inter",sans-serif}',
-      );
-    });
-
+  describe("fallback fonts", () => {
     it("declares Montserrat for every weight from 100 to 900", async () => {
       const fontsDir = await mkdtemp(path.join(tmpdir(), "caption-fonts-"));
       await writeFile(path.join(fontsDir, "Montserrat-Black.ttf"), "font");
@@ -374,6 +336,17 @@ describe("creative-harness-renderer", () => {
         }),
       );
       expect(writeFilesMock).toHaveBeenCalledTimes(1);
+      const files = writeFilesMock.mock.calls[0]?.[0] as {
+        path: string;
+        content: string | Buffer;
+      }[];
+      const spec = JSON.parse(
+        String(
+          files.find((file) => file.path === "/tmp/render-spec.json")?.content,
+        ),
+      ) as { prefix: string };
+      expect(spec.prefix).toContain(`content="${CREATIVE_CSP}"`);
+      expect(spec.prefix).toContain('font-family:"Inter",sans-serif');
       expect(runCommandMock).toHaveBeenCalledWith(
         expect.objectContaining({ cmd: "node", args: ["/tmp/render.mjs"] }),
       );
@@ -390,7 +363,6 @@ describe("creative-harness-renderer", () => {
         visibleText: "Launch day",
       });
       expect(stopMock).toHaveBeenCalledTimes(1);
-      expect(withBrowserMock).not.toHaveBeenCalled();
     });
 
     it("renders a batch of frames in one sandbox command and returns them in order", async () => {
@@ -485,258 +457,67 @@ describe("creative-harness-renderer", () => {
       expect(stopMock).toHaveBeenCalledTimes(1);
     });
 
-    it("falls back to isolated headless browser when Sandbox.create fails and blocks non-data requests", async () => {
+    it("never renders in Core without a configured sandbox snapshot", async () => {
+      const work = vi.fn(async () => "never");
+      await expect(withCreativeRenderer(work)).rejects.toBeInstanceOf(
+        CreativeRendererUnavailable,
+      );
+      expect(work).not.toHaveBeenCalled();
+      expect(sandboxCreateMock).not.toHaveBeenCalled();
+    });
+
+    it("fails as unavailable, never rendering in Core, when Sandbox.create fails", async () => {
       envState.CMO_CREATIVE_RENDER_SNAPSHOT_ID = "snap_broken";
       sandboxCreateMock.mockRejectedValue(new Error("sandbox unavailable"));
+      const work = vi.fn(async () => "never");
 
-      const png = await makeTestPng(640, 360);
-      let requestHandler:
-        | ((req: {
-            url: () => string;
-            continue: () => void;
-            abort: () => void;
-          }) => void)
-        | undefined;
-      const closeOrder: string[] = [];
-      const pageCloseMock = vi.fn().mockImplementation(async () => {
-        closeOrder.push("page");
-      });
-      const contextCloseMock = vi.fn().mockImplementation(async () => {
-        closeOrder.push("context");
-      });
-      const setOfflineModeMock = vi.fn().mockResolvedValue(undefined);
-      const setJavaScriptEnabledMock = vi.fn().mockResolvedValue(undefined);
-      const setRequestInterceptionMock = vi.fn().mockResolvedValue(undefined);
-      const setViewportMock = vi.fn().mockResolvedValue(undefined);
-      const setContentMock = vi.fn().mockResolvedValue(undefined);
-      const evaluateMock = vi
-        .fn()
-        .mockResolvedValueOnce(undefined)
-        .mockResolvedValueOnce({
-          width: 640,
-          height: 360,
-          images: 1,
-          missing: 0,
-          issues: [],
-          copy: "Fallback ok",
-        });
-      const screenshotMock = vi.fn().mockResolvedValue(new Uint8Array(png));
+      const failure = await withCreativeRenderer(work, {
+        jobId: "job-down",
+      }).catch((error: unknown) => error);
 
-      withBrowserMock.mockImplementation(
-        async (fn: (browser: unknown) => Promise<unknown>) =>
-          fn({
-            createBrowserContext: vi.fn().mockResolvedValue({
-              newPage: vi.fn().mockResolvedValue({
-                setOfflineMode: setOfflineModeMock,
-                setJavaScriptEnabled: setJavaScriptEnabledMock,
-                setRequestInterception: setRequestInterceptionMock,
-                on: vi.fn((event: string, handler: typeof requestHandler) => {
-                  if (event === "request") requestHandler = handler;
-                }),
-                setViewport: setViewportMock,
-                setContent: setContentMock,
-                evaluate: evaluateMock,
-                screenshot: screenshotMock,
-                close: pageCloseMock,
-              }),
-              close: contextCloseMock,
-            }),
-          }),
+      expect(failure).toBeInstanceOf(CreativeRendererUnavailable);
+      expect((failure as Error).cause).toEqual(
+        new Error("sandbox unavailable"),
       );
-
-      const out = await withCreativeRenderer(
-        async (renderer) => {
-          expect(renderer.backend).toBe("browser");
-          return await renderer.render({
-            width: 640,
-            height: 360,
-            html: "<div>Fallback ok</div>",
-          });
-        },
-        { jobId: "job-fb" },
-      );
-
+      expect(work).not.toHaveBeenCalled();
       expect(recordCoreWarningMock).toHaveBeenCalledWith(
         expect.objectContaining({ operation: "cmo_creative_renderer" }),
         expect.objectContaining({
-          message: expect.stringContaining("falling back to headless browser"),
+          message: "Creative sandbox creation failed; the job waits for it",
         }),
-        expect.any(Object),
+        expect.objectContaining({ jobId: "job-down" }),
       );
-      expect(setOfflineModeMock).toHaveBeenCalledWith(true);
-      expect(setJavaScriptEnabledMock).toHaveBeenCalledWith(false);
-      expect(setRequestInterceptionMock).toHaveBeenCalledWith(true);
-      expect(evaluateMock).toHaveBeenNthCalledWith(1, CREATIVE_PAGE_NAME_SHIM);
-      expect(pageCloseMock).toHaveBeenCalledTimes(1);
-      expect(contextCloseMock).toHaveBeenCalledTimes(1);
-      expect(closeOrder).toEqual(["page", "context"]);
-      expect(out.metrics.width).toBe(640);
-
-      // Verify request interception allows data: and aborts network URLs.
-      const allowContinue = vi.fn();
-      const allowAbort = vi.fn();
-      requestHandler?.({
-        url: () => "data:image/png;base64,AA==",
-        continue: allowContinue,
-        abort: allowAbort,
-      });
-      expect(allowContinue).toHaveBeenCalledTimes(1);
-      expect(allowAbort).not.toHaveBeenCalled();
-
-      const blockContinue = vi.fn();
-      const blockAbort = vi.fn();
-      requestHandler?.({
-        url: () => "https://attacker.example/leak.png",
-        continue: blockContinue,
-        abort: blockAbort,
-      });
-      expect(blockContinue).not.toHaveBeenCalled();
-      expect(blockAbort).toHaveBeenCalledTimes(1);
     });
 
-    it("rejects browser render when metrics report missing images", async () => {
-      const pageCloseMock = vi.fn().mockResolvedValue(undefined);
-      const contextCloseMock = vi.fn().mockResolvedValue(undefined);
-      withBrowserMock.mockImplementation(
-        async (fn: (browser: unknown) => Promise<unknown>) =>
-          fn({
-            createBrowserContext: vi.fn().mockResolvedValue({
-              newPage: vi.fn().mockResolvedValue({
-                setOfflineMode: vi.fn().mockResolvedValue(undefined),
-                setJavaScriptEnabled: vi.fn().mockResolvedValue(undefined),
-                setRequestInterception: vi.fn().mockResolvedValue(undefined),
-                on: vi.fn(),
-                setViewport: vi.fn().mockResolvedValue(undefined),
-                setContent: vi.fn().mockResolvedValue(undefined),
-                evaluate: vi
-                  .fn()
-                  .mockResolvedValueOnce(undefined)
-                  .mockResolvedValueOnce({
-                    width: 400,
-                    height: 300,
-                    images: 1,
-                    missing: 1,
-                    issues: [],
-                    copy: "",
-                  }),
-                screenshot: vi.fn(),
-                close: pageCloseMock,
-              }),
-              close: contextCloseMock,
-            }),
+    it("retries a region-mismatched snapshot in its own region before giving up", async () => {
+      envState.CMO_CREATIVE_RENDER_SNAPSHOT_ID = "snap_us";
+      const stopMock = vi.fn().mockResolvedValue(undefined);
+      sandboxCreateMock
+        .mockRejectedValueOnce(
+          Object.assign(new Error("mismatch"), {
+            code: "snapshot_region_mismatch",
           }),
+        )
+        .mockResolvedValueOnce({ stop: stopMock });
+
+      await expect(withCreativeRenderer(async () => "done")).resolves.toBe(
+        "done",
       );
-
-      await expect(
-        withCreativeRenderer((renderer) =>
-          renderer.render({
-            width: 400,
-            height: 300,
-            html: '<img src="asset:missing.png">',
-          }),
-        ),
-      ).rejects.toThrow(/Image missing/);
-      expect(pageCloseMock).toHaveBeenCalledTimes(1);
-      expect(contextCloseMock).toHaveBeenCalledTimes(1);
-    });
-
-    it("gives FFmpeg the effective browser signal, including its invocation deadline", async () => {
-      const browserSignal = new AbortController().signal;
-      withBrowserMock.mockImplementation(
-        async (
-          fn: (browser: unknown, signal: AbortSignal) => Promise<unknown>,
-        ) => fn({}, browserSignal),
+      expect(sandboxCreateMock).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({ region: "fra1" }),
       );
-      const controller = new AbortController();
-      await withCreativeRenderer(async () => "done", {
-        signal: controller.signal,
-      });
-      expect(withBrowserMock).toHaveBeenCalledWith(expect.any(Function), {
-        signal: controller.signal,
-      });
-      expect(ffmpegUntilMock).toHaveBeenLastCalledWith(
-        browserSignal,
-        expect.any(Function),
-      );
-    });
+      expect(sandboxCreateMock.mock.calls[1]?.[0]).not.toHaveProperty("region");
+      expect(stopMock).toHaveBeenCalledTimes(1);
 
-    it("defers the local fallback as capacity while a settlement holds the heavy slot", async () => {
-      const settlement = tryTakeHeavySlot();
-      expect(settlement).not.toBeNull();
-      try {
-        await expect(
-          withCreativeRenderer(async () => "done"),
-        ).rejects.toBeInstanceOf(BrowserBusy);
-        expect(withBrowserMock).not.toHaveBeenCalled();
-      } finally {
-        settlement?.release();
-      }
-    });
-
-    it("holds the heavy slot for the whole local render, then frees it", async () => {
-      let heldDuringWork: boolean | undefined;
-      withBrowserMock.mockImplementation(
-        async (fn: (browser: unknown) => Promise<unknown>) => fn({}),
-      );
-      await withCreativeRenderer(async () => {
-        const other = tryTakeHeavySlot();
-        heldDuringWork = other === null;
-        other?.release();
-        return "done";
-      });
-      expect(heldDuringWork).toBe(true);
-      const after = tryTakeHeavySlot();
-      expect(after).not.toBeNull();
-      after?.release();
-    });
-
-    it("frees the heavy slot when the local render fails", async () => {
-      withBrowserMock.mockRejectedValue(new Error("chromium failed"));
-      await expect(withCreativeRenderer(async () => "done")).rejects.toThrow(
-        "chromium failed",
-      );
-      const after = tryTakeHeavySlot();
-      expect(after).not.toBeNull();
-      after?.release();
-    });
-
-    it("keeps the heavy slot after an abort until the render's FFmpeg exits", async () => {
-      // withBrowser rejects at once on abort while an FFmpeg started by the
-      // work runs on; FFmpeg joins the hold at spawn (`runFfmpeg`).
-      let ffmpegExit!: () => void;
-      withBrowserMock.mockImplementation(
-        async (fn: (browser: unknown) => Promise<unknown>) => {
-          void fn({});
-          throw new Error("aborted");
-        },
+      sandboxCreateMock.mockRejectedValue(
+        Object.assign(new Error("mismatch"), {
+          code: "snapshot_region_mismatch",
+        }),
       );
       await expect(
-        withCreativeRenderer(async () => {
-          const leave = joinHeavyHold();
-          ffmpegExit = () => leave?.();
-        }),
-      ).rejects.toThrow("aborted");
-      expect(tryTakeHeavySlot()).toBeNull();
-
-      ffmpegExit();
-      const after = tryTakeHeavySlot();
-      expect(after).not.toBeNull();
-      after?.release();
-    });
-
-    it("keeps the sandbox path outside the heavy slot", async () => {
-      envState.CMO_CREATIVE_RENDER_SNAPSHOT_ID = "snap_creative_v1";
-      sandboxCreateMock.mockResolvedValue({
-        stop: vi.fn().mockResolvedValue(undefined),
-      });
-      const settlement = tryTakeHeavySlot();
-      try {
-        await expect(withCreativeRenderer(async () => "done")).resolves.toBe(
-          "done",
-        );
-      } finally {
-        settlement?.release();
-      }
+        withCreativeRenderer(async () => "never"),
+      ).rejects.toBeInstanceOf(CreativeRendererUnavailable);
     });
   });
 });
