@@ -52,6 +52,7 @@ function format(
     durationSec: 7.03,
     cutTimes: [0.07, 0.13, 5.5],
     card: {
+      name: "Mascot montage",
       summary: "Rapid montage around a centred mascot.",
       durationSec: 7.03,
       constants: ["Mascot fixed in the centre"],

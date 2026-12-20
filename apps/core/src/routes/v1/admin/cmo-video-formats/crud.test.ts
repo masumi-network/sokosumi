@@ -142,6 +142,7 @@ describe("admin cmo-video-formats routes", () => {
         durationSec: 7.03,
         cutTimes: [0.07, 0.13],
         card: {
+          name: "Logo montage",
           summary: "Fast montage",
           durationSec: 7.03,
           constants: ["Logo in the centre"],

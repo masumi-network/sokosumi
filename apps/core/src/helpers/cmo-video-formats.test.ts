@@ -38,6 +38,7 @@ const LOG = `  Duration: 00:00:07.03, start: 0.000000
 [Parsed_metadata_1] frame:1 pts:2 pts_time:5.5
 `;
 const CARD = {
+  name: "Mascot-locked rapid montage",
   summary:
     "Rapid-fire montage around a centred mascot that settles on the brand lockup. More detail.",
   durationSec: 7.03,
@@ -82,7 +83,7 @@ describe("runCmoVideoFormatAnalysis", () => {
     );
   });
 
-  it("stores the cards, cuts and aspect, and names an untitled format from its summary", async () => {
+  it("stores the cards, cuts and aspect, and gives an untitled format the card's short name", async () => {
     await runCmoVideoFormatAnalysis(ID);
 
     const formatCall = generateTextMock.mock.calls.find(
@@ -109,9 +110,7 @@ describe("runCmoVideoFormatAnalysis", () => {
     });
     expect(db.updateMany).toHaveBeenNthCalledWith(2, {
       where: { id: ID, title: "" },
-      data: {
-        title: "Rapid-fire montage around a centred mascot that settles on…",
-      },
+      data: { title: "Mascot-locked rapid montage" },
     });
   });
 

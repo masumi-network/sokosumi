@@ -288,10 +288,10 @@ export function CmoVideoFormatsAdmin({ formats }: CmoVideoFormatsAdminProps) {
                   const isOpen = expanded.has(format.id);
                   const rows = [
                     <TableRow key={format.id}>
-                      <TableCell className="max-w-80">
+                      <TableCell className="max-w-80 whitespace-normal">
                         <button
                           type="button"
-                          className="flex items-start gap-1 text-left"
+                          className="flex min-w-0 items-start gap-1 text-left"
                           aria-expanded={isOpen}
                           onClick={() => toggleExpanded(format.id)}
                         >
@@ -300,7 +300,7 @@ export function CmoVideoFormatsAdmin({ formats }: CmoVideoFormatsAdminProps) {
                           ) : (
                             <ChevronRight className="mt-0.5 size-4 shrink-0" />
                           )}
-                          <span className="font-medium break-words">
+                          <span className="min-w-0 font-medium [overflow-wrap:anywhere]">
                             {format.title || format.sourceUrl}
                           </span>
                         </button>
@@ -422,7 +422,10 @@ export function CmoVideoFormatsAdmin({ formats }: CmoVideoFormatsAdminProps) {
                   if (isOpen)
                     rows.push(
                       <TableRow key={`${format.id}-details`}>
-                        <TableCell colSpan={8} className="bg-muted">
+                        <TableCell
+                          colSpan={8}
+                          className="bg-muted whitespace-normal"
+                        >
                           <FormatDetails
                             key={format.title}
                             format={format}
@@ -501,7 +504,7 @@ function FormatDetails({ format, disabled, onUpdate }: FormatDetailsProps) {
 
   return (
     <div className="grid gap-4 py-2 md:grid-cols-2">
-      <div className="space-y-3">
+      <div className="min-w-0 space-y-3">
         <form
           className="flex items-end gap-2"
           onSubmit={(event) => {
@@ -566,7 +569,7 @@ function FormatDetails({ format, disabled, onUpdate }: FormatDetailsProps) {
           </Label>
         </div>
       </div>
-      <div className="space-y-3 text-sm">
+      <div className="min-w-0 space-y-3 text-sm">
         {format.card ? (
           <div className="space-y-1">
             <h3 className="font-medium">{t("Details.format")}</h3>

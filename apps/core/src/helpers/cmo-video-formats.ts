@@ -211,7 +211,11 @@ export async function runCmoVideoFormatAnalysis(id: string): Promise<void> {
     if (count > 0)
       await prisma.cmoVideoFormat.updateMany({
         where: { id, title: "" },
-        data: { title: titleFromSummary(analysis.card.summary) },
+        data: {
+          title: titleFromSummary(
+            analysis.card.name.trim() || analysis.card.summary,
+          ),
+        },
       });
   } catch (error) {
     emitCoreWarning(

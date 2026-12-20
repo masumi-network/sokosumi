@@ -20,6 +20,11 @@ export const cmoVideoFormatStatusSchema = z
 
 export const cmoVideoFormatCardSchema = z
   .object({
+    name: z
+      .string()
+      .describe(
+        "A 2 to 5 word name for the format, without the brand, e.g. Logo-locked rapid montage",
+      ),
     summary: z.string(),
     durationSec: z.number(),
     constants: z.array(z.string()),

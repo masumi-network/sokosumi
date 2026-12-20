@@ -697,6 +697,10 @@ export const CmoVideoFormatKind = {
 export type CmoVideoFormatKind = typeof CmoVideoFormatKind[keyof typeof CmoVideoFormatKind];
 
 export type CmoVideoFormatCard = {
+    /**
+     * A 2 to 5 word name for the format, without the brand, e.g. Logo-locked rapid montage
+     */
+    name: string;
     summary: string;
     durationSec: number;
     constants: Array<string>;

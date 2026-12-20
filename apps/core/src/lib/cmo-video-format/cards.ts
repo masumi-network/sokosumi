@@ -13,7 +13,7 @@ export type VideoFormatCard = z.infer<typeof cmoVideoFormatCardSchema>;
 export type VideoSoundCard = z.infer<typeof cmoVideoSoundCardSchema>;
 
 function formatPrompt(cutTimes: readonly number[], durationSec: number) {
-  return `Watch this short brand video and write its FORMAT as a card another designer could follow for a different brand: every beat with its start, duration, kind of picture, what moves and how, and any text on screen. Describe the constants that hold the edit together (for example a logo fixed in the centre), the palette logic, the typography and the sound. A cut detector found hard cuts at these seconds: ${cutTimes.join(", ") || "none"} (film length ${durationSec}s). Use them: one beat per cut, so the card has ${cutTimes.length + 1} beats.`;
+  return `Watch this short brand video and write its FORMAT as a card another designer could follow for a different brand: every beat with its start, duration, kind of picture, what moves and how, and any text on screen. Describe the constants that hold the edit together (for example a logo fixed in the centre), the palette logic, the typography and the sound. A cut detector found hard cuts at these seconds: ${cutTimes.join(", ") || "none"} (film length ${durationSec}s). Use them: one beat per cut, so the card has ${cutTimes.length + 1} beats. Never name the reference video's brand or product: call it "the brand", so the card fits any brand.`;
 }
 
 const SOUND_PROMPT =

@@ -3337,6 +3337,10 @@ export const CmoVideoFormatKindSchema = {
 export const CmoVideoFormatCardSchema = {
     type: 'object',
     properties: {
+        name: {
+            type: 'string',
+            description: 'A 2 to 5 word name for the format, without the brand, e.g. Logo-locked rapid montage'
+        },
         summary: {
             type: 'string'
         },
@@ -3394,6 +3398,7 @@ export const CmoVideoFormatCardSchema = {
         }
     },
     required: [
+        'name',
         'summary',
         'durationSec',
         'constants',
