@@ -40,6 +40,7 @@ import { parseBrandBrain } from "@/services/brand-brain.service";
 import { collectTurnResultSnapshots } from "@/services/chat-result-preview.service";
 import { ONBOARDING_TURN_PREFIX } from "@/services/cmo-cuso.service";
 import { STRATEGY_TURN_PREFIX } from "@/services/marketing-strategy.service";
+import { withdrawSokoBotReply } from "./chat-room-mention-state";
 import {
   cusoEmailThreadForTurn,
   sendCusoEmailReply,
@@ -552,25 +553,14 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
           turn.chatResponseMessageId &&
           turn.chatMentionId
         ) {
-          await tx.chatRoomMention.updateMany({
-            where: {
-              id: turn.chatMentionId,
-              status: { in: ["pending", "sent"] },
-            },
-            data: {
-              status: "failed",
-              error: "The room changed before the reply was ready",
-            },
-          });
-          const closed = await tx.chatRoomMessage.updateMany({
-            where: {
-              id: turn.chatResponseMessageId,
-              senderSokoBotId: turn.sokoBotId,
-              deletedAt: null,
-            },
-            data: { deletedAt: new Date() },
-          });
-          if (closed.count === 1)
+          if (
+            await withdrawSokoBotReply(
+              tx,
+              turn.id,
+              turn.chatMentionId,
+              turn.chatResponseMessageId,
+            )
+          )
             withdrawn.current = {
               placeholderId: turn.chatResponseMessageId,
               mentionId: turn.chatMentionId,

@@ -24,6 +24,7 @@
  * of the turn and the log of its route, does nothing here; the low-balance
  * notice, which the charge decides, runs.
  */
+
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -37,6 +38,7 @@ import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { inspectParityStatements } from "@/test/network-statement-invariants";
 import { recordingBaseline } from "@/test/parity-baseline";
 import { onSplitLayout } from "@/test/split-layout";
+import { ownerTurnSnapshot } from "@/test-fixtures/soko-bot-owner-snapshot";
 
 const background = vi.hoisted(() => [] as Promise<unknown>[]);
 vi.mock("@vercel/functions", async (importOriginal) => {
@@ -383,6 +385,7 @@ async function turn(
       workspaceId: bot.workspaceId,
       source: "CHAT",
       status: "RUNNING",
+      contextSnapshot: ownerTurnSnapshot(),
       clientTurnId: `soko-bot-usage-spend-${name}`,
       userMessage: "Fixture turn",
       capabilityNames: [],

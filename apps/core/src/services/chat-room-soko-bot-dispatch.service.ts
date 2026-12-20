@@ -148,19 +148,21 @@ async function settleEndedTurn(
     return;
   }
   const reply = await prisma.$transaction(async (tx) => {
-    await persistSokoBotChatTurn(turnId, tx);
-    return tx.sokoBotTurn.findUnique({
+    const event = await persistSokoBotChatTurn(turnId, tx);
+    if (event === "skip") return null;
+    const turn = await tx.sokoBotTurn.findUnique({
       where: { id: turnId },
       select: {
         chatResponseMessageId: true,
         chatMention: { select: { messageId: true } },
       },
     });
+    return turn && { ...turn, event: event ?? ("update" as const) };
   });
   if (reply?.chatResponseMessageId)
     await publishChatRoomMessageRealtimeById(
       reply.chatResponseMessageId,
-      "update",
+      reply.event,
     );
   if (reply?.chatMention)
     await publishChatRoomMessageRealtimeById(

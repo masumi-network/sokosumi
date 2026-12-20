@@ -2,12 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const pending: Promise<unknown>[] = [];
 const {
+  findAudienceMock,
   createEventMock,
   createSandboxMock,
   driveGetOrCreateMock,
   getSandboxMock,
   reconcileRuntimeCompletionMock,
 } = vi.hoisted(() => ({
+  findAudienceMock: vi.fn(),
   createEventMock: vi.fn(),
   createSandboxMock: vi.fn(),
   driveGetOrCreateMock: vi.fn(),
@@ -40,14 +42,7 @@ vi.mock("@/lib/db/prisma", () => {
   const client = {
     sokoBotTurn: {
       findFirst: sokoBotTurnFindFirstMock,
-      // The owner asked: a guest turn never reaches the VM.
-      findUnique: async () => ({
-        askedByUserId: null,
-        sokoBot: { userId: "user_1" },
-        contextSnapshot: {
-          packet: { trigger: { askedBy: { kind: "OWNER" } } },
-        },
-      }),
+      findUnique: findAudienceMock,
       findUniqueOrThrow: sokoBotTurnFindUniqueOrThrowMock,
     },
     sokoBotRuntimeEvent: {
@@ -69,8 +64,12 @@ vi.mock("@/services/soko-bot-control-plane.service", () => ({
   },
 }));
 
+import { InProcessSokoBotRuntime } from "@/lib/soko-bot/in-process-runtime";
 import { expectCoreLogWhys } from "@/test/core-log";
-import { SandboxSokoBotRuntime } from "./sandbox-runtime";
+import {
+  confirmTurnSandboxStopped,
+  SandboxSokoBotRuntime,
+} from "./sandbox-runtime";
 
 const sokoBotTurnFindUniqueOrThrowMock = vi.hoisted(() => vi.fn());
 
@@ -97,8 +96,16 @@ beforeEach(() => {
   sokoBotTurnFindUniqueOrThrowMock.mockResolvedValue({
     deadlineAt: new Date(Date.now() + 900_000),
   });
+  findAudienceMock.mockResolvedValue({
+    askedByUserId: null,
+    sokoBot: { userId: "owner" },
+    contextSnapshot: { packet: { trigger: { askedBy: { kind: "OWNER" } } } },
+  });
   readFileMock.mockResolvedValue(Buffer.from("runner"));
-  sokoBotTurnFindFirstMock.mockResolvedValue({ id: "turn_2" });
+  sokoBotTurnFindFirstMock.mockResolvedValue({
+    id: "turn_2",
+    runtimeVersion: "in-process-1",
+  });
   sokoBotRuntimeEventFindFirstMock.mockResolvedValue(null);
 });
 
@@ -107,7 +114,49 @@ describe("SandboxSokoBotRuntime", () => {
     vi.clearAllMocks();
     pending.length = 0;
     createEventMock.mockResolvedValue({});
-    getSandboxMock.mockResolvedValue({ stop: vi.fn() });
+    getSandboxMock.mockResolvedValue({
+      status: "running",
+      stop: vi.fn(async () => ({ status: "stopped" })),
+    });
+  });
+
+  it("keeps an ambiguous personal turn off the owner's sandbox disk", async () => {
+    findAudienceMock.mockResolvedValue({
+      askedByUserId: null,
+      sokoBot: { userId: "owner" },
+      contextSnapshot: null,
+    });
+    const inProcess = vi
+      .spyOn(InProcessSokoBotRuntime.prototype, "createSession")
+      .mockResolvedValue({
+        sessionId: "in-core",
+        runtimeVersion: "in-process-1",
+        acceptedAt: "",
+      });
+    try {
+      await new SandboxSokoBotRuntime().createSession(turn);
+      expect(inProcess).toHaveBeenCalledWith(turn);
+      expect(pending).toHaveLength(0);
+      expect(driveGetOrCreateMock).not.toHaveBeenCalled();
+      expect(createSandboxMock).not.toHaveBeenCalled();
+    } finally {
+      inProcess.mockRestore();
+    }
+  });
+
+  it("requires a terminal VM state after a stop", async () => {
+    const stop = vi
+      .fn()
+      .mockResolvedValueOnce({ status: "stopping" })
+      .mockResolvedValueOnce({ status: "stopped" });
+    getSandboxMock.mockResolvedValue({ status: "running", stop });
+    await expect(confirmTurnSandboxStopped(turn.turnId)).rejects.toThrow(
+      "still pending",
+    );
+    await expect(
+      confirmTurnSandboxStopped(turn.turnId),
+    ).resolves.toBeUndefined();
+    expect(stop).toHaveBeenCalledTimes(2);
   });
 
   it("closes a cancelled turn so it settles without its runner", async () => {
@@ -115,6 +164,7 @@ describe("SandboxSokoBotRuntime", () => {
       sessionId: "sess_1",
       eveTurnId: "turn_2",
     });
+    expect(getSandboxMock).not.toHaveBeenCalled();
     const types = createEventMock.mock.calls.map(
       ([args]) => (args as { data: { type: string } }).data.type,
     );

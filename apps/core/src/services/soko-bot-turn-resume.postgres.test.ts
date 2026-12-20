@@ -1,3 +1,4 @@
+import { ownerTurnSnapshot } from "@/test-fixtures/soko-bot-owner-snapshot";
 import "@hono/zod-openapi";
 
 import { spawn } from "node:child_process";
@@ -782,6 +783,12 @@ describe.skipIf(!enabled)("detached turn resume on PostgreSQL", () => {
             })),
           ),
         ),
+      });
+      await prisma.sokoBotContextSnapshot.createMany({
+        data: rows.map(({ id }) => ({
+          turnId: id,
+          ...ownerTurnSnapshot().create,
+        })),
       });
       const mainnetIds = queues.map(
         (queue) =>

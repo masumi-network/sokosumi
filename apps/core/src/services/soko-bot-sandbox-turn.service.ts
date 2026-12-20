@@ -23,6 +23,8 @@ import { aiGatewayApiKey } from "@/lib/ai-gateway-purpose";
 import { loadSokoBotTurnPurpose } from "@/lib/ai-gateway-turn-purpose";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
+import { recordCoreWarning } from "@/lib/evlog";
+import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { actionInputHash } from "@/lib/soko-bot/action-receipts";
 import type { PreparedDeferredTools } from "@/lib/soko-bot/deferred-tools";
 import { DetachedNetworkRefusal } from "@/lib/soko-bot/detached-network";
@@ -173,6 +175,29 @@ function turnInactive(error: unknown) {
   );
 }
 
+async function refuseSandboxTurn(
+  turnId: string,
+  reason: unknown,
+): Promise<never> {
+  const { sokoBotControlPlane } = await import(
+    "@/services/soko-bot-control-plane.service"
+  );
+  try {
+    await sokoBotControlPlane.endPreCutoverGuestTurn(turnId);
+  } catch (error) {
+    recordCoreWarning(
+      { operation: "soko_bot_guest_sandbox_cleanup" },
+      {
+        message: "Guest sandbox cleanup will retry",
+        why: "The provider or database did not confirm cleanup",
+        fix: "The turns sweep retries the cleanup.",
+      },
+      { turnId, failure: messageSafeErrorFields(error) },
+    );
+  }
+  throw turnInactive(reason);
+}
+
 /**
  * A guest turn runs in Core only, so a VM started for one before that rule
  * (with its stored plan and disk) is refused on every call, stopped, and its
@@ -189,16 +214,13 @@ async function authorizeTurn(claims: TurnTokenClaims) {
       turnId: claims.turnId,
     });
   } catch (error) {
-    throw turnInactive(error);
+    return refuseSandboxTurn(claims.turnId, error);
   }
-  if (authorized.guest) {
-    // Its VM is stopped and the turn ends, uncharged and unanswered.
-    const { sokoBotControlPlane } = await import(
-      "@/services/soko-bot-control-plane.service"
+  if (authorized.guest)
+    return refuseSandboxTurn(
+      claims.turnId,
+      new Error("A guest turn does not run in a sandbox"),
     );
-    await sokoBotControlPlane.endPreCutoverGuestTurn(claims.turnId);
-    throw turnInactive(new Error("A guest turn does not run in a sandbox"));
-  }
   return authorized;
 }
 
@@ -256,7 +278,7 @@ export async function startSandboxTurn(
       prepareTurn(claims.sessionId, claims.turnId, { sandbox: true }),
     );
   } catch (error) {
-    throw turnInactive(error);
+    return refuseSandboxTurn(claims.turnId, error);
   }
   const started = await prisma.sokoBotRuntimeEvent.findFirst({
     where: { turnId: claims.turnId, type: "turn.started" },

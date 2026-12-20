@@ -53,6 +53,7 @@ vi.mock("@/helpers/calendar-invalidation", () => ({
 }));
 vi.mock("@/lib/db/prisma", () => ({
   default: {
+    $queryRaw: vi.fn(async () => [{ updatedAt: new Date() }]),
     chatRoomUserMention: { findMany: mocks.humanMentions },
     sokoBotDelivery: {
       updateMany: mocks.claim,
@@ -64,7 +65,7 @@ vi.mock("@/lib/db/prisma", () => ({
       upsert: mocks.upsertDelivery,
     },
     sokoBotEffectOutbox: { findMany: mocks.effects },
-    sokoBotTurn: { findUniqueOrThrow: mocks.turn },
+    sokoBotTurn: { findUniqueOrThrow: mocks.turn, findUnique: mocks.turn },
     sokoBot: { findFirst: mocks.bot },
     workspace: { findFirst: mocks.workspace },
     taskEvent: { findFirst: mocks.taskEvent },
@@ -101,6 +102,7 @@ vi.mock("./soko-bot-chat.service", () => ({
 }));
 
 import prisma from "@/lib/db/prisma";
+import { guestContextPacket } from "@/lib/soko-bot/context-packet";
 import { expectCoreLog } from "@/test/core-log";
 import {
   deliverSokoBotDelivery,
@@ -109,9 +111,17 @@ import {
   syncSokoBotDeliveries,
 } from "./soko-bot-delivery.service";
 
-function turn(overrides = {}) {
+function turn(
+  overrides: { askedByUserId?: string; [key: string]: unknown } = {},
+) {
   return {
     id: "turn",
+    sokoBot: { userId: "owner" },
+    contextSnapshot: {
+      packet: overrides.askedByUserId
+        ? guestContextPacket({})
+        : { trigger: { askedBy: { kind: "OWNER" } } },
+    },
     clientTurnId: "client-turn",
     source: "SCHEDULE",
     status: "COMPLETED",
@@ -164,7 +174,9 @@ beforeEach(() => {
   mocks.transaction.mockImplementation(async (callback) => callback(prisma));
   mocks.claim.mockResolvedValue({ count: 1 });
   mocks.find.mockResolvedValue(delivery());
-  mocks.findOwned.mockResolvedValue(delivery());
+  mocks.findOwned.mockImplementation(async ({ where }) =>
+    where.status === "PUBLISHED" ? null : delivery(),
+  );
   mocks.turn.mockResolvedValue(turn());
   mocks.bot.mockResolvedValue(botRow());
   mocks.workspace.mockResolvedValue({ id: "workspace" });
@@ -824,7 +836,11 @@ describe("durable delivery", () => {
     expect(mocks.persistChat).not.toHaveBeenCalled();
     expect(mocks.mentionUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "mention", status: { in: ["pending", "sent"] } },
+        where: {
+          id: "mention",
+          responseMessageId: "placeholder",
+          status: { in: ["pending", "sent", "responded"] },
+        },
         data: expect.objectContaining({ status: "failed" }),
       }),
     );

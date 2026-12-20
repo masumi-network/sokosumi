@@ -120,6 +120,8 @@ function runtimeEvent(
 function activeTurn(overrides: Record<string, unknown> = {}) {
   return {
     id: TURN_ID,
+    sokoBot: { userId: "user_1" },
+    contextSnapshot: { packet: { trigger: { askedBy: { kind: "OWNER" } } } },
     network: "mainnet",
     preprodGeneration: null,
     sokoBotId: "01960001-0001-7001-8001-000000000001",

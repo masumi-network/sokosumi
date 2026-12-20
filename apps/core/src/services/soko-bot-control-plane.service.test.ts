@@ -338,7 +338,15 @@ vi.mock("@/lib/db/prisma", () => ({
       findMany: turnFindManyMock,
       findUnique: async (...args: unknown[]) => {
         const row = await turnFindUniqueMock(...args);
-        return row && { network: "mainnet", preprodGeneration: null, ...row };
+        return (
+          row && {
+            network: "mainnet",
+            preprodGeneration: null,
+            sokoBot: { userId: "owner" },
+            contextSnapshot: { packet: builtContext().packet },
+            ...row,
+          }
+        );
       },
       updateMany: turnUpdateManyMock,
     },
@@ -533,7 +541,15 @@ function transactionClient() {
       findFirst: turnFindFirstMock,
       findUnique: async (...args: unknown[]) => {
         const row = await turnFindUniqueMock(...args);
-        return row && { network: "mainnet", preprodGeneration: null, ...row };
+        return (
+          row && {
+            network: "mainnet",
+            preprodGeneration: null,
+            sokoBot: { userId: "owner" },
+            contextSnapshot: { packet: builtContext().packet },
+            ...row,
+          }
+        );
       },
       updateMany: turnUpdateManyMock,
     },

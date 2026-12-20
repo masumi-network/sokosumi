@@ -31,7 +31,10 @@ import {
   resetStoredSession,
   streamStoredEvents,
 } from "@/lib/soko-bot/in-process-runtime";
-import { SANDBOX_RUNTIME_VERSION } from "@/lib/soko-bot/runtime-version";
+import {
+  IN_PROCESS_RUNTIME_VERSION,
+  SANDBOX_RUNTIME_VERSION,
+} from "@/lib/soko-bot/runtime-version";
 import {
   announceTurn,
   closeTurn,
@@ -119,14 +122,37 @@ function networkPolicy(turnId: string, token: string): NetworkPolicy {
   };
 }
 
-/** Stops a turn's VM. A failed stop only costs the VM's remaining timeout. */
-export async function stopTurnSandbox(turnId: string): Promise<void> {
+/** A cutover obligation is complete only after the provider confirms the VM is gone. */
+export async function confirmTurnSandboxStopped(turnId: string): Promise<void> {
+  const signal = AbortSignal.timeout(10_000);
+  let sandbox: Sandbox;
   try {
-    const sandbox = await Sandbox.get({
+    sandbox = await Sandbox.get({
       ...sandboxCredentials(),
       name: turnSandboxName(turnId),
+      resume: false,
+      signal,
     });
-    await sandbox.stop();
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      "response" in error &&
+      error.response instanceof Response &&
+      error.response.status === 404
+    )
+      return;
+    throw error;
+  }
+  const ended = ["stopped", "failed", "aborted"];
+  if (ended.includes(sandbox.status)) return;
+  const final = await sandbox.stop({ signal });
+  if (!ended.includes(final.status))
+    throw new Error("Sandbox stop is still pending");
+}
+
+export async function stopTurnSandbox(turnId: string): Promise<void> {
+  try {
+    await confirmTurnSandboxStopped(turnId);
   } catch (error) {
     // A turn's settlement or cancel request, or the launch in the background.
     recordCoreWarning(
@@ -283,10 +309,11 @@ export class SandboxSokoBotRuntime implements SokoBotRuntime {
     // ends anything it started.
     const turn = await prisma.sokoBotTurn.findFirst({
       where: { eveSessionId: input.sessionId },
-      select: { id: true },
+      select: { id: true, runtimeVersion: true },
     });
     if (!turn) return;
-    waitUntil(runAsBackgroundWork(() => stopTurnSandbox(turn.id)));
+    if (turn.runtimeVersion !== IN_PROCESS_RUNTIME_VERSION)
+      waitUntil(runAsBackgroundWork(() => stopTurnSandbox(turn.id)));
     // The runner exits without reporting, so nothing else marks the session
     // idle and the reconciler never settles: a stopped background run stayed
     // CANCEL_REQUESTED until its six-hour deadline failed it.

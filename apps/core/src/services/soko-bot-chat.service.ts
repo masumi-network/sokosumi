@@ -28,9 +28,13 @@ import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
 import { sokoBotActingUserId } from "@/lib/soko-bot/acting-user";
 import { cmoCapabilityLabel } from "@/lib/soko-bot/cmo-step-labels";
+import { isPreCutoverGuestTurn } from "@/lib/soko-bot/context-packet";
 import { sanitizePersistedValue } from "@/lib/soko-bot/persisted-value";
 import { collectTurnResultSnapshots } from "@/services/chat-result-preview.service";
-import { holdsSokoBotMention } from "@/services/chat-room-mention-state";
+import {
+  holdsSokoBotMention,
+  withdrawSokoBotReply,
+} from "@/services/chat-room-mention-state";
 
 /**
  * Soko Bot in chat. The bot is a first-class sokoBot member, sender,
@@ -168,6 +172,7 @@ async function loadChatLinkedTurn(
 ): Promise<
   | (ChatLinkedTurn & {
       mention: { id: string; messageId: string; roomId: string } | null;
+      preCutoverGuest: boolean;
       steps: ThoughtStep[];
       pendingDecisionIds: string[];
       taskIds: string[];
@@ -200,6 +205,8 @@ async function loadChatLinkedTurn(
       versionId: true,
       sokoBot: { select: { userId: true } },
       askedByUserId: true,
+      eveSessionId: true,
+      contextSnapshot: { select: { packet: true } },
       events: {
         where: { type: { in: ["actions.requested", "reasoning.completed"] } },
         orderBy: { sequence: "asc" },
@@ -225,6 +232,7 @@ async function loadChatLinkedTurn(
           roomId: turn.chatMention.message.roomId,
         }
       : null,
+    preCutoverGuest: isPreCutoverGuestTurn(turn),
     steps: thoughtSteps(turn),
     pendingDecisionIds: turn.pendingDecisions.map((decision) => decision.id),
     // Creating and assigning one Task are two delegations, not two Tasks.
@@ -271,6 +279,7 @@ export async function publishSokoBotChatProgress(
 ): Promise<void> {
   const turn = await loadChatLinkedTurn(turnId);
   if (!turn?.mention || !turn.chatResponseMessageId) return;
+  if (turn.preCutoverGuest) return;
   const now = Date.now();
   const last = lastProgressPublishAt.get(turn.chatResponseMessageId) ?? 0;
   if (now - last < PROGRESS_PUBLISH_MIN_INTERVAL_MS) return;
@@ -495,12 +504,22 @@ export async function findOrOpenOwnerDirectRoom(
 export async function persistSokoBotChatTurn(
   turnId: string,
   tx: Prisma.TransactionClient,
-): Promise<void> {
+): Promise<"delete" | "skip" | void> {
   const turn = await loadChatLinkedTurn(turnId, tx);
-  if (!turn?.mention || !turn.chatResponseMessageId) return;
+  if (!turn?.mention || !turn.chatResponseMessageId) return "skip";
+  if (turn.preCutoverGuest) {
+    return (await withdrawSokoBotReply(
+      tx,
+      turnId,
+      turn.mention.id,
+      turn.chatResponseMessageId,
+    ))
+      ? "delete"
+      : "skip";
+  }
   // Re-checked under the mention's lock: the read above may predate Retry
   // releasing this turn to a fresh attempt.
-  if (!(await holdsSokoBotMention(tx, turn.id, turn.mention.id))) return;
+  if (!(await holdsSokoBotMention(tx, turn.id, turn.mention.id))) return "skip";
   lastProgressPublishAt.delete(turn.chatResponseMessageId);
   const mention = turn.mention;
   const responseMessageId = turn.chatResponseMessageId;

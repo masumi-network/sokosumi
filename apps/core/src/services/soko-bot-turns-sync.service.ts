@@ -100,6 +100,7 @@ export class SokoBotTurnsSyncService {
     const scope = input.sokoBotIds
       ? { sokoBotId: { in: [...input.sokoBotIds] } }
       : {};
+    result.expired += await this.endPreCutoverGuestTurns(scope);
     const networks = await eligibleTurnNetworks();
     const now = await databaseNow();
     result.expired += await this.expireTurns(
@@ -206,37 +207,51 @@ export class SokoBotTurnsSyncService {
     // stay active for good: each ends as a reset one does (#8659).
     if (!isPreprodOn() && input.shouldContinue())
       result.expired += await this.endSwitchedOffPreprodTurns(scope);
-    if (input.shouldContinue())
-      result.expired += await this.endPreCutoverGuestTurns(scope);
     return result;
   }
 
   /**
    * A guest turn started before guest turns ran in Core may still run in a
    * VM that never calls back: it is stopped and ended here (item 735).
-   * shortcut: reads up to a batch of active teammate-asked turns every sweep;
-   * delete once no pre-cutover turn can be active (its 6 h deadline after deploy).
    */
   private async endPreCutoverGuestTurns(
     scope: Prisma.SokoBotTurnWhereInput,
   ): Promise<number> {
-    const turns = await prisma.sokoBotTurn.findMany({
-      where: {
-        ...scope,
-        askedByUserId: { not: null },
-        status: { in: [...ACTIVE_TURN_STATUSES] },
-      },
-      select: { id: true },
-      // Pre-cutover turns are the oldest active ones.
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      take: BATCH_SIZE,
-    });
-    const outcomes = await Promise.allSettled(
-      turns.map(({ id }) => sokoBotControlPlane.endPreCutoverGuestTurn(id)),
-    );
-    return outcomes.filter(
-      (outcome) => outcome.status === "fulfilled" && outcome.value,
-    ).length;
+    let after: string | undefined;
+    let ended = 0;
+    for (;;) {
+      const turns: { id: string }[] = await prisma.sokoBotTurn.findMany({
+        where: {
+          ...scope,
+          ...(after ? { id: { gt: after } } : {}),
+          sokoBot: { userId: { not: null } },
+          OR: [
+            { status: { in: [...ACTIVE_TURN_STATUSES] } },
+            {
+              status: "CANCELLED",
+              errorKind: "guest_turn_cutover",
+              errorDetail: null,
+            },
+          ],
+        },
+        select: { id: true },
+        orderBy: { id: "asc" },
+        take: BATCH_SIZE,
+      });
+      const outcomes = await Promise.allSettled(
+        turns.map(({ id }) => sokoBotControlPlane.endPreCutoverGuestTurn(id)),
+      );
+      for (const [index, outcome] of outcomes.entries()) {
+        if (outcome.status === "rejected")
+          logInterrupted(turns[index]?.id, outcome.reason, {
+            message: "Guest sandbox cleanup will retry",
+            why: "The provider or database did not confirm cleanup",
+          });
+        else if (outcome.value) ended++;
+      }
+      if (turns.length < BATCH_SIZE) return ended;
+      after = turns[turns.length - 1].id;
+    }
   }
 
   private async endSwitchedOffPreprodTurns(

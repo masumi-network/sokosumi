@@ -127,6 +127,7 @@ vi.mock("@/lib/soko-bot/sandbox/sandbox-runtime", () => ({
 }));
 vi.mock("@/services/soko-bot-control-plane.service", () => ({
   sokoBotControlPlane: {
+    endPreCutoverGuestTurn: vi.fn(async () => false),
     reconcileRuntimeCompletion: reconcileRuntimeCompletionMock,
   },
 }));

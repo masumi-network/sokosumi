@@ -10,6 +10,7 @@ import {
   vi,
 } from "vitest";
 import { expectCoreLog } from "@/test/core-log";
+import { ownerTurnSnapshot } from "@/test-fixtures/soko-bot-owner-snapshot";
 
 /**
  * Retry and stale reclaim of a Soko Bot mention, against a real database.
@@ -235,6 +236,7 @@ describe.skipIf(!enabled)("Soko Bot mention retry and reclaim", () => {
   ) {
     const turn = await db.sokoBotTurn.create({
       data: {
+        contextSnapshot: ownerTurnSnapshot(),
         sokoBotId: botId,
         requestedByUserId: userId,
         workspaceId,
@@ -330,6 +332,27 @@ describe.skipIf(!enabled)("Soko Bot mention retry and reclaim", () => {
     expect(
       await db.sokoBotDelivery.findFirst({ where: { turnId: turn.id } }),
     ).toMatchObject({ status: "PUBLISHED" });
+  });
+
+  it("recovers a backed-off legacy guest delivery by withdrawing the reply", async () => {
+    const m = await staleMention();
+    const turn = await turnFor(m, "COMPLETED");
+    await db.sokoBotContextSnapshot.update({
+      where: { turnId: turn.id },
+      data: { packet: { trigger: { askedBy: { kind: "ASSISTANT" } } } },
+    });
+    await db.sokoBotDelivery.updateMany({
+      where: { turnId: turn.id },
+      data: { nextAttemptAt: new Date(Date.now() + 60_000) },
+    });
+    await runDispatch(m);
+    expect(
+      await db.chatRoomMessage.findUniqueOrThrow({
+        where: { id: m.response.id },
+      }),
+    ).toMatchObject({ content: "", deletedAt: expect.any(Date) });
+    expect(publish).toHaveBeenCalledWith(m.response.id, "delete");
+    expect(publish).not.toHaveBeenCalledWith(m.response.id, "update");
   });
 
   it("keeps the answer of a turn that completed after its delivery already ran", async () => {
@@ -584,6 +607,7 @@ describe.skipIf(!enabled)("Soko Bot mention retry and reclaim", () => {
       startTurn.mockImplementation(async (start: { clientTurnId: string }) => {
         const turn = await db.sokoBotTurn.create({
           data: {
+            contextSnapshot: ownerTurnSnapshot(),
             sokoBotId: botId,
             requestedByUserId: userId,
             workspaceId,
@@ -718,6 +742,7 @@ describe.skipIf(!enabled)("Soko Bot mention retry and reclaim", () => {
     const m = await staleMention();
     const turn = await db.sokoBotTurn.create({
       data: {
+        contextSnapshot: ownerTurnSnapshot(),
         sokoBotId: botId,
         requestedByUserId: userId,
         workspaceId,
@@ -905,6 +930,7 @@ describe.skipIf(!enabled)("Soko Bot mention retry and reclaim", () => {
     startTurn.mockImplementation(async (start: { clientTurnId: string }) => {
       const turn = await db.sokoBotTurn.create({
         data: {
+          contextSnapshot: ownerTurnSnapshot(),
           sokoBotId: botId,
           requestedByUserId: userId,
           workspaceId,

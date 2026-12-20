@@ -14,6 +14,7 @@
  * holds a Serializable reservation's row for 46 seconds, so it runs only with
  * RUN_SOKO_BOT_RESERVATION_HOLD=true.
  */
+import { ownerTurnSnapshot } from "@/test-fixtures/soko-bot-owner-snapshot";
 import "@hono/zod-openapi";
 
 import { randomUUID } from "node:crypto";
@@ -1383,6 +1384,7 @@ describe.runIf(Boolean(privateDatabase) && onSplitLayout)(
             workspaceId: world.workspaceId,
             source: "CHAT",
             status: "RUNNING",
+            contextSnapshot: ownerTurnSnapshot(),
             clientTurnId: `chat:${mention.id}`,
             userMessage: "how is it going?",
             capabilityNames: ["read_memory"],

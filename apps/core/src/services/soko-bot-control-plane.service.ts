@@ -150,7 +150,6 @@ import {
 import {
   ContextPacketBuilder,
   isPreCutoverGuestTurn,
-  isPreCutoverGuestTurnId,
 } from "@/lib/soko-bot/context-packet";
 import {
   buildRouteDecisionReceipt,
@@ -2466,34 +2465,47 @@ export class SokoBotControlPlane {
     return this.finishStaleTurn(turn.id);
   }
 
-  /**
-   * A guest turn from before the cutover (`isPreCutoverGuestTurn`) still
-   * active: its runtime is told to stop, which stops its VM, and it settles
-   * cancelled, uncharged and with no answer. Nothing for any other turn.
-   */
+  /** Cancel unsafe output and retry stopping its VM until the provider confirms cleanup. */
   async endPreCutoverGuestTurn(turnId: string): Promise<boolean> {
-    if (!(await isPreCutoverGuestTurnId(turnId))) return false;
-    const turn = await prisma.sokoBotTurn.findFirst({
-      where: { id: turnId, status: { in: [...ACTIVE_TURN_STATUSES] } },
+    // Settlement clears the answer even when the provider is unavailable.
+    // The terminal errorKind remains a durable cleanup obligation across workers.
+    const turn = await prisma.sokoBotTurn.findUnique({
+      where: { id: turnId },
       select: {
-        id: true,
-        requestedByUserId: true,
-        sokoBotId: true,
-        workspaceId: true,
+        status: true,
+        errorKind: true,
+        errorDetail: true,
+        askedByUserId: true,
         eveSessionId: true,
-        eveTurnId: true,
+        sokoBot: { select: { userId: true } },
+        contextSnapshot: { select: { packet: true } },
       },
     });
     if (!turn) return false;
-    await this.cancelAtRuntimeOnce(
-      turn,
-      "Could not cancel a pre-cutover guest Soko Bot turn at the runtime",
+    if (ACTIVE_TURN_STATUSES.some((status) => status === turn.status)) {
+      if (!isPreCutoverGuestTurn(turn)) return false;
+      const settled = await this.settleTurn({
+        turnId,
+        status: "CANCELLED",
+        clearSession: true,
+      });
+      if (!settled) return false;
+    } else if (
+      turn.status !== "CANCELLED" ||
+      turn.errorKind !== "guest_turn_cutover" ||
+      turn.errorDetail !== null
+    ) {
+      return false;
+    }
+    const { confirmTurnSandboxStopped } = await import(
+      "@/lib/soko-bot/sandbox/sandbox-runtime"
     );
-    return this.settleTurn({
-      turnId,
-      status: "CANCELLED",
-      clearSession: true,
+    await confirmTurnSandboxStopped(turnId);
+    const confirmed = await prisma.sokoBotTurn.updateMany({
+      where: { id: turnId, errorKind: "guest_turn_cutover", errorDetail: null },
+      data: { errorDetail: "Sandbox cleanup confirmed" },
     });
+    return confirmed.count === 1;
   }
 
   /**

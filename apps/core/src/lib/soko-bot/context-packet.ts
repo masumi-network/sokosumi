@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type {
   AgentJobStatus,
   Job,
@@ -21,13 +22,9 @@ import {
   SokosumiJobStatus,
 } from "@sokosumi/utils";
 import { DAY_MS } from "@/config/constants";
-import { isPersonalSokoBot } from "@/helpers/soko-bot-kind";
-import { taskOwnerLabel } from "@/helpers/soko-bot-owner";
+import { isGuestTurn, taskOwnerLabel } from "@/helpers/soko-bot-owner";
 import { SETTLED_TASK_STATUSES } from "@/helpers/task-settled-statuses";
-import {
-  readSokoBotPacketAudience,
-  sokoBotTurnReader,
-} from "@/helpers/task-visibility";
+import { sokoBotTurnReader } from "@/helpers/task-visibility";
 import { searchForBot } from "@/lib/agent-catalog/bot";
 import { buildCreditsPayload } from "@/lib/credits/funding";
 import {
@@ -873,43 +870,24 @@ export function guestContextPacket(source: unknown): SokoBotContextPacket {
   return { ...packet, hash: hashPacket(packet) };
 }
 
-/**
- * A guest turn started before guest turns were built apart (item 735): its
- * stored packet is more than the guest packet, so it ran with the owner's
- * tools and its answer and receipts may hold the owner's. Such a turn is
- * ended without a charge and its output is never delivered. Every turn is
- * written with its packet, and the builder before the cutover always named
- * the asker's role, so a guest here is a non-owner asker or a non-owner role:
- * a packet without a role (hand-written, never built) is no such turn.
- */
+/** A launched guest turn without a known guest packet may hold owner output. */
 export function isPreCutoverGuestTurn(turn: {
   askedByUserId: string | null;
   sokoBot: { userId: string | null };
   contextSnapshot: { packet: unknown } | null;
+  eveSessionId: string | null;
+  status: string;
 }): boolean {
-  const packet = turn.contextSnapshot?.packet as { hash?: unknown } | null;
-  if (!packet || !isPersonalSokoBot(turn.sokoBot)) return false;
-  const role = readSokoBotPacketAudience(packet);
-  const guest =
-    (turn.askedByUserId !== null &&
-      turn.askedByUserId !== turn.sokoBot.userId) ||
-    (role !== undefined && role !== "OWNER");
-  return guest && packet.hash !== guestContextPacket(packet).hash;
-}
-
-/** {@link isPreCutoverGuestTurn} by id; false for no such turn. */
-export async function isPreCutoverGuestTurnId(
-  turnId: string,
-): Promise<boolean> {
-  const turn = await prisma.sokoBotTurn.findUnique({
-    where: { id: turnId },
-    select: {
-      askedByUserId: true,
-      sokoBot: { select: { userId: true } },
-      contextSnapshot: { select: { packet: true } },
-    },
-  });
-  return turn !== null && isPreCutoverGuestTurn(turn);
+  const packet = turn.contextSnapshot?.packet;
+  if (
+    turn.contextSnapshot === null &&
+    turn.status === "QUEUED" &&
+    !turn.eveSessionId
+  )
+    return false;
+  if (!isGuestTurn(turn)) return false;
+  if (!packet || typeof packet !== "object" || !("hash" in packet)) return true;
+  return !isDeepStrictEqual(packet, guestContextPacket(packet));
 }
 
 function countStatuses(statuses: readonly string[]): Record<string, number> {
