@@ -23,6 +23,8 @@ import {
 
 interface CalendarReader {
   grant: Pick<AuthorizedSokoBotRuntime["grant"], "capabilities">;
+  askedByKind?: AuthorizedSokoBotRuntime["askedByKind"];
+  reader?: Pick<NonNullable<AuthorizedSokoBotRuntime["reader"]>, "sharedScope">;
   turn: Pick<
     AuthorizedSokoBotRuntime["turn"],
     | "id"
@@ -143,6 +145,28 @@ async function withContactReferences(
   });
 }
 
+/**
+ * A personal bot's calendar answers anyone but its owner with busy blocks:
+ * when, never what or with whom.
+ */
+function blocksTime(event: SokoBotCalendarEvent) {
+  return (
+    !event.declined &&
+    event.status !== "cancelled" &&
+    event.eventType !== "birthday" &&
+    event.eventType !== "workingLocation"
+  );
+}
+
+function busyBlock(event: SokoBotCalendarEvent) {
+  return {
+    startsAt: event.startsAt,
+    endsAt: event.endsAt,
+    allDay: event.allDay,
+    busy: true as const,
+  };
+}
+
 export async function listCalendarEvents(
   authorized: CalendarReader,
   input: unknown,
@@ -162,6 +186,10 @@ export async function listCalendarEvents(
       "Calendar window must end after it starts",
     );
   const limit = parsed.limit ?? 50;
+  const freeBusyOnly =
+    !authorized.reader?.sharedScope &&
+    (authorized.askedByKind === "TEAMMATE" ||
+      authorized.askedByKind === "ASSISTANT");
   const result = await readSokoBotSource({
     source: "CALENDAR",
     filters: { from: from.toISOString(), to: to.toISOString() },
@@ -170,7 +198,8 @@ export async function listCalendarEvents(
         fetchCalendarEvents(integration, { from, to, limit }),
     ),
   });
-  const returned = result.rows
+  const rows = freeBusyOnly ? result.rows.filter(blocksTime) : result.rows;
+  const returned = rows
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
     .slice(0, limit);
   // An unavailable Contacts directory does not make a successful calendar read fail.
@@ -179,7 +208,9 @@ export async function listCalendarEvents(
       where: { id: authorized.turn.sokoBotId },
       select: { ingestTimezone: true },
     }),
-    withContactReferences(authorized, returned).catch(() => returned),
+    freeBusyOnly
+      ? returned
+      : withContactReferences(authorized, returned).catch(() => returned),
   ]);
   const timeZone = tzRow?.ingestTimezone ?? "UTC";
   const local = (iso: string | null) =>
@@ -197,13 +228,13 @@ export async function listCalendarEvents(
     timeZone,
     coverage: {
       ...result.coverage,
-      includedCount: Math.min(result.rows.length, limit),
-      omittedCount: Math.max(0, result.rows.length - limit),
+      includedCount: Math.min(rows.length, limit),
+      omittedCount: Math.max(0, rows.length - limit),
     },
     failedSources: result.failedSources,
     note: result.note,
     events: events.map((event) => ({
-      ...event,
+      ...(freeBusyOnly ? busyBlock(event) : event),
       startsAtLocal: local(event.startsAt),
       endsAtLocal: local(event.endsAt),
     })),

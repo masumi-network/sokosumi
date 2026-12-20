@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { SokoBotCalendarEvent } from "@sokosumi/soko-bot";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import prisma from "@/lib/db/prisma";
 import { listCalendarEvents } from "./calendar";
@@ -148,7 +149,9 @@ describe.skipIf(!enabled)(
         where: { id: contactId },
         data: { kind: "ORGANIZATION", name: "Paper" },
       });
-      expect((await read())?.contactReferences).toEqual(references);
+      expect(
+        ((await read()) as SokoBotCalendarEvent).contactReferences,
+      ).toEqual(references);
       const { chatMentionId } = await prisma.sokoBotTurn.findUniqueOrThrow({
         where: { id: turnId },
         select: { chatMentionId: true },
@@ -180,7 +183,9 @@ describe.skipIf(!enabled)(
         data: { discoverability: "external" },
       });
       const external = await read();
-      expect(external?.attendees).toEqual([`Paper <${email}>`]);
+      expect((external as SokoBotCalendarEvent).attendees).toEqual([
+        `Paper <${email}>`,
+      ]);
       expect(external).not.toHaveProperty("contactReferences");
       await prisma.chatRoom.update({
         where: { id: roomId },

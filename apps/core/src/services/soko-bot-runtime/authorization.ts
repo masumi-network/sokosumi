@@ -1,10 +1,12 @@
 import { type Prisma } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
+  isSokoBotOwnerAccountCapability,
   isSokoBotPreprodCapability,
   type SokoBotCapability,
 } from "@sokosumi/soko-bot";
 import { getEnv } from "@/config/env";
+import { isPersonalSokoBot } from "@/helpers/soko-bot-kind";
 import {
   sokoBotTurnAudience,
   sokoBotTurnReaderOf,
@@ -168,6 +170,17 @@ export async function authorize(
   if (input.capability && !grant.capabilities.includes(input.capability)) {
     throw new SokoBotRuntimeAuthorizationError(
       "Capability is not granted for this turn",
+    );
+  }
+  // A stored grant from before this rule cannot reopen the owner's accounts.
+  if (
+    input.capability &&
+    isSokoBotOwnerAccountCapability(input.capability) &&
+    isPersonalSokoBot(turn.sokoBot) &&
+    ["TEAMMATE", "ASSISTANT"].includes(sokoBotTurnAudience(turn) ?? "OWNER")
+  ) {
+    throw new SokoBotRuntimeAuthorizationError(
+      "This tool uses the owner's connected accounts and is not available when someone else asks",
     );
   }
   let storedSessionId = turn.eveSessionId;

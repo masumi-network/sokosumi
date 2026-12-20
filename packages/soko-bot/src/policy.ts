@@ -618,6 +618,40 @@ export const SOKO_BOT_BOT_TO_BOT_CAPABILITIES = [
 ] as const satisfies readonly SokoBotCapability[];
 
 /**
+ * Tools that reach an account the owner connected: mail, other apps and the
+ * owner's MCP servers. A turn someone else asked of a personal bot never gets
+ * them, so a teammate cannot read or act through the owner's accounts.
+ */
+export const SOKO_BOT_OWNER_ACCOUNT_CAPABILITIES = [
+  "search_inbox",
+  "read_email",
+  "update_emails",
+  "draft_email",
+  "send_email_draft",
+  "save_email_attachment",
+  "write_owner_email",
+  "list_integrations",
+  "find_integrations",
+  "list_integration_tools",
+  "read_integration_tool",
+  "run_integration_tool",
+  "list_mcp_tools",
+  "read_mcp_tool",
+  "run_mcp_tool",
+] as const satisfies readonly SokoBotCapability[];
+
+/** The owner-account tool a non-owner asker may still call, as free/busy blocks only. */
+export const SOKO_BOT_FREE_BUSY_CAPABILITIES = [
+  "list_calendar_events",
+] as const satisfies readonly SokoBotCapability[];
+
+export function isSokoBotOwnerAccountCapability(value: string): boolean {
+  return (SOKO_BOT_OWNER_ACCOUNT_CAPABILITIES as readonly string[]).includes(
+    value,
+  );
+}
+
+/**
  * Everything a Preprod turn may use (owner decision of 2026-11-28): talk,
  * reads that change nothing, and hiring an Agent with its status and input.
  * Every other tool writes something shared or Mainnet-only that a rebuild of

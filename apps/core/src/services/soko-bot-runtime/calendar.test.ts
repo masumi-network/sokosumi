@@ -189,3 +189,53 @@ it("says when the provider left guests out, which the stored copy does not keep"
     organizer: event.organizer,
   });
 });
+
+it("gives a teammate or assistant of a personal bot busy blocks and no guest lookup", async () => {
+  for (const askedByKind of ["TEAMMATE", "ASSISTANT"] as const) {
+    fetchEvents.mockImplementation(async ({ id }: { id: string }) =>
+      id === "later-account"
+        ? [
+            event,
+            { ...event, id: "declined", declined: true },
+            { ...event, id: "birthday", eventType: "birthday" },
+          ]
+        : [],
+    );
+    const result = await listCalendarEvents(
+      { ...scope, askedByKind, reader: { sharedScope: null } },
+      {},
+    );
+    expect(result.events).toEqual([
+      {
+        startsAt: event.startsAt,
+        endsAt: null,
+        allDay: false,
+        busy: true,
+        startsAtLocal: expect.any(String),
+        endsAtLocal: null,
+      },
+    ]);
+    expect(result.coverage).toMatchObject({ includedCount: 1 });
+  }
+  expect(findChannels).not.toHaveBeenCalled();
+});
+
+it("keeps full events for the owner and for a shared bot's members", async () => {
+  fetchEvents.mockImplementation(async ({ id }: { id: string }) =>
+    id === "later-account" ? [event] : [],
+  );
+  for (const extra of [
+    { askedByKind: "OWNER" as const },
+    {
+      askedByKind: "TEAMMATE" as const,
+      reader: { sharedScope: { kind: "workspace" } as never },
+    },
+  ]) {
+    const [first] = (await listCalendarEvents({ ...scope, ...extra }, {}))
+      .events;
+    expect(first).toMatchObject({
+      title: event.title,
+      attendees: event.attendees,
+    });
+  }
+});

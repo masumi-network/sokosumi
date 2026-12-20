@@ -6,6 +6,7 @@ import {
   getSokoBotVersion,
   isSokoBotAnnouncementCapability,
   isSokoBotNewsletterCapability,
+  isSokoBotOwnerAccountCapability,
   SOKO_BOT_ANNOUNCEMENT_CAPABILITIES,
   SOKO_BOT_BOT_TO_BOT_CAPABILITIES,
   SOKO_BOT_COMPETITOR_CAPABILITIES,
@@ -4103,7 +4104,7 @@ describe("SokoBotControlPlane lifecycle", () => {
     expect(trace).toEqual(["tick 1", "caller settled", "tick 2", "tick 3"]);
   });
 
-  it("grants a teammate mention the route's tools, not a read-only ceiling", async () => {
+  it("grants a teammate mention the route's tools except the owner's accounts", async () => {
     // The turn runs as the owner, on the owner's accounts and credits; the
     // packet still records who asked.
     botFindFirstMock.mockResolvedValue(adminBot());
@@ -4144,8 +4145,10 @@ describe("SokoBotControlPlane lifecycle", () => {
     const granted = turnCreateMock.mock.calls[0]?.[0]?.data
       ?.capabilityNames as string[];
     expect(granted).toEqual(
-      expect.arrayContaining(["search_inbox", "list_files"]),
+      expect.arrayContaining(["list_files", "list_calendar_events"]),
     );
+    // The owner's mail, other apps and MCP servers stay the owner's.
+    expect(granted.filter(isSokoBotOwnerAccountCapability)).toEqual([]);
     // The packet's `actor` is the owner on every turn, so the asker's id has
     // to travel with the audience or the bot cannot tell who it is answering.
     expect(contextBuilder.build).toHaveBeenCalledWith(
