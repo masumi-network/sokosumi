@@ -63,7 +63,6 @@ For signed-in journeys import `test` from `./fixtures.ts` and request `signedInP
 ### Console and error filters
 
 - `signedInPage` fails on console errors and browser 5xx responses the stack does not explain; every HTTP 500 fails. A journey that requests a missing record on purpose names it with `test.use({ notFound })`; other 404s fail.
-- On phone and tablet each full document load reports one React hydration error #418; desktop allows none. Check loads one at a time with `openDocument` / `checkPageErrors`, or use `collectPageErrors` for journeys with many loads. Remove the exception when the compact layout hydrates cleanly.
 - A journey that reloads may also need `withoutAblyAuthErrors`.
 - A journey that goes offline drops only the `ERR_INTERNET_DISCONNECTED` / `Failed to fetch` entries recorded while offline.
 
