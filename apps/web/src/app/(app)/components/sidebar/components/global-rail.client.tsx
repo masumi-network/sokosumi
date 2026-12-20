@@ -32,6 +32,7 @@ import {
   useRememberCalendarView,
 } from "@/hooks/effects/use-remember-calendar-view";
 import { useRememberSidebarDestination } from "@/hooks/effects/use-remember-sidebar-destination";
+import useIsClient from "@/hooks/use-is-client";
 import { isRoomOfWorkspace } from "@/lib/chat/room-workspace-scope";
 import { cn } from "@/lib/utils";
 import { useSidebarPanel } from "./sidebar-context-panel";
@@ -78,7 +79,13 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
   const t = useTranslations("App.Sidebar.Content.MenuItems");
   const sidebar = useTranslations("App.Sidebar");
   const nav = useTranslations("App.Channels.MobileNav");
-  const { open, openMobile, setOpen, isCompact } = useSidebar();
+  const context = useSidebar();
+  const { openMobile, setOpen } = context;
+  // This Suspense boundary can hydrate after the provider has read the window
+  // width and the saved preference, so hydrate with the server's values first.
+  const isClient = useIsClient();
+  const isCompact = isClient && context.isCompact;
+  const open = isClient ? context.open : true;
   const pathname = usePathname();
   const navPathname = useNavPathname();
   const currentSection = sidebarSection(navPathname);
@@ -165,7 +172,7 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
         .map(({ id, Icon, label }) => {
           const isActive = id === section && (mobile ? openMobile : open);
           const isCurrent = id === currentSection;
-          const unread = id === "chats" && showUnreadDot;
+          const unread = isClient && id === "chats" && showUnreadDot;
           const isLink =
             scope !== undefined && !mobile && !isCompact && id !== "calendar";
 
