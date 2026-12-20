@@ -8249,6 +8249,9 @@ async function storeLiveMedia(
               {
                 id: job.id,
                 failure: messageSafeErrorFields(failure.reviewError),
+                ...(failure.reviewError instanceof VideoReviewError
+                  ? { reason: failure.reviewError.message.slice(0, 200) }
+                  : {}),
               },
             ],
           },

@@ -1,22 +1,26 @@
-import { generateText, type UserContent } from "ai";
+import { generateText, Output, type UserContent } from "ai";
 import { z } from "zod";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
 
 export const CLAUDE_CREATIVE_REVIEW_MODEL = "anthropic/claude-sonnet-5";
 
 const JSON_CONTRACT =
-  'Return ONLY a raw JSON object (no prose outside JSON) matching: {"pass": boolean, "craftScore": 1..10, "summary": "1 concise sentence", "findings": [{"severity": "p0"|"warn", "category": "hierarchy"|"repetition"|"readability"|"brand_fit"|"visual_slop"|"copy_visual_gap"|"copy_clarity"|"ugc_authenticity"|"hook_strength"|"pacing", "detail": "specific 1-sentence observation", "fix": "concrete 1-sentence repair"}]}. Include at most 3 findings, prioritizing real p0 craft blockers.';
+  'Answer with: pass, craftScore (1 to 10), summary (1 concise sentence) and findings, each with severity ("p0" or "warn"), category ("hierarchy", "repetition", "readability", "brand_fit", "visual_slop", "copy_visual_gap", "copy_clarity", "ugc_authenticity", "hook_strength" or "pacing"), detail (a specific 1-sentence observation) and fix (a concrete 1-sentence repair). Include at most 3 findings, prioritizing real p0 craft blockers.';
 
-function extractJsonObject(text: string): unknown {
-  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i)?.[1];
-  const raw = (fenced ?? text).trim();
-  const start = raw.indexOf("{");
-  const end = raw.lastIndexOf("}");
-  if (start === -1 || end === -1 || end < start) {
-    throw new Error("Claude creative review did not return a JSON object.");
-  }
-  return JSON.parse(raw.slice(start, end + 1));
-}
+// Structured output: free-text JSON broke on unescaped quotes in findings.
+const reviewOutputSchema = z.object({
+  pass: z.boolean(),
+  craftScore: z.number(),
+  summary: z.string(),
+  findings: z.array(
+    z.object({
+      severity: z.enum(["p0", "warn"]),
+      category: z.string(),
+      detail: z.string(),
+      fix: z.string(),
+    }),
+  ),
+});
 
 export const claudeCreativeFindingSchema = z.object({
   severity: z
@@ -57,18 +61,26 @@ function extractGatewayCostUsd(providerMetadata: unknown): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 }
 
-function parseClaudeCreativeResult(
-  text: string,
-  providerMetadata: unknown,
-): ClaudeCreativeReviewResult {
-  const verdict = claudeCreativeVerdictSchema.parse(extractJsonObject(text));
+async function runClaudeReview(
+  request: Parameters<typeof generateText>[0],
+): Promise<ClaudeCreativeReviewResult> {
+  const res = await generateText({
+    ...request,
+    telemetry: request.telemetry,
+    output: Output.object({ schema: reviewOutputSchema }),
+  });
+  const output = res.output as z.infer<typeof reviewOutputSchema>;
+  const verdict = claudeCreativeVerdictSchema.parse({
+    ...output,
+    craftScore: Math.min(10, Math.max(1, output.craftScore)),
+  });
   const hasP0 = verdict.findings.some((f) => f.severity === "p0");
   return {
     pass: verdict.pass && !hasP0 && verdict.craftScore >= 7,
     craftScore: verdict.craftScore,
     summary: verdict.summary,
     findings: verdict.findings,
-    costUsd: extractGatewayCostUsd(providerMetadata),
+    costUsd: extractGatewayCostUsd(res.providerMetadata),
     modelId: CLAUDE_CREATIVE_REVIEW_MODEL,
   };
 }
@@ -171,14 +183,13 @@ export async function reviewStillOrCarouselWithClaude(input: {
     );
   }
 
-  const res = await generateText({
+  return runClaudeReview({
     ...req,
     telemetry: { functionId: "cmo-claude-creative-review-still" },
     maxOutputTokens: 1_800,
     abortSignal: input.abortSignal,
     messages: [{ role: "user", content }],
   });
-  return parseClaudeCreativeResult(res.text, res.providerMetadata);
 }
 
 /**
@@ -232,14 +243,13 @@ export async function reviewShortVideoScriptWithClaude(input: {
     .filter(Boolean)
     .join("\n");
 
-  const res = await generateText({
+  return runClaudeReview({
     ...req,
     telemetry: { functionId: "cmo-claude-creative-review-short-script" },
     maxOutputTokens: 900,
     abortSignal: input.abortSignal,
     messages: [{ role: "user", content: text }],
   });
-  return parseClaudeCreativeResult(res.text, res.providerMetadata);
 }
 
 export async function reviewShortVideoCreativeWithClaude(input: {
@@ -295,14 +305,13 @@ export async function reviewShortVideoCreativeWithClaude(input: {
     { type: "file", data: input.mobileBeat1Png, mediaType: "image/png" },
   ];
 
-  const res = await generateText({
+  return runClaudeReview({
     ...req,
     telemetry: { functionId: "cmo-claude-creative-review-reel" },
     maxOutputTokens: 1_800,
     abortSignal: input.abortSignal,
     messages: [{ role: "user", content }],
   });
-  return parseClaudeCreativeResult(res.text, res.providerMetadata);
 }
 
 export async function reviewTextPieceWithClaude(input: {
@@ -351,12 +360,11 @@ export async function reviewTextPieceWithClaude(input: {
     .filter(Boolean)
     .join("\n");
 
-  const res = await generateText({
+  return runClaudeReview({
     ...req,
     telemetry: { functionId: "cmo-claude-creative-review-text" },
     maxOutputTokens: 1_200,
     abortSignal: input.abortSignal,
     messages: [{ role: "user", content: text }],
   });
-  return parseClaudeCreativeResult(res.text, res.providerMetadata);
 }

@@ -113,7 +113,8 @@ const AI_VIDEO_CLIP_HOLD_USD = 0.32;
 const GEMINI_REVIEW_MIN_REMAINING_SEC = 20;
 const CLAUDE_REVIEW_MIN_REMAINING_SEC = 35;
 const SCRIPT_REVIEW_MIN_REMAINING_SEC = 45;
-const REVIEW_CALL_TIMEOUT_MS = 30_000;
+/** Gemini watching a 15-30 s MP4 took over 30 s on 2026-12-20, so every review timed out. */
+const REVIEW_CALL_TIMEOUT_MS = 60_000;
 /**
  * Provider rate limits (429) and outages failed reviews silently, and the
  * director re-ran inspect_visual until the film timed out.

@@ -532,8 +532,8 @@ describe("cmo-short-video-harness.service", () => {
     try {
       await runShortVideoPieceHarness({
         ...input,
-        deadlineMs: 226_000,
-        timeoutMs: 230_000,
+        deadlineMs: 256_000,
+        timeoutMs: 260_000,
         prepareAudioAndCharacter,
         talkingCharacterVideo: Buffer.from("clip"),
       });
@@ -1693,7 +1693,7 @@ describe("cmo-short-video-harness.service", () => {
     });
 
     it("reviews a repair render started at the gate with both reviewers", async () => {
-      const { run, reviewCreative } = await repairWith(126_000);
+      const { run, reviewCreative } = await repairWith(156_000);
       await expect(run).resolves.toMatchObject({ manifest: { renders: 2 } });
       expect(reviewCreative).toHaveBeenCalledTimes(2);
     });
