@@ -220,3 +220,85 @@ describe("CalendarEventForm find a time", () => {
     );
   });
 });
+
+describe("CalendarEventForm start time", () => {
+  it("moves the event keeping its duration when Start moves past End", () => {
+    const { onDraftChange } = renderForm({
+      guests: [],
+      start: "04:00",
+      end: "05:00",
+    });
+
+    fireEvent.change(screen.getByLabelText("Start"), {
+      target: { value: "10:00" },
+    });
+
+    expect(screen.getByLabelText("Start")).toHaveValue("10:00");
+    expect(screen.getByLabelText("End")).toHaveValue("11:00");
+    expect(onDraftChange).toHaveBeenLastCalledWith({
+      date: "2026-12-07",
+      start: "10:00",
+      end: "11:00",
+    });
+  });
+
+  it("preserves a non-hour duration when Start moves to or past End", () => {
+    const { onDraftChange } = renderForm({
+      guests: [],
+      start: "09:00",
+      end: "10:30",
+    });
+
+    fireEvent.change(screen.getByLabelText("Start"), {
+      target: { value: "10:30" },
+    });
+
+    expect(screen.getByLabelText("Start")).toHaveValue("10:30");
+    expect(screen.getByLabelText("End")).toHaveValue("12:00");
+    expect(onDraftChange).toHaveBeenLastCalledWith({
+      date: "2026-12-07",
+      start: "10:30",
+      end: "12:00",
+    });
+  });
+
+  it("caps the moved End at 23:59", () => {
+    const { onDraftChange } = renderForm({
+      guests: [],
+      start: "09:00",
+      end: "11:00",
+    });
+
+    fireEvent.change(screen.getByLabelText("Start"), {
+      target: { value: "23:00" },
+    });
+
+    expect(screen.getByLabelText("Start")).toHaveValue("23:00");
+    expect(screen.getByLabelText("End")).toHaveValue("23:59");
+    expect(onDraftChange).toHaveBeenLastCalledWith({
+      date: "2026-12-07",
+      start: "23:00",
+      end: "23:59",
+    });
+  });
+
+  it("leaves End alone when Start stays before End", () => {
+    const { onDraftChange } = renderForm({
+      guests: [],
+      start: "09:00",
+      end: "11:00",
+    });
+
+    fireEvent.change(screen.getByLabelText("Start"), {
+      target: { value: "10:00" },
+    });
+
+    expect(screen.getByLabelText("Start")).toHaveValue("10:00");
+    expect(screen.getByLabelText("End")).toHaveValue("11:00");
+    expect(onDraftChange).toHaveBeenLastCalledWith({
+      date: "2026-12-07",
+      start: "10:00",
+      end: "11:00",
+    });
+  });
+});

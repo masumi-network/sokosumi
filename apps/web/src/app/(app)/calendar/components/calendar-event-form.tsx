@@ -94,10 +94,18 @@ export interface EventFormProps {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
+/** `HH:mm` plus `minutes`, capped at the day's end. */
+function minutesLater(time: string, minutes: number): string {
+  const [h = 0, m = 0] = time.split(":").map(Number);
+  const total = h * 60 + m + minutes;
+  return total >= 24 * 60
+    ? "23:59"
+    : `${pad(Math.floor(total / 60))}:${pad(total % 60)}`;
+}
+
 /** `HH:mm` plus an hour, capped at the day's end. */
 function hourLater(time: string): string {
-  const [h = 0, m = 0] = time.split(":").map(Number);
-  return h >= 23 ? "23:59" : `${pad(h + 1)}:${pad(m)}`;
+  return minutesLater(time, 60);
 }
 
 /**
@@ -348,8 +356,19 @@ export function CalendarEventForm({
               className="h-8"
               onChange={(event) => {
                 const start = event.target.value;
-                set("start", start);
-                if (values.end <= start) set("end", hourLater(start));
+                const next =
+                  start && values.end <= start
+                    ? {
+                        ...values,
+                        start,
+                        end: minutesLater(
+                          start,
+                          eventMinutes(values.start, values.end, endByHand),
+                        ),
+                      }
+                    : { ...values, start };
+                setValues(next);
+                report(next);
               }}
               required
               step={900}
