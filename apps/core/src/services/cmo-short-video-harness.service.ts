@@ -94,10 +94,14 @@ import {
 /**
  * A run's whole time, preparation included. Runs that shipped took up to
  * 531 s and three of seven full runs that failed stopped at the old 540 s
- * (NMKR, 2026-12-18), so it is 600 s: still inside the sync's 680 s budget
- * for a run that starts in the sync's first 80 s.
+ * (NMKR, 2026-12-18), so it became 600 s. Runs at 600 s still timed out
+ * after two full renders (NMKR, 2026-12-19, 585 to 593 s), so it is 720 s:
+ * a run gets what is left of the sync's 740 s budget up to this, and never
+ * less than the 600 s it needs to start (`SHORT_VIDEO_HARNESS_MIN_BUDGET_MS`).
  */
-export const SHORT_VIDEO_HARNESS_TIMEOUT_MS = 600_000;
+export const SHORT_VIDEO_HARNESS_TIMEOUT_MS = 720_000;
+/** The least of a sync's budget a run needs left to start. */
+export const SHORT_VIDEO_HARNESS_START_MS = 600_000;
 const MAX_AGENT_STEPS = 14;
 const MAX_SCRIPT_DRAFTS = 5;
 const MAX_VIDEO_RENDERS = 3;
