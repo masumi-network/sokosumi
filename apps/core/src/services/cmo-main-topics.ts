@@ -62,6 +62,33 @@ function mentions(normalizedText: string, term: string): boolean {
   return forms.some((form) => normalizedText.includes(` ${form} `));
 }
 
+/** Short words that say nothing about a topic; NFT, ADA and API still count. */
+const COMMON_WORDS = new Set(
+  "the and for you are our but not all can has was its how why who get use new one two any may out now per your with from that this what when will into than them they their more most also just".split(
+    " ",
+  ),
+);
+
+function wordForms(text: string): Set<string> {
+  return new Set(
+    normalize(text)
+      .trim()
+      .split(" ")
+      .filter((word) => word.length >= 3 && !COMMON_WORDS.has(word))
+      .map((word) =>
+        word.length > 3 && word.endsWith("s") ? word.slice(0, -1) : word,
+      ),
+  );
+}
+
+/** How many topic words `label` shares with `text`, plurals folded. */
+export function cmoSharedWords(label: string, text: string): number {
+  const inText = wordForms(text);
+  let shared = 0;
+  for (const word of wordForms(label)) if (inText.has(word)) shared += 1;
+  return shared;
+}
+
 /** A product line's name: the words before its description ("Studio: …" → "Studio"). */
 function productName(line: string): string | null {
   const name = line.split(/\s[-–—]\s|[:(|,]/)[0]?.trim() ?? "";

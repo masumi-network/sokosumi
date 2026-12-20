@@ -58,6 +58,7 @@ import {
   generateGatewayVideoClip,
   isGatewayVideoFallbackAvailable,
 } from "@/lib/image-studio/video-gateway-fallback";
+import { capturePage, MOBILE, withBrowser } from "@/lib/site-capture";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
 import {
   VoiceoverRefusedError,
@@ -236,6 +237,7 @@ export const SHORT_VIDEO_HARNESS_INSTRUCTIONS = [
   "- Use ai_video_clip (real moving 9:16 live-action video via bfl/flux-3.1-video) for dynamic opening hooks or kinetic visual B-roll showing physical motion, human hands, environments or tactile metaphors (write a motion-first videoPrompt describing camera movement and real action; strictly wordless). Use at most 1 ai_video_clip per Reel and pair it with talking_character_clip, site_capture, studio_scene and a closing html_card for tight pacing and real motion on every beat.",
   "- Use website_video_clip ONLY when a registered website video (video-*.mp4) shows genuine moving product proof (skip filler mascot loops or empty dark voids).",
   "- Use site_capture for real product proof ONLY when a portrait mobile capture (asset:mobile-site-*.png or height > width) is registered; prefer mobile-site-*.png because it scrolls full-bleed like a 100%-readable iPhone screen recording. When no portrait mobile capture exists, prefer talking_character_clip, ai_video_clip, studio_scene, or html_card over shrunken landscape desktop screenshots. Never show the same screen twice in one video: use a one-screen siteAsset once, and a phone page several screens tall at most twice with scrollStartPct at least 0.4 apart. Leave onScreenText, kicker and subline EMPTY on mobile site_capture beats (except a closing one that CLOSING asks for) so the crisp page UI is never darkened or covered by extra titles; use optional scrollStartPct (0.0 = top, 0.45 to 0.9 = lower pricing/feature cards framed cleanly in the upper half above the bottom subtitle zone).",
+  "- A screen must show what the voiceover says. When no registered screenshot shows the page the video is about, call capture_page on that page of the brand's site before drafting, and show it in a site_capture beat.",
   "- Use studio_scene (mai-image-2-7, gpt-image-2-6-flare or flux-3-1-image) sparingly as an editorial cutaway, never for the entire Reel.",
   "- Use html_card AT MOST ONCE per Reel, and only as the final 2.0 to 3.5s branded closing card when CLOSING asks for a card (1080x1920 bespoke HTML/CSS/SVG using embedded Inter and Montserrat plus asset:logo-light.png or asset:logo-dark.png, honoring brand.darkSurface and brand.colours). Keep all text inside the 9:16 safe zone (top >= 240px, bottom <= 1260px, left >= 120px, right <= 900px) so Reels/TikTok buttons never cover words.",
   "Craft rules for every Reel:",
@@ -372,6 +374,61 @@ export interface ShortVideoHarnessInput {
     prompt: string;
     durationSeconds: number;
   }) => Promise<{ mp4: Buffer; costUsd: number; modelId: string }>;
+  /** The brand site's pages that fit this video best, for capture_page. */
+  sitePages?: readonly ShortVideoSitePage[];
+  /** Takes a phone screenshot several screens tall; tests replace the browser. */
+  capturePhonePage?: (
+    url: string,
+    signal: AbortSignal,
+  ) => Promise<Buffer | null>;
+}
+
+export interface ShortVideoSitePage {
+  url: string;
+  title: string;
+  summary: string;
+}
+
+/** Fresh page screenshots one video may take. */
+const MAX_PAGE_CAPTURES = 2;
+/** A capture takes up to about 40 s; never start one the review would miss. */
+const PAGE_CAPTURE_MIN_REMAINING_MS = 240_000;
+const PAGE_CAPTURE_TIMEOUT_MS = 45_000;
+const PHONE_CAPTURE = { ...MOBILE, scale: 3, fullScreens: 3 } as const;
+
+async function capturePhonePage(
+  url: string,
+  signal: AbortSignal,
+): Promise<Buffer | null> {
+  return withBrowser(
+    async (browser) => {
+      const shot = await capturePage(browser, url, PHONE_CAPTURE);
+      return shot?.fullPage ?? shot?.screenshot ?? null;
+    },
+    { signal },
+  );
+}
+
+function siteHost(url: string): string | null {
+  try {
+    return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+}
+
+/** Whether `url` is a page of the brand's own site or one of its subdomains. */
+export function isBrandSitePage(url: string, website: string): boolean {
+  const host = siteHost(url);
+  const brand = siteHost(
+    /^https?:\/\//i.test(website) ? website : `https://${website}`,
+  );
+  return Boolean(
+    host &&
+      brand &&
+      /^https?:/i.test(url) &&
+      (host === brand || host.endsWith(`.${brand}`)),
+  );
 }
 
 export interface ShortVideoScript {
@@ -881,8 +938,11 @@ async function runShortVideoWithRenderer(
     (hook) => openingWords(hook) !== seedOpening,
   );
   const landscapeSiteAssets = new Set<string>();
-  for (const [name, data] of Object.entries(input.assets ?? {})) {
-    if (!CREATIVE_SAFE_ASSET_NAME.test(name)) continue;
+  async function registerAsset(
+    name: string,
+    data: Buffer,
+    description?: string,
+  ): Promise<void> {
     assets[name] = data;
     const meta = await sharp(data)
       .metadata()
@@ -909,11 +969,26 @@ async function runShortVideoWithRenderer(
         : isSiteAsset && meta?.width
           ? " [landscape/desktop screenshot — turns tiny at 375px in 9:16; do not use when portrait mobile-site-* or talking/AI/studio/html_card beats are available]"
           : "";
-    const desc = input.assetDescriptions?.[name]?.trim().slice(0, 140);
+    const desc = description?.trim().slice(0, 140);
     assetCatalog.push(
       `- asset:${name}${meta?.width ? ` (${meta.width}x${meta.height})` : ""}${orientationHint}${desc ? `: ${desc}` : ""}`,
     );
   }
+  for (const [name, data] of Object.entries(input.assets ?? {})) {
+    if (!CREATIVE_SAFE_ASSET_NAME.test(name)) continue;
+    await registerAsset(name, data, input.assetDescriptions?.[name]);
+  }
+  const brandWebsite = input.brand?.website?.trim() ?? "";
+  const sitePages = (input.sitePages ?? []).filter((page) =>
+    isBrandSitePage(page.url, brandWebsite),
+  );
+  const canCapturePages = Boolean(brandWebsite);
+  const pageCaptures: { name: string; url: string; preview: Buffer | null }[] =
+    [];
+  const canTakePageCapture = () =>
+    canCapturePages &&
+    pageCaptures.length < MAX_PAGE_CAPTURES &&
+    remainingMs() >= PAGE_CAPTURE_MIN_REMAINING_MS;
   const videoAssets: Record<string, Buffer> = { ...(input.videoAssets ?? {}) };
   const videoCatalog = Object.entries(videoAssets).map(
     ([name, buf]) => `- ${name} (${Math.round(buf.byteLength / 1024)} KB MP4)`,
@@ -1190,6 +1265,70 @@ async function runShortVideoWithRenderer(
   }
 
   const tools = {
+    capture_page: tool({
+      description: `Take a fresh phone screenshot, several screens tall, of one page on the brand's own site, when no registered screenshot shows what this video is about. At most ${MAX_PAGE_CAPTURES} per video, before the first render. The capture is registered as asset:mobile-site-capture-N.png for site_capture beats.`,
+      inputSchema: z.object({
+        url: z.string().trim().max(500),
+        why: z.string().trim().max(200),
+      }),
+      execute: async ({ url }) => {
+        if (lastRender)
+          return fail("Pages can only be captured before the first render.");
+        if (pageCaptures.length >= MAX_PAGE_CAPTURES) {
+          return fail(
+            `This video already took ${MAX_PAGE_CAPTURES} page captures. Use the registered assets.`,
+          );
+        }
+        if (!isBrandSitePage(url, brandWebsite)) {
+          return fail(
+            `Capture only pages of the brand's own site (${brandWebsite}).`,
+          );
+        }
+        if (remainingMs() < PAGE_CAPTURE_MIN_REMAINING_MS) {
+          return fail(
+            "Too little time is left to capture a page. Use the registered assets.",
+          );
+        }
+        const started = performance.now();
+        try {
+          const shot = await (input.capturePhonePage ?? capturePhonePage)(
+            url,
+            composeSignal(PAGE_CAPTURE_TIMEOUT_MS, abortSignal),
+          );
+          timeline.push(
+            `capture_page ${Math.round((performance.now() - started) / 1000)}s`,
+          );
+          if (!shot)
+            return fail(`${url} did not load. Use the registered assets.`);
+          const png = await sharp(shot).png().toBuffer();
+          const name = `mobile-site-capture-${pageCaptures.length + 1}.png`;
+          const page = sitePages.find((candidate) => candidate.url === url);
+          await registerAsset(
+            name,
+            png,
+            `Fresh phone capture of ${url}${page ? `: ${page.title}` : ""}`,
+          );
+          pageCaptures.push({
+            name,
+            url,
+            preview: await phoneScrollCells(name, png)
+              .then(stitchContactSheet)
+              .then(makeVisionPreview)
+              .catch(() => null),
+          });
+          return { asset: `asset:${name}`, url };
+        } catch (error) {
+          abortSignal.throwIfAborted();
+          timeline.push(
+            `capture_page failed: ${error instanceof Error ? error.message.slice(0, 120) : ""}`,
+          );
+          return fail(
+            `${url} could not be captured. Use the registered assets.`,
+          );
+        }
+      },
+    }),
+
     draft_video_script: tool({
       description:
         "Author or refine the short video's caption, distinct on-screen hook, spoken voiceover, and 3-5 visual beats (studio_scene, website_video_clip, site_capture, html_card).",
@@ -1995,17 +2134,24 @@ async function runShortVideoWithRenderer(
             { diagnostics: runDiagnostics() },
           );
         }
-        activeTools = ["draft_video_script"];
+        activeTools = [
+          "draft_video_script",
+          ...(canTakePageCapture() ? (["capture_page"] as const) : []),
+        ];
         assignment = script
           ? "Fix all p0 script findings before rendering."
-          : "Author the caption, distinct punchy hook, spoken voiceover and 4 to 5 varied visual beats.";
+          : `Author the caption, distinct punchy hook, spoken voiceover and 4 to 5 varied visual beats.${canTakePageCapture() ? " If no registered screenshot shows what this video is about, first call capture_page on the site page that does." : ""}`;
       } else if (lastRender && !inspected) {
         currentStage = "inspect";
         activeTools = ["inspect_visual"];
         assignment = `Call inspect_visual on cut-${rendersCount}.mp4 to run multimodal video+audio review and inspect every subtitled beat.`;
       } else if (!lastRender) {
         currentStage = "render";
-        activeTools = ["render_short_video", "draft_video_script"];
+        activeTools = [
+          "render_short_video",
+          "draft_video_script",
+          ...(canTakePageCapture() ? (["capture_page"] as const) : []),
+        ];
         assignment =
           resolvedVoiceoverDurationSec !== null
             ? `Real voiceover is ready (${resolvedVoiceoverDurationSec}s). Pass beats to render_short_video timed to the exact spoken sentences: every talking_character_clip MUST end at or before ${resolvedVoiceoverDurationSec}s, and total video duration MUST be >= ${(resolvedVoiceoverDurationSec + 0.5).toFixed(1)}s.`
@@ -2057,6 +2203,14 @@ async function runShortVideoWithRenderer(
           : []),
         ...(assetCatalog.length > 0
           ? ["Registered PNG assets:", ...assetCatalog]
+          : []),
+        ...(canTakePageCapture() && sitePages.length > 0
+          ? [
+              "Pages of the brand's site, closest to this video first (capture_page takes a fresh phone screenshot of one):",
+              ...sitePages.map((page) =>
+                `- ${page.url}: ${page.title}. ${page.summary}`.slice(0, 220),
+              ),
+            ]
           : []),
         ...(videoCatalog.length > 0
           ? [
@@ -2116,6 +2270,16 @@ async function runShortVideoWithRenderer(
           `Brand Assets sheet (${sheetNames.map((n) => `asset:${n}`).join(", ")})`,
           brandAssetSheet,
         );
+      }
+      if (!lastRender) {
+        for (const capture of pageCaptures) {
+          if (capture.preview) {
+            attach(
+              `asset:${capture.name}, captured from ${capture.url}, at scrollStartPct ${PHONE_SCROLL_STARTS.join(", ")}`,
+              capture.preview,
+            );
+          }
+        }
       }
       if (lastRender && inspected) {
         attach(
