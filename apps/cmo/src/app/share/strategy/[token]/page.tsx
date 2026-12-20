@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { SharedStrategyView } from "../../../../components/share/shared-strategy-view";
 import { anonymousCoreClient } from "../../../../lib/core";
+import { shareMetadata } from "../../../../lib/link-preview";
 
 interface ShareStrategyPageProps {
   params: Promise<{ token: string }>;
@@ -31,10 +32,13 @@ export async function generateMetadata({
       robots: { index: false, follow: false },
     };
   }
+  const title = `${shared.businessName} marketing strategy | CMO.XYZ`;
+  const description = shared.strategy.summary.slice(0, 160);
   return {
-    title: `${shared.businessName} marketing strategy | CMO.XYZ`,
-    description: shared.strategy.summary.slice(0, 160),
+    title,
+    description,
     robots: { index: false, follow: false },
+    ...shareMetadata(title, description),
   };
 }
 

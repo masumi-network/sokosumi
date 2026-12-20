@@ -27,6 +27,35 @@ afterEach(() => {
   vi.mocked(listCmoCusos).mockReset();
 });
 
+it("gives a link preview bot the CMO.XYZ card instead of Sokosumi's sign in", async () => {
+  for (const userAgent of [
+    "facebookexternalhit/1.1 Facebot Twitterbot/1.0",
+    "Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)",
+    "LinkedInBot/1.0 (compatible; Mozilla/5.0)",
+    "WhatsApp/2.23.20.0",
+  ]) {
+    const response = await proxy(
+      new NextRequest("https://app.cmo.xyz/settings?invite=1", {
+        headers: { "user-agent": userAgent },
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("location")).toBeNull();
+    const html = await response.text();
+    expect(html).toContain(
+      '<meta property="og:image" content="https://www.cmo.xyz/assets/og-image.png?v=4" />',
+    );
+    expect(html).toContain(
+      '<meta name="twitter:card" content="summary_large_image" />',
+    );
+    expect(html).toContain(
+      '<meta property="og:url" content="https://app.cmo.xyz/settings?invite=1" />',
+    );
+    expect(html).not.toMatch(/sokosumi/i);
+  }
+  expect(renewSession).not.toHaveBeenCalled();
+});
+
 it("lets the home page send a signed-out visitor on to sign in", async () => {
   vi.mocked(renewSession).mockResolvedValue(
     new Response(null, { status: 204 }),
