@@ -16,6 +16,10 @@ import { projectBrandName } from "@/helpers/cmo-project-name";
 import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
 import { jsonInput } from "@/helpers/prisma-json";
 import { parseSocialPostMedia } from "@/helpers/social-post-media";
+import {
+  toLocalDateKey,
+  zonedDateTimeLocalToUtc,
+} from "@/helpers/task-schedule";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { isInDataRoom, publicDriveUrl } from "@/lib/drive-blob";
@@ -683,18 +687,30 @@ export async function scheduleCmoCommercial(
   return { postIds: createdPosts.map((post) => post.id) };
 }
 
-const COMMERCIAL_MIN_LEAD_MS = 30 * 60_000;
+const COMMERCIAL_LOCAL_TIME = "10:00";
+const DAY_MS = 86_400_000;
 
-function commercialAutoScheduledAt(scheduledDate: string, now: Date): Date {
-  const slotMorning = new Date(`${scheduledDate}T09:00:00.000Z`);
-  const floor = new Date(now.getTime() + COMMERCIAL_MIN_LEAD_MS);
-  if (
-    Number.isFinite(slotMorning.getTime()) &&
-    slotMorning.getTime() >= floor.getTime()
-  ) {
-    return slotMorning;
-  }
-  return floor;
+/**
+ * Schedules a commercial like a planned post: on its Mon/Wed/Fri slot at
+ * 10:00 in the brand's time zone, and never on the day it is made. A slot that
+ * had already passed used to post 30 minutes after the film finished, so every
+ * month reset put a commercial live on the owner's network right away.
+ */
+export function commercialAutoScheduledAt(
+  scheduledDate: string,
+  now: Date,
+  timeZone = "UTC",
+): Date {
+  const tomorrow = new Date(
+    Date.parse(`${toLocalDateKey(now, timeZone)}T00:00:00Z`) + DAY_MS,
+  )
+    .toISOString()
+    .slice(0, 10);
+  const day = scheduledDate > tomorrow ? scheduledDate : tomorrow;
+  return (
+    zonedDateTimeLocalToUtc(`${day}T${COMMERCIAL_LOCAL_TIME}`, timeZone) ??
+    new Date(`${day}T${COMMERCIAL_LOCAL_TIME}:00.000Z`)
+  );
 }
 
 /**
@@ -779,8 +795,12 @@ export async function autoScheduleCmoCommercial(input: {
       projectBrandName(job.project.name),
       summary.pillar,
     );
-  const scheduledAt = commercialAutoScheduledAt(parsed.scheduledDate, now);
   const timezone = job.project.sokoBots[0]?.ingestTimezone ?? undefined;
+  const scheduledAt = commercialAutoScheduledAt(
+    parsed.scheduledDate,
+    now,
+    timezone,
+  );
 
   const mediaRef: SocialPostMediaRef = {
     pathname: driveFile.pathname,
