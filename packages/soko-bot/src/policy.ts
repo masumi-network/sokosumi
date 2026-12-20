@@ -626,14 +626,14 @@ export const SOKO_BOT_BOT_TO_BOT_CAPABILITIES = [
  * - `list_calendar_events` answers with busy blocks and nothing else.
  * - `refresh_context` returns the guest packet again.
  * - `read_skill` reads the version's built-in skill text.
- * - `update_plan` only edits the turn's own plan, which a plan-loop version
- *   needs on every turn.
+ *
+ * No `update_plan`: a request's stored plan may hold an earlier owner-shaped
+ * turn's text, so a guest turn has no plan to read, write or replay.
  */
 export const SOKO_BOT_GUEST_CAPABILITIES = [
   "list_calendar_events",
   "refresh_context",
   "read_skill",
-  "update_plan",
 ] as const satisfies readonly SokoBotCapability[];
 
 export function isSokoBotGuestCapability(value: string): boolean {

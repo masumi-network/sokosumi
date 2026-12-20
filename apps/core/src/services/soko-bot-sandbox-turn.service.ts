@@ -173,18 +173,26 @@ function turnInactive(error: unknown) {
   );
 }
 
+/**
+ * A guest turn runs in Core only, so a VM started for one before that rule
+ * (with its stored plan and disk) is refused on every call and stops.
+ */
 async function authorizeTurn(claims: TurnTokenClaims) {
   const { sokoBotRuntimeService } = await import(
     "@/services/soko-bot-runtime.service"
   );
+  let authorized: Awaited<ReturnType<typeof sokoBotRuntimeService.authorize>>;
   try {
-    return await sokoBotRuntimeService.authorize({
+    authorized = await sokoBotRuntimeService.authorize({
       sessionId: claims.sessionId,
       turnId: claims.turnId,
     });
   } catch (error) {
     throw turnInactive(error);
   }
+  if (authorized.guest)
+    throw turnInactive(new Error("A guest turn does not run in a sandbox"));
+  return authorized;
 }
 
 /**
@@ -321,6 +329,7 @@ export async function runSandboxTool(
   input: { capability: string; toolCallId?: string; toolInput: unknown },
 ): Promise<unknown> {
   const { capability } = input;
+  await authorizeTurn(claims);
   // Search runs in Core, straight against the search API, not as a model call.
   if (capability === "web_search") {
     const { runCoreWebTool } = await import("@/lib/soko-bot/core-web-tools");

@@ -5166,7 +5166,6 @@ describe("SokoBotControlPlane lifecycle", () => {
     expect(data?.capabilityNames).toEqual([
       "list_calendar_events",
       "refresh_context",
-      "update_plan",
       "read_skill",
     ]);
     expect(data?.chainDepth).toBe(1);

@@ -835,6 +835,9 @@ export async function prepareTurn(
     (authorized.askedByKind !== "OWNER" || authorized.turn.chainDepth !== 0)
   )
     throw new Error("Evaluation requires an owner turn");
+  // Guest turns run in Core only, so a pre-fix guest VM is never resumed.
+  if (options.sandbox && authorized.guest)
+    throw new Error("A guest turn does not run in a sandbox");
   const context = await service.getContext({ sessionId, turnId });
   const version = await resolveRunnableSokoBotVersion(
     authorized.turn.versionId ?? null,
@@ -1057,7 +1060,8 @@ export async function prepareTurn(
     ...(cmoUsesMarketingCouncil(version) ? { marketingCouncil: true } : {}),
     stallDetector: version.stallDetector === true,
     typedToolErrors: version.typedToolErrors === true,
-    completionDecider: version.completionDecider === true,
+    // The done check reads the request's stored plan; a guest has none.
+    completionDecider: version.completionDecider === true && !authorized.guest,
     planInherited: requestPlan !== null,
     requestPlan,
     parts,

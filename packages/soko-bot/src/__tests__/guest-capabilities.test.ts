@@ -7,7 +7,6 @@ describe("what a guest turn on a personal bot may call", () => {
       "list_calendar_events",
       "read_skill",
       "refresh_context",
-      "update_plan",
     ]);
     const registered = new Set<string>(SOKO_BOT_CAPABILITIES);
     for (const name of SOKO_BOT_GUEST_CAPABILITIES)

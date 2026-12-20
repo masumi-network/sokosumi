@@ -7,11 +7,20 @@ import { Drive, Sandbox } from "@vercel/sandbox";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import prisma from "@/lib/db/prisma";
 import { InProcessSokoBotRuntime } from "@/lib/soko-bot/in-process-runtime";
+import { resolveRequestId } from "@/lib/soko-bot/request-chain";
 import { SandboxSokoBotRuntime } from "@/lib/soko-bot/sandbox/sandbox-runtime";
 import { prepareTurn } from "@/lib/soko-bot/turn-loop";
+import { modelUserMessage } from "@/lib/soko-bot/turn-model-context";
 import { expectCoreLog } from "@/test/core-log";
 import { runSokoBotMentionDispatch } from "./chat-room-soko-bot-dispatch.service";
 import { sokoBotRuntimeService as runtime } from "./soko-bot-runtime.service";
+import {
+  completeSandboxTurn,
+  proxySandboxModelCall,
+  runSandboxTool,
+  sandboxPlanNote,
+  startSandboxTurn,
+} from "./soko-bot-sandbox-turn.service";
 
 /**
  * Item 735: a teammate's chat mention of another person's Soko Bot runs a guest
@@ -26,6 +35,26 @@ vi.mock("@/config/env", async (load) => {
   return {
     ...actual,
     getEnv: () => ({ ...actual.getEnv(), SOKO_BOT_ENABLED: true }),
+  };
+});
+// planLoop on, as in soko-bot-plan-loop.postgres.test.ts: the version that
+// shows a turn its request's stored plan.
+vi.mock("@/services/soko-bot-version.service", async (load) => {
+  const actual =
+    await load<typeof import("@/services/soko-bot-version.service")>();
+  return {
+    ...actual,
+    resolveSokoBotVersion: async (id: string | null) => ({
+      ...(await actual.resolveSokoBotVersion(id)),
+      planLoop: true as const,
+    }),
+    resolveRunnableSokoBotVersion: async (
+      id: string | null | undefined,
+      shared?: boolean,
+    ) => ({
+      ...(await actual.resolveRunnableSokoBotVersion(id, shared)),
+      planLoop: true as const,
+    }),
   };
 });
 vi.mock("@/lib/ably/client", async () =>
@@ -362,7 +391,7 @@ describe.skipIf(!enabled)("a teammate asks someone else's Soko Bot", () => {
       ),
     ).toEqual([]);
     const prepared = await prepareTurn(turn.eveSessionId, turn.id, {
-      sandbox: true,
+      sandbox: false,
     });
     expect(
       prepared.capabilities.filter((name) => !isSokoBotGuestCapability(name)),
@@ -418,6 +447,82 @@ describe.skipIf(!enabled)("a teammate asks someone else's Soko Bot", () => {
       JSON.stringify(await call("refresh_context", {}, context)),
     ).not.toMatch(OWNER_ONLY);
     await expect(call("list_chats", {}, chats)).rejects.toThrow(NOT_GRANTED);
+  });
+
+  it("shows a guest no stored plan and refuses update_plan, fresh or replayed", async () => {
+    // An update_plan receipt from before guest turns, on this turn's request.
+    const planCall = randomUUID();
+    const steps = [
+      { id: "s1", step: "Book Olga's surgery", status: "pending" },
+    ];
+    await prisma.sokoBotToolCall.create({
+      data: {
+        turnId: turn.id,
+        toolCallId: planCall,
+        capability: "update_plan",
+        inputHash: "h",
+        status: "COMPLETED",
+        result: {
+          requestId: await resolveRequestId(turn.id),
+          revision: 1,
+          steps,
+        },
+      },
+    });
+    const prepare = () =>
+      prepareTurn(turn.eveSessionId, turn.id, { sandbox: false });
+
+    await setAsker("OWNER");
+    const owner = await prepare();
+    expect(owner).toMatchObject({ planLoop: true, completionDecider: true });
+    expect(await modelUserMessage(owner, "hi", null)).toContain(
+      "Olga's surgery",
+    );
+
+    await setAsker("TEAMMATE");
+    const guest = await prepare();
+    expect(guest).toMatchObject({
+      planLoop: false,
+      requestPlan: null,
+      planInherited: false,
+      completionDecider: false,
+    });
+    expect(guest.capabilities).not.toContain("update_plan");
+    for (const turnShape of [guest, { ...guest, requestPlan: undefined }])
+      expect(await modelUserMessage(turnShape, "hi", null)).not.toMatch(
+        OWNER_ONLY,
+      );
+    const input = { revision: 2, steps };
+    await expect(call("update_plan", input)).rejects.toThrow(NOT_GRANTED);
+    await expect(call("update_plan", input, planCall)).rejects.toThrow(
+      NOT_GRANTED,
+    );
+  });
+
+  it("refuses every call from a guest turn's VM, started before guests ran in Core", async () => {
+    await setAsker("TEAMMATE");
+    const claims = {
+      turnId: turn.id,
+      sessionId: turn.eveSessionId,
+      expiresAt: Date.now() + 60_000,
+    };
+    const calls = {
+      start: () => startSandboxTurn(claims),
+      plan: () => sandboxPlanNote(claims, {}),
+      tool: () =>
+        runSandboxTool(claims, {
+          capability: "list_calendar_events",
+          toolInput: {},
+        }),
+      model: () =>
+        proxySandboxModelCall(claims, { headers: new Headers(), body: "{}" }),
+      complete: () =>
+        completeSandboxTurn(claims, { text: "hi", finishReason: "stop" }),
+    };
+    for (const [name, run] of Object.entries(calls))
+      await expect(run(), name).rejects.toThrow(
+        "A guest turn does not run in a sandbox",
+      );
   });
 
   it("treats a missing or contradicted asker role as a guest", async () => {
