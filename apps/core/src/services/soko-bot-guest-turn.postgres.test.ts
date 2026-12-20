@@ -6,6 +6,7 @@ import {
 import { Drive, Sandbox } from "@vercel/sandbox";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import prisma from "@/lib/db/prisma";
+import { isPreCutoverGuestTurn } from "@/lib/soko-bot/context-packet";
 import { InProcessSokoBotRuntime } from "@/lib/soko-bot/in-process-runtime";
 import { resolveRequestId } from "@/lib/soko-bot/request-chain";
 import { SandboxSokoBotRuntime } from "@/lib/soko-bot/sandbox/sandbox-runtime";
@@ -13,6 +14,12 @@ import { prepareTurn } from "@/lib/soko-bot/turn-loop";
 import { modelUserMessage } from "@/lib/soko-bot/turn-model-context";
 import { expectCoreLog } from "@/test/core-log";
 import { runSokoBotMentionDispatch } from "./chat-room-soko-bot-dispatch.service";
+import { recordSokoBotTurnUsage } from "./soko-bot-billing.service";
+import { sokoBotControlPlane } from "./soko-bot-control-plane.service";
+import {
+  deliverSokoBotTurnOutbox,
+  enqueueSokoBotDelivery,
+} from "./soko-bot-delivery.service";
 import { sokoBotRuntimeService as runtime } from "./soko-bot-runtime.service";
 import {
   completeSandboxTurn,
@@ -21,6 +28,7 @@ import {
   sandboxPlanNote,
   startSandboxTurn,
 } from "./soko-bot-sandbox-turn.service";
+import { sokoBotTurnsSyncService } from "./soko-bot-turns-sync.service";
 
 /**
  * Item 735: a teammate's chat mention of another person's Soko Bot runs a guest
@@ -80,10 +88,14 @@ vi.mock("@/helpers/chat-room-message-realtime", () => ({
 vi.mock("@/helpers/chat-room-message-created-effects", () => ({
   invalidateChatRoomMessageReaders: vi.fn(async () => undefined),
 }));
-vi.mock("./soko-bot-billing.service", async (load) => ({
-  ...(await load<object>()),
-  requireSokoBotTurnFunding: vi.fn(),
-}));
+vi.mock("./soko-bot-billing.service", async (load) => {
+  const actual = await load<typeof import("./soko-bot-billing.service")>();
+  return {
+    ...actual,
+    requireSokoBotTurnFunding: vi.fn(),
+    recordSokoBotTurnUsage: vi.fn(actual.recordSokoBotTurnUsage),
+  };
+});
 // Google.
 vi.mock("@/services/soko-bot-integrations.service", async (load) => ({
   ...(await load<object>()),
@@ -209,6 +221,79 @@ describe.skipIf(!enabled)("a teammate asks someone else's Soko Bot", () => {
         },
       },
     });
+  }
+
+  /** The turn as dispatched now: a teammate's, with the guest packet. */
+  async function setDispatched() {
+    await prisma.sokoBotTurn.update({
+      where: { id: turn.id },
+      data: {
+        askedByUserId: teammateId,
+        contextSnapshot: {
+          update: { packet: dispatched.packet as object },
+        },
+      },
+    });
+  }
+
+  /**
+   * The turn active again with an answer of the owner's, its deliveries gone
+   * and its placeholder back, as a guest turn running before the cutover.
+   */
+  async function reopen() {
+    await prisma.sokoBotDelivery.deleteMany({ where: { turnId: turn.id } });
+    const { chatResponseMessageId } = await prisma.sokoBotTurn.update({
+      where: { id: turn.id },
+      data: {
+        status: "RUNNING",
+        completedAt: null,
+        cancellationRequestedAt: null,
+        leaseToken: null,
+        leaseExpiresAt: new Date(Date.now() + 600_000),
+        deadlineAt: new Date(Date.now() + 600_000),
+        errorKind: null,
+        eveTurnId: "eve-turn",
+        finalAnswer: "Olga's salary is secret",
+      },
+    });
+    await prisma.chatRoomMessage.update({
+      where: { id: chatResponseMessageId! },
+      data: { deletedAt: null },
+    });
+    await setAsker("TEAMMATE");
+    vi.mocked(recordSokoBotTurnUsage).mockClear();
+    return chatResponseMessageId!;
+  }
+
+  async function expectEndedUnseen(placeholderId: string) {
+    expect(
+      await prisma.sokoBotTurn.findUniqueOrThrow({
+        where: { id: turn.id },
+        select: { status: true, finalAnswer: true, errorKind: true },
+      }),
+    ).toMatchObject({ status: "CANCELLED", finalAnswer: null });
+    expect(recordSokoBotTurnUsage).not.toHaveBeenCalled();
+    await expectUndelivered(placeholderId);
+  }
+
+  /** Its delivery suppressed, its placeholder withdrawn, nothing posted. */
+  async function expectUndelivered(placeholderId: string) {
+    // Settlement also delivers in the background; either run suppresses it.
+    await deliverSokoBotTurnOutbox(turn.id);
+    await vi.waitFor(async () =>
+      expect(
+        await prisma.sokoBotDelivery.findMany({
+          where: { turnId: turn.id },
+          select: { status: true },
+        }),
+      ).toEqual([{ status: "SUPPRESSED" }]),
+    );
+    const messages = await prisma.chatRoomMessage.findMany({
+      where: { roomId: sharedRoomId, deletedAt: null },
+      select: { id: true, content: true },
+    });
+    expect(messages.map((message) => message.id)).not.toContain(placeholderId);
+    expect(JSON.stringify(messages)).not.toMatch(OWNER_ONLY);
   }
 
   beforeAll(async () => {
@@ -500,7 +585,7 @@ describe.skipIf(!enabled)("a teammate asks someone else's Soko Bot", () => {
   });
 
   it("refuses every call from a guest turn's VM, started before guests ran in Core", async () => {
-    await setAsker("TEAMMATE");
+    await setDispatched();
     const claims = {
       turnId: turn.id,
       sessionId: turn.eveSessionId,
@@ -589,5 +674,98 @@ describe.skipIf(!enabled)("a teammate asks someone else's Soko Bot", () => {
     await new SandboxSokoBotRuntime().createSession(input);
     expect(inProcess).toHaveBeenCalledTimes(1);
     await vi.waitFor(() => expect(Drive.getOrCreate).toHaveBeenCalled());
+  });
+
+  it("tells a guest packet built now from one stored before the cutover", async () => {
+    await setDispatched();
+    const stored = await prisma.sokoBotTurn.findUniqueOrThrow({
+      where: { id: turn.id },
+      select: {
+        askedByUserId: true,
+        sokoBot: { select: { userId: true } },
+        contextSnapshot: { select: { packet: true } },
+      },
+    });
+    expect(isPreCutoverGuestTurn(stored)).toBe(false);
+    await setAsker("TEAMMATE");
+    expect(
+      isPreCutoverGuestTurn({
+        ...stored,
+        contextSnapshot: (await prisma.sokoBotTurn.findUniqueOrThrow({
+          where: { id: turn.id },
+          select: { contextSnapshot: { select: { packet: true } } },
+        }))!.contextSnapshot,
+      }),
+    ).toBe(true);
+    // Settled the same way, a guest turn of now keeps its answer.
+    await reopen();
+    await setDispatched();
+    await sokoBotControlPlane["settleTurn"]({
+      turnId: turn.id,
+      status: "COMPLETED",
+    });
+    expect(
+      await prisma.sokoBotTurn.findUniqueOrThrow({
+        where: { id: turn.id },
+        select: { status: true },
+      }),
+    ).toEqual({ status: "COMPLETED" });
+    expect(recordSokoBotTurnUsage).toHaveBeenCalledTimes(1);
+  });
+
+  it("settles a pre-cutover guest turn cancelled, uncharged and undelivered", async () => {
+    const placeholder = await reopen();
+    await sokoBotControlPlane["settleTurn"]({
+      turnId: turn.id,
+      status: "COMPLETED",
+    });
+    await expectEndedUnseen(placeholder);
+  });
+
+  it("drops a pre-cutover answer settled before the deploy and delivered after", async () => {
+    const placeholder = await reopen();
+    // As the old code settled it: completed, answered, delivery queued.
+    await prisma.sokoBotTurn.update({
+      where: { id: turn.id },
+      data: { status: "COMPLETED", completedAt: new Date() },
+    });
+    await prisma.$transaction((tx) => enqueueSokoBotDelivery(tx, turn.id));
+    await expectUndelivered(placeholder);
+  });
+
+  it("stops a pre-cutover guest turn's VM at its refused callback and on the sweep", async () => {
+    const cancel = vi.spyOn(sokoBotControlPlane["runtime"], "cancelTurn");
+    const claims = {
+      turnId: turn.id,
+      sessionId: turn.eveSessionId,
+      expiresAt: Date.now() + 60_000,
+    };
+    let placeholder = await reopen();
+    await expect(sandboxPlanNote(claims, {})).rejects.toThrow(
+      "A guest turn does not run in a sandbox",
+    );
+    expect(cancel).toHaveBeenCalledTimes(1);
+    await expectEndedUnseen(placeholder);
+
+    placeholder = await reopen();
+    await sokoBotTurnsSyncService["endPreCutoverGuestTurns"]({
+      sokoBotId: { in: [botId] },
+    });
+    expect(cancel).toHaveBeenCalledTimes(2);
+    await expectEndedUnseen(placeholder);
+
+    // A guest turn of now is left running.
+    await reopen();
+    await setDispatched();
+    await sokoBotTurnsSyncService["endPreCutoverGuestTurns"]({
+      sokoBotId: { in: [botId] },
+    });
+    expect(cancel).toHaveBeenCalledTimes(2);
+    expect(
+      await prisma.sokoBotTurn.findUniqueOrThrow({
+        where: { id: turn.id },
+        select: { status: true },
+      }),
+    ).toEqual({ status: "RUNNING" });
   });
 });

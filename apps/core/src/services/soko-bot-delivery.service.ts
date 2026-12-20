@@ -33,6 +33,7 @@ import { emitCoreWarning } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { sokoBotActingUserId } from "@/lib/soko-bot/acting-user";
 import { backgroundFailureText } from "@/lib/soko-bot/background-failure";
+import { isPreCutoverGuestTurn } from "@/lib/soko-bot/context-packet";
 import { sanitizePersistedValue } from "@/lib/soko-bot/persisted-value";
 import { TASK_SUMMARY_CLIENT_TURN_PREFIX } from "@/lib/soko-bot/system-routes";
 import { parseBrandBrain } from "@/services/brand-brain.service";
@@ -378,7 +379,14 @@ export async function readDeliveryOnSplitTx(
 ) {
   const delivery = await tx.sokoBotDelivery.findUniqueOrThrow({
     where: { id },
-    include: { turn: { include: { sokoBot: { select: { userId: true } } } } },
+    include: {
+      turn: {
+        include: {
+          sokoBot: { select: { userId: true } },
+          contextSnapshot: { select: { packet: true } },
+        },
+      },
+    },
   });
   const [schedule] = await tx.$queryRaw<
     { name: string; systemKey: string | null }[]
@@ -505,6 +513,7 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
               turn: {
                 include: {
                   sokoBot: { select: { userId: true } },
+                  contextSnapshot: { select: { packet: true } },
                   scheduleRun: {
                     select: {
                       schedule: { select: { name: true, systemKey: true } },
@@ -515,9 +524,11 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
             },
           });
       const turn = delivery.turn;
-      const destination = delivery.roomId
-        ? await destinationStillAuthorized(tx, turn, delivery.roomId)
-        : null;
+      // A pre-cutover guest turn's output may hold the owner's: never posted.
+      const destination =
+        delivery.roomId && !isPreCutoverGuestTurn(turn)
+          ? await destinationStillAuthorized(tx, turn, delivery.roomId)
+          : null;
       if (!delivery.roomId || !destination) {
         await tx.sokoBotDelivery.update({
           where: { id },

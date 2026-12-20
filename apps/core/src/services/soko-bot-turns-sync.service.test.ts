@@ -104,8 +104,9 @@ describe("SokoBotTurnsSyncService", () => {
       sokoBotIds: ["bot_1", "bot_2"],
     });
 
-    // Mainnet's four queues, then Preprod's turns: Preprod is off here.
-    expect(turnFindManyMock).toHaveBeenCalledTimes(5);
+    // Mainnet's four queues, Preprod's turns (off here), then pre-cutover
+    // guest turns.
+    expect(turnFindManyMock).toHaveBeenCalledTimes(6);
     for (const [query] of turnFindManyMock.mock.calls)
       expect(query.where.sokoBotId).toEqual({ in: ["bot_1", "bot_2"] });
   });

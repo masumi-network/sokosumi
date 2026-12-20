@@ -147,7 +147,11 @@ import {
   storedWriteScope,
   type TurnClassifier,
 } from "@/lib/soko-bot/classifier";
-import { ContextPacketBuilder } from "@/lib/soko-bot/context-packet";
+import {
+  ContextPacketBuilder,
+  isPreCutoverGuestTurn,
+  isPreCutoverGuestTurnId,
+} from "@/lib/soko-bot/context-packet";
 import {
   buildRouteDecisionReceipt,
   hasHireableMarketplaceAgent,
@@ -813,6 +817,7 @@ const SETTLEMENT_TURN_SELECT = {
   parentTurnId: true,
   leaseToken: true,
   cancellationRequestedAt: true,
+  contextSnapshot: { select: { packet: true } },
 } as const;
 
 /** What a turn's settlement reads of its schedule run. */
@@ -2454,8 +2459,51 @@ export class SokoBotControlPlane {
       },
     });
     if (!turn) return false;
-    // The claim makes the cancel once-only: an overlapping scan, or a retry
-    // after a settlement that failed, finds it set and only settles.
+    await this.cancelAtRuntimeOnce(
+      turn,
+      "Could not cancel a switched-off Preprod Soko Bot turn at the runtime",
+    );
+    return this.finishStaleTurn(turn.id);
+  }
+
+  /**
+   * A guest turn from before the cutover (`isPreCutoverGuestTurn`) still
+   * active: its runtime is told to stop, which stops its VM, and it settles
+   * cancelled, uncharged and with no answer. Nothing for any other turn.
+   */
+  async endPreCutoverGuestTurn(turnId: string): Promise<boolean> {
+    if (!(await isPreCutoverGuestTurnId(turnId))) return false;
+    const turn = await prisma.sokoBotTurn.findFirst({
+      where: { id: turnId, status: { in: [...ACTIVE_TURN_STATUSES] } },
+      select: {
+        id: true,
+        requestedByUserId: true,
+        sokoBotId: true,
+        workspaceId: true,
+        eveSessionId: true,
+        eveTurnId: true,
+      },
+    });
+    if (!turn) return false;
+    await this.cancelAtRuntimeOnce(
+      turn,
+      "Could not cancel a pre-cutover guest Soko Bot turn at the runtime",
+    );
+    return this.settleTurn({
+      turnId,
+      status: "CANCELLED",
+      clearSession: true,
+    });
+  }
+
+  /**
+   * The claim makes the cancel once-only: an overlapping scan, or a retry
+   * after a settlement that failed, finds it set and only settles.
+   */
+  private async cancelAtRuntimeOnce(
+    turn: Parameters<SokoBotControlPlane["deliverRuntimeCancellation"]>[0],
+    warning: string,
+  ): Promise<void> {
     const { count: claimed } = await prisma.sokoBotTurn.updateMany({
       where: {
         id: turn.id,
@@ -2464,23 +2512,20 @@ export class SokoBotControlPlane {
       },
       data: { cancellationRequestedAt: await databaseNow() },
     });
-    if (claimed === 1) {
-      try {
-        await this.deliverRuntimeCancellation(turn);
-      } catch (error) {
-        recordCoreWarning(
-          TURN_LOG,
-          {
-            message:
-              "Could not cancel a switched-off Preprod Soko Bot turn at the runtime",
-            why: "The runtime refused the cancel",
-            fix: "The turn is still settled as failed; the runtime stops it at its own limit.",
-          },
-          { turn: { id: turnId }, failure: messageSafeErrorFields(error) },
-        );
-      }
+    if (claimed !== 1) return;
+    try {
+      await this.deliverRuntimeCancellation(turn);
+    } catch (error) {
+      recordCoreWarning(
+        TURN_LOG,
+        {
+          message: warning,
+          why: "The runtime refused the cancel",
+          fix: "The turn is still settled; the runtime stops it at its own limit.",
+        },
+        { turn: { id: turn.id }, failure: messageSafeErrorFields(error) },
+      );
     }
-    return this.finishStaleTurn(turn.id);
   }
 
   private async settleTurn(input: {
@@ -2549,7 +2594,9 @@ export class SokoBotControlPlane {
         return false;
 
       let staleNetwork = input.staleNetwork === true;
-      let canCharge = !staleNetwork;
+      // Its answer and receipts may hold the owner's: ended uncharged, unanswered.
+      const preCutoverGuest = isPreCutoverGuestTurn(turn);
+      let canCharge = !staleNetwork && !preCutoverGuest;
       let resumedScope: NetworkScope | undefined;
       // An admitted Preprod turn decides its charge and its reply here, in
       // this one transaction: its generation current, it is charged once and
@@ -2621,31 +2668,36 @@ export class SokoBotControlPlane {
         turn.cancellationRequestedAt !== null &&
         (input.providerCompletedAt === undefined ||
           input.providerCompletedAt >= turn.cancellationRequestedAt);
-      const settledStatus: TerminalSokoBotTurnStatus = staleNetwork
-        ? "FAILED"
-        : completionLostToCancellation
-          ? "CANCELLED"
-          : input.status;
+      const settledStatus: TerminalSokoBotTurnStatus = preCutoverGuest
+        ? "CANCELLED"
+        : staleNetwork
+          ? "FAILED"
+          : completionLostToCancellation
+            ? "CANCELLED"
+            : input.status;
       const budgetExceeded =
         settledStatus === "FAILED" &&
         runtimeFailureCode({
           code: input.errorKind,
           message: input.errorDetail,
         }) === AI_BUDGET_EXCEEDED;
-      const errorKind = staleNetwork
-        ? CORE_API_ERROR_KINDS.SOKO_BOT_NETWORK_STALE
-        : budgetExceeded
-          ? AI_BUDGET_EXCEEDED
-          : usageCharge?.shortfall
-            ? "insufficient_credits"
-            : safeRuntimeDiagnostic(input.errorKind, 120);
-      const errorDetail = staleNetwork
-        ? null
-        : budgetExceeded
-          ? AI_BUDGET_EXCEEDED_MESSAGE
-          : usageCharge?.shortfall
-            ? "Available credits were exhausted while settling this Soko Bot turn"
-            : safeRuntimeDiagnostic(input.errorDetail);
+      const errorKind = preCutoverGuest
+        ? "guest_turn_cutover"
+        : staleNetwork
+          ? CORE_API_ERROR_KINDS.SOKO_BOT_NETWORK_STALE
+          : budgetExceeded
+            ? AI_BUDGET_EXCEEDED
+            : usageCharge?.shortfall
+              ? "insufficient_credits"
+              : safeRuntimeDiagnostic(input.errorKind, 120);
+      const errorDetail =
+        staleNetwork || preCutoverGuest
+          ? null
+          : budgetExceeded
+            ? AI_BUDGET_EXCEEDED_MESSAGE
+            : usageCharge?.shortfall
+              ? "Available credits were exhausted while settling this Soko Bot turn"
+              : safeRuntimeDiagnostic(input.errorDetail);
 
       const completedScope =
         settledStatus === "COMPLETED"

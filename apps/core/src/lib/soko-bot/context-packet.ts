@@ -21,7 +21,7 @@ import {
   SokosumiJobStatus,
 } from "@sokosumi/utils";
 import { DAY_MS } from "@/config/constants";
-import { taskOwnerLabel } from "@/helpers/soko-bot-owner";
+import { isGuestTurn, taskOwnerLabel } from "@/helpers/soko-bot-owner";
 import { SETTLED_TASK_STATUSES } from "@/helpers/task-settled-statuses";
 import { sokoBotTurnReader } from "@/helpers/task-visibility";
 import { searchForBot } from "@/lib/agent-catalog/bot";
@@ -867,6 +867,39 @@ export function guestContextPacket(source: unknown): SokoBotContextPacket {
     omissions: {},
   };
   return { ...packet, hash: hashPacket(packet) };
+}
+
+/**
+ * A guest turn started before guest turns were built apart (item 735): its
+ * stored packet is more than the guest packet, so it ran with the owner's
+ * tools and its answer and receipts may hold the owner's. Such a turn is
+ * ended without a charge and its output is never delivered. Every turn is
+ * written with its packet, so one without is no such turn.
+ */
+export function isPreCutoverGuestTurn(
+  turn: Parameters<typeof isGuestTurn>[0],
+): boolean {
+  const packet = turn.contextSnapshot?.packet as { hash?: unknown } | null;
+  return (
+    !!packet &&
+    isGuestTurn(turn) &&
+    packet.hash !== guestContextPacket(packet).hash
+  );
+}
+
+/** {@link isPreCutoverGuestTurn} by id; false for no such turn. */
+export async function isPreCutoverGuestTurnId(
+  turnId: string,
+): Promise<boolean> {
+  const turn = await prisma.sokoBotTurn.findUnique({
+    where: { id: turnId },
+    select: {
+      askedByUserId: true,
+      sokoBot: { select: { userId: true } },
+      contextSnapshot: { select: { packet: true } },
+    },
+  });
+  return turn !== null && isPreCutoverGuestTurn(turn);
 }
 
 function countStatuses(statuses: readonly string[]): Record<string, number> {

@@ -175,7 +175,8 @@ function turnInactive(error: unknown) {
 
 /**
  * A guest turn runs in Core only, so a VM started for one before that rule
- * (with its stored plan and disk) is refused on every call and stops.
+ * (with its stored plan and disk) is refused on every call, stopped, and its
+ * turn ended.
  */
 async function authorizeTurn(claims: TurnTokenClaims) {
   const { sokoBotRuntimeService } = await import(
@@ -190,8 +191,14 @@ async function authorizeTurn(claims: TurnTokenClaims) {
   } catch (error) {
     throw turnInactive(error);
   }
-  if (authorized.guest)
+  if (authorized.guest) {
+    // Its VM is stopped and the turn ends, uncharged and unanswered.
+    const { sokoBotControlPlane } = await import(
+      "@/services/soko-bot-control-plane.service"
+    );
+    await sokoBotControlPlane.endPreCutoverGuestTurn(claims.turnId);
     throw turnInactive(new Error("A guest turn does not run in a sandbox"));
+  }
   return authorized;
 }
 
