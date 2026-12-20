@@ -85,10 +85,6 @@ test("brand card Upload is as wide as Generate on phone", async ({
   signedInPage: page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== "phone", "phone layout check");
-  // App bug: project-brand-card.tsx uses `grow` without `basis-0` and `min-w-0`
-  // (or stacking; Generate's min-content exceeds half the row at 375px), so
-  // Upload is narrower than Generate (213.84px vs 109.16px).
-  test.fail();
 
   const errors = collectPageErrors(page);
 
