@@ -1,5 +1,6 @@
 import type { ChatRoom } from "@sokosumi/core-client";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -8,6 +9,8 @@ import {
 } from "@testing-library/react";
 import Link from "next/link";
 import type { ComponentProps } from "react";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { publishMembershipVisibleRooms } from "@/components/chat/membership-visible-rooms-store";
 import { Sidebar, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
@@ -44,6 +47,7 @@ beforeEach(() => {
   pathname = "/chat/rooms/test";
   mobile = false;
   compact = false;
+  sidebarAlreadyCompact = false;
   vi.spyOn(window, "matchMedia").mockImplementation(
     (query) =>
       ({
@@ -67,6 +71,20 @@ function workspaceRoom(id: string, organizationId: string): ChatRoom {
   } as unknown as ChatRoom;
 }
 
+let sidebarAlreadyCompact = false;
+vi.mock("@/components/ui/sidebar", async (importOriginal) => {
+  const sidebar =
+    await importOriginal<typeof import("@/components/ui/sidebar")>();
+  return {
+    ...sidebar,
+    useSidebar: () => {
+      const context = sidebar.useSidebar();
+      return sidebarAlreadyCompact
+        ? { ...context, isCompact: true, open: false }
+        : context;
+    },
+  };
+});
 vi.mock("next/navigation", () => ({
   usePathname: () => pathname,
   useRouter: () => ({ prefetch: vi.fn(), push: pushMock }),
@@ -155,6 +173,28 @@ function Fixture({ railProps = { scope: SCOPE } }: { railProps?: RailProps }) {
     </SidebarProvider>
   );
 }
+
+// The rail has its own Suspense boundary, so it can first hydrate after the
+// provider's layout effects have already read the compact media query.
+it("hydrates the server rail when the sidebar is already compact", async () => {
+  const container = document.createElement("div");
+  container.innerHTML = renderToString(<Fixture />);
+  document.body.append(container);
+  sidebarAlreadyCompact = true;
+  const onRecoverableError = vi.fn();
+
+  const root = await act(async () =>
+    hydrateRoot(container, <Fixture />, { onRecoverableError }),
+  );
+
+  expect(onRecoverableError).not.toHaveBeenCalled();
+  // Once hydrated, the compact rail takes over.
+  expect(
+    within(container).getByRole("button", { name: "groups.marketing" }),
+  ).toBeInTheDocument();
+  act(() => root.unmount());
+  container.remove();
+});
 
 it("opens the desktop destination and preserves the composer draft", () => {
   const { rerender } = render(<Fixture />);
