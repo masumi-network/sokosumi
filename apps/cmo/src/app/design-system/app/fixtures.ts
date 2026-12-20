@@ -950,6 +950,40 @@ export const chat = {
 const seoAt = (iso: string) => new Date(iso);
 
 /** The SEO tab over a week's real-shaped data: an audit, Search Console, ideas. */
+export const searchBrief: NonNullable<CmoSeo["brief"]> = {
+  observationId: "teams-audit",
+  observedAt: seoAt("2026-11-17T08:00:00Z"),
+  thesis: "People looking for team booking almost find you.",
+  alternative:
+    "A second booking guide can wait. The Teams page already appears for this search.",
+  revisit: "Compare clicks after Google reads the new title.",
+  decisions: [
+    {
+      key: "teams",
+      actionIds: ["teams"],
+      suggestionId: "0198c0de-0000-7000-8000-000000000001",
+      title: "Put team booking in the page title",
+      kind: "edit",
+      why: "Google showed the Teams page 1,820 times. The title still leaves out what buyers searched for.",
+      pageUrl: "https://acme.io/teams",
+      query: "team booking software",
+      evidence: ["The page appeared around position 11."],
+      nextCheck: "Check the live title after you update it.",
+    },
+    {
+      key: "opportunity:comparison",
+      suggestionId: "0198c0de-0000-7000-8000-000000000005",
+      actionIds: [],
+      title: "Show how switching works",
+      kind: "content",
+      why: "Buyers comparing booking tools need to know what happens to existing meetings.",
+      evidence: [],
+      nextCheck:
+        "Confirm which bookings can move before drafting a comparison.",
+    },
+  ],
+};
+
 export const seo: CmoSeo = {
   websiteUrl: "https://acme.io",
   countryCode: "US",

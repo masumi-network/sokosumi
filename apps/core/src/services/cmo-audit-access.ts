@@ -209,6 +209,22 @@ export async function readCmoAuditAccess(
     : "search_console";
 }
 
+/** Only the member who granted CMO access can request fresh page-level Analytics data. */
+export async function cmoLandingAccess(cuso: Cuso, userId: string) {
+  const actor = actorFor(cuso, userId);
+  const grant = await readGrant(actor, prisma);
+  const proof = grant?.analyticsAccess;
+  if (!proof || grant.botId !== cuso.sokoBotId) return;
+  const integration = await approvedCmoAccount(actor, "ga4", proof);
+  if (!integration) return;
+  return {
+    propertyId: proof.propertyId,
+    integration,
+    stillApproved: async () =>
+      !!(await approvedCmoAccount(actor, "ga4", proof)),
+  };
+}
+
 async function analyticsProof(actor: SeoActor, scope: Scope) {
   const integration = await account(actor, "ga4", scope, prisma);
   if (!integration) return;

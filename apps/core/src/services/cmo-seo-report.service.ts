@@ -78,10 +78,12 @@ export async function startCmoSeoReport(cuso: Cuso, now: Date): Promise<void> {
   try {
     await startCmoTurn(cuso, runnerId, {
       clientTurnId,
-      message: cmoSeoReportBrief(
-        cuso.businessName,
-        audit.observedAt.toISOString().slice(0, 10),
-      ),
+      message: getSokoBotVersion(bot?.versionId).seoDecisions
+        ? `Weekly SEO report for ${cuso.businessName} on ${audit.observedAt.toISOString().slice(0, 10)}. Call read_seo. Use the search decisions guidance. Prepare one useful change or wait. Explain the evidence, what can wait and the next check in one short message.`
+        : cmoSeoReportBrief(
+            cuso.businessName,
+            audit.observedAt.toISOString().slice(0, 10),
+          ),
       route: CMO_SEO_REPORT_ROUTE,
       personStarted: false,
     });

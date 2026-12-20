@@ -529,6 +529,7 @@ export async function gatherCmoStoryBankExternalSources(
   cuso: Pick<Cuso, "projectId" | "websiteUrl">,
   versionId: string,
   now: Date = new Date(),
+  useSearchPlan = false,
 ): Promise<CmoStoryBankExternalSources> {
   const storage = storyBankStoragePath(versionId);
   const [
@@ -538,6 +539,7 @@ export async function gatherCmoStoryBankExternalSources(
     searchQueryLines,
     pastWinnerLines,
     cachedRecord,
+    decisions,
   ] = await Promise.all([
     Promise.resolve()
       .then(() => readCmoSitePages(cuso.projectId))
@@ -557,6 +559,11 @@ export async function gatherCmoStoryBankExternalSources(
         ),
       )
       .catch(() => null),
+    useSearchPlan
+      ? import("./cmo-seo-decisions")
+          .then(({ searchDecisions }) => searchDecisions(cuso, now))
+          .catch(() => undefined)
+      : undefined,
   ]);
 
   const dailyNewsLines = takeWithinCharBudget(
@@ -590,7 +597,26 @@ export async function gatherCmoStoryBankExternalSources(
     sitePages: siteResult?.pages ?? [],
     dailyNewsLines,
     competitorLines,
-    searchQueryLines,
+    searchQueryLines: decisions?.decisions
+      ? takeWithinCharBudget(
+          [
+            ...decisions.decisions.flatMap((d) =>
+              d.query &&
+              d.pageUrl &&
+              ["content", "experiment", "edit"].includes(d.kind)
+                ? [
+                    cleanText(
+                      `Search plan ${decisions.observedAt?.slice(0, 10)}: "${d.query}" on ${d.pageUrl}. ${d.fact ?? ""}`,
+                      220,
+                    ),
+                  ]
+                : [],
+            ),
+            ...searchQueryLines,
+          ].slice(0, SEARCH_QUERIES_MAX_COUNT),
+          SEARCH_QUERIES_MAX_CHARS,
+        )
+      : searchQueryLines,
     pastWinnerLines,
     cachedBank,
   };
@@ -888,7 +914,11 @@ export function buildCmoStoryBankPacket(input: {
   if (input.sources.searchQueryLines.length > 0) {
     appendBlock(
       "searchQueries",
-      "Buyer Search Queries (exact questions and terms buyers are searching for):",
+      input.sources.searchQueryLines.some((line) =>
+        line.startsWith("Search plan "),
+      )
+        ? "Search questions and opportunities. A proposed term is a topic to check. Only quoted measurements establish demand. Verify answers and destinations against the site."
+        : "Buyer Search Queries (exact questions and terms buyers are searching for):",
       input.sources.searchQueryLines,
       { wrapExternal: true },
     );

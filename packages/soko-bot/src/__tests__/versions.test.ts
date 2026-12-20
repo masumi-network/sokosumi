@@ -442,6 +442,7 @@ describe("versions", () => {
       "cmo-v39",
       "cmo-v40",
       "cmo-v41",
+      "cmo-v42",
     ]);
   });
 });

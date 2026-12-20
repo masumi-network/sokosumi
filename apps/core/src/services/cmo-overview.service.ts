@@ -109,6 +109,7 @@ import { madeTestCopy } from "@/services/project-test-copy";
 import { buildSocialCommentUrl } from "@/services/social-comments.service";
 import { cmoAdProviders } from "./cmo-ad-budget.service";
 import { cmoStrategyCadence } from "./cmo-editorial-context";
+import { pendingSeoReview } from "./cmo-seo-seed";
 
 /** Cuso's newest report cards the initial overview shows; older pages load via /updates. */
 const CMO_REPORTS_SHOWN = 60;
@@ -275,6 +276,7 @@ export interface CmoOverview {
   channelReviews?: Record<string, string>;
   /** Cuso's newest version move, while this member has not closed its dialog. */
   upgrade: CmoUpgrade | null;
+  seoReview?: { id: string; title: string };
   /** What Cuso does when, for Settings. */
   routines: {
     key: string;
@@ -701,6 +703,7 @@ export async function getCmoOverview(
     [brandMedia, brandVisual],
     schedules,
     searchCheck,
+    seoReview,
     upgrade,
   ] = await Promise.all([
     channelsRead,
@@ -857,6 +860,7 @@ export async function getCmoOverview(
           cmoSeoAuditRoutine(cuso, bot.ingestTimezone),
       ),
     ),
+    limit(() => pendingSeoReview(cuso.projectId)),
     limit(() =>
       cmoUpgradeFor({
         sokoBotId: cuso.sokoBotId,
@@ -927,6 +931,7 @@ export async function getCmoOverview(
     channelReviews: channelReviews(project.cmoChannelReviews),
     upgrade,
     routines,
+    ...(seoReview && { seoReview }),
     timeZone: await timeZone,
     emailAsks: await emailAsksRead,
     organizationSlug,
@@ -1643,6 +1648,7 @@ export async function getCmoOverviewShell(
     brandVisual,
     schedules,
     searchCheck,
+    seoReview,
     upgrade,
   ] = await Promise.all([
     headsRead,
@@ -1745,6 +1751,7 @@ export async function getCmoOverviewShell(
           cmoSeoAuditRoutine(cuso, bot.ingestTimezone),
       ),
     ),
+    limit(() => pendingSeoReview(cuso.projectId)),
     limit(() =>
       cmoUpgradeFor({
         sokoBotId: cuso.sokoBotId,
@@ -1789,6 +1796,7 @@ export async function getCmoOverviewShell(
     channelReviews: channelReviews(project.cmoChannelReviews),
     upgrade,
     routines,
+    ...(seoReview && { seoReview }),
     timeZone: await timeZone,
     emailAsks: await emailAsksRead,
     organizationSlug,

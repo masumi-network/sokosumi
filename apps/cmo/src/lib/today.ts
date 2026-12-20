@@ -304,6 +304,14 @@ export function needsYou(overview: CmoOverview): NeedsYou[] {
       view: "channels",
     });
   }
+  if (overview.seoReview && overview.viewerCanApprove)
+    items.push({
+      id: "seo-" + overview.seoReview.id,
+      title: "Review a website change",
+      detail: overview.seoReview.title,
+      action: "See the wording",
+      view: "seo",
+    });
   return items;
 }
 

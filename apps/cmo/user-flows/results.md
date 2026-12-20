@@ -20,3 +20,7 @@
 ## Missing today
 
 - No CSV export of the daily Results series yet.
+
+Under “What changed on your site”, check up to five recent page changes. Done waits for verification. A live edit can have a pending, unknown, inconclusive or measured result. Search movement is separate from sales.
+
+For verified URLs, the member who enabled both Google services for CMO audits can see organic landing sessions and key events from the latest complete seven-day period ending three days ago. Named sign-ups and purchases appear only when Analytics reports them. Repeated edits to a URL share one measurement. A missing measurement is unknown.

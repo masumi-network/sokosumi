@@ -42,9 +42,9 @@ describe("cmo-v38", () => {
     expect(personal).not.toContain(CMO_REPLY_GUIDANCE);
   });
 
-  it("keeps cmo-v38 intact and frozen with editorialSocialV38 enabled and cmo-v37 untouched after cmo-v40 becomes default", () => {
+  it("keeps cmo-v38 intact and frozen with editorialSocialV38 enabled and cmo-v37 untouched after cmo-v42 becomes default", () => {
     expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v42");
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v40");
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v42");
     expect(CMO_SOKO_BOT_VERSION_IDS).toContain("cmo-v38");
     expect(cmoV38.id).toBe("cmo-v38");
     expect(cmoV38.profile).toBe("cmo");

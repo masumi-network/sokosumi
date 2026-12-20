@@ -166,6 +166,8 @@ export interface SokoBotVersion {
    * `MEMORY_WRITE_RULE` to the static system prompt.
    */
   dreamChecks?: true;
+  /** Use the public search plan and measured outcomes across marketing turns. */
+  seoDecisions?: true;
   /**
    * Appends `LEAN_CLOSEOUT_AND_GROUNDING_RULE` to the static system prompt and
    * enables lean draft-approval closeouts, multi-post unconfirmed-account batch

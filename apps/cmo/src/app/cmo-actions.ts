@@ -2343,6 +2343,11 @@ export async function markLandingPageLive(
   });
   if (!data)
     return { note: null, error: errorText(error, "Could not save that") };
+  if (data.data.page.kind === "article")
+    return {
+      error: null,
+      note: "Article verified. See Results for search activity as data comes in.",
+    };
   const { adsUpdated, adsLaunched } = data.data;
   const ads = (count: number) =>
     count === 1 ? "1 search ad" : `${count} search ads`;

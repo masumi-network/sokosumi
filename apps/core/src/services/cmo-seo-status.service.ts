@@ -42,6 +42,10 @@ export async function setCmoSeoSuggestionStatus(
       throw new CmoConflictError(
         "The wording changed. Read it again, then approve it.",
       );
+    if (row.kind === "idea" && status === "done")
+      throw new CmoConflictError(
+        "An idea cannot be marked as a completed change.",
+      );
     // A retried request changes nothing: a second done would record a second
     // change. Done on a verified change asks for a new check and records it,
     // unless a done that won the race was verified since. A change found
@@ -50,6 +54,9 @@ export async function setCmoSeoSuggestionStatus(
     // would take the done time away.
     if (
       row.status === status ||
+      (row.kind === "article" &&
+        row.status === "verified" &&
+        status === "done") ||
       (attempt > 1 &&
         status === "done" &&
         row.status === "verified" &&
@@ -70,6 +77,7 @@ export async function setCmoSeoSuggestionStatus(
             ...(status === "approved" ? { newText: row.newText } : {}),
           },
           data: {
+            ...(row.kind === "article" && { pageUrl: null }),
             status,
             doneAt: status === "done" ? now : null,
             checkedAt: null,

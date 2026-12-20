@@ -319,6 +319,14 @@ const mockPrisma = vi.hoisted(() => ({
   cusoEmailAskOptIn: {
     findUnique: vi.fn(async () => trackDb(async () => null)),
   },
+  projectSeoSuggestion: {
+    findFirst: vi.fn(async () =>
+      trackDb(async () => ({
+        id: "seo-1",
+        title: "Clarify the pricing title",
+      })),
+    ),
+  },
   sokoBotSchedule: {
     findMany: vi.fn(async (args?: { where?: { sokoBotId?: string } }) =>
       trackDb(async () => {
@@ -662,6 +670,10 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
 
     expect(data.projectId).toBe(PROJECT_ID);
     expect(data.workspaceId).toBe(WORKSPACE_ID);
+    expect(data.seoReview).toEqual({
+      id: "seo-1",
+      title: "Clarify the pricing title",
+    });
     expect(data.sokoBotId).toBe(BOT_ID);
     expect(data.roomId).toBe(ROOM_ID);
     expect(data.chatUnreadCount).toBe(2);
@@ -801,6 +813,10 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
     expect(data.chatUnreadAt).toEqual([2000, 1000]);
     expect(data.chatRoomRevision).toBe("2026-01-05T09:00:00.000Z");
     expect(data.calendarRevision).toContain("|3|");
+    expect(data.seoReview).toEqual({
+      id: "seo-1",
+      title: "Clarify the pricing title",
+    });
     expect(data.updatesRevision).toBe("0::::");
     expect(data).not.toHaveProperty("strategy");
     expect(data).not.toHaveProperty("approvedStrategy");
@@ -943,6 +959,7 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
     expect(
       (await createApp().request(`/projects/${PROJECT_ID}/brand-media`)).status,
     ).toBe(404);
+    expect(mockPrisma.projectSeoSuggestion.findFirst).not.toHaveBeenCalled();
     expect(mockPrisma.socialPost.findMany).not.toHaveBeenCalled();
     expect(listCmoReports).not.toHaveBeenCalled();
     expect(cmoBrandMedia).not.toHaveBeenCalled();

@@ -8,6 +8,7 @@ import { AGENT_NAME } from "./agent";
 import { connectedNetworks } from "./calendar";
 import { planningLine } from "./production";
 import { brandShare } from "./seo-briefing";
+import { withoutAuditIds } from "./seo-copy";
 import { isSiteFix, trendLine } from "./seo-next";
 import { strategyApproved } from "./strategy";
 import { dayIn, monthMade, waitingPosts } from "./today";
@@ -218,9 +219,20 @@ export function seoLead(
   now: Date = new Date(),
 ): PageLeadText {
   const latest = seo.audit.latest;
+  const first = seo.brief?.decisions[0];
+  const brand = brandShare(seo);
+  if (first && seo.brief)
+    return {
+      kicker: `SEO · ${hostOf(seo.websiteUrl)} · ${shortDate(seo.brief.observedAt)}`,
+      title: withoutAuditIds(seo.brief.thesis || first.title),
+      line: seo.brief.thesis
+        ? brand
+          ? `At least ${brand} in 10 clicks came from searches for your name.`
+          : undefined
+        : withoutAuditIds(first.why),
+    };
   const { totals, previousTotals } = seo.searchConsole;
   if (totals) {
-    const brand = brandShare(seo);
     return {
       kicker: `SEO · ${hostOf(seo.websiteUrl)} on Google`,
       // Mostly found by name: the count alone would read as a win it is not.

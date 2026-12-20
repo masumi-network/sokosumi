@@ -924,6 +924,8 @@ export function registerCmoMcpIntelligenceSurface(
           countryCode: seo.countryCode,
           languageCode: seo.languageCode,
           audit: seo.audit,
+          brief: seo.brief,
+          outcomes: seo.outcomes,
           searchConsole: seo.searchConsole,
           counts: {
             articles: seo.articles.length,

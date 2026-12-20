@@ -46,3 +46,5 @@ With an active subscription and a calendar ready for the current plan, Core give
 If an account's sign-in is gone at the provider (Composio answers that the connected account no longer exists, expired or is switched off), the first post to hit it stays scheduled, Channels shows "Reconnect" for that account and its later posts wait instead of failing one by one. A waiting post says "<network> needs reconnecting in Channels. This post goes out after you reconnect." When the owner reconnects, posts whose time has passed go out in their planned order, the first 15 minutes later and the rest 30 minutes apart. A post planned more than three days before the reconnect is marked missed for the owner to publish or reschedule.
 
 **Missing today:** a way for the owner to turn the old-print look off, or to pick the prints.
+
+On `cmo-v42`, a fresh search plan can supply a dated buyer question and destination to the next Story Bank build. Check the answer against the offer and the page. Use an eligible slot and preserve cached assignments and approvals.

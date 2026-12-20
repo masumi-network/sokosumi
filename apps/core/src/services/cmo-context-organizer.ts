@@ -780,6 +780,10 @@ export function cmoContextCore(input: {
       ].filter(Boolean);
   const calendar = strategy?.calendar ?? [];
   return {
+    ...(sources.searchDecisions &&
+      ["weekly", "production", "seo", "chat", "competitors"].includes(kind) && {
+        searchDecisions: sources.searchDecisions,
+      }),
     business: {
       name: sources.cuso.businessName,
       websiteUrl: sources.cuso.websiteUrl,
@@ -1078,6 +1082,7 @@ function render(
 }
 
 const STRATEGY_FULL_OVERLAP_KEYS: ReadonlySet<string> = new Set([
+  "searchDecisions",
   "business",
   "strategy",
   "subscriptionActive",

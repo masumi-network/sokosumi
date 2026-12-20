@@ -14,9 +14,9 @@ describe("cmo-v40", () => {
   const cmoV39 = getSokoBotVersion("cmo-v39");
   const cmoV40 = getSokoBotVersion("cmo-v40");
 
-  it("promotes cmo-v40 on top of cmo-v39 as the live CMO hire default", () => {
+  it("preserves the recovery emails added in cmo-v40 after cmo-v42 becomes default", () => {
     expect(CMO_SOKO_BOT_VERSION_IDS).toContain("cmo-v40");
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v40");
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v42");
     expect(cmoV40.profile).toBe("cmo");
     expect(cmoV40.skills).toEqual([
       ...cmoV39.skills,

@@ -18505,6 +18505,10 @@ export type CmoOverview = {
      * Where Hiring Cuso stands, read from the data: the Brand Brain until a member confirms it, the strategy until a version is approved, the checkout until his Project has a CMO subscription (or Tester credits), then the accounts until the Project has a Social connection. CMO opens on the chat once done.
      */
     onboardingStep: 'brandBrain' | 'strategy' | 'checkout' | 'accounts' | 'done';
+    seoReview?: {
+        id: string;
+        title: string;
+    };
     routines: Array<CmoRoutine>;
     /**
      * The time zone Cuso's routines run in, as the owner set it.
@@ -20005,6 +20009,10 @@ export type CmoOverviewShell = {
      * Where Hiring Cuso stands, read from the data: the Brand Brain until a member confirms it, the strategy until a version is approved, the checkout until his Project has a CMO subscription (or Tester credits), then the accounts until the Project has a Social connection. CMO opens on the chat once done.
      */
     onboardingStep: 'brandBrain' | 'strategy' | 'checkout' | 'accounts' | 'done';
+    seoReview?: {
+        id: string;
+        title: string;
+    };
     routines: Array<CmoRoutine>;
     /**
      * The time zone Cuso's routines run in, as the owner set it.
@@ -20698,6 +20706,7 @@ export type CmoUpgradeSeen = {
 };
 
 export type CmoResults = {
+    seoOutcomes?: Array<CmoSeoOutcome>;
     windowDays: number;
     social: {
         publishedPosts: number;
@@ -20722,6 +20731,37 @@ export type CmoResults = {
     series?: Array<CmoResultsSeriesPoint>;
     followers?: CmoResultsFollowers;
     beforeAfter?: CmoResultsBeforeAfter | null;
+};
+
+export type CmoSeoOutcome = {
+    suggestionId: string;
+    title: string;
+    pageUrl: string;
+    doneAt: Date;
+    verifiedAt: Date | null;
+    readyOn?: Date;
+    article?: boolean;
+    search?: {
+        from: string;
+        to: string;
+        clicks: number;
+        impressions: number;
+    };
+    organic?: {
+        from: string;
+        to: string;
+        sessions: number;
+        keyEvents: number;
+        signups?: number;
+        purchases?: number;
+    };
+    verdict?: {
+        outcome: 'effect detected' | 'no effect detected' | 'not measurable' | 'change not confirmed' | 'not crawled after change';
+        direction: 'up' | 'down' | null;
+        controlled: boolean;
+        windowStart: Date | null;
+        windowEnd: Date | null;
+    };
 };
 
 export type CmoResultsNetwork = {
@@ -20808,6 +20848,8 @@ export type CmoSeo = {
     countryCode: string;
     languageCode: string;
     audit: CmoSeoAudit;
+    brief?: CmoSeoBrief;
+    outcomes?: Array<CmoSeoOutcome>;
     googleAuditAccess?: CmoAuditAccess;
     searchConsole: CmoSearchConsole;
     brandClicks?: {
@@ -20858,6 +20900,27 @@ export type CmoSeoAudit = {
     lastFailedAt: Date | null;
     retryAt: Date | null;
     failedTries: number;
+};
+
+export type CmoSeoBrief = {
+    observedAt: Date;
+    observationId: string;
+    thesis?: string;
+    alternative?: string;
+    revisit?: string;
+    decisions: Array<{
+        key: string;
+        suggestionId?: string;
+        actionIds: Array<string>;
+        title: string;
+        why: string;
+        pageUrl?: string;
+        query?: string;
+        evidence: Array<string>;
+        nextCheck?: string;
+        alternative?: string;
+        kind: 'blocker' | 'edit' | 'content' | 'links' | 'experiment' | 'measure';
+    }>;
 };
 
 /**

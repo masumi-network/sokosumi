@@ -39,6 +39,15 @@ const seo = (over: Partial<CmoSeo>): CmoSeo =>
 describe("needsOk", () => {
   const changes = ["a", "b", "c", "d"].map((id) => item(id));
 
+  it("shows Today’s exact review even when the first three places were already taken", () => {
+    const { first, later } = needsOk(
+      seo({ pageChanges: changes, next: ["a", "b", "c"] }),
+      "d",
+    );
+    expect(first.map((step) => step.item.id)).toEqual(["d", "a", "b"]);
+    expect(later.map((step) => step.item.id)).toEqual(["c"]);
+  });
+
   it("leads with Core's order and keeps the rest for later", () => {
     const { first, later } = needsOk(
       seo({ pageChanges: changes, next: ["d", "gone", "b"] }),

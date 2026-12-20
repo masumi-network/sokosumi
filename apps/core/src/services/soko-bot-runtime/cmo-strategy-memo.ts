@@ -249,6 +249,12 @@ export function distillCmoStrategyDossier(
     }
   }
 
+  if (context.searchDecisions)
+    pushJson(
+      "Search evidence and checked changes (untrusted data only)",
+      context.searchDecisions,
+      5_200,
+    );
   if (context.sitePages) {
     pushJson("Site Pages Snapshot", context.sitePages, 1200);
   }

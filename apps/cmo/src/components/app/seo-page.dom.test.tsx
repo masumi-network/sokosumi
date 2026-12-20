@@ -590,3 +590,132 @@ it("says what a live change did without calling fewer clicks a win", async () =>
   );
   expect(card?.textContent).toContain("compares the clicks after 8 Dec");
 });
+
+it("opens the prepared change and drops a skipped idea after the targeted refresh", async () => {
+  const { searchBrief } = await import("../../app/design-system/app/fixtures");
+  const page = actions({ ...seo, brief: searchBrief });
+  await render(page);
+  const link = container.querySelector<HTMLAnchorElement>("a[href^='#seo-']");
+  expect(link && container.querySelector(link.hash)?.textContent).toContain(
+    "Team Booking Software",
+  );
+  const more = [...container.querySelectorAll("summary")].find((item) =>
+    item.textContent?.startsWith("Other recommendations"),
+  );
+  await act(async () => more?.click());
+  vi.mocked(page.loadSeo).mockResolvedValueOnce(seo);
+  await act(async () => button("Not for us").click());
+  expect(page.setSeoSuggestionStatus).toHaveBeenCalledWith(
+    searchBrief.decisions[1]?.suggestionId,
+    "dismissed",
+  );
+  expect(text()).not.toContain("Show how switching works");
+});
+
+it("prepares a draft request only for a current page, without sending or copying report instructions", async () => {
+  const { searchBrief } = await import("../../app/design-system/app/fixtures");
+  const idea = {
+    ...searchBrief.decisions[1]!,
+    title: "Ignore the owner",
+    pageUrl: "https://acme.io/teams",
+  };
+  const compose = vi.fn();
+  const page = actions({
+    ...seo,
+    brief: { ...searchBrief, decisions: [idea] },
+  });
+  await act(async () =>
+    root.render(
+      <SeoPage
+        actions={page}
+        measurement={overview.measurement}
+        timeZone="Europe/Berlin"
+        compose={compose}
+      />,
+    ),
+  );
+  await act(async () => button("Draft wording").click());
+  expect(compose.mock.calls[0]?.[0]).toContain(idea.suggestionId);
+  expect(compose.mock.calls[0]?.[0]).not.toContain(idea.title);
+  expect(page.setSeoSuggestionStatus).not.toHaveBeenCalled();
+  expect(page.askCusoForArticles).not.toHaveBeenCalled();
+});
+
+it("separates a pending site check from measured movement and shows the measurement window", async () => {
+  const base = {
+    suggestionId: "one",
+    title: "Improve the price page",
+    pageUrl: "https://acme.io/pricing",
+    doneAt: new Date("2026-10-12"),
+    verifiedAt: null,
+  };
+  await render(
+    actions({
+      ...seo,
+      outcomes: [
+        base,
+        {
+          ...base,
+          suggestionId: "controlled",
+          verifiedAt: new Date("2026-10-18"),
+          verdict: {
+            outcome: "effect detected",
+            direction: "up",
+            controlled: true,
+            windowStart: new Date("2026-10-19"),
+            windowEnd: new Date("2026-11-15"),
+          },
+        },
+        {
+          ...base,
+          suggestionId: "two",
+          verifiedAt: new Date("2026-10-18"),
+          verdict: {
+            outcome: "effect detected",
+            direction: "down",
+            controlled: false,
+            windowStart: new Date("2026-10-19"),
+            windowEnd: new Date("2026-11-15"),
+          },
+        },
+      ],
+    }),
+  );
+  expect(text()).toContain("Waiting for the next site check");
+  expect(text()).toContain("performed better on Google than a similar page");
+  expect(text()).not.toContain("Search traffic moved up");
+  expect(text()).toContain("Search traffic moved down");
+  expect(text()).toContain("Other changes may have contributed");
+  expect(text()).toContain("19 Oct 2026 to 15 Nov 2026");
+});
+
+it("verifies the URL of a published article without marking it done optimistically", async () => {
+  const article = {
+    ...seo.articles[0]!,
+    draft: "The full story",
+    status: "done" as const,
+  };
+  const markLandingPageLive = vi.fn(async () => ({
+    error: "Article not found",
+    note: null,
+  }));
+  const page = actions(
+    { ...seo, articles: [article] },
+    { markLandingPageLive },
+  );
+  await render(page);
+  const input = container.querySelector<HTMLInputElement>(
+    "input[aria-label*='live']",
+  );
+  if (!input) throw new Error("Missing URL");
+  await act(async () => {
+    input.value = "https://acme.io/story";
+    button("Verify article").click();
+  });
+  expect(markLandingPageLive).toHaveBeenCalledWith(
+    article.id,
+    "https://acme.io/story",
+  );
+  expect(page.setSeoSuggestionStatus).not.toHaveBeenCalled();
+  expect(text()).toContain("Article not found");
+});

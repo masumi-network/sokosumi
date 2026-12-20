@@ -1388,6 +1388,12 @@ export function CmoApp({
                     />
                   ) : view === "seo" ? (
                     <SeoPage
+                      reviewId={overview.seoReview?.id}
+                      onReviewed={(id) => {
+                        const current = overviewRef.current;
+                        if (current.seoReview?.id === id)
+                          setOverview({ ...current, seoReview: undefined });
+                      }}
                       timeZone={overview.timeZone}
                       actions={actions}
                       compose={compose}
