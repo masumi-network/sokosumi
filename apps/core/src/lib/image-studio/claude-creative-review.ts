@@ -66,6 +66,7 @@ async function runClaudeReview(
 ): Promise<ClaudeCreativeReviewResult> {
   const res = await generateText({
     ...request,
+    telemetry: request.telemetry,
     output: Output.object({ schema: reviewOutputSchema }),
   });
   const output = res.output as z.infer<typeof reviewOutputSchema>;
