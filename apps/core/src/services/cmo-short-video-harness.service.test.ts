@@ -405,6 +405,40 @@ describe("cmo-short-video-harness.service", () => {
     expect(reviewCreative).not.toHaveBeenCalled();
   });
 
+  it("retries a rate-limited review, then stops re-inspecting when reviews keep failing", async () => {
+    const { input, draft } = await shortVideoFixture();
+    const rateLimited = Object.assign(new Error("Too many requests"), {
+      statusCode: 429,
+    });
+    const retried = vi
+      .fn()
+      .mockRejectedValueOnce(rateLimited)
+      .mockResolvedValue(videoVerdict);
+    agentGenerateMock.mockImplementationOnce(async (cfg) => {
+      await cfg.tools.draft_video_script.execute(draft);
+      await cfg.tools.render_short_video.execute({});
+      await cfg.tools.inspect_visual.execute({ render: "cut-1.mp4" });
+      expect((await cfg.tools.finalize_video.execute({})).finalized).toBe(true);
+    });
+    await runShortVideoPieceHarness({ ...input, reviewFinalVideo: retried });
+    expect(retried).toHaveBeenCalledTimes(2);
+
+    const down = vi.fn().mockRejectedValue(rateLimited);
+    agentGenerateMock.mockImplementationOnce(async (cfg) => {
+      await cfg.tools.draft_video_script.execute(draft);
+      await cfg.tools.render_short_video.execute({});
+      const first = await cfg.tools.inspect_visual.execute({
+        render: "cut-1.mp4",
+      });
+      expect(first.error).toContain("Missing a required review");
+      await cfg.tools.inspect_visual.execute({ render: "cut-1.mp4" });
+    });
+    await expect(
+      runShortVideoPieceHarness({ ...input, reviewFinalVideo: down }),
+    ).rejects.toThrow(/review kept failing.*429/);
+    expect(down).toHaveBeenCalledTimes(4);
+  }, 20_000);
+
   it("rechecks an absolute deadline after tool inference before paid repair", async () => {
     const { input, draft } = await shortVideoFixture();
     const now = vi.spyOn(Date, "now").mockReturnValue(100_000);

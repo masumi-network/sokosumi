@@ -11,10 +11,12 @@ import {
   buildShortVideoVoiceMusicMuxArgs,
   buildSubtitlePhraseCues,
   cutPresenterBeatsAtPhrases,
+  fitEndingToSpeech,
   pickShortVideoLogoAsset,
   type RenderShortVideoBeatsInput,
   renderShortVideoBeats,
   solidBandHeight,
+  speechEndSec,
 } from "./short-video-harness-renderer";
 
 vi.mock("@/lib/ffmpeg", async (original) => ({
@@ -237,6 +239,45 @@ describe("short-video-harness-renderer logo selection", () => {
       words,
     );
     expect(presenterNext.map((beat) => beat.durationSec)).toEqual([3.1, 3]);
+  });
+
+  it("ends a presenter just after the voiceover and never cuts the speech off", () => {
+    const presenterLast = [
+      { kind: "studio_scene", durationSec: 4.5 },
+      { kind: "site_capture", durationSec: 4.5 },
+      { kind: "html_card", durationSec: 4.55 },
+      { kind: "talking_character_clip", durationSec: 2.95 },
+    ];
+    const overshoot = fitEndingToSpeech(presenterLast, 16);
+    expect(overshoot.at(-1)!.durationSec).toBeCloseTo(2.55, 2);
+    const shortCut = fitEndingToSpeech(
+      presenterLast.map((beat, i) =>
+        i === 3 ? { ...beat, durationSec: 2.05 } : beat,
+      ),
+      16,
+    );
+    expect(shortCut.at(-1)!.durationSec).toBeCloseTo(2.55, 2);
+    for (const beats of [overshoot, shortCut]) {
+      expect(
+        auditShortVideoAudioSync({ beats, voiceoverDurationSec: 16 }).findings,
+      ).toEqual([]);
+    }
+
+    const presenterThenCard = fitEndingToSpeech(
+      [
+        { kind: "talking_character_clip", durationSec: 4 },
+        { kind: "talking_character_clip", durationSec: 4 },
+        { kind: "html_card", durationSec: 2 },
+      ],
+      7,
+    );
+    expect(presenterThenCard.map((beat) => beat.durationSec)).toEqual([
+      4, 3.1, 2.9,
+    ]);
+
+    expect(fitEndingToSpeech(presenterLast, null)).toEqual(presenterLast);
+    expect(speechEndSec([{ end: 15.8 }], 16.2)).toBe(16.2);
+    expect(speechEndSec([], null)).toBeNull();
   });
 
   it("never shows two subtitle cues at once, even across a chunk boundary", () => {

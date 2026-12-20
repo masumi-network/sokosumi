@@ -302,6 +302,73 @@ export function cutPresenterBeatsAtPhrases<
   return result;
 }
 
+const PRESENTER_TAIL_SEC = 0.1;
+const CLOSING_TAIL_SEC = 0.5;
+
+/**
+ * Ends the film with the voiceover. Directors fixed a presenter running past
+ * the speech by shortening it until the speech was cut off, then the other
+ * way round, until the film timed out (2026-12-20). The renderer knows the
+ * real speech length, so it sets the ending itself: a presenter stops just
+ * after the last word, and a closing shot holds a moment longer.
+ */
+export function fitEndingToSpeech<
+  T extends { kind: string; durationSec: number },
+>(beats: readonly T[], speechEndSec: number | null): T[] {
+  const result = beats.map((beat) => ({ ...beat }));
+  if (speechEndSec === null || result.length === 0) return result;
+  let cursor = 0;
+  for (let i = 0; i < result.length; i++) {
+    const beat = result[i]!;
+    const latestEnd = speechEndSec + PRESENTER_TAIL_SEC;
+    if (
+      beat.kind === "talking_character_clip" &&
+      cursor + beat.durationSec > latestEnd
+    ) {
+      const trimmed = Math.max(MIN_BEAT_SEC, latestEnd - cursor);
+      const next = result[i + 1];
+      if (next && next.kind !== "talking_character_clip") {
+        next.durationSec = Number(
+          Math.min(
+            MAX_BEAT_SEC,
+            next.durationSec + (beat.durationSec - trimmed),
+          ).toFixed(3),
+        );
+      }
+      beat.durationSec = Number(trimmed.toFixed(3));
+    }
+    cursor += beat.durationSec;
+  }
+  const last = result.at(-1)!;
+  const tail =
+    last.kind === "talking_character_clip"
+      ? PRESENTER_TAIL_SEC
+      : CLOSING_TAIL_SEC;
+  const missing = speechEndSec + tail - cursor;
+  if (missing > 0) {
+    last.durationSec = Number(
+      Math.min(MAX_BEAT_SEC, last.durationSec + missing).toFixed(3),
+    );
+  }
+  return result;
+}
+
+export function speechEndSec(
+  wordTimings: readonly { end: number }[] | undefined,
+  voiceoverDurationSec: number | null | undefined,
+): number | null {
+  const lastWordEnd =
+    wordTimings && wordTimings.length > 0
+      ? Math.max(...wordTimings.map((word) => word.end))
+      : null;
+  const voice =
+    voiceoverDurationSec && voiceoverDurationSec > 0
+      ? voiceoverDurationSec
+      : null;
+  if (lastWordEnd === null) return voice;
+  return voice === null ? lastWordEnd : Math.max(lastWordEnd, voice);
+}
+
 function hexToAssColor(hex: string): string {
   const clean = hex.replace(/^#/, "");
   if (!/^[0-9a-f]{6}$/i.test(clean)) return "&H0050F211&";
@@ -1230,9 +1297,9 @@ export async function renderShortVideoBeats(
   if (input.beats.length === 0) {
     throw new Error("Short video requires at least one beat.");
   }
-  const beats = cutPresenterBeatsAtPhrases(
-    input.beats,
-    input.wordTimings ?? [],
+  const beats = fitEndingToSpeech(
+    cutPresenterBeatsAtPhrases(input.beats, input.wordTimings ?? []),
+    speechEndSec(input.wordTimings, input.voiceoverDurationSec),
   );
   const workDir = await takeJobTempDir("cmo-short-harness");
   const accent = pickBrandAccent(input.brandColors);
