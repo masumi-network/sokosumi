@@ -1,7 +1,5 @@
 import sharp from "sharp";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { tryTakeHeavySlot } from "@/lib/heavy-work";
-import { BrowserBusy } from "@/lib/site-capture";
 
 const {
   agentGenerateMock,
@@ -63,7 +61,10 @@ vi.mock("ai", async (orig) => {
   };
 });
 
-import type { CreativeRenderer } from "@/lib/image-studio/creative-harness-renderer";
+import {
+  type CreativeRenderer,
+  CreativeRendererUnavailable,
+} from "@/lib/image-studio/creative-harness-renderer";
 import { VoiceoverRefusedError } from "@/lib/soko-bot/voiceover";
 import {
   pickShortVideoClosing,
@@ -103,7 +104,7 @@ async function shortVideoFixture(syncProblem?: string): Promise<{
       channel: "instagram",
       verifiedFacts: ["Plan the week together."],
       videoAssets: { "video-1.mp4": Buffer.from("footage") },
-      renderer: { backend: "browser", render: vi.fn(), renderBatch: vi.fn() },
+      renderer: { backend: "sandbox", render: vi.fn(), renderBatch: vi.fn() },
       reviewFinalVideo: false,
       reviewCreative: false,
     },
@@ -740,7 +741,7 @@ describe("cmo-short-video-harness.service", () => {
     });
 
     const mockRenderer: CreativeRenderer = {
-      backend: "browser",
+      backend: "sandbox",
       render: vi.fn(),
       renderBatch: vi.fn(),
     };
@@ -1105,7 +1106,7 @@ describe("cmo-short-video-harness.service", () => {
     });
 
     const mockRenderer: CreativeRenderer = {
-      backend: "browser",
+      backend: "sandbox",
       render: vi.fn(),
       renderBatch: vi.fn(),
     };
@@ -1236,7 +1237,7 @@ describe("cmo-short-video-harness.service", () => {
     });
 
     const mockRenderer: CreativeRenderer = {
-      backend: "browser",
+      backend: "sandbox",
       render: vi.fn(),
       renderBatch: vi.fn(),
     };
@@ -1487,16 +1488,16 @@ describe("cmo-short-video-harness.service", () => {
     const loadMusicAudio = vi.fn().mockResolvedValue(music);
     const { renderer: _renderer, ...withoutRenderer } = input;
 
-    // Local fallback while a settlement holds the slot: deferred, nothing bought.
-    const settlement = tryTakeHeavySlot();
-    try {
-      await expect(
-        runShortVideoPieceHarness({ ...withoutRenderer, loadMusicAudio }),
-      ).rejects.toBeInstanceOf(BrowserBusy);
-    } finally {
-      settlement?.release();
-    }
+    // No render sandbox (none configured here): the run stops before any
+    // purchase and never renders in Core.
+    const failure = await runShortVideoPieceHarness({
+      ...withoutRenderer,
+      loadMusicAudio,
+    }).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(CreativeRendererUnavailable);
     expect(loadMusicAudio).not.toHaveBeenCalled();
+    expect(agentGenerateMock).not.toHaveBeenCalled();
+    expect(renderShortVideoBeatsMock).not.toHaveBeenCalled();
 
     agentGenerateMock.mockImplementationOnce(async (cfg) => {
       await cfg.tools.draft_video_script!.execute(draft);

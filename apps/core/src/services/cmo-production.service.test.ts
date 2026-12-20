@@ -2020,24 +2020,24 @@ describe("advanceCmoProduction", () => {
     await kickCmoProduction("bot-1");
     await vi.waitFor(() => expect(advanceMedia).toHaveBeenCalledTimes(1));
 
-    // Two chained kicks coalesce into the same waiting slot: keep earliest startedAtMs and highest localJobsStarted.
+    // Two chained kicks coalesce into the same waiting slot: keep the earliest startedAtMs.
     await kickCmoProduction("bot-1", {
-      harnessChain: { startedAtMs: 2_000, localJobsStarted: 1 },
+      harnessChain: { startedAtMs: 2_000 },
     });
     await kickCmoProduction("bot-1", {
-      harnessChain: { startedAtMs: 1_500, localJobsStarted: 2 },
+      harnessChain: { startedAtMs: 1_500 },
     });
 
     // Release pass 1 -> pass 2 runs with the conservatively merged harnessChain.
     gates.shift()?.();
     await vi.waitFor(() => expect(advanceMedia).toHaveBeenCalledTimes(2));
     expect(advanceMedia.mock.calls[1]?.[0]).toMatchObject({
-      harnessChain: { startedAtMs: 1_500, localJobsStarted: 2 },
+      harnessChain: { startedAtMs: 1_500 },
     });
 
     // While pass 2 is in flight, a chained kick followed by a fresh kick clears harnessChain.
     await kickCmoProduction("bot-1", {
-      harnessChain: { startedAtMs: 1_500, localJobsStarted: 2 },
+      harnessChain: { startedAtMs: 1_500 },
     });
     await kickCmoProduction("bot-1");
 

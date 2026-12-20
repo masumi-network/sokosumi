@@ -293,8 +293,8 @@ export interface ShortVideoHarnessInput {
   musicAudio?: Buffer | null;
   /**
    * The paid music bed, started only once the run has its renderer
-   * (`withCreativeRenderer` may defer a run as capacity first), so a deferred
-   * run buys none. `musicAudio` wins when both are given.
+   * (`withCreativeRenderer` throws first when the render sandbox is down), so
+   * a run that cannot render buys none. `musicAudio` wins when both are given.
    */
   loadMusicAudio?: () => Promise<Buffer | null>;
   talkingCharacterVideo?: Buffer | null;
@@ -442,7 +442,7 @@ export interface ShortVideoScript {
 export interface ShortVideoHarnessManifest {
   mode: "short_video";
   model: string;
-  backend: "sandbox" | "browser";
+  backend: "sandbox";
   width: number;
   height: number;
   durationSeconds: number;

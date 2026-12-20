@@ -251,7 +251,7 @@ export interface PieceHarnessManifest {
   mode: PieceHarnessMode;
   model: string;
   photoModel: string;
-  backend: "sandbox" | "browser";
+  backend: "sandbox";
   width: number;
   height: number;
   archetypeUsed: PosterArchetypeId;
@@ -282,7 +282,7 @@ export interface PieceHarnessResult {
   usedPhoto: boolean;
   totalUsd: number;
   settledUsd: number;
-  backend: "sandbox" | "browser";
+  backend: "sandbox";
   manifest: PieceHarnessManifest;
 }
 

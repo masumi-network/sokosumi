@@ -168,7 +168,7 @@ const COPY = {
 
 function renderer(overrides: Partial<CreativeRenderer> = {}): CreativeRenderer {
   return {
-    backend: "browser",
+    backend: "sandbox",
     render: vi.fn(),
     renderBatch: vi.fn(),
     ...overrides,

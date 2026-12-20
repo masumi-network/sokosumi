@@ -202,7 +202,7 @@ export interface CreativeHarnessCharge {
 export interface CreativeHarnessManifest {
   model: string;
   photoModel: string;
-  backend: "sandbox" | "browser";
+  backend: "sandbox";
   width: number;
   height: number;
   renders: number;
@@ -231,7 +231,7 @@ export interface CreativeHarnessResult {
   usedPhoto: boolean;
   totalUsd: number;
   settledUsd: number;
-  backend: "sandbox" | "browser";
+  backend: "sandbox";
   manifest: CreativeHarnessManifest;
 }
 

@@ -60,6 +60,7 @@ const KNOWN_ERROR_NAMES: ReadonlySet<string> = new Set([
   "CreativeHarnessBudgetError",
   "CreativeHarnessRunError",
   "CreativeRenderValidationError",
+  "CreativeRendererUnavailable",
   "DecodeBusy",
   "GatewayError",
   "GatewayAccessPolicyDeniedError",

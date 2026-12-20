@@ -53,7 +53,7 @@ describe("short-video-harness-renderer talking beats", () => {
         { kind: "talking_character_clip", durationSec: 3 },
       ],
       renderer: {
-        backend: "browser",
+        backend: "sandbox",
         render: vi.fn().mockResolvedValue({ png }),
         renderBatch: vi.fn(),
       },
@@ -115,7 +115,7 @@ describe("short-video-harness-renderer talking beats", () => {
           videoAsset: "video-1.mp4",
         },
       ],
-      renderer: { backend: "browser", render, renderBatch: vi.fn() },
+      renderer: { backend: "sandbox", render, renderBatch: vi.fn() },
       assets: {},
       videoAssets: { "video-1.mp4": Buffer.from("footage") },
       wordTimings: [{ start: 0.5, end: 1.5, word: "Hello" }],
@@ -142,7 +142,7 @@ describe("short-video-harness-renderer talking beats", () => {
     await expect(
       renderShortVideoBeats({
         beats: [{ kind: "talking_character_clip", durationSec: 3 }],
-        renderer: { backend: "browser", render: vi.fn(), renderBatch: vi.fn() },
+        renderer: { backend: "sandbox", render: vi.fn(), renderBatch: vi.fn() },
         assets: {},
       }),
     ).rejects.toThrow(/Beat 1 \(talking_character_clip\) has no lip-sync clip/);
@@ -169,7 +169,7 @@ describe("short-video-harness-renderer talking beats", () => {
             poseAsset: "char-mara-candid.png",
           },
         ],
-        renderer: { backend: "browser", render: vi.fn(), renderBatch: vi.fn() },
+        renderer: { backend: "sandbox", render: vi.fn(), renderBatch: vi.fn() },
         assets: { "char-mara-candid.png": png },
       }),
     ).rejects.toThrow(/Beat 1 \(character_pose\) is disabled in Reels/);

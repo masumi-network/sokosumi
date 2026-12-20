@@ -54,19 +54,17 @@ export class Slot {
 
 /**
  * The instance's memory-heavy work, one step at a time: a media settlement,
- * a video's preparation, a creative harness rendering in Core's own Chromium
- * (its sandbox down), or a Chromium session outside them. Each takes from
+ * a video's preparation, or a Chromium session outside them. Each takes from
  * hundreds of MB to about 1.2 GB, and side by side they ran Core past its
  * 4 GB on Dec 12 and Dec 14, 2026. Serialized until a mixed run on Vercel's
  * runtime measures their peak together.
  *
- * A hold is a count: the step itself plus every browser and FFmpeg process
- * that joined it. Only Chromium (a settlement drawing its cards, a
- * preparation capturing the site) and FFmpeg join; settlement and
- * preparation never do. The slot frees when the count reaches zero, so a
- * joined browser that was aborted, or that background work keeps running,
- * never outlives it, an FFmpeg an aborted step left running holds it until
- * it exits, and the step itself never waits for a browser to close.
+ * A hold is a count: the step itself plus every browser that joined it.
+ * Only Chromium joins (a settlement drawing its cards, a preparation
+ * capturing the site); settlement and preparation never do. The slot frees
+ * when the count reaches zero, so a joined browser that was aborted, or that
+ * background work keeps running, never outlives it, and the step itself
+ * never waits for a browser to close.
  */
 const heavy = new Slot();
 
@@ -112,19 +110,12 @@ export function takeHeavySlotForBrowser(
   signal: AbortSignal | undefined,
   busy: (reason: unknown) => Error,
 ): Promise<() => void> {
-  const leave = joinHeavyHold();
-  return leave ? Promise.resolve(leave) : heavy.take(signal, busy);
-}
-
-/**
- * A place in the live hold of the step this runs in, or undefined outside
- * one. FFmpeg joins at spawn and leaves when the process exits.
- */
-export function joinHeavyHold(): (() => void) | undefined {
   const hold = holding.getStore();
-  if (!hold || hold.count === 0) return undefined;
-  hold.count += 1;
-  return leaver(hold);
+  if (hold && hold.count > 0) {
+    hold.count += 1;
+    return Promise.resolve(leaver(hold));
+  }
+  return heavy.take(signal, busy);
 }
 
 let shortVideoRuns = 0;

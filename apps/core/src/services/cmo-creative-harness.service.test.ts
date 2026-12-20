@@ -253,7 +253,7 @@ describe("cmo-creative-harness.service", () => {
       });
 
     const renderer: CreativeRenderer = {
-      backend: "browser",
+      backend: "sandbox",
       render: renderMock,
       renderBatch: vi.fn(),
     };
@@ -408,7 +408,7 @@ describe("cmo-creative-harness.service", () => {
 
   it("throws CreativeHarnessBudgetError BEFORE dispatching a model call when maxUsd would be exceeded", async () => {
     const renderer: CreativeRenderer = {
-      backend: "browser",
+      backend: "sandbox",
       render: vi.fn(),
       renderBatch: vi.fn(),
     };
@@ -507,7 +507,7 @@ describe("cmo-creative-harness.service", () => {
       allowPhoto: false,
       maxUsd: 0.5,
       renderer: {
-        backend: "browser",
+        backend: "sandbox",
         render: renderMock,
         renderBatch: vi.fn(),
       },
@@ -640,7 +640,7 @@ describe("cmo-creative-harness.service", () => {
       },
       maxUsd: 0.5,
       renderer: {
-        backend: "browser",
+        backend: "sandbox",
         render: renderMock,
         renderBatch: vi.fn(),
       },
