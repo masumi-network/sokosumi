@@ -2722,8 +2722,8 @@ export async function syncCmoProduction(
 ): Promise<{ checked: number; skipped: number }> {
   const hires = cmoSyncOrder(await listCusosWithApprovedStrategy(), now);
   // Every Cuso's production pass comes first, before any other step: a Short
-  // Video Harness run starts only where its 600 s fit in the sync's 680, so
-  // in the sync's first 80 s. A pass only starts jobs, which run in the
+  // Video Harness run starts only where 600 s are left of the sync's 740, so
+  // in the sync's first 140 s. A pass only starts jobs, which run in the
   // background; the steps after it can take minutes (2026-12-18 20:44, one
   // sync ran into its 275 s deadline).
   const advanced: Cuso[] = [];

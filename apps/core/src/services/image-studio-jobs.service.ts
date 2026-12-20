@@ -366,8 +366,11 @@ export const CREATIVE_HARNESS_MODEL = "studio-creative-harness";
 const CREATIVE_HARNESS_STALL_MS = 900_000;
 /** Wall-clock ceiling for creative harness work inside one 300s Vercel invocation (`index.js`). */
 export const CREATIVE_HARNESS_LAMBDA_BUDGET_MS = 240_000;
-/** Wall-clock ceiling for creative harness work inside one 800s Fluid Compute sync invocation (`api/sync.mjs`). */
-export const CREATIVE_HARNESS_SYNC_LAMBDA_BUDGET_MS = 680_000;
+/**
+ * Wall-clock ceiling for creative harness work inside one 800s Fluid Compute
+ * sync invocation (`api/sync.mjs`): 60 s are left to save a finished video.
+ */
+export const CREATIVE_HARNESS_SYNC_LAMBDA_BUDGET_MS = 740_000;
 const CREATIVE_HARNESS_DEFAULT_TIMEOUT_MS = 180_000;
 const CREATIVE_HARNESS_MIN_TIMEOUT_MS = 30_000;
 /** Short videos a Project's next one looks back on to differ from. */

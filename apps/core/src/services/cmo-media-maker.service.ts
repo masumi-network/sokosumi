@@ -130,7 +130,7 @@ import {
   hasConsentedCmoPresenter,
   talkingVideoPresenter,
 } from "@/services/cmo-presenter.service";
-import { SHORT_VIDEO_HARNESS_TIMEOUT_MS } from "@/services/cmo-short-video-harness.service";
+import { SHORT_VIDEO_HARNESS_START_MS } from "@/services/cmo-short-video-harness.service";
 import { editorialScene, namedFeedCapture } from "@/services/cmo-visual-mix";
 import {
   type CusoDrive,
@@ -853,7 +853,7 @@ export function isCmoTextPieceHarnessEligible(
  * 19, nine of ten such jobs failed, eight of them at 190 to 250 s, and each
  * used one of the piece's two tries.
  */
-export const SHORT_VIDEO_HARNESS_MIN_BUDGET_MS = SHORT_VIDEO_HARNESS_TIMEOUT_MS;
+export const SHORT_VIDEO_HARNESS_MIN_BUDGET_MS = SHORT_VIDEO_HARNESS_START_MS;
 /**
  * A failed Short Video Harness job that ran less than this was ended by its
  * invocation's budget before a full run: its review never judged a cut, so
