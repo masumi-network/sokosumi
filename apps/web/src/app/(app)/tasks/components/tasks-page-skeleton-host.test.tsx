@@ -67,10 +67,10 @@ function renderHost() {
 }
 
 describe("TasksPageSkeletonHost", () => {
-  it("loads Archived's loading shell before the menu with its link opens", () => {
+  it("sends no prefetch of its own", () => {
     renderHost();
 
-    expect(prefetch).toHaveBeenCalledWith("/tasks/archived", expect.anything());
+    expect(prefetch).not.toHaveBeenCalled();
   });
 
   it("draws compact card placeholders when the density cookie says compact", () => {

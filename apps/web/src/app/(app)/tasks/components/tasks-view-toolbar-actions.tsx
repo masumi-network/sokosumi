@@ -1,9 +1,6 @@
 "use client";
 
 import { Archive, Download } from "lucide-react";
-// Not exported from `next/navigation`; see `prefetch-route-content.ts`.
-import { PrefetchKind } from "next/dist/client/components/router-reducer/router-reducer-types";
-import type { AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -11,22 +8,13 @@ import { type ComponentProps, useCallback, useRef, useState } from "react";
 import type { exportTasks } from "@/app/tasks/actions";
 import { Button } from "@/components/ui/button";
 import { PopoverClose } from "@/components/ui/popover";
+import { prefetchRouteShell } from "@/lib/navigation/prefetch-route-content";
 
 import { TasksExportDialog } from "./tasks-export-dialog";
 import { TasksViewFilters } from "./tasks-view-filters";
 import { ViewModeSwitch, type ViewModeSwitchProps } from "./view-mode-switch";
 
 const ARCHIVED_PATH = "/tasks/archived";
-
-/** Loads Archived's loading shell, and again when a refresh drops it. */
-function prefetchArchivedShell(router: AppRouterInstance, shown: Element) {
-  router.prefetch(ARCHIVED_PATH, {
-    kind: PrefetchKind.AUTO,
-    onInvalidate: () => {
-      if (shown.isConnected) prefetchArchivedShell(router, shown);
-    },
-  });
-}
 
 interface TasksViewToolbarActionsProps {
   filters: Omit<ComponentProps<typeof TasksViewFilters>, "display">;
@@ -57,9 +45,15 @@ export function TasksViewToolbarActions({
   const setMenuTrigger = useCallback(
     (button: HTMLButtonElement | null) => {
       menuTriggerRef.current = button;
-      if (button) prefetchArchivedShell(router, button);
+      // The inert loading shell sends no request; the board's toolbar does.
+      // A hidden (Activity) page keeps the button in the DOM but not rendered.
+      if (button && !filters.pending) {
+        prefetchRouteShell(router, ARCHIVED_PATH, {
+          keepLoaded: () => button.getClientRects().length > 0,
+        });
+      }
     },
-    [router],
+    [router, filters.pending],
   );
 
   return (
