@@ -295,6 +295,7 @@ import {
   cmoStyleHeadline,
   cmoStyleInks,
   cmoStylePrompt,
+  cmoVideoSitePages,
   cmoVisualKey,
   cmoVisualLookWords,
   cmoWritesSceneVisuals,
@@ -6570,6 +6571,53 @@ describe("a cmo-v11 picture", () => {
         expect(
           selectCmoCreativeHarnessPieceIds(month, 12).size,
         ).toBeLessThanOrEqual(12);
+      });
+    });
+
+    it("hands a video the site pages its post is about first", () => {
+      const sitePage = (name: string, title: string, summary: string) => ({
+        url: `https://nmkr.io/${name}`,
+        title,
+        summary,
+        facts: [],
+        name,
+        readAt: "2026-12-20T00:00:00Z",
+        desktopFileId: `${name}-desk`,
+        phoneFileId: `${name}-phone`,
+        noteFileId: null,
+      });
+      const topic =
+        "Free to claim, 0.2 ADA to deliver: what LiDonations' NFT claim fees cost.";
+      const { sitePages, topicPictures } = cmoVideoSitePages(
+        [
+          sitePage("", "NMKR", "Mint NFTs on Cardano"),
+          sitePage("pricing", "Pricing", "Plans for teams"),
+          sitePage("claim", "Claim pages", "Let buyers claim an NFT for free"),
+        ],
+        topic,
+      );
+      expect(sitePages.map((page) => page.url)).toEqual([
+        "https://nmkr.io/claim",
+        "https://nmkr.io/",
+        "https://nmkr.io/pricing",
+      ]);
+      expect(topicPictures.map((picture) => picture.phoneFileId)).toEqual([
+        "claim-phone",
+        "-phone",
+      ]);
+
+      const { namedReferenceFiles } = buildCmoHarnessNamedReferences({
+        brandPictures: [
+          { fileId: "home", kind: "page", alt: "Home page screenshot" },
+          { fileId: "about", kind: "page", alt: "About page screenshot" },
+          { fileId: "fees", kind: "page", alt: "Claim fees page screenshot" },
+          { fileId: "blog", kind: "page", alt: "Blog page screenshot" },
+        ],
+        topic,
+      });
+      expect(namedReferenceFiles[0]).toMatchObject({
+        name: "site-1.png",
+        fileId: "fees",
       });
     });
 

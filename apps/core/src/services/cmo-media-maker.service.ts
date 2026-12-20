@@ -111,6 +111,7 @@ import {
   composeFeedPhoto,
   saveFeedCard,
 } from "@/services/cmo-feed-images.service";
+import { cmoSharedWords } from "@/services/cmo-main-topics";
 import {
   buildMemeScenePrompt,
   chooseMemeLayout,
@@ -130,7 +131,11 @@ import {
   hasConsentedCmoPresenter,
   talkingVideoPresenter,
 } from "@/services/cmo-presenter.service";
+import type { ShortVideoSitePage } from "@/services/cmo-short-video-harness.service";
 import { SHORT_VIDEO_HARNESS_START_MS } from "@/services/cmo-short-video-harness.service";
+import type { CmoSitePage } from "@/services/cmo-site-index";
+import { readCmoSitePages } from "@/services/cmo-site-pages.service";
+import { isCmoUserSitePage } from "@/services/cmo-story-bank-schema";
 import { editorialScene, namedFeedCapture } from "@/services/cmo-visual-mix";
 import {
   type CusoDrive,
@@ -2691,6 +2696,50 @@ export function cmoHarnessBrandVideos(
   }));
 }
 
+/** Site pages a short video's director sees for capture_page. */
+const VIDEO_SITE_PAGES = 12;
+/** Pages whose phone shots go in with a video's starting screenshots. */
+const VIDEO_TOPIC_PAGES = 2;
+
+/**
+ * The brand site's pages ranked by how much they share with what a piece is
+ * about: the director's list for capture_page, and the phone shots of the
+ * closest pages as its starting screenshots. The brand read only shoots home,
+ * pricing, product and the like, so a video on claim fees showed none of them.
+ */
+export function cmoVideoSitePages(
+  pages: readonly CmoSitePage[],
+  topic: string,
+): { sitePages: ShortVideoSitePage[]; topicPictures: CmoBrandPicture[] } {
+  const ranked = pages
+    .filter((page) => !isCmoUserSitePage(page))
+    .map((page, index) => ({
+      page,
+      index,
+      score: cmoSharedWords(
+        [page.title, page.summary, ...page.facts.slice(0, 6)].join(" "),
+        topic,
+      ),
+    }))
+    .sort((a, b) => b.score - a.score || a.index - b.index);
+  return {
+    sitePages: ranked.slice(0, VIDEO_SITE_PAGES).map(({ page }) => ({
+      url: page.url,
+      title: page.title.slice(0, 80),
+      summary: page.summary.slice(0, 140),
+    })),
+    topicPictures: ranked
+      .filter(({ score, page }) => score > 0 && page.phoneFileId)
+      .slice(0, VIDEO_TOPIC_PAGES)
+      .map(({ page }) => ({
+        fileId: page.desktopFileId ?? page.phoneFileId!,
+        phoneFileId: page.phoneFileId!,
+        alt: `${page.title}: ${page.summary}`.slice(0, 160),
+        kind: "page" as const,
+      })),
+  };
+}
+
 /**
  * Builds semantic named reference files (`logo.png`, `logo-dark.png`,
  * `logo-light.png`, `mobile-site-1..3.png`, `site-1..3.png`, `photo-1..2.png`,
@@ -2711,6 +2760,8 @@ export function buildCmoHarnessNamedReferences(input: {
   excludePeoplePhotos?: boolean;
   /** Include portrait mobile captures (`mobile-site-N.png`) for 9:16 video harnesses. */
   includeMobileSites?: boolean;
+  /** What the piece is about: screenshots of matching pages are handed over first. */
+  topic?: string;
 }): {
   namedReferenceFiles: NamedHarnessReferenceFile[];
   extraReferenceFileIds: string[];
@@ -2754,7 +2805,18 @@ export function buildCmoHarnessNamedReferences(input: {
         pic.phoneFileId &&
         explicitSet.has(pic.phoneFileId),
     );
-  const remainingPictures = pictures.filter((pic) => !isExplicitPicture(pic));
+  // The pages this post is about come first, so a video on claim fees shows
+  // the claim page rather than the first three pages the brand read found.
+  const topic = input.topic?.trim() ?? "";
+  const remainingPictures = pictures
+    .filter((pic) => !isExplicitPicture(pic))
+    .map((pic, index) => ({
+      pic,
+      index,
+      score: topic ? cmoSharedWords(pic.alt ?? "", topic) : 0,
+    }))
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .map(({ pic }) => pic);
   // Prioritize explicitly requested pictures before general brand captures.
   // For portrait video harnesses, keep captures with phoneFileId ahead of
   // desktop-only sections so MAX_HARNESS_SITE_CAPTURES does not starve mobile UI.
@@ -4398,16 +4460,25 @@ async function start(
       (action.step === "short" || action.step === "talking") &&
       isHarnessAttemptId(action.attempt)
     ) {
+      const topic = [piece.title, piece.script, piece.draft, piece.visual]
+        .filter(Boolean)
+        .join(" ");
+      const site = await readCmoSitePages(scope.projectId).catch(() => null);
+      const { sitePages, topicPictures } = cmoVideoSitePages(
+        site?.pages ?? [],
+        topic,
+      );
       const { namedReferenceFiles, extraReferenceFileIds } =
         buildCmoHarnessNamedReferences({
           logoFileId: input.logoFileId,
           onLightLogoFileId: input.onLightLogoFileId,
           onDarkLogoFileId: input.onDarkLogoFileId,
-          brandPictures: input.brandPictures,
+          brandPictures: [...topicPictures, ...(input.brandPictures ?? [])],
           brandVideos: input.brandVideos,
           explicitReferenceIds: input.references,
           excludePeoplePhotos: true,
           includeMobileSites: true,
+          topic,
         });
       const brandVideoFileIds = (input.brandVideos ?? []).map(
         (video) => video.fileId,
@@ -4459,6 +4530,7 @@ async function start(
         referenceFileIds: extraReferenceFileIds,
         ...(namedReferenceFiles.length > 0 ? { namedReferenceFiles } : {}),
         ...(brandVideoFileIds.length > 0 ? { brandVideoFileIds } : {}),
+        ...(sitePages.length > 0 ? { sitePages } : {}),
         brand: buildCmoHarnessBrand({
           cuso: context.cuso,
           strategy: context.strategy,

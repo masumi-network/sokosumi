@@ -317,6 +317,7 @@ import {
   pickShortVideoClosing,
   runShortVideoPieceHarness,
   SHORT_VIDEO_HARNESS_TIMEOUT_MS,
+  type ShortVideoSitePage,
 } from "@/services/cmo-short-video-harness.service";
 import { resolveUgcFormatForPiece } from "@/services/cmo-ugc-formats.service";
 import {
@@ -2520,6 +2521,8 @@ export interface CreateShortVideoHarnessJobInput
   audience?: string | null;
   namedReferenceFiles?: readonly NamedHarnessReferenceFile[];
   brandVideoFileIds?: readonly string[];
+  /** The brand site's pages closest to this video, for the director's capture_page. */
+  sitePages?: readonly ShortVideoSitePage[];
   maxUsd?: number;
   sokoBotId?: string | null;
   harnessChain?: CreativeHarnessChainBudget;
@@ -2800,6 +2803,7 @@ export async function createShortVideoHarnessJob(
           ),
           brand: input.brand,
           ugcFormat,
+          ...(input.sitePages?.length ? { sitePages: input.sitePages } : {}),
           brandCharacter: character
             ? {
                 id: character.id,

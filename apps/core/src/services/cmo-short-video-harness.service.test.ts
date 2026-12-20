@@ -439,6 +439,73 @@ describe("cmo-short-video-harness.service", () => {
     expect(down).toHaveBeenCalledTimes(4);
   }, 20_000);
 
+  it("captures pages of the brand's own site, at most twice, and registers them for site_capture", async () => {
+    const { input, draft } = await shortVideoFixture();
+    const tall = await sharp({
+      create: { width: 40, height: 300, channels: 3, background: "#f0f0f0" },
+    })
+      .jpeg()
+      .toBuffer();
+    const capturePhonePage = vi.fn().mockResolvedValue(tall);
+    agentGenerateMock.mockImplementationOnce(async (cfg) => {
+      expect(cfg.prepareStep({ stepNumber: 0 }).activeTools).toContain(
+        "capture_page",
+      );
+      const { capture_page } = cfg.tools;
+      expect(
+        (await capture_page.execute({ url: "https://evil.test/x", why: "" }))
+          .error,
+      ).toContain("own site");
+      expect(
+        await capture_page.execute({
+          url: "https://studio.nmkr.io/claim",
+          why: "claim fees",
+        }),
+      ).toEqual({
+        asset: "asset:mobile-site-capture-1.png",
+        url: "https://studio.nmkr.io/claim",
+      });
+      await capture_page.execute({ url: "https://nmkr.io/pay", why: "" });
+      expect(
+        (await capture_page.execute({ url: "https://nmkr.io/", why: "" }))
+          .error,
+      ).toContain("already took 2");
+      expect(cfg.prepareStep({ stepNumber: 1 }).activeTools).not.toContain(
+        "capture_page",
+      );
+      await cfg.tools.draft_video_script.execute({
+        ...draft,
+        beats: [
+          ...draft.beats.slice(0, 2),
+          {
+            kind: "site_capture",
+            durationSec: 3,
+            siteAsset: "mobile-site-capture-1.png",
+          },
+          draft.beats[2]!,
+        ],
+      });
+      await cfg.tools.render_short_video.execute({});
+      await cfg.tools.inspect_visual.execute({ render: "cut-1.mp4" });
+      expect((await cfg.tools.finalize_video.execute({})).finalized).toBe(true);
+    });
+    await runShortVideoPieceHarness({
+      ...input,
+      brand: { businessName: "NMKR", website: "https://www.nmkr.io" },
+      sitePages: [
+        {
+          url: "https://studio.nmkr.io/claim",
+          title: "Claim pages",
+          summary: "Free NFT claims",
+        },
+      ],
+      capturePhonePage,
+    });
+    expect(capturePhonePage).toHaveBeenCalledTimes(2);
+    const rendered = renderShortVideoBeatsMock.mock.calls.at(-1)![0];
+    expect(Object.keys(rendered.assets)).toContain("mobile-site-capture-1.png");
+  });
+
   it("rechecks an absolute deadline after tool inference before paid repair", async () => {
     const { input, draft } = await shortVideoFixture();
     const now = vi.spyOn(Date, "now").mockReturnValue(100_000);
