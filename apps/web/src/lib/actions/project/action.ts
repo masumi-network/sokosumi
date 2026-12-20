@@ -7,7 +7,6 @@ import type {
   InitiateProjectSocialConnectionResponse,
   Project,
   ProjectCloseStatus,
-  ProjectContextMd,
   ProjectSocialConnection,
   SocialAccountChoices,
   SocialPost,
@@ -70,10 +69,6 @@ interface UpdateProjectPostingInstructionsParameters
 
 interface ResolveProjectSiteIconParameters extends AuthenticatedRequest {
   url: string;
-  projectId: string;
-}
-
-interface GetProjectContextMdParameters extends AuthenticatedRequest {
   projectId: string;
 }
 
@@ -480,29 +475,6 @@ export const removeProjectDesignMd = withSession<
   } catch (error) {
     console.error("Failed to remove project DESIGN.md", error);
     throwCoreActionError(error, "Failed to remove project DESIGN.md");
-  }
-});
-
-export const getProjectContextMd = withSession<
-  GetProjectContextMdParameters,
-  ProjectContextMd
->(async ({ projectId }) => {
-  const normalizedProjectId = projectId.trim();
-  if (!normalizedProjectId) {
-    throw new Error("Project required");
-  }
-
-  try {
-    const contextMd =
-      await projectService.getProjectContextMd(normalizedProjectId);
-    if (!contextMd) {
-      throw new Error("Context not found");
-    }
-
-    return contextMd;
-  } catch (error) {
-    console.error("Failed to load project memory", error);
-    throwCoreActionError(error, "Failed to load project memory");
   }
 });
 
