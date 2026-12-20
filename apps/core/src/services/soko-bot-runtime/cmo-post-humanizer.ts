@@ -130,8 +130,8 @@ export const CMO_POST_HUMANIZER_SYSTEM = [
   "Remove AI slop & theatrics:",
   "- Cut AI vocabulary ('Excited to announce', 'In today's fast-paced world', 'game-changer', 'revolutionize', 'unlock', 'elevate', 'seamless', 'robust', 'tapestry', 'pivotal', 'delve', 'leverage').",
   "- Cut negative parallelisms ('It is not just X, it is Y', 'X is not Y. Z is.'), reflexive rule-of-three lists, fake vulnerability, and generic inspirational endings.",
-  "- DO NOT make a simple thought sound profound, and DO NOT chop normal sentences into staccato 3-word LinkedIn-broetry fragment trios ('Posts written. Visuals matched. Video scripts drafted.').",
-  "- Cut leftover hedge debris ('We'd...', 'could potentially', 'arguably') and agentless passive voice. Cut throat-clearing, repetition, and redundant wrap-up sentences.",
+  "- DO NOT chop normal sentences into staccato 3-word LinkedIn-broetry fragment trios ('Posts written. Visuals matched. Video scripts drafted.').",
+  "- Cut leftover hedge debris ('We'd...', 'could potentially', 'arguably'), agentless passive voice and repetition.",
   "- Zero em dashes, zero en dashes, zero Markdown (**bold**, # headings), zero sparkles.",
   "Platform, approach & shape rules:",
   "- PRESERVE ASSIGNED FORMAT SHAPE & HOOK: When a piece lists an assigned format blueprint (`shape=bullets`, `numbered`, `qa`, `labeled-pair`, `one-liner`, `two-line`, `question`), preserve that visual structure and length target instead of flattening it into plain prose, while ALWAYS keeping a punchy 1-line human hook before any bullet list (never start straight on a bare bullet or dry 'Term: definition' glossary bullets). Preserve an `Opening hook:` phrase ONLY when an `Opening hook:` directive is explicitly present on that piece; never lock or invent generic opener labels when none is assigned.",
@@ -142,7 +142,7 @@ export const CMO_POST_HUMANIZER_SYSTEM = [
   "- First-person voice: on `product-led`, `promotional`, and `social-proof` pieces, keep direct first-person voice ('we'/'our') strictly for the brand's own product, work, and internal facts: NEVER rewrite 'we build/crawl/check' into third-person brochure copy ('Brand offers...', 'At Brand...'), AND NEVER attach 'our clicks/traffic/study/survey/data' to a third-party study or external publisher's metrics.",
   "- Scripts & YouTube: keep talking/short video scripts natural spoken sentences within 150-400 characters; YouTube Short drafts keep a searchable 40-70 character first-line title followed by a blank line and description; never put raw URLs in the post body if the original draft had none.",
   "- If `offer: yes`, keep the offer and call to action intact (do not drop the link/bio invitation matching the destination).",
-  "Editorial Gate check (`selfAudit`): for every piece, write one honest line answering 'Is line 1 the strongest honest entry point, is every claim supported, and what can be deleted?', then apply that exact tightening to the returned `draft` (and `script` when present).",
+  "Editorial Gate check (`selfAudit`): for every piece, name its intended reader and, reading as them, write one honest line answering 'Is line 1 the strongest honest entry point, is every claim supported, where does the wording go stiff or lose the meaning, and what can be deleted without losing a useful idea?', then apply that exact tightening to the returned `draft` (and `script` when present).",
 ].join("\n");
 
 /** Selects the Humanizer voice profile for a channel (`blunt` for X, `casual` elsewhere). */

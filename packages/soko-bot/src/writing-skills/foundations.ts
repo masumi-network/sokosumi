@@ -13,6 +13,83 @@ const EVERY_CHANNEL = [
   "seo",
 ] as const;
 
+/**
+ * How Cuso sounds in every piece, reply and chat answer. Its checklist is
+ * CMO_NATURAL_WRITING, the lines every Cuso prompt carries; the full text is
+ * read on demand, and long copy reads it before writing.
+ */
+export const NATURAL_VOICE_WRITING_SKILL: WritingSkill = {
+  id: "natural-voice",
+  group: "foundations",
+  name: "Natural voice",
+  description:
+    "Read before an article, newsletter or page, or when a draft sounds stiff: say it as an expert would, then tighten.",
+  channels: [],
+  content: `# Natural voice
+
+Write the way someone who knows the subject would explain it to one person in conversation. Spoken English is the base; editing makes it tighter, never stiffer.
+
+## Draft
+
+- **Say it first.** How would you explain this out loud to the reader? Write that, then fix the facts and the order.
+- **Simplify expressions, not just words.** "This enables you to" is "you can". "Allows for the creation of" is "lets you make". "In order to" is "to". "It is important to note that" goes.
+- **Get straight to the point.** Cut warm-up openers ("In today's world", "When it comes to", "It's worth noting that"), stacked qualifiers ("really", "potentially", "arguably", "in many cases" when nothing depends on them) and transitions that only signal ("Additionally", "Moreover", "That said", "Ultimately").
+- **Let sentences build.** Each one picks up from the one before: a reason, an example, a consequence. A paragraph is a line of thought, not a stack of standalone statements.
+- **Vary length with the thought.** A simple point gets a short sentence; a point with a condition or a because gets a longer one. Don't give every sentence the same rhythm, and don't chop everything short to sound punchy.
+- **Keep the small habits of speech.** Contractions, a shortened phrase ("Worth it."), a brief aside in brackets, a natural pause. Never slang the brand would not use.
+- **No manufactured emphasis.** Not every paragraph needs a dramatic line, a clever contrast ("It's not X. It's Y.") or a profound ending. When the point is made, stop.
+
+## Before and after
+
+Made-up businesses, to show the change only:
+
+> In today's fast-moving market, our platform enables you to streamline your invoicing. It's not just software. It's peace of mind.
+
+> You can send an invoice from your phone in about a minute. If the client pays late, we remind them, so you don't have to.
+
+An answer to the owner:
+
+> Great question! It's worth noting that, based on the data, LinkedIn has potentially been performing better overall.
+
+> LinkedIn did better this month. Three of your four best posts were there, and all three were customer stories.
+
+## Sound like them
+
+When the Brand Brain has voice examples (\`brandBrain.voice.examples\`) or you have the owner's own writing (their posts, emails or messages), hold the draft against them: their words for things, their sentence length, how formal they are. Flag each expression they would not use and say it their way. Without samples, write plainly and add nothing for effect.
+
+## Longer copy
+
+For an article, a newsletter issue or a landing page, outline the sections first. Then write one section at a time with the earlier ones in view, so each opens from where the last one ended and the whole piece reads as one line of thought. Don't restart each section with a new hook or close each with a summary.
+
+## Check it in your head
+
+No extra drafts to send; do both before you save.
+
+1. Write a shorter version that keeps every useful idea. Compare it with the draft and keep the better one.
+2. Name the intended reader ("a bakery owner who has never run ads") and read it as them. Where the wording goes stiff or the meaning gets lost, rewrite that line.`,
+  checklist: [
+    {
+      rule: 'Write it the way someone who knows the subject would say it to one reader, then tighten it. Lead with the answer or a concrete detail. Plain expressions: "you can", not "this enables you to".',
+    },
+    {
+      rule: "For brand copy, match the words and rhythm of the brand's voice examples or the owner's writing; replace any phrase they would not say.",
+      voice: true,
+    },
+    {
+      rule: "Let each sentence follow from the last. Vary length with the thought, not every line short. Contractions and a brief aside are fine.",
+    },
+    {
+      rule: "Cut warm-up openers, stacked qualifiers, filler transitions, stock praise, forced enthusiasm, canned contrasts, automatic lists of three, and closing questions, recaps or profound lines that add nothing. Never invent experience, familiarity or opinions.",
+    },
+    {
+      rule: "Use commas, periods or a simpler sentence, not em dashes, en dashes or spaced hyphens, as pauses. Keep ordinary hyphenated words, names, links and verbatim quotes intact.",
+    },
+    {
+      rule: "Read it back as the reader: keep a shorter version that loses no useful idea, fix what reads stiff, and ground or cut any line that could fit any brand.",
+    },
+  ],
+};
+
 export const FOUNDATION_WRITING_SKILLS: readonly WritingSkill[] = [
   {
     id: "brand-voice",
@@ -210,4 +287,5 @@ Read only the first line. Would a stranger in the right audience stop for it? If
       },
     ],
   },
+  NATURAL_VOICE_WRITING_SKILL,
 ];

@@ -47,71 +47,37 @@ import {
 /**
  * Taxonomy and project suggestions.
  *
- * Three rules shape this, and they are the reason the code is not simply
- * "ask the model what the tags are":
- *
  * 1. Only existing workspace vocabulary can be suggested. A model never
  *    invents a label, and it never creates a project.
  * 2. A manual decision wins. A pinned field is skipped entirely, and a
  *    rejected label is never offered again for that revision.
- * 3. A suggestion carries an extracted span, never an explanation the
- *    model made up. **It is the document's opening, not the passage that
- *    justifies that particular label** — this rule used to claim the
- *    latter and the code has never done it. One boolean per label in one
- *    call returns no per-label span, so every suggestion on a document
- *    shows the same first 240 characters of chunk 0. For a label whose
- *    support is on page 7 the quoted evidence is unrelated to it, and a
- *    reader cannot tell that from a working per-label feature.
- *
- *    Closing it honestly needs either a product decision to stop calling
- *    it justification, or a second question asking the model which passage
- *    supports each label. Neither is done here; the claim is corrected so
- *    the next reader is not misled by it.
+ * 3. A suggestion carries an extracted span, never a made-up explanation. The
+ *    span is the document's opening, NOT the passage that justifies that
+ *    label: one call returns no per-label span.
  *
  * Suggestions are background work: they take the background share of the
  * provider quota and never borrow interactive capacity.
  */
 
-/** Score at or above which a suggestion is worth showing at all. */
 export interface SuggestionRunOutcome {
   suggested: number;
   skipped: string | null;
   /**
-   * Which kinds had labels that did not fit the shortlist window.
-   *
-   * A cap that fires and tells nobody is the defect this feature has
-   * produced repeatedly, and truncating 47 labels to 30 used to emit
-   * nothing at all while the wave reported success. A closed vocabulary,
-   * deliberately: which kinds were cut, and not how many, which ones, or
-   * anything about the request.
-   *
-   * Returned on every path that reaches the allocation, not only on
-   * success. The cap fires when the shortlist is built, which is before
-   * the model is asked, so a document that was then deferred or failed
-   * had its vocabulary cut just the same — and reporting it only when
-   * everything else went well is the same cap-that-tells-nobody one step
-   * along.
-   *
-   * `processFileSuggestionJobs` counts it. A field the caller does not
-   * read is a log line with extra steps, and this one was added with a
-   * docstring about exactly that.
+   * Which kinds had labels that did not fit the shortlist window. Kinds only,
+   * nothing about the request. Returned on every path that reaches the
+   * allocation, not only success: the cap fires before the model is asked.
    */
   vocabularyTruncated?: VocabularyTruncation;
-  /**
-   * True when the run ended because capacity refused it, not because the
-   * document had nothing to say. The job is back in the queue, unchanged.
-   */
+  /** Capacity refused the run; the job is back in the queue, unchanged. */
   deferred?: boolean;
   /**
-   * True when a call was dispatched and the provider did not answer
-   * usefully. The job is FAILED and will be retried; it was not a verdict
-   * about the document.
+   * A call was dispatched and not usefully answered. The job is FAILED and will
+   * be retried; this is no verdict about the document.
    */
   failed?: boolean;
   /**
-   * True when the workspace has no label vocabulary at all, so there was
-   * nothing to ask about. Distinct from a vocabulary the model read and
-   * declined, and from one this document's reader has pinned.
+   * The workspace has no label vocabulary at all, as opposed to one the model
+   * declined or the reader pinned.
    */
   noVocabulary?: boolean;
   /**
@@ -181,9 +147,8 @@ export async function runSuggestionJob(
   }
 
   /**
-   * A video, an archive or an image has no text, and used to stop here with
-   * no labels for good. It is judged on what the catalog knows about it
-   * instead, against a bar set for that thinner evidence.
+   * Files with no text (video, archive, image) are judged on catalog metadata,
+   * against a bar set for that thinner evidence.
    */
   const metadataOnly = resource.versions[0].chunks.length === 0;
 
@@ -219,9 +184,7 @@ export async function runSuggestionJob(
   );
 
   if (allocation.truncated !== "none") {
-    // Said out loud rather than inferred from a count nobody compares.
-    // This is the only signal that a workspace has outgrown the window,
-    // and the workspace owner is the only person who can act on it.
+    // The only signal that a workspace has outgrown the window.
     // Suggestion runs in the cron or after a response: its own event.
     createCoreLogger({
       operation: "files_auto_tag",
@@ -243,29 +206,9 @@ export async function runSuggestionJob(
 
   if (shortlist.length === 0) {
     /**
-     * Why there was nothing to ask about, not just that there was
-     * nothing.
-     *
-     * These two cases produced the same record and they are not the same
-     * thing. A workspace that has never created a tag or a category is
-     * the *first* state every workspace is in: there is one
-     * `workspaceLabel.create` in the product and nothing seeds a default
-     * vocabulary, so until somebody invents a label by hand every
-     * document lands here. A document whose whole vocabulary the reader
-     * has pinned is a considered outcome and lands here too.
-     *
-     * Both used to close as SUCCEEDED with a null `lastError`, no label
-     * rows and a tick reading `{ processed: 1, suggested: 0 }` — byte for
-     * byte what a document the model read and declined produces. So the
-     * guaranteed first experience of the feature was recorded as "we
-     * looked and found nothing", and no caller, reader or operator could
-     * tell it from "we asked and were told no".
-     *
-     * One count query separates them. Nothing else changes: the job still
-     * completes, no model is called, and there is no new job state — a
-     * document with no vocabulary to compare it against is genuinely
-     * done, and re-suggesting once a first label exists is a separate
-     * question with a cost attached to it.
+     * A workspace with no vocabulary (where every workspace starts) and one
+     * whose vocabulary this reader pinned both land here; the count tells them
+     * apart. The job completes either way.
      */
     const vocabularySize = await prisma.workspaceLabel.count({
       where: {
@@ -279,12 +222,8 @@ export async function runSuggestionJob(
     await completeFileIndexJob({ jobId: job.id, leaseOwner });
 
     if (vocabularySize === 0) {
-      // Said out loud, in the same place and the same shape as the
-      // truncation notice above: this is the one signal that a workspace
-      // has no vocabulary at all, and its owner is the only person who
-      // can do anything about it.
-      // Nothing was asked and nothing was suggested. This document is not
-      // re-examined on its own when a first label is created.
+      // Nothing seeds a default vocabulary, and this document is not
+      // re-examined when a first label is created.
       createCoreLogger({
         operation: "files_auto_tag",
         fileResource: { id: resource.id },
@@ -299,8 +238,7 @@ export async function runSuggestionJob(
       };
     }
 
-    // A vocabulary exists and this document's reader has pinned all of
-    // it. That is a decision, not an empty workspace.
+    // A vocabulary exists and the reader has pinned all of it.
     return {
       suggested: 0,
       skipped: "vocabulary-pinned",
@@ -308,10 +246,7 @@ export async function runSuggestionJob(
     };
   }
 
-  // Only as much of the document as the excerpt budget can carry. See
-  // `labelExcerptFromChunks`: joining every chunk built an 800,000
-  // character string to send 2,048 tokens of it, which PDFs turned from a
-  // rare case into the ordinary one.
+  // Only as much of the document as the excerpt budget can carry.
   const excerpt = metadataOnly
     ? labelExcerptFromMetadata({
         displayName: resource.displayName,
@@ -338,14 +273,9 @@ export async function runSuggestionJob(
   let suggested = 0;
 
   /**
-   * One actor, used for both the epoch and the admission.
-   *
-   * These used to differ: the prepared epoch was computed for an empty
-   * actor while `admitJevRequest` recomputed it for the resource owner.
-   * `resolveScopeEpoch` hashes `userId` and `organizationId`, so the two
-   * never matched and admission was denied for every owned resource — which
-   * is every resource. The pipeline could not suggest anything, and said so
-   * nowhere: the job completed as a success with zero suggestions.
+   * One actor for both the epoch and the admission: `resolveScopeEpoch` hashes
+   * `userId` and `organizationId`, so two different actors never match and
+   * admission is always denied.
    */
   const workerActor: FileActor = {
     userId: resource.ownerUserId ?? "",
@@ -354,52 +284,14 @@ export async function runSuggestionJob(
   };
 
   /**
-   * One request for the whole shortlist.
+   * One request for the whole shortlist: one call per label exhausts the
+   * background quota part-way through a document.
    *
-   * This was one request per candidate label — up to 30 per document, each
-   * carrying the same 2,048-token excerpt, each with its own admission row
-   * and scheduler reservation. The background bucket holds three, so the
-   * loop reliably ran out of quota part-way and completed the job anyway,
-   * silently leaving the document partly labelled. One call asks about
-   * every label at once, and a quota refusal now requeues instead of
-   * pretending the work is done.
-   */
-  /**
-   * Captured with the payload, not at the admission call.
-   *
-   * It used to be resolved inline as an argument to `admitJevRequest`,
-   * one round trip before that function makes the identical call and
-   * compares the two. A value compared against itself cannot differ, so
-   * the check could only ever produce false positives; the parameter
-   * exists to carry an epoch from the moment the payload was built, which
-   * is here.
-   *
-   * What the window is worth here is a separate question, and the honest
-   * answer is: nothing at all, today.
-   *
-   * `resolveScopeEpoch` aggregates over
-   * `sourceKind IN sourceKindsForActor(actor.kind)`, and `"worker"` — the
-   * kind built just above, and the only `worker` actor in the application
-   * — appears in no entry of `SOURCE_ACTOR_CEILING`. The list is empty,
-   * the aggregate therefore runs over no rows whatever the workspace
-   * holds, and the hash reduces to a function of the workspace and actor
-   * identity. On this path `admitJevRequest` compares a constant with
-   * itself and can never deny. Pinned by "cannot refuse anything for the
-   * actor the label pipeline uses" in `file-suggestions.postgres.test.ts`.
-   *
-   * Two further limits hold even once that is fixed. The epoch hashes the
-   * *count* of scope rows and their `scopeVersion`s, and `scopeVersion` is
-   * never advanced anywhere — the only write to `file_evidence_scope`
-   * outside creation is the backfill cursor. So it would move when a scope
-   * is added and still not when access is taken away. See
-   * `evidence-scope.ts`, which says the same at more length.
-   *
-   * Capturing the value at the right moment costs nothing and is the shape
-   * the parameter asks for, so it is done. Relying on it to catch a
-   * revocation would be a mistake. Widening the ceiling to admit `worker`
-   * is not done here: `buildAuthorizedResourceSql` returns `FALSE` for an
-   * empty kind list, so that edit is an authorization change rather than a
-   * correction, and it belongs in its own commit with its own review.
+   * The epoch is captured here, when the payload is built, for
+   * `admitJevRequest` to compare. Do NOT rely on it to catch a revocation: no
+   * source admits the `worker` actor in `SOURCE_ACTOR_CEILING`, so on this path
+   * the epoch never changes, and `scopeVersion` is never advanced (see
+   * `evidence-scope.ts`). Admitting `worker` is an authorization change.
    */
   const preparedEpoch = await resolveScopeEpoch({
     workspaceId: resource.workspaceId,
@@ -430,9 +322,7 @@ export async function runSuggestionJob(
     inputTokens: request.tokens,
   });
   if (!decision.admitted) {
-    // Quota, not a verdict. `failFileIndexJob` requeued but spent one of
-    // five attempts, so a run of capacity refusals failed the document for
-    // good; a refusal has to cost it nothing.
+    // Quota, not a verdict: deferring costs no attempt, failing would.
     await deferFileIndexJob({ jobId: job.id, leaseOwner });
     return {
       suggested: 0,
@@ -455,11 +345,7 @@ export async function runSuggestionJob(
     // Local refusal, not a provider failure: give the slot back without
     // telling the breaker anything.
     scheduler.release();
-    // And not a verdict about the document either. This used to complete
-    // the job, so a refusal recorded the document as done with zero
-    // suggestions and it was never looked at again — a capacity problem
-    // turned into a permanent result, invisible in a tick that reported
-    // one processed and nothing failed.
+    // Nor a verdict about the document: completing would never revisit it.
     await deferFileIndexJob({ jobId: job.id, leaseOwner });
     return {
       suggested: 0,
@@ -471,8 +357,7 @@ export async function runSuggestionJob(
 
   const verdict = await evaluator.evaluateLabels({
     request,
-    // The builder hands back exactly what it measured. Asking about
-    // anything else would make the charged envelope a fiction again.
+    // Ask exactly what was measured and charged.
     labels: request.askedLabels,
     ...(metadataOnly ? { minProbability: METADATA_LABEL_MIN_PROBABILITY } : {}),
   });
@@ -486,20 +371,9 @@ export async function runSuggestionJob(
 
   if (!verdict.ok) {
     /**
-     * Failed, not completed. The call went out and the provider did not
-     * answer usefully, which is not a verdict about this document.
-     *
-     * `completeFileIndexJob` here recorded the job SUCCEEDED with zero
-     * labels and a null `lastError`. Nothing re-leases a SUCCEEDED job
-     * and nothing re-enqueues a SUGGEST on a timer, so the document was
-     * permanently unlabelled: the loss survived the provider recovering
-     * and survived a restart. Measured, one rejected dispatch put thirty
-     * documents in that state.
-     *
-     * Failing instead gets the bounded retries the job machinery already
-     * has, and leaves a state a person can see. A document the model
-     * genuinely declined still completes — that is the branch below, and
-     * the two must stay distinguishable.
+     * Failed, not completed: nothing re-leases a SUCCEEDED job or re-enqueues a
+     * SUGGEST, so completing would leave the document unlabelled for good.
+     * Failing gets the bounded retries.
      */
     await failFileIndexJob({
       jobId: job.id,
@@ -538,11 +412,8 @@ export async function runSuggestionJob(
         provenance: FileMetadataProvenance.MODEL,
         evidenceScopeId: scope.id,
         evidenceDigest: request.digest,
-        // An extracted span, quoted, never a generated explanation — but
-        // the document's opening, not the passage supporting this label.
-        // Identical for every label on this document. See rule 3.
-        // Null for a file judged on its metadata: there is no span to quote,
-        // and a generated reason is the one thing this column must not hold.
+        // The document's opening, not the passage supporting this label (rule 3).
+        // Null for a file judged on metadata: never store a generated reason.
         evidenceSnippet: evidence ? evidence.text.slice(0, 240) : null,
         ...(evidence?.anchor != null
           ? { evidenceAnchor: evidence.anchor }
@@ -576,31 +447,14 @@ export interface SuggestionSyncResult {
   processed: number;
   suggested: number;
   failed: number;
-  /**
-   * Jobs put back untouched because capacity refused them. Counted apart
-   * from `processed` so a throttled minute cannot be read as a quiet one.
-   */
+  /** Capacity refusals, put back untouched and not counted as `processed`. */
   deferred: number;
   /**
-   * Documents in a workspace that has no label vocabulary at all.
-   *
-   * Still processed and still complete — there was genuinely nothing to
-   * ask — but counted apart, because a tick of these is not a tick of
-   * documents the model considered and declined. Without it the two read
-   * identically at every surface outside the function, and this is the
-   * state every workspace starts in.
+   * Documents in a workspace with no label vocabulary. Also counted as
+   * processed, but not documents the model considered and declined.
    */
   noVocabulary: number;
-  /**
-   * Documents whose workspace vocabulary did not fit the shortlist
-   * window, by kind.
-   *
-   * `runSuggestionJob` has computed this all along and nothing read it.
-   * A workspace that has outgrown the window gets suggestions drawn from
-   * part of its vocabulary and is told nothing, which is the same defect
-   * as the cap that fires silently — the signal existed and stopped one
-   * frame short of anybody who could act on it.
-   */
+  /** Documents whose vocabulary did not fit the shortlist window, by kind. */
   vocabularyTruncated: { tags: number; categories: number };
   /** Files labelled from their metadata because they had no readable text. */
   metadataOnly: number;
@@ -629,9 +483,8 @@ export async function processFileSuggestionJobs(input: {
     costUsd: 0,
   };
 
-  // Bounded by jobs *looked at*, not jobs processed: a deferral does not
-  // count as processed, and without its own counter a throttled queue
-  // would walk the whole backlog in one tick.
+  // Bounded by jobs looked at: deferrals are not "processed", so a throttled
+  // queue would otherwise walk the whole backlog in one tick.
   let visited = 0;
   while (visited < maxJobs && input.shouldContinue()) {
     visited += 1;
@@ -648,30 +501,18 @@ export async function processFileSuggestionJobs(input: {
       result.costUsd += outcome.costUsd ?? 0;
       if (outcome.deferred) {
         result.deferred += 1;
-        // A deferred job was not processed — it is still waiting. Counting
-        // it as processed is what let a refused document look like a
-        // document with nothing to suggest. The loop carries on, because
-        // the refusal may have been this workspace's budget rather than
-        // everyone's, and the job it just put back is held off by its own
-        // `runAfter`.
+        // The loop carries on: the refusal may be this workspace's budget only,
+        // and `runAfter` holds off the job just put back.
         result.processed -= 1;
       }
       if (outcome.failed) {
-        // Same arithmetic as the deferral above, for the same reason: a
-        // document the provider failed is not a document that was
-        // processed, and counting it as both makes the sync line read
-        // clean straight through an outage.
         result.failed += 1;
         result.processed -= 1;
       }
       if (outcome.noVocabulary) {
-        // Counted, not subtracted: this document really was processed and
-        // really is done. What it was not is a document the model had an
-        // opinion about.
+        // Counted, not subtracted: this document is processed and done.
         result.noVocabulary += 1;
       }
-      // "both" is both, which is why these are two counters and not one
-      // flag: a workspace can outgrow the window on one side only.
       if (
         outcome.vocabularyTruncated === "tags" ||
         outcome.vocabularyTruncated === "both"

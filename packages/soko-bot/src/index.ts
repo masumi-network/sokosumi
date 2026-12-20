@@ -527,6 +527,7 @@ export {
 } from "./versions/v39-skills.js";
 export { sokoBotReadsXDms } from "./versions/x-dms-skills.js";
 export { sokoBotContextPacketSchema } from "./wire-contracts.js";
+export { NATURAL_VOICE_WRITING_SKILL } from "./writing-skills/foundations.js";
 export {
   availableWritingSkills,
   CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST,

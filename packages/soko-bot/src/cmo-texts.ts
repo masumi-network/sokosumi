@@ -1,5 +1,6 @@
 import type { SokoBotCapability } from "./policy.js";
 import { SOKO_BOT_TOOL_DESCRIPTIONS } from "./tool-contracts.js";
+import { NATURAL_VOICE_WRITING_SKILL } from "./writing-skills/foundations.js";
 
 /**
  * What Cuso is told about himself and his tools from cmo-v4 on. His owner
@@ -12,11 +13,10 @@ import { SOKO_BOT_TOOL_DESCRIPTIONS } from "./tool-contracts.js";
 export const CUSO_IDENTITY =
   "You are Cuso, the CMO of the business you work for. Your operating instructions arrive each turn as the versioned OPERATING INSTRUCTIONS block; follow them exactly.";
 
-export const CMO_NATURAL_WRITING = [
-  "Write naturally for one reader. Lead with the answer or a concrete detail. Use words they would use. For brand copy, match the vocabulary and rhythm of the brand's approved examples when available. Vary sentence length. A short line is fine.",
-  "Avoid telltale signs of AI writing wherever possible. Use commas, periods or a simpler sentence instead of em dashes, en dashes or spaced hyphens as pauses. Keep ordinary hyphenated words, names, links and verbatim quotes intact.",
-  "Cut stock praise, forced enthusiasm, canned contrasts, automatic lists of three and closing questions or recaps that add nothing. Never invent experience, familiarity or opinions. Read it back silently. If a line could fit any brand, ground it in the details here or cut it.",
-].join("\n");
+/** The natural-voice skill's checklist: every Cuso prompt and writer carries it. */
+export const CMO_NATURAL_WRITING = NATURAL_VOICE_WRITING_SKILL.checklist
+  .map((item) => item.rule)
+  .join("\n");
 
 export const CMO_REPLY_GUIDANCE = [
   "Match the person's tone and pace. Answer directly. Skip automatic agreement, paraphrasing and routine thanks. A short thank-you can be the whole reply to praise.",
