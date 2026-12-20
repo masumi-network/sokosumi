@@ -673,6 +673,8 @@ export interface CmoProductionStatus {
    * drafts without one and no longer hold the month back.
    */
   withoutPicture: string[];
+  /** Local date (YYYY-MM-DD) of the soonest piece not ready yet; null when all are. */
+  unreadyFrom: string | null;
   /**
    * When a stopped month's next run starts, or, while planning, when Core
    * next tries to write the month after tries that added no post. Null
@@ -1468,6 +1470,7 @@ export async function readCmoProduction(
         horizonDays: CMO_PRODUCTION_HORIZON_DAYS,
         horizonUntil: null,
         withoutPicture: [],
+        unreadyFrom: null,
         retryAt: null,
         writerFailed: false,
         floor: null,
@@ -1642,6 +1645,11 @@ export async function readCmoProduction(
         cmoFailedVisuals(piece, jobs) >= CMO_PICTURE_VISUALS),
   );
   const missing = unready.filter((piece) => !withoutPicture.includes(piece));
+  const unreadyFrom =
+    missing
+      .map((piece) => piece.date)
+      .filter(Boolean)
+      .sort()[0] ?? null;
   // A written piece whose picture Core is making waits for Core, not a run.
   const pending = missing.filter(
     (piece) =>
@@ -1726,6 +1734,7 @@ export async function readCmoProduction(
       horizonDays: CMO_PRODUCTION_HORIZON_DAYS,
       horizonUntil,
       withoutPicture: withoutPicture.map((piece) => piece.id),
+      unreadyFrom,
       retryAt,
       writerFailed,
       floor,

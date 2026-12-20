@@ -83813,6 +83813,18 @@ export const CmoProductionSchema = {
             },
             description: 'Written entries whose picture failed the brand check on every visual Cuso wrote. They stay drafts without a picture and no longer hold the month back.'
         },
+        unreadyFrom: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'Local date (YYYY-MM-DD) of the soonest entry in the window that is not ready yet; null when every entry is.'
+        },
         retryAt: {
             anyOf: [
                 {

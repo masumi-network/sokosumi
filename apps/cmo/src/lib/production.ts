@@ -204,9 +204,52 @@ export interface LiveMonthGeneration {
 }
 
 /**
+ * Every post is written and today's and tomorrow's are ready: only later
+ * posts wait, mostly for their videos. NMKR, 2026-12-20, read "Making
+ * visuals and videos · 43 of 54" for hours while every post through the
+ * 23rd was ready, and the month looked like it would never finish.
+ */
+export function onlyLaterPostsLeft(
+  overview: CmoOverview,
+  now: Date = new Date(),
+): boolean {
+  const { unreadyFrom, written, total } = overview.production;
+  if (!unreadyFrom || written < total) return false;
+  return unreadyFrom > dayAfter(localDay(overview.timeZone, now));
+}
+
+/** The last day before the first post that is not ready, as "23 Dec". */
+export function readyThroughLabel(overview: CmoOverview): string | null {
+  const from = overview.production.unreadyFrom;
+  if (!from) return null;
+  const day = new Date(`${from}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() - 1);
+  return day.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
+}
+
+function localDay(timeZone: string, now: Date): string {
+  try {
+    return now.toLocaleDateString("en-CA", { timeZone });
+  } catch {
+    return now.toISOString().slice(0, 10);
+  }
+}
+
+function dayAfter(day: string): string {
+  const next = new Date(`${day}T00:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  return next.toISOString().slice(0, 10);
+}
+
+/**
  * Live ongoing month-generation status shared by the Launch success page,
  * Today's month card and the strip on every other page. Null once the month
- * is ready, paused, or stopped (`monthStatus` then says why it stopped).
+ * is ready, paused, or stopped (`monthStatus` then says why it stopped), and
+ * once only later posts are left (`onlyLaterPostsLeft`).
  * Uses the active approved strategy even when a newer unapproved draft exists,
  * and derives counts from Core's active production cohort so unscheduled drafts
  * on connected accounts never read as ready.
@@ -325,6 +368,8 @@ export function liveMonthGeneration(
       hasVisuals,
     };
   }
+
+  if (onlyLaterPostsLeft(overview, now)) return null;
 
   if (remainingPictures > 0) {
     return {

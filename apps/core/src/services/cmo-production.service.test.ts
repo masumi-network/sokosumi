@@ -3110,6 +3110,7 @@ describe("a picture that fails on every visual", () => {
     expect(status).toMatchObject({
       state: "ready",
       withoutPicture: ["pic"],
+      unreadyFrom: null,
     });
     expect(pending).toEqual([]);
   });
@@ -3124,6 +3125,8 @@ describe("a picture that fails on every visual", () => {
     );
     expect(status.state).not.toBe("ready");
     expect(status.withoutPicture).toEqual([]);
+    // The app quiets the month once this is past tomorrow.
+    expect(status.unreadyFrom).toBe(picture.entry.date);
     expect(pending.map((piece) => piece.id)).toEqual(["pic"]);
   });
 });

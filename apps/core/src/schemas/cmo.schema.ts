@@ -313,6 +313,12 @@ export const cmoProductionSchema = z
       .describe(
         "Written entries whose picture failed the brand check on every visual Cuso wrote. They stay drafts without a picture and no longer hold the month back.",
       ),
+    unreadyFrom: z
+      .union([z.string(), z.null()])
+      .default(null)
+      .describe(
+        "Local date (YYYY-MM-DD) of the soonest entry in the window that is not ready yet; null when every entry is.",
+      ),
     retryAt: z
       .union([z.string(), z.null()])
       .describe(

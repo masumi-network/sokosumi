@@ -10,13 +10,16 @@ import {
   liveMonthGeneration,
   monthGivenUp,
   monthStatus,
+  onlyLaterPostsLeft,
   planningLine,
   productionShare,
   productionSteps,
+  readyThroughLabel,
   retryWhen,
   stoppedNote,
   withoutPictureLine,
 } from "./production";
+import { todayLine } from "./today";
 
 const production = {
   state: "running" as const,
@@ -205,6 +208,41 @@ describe("liveMonthGeneration", () => {
       stage: "planning",
       countLabel: "At least 128 posts",
     });
+  });
+
+  it("goes quiet once today and tomorrow are ready and only later posts are left", () => {
+    const now = new Date("2026-12-20T16:00:00Z");
+    const later = (unreadyFrom: string | null) =>
+      cmoOverview({
+        ...approved,
+        production: {
+          ...production,
+          state: "running",
+          total: 54,
+          written: 54,
+          pictured: 32,
+          needPictures: 43,
+          ready: 43,
+          unreadyFrom,
+        },
+      });
+    // NMKR, 2026-12-20: everything through the 23rd ready, videos for the 24th on.
+    const quiet = later("2026-12-24");
+    expect(onlyLaterPostsLeft(quiet, now)).toBe(true);
+    expect(liveMonthGeneration(quiet, now)).toBeNull();
+    expect(readyThroughLabel(quiet)).toBe("23 Dec");
+    expect(todayLine(quiet, 0, now)).toBe(
+      "Everything through 23 Dec is ready. I'm making the rest.",
+    );
+
+    // Tomorrow's post still waits: the strip stays.
+    const tomorrow = later("2026-12-21");
+    expect(onlyLaterPostsLeft(tomorrow, now)).toBe(false);
+    expect(liveMonthGeneration(tomorrow, now)).toMatchObject({
+      stage: "media",
+      title: "Making visuals and videos",
+    });
+    expect(onlyLaterPostsLeft(later(null), now)).toBe(false);
   });
 
   it("reports writing, visuals, and scheduling stages using Core's active production cohort", () => {
