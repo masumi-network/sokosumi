@@ -237,11 +237,12 @@ function answerEvery(fail?: (prompt: string) => boolean) {
         posts: ids.map((id) => ({
           id,
           title: `Post ${id}`,
-          brief: `What ${id} says`,
+          brief: `What ${id} says about NMKR Studio`,
           why: "Serves its pillar",
           claim: `Claim of ${id}`,
           story: null,
           sourceIds: [],
+          topic: "NFTs",
         })),
       },
       usage: { inputTokens: 1000, outputTokens: 400 },
