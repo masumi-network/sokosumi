@@ -89,6 +89,55 @@ describe("short-video-harness-renderer talking beats", () => {
     ).toBe(true);
   });
 
+  it("lays the subtitle panel over the brand's own product video, as over a phone page", async () => {
+    const png = await sharp({
+      create: { width: 12, height: 20, channels: 4, background: "#00000000" },
+    })
+      .png()
+      .toBuffer();
+    vi.mocked(captionFontsDir).mockResolvedValue("/fonts");
+    const ffmpeg = vi
+      .mocked(runFfmpeg)
+      .mockReset()
+      .mockImplementation(async (args) => {
+        const output = args.at(-1)!;
+        await writeFile(
+          output,
+          output.endsWith(".png") ? png : Buffer.from("clip"),
+        );
+      });
+    const render = vi.fn().mockResolvedValue({ png });
+    const input: RenderShortVideoBeatsInput = {
+      beats: [
+        {
+          kind: "website_video_clip",
+          durationSec: 3,
+          videoAsset: "video-1.mp4",
+        },
+      ],
+      renderer: { backend: "browser", render, renderBatch: vi.fn() },
+      assets: {},
+      videoAssets: { "video-1.mp4": Buffer.from("footage") },
+      wordTimings: [{ start: 0.5, end: 1.5, word: "Hello" }],
+    };
+
+    await renderShortVideoBeats(input);
+    const clip = ffmpeg.mock.calls
+      .map(([args]) => args.join(" "))
+      .find((command) => command.includes("src-1.mp4"));
+    expect(clip).toContain("beat-1-video-panel.png");
+    expect(
+      render.mock.calls.some(([call]) => String(call.html).includes("71.3%")),
+    ).toBe(true);
+
+    ffmpeg.mockClear();
+    await renderShortVideoBeats({ ...input, subtitles: false });
+    const bare = ffmpeg.mock.calls
+      .map(([args]) => args.join(" "))
+      .find((command) => command.includes("src-1.mp4"));
+    expect(bare).not.toContain("video-panel");
+  });
+
   it("reports missing lip-sync clip error cleanly when no talking clip or portrait video is present", async () => {
     await expect(
       renderShortVideoBeats({
