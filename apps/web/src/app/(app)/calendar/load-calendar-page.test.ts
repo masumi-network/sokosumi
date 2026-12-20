@@ -509,6 +509,17 @@ describe("loadWorkspaceCalendarPage", () => {
     expect(getWorkspaceCalendarMock.mock.calls[1]?.[0].viewAs).toBeUndefined();
   });
 
+  it("keeps one key when a phone's default view becomes Agenda, so an open form survives", async () => {
+    const key = async (view?: string) =>
+      (
+        await loadWorkspaceCalendarPage({
+          searchParams: Promise.resolve({ view }),
+        })
+      ).calendarKey;
+    expect(await key("agenda")).toBe(await key(undefined));
+    expect(await key("week")).not.toBe(await key(undefined));
+  });
+
   it("renders a URL without a zone in the zone the browser reported", async () => {
     getTimeZoneMock.mockResolvedValue("Europe/Berlin");
     const page = await loadWorkspaceCalendarPage({

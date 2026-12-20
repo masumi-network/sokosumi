@@ -370,10 +370,12 @@ export async function readWorkspaceCalendarPage(
           toDay: range.toDay < horizonDay ? range.toDay : horizonDay,
         }
       : null;
+  // A phone opens with no view, then asks for Agenda. Both keep one key: a new
+  // key remounts the calendar and closes a form the person already opened.
   const calendarKey = [
     project?.id ?? requested.projectId ?? "all",
     initialDate,
-    view ?? "default",
+    view === "agenda" ? "default" : (view ?? "default"),
     typesQuery,
     requested.viewAs ?? "me",
   ].join("-");

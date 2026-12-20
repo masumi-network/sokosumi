@@ -24,26 +24,43 @@ const RESULT = [
   "so a yearly plan costs 470.",
 ].join("\n");
 
-// The words sit inside the excerpt's box: not cut by its line clamp.
+// The words sit inside the excerpt's box: not cut by its line clamp. Measured
+// again until it holds: the row can still be moving into place (or be replaced)
+// when the URL changes, and a handle taken then reads an empty box.
 async function matchInView(excerpt: Locator) {
-  const inView = await excerpt.evaluate((element, words) => {
-    const text = [...element.childNodes].find((node) =>
-      node.textContent?.includes(words),
-    );
-    if (!text || text.nodeType !== Node.TEXT_NODE) return false;
-    const range = document.createRange();
-    const at = (text.textContent ?? "").indexOf(words);
-    range.setStart(text, at);
-    range.setEnd(text, at + words.length);
-    const match = range.getBoundingClientRect();
-    const box = element.getBoundingClientRect();
-    return (
-      match.width > 0 &&
-      match.right <= box.right + 1 &&
-      match.bottom <= box.bottom + 1
-    );
-  }, NEEDLE);
-  expect(inView, `"${NEEDLE}" is cut from the excerpt`).toBe(true);
+  await expect
+    .poll(
+      async () => {
+        // A handle that went stale rejects: measure again, not fail.
+        try {
+          return await excerpt.evaluate(
+            (element, words) => {
+              const text = [...element.childNodes].find((node) =>
+                node.textContent?.includes(words),
+              );
+              if (!text || text.nodeType !== Node.TEXT_NODE) return false;
+              const range = document.createRange();
+              const at = (text.textContent ?? "").indexOf(words);
+              range.setStart(text, at);
+              range.setEnd(text, at + words.length);
+              const match = range.getBoundingClientRect();
+              const box = element.getBoundingClientRect();
+              return (
+                match.width > 0 &&
+                match.right <= box.right + 1 &&
+                match.bottom <= box.bottom + 1
+              );
+            },
+            NEEDLE,
+            { timeout: 1_000 },
+          );
+        } catch {
+          return false;
+        }
+      },
+      { message: `"${NEEDLE}" is cut from the excerpt`, timeout: 10_000 },
+    )
+    .toBe(true);
 }
 
 // The page keeps the other layout's copy, hidden.
