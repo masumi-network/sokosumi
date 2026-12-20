@@ -141,6 +141,10 @@ NEVER invent cute, cryptic, or magazine-column names (such as "From Site to Week
 A secondary feature, add-on, integration or single ad channel can anchor at most one pillar, even under different names or jobs. Only the business's sole core product may anchor several, and even then only under distinct standard roles. Weigh shares by what buyers need this month, not how many facts one feature has.
 Every pillar starts from a question buyers really ask and stays in territory only this brand can own. No two pillars share a subject, and none is built around one customer. Name and describe them in plain words, with no jargon.`;
 
+/** Every post stays on the brand's field; Core checks the month against it. */
+export const MAIN_TOPICS_RULE =
+  "Main topics: Product posts are fully about the business's own products or offers. Every other post may be about something beyond the product, but it connects visibly to one of the brand's main topics (mainTopics in the industry research), never a neighbouring field with no link to them.";
+
 export const FLAGSHIP_VISUALS = `Give each example post one concrete visual direction, and vary them across the four. Pick from: an editorial campaign photograph or poster, a real product screen in the spotlight, a sharp contrast or diagram built on real figures, or a relatable meme. Say what the picture shows. Never suggest a founder or team headshot for a product or educational post: people appear only in a post about the team, the founder's story or the work behind the scenes. Never suggest a blank form, an empty checklist or a wireframe mock-up.`;
 
 // Give each source a turn before a long product list fills the evidence budget.

@@ -55,6 +55,15 @@ import {
   readCmoIndustry,
 } from "@/services/cmo-industry.service";
 import {
+  CMO_PRODUCT_TOPIC,
+  type CmoMainTopic,
+  type CmoTopicScope,
+  cmoIsProductSlot,
+  cmoMainTopicsLine,
+  cmoTopicProblem,
+  cmoTopicScope,
+} from "@/services/cmo-main-topics";
+import {
   CMO_INDUSTRY_APPROACHES,
   CMO_MONTH_DAYS,
   CMO_PROOF_CROSS_CHANNEL_COOLDOWN_DAYS,
@@ -169,15 +178,17 @@ export const cmoMonthWrittenSchema = z.object({
       claim: z.string(),
       story: z.string().nullable(),
       sourceIds: z.array(z.string()),
+      topic: z.string(),
     }),
   ),
 });
 const writtenSchema = cmoMonthWrittenSchema;
 type Written = Omit<
   z.infer<typeof writtenSchema>["posts"][number],
-  "sourceIds"
+  "sourceIds" | "topic"
 > & {
   sourceIds?: string[];
+  topic?: string;
 };
 
 const DASH = /\s*[—–]\s*/g;
@@ -471,6 +482,8 @@ export function cmoMonthCalendarSystem(input: {
   brain: BrandBrain | null;
   proof: readonly string[];
   industry: readonly string[];
+  /** The brand's main topics from the industry research. */
+  mainTopics?: readonly CmoMainTopic[];
   /** True only when Pass A assigned verified story themes to chunks in this run. */
   hasStoryThemes?: boolean;
   slate?: string[];
@@ -483,7 +496,7 @@ export function cmoMonthCalendarSystem(input: {
       `- ${channel.channel}${channel.role === "side" ? ` (side network for ${channel.buyer ?? "another buyer"})` : ""}: ${channel.why ?? ""}`,
   );
   return [
-    `Plan posts for ${input.businessName}'s approved marketing month (${input.websiteUrl}) as Cuso. Core already assigned each slot's day, channel, format, pillar, approach, and funnel stage; return title, brief, why, claim, sourceIds, and (social-proof only) story. Other chunks plan sibling channels in parallel, so make every slot distinct.`,
+    `Plan posts for ${input.businessName}'s approved marketing month (${input.websiteUrl}) as Cuso. Core already assigned each slot's day, channel, format, pillar, approach, and funnel stage; return title, brief, why, claim, sourceIds, topic, and (social-proof only) story. Other chunks plan sibling channels in parallel, so make every slot distinct.`,
     EDITORIAL_SLATE,
     EDITORIAL_GROUNDING,
     input.editorial ? JSON.stringify(input.editorial) : "",
@@ -499,6 +512,9 @@ export function cmoMonthCalendarSystem(input: {
     '- brief: 1-2 concrete founder-facing sentences (specific product, price, customer, scenario, or verified stat). NEVER put internal research ids ("i4", "i62") or slot ids ("tt1209", "m-x-...") inside title, brief, why, claim, or story.',
     '- sourceIds: research item ids (e.g. ["i4"]) this post uses, or [] if Brand Brain only. Put ids ONLY here.',
     "- why: one line naming which goal or pillar it serves. claim: one arguable sentence (never a topic or title repeat). story: social-proof only, one real moment from Proof below with names/numbers (null otherwise; never invent).",
+    input.mainTopics?.length
+      ? `- topic: "product" for a slot in the Product pillar or with a product-led or promotional approach: that post is fully about ${input.businessName}'s own products or offers and its title or brief names one of them. Every other slot may be about something else, but it serves one of ${input.businessName}'s main topics, written exactly as given: ${cmoMainTopicsLine(input.mainTopics)}. Its title or brief names that topic or one of its variants. Never plan a post from a neighbouring field with no visible link to a main topic.`
+      : `- topic: "product" for a slot in the Product pillar or with a product-led or promotional approach: that post is fully about ${input.businessName}'s own products or offers and its title or brief names one of them. Otherwise the subject of ${input.businessName}'s field the post serves, in a few words.`,
     input.hasStoryThemes
       ? "- Grounding: industry facts come only from Research below (cite in sourceIds) or assigned story theme facts; product facts come only from Brand Brain, assigned story themes, or site pages."
       : "- Grounding: industry facts come only from Research below (cite in sourceIds); product facts come only from Brand Brain.",
@@ -554,8 +570,12 @@ export function cmoMonthCalendarSystem(input: {
 export function cmoMonthChunkPrompt(
   slots: readonly CmoMonthSlot[],
   avoid: readonly string[],
-  /** A repair: what each post repeated, and the points already spent. */
-  repair?: { repeated: ReadonlyMap<string, string>; spent: readonly string[] },
+  /** A repair: what each post repeated or missed of its topic, and the points already spent. */
+  repair?: {
+    repeated: ReadonlyMap<string, string>;
+    spent: readonly string[];
+    offTopic?: ReadonlyMap<string, string>;
+  },
   /** Assigned Story Bank themes (deduplicated once per chunk, never bloating system). */
   storyAssignments?: ReadonlyMap<string, AssignedCmoStory>,
 ): string {
@@ -570,7 +590,7 @@ export function cmoMonthChunkPrompt(
         : slot.seed
           ? ` · Build on ${slot.seed}`
           : "";
-      return `- ${slot.id} · ${slot.date} ${slot.time} · ${cmoSlotNetworks(slot).join("+")} ${slot.format} · pillar ${slot.pillar} · ${slot.approach} · ${slot.stage}${slot.angle ? ` · angle: ${slot.angle}` : ""}${slot.trendFormat ? ` · live trend format: ${slot.trendFormat}` : ""}${slot.campaignId ? ` · campaign ${slot.campaignId}` : ""}${material}${repair?.repeated.get(slot.id) ? ` · Repeated ${repair.repeated.get(slot.id)}: make another point with another title` : ""}`;
+      return `- ${slot.id} · ${slot.date} ${slot.time} · ${cmoSlotNetworks(slot).join("+")} ${slot.format} · pillar ${slot.pillar} · ${slot.approach} · ${slot.stage}${slot.angle ? ` · angle: ${slot.angle}` : ""}${slot.trendFormat ? ` · live trend format: ${slot.trendFormat}` : ""}${slot.campaignId ? ` · campaign ${slot.campaignId}` : ""}${material}${repair?.repeated.get(slot.id) ? ` · Repeated ${repair.repeated.get(slot.id)}: make another point with another title` : ""}${repair?.offTopic?.get(slot.id) ? ` · Rewrite: ${repair.offTopic.get(slot.id)}` : ""}`;
     }),
     avoid.length > 0
       ? [
@@ -629,6 +649,9 @@ export function cmoSlotEntry(
   for (const id of written?.sourceIds ?? []) addId(id);
   for (const id of extractCmoResearchIds(rawBrief)) addId(id);
   const sourceIds = [...sourceIdSet];
+  const topic = cmoIsProductSlot(slot)
+    ? CMO_PRODUCT_TOPIC
+    : clean(written?.topic ?? "", 60);
   const entry = cmoCalendarEntrySchema.safeParse({
     id: slot.id,
     date: slot.date,
@@ -642,6 +665,7 @@ export function cmoSlotEntry(
     ...(claim ? { claim } : {}),
     ...(story ? { story } : {}),
     pillar: slot.pillar,
+    ...(topic ? { topic } : {}),
     approach: slot.approach,
     ...(slot.angle ? { angle: slot.angle } : {}),
     ...(slot.trendFormat ? { trendFormat: slot.trendFormat } : {}),
@@ -804,6 +828,30 @@ export async function cmoMonthRepeats(
   };
 }
 
+/**
+ * Core's written posts that break their topic rule, each with what to fix: a
+ * Product post that names none of the business's products or offers, or
+ * another post that names none of the brand's main topics.
+ */
+export function cmoOffTopicEntries(
+  entries: readonly CmoCalendarEntry[],
+  scope: CmoTopicScope,
+): Map<string, string> {
+  const offTopic = new Map<string, string>();
+  for (const entry of entries) {
+    if (entry.status === "skipped") continue;
+    const problem = cmoTopicProblem(
+      entry,
+      [entry.title, entry.hook, entry.brief, entry.claim, entry.story]
+        .filter(Boolean)
+        .join(" "),
+      scope,
+    );
+    if (problem) offTopic.set(entry.id, problem);
+  }
+  return offTopic;
+}
+
 /** What the written month breaks of its strategy: the shares and every step. */
 export function cmoMonthCalendarProblems(
   plan: Pick<MarketingStrategyPlan, "mix" | "pillars">,
@@ -896,6 +944,7 @@ async function writeSlots(
     repair?: (chunk: readonly CmoMonthSlot[]) => {
       repeated: ReadonlyMap<string, string>;
       spent: readonly string[];
+      offTopic?: ReadonlyMap<string, string>;
     };
   } = {},
 ): Promise<{
@@ -1043,6 +1092,8 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
   entries: CmoCalendarEntry[];
   missing: number;
   repeats: number;
+  /** Written posts still off their topic after the repair rounds, by id. */
+  offTopic: string[];
   costUsd: number;
   /** Chunks of the first pass the model did not answer, and the error's name. */
   chunksFailed?: number;
@@ -1112,7 +1163,7 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
     ...(trendFormats.length > 0 ? { trendFormats } : {}),
   });
   if (preSlots.length === 0)
-    return { entries: [], missing: 0, repeats: 0, costUsd: 0 };
+    return { entries: [], missing: 0, repeats: 0, offTopic: [], costUsd: 0 };
 
   const [praise, storyBankOutcome] = await Promise.all([
     production.cmoPraiseOnly(production.cmoProofPoints(brain)),
@@ -1229,6 +1280,7 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
     brain,
     proof: praise.points,
     industry: filteredIndustry?.items.map(cmoIndustryLine) ?? [],
+    mainTopics: industry?.mainTopics ?? [],
     editorial: cmoEditorialContext(
       brain,
       storySources?.sitePages ?? [],
@@ -1285,6 +1337,11 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
       ]),
     );
   }
+  const topicScope = cmoTopicScope({
+    businessName: cuso.businessName,
+    brain,
+    mainTopics: industry?.mainTopics,
+  });
   let repeats = 0;
   let claimRepeats = false;
   for (let round = 1; round <= REPAIR_ROUNDS; round++) {
@@ -1292,13 +1349,16 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
     const month = [...examples, ...order(written.values())];
     const found = await cmoMonthRepeats(month, undefined, praise.points);
     costUsd += found.costUsd;
-    const rawAgain = [...effectiveSlots.values()].filter((slot) =>
-      found.ids.has(slot.id),
+    const offTopic = cmoOffTopicEntries([...written.values()], topicScope);
+    const rawAgain = [...effectiveSlots.values()].filter(
+      (slot) => found.ids.has(slot.id) || offTopic.has(slot.id),
     );
-    repeats = rawAgain.length;
-    claimRepeats = rawAgain.length > 0 && found.spent.length > 0;
+    repeats = rawAgain.filter((slot) => found.ids.has(slot.id)).length;
+    claimRepeats = repeats > 0 && found.spent.length > 0;
     if (rawAgain.length === 0 || Date.now() >= deadlineAtMs) break;
-    const kept = month.filter((entry) => !found.ids.has(entry.id));
+    const kept = month.filter(
+      (entry) => !found.ids.has(entry.id) && !offTopic.has(entry.id),
+    );
     const repairDistributor =
       filteredIndustryPool.length > 0
         ? createCmoIndustrySeedDistributor(
@@ -1346,6 +1406,7 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
             spent: found.spent
               .filter((point) => !point.pillar || pillars.has(point.pillar))
               .map((point) => point.claim),
+            offTopic,
           };
         },
       },
@@ -1402,6 +1463,7 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
     entries: order(written.values()),
     missing: slots.length - written.size,
     repeats,
+    offTopic: [...cmoOffTopicEntries([...written.values()], topicScope).keys()],
     costUsd,
     ...(first.chunksFailed
       ? { chunksFailed: first.chunksFailed, chunkError: first.chunkError }
@@ -1796,6 +1858,12 @@ export async function runCmoMonthCalendar(
         written: result.entries.length,
         missing: result.missing,
         repeats: result.repeats,
+        ...(result.offTopic.length > 0
+          ? {
+              offTopic: result.offTopic.length,
+              offTopicIds: result.offTopic.slice(0, 20),
+            }
+          : {}),
         ...(result.chunksFailed
           ? {
               chunksFailed: result.chunksFailed,

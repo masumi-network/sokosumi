@@ -665,6 +665,11 @@ export const cmoCalendarEntrySchema = z.object({
   sourceIds: z.array(z.string().trim().min(1).max(24)).max(6).optional(),
   /** The topic (pillar) it covers. */
   pillar: shortText.optional(),
+  /**
+   * The brand's main topic it serves, or "product" for a piece about the
+   * business's own products or offers. Core checks the piece names it.
+   */
+  topic: z.string().trim().min(1).max(60).optional(),
   /** The funnel step it serves (cmo-v20): every network carries every step. */
   stage: z.enum(CMO_AIDA_STAGES).optional(),
   /** Incremented by Core when the owner requests a fresh picture or video. */
@@ -717,6 +722,7 @@ export const socialPostPlanningSchema = cmoCalendarEntrySchema
     trendFormat: true,
     sourceIds: true,
     pillar: true,
+    topic: true,
     stage: true,
     campaignId: true,
     visual: true,

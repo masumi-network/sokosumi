@@ -42965,6 +42965,11 @@ export const MarketingStrategySchema = {
                                         minLength: 1,
                                         maxLength: 400
                                     },
+                                    topic: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 60
+                                    },
                                     stage: {
                                         type: 'string',
                                         enum: [
@@ -44255,6 +44260,11 @@ export const MarketingStrategySchema = {
                                                 type: 'string',
                                                 minLength: 1,
                                                 maxLength: 400
+                                            },
+                                            topic: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 60
                                             },
                                             stage: {
                                                 type: 'string',
@@ -46012,6 +46022,11 @@ export const MarketingStrategyRequestSchema = {
                                 minLength: 1,
                                 maxLength: 400
                             },
+                            topic: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 60
+                            },
                             stage: {
                                 type: 'string',
                                 enum: [
@@ -47302,6 +47317,11 @@ export const MarketingStrategyRequestSchema = {
                                         type: 'string',
                                         minLength: 1,
                                         maxLength: 400
+                                    },
+                                    topic: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 60
                                     },
                                     stage: {
                                         type: 'string',
@@ -53993,6 +54013,11 @@ export const SocialPostSchema = {
                     type: 'string',
                     minLength: 1,
                     maxLength: 400
+                },
+                topic: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 60
                 },
                 stage: {
                     type: 'string',
@@ -76841,6 +76866,11 @@ export const CmoPlanSchema = {
                         minLength: 1,
                         maxLength: 400
                     },
+                    topic: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 60
+                    },
                     stage: {
                         type: 'string',
                         enum: [
@@ -78194,6 +78224,11 @@ export const CmoPlanSchema = {
                                 type: 'string',
                                 minLength: 1,
                                 maxLength: 400
+                            },
+                            topic: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 60
                             },
                             stage: {
                                 type: 'string',

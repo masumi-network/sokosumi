@@ -108,6 +108,11 @@ import {
   readCmoIndustry,
 } from "@/services/cmo-industry.service";
 import {
+  cmoIsProductSlot,
+  cmoTopicProblem,
+  cmoTopicScope,
+} from "@/services/cmo-main-topics";
+import {
   brandBrainFacts,
   buildCmoHarnessBrand,
   type CmoKindedPiece,
@@ -1032,8 +1037,14 @@ function slotFocus(piece: CmoPiece): string {
     piece.story?.trim() ||
     piece.brief?.trim() ||
     piece.title;
+  const topic = piece.topic?.trim();
   return [
     piece.pillar ? `Assigned pillar: "${piece.pillar}".` : "",
+    cmoIsProductSlot(piece)
+      ? "Product post: about the business's own product or offer, named in the copy."
+      : topic
+        ? `Main topic: "${topic}", named in the copy.`
+        : "",
     `Proof anchor: ${anchor}`,
     piece.angle ? `Angle: ${piece.angle}` : "",
   ]
@@ -1662,6 +1673,7 @@ export async function writeCmoMonthPieces(
   const chunkErrorDetails: SafeErrorFields[] = [];
   let droppedOnDeadline = 0;
   let repairedCount = 0;
+  const offTopicIds = new Set<string>();
   const recordChunkFailure = (fields: SafeErrorFields) => {
     chunkErrors += 1;
     chunkErrorDetails.push(fields);
@@ -1681,6 +1693,12 @@ export async function writeCmoMonthPieces(
     droppedOnDeadline,
     left: counts.left,
     repaired: repairedCount,
+    ...(offTopicIds.size > 0
+      ? {
+          offTopic: offTopicIds.size,
+          offTopicIds: [...offTopicIds].slice(0, 20),
+        }
+      : {}),
     durationMs: Math.max(0, Date.now() - startedAt),
   });
   const emitWriterSummary = (
@@ -2289,6 +2307,11 @@ export async function writeCmoMonthPieces(
     const trendGuidanceOf = (channel: string) =>
       channelTrendFormats.get(normalizeCmoChannelKey(channel)) || undefined;
     const sharedWords = sharedPillarWords(strategy, cuso.businessName);
+    const topicScope = cmoTopicScope({
+      businessName: cuso.businessName,
+      brain,
+      mainTopics: industry?.mainTopics,
+    });
     const byId = new Map(batch.map((piece) => [piece.id, piece]));
     // Every style reference the month already uses: each piece gets its own.
     const usedStyles = new Set(
@@ -2677,7 +2700,26 @@ export async function writeCmoMonthPieces(
         seen.add(written.id);
         const piece = byId.get(written.id)!;
         const copy = written.draft?.trim() || written.script?.trim();
-        const drift = copy && pillarDrift(piece, copy, strategy, sharedWords);
+        // The planned entry counts with the copy: a post whose plan names its
+        // product or topic passes, so only pieces planned off topic go back.
+        // Brands without main topics yet are researched again first.
+        const offTopic =
+          copy &&
+          piece.pillar &&
+          !piece.videoOf &&
+          topicScope.mainTopics.length > 0
+            ? cmoTopicProblem(
+                piece,
+                [copy, piece.title, piece.hook, piece.brief, piece.claim]
+                  .filter(Boolean)
+                  .join(" "),
+                topicScope,
+              )
+            : null;
+        if (offTopic) offTopicIds.add(piece.id);
+        else offTopicIds.delete(piece.id);
+        const drift =
+          offTopic || (copy && pillarDrift(piece, copy, strategy, sharedWords));
         if (drift) {
           const prior = repairRefusals?.get(piece.id);
           refused.set(piece.id, {
