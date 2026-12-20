@@ -30,28 +30,34 @@ const RESULT = [
 async function matchInView(excerpt: Locator) {
   await expect
     .poll(
-      () =>
-        excerpt.evaluate(
-          (element, words) => {
-            const text = [...element.childNodes].find((node) =>
-              node.textContent?.includes(words),
-            );
-            if (!text || text.nodeType !== Node.TEXT_NODE) return false;
-            const range = document.createRange();
-            const at = (text.textContent ?? "").indexOf(words);
-            range.setStart(text, at);
-            range.setEnd(text, at + words.length);
-            const match = range.getBoundingClientRect();
-            const box = element.getBoundingClientRect();
-            return (
-              match.width > 0 &&
-              match.right <= box.right + 1 &&
-              match.bottom <= box.bottom + 1
-            );
-          },
-          NEEDLE,
-          { timeout: 1_000 },
-        ),
+      async () => {
+        // A handle that went stale rejects: measure again, not fail.
+        try {
+          return await excerpt.evaluate(
+            (element, words) => {
+              const text = [...element.childNodes].find((node) =>
+                node.textContent?.includes(words),
+              );
+              if (!text || text.nodeType !== Node.TEXT_NODE) return false;
+              const range = document.createRange();
+              const at = (text.textContent ?? "").indexOf(words);
+              range.setStart(text, at);
+              range.setEnd(text, at + words.length);
+              const match = range.getBoundingClientRect();
+              const box = element.getBoundingClientRect();
+              return (
+                match.width > 0 &&
+                match.right <= box.right + 1 &&
+                match.bottom <= box.bottom + 1
+              );
+            },
+            NEEDLE,
+            { timeout: 1_000 },
+          );
+        } catch {
+          return false;
+        }
+      },
       { message: `"${NEEDLE}" is cut from the excerpt`, timeout: 10_000 },
     )
     .toBe(true);
