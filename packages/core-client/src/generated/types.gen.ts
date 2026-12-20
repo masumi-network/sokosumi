@@ -11129,6 +11129,7 @@ export type MarketingStrategy = MarketingStrategyVersion & {
             trendFormat?: string;
             sourceIds?: Array<string>;
             pillar?: string;
+            topic?: string;
             stage?: 'awareness' | 'interest' | 'desire' | 'action';
             mediaRegenVersion?: number;
             mediaRegenNote?: string;
@@ -11347,6 +11348,7 @@ export type MarketingStrategy = MarketingStrategyVersion & {
                 trendFormat?: string;
                 sourceIds?: Array<string>;
                 pillar?: string;
+                topic?: string;
                 stage?: 'awareness' | 'interest' | 'desire' | 'action';
                 mediaRegenVersion?: number;
                 mediaRegenNote?: string;
@@ -11650,6 +11652,7 @@ export type MarketingStrategyRequest = {
             trendFormat?: string;
             sourceIds?: Array<string>;
             pillar?: string;
+            topic?: string;
             stage?: 'awareness' | 'interest' | 'desire' | 'action';
             mediaRegenVersion?: number;
             mediaRegenNote?: string;
@@ -11868,6 +11871,7 @@ export type MarketingStrategyRequest = {
                 trendFormat?: string;
                 sourceIds?: Array<string>;
                 pillar?: string;
+                topic?: string;
                 stage?: 'awareness' | 'interest' | 'desire' | 'action';
                 mediaRegenVersion?: number;
                 mediaRegenNote?: string;
@@ -13709,6 +13713,7 @@ export type SocialPost = {
         trendFormat?: string;
         sourceIds?: Array<string>;
         pillar?: string;
+        topic?: string;
         stage?: 'awareness' | 'interest' | 'desire' | 'action';
         campaignId?: string;
         visual?: string;
@@ -18039,6 +18044,7 @@ export type CmoPlan = {
         trendFormat?: string;
         sourceIds?: Array<string>;
         pillar?: string;
+        topic?: string;
         stage?: 'awareness' | 'interest' | 'desire' | 'action';
         mediaRegenVersion?: number;
         mediaRegenNote?: string;
@@ -18276,6 +18282,7 @@ export type CmoPlan = {
             trendFormat?: string;
             sourceIds?: Array<string>;
             pillar?: string;
+            topic?: string;
             stage?: 'awareness' | 'interest' | 'desire' | 'action';
             mediaRegenVersion?: number;
             mediaRegenNote?: string;

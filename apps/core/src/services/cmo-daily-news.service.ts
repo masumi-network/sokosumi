@@ -24,6 +24,7 @@ import {
   type CmoIndustryResearch,
   readCmoIndustry,
 } from "@/services/cmo-industry.service";
+import { cmoMainTopicsLine } from "@/services/cmo-main-topics";
 import { cusoDrive } from "@/services/cuso-project-files.service";
 
 const DAILY_NEWS_INDEX = "Industry/daily-news.json";
@@ -184,14 +185,18 @@ export function buildDailyNewsQueries(input: {
   brain: BrandBrain | null;
   industry: Pick<
     CmoIndustryResearch,
-    "industry" | "buyer" | "geography" | "job" | "topics"
+    "industry" | "buyer" | "geography" | "job" | "topics" | "mainTopics"
   > | null;
 }): string[] {
   const queries: string[] = [];
   const industryLabel = input.industry?.industry?.trim();
   const ecosystem = input.industry?.job?.ecosystem?.trim();
   const geography = input.industry?.geography?.trim();
-  const topTopics = (input.industry?.topics ?? [])
+  const topTopics = (
+    input.industry?.mainTopics?.length
+      ? input.industry.mainTopics
+      : (input.industry?.topics ?? [])
+  )
     .slice(0, 2)
     .map((topic) => topic.name.trim())
     .filter(Boolean);
@@ -537,6 +542,9 @@ export async function buildDailyNewsPacket(
     ? brain.audience.join(", ")
     : brain?.audience;
   const supportedScope = [
+    industry?.mainTopics?.length
+      ? `main topics (skip stories none of them covers): ${cmoMainTopicsLine(industry.mainTopics)}`
+      : undefined,
     brain?.summary,
     brain?.reveal?.positioning,
     brain?.products?.slice(0, 6).join(", "),

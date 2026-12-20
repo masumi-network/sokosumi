@@ -34,6 +34,7 @@ const m = vi.hoisted(() => ({
   styles: { on: true },
   pages: [] as unknown[],
   brain: null as Record<string, unknown> | null,
+  industry: null as Record<string, unknown> | null,
   toolTimeoutMs: 115_000,
 }));
 
@@ -126,7 +127,7 @@ vi.mock("@/services/cmo-site-pages.service", async (original) => ({
 }));
 vi.mock("@/services/cmo-industry.service", async (original) => ({
   ...(await original<typeof import("@/services/cmo-industry.service")>()),
-  readCmoIndustry: async () => null,
+  readCmoIndustry: async () => m.industry,
 }));
 vi.mock("@/services/cmo-trend-packet.service", () => ({
   buildChannelTrendFormatMap: async () => new Map<string, string>(),
@@ -267,6 +268,7 @@ beforeEach(() => {
   m.styles.on = true;
   m.pages = [];
   m.brain = null;
+  m.industry = null;
   m.toolTimeoutMs = 115_000;
   m.turnFindUnique.mockResolvedValue({
     clientTurnId: "cmo:production:bot-1:1:1:0",
@@ -2106,6 +2108,75 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
       "Inspect the forklift brakes before the shift.",
       correct,
     ]);
+  });
+
+  it("returns a post planned off the brand's main topics to the writer", async () => {
+    m.industry = {
+      researchedAt: "2026-12-20T00:00:00Z",
+      industry: "NFT minting",
+      buyer: "Creators",
+      items: [],
+      topics: [],
+      mainTopics: [
+        { name: "NFTs", variants: ["NFT"] },
+        { name: "Cardano", variants: ["ADA"] },
+      ],
+    };
+    const shipping = piece("shipping", {
+      pillar: "Education",
+      title: "4pm Pacific is not a time",
+      brief: "Write launch times with a time zone.",
+      claim: "A time without its zone confuses buyers",
+    });
+    const plan = {
+      ...strategy,
+      calendar: [shipping],
+      pillars: [{ name: "Education", share: 100 }],
+    };
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        strategy: plan,
+        pending: [shipping],
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        strategy: plan,
+        pending: [],
+        failedMedia: new Set(),
+      });
+    const correct =
+      "Your Cardano drop opens at 4pm Pacific: put the time zone next to it.";
+    m.generateText
+      .mockResolvedValueOnce({
+        output: {
+          pieces: [
+            written("shipping", {
+              draft: "Write 4pm Pacific with its time zone.",
+            }),
+          ],
+        },
+        usage,
+      })
+      .mockResolvedValueOnce({
+        output: { pieces: [written("shipping", { draft: correct })] },
+        usage,
+      });
+    const rt = runtime();
+    const result = await writeCmoMonthPieces(writerRuntime(rt), input, {
+      turn: { ...authorizedTurn, versionId: "cmo-v21" },
+    } as never);
+    expect(result.refused).toEqual([]);
+    const prompts = m.generateText.mock.calls.map(([call]) =>
+      String(call.prompt),
+    );
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toContain(
+      "Off topic: it names none of nmkr.io's main topics (NFTs (NFT); Cardano (ADA))",
+    );
+    const saved = rt.executeTool.mock.calls.flatMap(([call]) =>
+      call.capability === "update_social_post" ? [call.input.text] : [],
+    );
+    expect(saved).toEqual([correct]);
   });
 
   it("holds standard and Premium X singles to 255 weighted characters and preserves existing offer replies", async () => {

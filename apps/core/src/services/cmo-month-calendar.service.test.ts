@@ -158,11 +158,12 @@ function answerEvery(title = (id: string) => `Post ${id}`) {
         posts: ids.map((id) => ({
           id,
           title: title(id),
-          brief: `What ${id} says`,
+          brief: `What ${id} says about NMKR Studio`,
           why: "Serves the launch pillar",
           claim: `Claim of ${id}`,
           story: null,
           sourceIds: [],
+          topic: "NFTs",
         })),
       },
       usage: { inputTokens: 1000, outputTokens: 500 },
@@ -334,6 +335,54 @@ describe("writeCmoMonthCalendar", () => {
     expect(
       result.entries.find((entry) => entry.id.endsWith("20261202-1"))?.title,
     ).toBe("Plan the mint day backwards again");
+  });
+
+  it("rewrites a Product post that names none of the business's products", async () => {
+    const generic =
+      "Your cart can clear $65 and still owe shipping. Show what counts next to each item, before buyers pay.";
+    generateText.mockImplementation(async ({ prompt }: { prompt: string }) => {
+      const ids = [...prompt.matchAll(/^- (m-[\w-]+) ·/gm)].map(
+        (match) => match[1]!,
+      );
+      const repair = prompt.includes("Rewrite: A Product post");
+      return {
+        output: {
+          posts: ids.map((id) => ({
+            id,
+            title: `Post ${id}`,
+            brief:
+              id.endsWith("20261202-1") && !repair
+                ? generic
+                : `Mint a collection in NMKR Studio for ${id}`,
+            why: "Shows the product",
+            claim: `Claim of ${id}`,
+            story: null,
+            sourceIds: [],
+            topic: "product",
+          })),
+        },
+        usage: { inputTokens: 1000, outputTokens: 500 },
+        providerMetadata: {},
+      };
+    });
+    const result = await writeCmoMonthCalendar(
+      context({
+        pillars: [{ name: "Product", share: 100, why: "The Studio" }],
+        mix: [{ approach: "educational", share: 100, why: "Teach" }],
+      }),
+    );
+    expect(generateText).toHaveBeenCalledTimes(4 + 1);
+    const repair = String(generateText.mock.calls.at(-1)?.[0].prompt);
+    expect(repair.match(/^- m-/gm)).toHaveLength(1);
+    expect(repair).toContain(
+      "Rewrite: A Product post is fully about NMKR's own products or offers",
+    );
+    const fixed = result.entries.find((entry) =>
+      entry.id.endsWith("20261202-1"),
+    );
+    expect(fixed?.brief).toContain("NMKR Studio");
+    expect(fixed?.topic).toBe("product");
+    expect(result.offTopic).toEqual([]);
   });
 
   it.each(["title", "same-week customer story"])(
@@ -1008,6 +1057,27 @@ describe("the brief", () => {
     expect(system).toContain("Week 2: Compare suppliers");
     expect(system).toContain(
       "Week 4: Expand operations | School opened a second kitchen",
+    );
+  });
+
+  it("asks Product posts to be about the product and every other post to serve a main topic", () => {
+    const system = cmoMonthCalendarSystem({
+      businessName: "Kitchen",
+      websiteUrl: "https://kitchen.example",
+      plan: plan(),
+      brain: null,
+      proof: [],
+      industry: [],
+      mainTopics: [
+        { name: "Specialty coffee", variants: ["espresso"] },
+        { name: "Seefeld", variants: [] },
+      ],
+    });
+    expect(system).toContain(
+      "that post is fully about Kitchen's own products or offers",
+    );
+    expect(system).toContain(
+      "it serves one of Kitchen's main topics, written exactly as given: Specialty coffee (espresso); Seefeld.",
     );
   });
 
