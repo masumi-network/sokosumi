@@ -160,6 +160,17 @@ describe("SokoBotTurnsSyncService", () => {
     expect(cutoverMock).toHaveBeenLastCalledWith("guest");
   });
 
+  it("stops before the next page and expiry when the sweep exhausts its budget", async () => {
+    const page = Array.from({ length: 20 }, (_, id) => ({ id: String(id) }));
+    turnFindManyMock.mockResolvedValueOnce(page);
+    await sokoBotTurnsSyncService.syncActiveTurns({
+      abortSignal: new AbortController().signal,
+      shouldContinue: () => cutoverMock.mock.calls.length < page.length,
+    });
+    expect(cutoverMock).toHaveBeenCalledTimes(page.length);
+    expect(turnFindManyMock).toHaveBeenCalledTimes(1);
+  });
+
   it("expires overdue turns and releases their lease", async () => {
     turnFindManyMock
       .mockResolvedValueOnce([])
@@ -167,7 +178,7 @@ describe("SokoBotTurnsSyncService", () => {
 
     const result = await sokoBotTurnsSyncService.syncActiveTurns({
       abortSignal: new AbortController().signal,
-      shouldContinue: continueFor(1),
+      shouldContinue: continueFor(2),
     });
 
     expect(result.expired).toBe(1);
@@ -229,7 +240,7 @@ describe("SokoBotTurnsSyncService", () => {
   it("only selects no-session STARTING turns for durable replay", async () => {
     await sokoBotTurnsSyncService.syncActiveTurns({
       abortSignal: new AbortController().signal,
-      shouldContinue: continueFor(3),
+      shouldContinue: continueFor(4),
     });
 
     const abandonQuery = turnFindManyMock.mock.calls[3]?.[0] as {
@@ -440,7 +451,7 @@ describe("SokoBotTurnsSyncService", () => {
 
     const result = await sokoBotTurnsSyncService.syncActiveTurns({
       abortSignal: new AbortController().signal,
-      shouldContinue: continueFor(5),
+      shouldContinue: continueFor(6),
     });
 
     expect(result.claimed).toBe(1);

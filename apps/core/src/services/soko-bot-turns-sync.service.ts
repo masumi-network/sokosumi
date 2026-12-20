@@ -95,12 +95,12 @@ export class SokoBotTurnsSyncService {
       interrupted: 0,
     };
     if (!getEnv().SOKO_BOT_ENABLED) return result;
-    if (!input.shouldContinue()) return result;
 
     const scope = input.sokoBotIds
       ? { sokoBotId: { in: [...input.sokoBotIds] } }
       : {};
-    result.expired += await this.endPreCutoverGuestTurns(scope);
+    result.expired += await this.endPreCutoverGuestTurns(scope, input);
+    if (input.abortSignal.aborted || !input.shouldContinue()) return result;
     const networks = await eligibleTurnNetworks();
     const now = await databaseNow();
     result.expired += await this.expireTurns(
@@ -213,13 +213,15 @@ export class SokoBotTurnsSyncService {
   /**
    * A guest turn started before guest turns ran in Core may still run in a
    * VM that never calls back: it is stopped and ended here (item 735).
+   * shortcut: remove this scan once all pre-cutover turns and VM cleanups have ended.
    */
   private async endPreCutoverGuestTurns(
     scope: Prisma.SokoBotTurnWhereInput,
+    input: SokoBotTurnsSyncInput,
   ): Promise<number> {
     let after: string | undefined;
     let ended = 0;
-    for (;;) {
+    while (!input.abortSignal.aborted && input.shouldContinue()) {
       const turns: { id: string }[] = await prisma.sokoBotTurn.findMany({
         where: {
           ...scope,
@@ -252,6 +254,7 @@ export class SokoBotTurnsSyncService {
       if (turns.length < BATCH_SIZE) return ended;
       after = turns[turns.length - 1].id;
     }
+    return ended;
   }
 
   private async endSwitchedOffPreprodTurns(

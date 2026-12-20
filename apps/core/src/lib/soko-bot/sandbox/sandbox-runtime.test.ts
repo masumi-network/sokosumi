@@ -144,6 +144,18 @@ describe("SandboxSokoBotRuntime", () => {
     }
   });
 
+  it("recognises the SDK's 404 without a global Response instance", async () => {
+    const { APIError } =
+      await vi.importActual<typeof import("@vercel/sandbox")>(
+        "@vercel/sandbox",
+      );
+    const response = { status: 404, statusText: "Not Found" } as Response;
+    getSandboxMock.mockRejectedValueOnce(new APIError(response));
+    await expect(
+      confirmTurnSandboxStopped(turn.turnId),
+    ).resolves.toBeUndefined();
+  });
+
   it("requires a terminal VM state after a stop", async () => {
     const stop = vi
       .fn()

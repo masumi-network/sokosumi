@@ -2475,6 +2475,7 @@ export class SokoBotControlPlane {
         status: true,
         errorKind: true,
         errorDetail: true,
+        deadlineAt: true,
         askedByUserId: true,
         eveSessionId: true,
         sokoBot: { select: { userId: true } },
@@ -2500,7 +2501,7 @@ export class SokoBotControlPlane {
     const { confirmTurnSandboxStopped } = await import(
       "@/lib/soko-bot/sandbox/sandbox-runtime"
     );
-    await confirmTurnSandboxStopped(turnId);
+    await confirmTurnSandboxStopped(turnId, turn.deadlineAt);
     const confirmed = await prisma.sokoBotTurn.updateMany({
       where: { id: turnId, errorKind: "guest_turn_cutover", errorDetail: null },
       data: { errorDetail: "Sandbox cleanup confirmed" },

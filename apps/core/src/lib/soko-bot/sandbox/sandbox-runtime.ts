@@ -53,6 +53,7 @@ const SANDBOX_IMAGE = "vercel/sandbox/universal";
 /** EU: workspaces and VMs stay in Frankfurt, like the model routing. */
 const SANDBOX_REGION = "fra1";
 const SANDBOX_VCPUS = 2;
+const SANDBOX_DEADLINE_GRACE_MS = 60_000;
 
 /**
  * Private and link-local ranges: nothing inside our infrastructure. The
@@ -122,8 +123,17 @@ function networkPolicy(turnId: string, token: string): NetworkPolicy {
   };
 }
 
-/** A cutover obligation is complete only after the provider confirms the VM is gone. */
-export async function confirmTurnSandboxStopped(turnId: string): Promise<void> {
+/** A cutover obligation is complete when the VM is gone or its lifetime has elapsed. */
+export async function confirmTurnSandboxStopped(
+  turnId: string,
+  deadlineAt?: Date,
+): Promise<void> {
+  if (
+    deadlineAt &&
+    (await databaseNow()).getTime() >=
+      deadlineAt.getTime() + SANDBOX_DEADLINE_GRACE_MS
+  )
+    return;
   const signal = AbortSignal.timeout(10_000);
   let sandbox: Sandbox;
   try {
@@ -137,7 +147,9 @@ export async function confirmTurnSandboxStopped(turnId: string): Promise<void> {
     if (
       error instanceof Error &&
       "response" in error &&
-      error.response instanceof Response &&
+      typeof error.response === "object" &&
+      error.response !== null &&
+      "status" in error.response &&
       error.response.status === 404
     )
       return;
@@ -201,7 +213,7 @@ async function launch(sessionId: string, input: RuntimeTurnInput) {
       turnId: input.turnId,
       sessionId,
       reconciliationLeaseToken: input.reconciliationLeaseToken,
-      expiresAt: turn.deadlineAt.getTime() + 60_000,
+      expiresAt: turn.deadlineAt.getTime() + SANDBOX_DEADLINE_GRACE_MS,
     });
     // A background run works on its own disk: the Drive attaches to one VM
     // at a time, and taking it would stop the chat's turn (or be stopped by
@@ -216,8 +228,10 @@ async function launch(sessionId: string, input: RuntimeTurnInput) {
       region: SANDBOX_REGION,
       resources: { vcpus: SANDBOX_VCPUS },
       timeout: Math.max(
-        60_000,
-        turn.deadlineAt.getTime() - (await databaseNow()).getTime() + 60_000,
+        SANDBOX_DEADLINE_GRACE_MS,
+        turn.deadlineAt.getTime() -
+          (await databaseNow()).getTime() +
+          SANDBOX_DEADLINE_GRACE_MS,
       ),
       networkPolicy: networkPolicy(input.turnId, token),
       ...(drive ? { mounts: { [SANDBOX_WORKSPACE]: drive } } : {}),

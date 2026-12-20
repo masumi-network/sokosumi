@@ -75,21 +75,25 @@ vi.mock("@vercel/functions", async (load) => ({
   waitUntil: vi.fn(),
 }));
 // No VM starts here: an owner turn's launch stops at its Drive.
-vi.mock("@vercel/sandbox", () => ({
-  Drive: {
-    getOrCreate: vi.fn(async () => {
-      throw new Error("No VM in this test");
-    }),
-  },
-  Sandbox: {
-    create: vi.fn(),
-    get: vi.fn(async () => {
-      throw Object.assign(new Error("Absent"), {
-        response: new Response(null, { status: 404 }),
-      });
-    }),
-  },
-}));
+vi.mock("@vercel/sandbox", async (load) => {
+  const { APIError } = await load<typeof import("@vercel/sandbox")>();
+  return {
+    Drive: {
+      getOrCreate: vi.fn(async () => {
+        throw new Error("No VM in this test");
+      }),
+    },
+    Sandbox: {
+      create: vi.fn(),
+      get: vi.fn(async () => {
+        throw new APIError({
+          status: 404,
+          statusText: "Not Found",
+        } as Response);
+      }),
+    },
+  };
+});
 vi.mock("@/helpers/chat-room-message-realtime", () => ({
   publishChatRoomMessageRealtimeById: vi.fn(async () => undefined),
   publishChatRoomMessageRealtime: vi.fn(async () => undefined),
@@ -827,6 +831,14 @@ describe.skipIf(!enabled)("a teammate asks someone else's Soko Bot", () => {
   );
 
   it("stops a pre-cutover guest turn's VM at its refused callback and on the sweep", async () => {
+    const sweep = () =>
+      sokoBotTurnsSyncService["endPreCutoverGuestTurns"](
+        { sokoBotId: { in: [botId] } },
+        {
+          abortSignal: new AbortController().signal,
+          shouldContinue: () => true,
+        },
+      );
     const lookup = vi.mocked(Sandbox.get, { partial: true });
     lookup.mockClear();
     const claims = {
@@ -852,9 +864,7 @@ describe.skipIf(!enabled)("a teammate asks someone else's Soko Bot", () => {
       stop: vi.fn().mockRejectedValue(new Error("Temporary provider failure")),
     });
     expectCoreLog("warn", "Guest sandbox cleanup will retry");
-    await sokoBotTurnsSyncService["endPreCutoverGuestTurns"]({
-      sokoBotId: { in: [botId] },
-    });
+    await sweep();
     expect(
       await prisma.sokoBotTurn.findUniqueOrThrow({ where: { id: turn.id } }),
     ).toMatchObject({
@@ -863,9 +873,7 @@ describe.skipIf(!enabled)("a teammate asks someone else's Soko Bot", () => {
       errorDetail: null,
       finalAnswer: null,
     });
-    await sokoBotTurnsSyncService["endPreCutoverGuestTurns"]({
-      sokoBotId: { in: [botId] },
-    });
+    await sweep();
     expect(lookup).toHaveBeenCalledTimes(3);
     expect(lookup).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -875,12 +883,19 @@ describe.skipIf(!enabled)("a teammate asks someone else's Soko Bot", () => {
     );
     await expectEndedUnseen(placeholder);
 
+    // A provider outage cannot keep an expired VM on the retry list.
+    await prisma.sokoBotTurn.update({
+      where: { id: turn.id },
+      data: { deadlineAt: new Date(Date.now() - 61_000), errorDetail: null },
+    });
+    expect(await sweep()).toBe(1);
+    expect(await sweep()).toBe(0);
+    expect(lookup).toHaveBeenCalledTimes(3);
+
     // A guest turn of now is left running.
     await reopen();
     await setDispatched();
-    await sokoBotTurnsSyncService["endPreCutoverGuestTurns"]({
-      sokoBotId: { in: [botId] },
-    });
+    await sweep();
     expect(lookup).toHaveBeenCalledTimes(3);
     expect(
       await prisma.sokoBotTurn.findUniqueOrThrow({
