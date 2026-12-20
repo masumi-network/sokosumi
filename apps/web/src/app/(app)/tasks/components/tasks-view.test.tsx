@@ -49,6 +49,7 @@ const {
   openCreateTaskMock,
   openNewTaskWizardMock,
   pushMock,
+  prefetchMock,
   refreshMock,
   replaceMock,
   searchParamsRef,
@@ -63,6 +64,7 @@ const {
   openCreateTaskMock: vi.fn(),
   openNewTaskWizardMock: vi.fn(),
   pushMock: vi.fn(),
+  prefetchMock: vi.fn(),
   refreshMock: vi.fn(),
   replaceMock: vi.fn(),
   showCalendarClientUpgradeModalMock: vi.fn(),
@@ -129,7 +131,7 @@ vi.mock("next/navigation", () => ({
     push: pushMock,
     refresh: refreshMock,
     replace: replaceMock,
-    prefetch: vi.fn(),
+    prefetch: prefetchMock,
   }),
   useSearchParams: () => searchParamsRef.current,
 }));
@@ -551,6 +553,15 @@ function boardCard(taskId: string) {
 describe("TasksView board drag", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("loads Archived's loading shell once the toolbar is live", () => {
+    renderBoard();
+
+    expect(prefetchMock).toHaveBeenCalledWith(
+      "/tasks/archived",
+      expect.anything(),
+    );
   });
 
   it("restores a task rejected with status_not_selectable and says why", async () => {

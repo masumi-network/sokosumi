@@ -57,7 +57,7 @@ For signed-in journeys import `test` from `./fixtures.ts` and request `signedInP
 - **No Vercel analytics, Ably credentials or Gravatar.** The fixture excuses exactly those console errors and the Ably 502.
 - **External hosts.** Stub third-party requests in the spec, redirects included (`www.google.com/s2/favicons` redirects to `t*.gstatic.com`).
 - **Collation.** The database needs Unicode case mapping (`en_US.UTF-8` or `C.UTF-8`). Plain `C` (`initdb --no-locale`) folds only ASCII in `ILIKE`.
-- **Loading shells.** Localhost SSR can flush the shell and the board in one frame despite throttling, so `assertColdBoardShell` in `tasks.spec.ts` can flake locally ("painted no loading shell"). The board and Archived shell checks there are `test.fixme`: the app can keep the old page up with only a progress bar.
+- **Loading shells.** Localhost SSR can flush the shell and the board in one frame despite throttling, so `assertColdBoardShell` in `tasks.spec.ts` can flake locally ("painted no loading shell"). The board shell check there is `test.fixme`: the app can keep the old page up with only a progress bar. A link that mounts late (in a menu) has no shell by the click: prefetch the route when its trigger mounts, and open the menu inside the measured navigation.
 - Only `sokosumi.com` Task links become cards in chat; a `localhost` link proves nothing about the card read.
 
 ### Console and error filters
