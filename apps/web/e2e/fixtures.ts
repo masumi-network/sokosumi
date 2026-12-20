@@ -407,26 +407,9 @@ export async function expectNoSidewaysScroll(page: Page) {
   ).toBeLessThanOrEqual(0);
 }
 
-/**
- * Page errors for journeys with too many document loads to count one by one.
- * Below 1024px, one React #418 per document load is the open hydration bug.
- */
+/** Page errors for journeys with too many document loads to count one by one. */
 export function collectPageErrors(page: Page, errors: string[] = []) {
-  let excused = false;
-  page.on("request", (request) => {
-    if (request.isNavigationRequest() && request.frame() === page.mainFrame())
-      excused = false;
-  });
   page.on("pageerror", ({ message }) => {
-    const compact = (page.viewportSize()?.width ?? 0) < 1024;
-    if (
-      compact &&
-      !excused &&
-      message.startsWith("Minified React error #418;")
-    ) {
-      excused = true;
-      return;
-    }
     errors.push(message);
   });
   return errors;
@@ -452,19 +435,5 @@ export async function openDocument(page: Page, path: string) {
 }
 
 export async function checkPageErrors(page: Page) {
-  const info = test.info();
-  const errors = await page.pageErrors();
-  // Remove this exception once the compact layout hydrates cleanly.
-  // Each page.goto hydrates a new document. Client-side transitions do not.
-  if (info.project.name === "phone" || info.project.name === "tablet") {
-    expect(errors.map((error) => error.message)).toEqual([
-      expect.stringMatching(/^Minified React error #418;/),
-    ]);
-    info.annotations.push({
-      type: "hydration",
-      description: new URL(page.url()).pathname,
-    });
-  } else {
-    expect(errors).toEqual([]);
-  }
+  expect(await page.pageErrors()).toEqual([]);
 }
