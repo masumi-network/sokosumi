@@ -134,6 +134,29 @@ export async function runFfmpeg(
     stdin?: AsyncIterable<Uint8Array>;
   },
 ): Promise<void> {
+  await runFfmpegLogged(args, options, "error");
+}
+
+/**
+ * Runs ffmpeg at log level `info` and returns its log: the input's header
+ * (duration, streams) and what filters such as `metadata=print` write.
+ */
+export function readFfmpegLog(
+  args: string[],
+  options: { cwd: string; timeoutMs: number },
+): Promise<string> {
+  return runFfmpegLogged(["-nostats", ...args], options, "info");
+}
+
+async function runFfmpegLogged(
+  args: string[],
+  options: {
+    cwd: string;
+    timeoutMs: number;
+    stdin?: AsyncIterable<Uint8Array>;
+  },
+  logLevel: "error" | "info",
+): Promise<string> {
   // Inside a heavy step, the process holds the slot until it exits, even when
   // the step was aborted and released first (`lib/heavy-work.ts`).
   const leaveHeavy = joinHeavyHold();
@@ -142,7 +165,7 @@ export async function runFfmpeg(
     ensureBundledFontconfig();
     const binary = await ffmpegBinary();
     stopAt.getStore()?.throwIfAborted();
-    await runChild(binary, args, options, options.stdin);
+    return await runChild(binary, args, options, options.stdin, logLevel);
   } finally {
     leaveHeavy?.();
   }
@@ -153,11 +176,12 @@ function runChild(
   args: string[],
   options: { cwd: string; timeoutMs: number },
   stdin: AsyncIterable<Uint8Array> | undefined,
-): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
+  logLevel: "error" | "info",
+): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
     const child = spawn(
       binary,
-      ["-v", "error", ...(stdin ? [] : ["-nostdin"]), "-y", ...args],
+      ["-v", logLevel, ...(stdin ? [] : ["-nostdin"]), "-y", ...args],
       {
         cwd: options.cwd,
         stdio: [stdin ? "pipe" : "ignore", "ignore", "pipe"],
@@ -172,7 +196,7 @@ function runChild(
     child.on("close", (code) => {
       closed.abort();
       if (feedError !== undefined) reject(feedError);
-      else if (code === 0) resolve();
+      else if (code === 0) resolve(Buffer.concat(errors).toString());
       else
         reject(
           new Error(

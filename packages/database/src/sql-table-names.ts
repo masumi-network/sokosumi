@@ -41,6 +41,7 @@ export type SharedTableName =
   | "cmo_managed_ads"
   | "cmo_picture_pick"
   | "cmo_upgrade_seen"
+  | "cmo_video_format"
   | "company_compensation"
   | "company_leave"
   | "company_people"

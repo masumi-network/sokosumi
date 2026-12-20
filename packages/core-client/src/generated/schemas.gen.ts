@@ -3213,6 +3213,307 @@ export const AdminCmoReviewRegenerateRequestSchema = {
     }
 } as const;
 
+export const AdminCmoVideoFormatSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        updatedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        createdById: {
+            type: 'string'
+        },
+        sourceUrl: {
+            type: 'string'
+        },
+        title: {
+            type: 'string'
+        },
+        kinds: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoVideoFormatKind'
+            }
+        },
+        needsPresenter: {
+            type: 'boolean'
+        },
+        aspectRatio: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        durationSec: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        cutTimes: {
+            type: [
+                'array',
+                'null'
+            ],
+            items: {
+                type: 'number'
+            }
+        },
+        card: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/CmoVideoFormatCard'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        soundCard: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/CmoVideoSoundCard'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        status: {
+            $ref: '#/components/schemas/CmoVideoFormatStatus'
+        },
+        error: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        enabled: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'id',
+        'createdAt',
+        'updatedAt',
+        'createdById',
+        'sourceUrl',
+        'title',
+        'kinds',
+        'needsPresenter',
+        'aspectRatio',
+        'durationSec',
+        'cutTimes',
+        'card',
+        'soundCard',
+        'status',
+        'error',
+        'enabled'
+    ]
+} as const;
+
+export const CmoVideoFormatKindSchema = {
+    type: 'string',
+    enum: [
+        'brand_ident',
+        'product_demo',
+        'hook',
+        'list',
+        'story',
+        'meme'
+    ]
+} as const;
+
+export const CmoVideoFormatCardSchema = {
+    type: 'object',
+    properties: {
+        summary: {
+            type: 'string'
+        },
+        durationSec: {
+            type: 'number'
+        },
+        constants: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        palette: {
+            type: 'string'
+        },
+        typography: {
+            type: 'string'
+        },
+        sound: {
+            type: 'string'
+        },
+        beats: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    startSec: {
+                        type: 'number'
+                    },
+                    durationSec: {
+                        type: 'number'
+                    },
+                    kind: {
+                        type: 'string'
+                    },
+                    picture: {
+                        type: 'string'
+                    },
+                    motion: {
+                        type: 'string'
+                    },
+                    text: {
+                        type: 'string'
+                    }
+                },
+                required: [
+                    'startSec',
+                    'durationSec',
+                    'kind',
+                    'picture',
+                    'motion',
+                    'text'
+                ]
+            }
+        }
+    },
+    required: [
+        'summary',
+        'durationSec',
+        'constants',
+        'palette',
+        'typography',
+        'sound',
+        'beats'
+    ]
+} as const;
+
+export const CmoVideoSoundCardSchema = {
+    type: 'object',
+    properties: {
+        summary: {
+            type: 'string'
+        },
+        bpm: {
+            type: 'number'
+        },
+        genre: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        sections: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    startSec: {
+                        type: 'number'
+                    },
+                    endSec: {
+                        type: 'number'
+                    },
+                    text: {
+                        type: 'string'
+                    },
+                    styles: {
+                        type: 'array',
+                        items: {
+                            type: 'string'
+                        }
+                    }
+                },
+                required: [
+                    'startSec',
+                    'endSec',
+                    'text',
+                    'styles'
+                ]
+            }
+        }
+    },
+    required: [
+        'summary',
+        'bpm',
+        'genre',
+        'sections'
+    ]
+} as const;
+
+export const CmoVideoFormatStatusSchema = {
+    type: 'string',
+    enum: [
+        'ANALYZING',
+        'READY',
+        'FAILED'
+    ]
+} as const;
+
+export const CreateAdminCmoVideoFormatRequestSchema = {
+    type: 'object',
+    properties: {
+        url: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 2048
+        },
+        kinds: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoVideoFormatKind'
+            },
+            maxItems: 6
+        },
+        needsPresenter: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'url'
+    ]
+} as const;
+
+export const UpdateAdminCmoVideoFormatRequestSchema = {
+    type: 'object',
+    properties: {
+        title: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 120
+        },
+        kinds: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/CmoVideoFormatKind'
+            },
+            maxItems: 6
+        },
+        needsPresenter: {
+            type: 'boolean'
+        },
+        enabled: {
+            type: 'boolean'
+        }
+    }
+} as const;
+
 export const AdminCmoWaitlistListSchema = {
     type: 'object',
     properties: {
