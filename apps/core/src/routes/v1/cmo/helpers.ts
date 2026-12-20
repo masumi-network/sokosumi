@@ -9,6 +9,7 @@ import {
   serviceUnavailable,
 } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
+import { tryUseLiveLogger } from "@/lib/evlog";
 import { mapControlPlaneError } from "@/routes/v1/soko-bots/helpers";
 import {
   cmoBrandMediaResponseSchema,
@@ -186,7 +187,12 @@ export async function requireCalendar(
 ) {
   const calendar = await getCmoCalendar(target, options);
   if (!calendar) throw notFound("Cuso is not hired yet");
-  return cmoCalendarSchema.parse(calendar);
+  const started = performance.now();
+  const parsed = cmoCalendarSchema.parse(calendar);
+  tryUseLiveLogger()?.set({
+    cmoCalendarRead: { validateMs: Math.round(performance.now() - started) },
+  });
+  return parsed;
 }
 
 /** Paginated report updates for chat and results views. */

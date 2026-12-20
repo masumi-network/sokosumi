@@ -21,7 +21,11 @@ import {
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { isEvalCusoProject } from "@/lib/evals/eval-guard";
-import { recordCoreWarning, runAsBackgroundWork } from "@/lib/evlog";
+import {
+  recordCoreWarning,
+  runAsBackgroundWork,
+  tryUseLiveLogger,
+} from "@/lib/evlog";
 import type { CmoBrandMedia, CmoPostMetrics } from "@/schemas/cmo.schema";
 import { socialPostStatisticsSchema } from "@/schemas/social-post-statistics.schema";
 import { parseBrandBrain } from "@/services/brand-brain.service";
@@ -1859,7 +1863,15 @@ export async function getCmoCalendar(
   now: Date = new Date(),
 ): Promise<CmoCalendarResult | null> {
   const { userId } = target;
+  // When each wave ended, in ms since the read began, for the request event:
+  // a gap between two marks with no query in it is CPU or an untraced wait.
+  const started = performance.now();
+  const at: Record<string, number> = {};
+  const mark = (phase: string) => () => {
+    at[phase] = Math.round(performance.now() - started);
+  };
   const found = await findCusoOverviewForMember(target);
+  mark("contextMs")();
   if (!found) return null;
   const { cuso, project, bot } = found;
   if (!bot.sharedRoomId) return null;
@@ -1922,15 +1934,17 @@ export async function getCmoCalendar(
       "high",
     ),
   );
+  void strategiesRead.then(mark("strategiesMs"), () => {});
+  void calendarRevisionRead.then(mark("revisionMs"), () => {});
   const approvedCalendar = Promise.all([
     strategiesRead,
     calendarRevisionRead,
   ]).then(([{ approved }]) => {
     if (!approved) return null;
-    const posts = limit(
-      () => listMarketingStrategyPosts(approved, prisma, timeZone),
-      "high",
-    );
+    const posts = limit(() => {
+      mark("postsStartMs")();
+      return listMarketingStrategyPosts(approved, prisma, timeZone);
+    }, "high");
     const files = limit(() => listMarketingStrategyFiles(approved), "high");
     const contents = Promise.all([posts, files, timeZone]).then(
       ([loadedPosts, loadedFiles, zone]) => ({
@@ -1940,6 +1954,7 @@ export async function getCmoCalendar(
         timeZone: zone,
       }),
     );
+    void contents.then(mark("postsMs"), () => {});
     // Parsed once here: the calendar and production both read it.
     return {
       version: approved,
@@ -1985,36 +2000,42 @@ export async function getCmoCalendar(
         channelsRead,
         subscribedRead,
         billingRead,
-      ]).then(
-        ([
-          { readCmoProduction },
-          loadedCalendar,
-          loadedChannels,
-          loadedSubscribed,
-          loadedBilling,
-        ]) =>
-          readCmoProduction(cuso, {
-            connected: new Set(
-              loadedChannels
-                .filter((channel) => channel.status === "ACTIVE")
-                .map((channel) => channel.provider.toLowerCase()),
-            ),
-            subscribed: loadedSubscribed,
-            level: loadedBilling.level,
-            videoSettings,
-            readMediaJobs: (versionId) =>
-              limit(
-                () =>
-                  listCmoMediaJobs(cuso.projectId, versionId, {
-                    includePrompts: false,
-                  }),
-                "high",
+      ])
+        .then(
+          ([
+            { readCmoProduction },
+            loadedCalendar,
+            loadedChannels,
+            loadedSubscribed,
+            loadedBilling,
+          ]) =>
+            readCmoProduction(cuso, {
+              connected: new Set(
+                loadedChannels
+                  .filter((channel) => channel.status === "ACTIVE")
+                  .map((channel) => channel.provider.toLowerCase()),
               ),
-            now,
-            calendar: loadedCalendar,
-          }),
-      ),
+              subscribed: loadedSubscribed,
+              level: loadedBilling.level,
+              videoSettings,
+              readMediaJobs: (versionId) =>
+                limit(
+                  () =>
+                    listCmoMediaJobs(cuso.projectId, versionId, {
+                      includePrompts: false,
+                    }),
+                  "high",
+                ),
+              now,
+              calendar: loadedCalendar,
+            }),
+        )
+        .then((read) => {
+          mark("productionMs")();
+          return read;
+        }),
     ]);
+  mark("readMs")();
 
   const {
     approved,
@@ -2063,7 +2084,7 @@ export async function getCmoCalendar(
     );
   }
 
-  return {
+  const result: CmoCalendarResult = {
     strategy: cmoStrategyCadence(windowedStrategy, production.status.level),
     approvedStrategy: cmoStrategyCadence(
       distinctApproved,
@@ -2092,6 +2113,15 @@ export async function getCmoCalendar(
     ),
     calendarRevision,
   };
+  mark("buildMs")();
+  tryUseLiveLogger()?.set({
+    cmoCalendarRead: {
+      ...at,
+      entries: strategy?.calendar.length ?? 0,
+      posts: posts.length,
+    },
+  });
+  return result;
 }
 
 /** Paginated report updates for chat and results views. */

@@ -1,8 +1,11 @@
 import { Prisma } from "@sokosumi/database";
+import { requestId } from "hono/request-id";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { errorHandler } from "@/helpers/error-handler";
+import { coreEvlogMiddleware } from "@/lib/evlog";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
+import { coreLogEvents } from "@/test/core-log";
 
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
@@ -488,8 +491,12 @@ import {
 
 import cmoRouter from "../index";
 
-function createApp(role = "user") {
+function createApp(role = "user", { wideEvent = false } = {}) {
   const app = new OpenAPIHonoWithAuth();
+  if (wideEvent) {
+    app.use(requestId());
+    app.use(coreEvlogMiddleware());
+  }
   app.use("*", async (c, next) => {
     c.set("isAuthenticated", true);
     c.set("authContext", {
@@ -850,6 +857,28 @@ describe("GET /v1/cmo/projects/:projectId overview route", () => {
     });
     expect(data.postRevisions[POST_ID]).toBe(live.revision);
   });
+  it("puts the /calendar read's phase times on the request event", async () => {
+    const response = await createApp("user", { wideEvent: true }).request(
+      `/projects/${PROJECT_ID}/calendar`,
+    );
+    expect(response.status).toBe(200);
+    const ms = expect.any(Number);
+    expect(coreLogEvents().at(-1)?.cmoCalendarRead).toEqual({
+      contextMs: ms,
+      strategiesMs: ms,
+      revisionMs: ms,
+      postsStartMs: ms,
+      postsMs: ms,
+      productionMs: ms,
+      readMs: ms,
+      buildMs: ms,
+      validateMs: ms,
+      stringifyMs: ms,
+      entries: 1,
+      posts: 1,
+    });
+  });
+
   it("windows /calendar entries and postRevisions when from/to query params are given", async () => {
     state.postRevision = 4;
     const inRange = await createApp().request(
