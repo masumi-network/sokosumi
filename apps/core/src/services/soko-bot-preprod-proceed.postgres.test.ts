@@ -1143,7 +1143,10 @@ describe.runIf(Boolean(privateDatabase) && onSplitLayout)(
                 generatedAt: new Date(),
                 schemaVersion: 1,
                 hash: "fixture",
-                packet: { memory: { version: 0 } },
+                packet: {
+                  memory: { version: 0 },
+                  trigger: { askedBy: { kind: "OWNER" } },
+                },
                 byteSize: 0,
                 tokenEstimate: 0,
                 counts: {},

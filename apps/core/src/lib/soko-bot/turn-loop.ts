@@ -672,7 +672,7 @@ export function offeredCapabilities(
   version: SokoBotVersion,
   authorized: Pick<
     AuthorizedSokoBotRuntime,
-    "grant" | "meetingPrep" | "askedByKind" | "turn" | "scope"
+    "grant" | "meetingPrep" | "askedByKind" | "turn" | "scope" | "guest"
   >,
   options: {
     sandbox: boolean;
@@ -685,13 +685,14 @@ export function offeredCapabilities(
     production?: boolean;
   },
 ): SokoBotCapability[] {
-  // A Preprod turn is offered its grant only: Preprod's tools, nothing else.
+  // A Preprod or guest turn is offered its grant only, nothing else.
   const offerable = options.production
     ? CMO_PRODUCTION_TOOLS.filter((capability) =>
         authorized.grant.capabilities.includes(capability),
       )
     : version.skillsOnDemand &&
         !authorized.meetingPrep &&
+        !authorized.guest &&
         authorized.askedByKind !== "ASSISTANT" &&
         authorized.scope.network !== "preprod"
       ? stableCapabilities(version, authorized.grant.capabilities)

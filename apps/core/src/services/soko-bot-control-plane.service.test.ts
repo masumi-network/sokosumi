@@ -8,7 +8,6 @@ import {
   isSokoBotGuestCapability,
   isSokoBotNewsletterCapability,
   SOKO_BOT_ANNOUNCEMENT_CAPABILITIES,
-  SOKO_BOT_BOT_TO_BOT_CAPABILITIES,
   SOKO_BOT_COMPETITOR_CAPABILITIES,
   SOKO_BOT_NEWSLETTER_CAPABILITIES,
   SOKO_BOT_ROUTE_CAPABILITIES,
@@ -4105,8 +4104,6 @@ describe("SokoBotControlPlane lifecycle", () => {
   });
 
   it("grants a teammate mention only the guest allowlist", async () => {
-    // The turn runs as the owner, on the owner's accounts and credits; the
-    // packet still records who asked.
     botFindFirstMock.mockResolvedValue(adminBot());
     botFindUniqueMock.mockResolvedValue(adminBot());
     turnFindUniqueMock.mockResolvedValue(null);
@@ -5120,7 +5117,7 @@ describe("SokoBotControlPlane lifecycle", () => {
     expect(turnCreateMock).not.toHaveBeenCalled();
   });
 
-  it("grants a bot-asked turn the ability to answer and nothing more", async () => {
+  it("grants another assistant asking a personal bot only the guest tools", async () => {
     botFindFirstMock.mockResolvedValue(adminBot());
     botFindUniqueMock.mockResolvedValue(adminBot());
     botFindUniqueOrThrowMock.mockResolvedValue({
@@ -5165,10 +5162,11 @@ describe("SokoBotControlPlane lifecycle", () => {
     });
 
     const data = turnCreateMock.mock.calls[0]?.[0]?.data;
-    // Without messaging tools it could be summoned but never reply, so a chain
-    // could never reach its second hop; v40's read_skill is read-only.
+    // Another assistant asking a personal bot is a guest, as a teammate is.
     expect(data?.capabilityNames).toEqual([
-      ...SOKO_BOT_BOT_TO_BOT_CAPABILITIES,
+      "list_calendar_events",
+      "refresh_context",
+      "update_plan",
       "read_skill",
     ]);
     expect(data?.chainDepth).toBe(1);

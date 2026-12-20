@@ -40,6 +40,14 @@ vi.mock("@/lib/db/prisma", () => {
   const client = {
     sokoBotTurn: {
       findFirst: sokoBotTurnFindFirstMock,
+      // The owner asked: a guest turn never reaches the VM.
+      findUnique: async () => ({
+        askedByUserId: null,
+        sokoBot: { userId: "user_1" },
+        contextSnapshot: {
+          packet: { trigger: { askedBy: { kind: "OWNER" } } },
+        },
+      }),
       findUniqueOrThrow: sokoBotTurnFindUniqueOrThrowMock,
     },
     sokoBotRuntimeEvent: {
@@ -88,9 +96,6 @@ const turn = {
 beforeEach(() => {
   sokoBotTurnFindUniqueOrThrowMock.mockResolvedValue({
     deadlineAt: new Date(Date.now() + 900_000),
-    askedByUserId: null,
-    sokoBot: { userId: "owner_1" },
-    contextSnapshot: { packet: { trigger: { askedBy: { kind: "OWNER" } } } },
   });
   readFileMock.mockResolvedValue(Buffer.from("runner"));
   sokoBotTurnFindFirstMock.mockResolvedValue({ id: "turn_2" });

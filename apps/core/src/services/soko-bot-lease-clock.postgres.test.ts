@@ -1448,6 +1448,7 @@ describe.skipIf(!enabled)("turn ownership under application clock skew", () => {
         schemaVersion: 1,
         hash: "fixture",
         packet: {
+          trigger: { askedBy: { kind: "OWNER" } },
           recentTurns: [
             {
               source: "CHAT",

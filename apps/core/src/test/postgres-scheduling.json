@@ -1,6 +1,6 @@
 {
   "serial": [
-    "src/services/soko-bot-teammate-calendar.postgres.test.ts",
+    "src/services/soko-bot-guest-turn.postgres.test.ts",
     "src/helpers/job-hire-network.postgres.test.ts",
     "src/routes/v1/coworkers/me/usage/post-spend.postgres.test.ts",
     "src/services/soko-bot-usage-spend.postgres.test.ts"

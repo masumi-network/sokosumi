@@ -59,7 +59,6 @@ const capabilities: SokoBotCapability[] = [
   "search_contacts",
 ];
 const scope = {
-  askedByKind: "OWNER" as const,
   turn: {
     id: "turn",
     sokoBotId: "bot",
@@ -191,63 +190,40 @@ it("says when the provider left guests out, which the stored copy does not keep"
   });
 });
 
-it("gives a teammate or assistant of a personal bot busy blocks and no guest lookup", async () => {
-  for (const askedByKind of ["TEAMMATE", "ASSISTANT"] as const) {
-    fetchEvents.mockImplementation(async ({ id }: { id: string }) =>
-      id === "later-account"
-        ? [
-            event,
-            { ...event, id: "declined", declined: true },
-            { ...event, id: "birthday", eventType: "birthday" },
-          ]
-        : [],
-    );
-    const result = await listCalendarEvents(
-      { ...scope, askedByKind, reader: { sharedScope: null } },
-      {},
-    );
-    expect(result.events).toEqual([
-      {
-        startsAt: event.startsAt,
-        endsAt: null,
-        allDay: false,
-        busy: true,
-        startsAtLocal: expect.any(String),
-        endsAtLocal: null,
-      },
-    ]);
-    expect(result.coverage).toMatchObject({ includedCount: 1 });
-  }
+it("gives a guest turn busy blocks and no guest lookup", async () => {
+  fetchEvents.mockImplementation(async ({ id }: { id: string }) =>
+    id === "later-account"
+      ? [
+          event,
+          { ...event, id: "declined", declined: true },
+          { ...event, id: "birthday", eventType: "birthday" },
+        ]
+      : [],
+  );
+  const result = await listCalendarEvents({ ...scope, guest: true }, {});
+  expect(result.events).toEqual([
+    {
+      startsAt: event.startsAt,
+      endsAt: null,
+      allDay: false,
+      busy: true,
+      startsAtLocal: expect.any(String),
+      endsAtLocal: null,
+    },
+  ]);
+  expect(result.coverage).toMatchObject({ includedCount: 1 });
   expect(findChannels).not.toHaveBeenCalled();
 });
 
-it("keeps full events for the owner and for a shared bot's members", async () => {
+it("keeps full events on every other turn", async () => {
   fetchEvents.mockImplementation(async ({ id }: { id: string }) =>
     id === "later-account" ? [event] : [],
   );
-  for (const extra of [
-    { askedByKind: "OWNER" as const },
-    {
-      askedByKind: "TEAMMATE" as const,
-      reader: { sharedScope: { kind: "workspace" } as never },
-    },
-  ]) {
-    const [first] = (await listCalendarEvents({ ...scope, ...extra }, {}))
-      .events;
-    expect(first).toMatchObject({
-      title: event.title,
-      attendees: event.attendees,
-    });
-  }
-});
-
-it("gives a turn with no recorded asker role busy blocks, never the owner's events", async () => {
-  fetchEvents.mockImplementation(async ({ id }: { id: string }) =>
-    id === "later-account" ? [event] : [],
-  );
-  const { askedByKind: _owner, ...unknownAsker } = scope;
-  const result = await listCalendarEvents(unknownAsker, {});
-  expect(JSON.stringify(result)).not.toContain(event.title);
+  const [first] = (await listCalendarEvents(scope, {})).events;
+  expect(first).toMatchObject({
+    title: event.title,
+    attendees: event.attendees,
+  });
 });
 
 it("projects a stored full result to busy blocks and drops hidden counts", () => {

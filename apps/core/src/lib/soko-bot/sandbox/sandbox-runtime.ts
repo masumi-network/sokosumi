@@ -26,6 +26,7 @@ import {
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import {
   cancelStoredTurn,
+  InProcessSokoBotRuntime,
   inspectStoredSession,
   resetStoredSession,
   streamStoredEvents,
@@ -168,13 +169,7 @@ async function launch(sessionId: string, input: RuntimeTurnInput) {
   try {
     const turn = await prisma.sokoBotTurn.findUniqueOrThrow({
       where: { id: input.turnId },
-      select: {
-        deadlineAt: true,
-        parentTurnId: true,
-        askedByUserId: true,
-        sokoBot: { select: { userId: true } },
-        contextSnapshot: { select: { packet: true } },
-      },
+      select: { deadlineAt: true, parentTurnId: true },
     });
     const token = issueTurnToken({
       turnId: input.turnId,
@@ -187,11 +182,7 @@ async function launch(sessionId: string, input: RuntimeTurnInput) {
     // the next one). What a run needs goes in its brief; what it makes goes
     // to Files, tables, Tasks or its answer.
     const background = Boolean(turn.parentTurnId);
-    // A guest turn never mounts the owner's persistent disk.
-    const drive =
-      background || isGuestTurn(turn)
-        ? null
-        : await workspaceDrive(input.sokoBotId);
+    const drive = background ? null : await workspaceDrive(input.sokoBotId);
     const sandbox = await Sandbox.create({
       ...sandboxCredentials(),
       name: turnSandboxName(input.turnId),
@@ -259,6 +250,17 @@ async function launch(sessionId: string, input: RuntimeTurnInput) {
  */
 export class SandboxSokoBotRuntime implements SokoBotRuntime {
   async createSession(input: RuntimeTurnInput): Promise<RuntimeTurnRef> {
+    // A guest turn gets no VM: no owner disk, shell, keys or setup commands.
+    const turn = await prisma.sokoBotTurn.findUnique({
+      where: { id: input.turnId },
+      select: {
+        askedByUserId: true,
+        sokoBot: { select: { userId: true } },
+        contextSnapshot: { select: { packet: true } },
+      },
+    });
+    if (!turn || isGuestTurn(turn))
+      return new InProcessSokoBotRuntime().createSession(input);
     const sessionId = input.sessionId ?? `sess_${randomUUID()}`;
     // The caller is answering a user; the VM starts in the background.
     waitUntil(runAsBackgroundWork(() => launch(sessionId, input)));

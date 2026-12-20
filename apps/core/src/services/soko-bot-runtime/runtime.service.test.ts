@@ -1773,7 +1773,7 @@ describe("SokoBotRuntimeService authorization", () => {
         expect(transactionChatMessageCreateMock).not.toHaveBeenCalled();
       } else {
         await expect(result).rejects.toThrow(
-          /owner's requests|someone other than the owner asks/,
+          /owner's requests|not granted for this turn/,
         );
         expect(taskFindFirstMock).not.toHaveBeenCalled();
       }
@@ -2925,7 +2925,7 @@ describe("SokoBotRuntimeService authorization", () => {
     );
   });
 
-  it("hides private Tasks from teammate Soko Bot reads", async () => {
+  it("refuses Task reads to a guest turn whatever its grant says", async () => {
     turnFindUniqueMock.mockResolvedValue({
       userMessage: "Check the tasks",
       id: SCOPE.turnId,
@@ -2962,27 +2962,18 @@ describe("SokoBotRuntimeService authorization", () => {
     toolCallUpdateManyMock.mockResolvedValue({ count: 1 });
     taskFindFirstMock.mockResolvedValue(null);
 
-    const result = await new SokoBotRuntimeService().executeTool({
-      ...SCOPE,
-      capability: "get_task_status",
-      toolCallId: "call_teammate_task",
-      input: { taskId: "task_1" },
-    });
-
-    expect(result).toBeNull();
-    expect(taskFindFirstMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          id: "task_1",
-          workspaceId: SCOPE.workspaceId,
-          archivedAt: null,
-          visibility: "PUBLIC",
-        }),
+    await expect(
+      new SokoBotRuntimeService().executeTool({
+        ...SCOPE,
+        capability: "get_task_status",
+        toolCallId: "call_teammate_task",
+        input: { taskId: "task_1" },
       }),
-    );
+    ).rejects.toThrow("Capability is not granted for this turn");
+    expect(taskFindFirstMock).not.toHaveBeenCalled();
   });
 
-  it.each(["OWNER", "TEAMMATE", "ASSISTANT"] as const)(
+  it.each(["OWNER"] as const)(
     "does not return PRIVATE peer links Alice cannot see from readTask (%s)",
     async (askedByKind) => {
       turnFindUniqueMock.mockResolvedValue({
@@ -3394,114 +3385,6 @@ describe("SokoBotRuntimeService authorization", () => {
     });
   });
 
-  it("lists only public Tasks for a teammate", async () => {
-    turnFindUniqueMock.mockResolvedValue({
-      userMessage: "What is open?",
-      id: SCOPE.turnId,
-      sokoBotId: SCOPE.sokoBotId,
-      requestedByUserId: SCOPE.userId,
-      workspaceId: SCOPE.workspaceId,
-      capabilityNames: ["list_tasks"],
-      contextSnapshot: {
-        id: "01960001-0001-7001-8001-000000000004",
-        packet: {
-          trigger: { askedBy: { kind: "TEAMMATE" } },
-          memory: { version: 1 },
-        },
-      },
-      eveSessionId: SCOPE.sessionId,
-      status: "RUNNING",
-      createdAt: new Date(),
-      deadlineAt: new Date(Date.now() + 60_000),
-      leaseExpiresAt: new Date(Date.now() + 60_000),
-      sokoBot: { archivedAt: null, status: "RUNNING" },
-    });
-    toolCallFindUniqueMock.mockResolvedValue({
-      id: "01960001-0001-7001-8001-000000000010",
-      status: "PENDING",
-      capability: "list_tasks",
-      inputHash: createHash("sha256").update(JSON.stringify({})).digest("hex"),
-      updatedAt: new Date(0),
-    });
-    toolCallUpdateManyMock.mockResolvedValue({ count: 1 });
-    taskFindManyMock.mockResolvedValue([]);
-    taskCountMock.mockResolvedValue(0);
-
-    await new SokoBotRuntimeService().executeTool({
-      ...SCOPE,
-      capability: "list_tasks",
-      toolCallId: "call_teammate_tasks",
-      input: {},
-    });
-
-    expect(taskFindManyMock.mock.calls[0][0].where.AND).toContainEqual({
-      visibility: "PUBLIC",
-    });
-  });
-
-  it("hides jobs on private parent Tasks from teammate Soko Bot reads", async () => {
-    turnFindUniqueMock.mockResolvedValue({
-      userMessage: "Check the jobs",
-      id: SCOPE.turnId,
-      sokoBotId: SCOPE.sokoBotId,
-      requestedByUserId: SCOPE.userId,
-      workspaceId: SCOPE.workspaceId,
-      capabilityNames: ["get_job_status"],
-      contextSnapshot: {
-        id: "01960001-0001-7001-8001-000000000004",
-        packet: {
-          trigger: { askedBy: { kind: "TEAMMATE" } },
-          memory: { version: 1 },
-        },
-      },
-      eveSessionId: SCOPE.sessionId,
-      status: "RUNNING",
-      createdAt: new Date(),
-      deadlineAt: new Date(Date.now() + 60_000),
-      leaseExpiresAt: new Date(Date.now() + 60_000),
-      sokoBot: {
-        archivedAt: null,
-        status: "RUNNING",
-      },
-    });
-    toolCallFindUniqueMock.mockResolvedValue({
-      id: "01960001-0001-7001-8001-000000000010",
-      status: "PENDING",
-      capability: "get_job_status",
-      inputHash: createHash("sha256")
-        .update(JSON.stringify({ jobId: "job_1" }))
-        .digest("hex"),
-      updatedAt: new Date(0),
-    });
-    toolCallUpdateManyMock.mockResolvedValue({ count: 1 });
-    jobFindFirstMock.mockResolvedValue(null);
-
-    const result = await new SokoBotRuntimeService().executeTool({
-      ...SCOPE,
-      capability: "get_job_status",
-      toolCallId: "call_teammate_job",
-      input: { jobId: "job_1" },
-    });
-
-    expect(result).toBeNull();
-    expect(jobFindFirstMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          AND: [
-            { id: "job_1", workspaceId: SCOPE.workspaceId },
-            {
-              ownerId: SCOPE.userId,
-              OR: [
-                { taskId: null },
-                { task: { is: { visibility: "PUBLIC" } } },
-              ],
-            },
-          ],
-        },
-      }),
-    );
-  });
-
   it("reads a Job as a compact digest with its open input request", async () => {
     turnFindUniqueMock.mockResolvedValue({
       userMessage: "Check the jobs",
@@ -3513,7 +3396,7 @@ describe("SokoBotRuntimeService authorization", () => {
       contextSnapshot: {
         id: "01960001-0001-7001-8001-000000000004",
         packet: {
-          trigger: { askedBy: { kind: "TEAMMATE" } },
+          trigger: { askedBy: { kind: "OWNER" } },
           memory: { version: 1 },
         },
       },
@@ -13462,7 +13345,7 @@ describe("Soko Bot project social tools", () => {
             input: { projectId },
           }),
         ).rejects.toThrow(
-          /Project ads tools are only available for the owner|someone other than the owner asks/,
+          /Project ads tools are only available for the owner|not granted for this turn/,
         );
         expect(ads.accounts).not.toHaveBeenCalled();
       },
@@ -13612,7 +13495,7 @@ describe("Soko Bot project social tools", () => {
               input: { projectId },
             }),
           ).rejects.toThrow(
-            /only available for the owner|someone other than the owner asks/,
+            /only available for the owner|not granted for this turn/,
           );
           expect(ads.marketProfile).not.toHaveBeenCalled();
         },
@@ -14154,7 +14037,7 @@ describe("Soko Bot project social tools", () => {
           },
         });
         await expect(run(search)).rejects.toThrow(
-          /only available for the owner|someone other than the owner asks/,
+          /only available for the owner|not granted for this turn/,
         );
         expect(ads.create).not.toHaveBeenCalled();
       },
@@ -14526,7 +14409,7 @@ describe("Soko Bot project social tools", () => {
           input: { projectId, postId },
         }),
       ).rejects.toThrow(
-        /only available for the owner|someone other than the owner asks/,
+        /only available for the owner|not granted for this turn/,
       );
       expect(social.refreshStatistics).not.toHaveBeenCalled();
       await expect(
@@ -14537,7 +14420,7 @@ describe("Soko Bot project social tools", () => {
           input: { projectId, connectionId: accountId },
         }),
       ).rejects.toThrow(
-        /only available for the owner|someone other than the owner asks/,
+        /only available for the owner|not granted for this turn/,
       );
       expect(social.refreshAccountStatistics).not.toHaveBeenCalled();
     },

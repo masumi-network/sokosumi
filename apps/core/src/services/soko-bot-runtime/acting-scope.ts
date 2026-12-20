@@ -40,18 +40,6 @@ export function actsForOwner(authorized: AuthorizedSokoBotRuntime): boolean {
 }
 
 /**
- * A guest turn: someone other than a personal bot's owner asked. A missing
- * audience counts as a guest, never as the owner.
- */
-export function guestView(
-  authorized: Pick<AuthorizedSokoBotRuntime, "askedByKind"> & {
-    reader?: { sharedScope?: unknown } | undefined;
-  },
-): boolean {
-  return !authorized.reader?.sharedScope && authorized.askedByKind !== "OWNER";
-}
-
-/**
  * A personal bot reads its owner's Directs on the owner's own turns and its
  * rhythms; never for a teammate, another bot, or on a shared bot.
  */
@@ -59,8 +47,7 @@ export function ownerDirectReader(
   authorized: AuthorizedSokoBotRuntime,
 ): boolean {
   return (
-    authorized.askedByKind !== "TEAMMATE" &&
-    authorized.askedByKind !== "ASSISTANT" &&
+    authorized.askedByKind === "OWNER" &&
     authorized.turn.actingUserId !== null &&
     !authorized.reader?.sharedScope
   );

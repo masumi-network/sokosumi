@@ -51,7 +51,7 @@ import {
   SokoBotRuntimeAuthorizationError,
   SokoBotRuntimeConflictError,
 } from "../soko-bot-runtime.service";
-import { actingMemberOf, actionPrincipalId, guestView } from "./acting-scope";
+import { actingMemberOf, actionPrincipalId } from "./acting-scope";
 import { guestCalendarResult } from "./calendar";
 import { replayWriteStrategyResult } from "./cmo-strategy-step";
 import { requireAnnouncementBot } from "./dispatch-announcements";
@@ -453,7 +453,10 @@ export async function executeTool(
       if (isSkillRead(input.capability))
         return readSkillAgain(authorized, input.capability, input.input);
       let replayResult: unknown = existing.result;
-      if (input.capability === "list_calendar_events" && guestView(authorized))
+      // A guest never replays a stored result it would not get fresh.
+      if (authorized.guest && input.capability === "refresh_context")
+        return runtime.getContext(input);
+      if (authorized.guest && input.capability === "list_calendar_events")
         replayResult = guestCalendarResult(existing.result);
       if (input.capability === "preview_result") {
         if (authorized.askedByKind !== "OWNER")

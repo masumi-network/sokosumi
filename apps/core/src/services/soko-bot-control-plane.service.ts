@@ -21,7 +21,6 @@ import {
   isSokoBotAnnouncementCapability,
   isSokoBotCapability,
   isSokoBotCompetitorCapability,
-  isSokoBotGuestCapability,
   isSokoBotNewsletterCapability,
   isSokoBotPreprodCapability,
   limitSokoBotWrites,
@@ -31,6 +30,7 @@ import {
   renderSokoBotMemory,
   SOKO_BOT_BOT_TO_BOT_CAPABILITIES,
   SOKO_BOT_CAPABILITIES,
+  SOKO_BOT_GUEST_CAPABILITIES,
   SOKO_BOT_PRODUCT_VERSIONS,
   SOKO_BOT_SANDBOX_CAPABILITIES,
   type SokoBotCapability,
@@ -3730,10 +3730,12 @@ export class SokoBotControlPlane {
         "Soko Bot classifier unavailable for scheduled turn",
       );
     }
-    // A teammate asking someone else's bot gets the asker's reach, not the
-    // owner's: only `SOKO_BOT_GUEST_CAPABILITIES`, with the calendar as busy
-    // blocks. The owner's console shows who asked. Another assistant asking
-    // stays read-only, so assistants cannot drive each other in a loop.
+    // Anyone but the owner asking a personal bot (a teammate or another
+    // assistant) gets a guest turn: `SOKO_BOT_GUEST_CAPABILITIES` and a guest
+    // packet, nothing of the owner's. The owner's console shows who asked.
+    // Another assistant asking a shared bot stays read-only, so assistants
+    // cannot drive each other in a loop.
+    const guest = askedByTeammate && isPersonalSokoBot(bot);
 
     // Self-started turns keep every capability of their route, hiring
     // included. Withholding only `hire_agent` read as a spend limit and was
@@ -3843,11 +3845,13 @@ export class SokoBotControlPlane {
         })));
     const capabilities = applyVersionCapabilities(
       version,
-      (input.chat?.askedByBot
-        ? [...SOKO_BOT_BOT_TO_BOT_CAPABILITIES]
-        : input.ownScheduleId
-          ? withOwnScheduleTools(routeCapabilities)
-          : routeCapabilities) as readonly SokoBotCapability[],
+      (guest
+        ? [...SOKO_BOT_GUEST_CAPABILITIES]
+        : input.chat?.askedByBot
+          ? [...SOKO_BOT_BOT_TO_BOT_CAPABILITIES]
+          : input.ownScheduleId
+            ? withOwnScheduleTools(routeCapabilities)
+            : routeCapabilities) as readonly SokoBotCapability[],
     ).filter(
       (capability) =>
         // A Preprod turn talks, reads and hires; nothing else (morning 5).
@@ -3863,9 +3867,6 @@ export class SokoBotControlPlane {
         (!isSokoBotCompetitorCapability(capability) || competitorsAvailable) &&
         (!isSokoBotAnnouncementCapability(capability) ||
           isAnnouncementBot(bot.id)) &&
-        // A teammate's turn on a personal bot keeps to the guest allowlist.
-        (!(askedByTeammate && isPersonalSokoBot(bot)) ||
-          isSokoBotGuestCapability(capability)) &&
         // Without a key `search_exa` refuses on every call; offer web_search only.
         (capability !== "search_exa" || Boolean(getEnv().EXA_API_KEY)),
     ) as readonly SokoBotCapability[];

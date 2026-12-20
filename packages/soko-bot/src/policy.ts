@@ -619,28 +619,21 @@ export const SOKO_BOT_BOT_TO_BOT_CAPABILITIES = [
 
 /**
  * What a guest turn may call: a turn someone other than a personal bot's owner
- * asked. It gets the asker's reach, never the owner's, so this is an allowlist:
- * a tool missing here is denied, and a new tool is denied until someone adds it.
+ * asked. A guest turn is built without the owner's account, memory, disk,
+ * chats, Tasks or Jobs, so this is an allowlist: a tool missing here is denied,
+ * and a new tool is denied until someone adds it.
  *
- * - Task and Job reads answer from the turn's reader, which a guest limits to
- *   what the asker may see.
- * - `list_chats` and `read_chat` are narrowed to rooms the asker is in.
  * - `list_calendar_events` answers with busy blocks and nothing else.
+ * - `refresh_context` returns the guest packet again.
+ * - `read_skill` reads the version's built-in skill text.
  * - `update_plan` only edits the turn's own plan, which a plan-loop version
  *   needs on every turn.
- * - `read_skill` reads the version's built-in skill text, which holds no
- *   owner data.
  */
 export const SOKO_BOT_GUEST_CAPABILITIES = [
-  "refresh_context",
-  "get_task_status",
-  "list_tasks",
-  "get_job_status",
-  "list_chats",
-  "read_chat",
   "list_calendar_events",
-  "update_plan",
+  "refresh_context",
   "read_skill",
+  "update_plan",
 ] as const satisfies readonly SokoBotCapability[];
 
 export function isSokoBotGuestCapability(value: string): boolean {

@@ -21,12 +21,10 @@ import {
   SokoBotRuntimeAuthorizationError,
   SokoBotRuntimeValidationError,
 } from "../soko-bot-runtime.service";
-import { guestView } from "./acting-scope";
 
 interface CalendarReader {
   grant: Pick<AuthorizedSokoBotRuntime["grant"], "capabilities">;
-  askedByKind?: AuthorizedSokoBotRuntime["askedByKind"];
-  reader?: Pick<NonNullable<AuthorizedSokoBotRuntime["reader"]>, "sharedScope">;
+  guest?: AuthorizedSokoBotRuntime["guest"];
   turn: Pick<
     AuthorizedSokoBotRuntime["turn"],
     | "id"
@@ -216,7 +214,7 @@ export async function listCalendarEvents(
       "Calendar window must end after it starts",
     );
   const limit = parsed.limit ?? 50;
-  const freeBusyOnly = guestView(authorized);
+  const freeBusyOnly = authorized.guest === true;
   const result = await readSokoBotSource({
     source: "CALENDAR",
     filters: { from: from.toISOString(), to: to.toISOString() },
