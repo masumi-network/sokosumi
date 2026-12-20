@@ -6903,6 +6903,10 @@
           "cmoWaitlist": {
             "title": "Lista de espera CMO",
             "description": "Gestiona registros de la lista de espera de CMO.XYZ, referidos, cartas Cuso e invitaciones VIP."
+          },
+          "cmoVideoFormats": {
+            "title": "Formatos de vídeo",
+            "description": "Vídeos cortos de referencia cuyo formato Cuso puede reutilizar. Solo se guardan las fichas de formato."
           }
         }
       },
@@ -9320,6 +9324,74 @@
           "description": "¿Archivar a {email} de la lista de espera de CMO?",
           "cancel": "Cancelar",
           "confirm": "Archivar"
+        }
+      },
+      "CmoVideoFormats": {
+        "title": "Formatos de vídeo",
+        "description": "Añade vídeos cortos de referencia. Core analiza cada uno una vez y guarda dos fichas breves sobre su formato y su sonido, nunca el vídeo.",
+        "loadFailed": "No se pudieron cargar los formatos de vídeo. Recarga la página.",
+        "Form": {
+          "title": "Añadir un vídeo de referencia",
+          "description": "Pega el enlace de una publicación de X con un vídeo corto. El análisis tarda alrededor de un minuto.",
+          "url": "Enlace de la publicación de X",
+          "urlPlaceholder": "https://x.com/name/status/123",
+          "kinds": "Tipos",
+          "needsPresenter": "Necesita un presentador",
+          "submit": "Añadir"
+        },
+        "Kinds": {
+          "brand_ident": "Ident de marca",
+          "product_demo": "Demo de producto",
+          "hook": "Gancho",
+          "list": "Lista",
+          "story": "Historia",
+          "meme": "Meme"
+        },
+        "Statuses": {
+          "ANALYZING": "Analizando",
+          "READY": "Listo",
+          "FAILED": "Fallido"
+        },
+        "Table": {
+          "format": "Formato",
+          "kinds": "Tipos",
+          "aspect": "Proporción",
+          "length": "Duración",
+          "cuts": "Cortes",
+          "status": "Estado",
+          "enabled": "Activo",
+          "enabledLabel": "Usar {title}",
+          "actions": "Acciones",
+          "empty": "Aún no hay formatos de vídeo. Añade un enlace de X arriba.",
+          "noKinds": "Ninguno",
+          "seconds": "{seconds} s"
+        },
+        "Details": {
+          "title": "Título",
+          "saveTitle": "Guardar",
+          "format": "Formato",
+          "beats": "{count, plural, =1 {# tramo} other {# tramos}}",
+          "sound": "Sonido, {bpm} BPM",
+          "noCard": "Aún no hay ficha de formato."
+        },
+        "Actions": {
+          "retry": "Reintentar",
+          "delete": "Eliminar",
+          "openSource": "Abrir la publicación de X"
+        },
+        "Toasts": {
+          "added": "Vídeo añadido. El análisis ha empezado.",
+          "alreadyAdded": "Este vídeo ya está en la biblioteca.",
+          "updated": "Formato actualizado",
+          "retried": "El análisis ha vuelto a empezar",
+          "deleted": "Formato eliminado",
+          "actionFailed": "La acción falló"
+        },
+        "DeleteConfirm": {
+          "title": "¿Eliminar este formato?",
+          "description": "Sus fichas se eliminan para siempre. Puedes volver a añadir el enlace más tarde.",
+          "cancel": "Cancelar",
+          "confirm": "Eliminar"
         }
       }
     },

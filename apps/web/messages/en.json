@@ -7115,6 +7115,10 @@
           "cmoWaitlist": {
             "title": "CMO waitlist",
             "description": "Track CMO.XYZ waitlist signups, referrals, Cuso cards, and VIP skip-the-waitlist invites."
+          },
+          "cmoVideoFormats": {
+            "title": "Video formats",
+            "description": "Reference short videos whose format Cuso can reuse. Only the format cards are kept."
           }
         }
       },
@@ -9389,6 +9393,74 @@
           "description": "Archive {email} from the CMO waitlist?",
           "cancel": "Cancel",
           "confirm": "Archive"
+        }
+      },
+      "CmoVideoFormats": {
+        "title": "Video formats",
+        "description": "Add short reference videos. Core watches each one once and keeps two small cards about its format and sound, never the video.",
+        "loadFailed": "Could not load the video formats. Reload to try again.",
+        "Form": {
+          "title": "Add a reference video",
+          "description": "Paste the link of an X post with a short video. The analysis takes about a minute.",
+          "url": "X post link",
+          "urlPlaceholder": "https://x.com/name/status/123",
+          "kinds": "Kinds",
+          "needsPresenter": "Needs a presenter",
+          "submit": "Add"
+        },
+        "Kinds": {
+          "brand_ident": "Brand ident",
+          "product_demo": "Product demo",
+          "hook": "Hook",
+          "list": "List",
+          "story": "Story",
+          "meme": "Meme"
+        },
+        "Statuses": {
+          "ANALYZING": "Analyzing",
+          "READY": "Ready",
+          "FAILED": "Failed"
+        },
+        "Table": {
+          "format": "Format",
+          "kinds": "Kinds",
+          "aspect": "Aspect",
+          "length": "Length",
+          "cuts": "Cuts",
+          "status": "Status",
+          "enabled": "On",
+          "enabledLabel": "Use {title}",
+          "actions": "Actions",
+          "empty": "No video formats yet. Add an X link above.",
+          "noKinds": "None",
+          "seconds": "{seconds} s"
+        },
+        "Details": {
+          "title": "Title",
+          "saveTitle": "Save",
+          "format": "Format",
+          "beats": "{count, plural, =1 {# beat} other {# beats}}",
+          "sound": "Sound, {bpm} BPM",
+          "noCard": "No format card yet."
+        },
+        "Actions": {
+          "retry": "Retry",
+          "delete": "Delete",
+          "openSource": "Open the X post"
+        },
+        "Toasts": {
+          "added": "Video added. The analysis has started.",
+          "alreadyAdded": "This video is already in the library.",
+          "updated": "Format updated",
+          "retried": "The analysis has started again",
+          "deleted": "Format deleted",
+          "actionFailed": "Action failed"
+        },
+        "DeleteConfirm": {
+          "title": "Delete this format?",
+          "description": "Its cards are removed for good. You can add the link again later.",
+          "cancel": "Cancel",
+          "confirm": "Delete"
         }
       }
     },

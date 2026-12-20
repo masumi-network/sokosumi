@@ -640,6 +640,7 @@ import {
   NoticeKind,
 } from "@sokosumi/core-client";
 import { createAdminAgentsClient } from "./core.admin-agents";
+import { createCmoVideoFormatsAdminClient } from "./core.cmo-video-formats";
 import { createOmiClient } from "./core.omi";
 import {
   CoreApiRequestError,
@@ -7842,6 +7843,7 @@ export function createCoreClient(getClient: GetCoreClient) {
     getOrganizationSubscriptionSeatsPreview,
     updateOrganizationSubscriptionSeats,
     ...createAdminAgentsClient(getClient),
+    ...createCmoVideoFormatsAdminClient(getClient),
     ...createOmiClient(getClient),
     ...createSokoBotAvatarClient(getClient),
     ...createSokoBotClient(getClient),
