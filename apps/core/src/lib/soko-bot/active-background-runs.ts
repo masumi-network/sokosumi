@@ -1,4 +1,5 @@
 import { SokoBotTurnStatus } from "@sokosumi/database";
+import { isGuestTurn } from "@/helpers/soko-bot-owner";
 import prisma from "@/lib/db/prisma";
 
 /**
@@ -12,9 +13,16 @@ export async function withActiveBackgroundRuns(
 ): Promise<string> {
   const turn = await prisma.sokoBotTurn.findUnique({
     where: { id: turnId },
-    select: { sokoBotId: true, parentTurnId: true },
+    select: {
+      sokoBotId: true,
+      parentTurnId: true,
+      askedByUserId: true,
+      sokoBot: { select: { userId: true } },
+      contextSnapshot: { select: { packet: true } },
+    },
   });
-  if (!turn || turn.parentTurnId) return text;
+  // A guest is not told about the owner's runs.
+  if (!turn || turn.parentTurnId || isGuestTurn(turn)) return text;
   const runs = await prisma.sokoBotTurn.findMany({
     where: {
       sokoBotId: turn.sokoBotId,

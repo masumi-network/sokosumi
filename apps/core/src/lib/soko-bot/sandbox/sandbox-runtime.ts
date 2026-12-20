@@ -15,6 +15,7 @@ import {
 import { waitUntil } from "@vercel/functions";
 import { Drive, type NetworkPolicy, Sandbox } from "@vercel/sandbox";
 import { getBetterAuthPublicBaseUrl, getEnv } from "@/config/env";
+import { isGuestTurn } from "@/helpers/soko-bot-owner";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
 import {
@@ -25,6 +26,7 @@ import {
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import {
   cancelStoredTurn,
+  InProcessSokoBotRuntime,
   inspectStoredSession,
   resetStoredSession,
   streamStoredEvents,
@@ -248,6 +250,17 @@ async function launch(sessionId: string, input: RuntimeTurnInput) {
  */
 export class SandboxSokoBotRuntime implements SokoBotRuntime {
   async createSession(input: RuntimeTurnInput): Promise<RuntimeTurnRef> {
+    // A guest turn gets no VM: no owner disk, shell, keys or setup commands.
+    const turn = await prisma.sokoBotTurn.findUnique({
+      where: { id: input.turnId },
+      select: {
+        askedByUserId: true,
+        sokoBot: { select: { userId: true } },
+        contextSnapshot: { select: { packet: true } },
+      },
+    });
+    if (!turn || isGuestTurn(turn))
+      return new InProcessSokoBotRuntime().createSession(input);
     const sessionId = input.sessionId ?? `sess_${randomUUID()}`;
     // The caller is answering a user; the VM starts in the background.
     waitUntil(runAsBackgroundWork(() => launch(sessionId, input)));

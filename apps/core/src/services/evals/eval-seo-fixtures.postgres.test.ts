@@ -199,7 +199,10 @@ async function turn(
           generatedAt: new Date(),
           schemaVersion: 1,
           hash: "seo-eval-persisted-regression",
-          packet: { memory: { version: 0 } },
+          packet: {
+            memory: { version: 0 },
+            trigger: { askedBy: { kind: "OWNER" } },
+          },
           byteSize: 0,
           tokenEstimate: 0,
           counts: {},

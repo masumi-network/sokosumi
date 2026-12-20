@@ -137,6 +137,11 @@ export interface AuthorizedSokoBotRuntime extends SokoBotActionContext {
   grant: SokoBotTurnGrantClaims;
   toolCallLimit: number;
   askedByKind?: SokoBotPacketAudience;
+  /**
+   * Someone other than a personal bot's owner asked (`isGuestTurn`): the grant
+   * holds only `SOKO_BOT_GUEST_CAPABILITIES` and nothing of the owner's is read.
+   */
+  guest?: true;
   reader: SokoBotTurnReader;
   reasoningEffort?: ReasoningEffort;
 }

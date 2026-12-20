@@ -7,6 +7,7 @@ import {
 import { loadSokoBotPersona } from "@/helpers/soko-bot-owner";
 import prisma from "@/lib/db/prisma";
 import { PRESET_VERSION } from "@/lib/soko-bot/classifier";
+import { guestContextPacket } from "@/lib/soko-bot/context-packet";
 import { ONBOARDING_TURN_PREFIX } from "@/services/cmo-cuso.service";
 import { resolveSokoBotVersion } from "@/services/soko-bot-version.service";
 import {
@@ -205,9 +206,13 @@ export async function getContext(
     authorizedAskedByKind: authorized.askedByKind ?? null,
     packetAskedByKind: packetAskedByKind(snapshot.packet),
   });
-  const visiblePacket = hideClarifyRoute
-    ? withoutClarifyTriggerRoute(snapshot.packet)
+  // A guest turn reads a guest packet, also one stored before guest packets.
+  const storedPacket = authorized.guest
+    ? guestContextPacket(snapshot.packet)
     : snapshot.packet;
+  const visiblePacket = hideClarifyRoute
+    ? withoutClarifyTriggerRoute(storedPacket)
+    : storedPacket;
   const occasions = turn
     ? skillOccasions(
         hideClarifyRoute && turn.route === "CLARIFY"

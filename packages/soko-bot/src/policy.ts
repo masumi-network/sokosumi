@@ -618,6 +618,29 @@ export const SOKO_BOT_BOT_TO_BOT_CAPABILITIES = [
 ] as const satisfies readonly SokoBotCapability[];
 
 /**
+ * What a guest turn may call: a turn someone other than a personal bot's owner
+ * asked. A guest turn is built without the owner's account, memory, disk,
+ * chats, Tasks or Jobs, so this is an allowlist: a tool missing here is denied,
+ * and a new tool is denied until someone adds it.
+ *
+ * - `list_calendar_events` answers with busy blocks and nothing else.
+ * - `refresh_context` returns the guest packet again.
+ * - `read_skill` reads the version's built-in skill text.
+ *
+ * No `update_plan`: a request's stored plan may hold an earlier owner-shaped
+ * turn's text, so a guest turn has no plan to read, write or replay.
+ */
+export const SOKO_BOT_GUEST_CAPABILITIES = [
+  "list_calendar_events",
+  "refresh_context",
+  "read_skill",
+] as const satisfies readonly SokoBotCapability[];
+
+export function isSokoBotGuestCapability(value: string): boolean {
+  return (SOKO_BOT_GUEST_CAPABILITIES as readonly string[]).includes(value);
+}
+
+/**
  * Everything a Preprod turn may use (owner decision of 2026-11-28): talk,
  * reads that change nothing, and hiring an Agent with its status and input.
  * Every other tool writes something shared or Mainnet-only that a rebuild of

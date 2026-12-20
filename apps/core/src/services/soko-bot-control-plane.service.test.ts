@@ -5,9 +5,9 @@ import {
   CMO_SOKO_BOT_VERSION_IDS,
   getSokoBotVersion,
   isSokoBotAnnouncementCapability,
+  isSokoBotGuestCapability,
   isSokoBotNewsletterCapability,
   SOKO_BOT_ANNOUNCEMENT_CAPABILITIES,
-  SOKO_BOT_BOT_TO_BOT_CAPABILITIES,
   SOKO_BOT_COMPETITOR_CAPABILITIES,
   SOKO_BOT_NEWSLETTER_CAPABILITIES,
   SOKO_BOT_ROUTE_CAPABILITIES,
@@ -4103,9 +4103,7 @@ describe("SokoBotControlPlane lifecycle", () => {
     expect(trace).toEqual(["tick 1", "caller settled", "tick 2", "tick 3"]);
   });
 
-  it("grants a teammate mention the route's tools, not a read-only ceiling", async () => {
-    // The turn runs as the owner, on the owner's accounts and credits; the
-    // packet still records who asked.
+  it("grants a teammate mention only the guest allowlist", async () => {
     botFindFirstMock.mockResolvedValue(adminBot());
     botFindUniqueMock.mockResolvedValue(adminBot());
     turnFindUniqueMock.mockResolvedValue(null);
@@ -4143,8 +4141,10 @@ describe("SokoBotControlPlane lifecycle", () => {
 
     const granted = turnCreateMock.mock.calls[0]?.[0]?.data
       ?.capabilityNames as string[];
-    expect(granted).toEqual(
-      expect.arrayContaining(["search_inbox", "list_files"]),
+    expect(granted).toContain("list_calendar_events");
+    // Everything else of the owner's stays the owner's.
+    expect(granted.filter((name) => !isSokoBotGuestCapability(name))).toEqual(
+      [],
     );
     // The packet's `actor` is the owner on every turn, so the asker's id has
     // to travel with the audience or the bot cannot tell who it is answering.
@@ -5117,7 +5117,7 @@ describe("SokoBotControlPlane lifecycle", () => {
     expect(turnCreateMock).not.toHaveBeenCalled();
   });
 
-  it("grants a bot-asked turn the ability to answer and nothing more", async () => {
+  it("grants another assistant asking a personal bot only the guest tools", async () => {
     botFindFirstMock.mockResolvedValue(adminBot());
     botFindUniqueMock.mockResolvedValue(adminBot());
     botFindUniqueOrThrowMock.mockResolvedValue({
@@ -5162,10 +5162,10 @@ describe("SokoBotControlPlane lifecycle", () => {
     });
 
     const data = turnCreateMock.mock.calls[0]?.[0]?.data;
-    // Without messaging tools it could be summoned but never reply, so a chain
-    // could never reach its second hop; v40's read_skill is read-only.
+    // Another assistant asking a personal bot is a guest, as a teammate is.
     expect(data?.capabilityNames).toEqual([
-      ...SOKO_BOT_BOT_TO_BOT_CAPABILITIES,
+      "list_calendar_events",
+      "refresh_context",
       "read_skill",
     ]);
     expect(data?.chainDepth).toBe(1);

@@ -1,16 +1,21 @@
 import { type Prisma } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
+  isSokoBotGuestCapability,
   isSokoBotPreprodCapability,
   type SokoBotCapability,
 } from "@sokosumi/soko-bot";
 import { getEnv } from "@/config/env";
 import {
+  isGuestTurn,
   sokoBotTurnAudience,
   sokoBotTurnReaderOf,
 } from "@/helpers/soko-bot-owner";
 import { sokoBotForTurnMember } from "@/helpers/soko-bot-turn-authority";
-import { sokoBotSharedScopeOf } from "@/helpers/task-visibility";
+import {
+  sokoBotSharedScopeOf,
+  sokoBotTurnReader,
+} from "@/helpers/task-visibility";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
@@ -149,9 +154,22 @@ export async function authorize(
   }
   const actingUserId = sokoBotActingUserId(turn);
   const meetingPrep = isStoredMeetingPrep(turn);
+  // Decided once per call; every reader of `authorized` follows it. A guest's
+  // grant is cut to the guest list whatever the row stored, so a grant from
+  // before this rule (or a wrong one) never reaches a tool, the shell or MCP.
+  const guest = isGuestTurn(turn);
   // An in-flight turn from before meeting prep lost its read tools can still have a stale grant.
   const grant = buildTurnGrant(
-    meetingPrep ? { ...turn, capabilityNames: [] } : turn,
+    meetingPrep
+      ? { ...turn, capabilityNames: [] }
+      : guest
+        ? {
+            ...turn,
+            capabilityNames: turn.capabilityNames.filter(
+              isSokoBotGuestCapability,
+            ),
+          }
+        : turn,
     input.sessionId,
   );
   // A Preprod turn runs only Preprod's tools, whatever its row was granted
@@ -273,6 +291,12 @@ export async function authorize(
   if (storedSessionId !== input.sessionId) {
     throw new SokoBotRuntimeAuthorizationError("Runtime session mismatch");
   }
+  // A guest is never the owner, whatever its packet says.
+  const askedByKind = guest
+    ? sokoBotTurnAudience(turn) === "ASSISTANT"
+      ? "ASSISTANT"
+      : "TEAMMATE"
+    : sokoBotTurnAudience(turn);
 
   return {
     scope,
@@ -281,8 +305,11 @@ export async function authorize(
     ...(turn.source === "CHAT" ? { ownerRequest: turn.userMessage } : {}),
     ...(meetingPrep ? { meetingPrep: true as const } : {}),
     toolCallLimit: sokoBotToolCallLimit(turn),
-    askedByKind: sokoBotTurnAudience(turn),
-    reader: sokoBotTurnReaderOf(turn),
+    askedByKind,
+    ...(guest ? { guest: true as const } : {}),
+    reader: guest
+      ? sokoBotTurnReader(actingUserId, askedByKind, null)
+      : sokoBotTurnReaderOf(turn),
     turn: {
       id: turn.id,
       sokoBotId: turn.sokoBotId,

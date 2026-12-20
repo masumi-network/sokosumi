@@ -40,6 +40,14 @@ vi.mock("@/lib/db/prisma", () => {
   const client = {
     sokoBotTurn: {
       findFirst: sokoBotTurnFindFirstMock,
+      // The owner asked: a guest turn never reaches the VM.
+      findUnique: async () => ({
+        askedByUserId: null,
+        sokoBot: { userId: "user_1" },
+        contextSnapshot: {
+          packet: { trigger: { askedBy: { kind: "OWNER" } } },
+        },
+      }),
       findUniqueOrThrow: sokoBotTurnFindUniqueOrThrowMock,
     },
     sokoBotRuntimeEvent: {

@@ -47,6 +47,8 @@ vi.mock("@/services/soko-bot-runtime.service", async (importOriginal) => ({
       const pause = hooks.afterAuthorized;
       hooks.afterAuthorized = undefined;
       await pause?.();
+      // An owner's turn: the sandbox refuses a guest's.
+      return { guest: undefined };
     },
   },
 }));

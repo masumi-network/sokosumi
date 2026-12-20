@@ -206,7 +206,37 @@ export class SokoBotTurnsSyncService {
     // stay active for good: each ends as a reset one does (#8659).
     if (!isPreprodOn() && input.shouldContinue())
       result.expired += await this.endSwitchedOffPreprodTurns(scope);
+    if (input.shouldContinue())
+      result.expired += await this.endPreCutoverGuestTurns(scope);
     return result;
+  }
+
+  /**
+   * A guest turn started before guest turns ran in Core may still run in a
+   * VM that never calls back: it is stopped and ended here (item 735).
+   * shortcut: reads up to a batch of active teammate-asked turns every sweep;
+   * delete once no pre-cutover turn can be active (its 6 h deadline after deploy).
+   */
+  private async endPreCutoverGuestTurns(
+    scope: Prisma.SokoBotTurnWhereInput,
+  ): Promise<number> {
+    const turns = await prisma.sokoBotTurn.findMany({
+      where: {
+        ...scope,
+        askedByUserId: { not: null },
+        status: { in: [...ACTIVE_TURN_STATUSES] },
+      },
+      select: { id: true },
+      // Pre-cutover turns are the oldest active ones.
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: BATCH_SIZE,
+    });
+    const outcomes = await Promise.allSettled(
+      turns.map(({ id }) => sokoBotControlPlane.endPreCutoverGuestTurn(id)),
+    );
+    return outcomes.filter(
+      (outcome) => outcome.status === "fulfilled" && outcome.value,
+    ).length;
   }
 
   private async endSwitchedOffPreprodTurns(

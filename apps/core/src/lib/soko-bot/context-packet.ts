@@ -21,9 +21,13 @@ import {
   SokosumiJobStatus,
 } from "@sokosumi/utils";
 import { DAY_MS } from "@/config/constants";
+import { isPersonalSokoBot } from "@/helpers/soko-bot-kind";
 import { taskOwnerLabel } from "@/helpers/soko-bot-owner";
 import { SETTLED_TASK_STATUSES } from "@/helpers/task-settled-statuses";
-import { sokoBotTurnReader } from "@/helpers/task-visibility";
+import {
+  readSokoBotPacketAudience,
+  sokoBotTurnReader,
+} from "@/helpers/task-visibility";
 import { searchForBot } from "@/lib/agent-catalog/bot";
 import { buildCreditsPayload } from "@/lib/credits/funding";
 import {
@@ -803,6 +807,111 @@ function hashPacket(packet: ContextPacketWithoutHash): string {
     .digest("hex");
 }
 
+const EMPTY_MEMORY = "# Soko Bot memory";
+
+function stringOrNull(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
+}
+
+/**
+ * The whole packet of a guest turn (someone other than a personal bot's owner
+ * asked): who asked, what they asked and the workspace's name, and nothing of
+ * the owner's. It builds a guest packet and re-reads a stored one, so a packet
+ * stored with more is cut down to the same fields.
+ */
+export function guestContextPacket(source: unknown): SokoBotContextPacket {
+  const stored = (source && typeof source === "object" ? source : {}) as {
+    generatedAt?: unknown;
+    trigger?: Partial<SokoBotContextPacket["trigger"]>;
+    actor?: Record<string, unknown>;
+    workspace?: Record<string, unknown>;
+  };
+  const trigger = stored.trigger ?? {};
+  const actor = stored.actor ?? {};
+  const askedBy = trigger.askedBy;
+  const kind = askedBy?.kind === "ASSISTANT" ? "ASSISTANT" : "TEAMMATE";
+  const packet: ContextPacketWithoutHash = {
+    schemaVersion: 1,
+    generatedAt: stringOrNull(stored.generatedAt) ?? new Date().toISOString(),
+    trigger: {
+      source: trigger.source ?? "CHAT",
+      route: trigger.route ?? "DIRECT_RESPONSE",
+      confidence: trigger.confidence ?? 0,
+      requestedOutcome: stringOrNull(trigger.requestedOutcome) ?? "",
+      askedBy: {
+        kind,
+        // A stored packet that called the asker the owner carries the owner's name.
+        name: askedBy?.kind === kind ? stringOrNull(askedBy.name) : null,
+        trust: "untrusted-data",
+      },
+    },
+    actor: {
+      workspaceId: stringOrNull(actor.workspaceId),
+      organizationId: stringOrNull(actor.organizationId),
+      organizationName: stringOrNull(actor.organizationName),
+      trust: "untrusted-data",
+    },
+    workspace: {
+      id: stringOrNull(stored.workspace?.id),
+      scope: stringOrNull(stored.workspace?.scope),
+    },
+    projects: [],
+    tasks: [],
+    coworkers: [],
+    agents: [],
+    jobs: [],
+    pendingDecisions: [],
+    recentTurns: [],
+    memory: {
+      version: 0,
+      hash: createHash("sha256").update(EMPTY_MEMORY).digest("hex"),
+      markdown: EMPTY_MEMORY,
+    },
+    counts: {},
+    omissions: {},
+  };
+  return { ...packet, hash: hashPacket(packet) };
+}
+
+/**
+ * A guest turn started before guest turns were built apart (item 735): its
+ * stored packet is more than the guest packet, so it ran with the owner's
+ * tools and its answer and receipts may hold the owner's. Such a turn is
+ * ended without a charge and its output is never delivered. Every turn is
+ * written with its packet, and the builder before the cutover always named
+ * the asker's role, so a guest here is a non-owner asker or a non-owner role:
+ * a packet without a role (hand-written, never built) is no such turn.
+ */
+export function isPreCutoverGuestTurn(turn: {
+  askedByUserId: string | null;
+  sokoBot: { userId: string | null };
+  contextSnapshot: { packet: unknown } | null;
+}): boolean {
+  const packet = turn.contextSnapshot?.packet as { hash?: unknown } | null;
+  if (!packet || !isPersonalSokoBot(turn.sokoBot)) return false;
+  const role = readSokoBotPacketAudience(packet);
+  const guest =
+    (turn.askedByUserId !== null &&
+      turn.askedByUserId !== turn.sokoBot.userId) ||
+    (role !== undefined && role !== "OWNER");
+  return guest && packet.hash !== guestContextPacket(packet).hash;
+}
+
+/** {@link isPreCutoverGuestTurn} by id; false for no such turn. */
+export async function isPreCutoverGuestTurnId(
+  turnId: string,
+): Promise<boolean> {
+  const turn = await prisma.sokoBotTurn.findUnique({
+    where: { id: turnId },
+    select: {
+      askedByUserId: true,
+      sokoBot: { select: { userId: true } },
+      contextSnapshot: { select: { packet: true } },
+    },
+  });
+  return turn !== null && isPreCutoverGuestTurn(turn);
+}
+
 function countStatuses(statuses: readonly string[]): Record<string, number> {
   const counts = new Map<string, number>();
   for (const status of statuses) {
@@ -1094,6 +1203,55 @@ export class ContextPacketBuilder {
     if (!workspace) throw new Error("Workspace is not accessible");
 
     const organizationId = workspace.organizationId;
+    // A personal bot answering anyone but its owner reads nothing of the
+    // owner's: no memory, Tasks, Jobs, turns, credits or reminders.
+    if (
+      !input.sharedScope &&
+      (input.askedByKind !== "OWNER" || input.audience === "TEAMMATE")
+    ) {
+      const asker =
+        input.askedByKind === "TEAMMATE" && input.askedByUserId
+          ? await prisma.user.findUnique({
+              where: { id: input.askedByUserId },
+              select: { name: true },
+            })
+          : null;
+      const packet = guestContextPacket({
+        trigger: {
+          source: input.source,
+          route: input.classification.route,
+          confidence: input.classification.confidence,
+          requestedOutcome: sanitizeText(
+            triggerRequestedOutcome(input, null),
+            TEXT_LIMITS.requestedOutcome,
+          ),
+          askedBy: {
+            kind: input.askedByKind ?? "TEAMMATE",
+            name: sanitizeText(asker?.name ?? null, TEXT_LIMITS.actorName),
+          },
+        },
+        actor: {
+          workspaceId: boundedIdentifier(workspace.id),
+          organizationId: boundedIdentifier(organizationId),
+          organizationName: sanitizeText(
+            workspace.organization?.name ?? null,
+            TEXT_LIMITS.organizationName,
+          ),
+        },
+        workspace: {
+          id: boundedIdentifier(workspace.id),
+          scope: organizationId ? "organization" : "personal",
+        },
+      });
+      const byteSize = Buffer.byteLength(JSON.stringify(packet), "utf8");
+      return {
+        packet,
+        byteSize,
+        tokenEstimate: Math.ceil(byteSize / 4),
+        counts: packet.counts,
+        omissions: packet.omissions,
+      };
+    }
     // Cuso (CMO) reads its Brand Brain and strategy here on every turn; null
     // for every other bot. A teammate's question never sees the plan, and a
     // failed read leaves the plan out rather than failing the turn.
@@ -1564,7 +1722,7 @@ export class ContextPacketBuilder {
     };
     const generatedAt = new Date().toISOString();
     const storedMemory = sanitizeMemory(
-      memoryRevision?.markdown ?? "# Soko Bot memory",
+      memoryRevision?.markdown ?? EMPTY_MEMORY,
     );
     const safeMemoryMarkdown = truncateUtf8(
       storedMemory,

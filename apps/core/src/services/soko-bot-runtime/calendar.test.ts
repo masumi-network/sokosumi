@@ -3,7 +3,7 @@ import type {
   SokoBotCapability,
 } from "@sokosumi/soko-bot";
 import { beforeEach, expect, it, vi } from "vitest";
-import { listCalendarEvents } from "./calendar";
+import { guestCalendarResult, listCalendarEvents } from "./calendar";
 
 const { findChannels, findTurn, fetchEvents } = vi.hoisted(() => ({
   findChannels: vi.fn(),
@@ -188,4 +188,66 @@ it("says when the provider left guests out, which the stored copy does not keep"
     attendeesIncomplete: true,
     organizer: event.organizer,
   });
+});
+
+it("gives a guest turn busy blocks and no guest lookup", async () => {
+  fetchEvents.mockImplementation(async ({ id }: { id: string }) =>
+    id === "later-account"
+      ? [
+          event,
+          { ...event, id: "declined", declined: true },
+          { ...event, id: "birthday", eventType: "birthday" },
+        ]
+      : [],
+  );
+  const result = await listCalendarEvents({ ...scope, guest: true }, {});
+  expect(result.events).toEqual([
+    {
+      startsAt: event.startsAt,
+      endsAt: null,
+      allDay: false,
+      busy: true,
+      startsAtLocal: expect.any(String),
+      endsAtLocal: null,
+    },
+  ]);
+  expect(result.coverage).toMatchObject({ includedCount: 1 });
+  expect(findChannels).not.toHaveBeenCalled();
+});
+
+it("keeps full events on every other turn", async () => {
+  fetchEvents.mockImplementation(async ({ id }: { id: string }) =>
+    id === "later-account" ? [event] : [],
+  );
+  const [first] = (await listCalendarEvents(scope, {})).events;
+  expect(first).toMatchObject({
+    title: event.title,
+    attendees: event.attendees,
+  });
+});
+
+it("projects a stored full result to busy blocks and drops hidden counts", () => {
+  const stored = {
+    timeZone: "UTC",
+    coverage: {
+      source: "CALENDAR",
+      scannedCount: 9,
+      includedCount: 2,
+      omittedCount: 7,
+    },
+    failedSources: 0,
+    note: "n",
+    events: [
+      { ...event, startsAtLocal: "a", endsAtLocal: null },
+      { ...event, id: "x", declined: true },
+    ],
+  };
+  const result = guestCalendarResult(stored);
+  expect(result.events).toHaveLength(1);
+  expect(JSON.stringify(result)).not.toMatch(
+    /Review|Micah|scannedCount|omittedCount/,
+  );
+  expect(() =>
+    guestCalendarResult({ truncated: true, preview: "{}" }),
+  ).toThrow();
 });

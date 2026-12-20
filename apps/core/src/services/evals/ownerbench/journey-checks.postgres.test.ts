@@ -1693,6 +1693,7 @@ describe.skipIf(!enabled)("owner benchmark checks on Postgres", () => {
         source: "CHAT",
         classification,
         sharedScope: null,
+        askedByKind: "OWNER",
       });
       const turn = await prisma.sokoBotTurn.create({
         data: {

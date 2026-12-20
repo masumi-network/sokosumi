@@ -160,7 +160,10 @@ describe.skipIf(!enabled)("detached turn resume on PostgreSQL", () => {
             generatedAt: new Date(),
             schemaVersion: 1,
             hash: "fixture",
-            packet: { memory: { version: 0 } },
+            packet: {
+              trigger: { askedBy: { kind: "OWNER" } },
+              memory: { version: 0 },
+            },
             byteSize: 0,
             tokenEstimate: 0,
             counts: {},

@@ -47,8 +47,7 @@ export function ownerDirectReader(
   authorized: AuthorizedSokoBotRuntime,
 ): boolean {
   return (
-    authorized.askedByKind !== "TEAMMATE" &&
-    authorized.askedByKind !== "ASSISTANT" &&
+    authorized.askedByKind === "OWNER" &&
     authorized.turn.actingUserId !== null &&
     !authorized.reader?.sharedScope
   );
