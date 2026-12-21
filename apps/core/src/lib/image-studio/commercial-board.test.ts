@@ -11,6 +11,7 @@ import {
   nextTake,
   retryFailedShot,
   storySchema,
+  withStandIns,
 } from "./commercial-board";
 
 it.each([15, 30] as const)(
@@ -86,6 +87,8 @@ it("keeps the same hero across takes, allows one retake per shot, and stops when
     processing: false,
   };
   expect(hero.prompt).toContain(story.person);
+  // An accepted hero leaves its frame for the payoff to animate.
+  film.reference = "hero.png";
   expect(advanceFilm(film)?.name).toBe("obstacle");
   film.takes[1]!.defect = "tape must turn";
   expect(advanceFilm(film)?.prompt).toContain("tape must turn");
@@ -94,13 +97,80 @@ it("keeps the same hero across takes, allows one retake per shot, and stops when
   expect(payoff.prompt).toContain(story.person);
   expect(advanceFilm(film)).toBeNull();
   expect(filmCredits(film)).toBe(131);
-  // A different shot (payoff) can take its own single retake (2 total for 15s),
-  // while a second defect on payoff hits the per-shot retake limit.
+  // A different shot (payoff) can take its own single retake (2 total for 15s);
+  // a second defect on payoff skips it, and the film still finishes.
   payoff.defect = "another fault";
   const payoffRetake = advanceFilm(film)!;
   expect(payoffRetake.name).toBe("payoff");
   payoffRetake.defect = "still wrong";
-  expect(() => advanceFilm(film)).toThrow("retake limit");
+  expect(advanceFilm(film)).toBeNull();
+});
+it("skips a shot that fails its retake and moves on, shooting the payoff from words without the hero", () => {
+  const brief = briefSchema.parse({
+    prompt: "restore family recordings",
+    durationSeconds: 30,
+  });
+  const story = storySchema.parse({
+    person: "mother",
+    unfinishedJob: "a broken tape",
+    obstacle: "hiss",
+    result: "a laugh",
+    motif: "tape",
+    proof: "restore",
+    hook: "Can you hear her?",
+    narration: "Hear her laugh again.",
+    cta: "Restore your tape",
+    languageCode: "en",
+    continuity: "warm amber studio",
+    music: "quiet piano",
+    actions: {
+      hero: "she listens",
+      obstacle: "tape turns",
+      detail: "vinyl",
+      payoff: "she laughs back",
+    },
+  });
+  const film: Film = {
+    brief,
+    story,
+    preview: "board",
+    colors: [],
+    planningTokens: 100,
+    takes: [{ ...nextTake(brief, story, "hero"), defect: "overlay" }],
+    processing: false,
+  };
+  const retake = advanceFilm(film)!;
+  expect(retake.name).toBe("hero");
+  retake.defect = "overlay again";
+  expect(advanceFilm(film)?.name).toBe("obstacle");
+  film.takes.at(-1)!.path = "obstacle.mp4";
+  const detail = advanceFilm(film)!;
+  expect(detail.name).toBe("detail");
+  detail.defect = "frozen action";
+  // The film's third and last retake.
+  const detailRetake = advanceFilm(film)!;
+  expect(detailRetake.name).toBe("detail");
+  detailRetake.defect = "frozen action";
+  const payoff = advanceFilm(film)!;
+  expect(payoff.name).toBe("payoff");
+  expect(payoff.model).toContain("text-to-video");
+  expect(filmCredits(film)).toBeLessThanOrEqual(creditsPerCommercialVideo(30));
+  payoff.path = "payoff.mp4";
+  expect(advanceFilm(film)).toBeNull();
+});
+it("fills a skipped shot with an accepted take that is not beside it in the edit", () => {
+  expect(withStandIns(30, { hero: "h", obstacle: "o", payoff: "p" })).toEqual({
+    hero: "h",
+    obstacle: "o",
+    detail: "h",
+    payoff: "p",
+  });
+  expect(withStandIns(15, { obstacle: "o", payoff: "p" })).toEqual({
+    hero: "p",
+    obstacle: "o",
+    payoff: "p",
+  });
+  expect(withStandIns(15, {})).toEqual({});
 });
 it("sends a shot the provider failed again once, as the same take and at no extra credits", () => {
   const brief = briefSchema.parse({ prompt: "restore family recordings" });

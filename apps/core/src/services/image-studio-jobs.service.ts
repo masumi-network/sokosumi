@@ -122,6 +122,7 @@ import {
   nextTake,
   retryFailedShot,
   type Story,
+  withStandIns,
 } from "@/lib/image-studio/commercial-board";
 import type { CommercialRenderStage } from "@/lib/image-studio/commercial-edit";
 import {
@@ -3852,6 +3853,8 @@ async function commercialShotInput(film: Film, take: Film["takes"][number]) {
   const shot = commercialShots(film.brief.durationSeconds).find(
     (s) => s.name === take.name,
   )!;
+  // A payoff without the hero's frame is shot from words, on the take's own model.
+  const model = findVideoModelForEndpoint(take.model) ?? shot.model;
   const imageUrl =
     take.name === "payoff" && film.reference
       ? await uploadReference({
@@ -3860,7 +3863,7 @@ async function commercialShotInput(film: Film, take: Film["takes"][number]) {
           fileName: "hero.png",
         })
       : null;
-  return buildFalVideoInput(shot.model, {
+  return buildFalVideoInput(model, {
     prompt: take.prompt,
     settings: { ...shot.settings, aspectRatio: film.brief.aspectRatio },
     imageUrl,
@@ -4288,14 +4291,15 @@ async function finishCommercial(
     convertCreditsToCents(filmCredits(film)) > (job.chargedCents ?? 0n)
   )
     throw new Error("Incomplete commercial");
-  const footage: Partial<Record<Film["takes"][number]["name"], Uint8Array>> =
-    {};
+  let footage: Partial<Record<Film["takes"][number]["name"], Uint8Array>> = {};
   for (const take of film.takes)
     if (take.path)
       footage[take.name] = await readAssetBytes(
         take.path,
         LIMITS.IMAGE_STUDIO_MAX_VIDEO_BYTES,
       );
+  // A shot skipped after its retakes plays another accepted take.
+  footage = withStandIns(film.brief.durationSeconds, footage);
   if (film.launch && launch) {
     const launched = await cutLaunchFilm(job, film.launch, launch, {
       seconds: film.brief.durationSeconds,
@@ -5050,7 +5054,6 @@ const COMMERCIAL_ERROR_CODES = new Map<string, string>([
   ["Unsupported or overlong commercial copy", "copy_validation"],
   ["Missing commercial product proof", "missing_product_proof"],
   ["The narration leaves no room for the payoff", "narration_too_long"],
-  ["Commercial retake limit reached", "retake_limit"],
   ["Commercial exceeds original quote", "exceeds_original_quote"],
   ["Commercial exceeds quote", "exceeds_quote"],
   ["Commercial request refused", "request_refused"],
