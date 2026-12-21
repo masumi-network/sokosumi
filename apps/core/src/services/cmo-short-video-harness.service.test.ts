@@ -933,6 +933,48 @@ describe("cmo-short-video-harness.service", () => {
     );
   });
 
+  it("refuses a presenter cut inside a phrase before any clip is ordered", async () => {
+    const { input, draft } = await shortVideoFixture();
+    draft.beats[0] = { kind: "talking_character_clip", durationSec: 2.84 };
+    draft.beats[1] = { ...draft.beats[1]!, durationSec: 4.5 };
+    const prepare = vi.fn();
+    let error: string | undefined;
+    agentGenerateMock.mockImplementationOnce(async (cfg) => {
+      await cfg.tools.draft_video_script.execute(draft);
+      ({ error } = (await cfg.tools.render_short_video.execute({
+        review: "Cut",
+      })) as { error?: string });
+    });
+    await runShortVideoPieceHarness({
+      ...input,
+      brandCharacter: {
+        id: "mara",
+        name: "Mara",
+        role: "Founder",
+        vibe: "Direct",
+        voice: "Mara",
+        portraitPng: await tinyPng("#f4dabb"),
+      },
+      prepareVoiceover: async () => ({
+        ...narration,
+        wordTimings: [
+          { word: "No", start: 0.2, end: 1.4 },
+          { word: "brief.", start: 1.5, end: 2.2 },
+          { word: "The", start: 2.34, end: 2.6 },
+          { word: "plan", start: 2.62, end: 3.3 },
+          { word: "works", start: 3.32, end: 9 },
+        ],
+      }),
+      prepareAudioAndCharacter: prepare,
+    }).catch(() => undefined);
+    expect(error).toContain(
+      "The cut after Beat 1 falls at 2.84s, inside a spoken phrase",
+    );
+    expect(error).toContain("2.3s");
+    expect(prepare).not.toHaveBeenCalled();
+    expect(renderShortVideoBeatsMock).not.toHaveBeenCalled();
+  });
+
   it("orders lip-sync clips for the lengths the film is cut to", async () => {
     const { input, draft } = await shortVideoFixture();
     draft.beats[draft.beats.length - 1] = {

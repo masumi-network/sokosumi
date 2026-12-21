@@ -269,19 +269,39 @@ export function refuseHeyGenClips(
   });
 }
 
-/** Seconds of picture in a clip; its header also counts a longer sound track. */
-async function pictureSeconds(mp4: Buffer): Promise<number | null> {
+/**
+ * Seconds of picture in a clip. The clip's own header also counts a longer
+ * sound track, so the picture is copied out alone and its header read. Every
+ * clip measured in production with ffmpeg's frame count read nothing
+ * (2026-12-21); the header's `Duration:` line is printed by every version.
+ */
+export async function pictureSeconds(mp4: Buffer): Promise<number | null> {
   const tmpDir = mkdtempSync(path.join(os.tmpdir(), "cmo-sv-clip-"));
   try {
     writeFileSync(path.join(tmpDir, "clip.mp4"), mp4);
-    const log = await readFfmpegLog(
-      ["-i", "clip.mp4", "-map", "0:v:0", "-c", "copy", "-f", "null", "-"],
-      { cwd: tmpDir, timeoutMs: 10_000 },
+    const options = { cwd: tmpDir, timeoutMs: 10_000 };
+    await runFfmpeg(
+      ["-i", "clip.mp4", "-map", "0:v:0", "-c", "copy", "picture.mp4"],
+      options,
     );
-    const frames = Number(log.match(/frame=\s*(\d+)/)?.[1]);
-    const fps = Number(log.match(/Video:[^\n]*?([\d.]+) fps/)?.[1]);
-    return frames > 0 && fps > 0 ? Number((frames / fps).toFixed(2)) : null;
-  } catch {
+    const log = await readFfmpegLog(
+      ["-i", "picture.mp4", "-c", "copy", "-f", "null", "-"],
+      options,
+    );
+    const [, h, m, s] =
+      log.match(/Duration: (\d+):(\d{2}):(\d{2}(?:\.\d+)?)/) ?? [];
+    if (s === undefined) throw new Error("ffmpeg reported no duration");
+    return Number((Number(h) * 3600 + Number(m) * 60 + Number(s)).toFixed(2));
+  } catch (error) {
+    emitCoreWarning(
+      { operation: "cmo_short_video_audio.heygen_clip_unmeasured" },
+      {
+        message: "Could not measure a HeyGen lip-sync clip",
+        why: "ffmpeg could not copy or read the clip's picture",
+        fix: "The clip is used unmeasured; a short clip then goes unreported.",
+      },
+      { failure: messageSafeErrorFields(error) },
+    );
     return null;
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });

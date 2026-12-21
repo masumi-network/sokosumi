@@ -282,7 +282,7 @@ describe("cmo-short-video-audio.service", () => {
         writeFileSync(args.at(-1)!, "slice");
       });
       readFfmpegLogMock.mockResolvedValue(
-        "Stream #0:0: Video: h264, 25 fps, 25 tbr\nframe=   50 fps=0.0",
+        "  Duration: 00:00:02.00, start: 0.000000, bitrate: 99 kb/s",
       );
       uploadReferenceMock.mockResolvedValue("https://fal.media/ref");
       submitToQueueMock
