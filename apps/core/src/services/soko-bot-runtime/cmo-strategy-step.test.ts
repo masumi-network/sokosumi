@@ -877,6 +877,29 @@ describe("the repair loop keeps what was tried apart from what was saved", () =>
     },
   );
 
+  it("says a repeated repair sentence once and drops notes that are not text", async () => {
+    const { end, saves } = await run({
+      part: "patch",
+      first: answer(
+        { summary: "All Discords", changes: "Now all" as never },
+        "It targets all servers.",
+      ),
+      outcomes: [
+        { versionId: null, problems: ["changes: expected array"] },
+        { versionId: "v2", problems: ["a pillar has no entry"] },
+        { versionId: "v2", problems: [] },
+      ],
+      repairs: [
+        answer({ changes: ["For all servers."] }, "Each pillar has a post."),
+        answer({ goals: ["Trials"] }, "Each pillar has a post."),
+      ],
+    });
+    expect(end).toMatchObject({
+      toOwner: "It targets all servers. Each pillar has a post.",
+    });
+    expect(saves.at(-1)?.strategy.changes).toEqual(["For all servers."]);
+  });
+
   it("fails when nothing was ever saved", async () => {
     const { end } = await run({
       part: "all",
