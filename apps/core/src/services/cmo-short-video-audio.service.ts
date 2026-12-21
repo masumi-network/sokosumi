@@ -69,7 +69,7 @@ import { readStoredAssetBytes } from "@/services/image-studio-assets.service";
 const MAX_BRAND_VIDEO_BYTES = 25 * 1024 * 1024;
 const MAX_BRAND_VIDEOS_PER_REEL = 2;
 const HEYGEN_POLL_INTERVAL_MS = 3_000;
-const HEYGEN_CLIP_TIMEOUT_MS = 110_000;
+const HEYGEN_CLIP_TIMEOUT_MS = 240_000;
 const LYRIA_MUSIC_COST_USD = TALKING_VIDEO_PRICE.musicUsd;
 const LYRIA_MUSIC_TIMEOUT_MS = 45_000;
 /**
@@ -148,39 +148,52 @@ export async function sliceAudioWindowMp3(
   }
 }
 
+type MissingClipReason =
+  | "aborted"
+  | "empty"
+  | "failed"
+  | "not_found"
+  | "rejected"
+  | "timed_out"
+  | "uncertain";
+
 async function pollFalVideoQueueJob(
   endpoint: string,
   requestId: string,
   signal?: AbortSignal,
   timeoutMs = HEYGEN_CLIP_TIMEOUT_MS,
-): Promise<string | null> {
-  if (signal?.aborted) return null;
+): Promise<{ url: string } | { missing: MissingClipReason; detail?: string }> {
+  if (signal?.aborted) return { missing: "aborted" };
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (signal?.aborted) return null;
+    if (signal?.aborted) return { missing: "aborted" };
     try {
       await sleep(HEYGEN_POLL_INTERVAL_MS, undefined, { signal });
     } catch {
-      return null;
+      return { missing: "aborted" };
     }
     const status = await fetchQueueStatus({
       model: endpoint,
       requestId,
     });
-    if (status.kind === "error" || status.kind === "not_found") return null;
+    if (status.kind === "error")
+      return { missing: "failed", detail: status.message };
+    if (status.kind === "not_found") return { missing: "not_found" };
     if (status.kind === "completed") {
       const result = await fetchQueueResult({
         model: endpoint,
         requestId,
       });
-      if (result.kind === "error") return null;
+      if (result.kind === "error")
+        return { missing: "failed", detail: result.message };
       if (result.kind === "media") {
-        return result.media[0]?.url ?? null;
+        const url = result.media[0]?.url;
+        return url ? { url } : { missing: "empty" };
       }
       // Transient "pending" or "unreachable" after completion: keep polling until deadline.
     }
   }
-  return null;
+  return { missing: "timed_out" };
 }
 
 export interface HeyGenClip {
@@ -254,11 +267,29 @@ export async function generateShortVideoHeyGenClips(input: {
   const { windows } = planHeyGenClips(input);
   let costUsd = 0;
   let portraitUpload: Promise<string> | undefined;
+  const details = new Map<number, string>();
+  const warn = (beatIndex: number, reason: string, error?: unknown) =>
+    emitCoreWarning(
+      {
+        operation: "cmo_short_video_audio.heygen_clip",
+        beatIndex,
+        reason,
+        providerMessage: details.get(beatIndex)?.slice(0, 200),
+      },
+      {
+        message: "Skipped failed Brand Cast HeyGen lip-sync clip for beat",
+        why: "Audio slice, fal upload, or HeyGen render gave no clip",
+        fix: "HeyGen clip omitted for this beat; short video harness will retry or replace the beat.",
+      },
+      error === undefined
+        ? undefined
+        : { failure: messageSafeErrorFields(error) },
+    );
   await Promise.all(
     [...windows].map(async ([key, { beatIndices, safeStart, sliceDur }]) => {
       if (input.signal?.aborted) return;
       const primaryBeatIndex = beatIndices[0]!;
-      try {
+      const clipOrReason = async (): Promise<Buffer | MissingClipReason> => {
         let clip = input.clipCache.get(key);
         if (!clip) {
           portraitUpload ??= uploadReference({
@@ -277,27 +308,32 @@ export async function generateShortVideoHeyGenClips(input: {
             contentType: "audio/mpeg",
             fileName: `beat-${primaryBeatIndex}-vo.mp3`,
           });
-          if (input.signal?.aborted) return;
+          if (input.signal?.aborted) return "aborted";
           const submitted = await submitToQueue({
             model: model.endpoint,
             input: buildTalkingVideoInput({ imageUrl, audioUrl }),
             webhookUrl: null,
           });
-          if (submitted.kind === "rejected") return;
+          if (submitted.kind === "rejected") return "rejected";
           clip = {
             requestId: submitted.kind === "queued" ? submitted.requestId : null,
           };
           input.clipCache.set(key, clip);
         }
-        if (!clip.requestId) return;
+        if (!clip.requestId) return "uncertain";
         if (!clip.url) {
-          const url = await pollFalVideoQueueJob(
+          const polled = await pollFalVideoQueueJob(
             model.endpoint,
             clip.requestId,
             input.signal,
           );
-          if (!url) return;
-          clip.url = url;
+          if ("missing" in polled) {
+            // Only a job fal reports as failed is over and safe to order again.
+            if (polled.missing === "failed") input.clipCache.delete(key);
+            if (polled.detail) details.set(primaryBeatIndex, polled.detail);
+            return polled.missing;
+          }
+          clip.url = polled.url;
           clip.costUsd = heyGenCostUsd(sliceDur);
           costUsd += clip.costUsd;
         }
@@ -307,23 +343,24 @@ export async function generateShortVideoHeyGenClips(input: {
             60_000_000,
             "video/mp4",
           );
-          if (!bytes.byteLength) return;
+          if (!bytes.byteLength) return "empty";
           clip.bytes = Buffer.from(bytes);
         }
-        for (const beatIndex of beatIndices) clips.set(beatIndex, clip.bytes);
+        return clip.bytes;
+      };
+      try {
+        let clip = await clipOrReason();
+        if (clip === "failed" && !input.signal?.aborted) {
+          warn(primaryBeatIndex, "failed_once");
+          clip = await clipOrReason();
+        }
+        if (typeof clip === "string") {
+          warn(primaryBeatIndex, clip);
+          return;
+        }
+        for (const beatIndex of beatIndices) clips.set(beatIndex, clip);
       } catch (error) {
-        emitCoreWarning(
-          {
-            operation: "cmo_short_video_audio.heygen_clip",
-            beatIndex: primaryBeatIndex,
-          },
-          {
-            message: "Skipped failed Brand Cast HeyGen lip-sync clip for beat",
-            why: "Audio slice, fal upload, or HeyGen render threw",
-            fix: "HeyGen clip omitted for this beat; short video harness will retry or replace the beat.",
-          },
-          { failure: messageSafeErrorFields(error) },
-        );
+        warn(primaryBeatIndex, "threw", error);
       }
     }),
   );
@@ -552,18 +589,18 @@ async function ensureMusicBed(
         webhookUrl: null,
       });
       if (submitted.kind !== "queued") return null;
-      const audioUrl = await pollFalVideoQueueJob(
+      const polled = await pollFalVideoQueueJob(
         TALKING_VIDEO_MUSIC_ENDPOINT,
         submitted.requestId,
         taskSignal,
         LYRIA_MUSIC_TIMEOUT_MS,
       );
-      if (!audioUrl) return null;
+      if ("missing" in polled) return null;
       // Record provider cost right after Lyria2 generation + download succeed so
       // a Blob cache write failure never drops provider spend accounting.
       costUsd = LYRIA_MUSIC_COST_USD;
       const { bytes, contentType } = await downloadMedia(
-        audioUrl,
+        polled.url,
         MAX_BRAND_MUSIC_BYTES,
         "audio/wav",
       );

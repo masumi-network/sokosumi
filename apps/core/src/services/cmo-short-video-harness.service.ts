@@ -1024,7 +1024,7 @@ async function runShortVideoWithRenderer(
       (input.brandCharacter?.portraitPng?.byteLength &&
         input.prepareAudioAndCharacter),
   );
-  const closing: ShortVideoClosing =
+  let closing: ShortVideoClosing =
     (input.closing === "presenter" && canUseTalkingCharacter) ||
     (input.closing === "product" && portraitSiteAssets.size > 0)
       ? input.closing
@@ -1789,8 +1789,19 @@ async function runShortVideoWithRenderer(
               )
               .map(({ beatIndex }) => `Beat ${beatIndex + 1}`)
               .join(", ");
+            // The presenter cannot close a video without a clip to close on.
+            const lastBeat = renderScript.beats.length - 1;
+            const closingLost =
+              closing === "presenter" &&
+              talkingWindows.some(
+                ({ beatIndex }) =>
+                  beatIndex === lastBeat &&
+                  !resolvedTalkingClips?.get(beatIndex)?.byteLength,
+              );
+            if (closingLost)
+              closing = portraitSiteAssets.size > 0 ? "product" : "card";
             return fail(
-              `Lip-sync video was unavailable for ${missing}. Replace those beats with ai_video_clip, website_video_clip, site_capture, or studio_scene instead of freezing the presenter in a still photo.`,
+              `Lip-sync video was unavailable for ${missing}. ${closingLost ? `This Reel now closes ${SHORT_VIDEO_CLOSING_NAMES[closing]}: make the last beat a ${SHORT_VIDEO_CLOSING_KINDS[closing]}. ` : ""}Replace ${closingLost ? "any other missing beat" : "those beats"} with ai_video_clip, website_video_clip, site_capture, or studio_scene instead of freezing the presenter in a still photo.`,
             );
           }
 
@@ -2337,6 +2348,10 @@ async function runShortVideoWithRenderer(
       };
     },
     onStepEnd: (stepResult) => {
+      const invalid = stepResult.toolCalls?.find((call) => call.invalid);
+      // The error quotes the whole answer first and says what is wrong last.
+      if (invalid)
+        fail(`${invalid.toolName}: ${String(invalid.error).slice(-300)}`);
       timeline.push(
         `${(stepResult.toolCalls ?? []).map((call) => call.toolName).join("+") || "text"} ${Math.round((performance.now() - stepStartedAt) / 1000)}s`,
       );

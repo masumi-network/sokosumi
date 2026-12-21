@@ -822,6 +822,75 @@ describe("cmo-short-video-harness.service", () => {
     ).toEqual(clips);
   });
 
+  it("lets a video close without the presenter once the closing clip failed", async () => {
+    const { input, draft } = await shortVideoFixture();
+    const portraitPng = await tinyPng("#f4dabb");
+    const card = draft.beats.at(-1)!;
+    draft.beats[draft.beats.length - 1] = {
+      kind: "talking_character_clip",
+      durationSec: 3,
+    };
+    const last = draft.beats.length;
+    agentGenerateMock.mockImplementationOnce(async (cfg) => {
+      await cfg.tools.draft_video_script.execute(draft);
+      const lost = (await cfg.tools.render_short_video.execute({
+        review: "First cut",
+      })) as { error?: string };
+      expect(lost.error).toContain(`Beat ${last}`);
+      expect(lost.error).toContain(
+        "This Reel now closes on a branded card: make the last beat a html_card.",
+      );
+      const cut = (await cfg.tools.render_short_video.execute({
+        beats: [...draft.beats.slice(0, -1), card],
+        review: "Close on the card",
+      })) as { error?: string };
+      expect(cut.error).toBeUndefined();
+      await cfg.tools.inspect_visual.execute({ render: "cut-1.mp4" });
+      await cfg.tools.finalize_video.execute({
+        rationale: "Clean",
+        review: "Ready",
+      });
+    });
+    const result = await runShortVideoPieceHarness({
+      ...input,
+      closing: "presenter",
+      brandCharacter: {
+        id: "mara",
+        name: "Mara",
+        role: "Founder",
+        vibe: "Direct",
+        voice: "Mara",
+        portraitPng,
+      },
+      prepareAudioAndCharacter: vi
+        .fn()
+        .mockResolvedValue({ talkingCharacterClips: new Map() }),
+    });
+    expect(result.closing).toBe("card");
+  });
+
+  it("tells the model why its tool call was invalid", async () => {
+    const { input } = await shortVideoFixture();
+    let state = "";
+    agentGenerateMock.mockImplementationOnce(async (cfg) => {
+      await cfg.prepareStep({ stepNumber: 0, steps: [] });
+      cfg.onStepEnd({
+        toolCalls: [
+          {
+            toolName: "render_short_video",
+            invalid: true,
+            error: new Error("beats.2.durationSec: expected number"),
+          },
+        ],
+      });
+      state = JSON.stringify(
+        await cfg.prepareStep({ stepNumber: 1, steps: [] }),
+      );
+    });
+    await expect(runShortVideoPieceHarness(input)).rejects.toThrow();
+    expect(state).toContain("beats.2.durationSec: expected number");
+  });
+
   it.each(["sync", "gemini", "claude"] as const)(
     "fails a cut with a %s p0 when there is no time to repair it",
     async (reviewer) => {
