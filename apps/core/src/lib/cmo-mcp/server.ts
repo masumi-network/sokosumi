@@ -1201,7 +1201,7 @@ export function createCmoMcpServer(
     {
       title: "Set monthly ad budget on the marketing strategy",
       description:
-        "Sets the owner's monthly paid-ads budget (0 leaves paid ads out) and asks Cuso to re-plan paid ads around it when needed.",
+        "Sets the owner's monthly budget for fully managed Google ads, in US dollars (0 leaves them out), and asks Cuso to re-plan paid ads around it when needed. The owner's own Meta ad account has a separate budget, set on the Ads page.",
       inputSchema: z.object({
         projectId: z.string().uuid(),
         monthly: z

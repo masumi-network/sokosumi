@@ -35,15 +35,26 @@ export function AdsPage({
     actions.loadAdCampaigns,
   );
   const drafts = generatedAds(overview).filter((entry) => !entry.adCampaign);
+  const metas =
+    loaded.value
+      ?.map(({ account }) => account)
+      .filter((account) => account.provider === "meta_ads") ?? [];
+  // Several accounts each carry their own budget: the cards below say it.
+  const meta = metas.length === 1 ? metas[0] : null;
+  const metaLine = !meta
+    ? ""
+    : meta.monthlyBudget
+      ? ` Meta budget of ${money(meta.monthlyBudget, meta.currency)} a month.`
+      : " No Meta budget set, so Meta ads will not launch.";
   return (
     <>
       <PageLead
         kicker="Advertising"
         title="Ads"
         line={
-          budget
+          (budget
             ? `Fully managed budget of ${money(budget, "USD")} a month.`
-            : "No fully managed ad budget approved."
+            : "No fully managed ad budget approved.") + metaLine
         }
       />
       <div className="page-body">

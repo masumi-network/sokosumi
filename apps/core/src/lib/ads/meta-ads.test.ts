@@ -301,16 +301,24 @@ describe("listMetaCampaigns", () => {
     expect(deleteSessionMock).toHaveBeenCalled();
   });
 
-  it("converts the budget with the currency's minor units", async () => {
+  // Meta's own offsets, not the currency's decimals: TWD and CRC count
+  // whole units though they have cents, BHD and JOD count hundredths though
+  // they have thousandths.
+  it.each([
+    ["JPY", 5000],
+    ["TWD", 5000],
+    ["CRC", 5000],
+    ["HUF", 5000],
+    ["BHD", 50],
+    ["JOD", 50],
+    ["EUR", 50],
+  ])("converts a %s budget with Meta's units", async (currency, expected) => {
     mockTools(
-      { data: [{ id: "10", name: "Yen", daily_budget: "5000" }] },
+      { data: [{ id: "10", name: "Budget", daily_budget: "5000" }] },
       { data: [] },
     );
-    const [campaign] = await listMetaCampaigns({
-      ...campaignInput,
-      currency: "JPY",
-    });
-    expect(campaign?.dailyBudget).toBe(5000);
+    const [campaign] = await listMetaCampaigns({ ...campaignInput, currency });
+    expect(campaign?.dailyBudget).toBe(expected);
   });
 
   it.each([null, {}, { unexpected: true }])(
