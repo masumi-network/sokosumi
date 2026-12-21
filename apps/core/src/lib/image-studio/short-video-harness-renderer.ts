@@ -271,6 +271,18 @@ function phraseCuts(words: readonly SpokenWord[]) {
   });
 }
 
+/** Whether a cut at `end` falls between two phrases or after the last word. */
+function betweenPhrases(
+  end: number,
+  cuts: ReturnType<typeof phraseCuts>,
+  words: readonly SpokenWord[],
+): boolean {
+  return (
+    end >= (words.at(-1)?.end ?? 0) - 0.05 ||
+    cuts.some(({ at, from }) => end >= from - 0.05 && end <= at + 0.05)
+  );
+}
+
 /**
  * Moves the cuts around a presenter onto the speech, because scripted beat
  * lengths do not follow it. Reviewers failed both sides as broken lip sync: a
@@ -295,7 +307,6 @@ export function cutPresenterBeatsAtPhrases<
     ),
   }));
   const cuts = phraseCuts(words);
-  const lastWordEnd = words.at(-1)?.end ?? 0;
   let cursor = 0;
   // A moved cut can bring the one before it within reach, so start over. It
   // now lies between phrases and never moves again.
@@ -303,10 +314,10 @@ export function cutPresenterBeatsAtPhrases<
     const beat = result[i]!;
     const next = result[i + 1]!;
     const end = cursor + beat.durationSec;
-    const betweenPhrases =
-      end >= lastWordEnd - 0.05 ||
-      cuts.some(({ at, from }) => end >= from - 0.05 && end <= at + 0.05);
-    if ((isPresenter(beat) || isPresenter(next)) && !betweenPhrases) {
+    if (
+      (isPresenter(beat) || isPresenter(next)) &&
+      !betweenPhrases(end, cuts, words)
+    ) {
       const reachable = cuts.filter(({ at, afterSentence }) => {
         const length = at - cursor;
         const nextLength = end + next.durationSec - at;
@@ -321,7 +332,9 @@ export function cutPresenterBeatsAtPhrases<
         ? reachable.toSorted(
             (a, b) => Math.abs(a.at - end) - Math.abs(b.at - end),
           )[0]
-        : reachable.findLast(({ at }) => at < end);
+        : // Sooner, else later: the presenter then says the next phrase too.
+          (reachable.findLast(({ at }) => at < end) ??
+          reachable.find(({ at }) => at > end));
       if (cut) {
         const shift = end - cut.at;
         beat.durationSec = Number((beat.durationSec - shift).toFixed(3));
@@ -334,6 +347,35 @@ export function cutPresenterBeatsAtPhrases<
     cursor += beat.durationSec;
   }
   return result;
+}
+
+/**
+ * Presenter cuts that still fall inside a phrase because no cut between
+ * phrases fit the beat lengths, with the nearest cuts that would. A presenter
+ * cut away from just after the next line began kept a closed mouth over it,
+ * and a new clip of the same words could not change that (2026-12-21).
+ */
+export function presenterCutsInsidePhrases(
+  beats: readonly { kind: string; durationSec: number }[],
+  words: readonly SpokenWord[],
+): { beat: number; atSec: number; cutsSec: number[] }[] {
+  const cuts = phraseCuts(words);
+  let end = 0;
+  return beats.slice(0, -1).flatMap((beat, i) => {
+    end += beat.durationSec;
+    const touchesPresenter = [beat, beats[i + 1]!].some(
+      ({ kind }) => kind === "talking_character_clip",
+    );
+    if (!touchesPresenter || betweenPhrases(end, cuts, words)) return [];
+    return {
+      beat: i + 1,
+      atSec: Number(end.toFixed(2)),
+      cutsSec: cuts
+        .map(({ at }) => Number(at.toFixed(2)))
+        .toSorted((a, b) => Math.abs(a - end) - Math.abs(b - end))
+        .slice(0, 2),
+    };
+  });
 }
 
 const PRESENTER_TAIL_SEC = 0.1;
