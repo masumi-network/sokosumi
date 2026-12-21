@@ -25,7 +25,7 @@ export function testerFundingQuery(projectId: string, now: Date) {
         { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
       ],
     },
-    select: { amount: true, consumptions: { select: { amount: true } } },
+    select: { amount: true, consumedCents: true },
   } satisfies Prisma.CreditBucketFindManyArgs;
 }
 

@@ -5152,7 +5152,8 @@
         "sourceTransactionId": "<id 2>",
         "userId": null,
         "organizationId": "org-recurring-single",
-        "projectId": null
+        "projectId": null,
+        "consumedCents": "0"
       }
     ],
     "task": {
@@ -5776,7 +5777,8 @@
         "sourceTransactionId": "<id 2>",
         "userId": null,
         "organizationId": "org-recurring-race",
-        "projectId": null
+        "projectId": null,
+        "consumedCents": "0"
       }
     ],
     "task": {
@@ -6027,7 +6029,8 @@
         "sourceTransactionId": "<id 2>",
         "userId": "user-one-time-single",
         "organizationId": null,
-        "projectId": null
+        "projectId": null,
+        "consumedCents": "0"
       }
     ],
     "task": {
@@ -6565,7 +6568,8 @@
         "sourceTransactionId": "<id 2>",
         "userId": "user-one-time-race",
         "organizationId": null,
-        "projectId": null
+        "projectId": null,
+        "consumedCents": "0"
       }
     ],
     "task": {
@@ -6884,7 +6888,8 @@
         "sourceTransactionId": "<id 2>",
         "userId": null,
         "organizationId": "org-project-tagged-single",
-        "projectId": null
+        "projectId": null,
+        "consumedCents": "0"
       }
     ],
     "task": {
@@ -7541,7 +7546,8 @@
         "sourceTransactionId": "<id 2>",
         "userId": null,
         "organizationId": "org-project-tagged-race",
-        "projectId": null
+        "projectId": null,
+        "consumedCents": "0"
       }
     ],
     "task": {
@@ -7868,7 +7874,8 @@
         "sourceTransactionId": "<id 4>",
         "userId": "user-mixed",
         "organizationId": null,
-        "projectId": null
+        "projectId": null,
+        "consumedCents": "0"
       },
       {
         "id": "<id 1>",
@@ -7883,7 +7890,8 @@
         "sourceTransactionId": "<id 2>",
         "userId": "user-mixed",
         "organizationId": null,
-        "projectId": null
+        "projectId": null,
+        "consumedCents": "0"
       }
     ],
     "task": {
@@ -8396,7 +8404,8 @@
         "sourceTransactionId": "<id 2>",
         "userId": "user-admin-pay-false",
         "organizationId": null,
-        "projectId": null
+        "projectId": null,
+        "consumedCents": "0"
       }
     ],
     "task": {
@@ -9004,7 +9013,8 @@
         "sourceTransactionId": "<id 2>",
         "userId": null,
         "organizationId": "org-admin-pay-true",
-        "projectId": null
+        "projectId": null,
+        "consumedCents": "0"
       }
     ],
     "task": {
@@ -9622,7 +9632,8 @@
         "sourceTransactionId": "<id 2>",
         "userId": "user-admin-issue",
         "organizationId": null,
-        "projectId": null
+        "projectId": null,
+        "consumedCents": "0"
       }
     ],
     "task": {
@@ -10706,7 +10717,8 @@
         "sourceTransactionId": "<id 2>",
         "userId": null,
         "organizationId": "org-project-empty",
-        "projectId": null
+        "projectId": null,
+        "consumedCents": "0"
       }
     ],
     "task": {
@@ -11025,7 +11037,8 @@
         "sourceTransactionId": "<id 2>",
         "userId": null,
         "organizationId": "org-project-null",
-        "projectId": null
+        "projectId": null,
+        "consumedCents": "0"
       }
     ],
     "task": {
@@ -12324,7 +12337,8 @@
         "sourceTransactionId": "<id 2>",
         "userId": "user-mixed-replay",
         "organizationId": null,
-        "projectId": null
+        "projectId": null,
+        "consumedCents": "0"
       }
     ],
     "task": {
@@ -12580,7 +12594,8 @@
         "sourceTransactionId": "<id 2>",
         "userId": "user-mixed-replay",
         "organizationId": null,
-        "projectId": null
+        "projectId": null,
+        "consumedCents": "0"
       }
     ],
     "task": {
@@ -12927,7 +12942,8 @@
         "sourceTransactionId": "<id 2>",
         "userId": null,
         "organizationId": "org-admin-free",
-        "projectId": null
+        "projectId": null,
+        "consumedCents": "0"
       }
     ],
     "task": {

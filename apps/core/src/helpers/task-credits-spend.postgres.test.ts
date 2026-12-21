@@ -230,6 +230,7 @@ import {
   transactionsWithoutChargeLinks,
 } from "@/test/charge-link";
 import { pngBytes } from "@/test/image-bytes";
+import { untilABackendWaitsForALock } from "@/test/lock-wait";
 import { onSplitLayout } from "@/test/split-layout";
 import {
   createCoreApp,
@@ -1103,51 +1104,43 @@ describe.skipIf(!enabled)(
       CASE_TIMEOUT,
     );
 
-    it.each(["first", "second"] as const)(
-      "lets one of two requests spend the same credits when the %s commits first",
-      async (winner) => {
+    it(
+      "lets one of two requests spend the same credits: the second waits at the bucket until the first commits",
+      async () => {
         // One and a half credits: one charge of one credit fits, two do not.
-        const payer = await person(`racing person, ${winner} first`);
+        const payer = await person("racing person");
         const tasks = {
-          first: await task(payer, `first racing Task, ${winner} first`),
-          second: await task(payer, `second racing Task, ${winner} first`),
+          first: await task(payer, "first racing Task"),
+          second: await task(payer, "second racing Task"),
         };
-        const loser = winner === "first" ? "second" : "first";
-        const gates = Object.fromEntries(
-          (["first", "second"] as const).map((name) => {
-            let reached = () => {};
-            let release = () => {};
-            const atGate = new Promise<void>((resolve) => {
-              reached = resolve;
-            });
-            const released = new Promise<void>((resolve) => {
-              release = resolve;
-            });
-            fixture.held.set(tasks[name], { reached, release: released });
-            return [name, { atGate, release }];
-          }),
-        ) as Record<
-          "first" | "second",
-          { atGate: Promise<void>; release: () => void }
-        >;
+        let reached = () => {};
+        let release = () => {};
+        const atGate = new Promise<void>((resolve) => {
+          reached = resolve;
+        });
+        const released = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        fixture.held.set(tasks.first, { reached, release: released });
 
         expectAsOnBase(
-          `two requests, the ${winner} commits first`,
+          "two requests, the second waits for the first",
           await observe(
             async () => {
-              const answers = {
-                first: event(tasks.first, { status: "COMPLETED", credits: 1 }),
-                second: event(tasks.second, {
-                  status: "COMPLETED",
-                  credits: 1,
-                }),
-              };
-              // Both have chosen the same buckets and written their debit.
-              await Promise.all([gates.first.atGate, gates.second.atGate]);
-              gates[winner].release();
-              const won = await answers[winner];
-              gates[loser].release();
-              return { [winner]: won, [loser]: await answers[loser] };
+              // The first has written its debit, and so moved the bucket's
+              // consumedCents: the second's debit waits for that row.
+              const first = event(tasks.first, {
+                status: "COMPLETED",
+                credits: 1,
+              });
+              await atGate;
+              const second = event(tasks.second, {
+                status: "COMPLETED",
+                credits: 1,
+              });
+              await untilABackendWaitsForALock();
+              release();
+              return { first: await first, second: await second };
             },
             { interleaved: true },
           ),

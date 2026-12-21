@@ -195,7 +195,7 @@
   "csv": "date,source,label,credits\r\n2026-11-27T22:13:57.065Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:57.060Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:57.053Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:57.049Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:57.045Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:57.039Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:57.034Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:57.029Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:57.025Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:57.020Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:57.016Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:57.011Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:57.006Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:57.002Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:56.996Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:56.991Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:56.985Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:56.980Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:56.972Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:56.967Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:56.963Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:56.958Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:56.951Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:56.945Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:56.940Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:56.930Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:56.923Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:56.917Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:56.909Z,unattributed,Credit consumption,-3\r\n2026-11-27T22:13:56.895Z,unattributed,Credit consumption,-3\r\n,total,Spent,-90\r\n,total,Top ups,0\r\n,total,Net,-90\r\n",
   "balanceQueries": [
     {
-      "sha256": "0b14b814f083df3788b9e877dda8c6b834a15de7c16e541a7d3dc2705286ad95",
+      "sha256": "5e225d1dddf42776e98ef1a36b55b9018da4a337e95ff3dd06af7c7fae5d76d2",
       "bindings": ["$userId", "$readTime", "$readTime"]
     },
     {
@@ -229,7 +229,7 @@
       ]
     },
     {
-      "sha256": "d8ffc4357b38adeb657e2947bcc29dbf07ab0249fd971a7f82e6f721a07cca80",
+      "sha256": "5506c21d3d1e055a500479ecb110152039f1ee6d5275c3bca2d50d57aa45719d",
       "bindings": [
         "$organizationId",
         "$projectId",
@@ -272,7 +272,7 @@
       ]
     },
     {
-      "sha256": "0b9c6d1af0f093ea7d94e16817fffe537dd23452f226d6ea8b83b6358d5ed4d0",
+      "sha256": "886c801122e7b4f6e896ae2986163f9d514a5f19b9da801de2c2709489227bc6",
       "bindings": [
         "$organizationId",
         "STRIPE_SUBSCRIPTION_PERIOD",
@@ -314,7 +314,7 @@
       ]
     },
     {
-      "sha256": "0b9c6d1af0f093ea7d94e16817fffe537dd23452f226d6ea8b83b6358d5ed4d0",
+      "sha256": "886c801122e7b4f6e896ae2986163f9d514a5f19b9da801de2c2709489227bc6",
       "bindings": [
         "$organizationId",
         "STRIPE_SUBSCRIPTION_PERIOD",
@@ -422,13 +422,13 @@
     "emails": 1,
     "statements": [
       "75739249fe90eaf8869ff42c6f73503e34596fa07ff7c08fb332ed5852fb3d88",
-      "0b14b814f083df3788b9e877dda8c6b834a15de7c16e541a7d3dc2705286ad95",
+      "5e225d1dddf42776e98ef1a36b55b9018da4a337e95ff3dd06af7c7fae5d76d2",
       "e7985c5660f94ef2e707c2fbeda63ad3b6fad9d9f58cffde766acea16ca2f29f",
       "7e56a7cb5247b15fa3435d77a233d0337fd4570deeecd4aa4136fd9d16b66239",
       "52d3af0a3d315bee3a05c10418d247dd9e90bb6d3b7a14ff56af5f7be8f0651e",
       "275475385f93222b774c2e281a932711972d8446b5f4c810fe30ff939364d8c2",
       "75739249fe90eaf8869ff42c6f73503e34596fa07ff7c08fb332ed5852fb3d88",
-      "0b14b814f083df3788b9e877dda8c6b834a15de7c16e541a7d3dc2705286ad95",
+      "5e225d1dddf42776e98ef1a36b55b9018da4a337e95ff3dd06af7c7fae5d76d2",
       "e7985c5660f94ef2e707c2fbeda63ad3b6fad9d9f58cffde766acea16ca2f29f",
       "7e56a7cb5247b15fa3435d77a233d0337fd4570deeecd4aa4136fd9d16b66239",
       "52d3af0a3d315bee3a05c10418d247dd9e90bb6d3b7a14ff56af5f7be8f0651e",

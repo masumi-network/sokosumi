@@ -252,13 +252,13 @@ describe("maySkipCmoSubscription", () => {
 
   it("refuses while Tester credits are left, and allows it once they are spent", async () => {
     creditBucketFindMany.mockResolvedValue([
-      { amount: 10_000n * CREDIT, consumptions: [{ amount: 4_000n * CREDIT }] },
+      { amount: 10_000n * CREDIT, consumedCents: 4_000n * CREDIT },
     ]);
     expect(await maySkipCmoSubscription("user-1", "project-1")).toBe(false);
     creditBucketFindMany.mockResolvedValue([
       {
         amount: 10_000n * CREDIT,
-        consumptions: [{ amount: 10_000n * CREDIT }],
+        consumedCents: 10_000n * CREDIT,
       },
     ]);
     expect(await maySkipCmoSubscription("user-1", "project-1")).toBe(true);
@@ -270,7 +270,7 @@ describe("how much of the month a plan makes", () => {
   const NOW = new Date("2026-11-19T21:00:00Z");
   const testerCredits = () =>
     creditBucketFindMany.mockResolvedValue([
-      { amount: 10_000n * CREDIT, consumptions: [{ amount: 1_000n * CREDIT }] },
+      { amount: 10_000n * CREDIT, consumedCents: 1_000n * CREDIT },
     ]);
 
   it("makes the whole month for a Cuso nobody pays for yet", async () => {

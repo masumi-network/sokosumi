@@ -443,7 +443,8 @@ describe("creditBucketRepository with Project credits", () => {
 
     const query = queryText(calls[0]);
     assert.ok(query.includes('FROM "mainnet"."credit_bucket" cb'));
-    assert.ok(query.includes('LEFT JOIN "mainnet"."credit_consumption" cc ON'));
+    // The balance comes from "consumedCents": no bucket's history is summed.
+    assert.ok(!query.includes("credit_consumption"));
     assert.ok(query.includes('LEFT JOIN "shared"."project" p ON'));
   });
 
@@ -504,7 +505,7 @@ describe("creditBucketRepository with Project credits", () => {
 
     const query = queryText(calls[0]);
     assert.ok(query.includes('FROM "preprod"."credit_bucket" cb'));
-    assert.ok(query.includes('LEFT JOIN "preprod"."credit_consumption" cc ON'));
+    assert.ok(!query.includes("credit_consumption"));
     assert.ok(!query.includes('"mainnet"'));
   });
 

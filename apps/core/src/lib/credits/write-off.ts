@@ -73,13 +73,11 @@ async function writeOffCreditBuckets(
       cb.id,
       cb."organizationId",
       cb."userId",
-      (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS remaining
+      (cb.amount - cb."consumedCents")::bigint AS remaining
     FROM ${netTable("mainnet", "credit_bucket")} cb
-    LEFT JOIN ${netTable("mainnet", "credit_consumption")} cc ON cc."bucketId" = cb.id
     WHERE ${where}
       AND (cb."expiresAt" IS NULL OR cb."expiresAt" > ${now})
-    GROUP BY cb.id, cb."organizationId", cb."userId", cb.amount
-    HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0
+      AND cb.amount - cb."consumedCents" > 0
     ORDER BY cb."expiresAt" ASC NULLS LAST, cb."createdAt" ASC, cb.id ASC
   `);
   const txNetworkDb = networkUsesSharedSchema()

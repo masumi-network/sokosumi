@@ -13590,6 +13590,7 @@
           "userId": null,
           "organizationId": "<subscriber>",
           "projectId": "<subscriber's Cuso's Project>",
+          "consumedCents": "0",
           "consumptions": []
         }
       ],
@@ -13932,6 +13933,7 @@
           "userId": null,
           "organizationId": "<again subscriber>",
           "projectId": "<again subscriber's Cuso's Project>",
+          "consumedCents": "0",
           "consumptions": []
         }
       ],
@@ -14568,6 +14570,7 @@
           "userId": null,
           "organizationId": "<doubled subscriber>",
           "projectId": "<doubled subscriber's Cuso's Project>",
+          "consumedCents": "0",
           "consumptions": []
         }
       ],
@@ -15411,6 +15414,7 @@
           "userId": null,
           "organizationId": "<upgrading subscriber>",
           "projectId": "<upgrading subscriber's Cuso's Project>",
+          "consumedCents": "0",
           "consumptions": []
         }
       ],
@@ -15723,6 +15727,7 @@
           "userId": null,
           "organizationId": "<topping up subscriber>",
           "projectId": "<topping up subscriber's Cuso's Project>",
+          "consumedCents": "0",
           "consumptions": []
         }
       ],
@@ -16175,6 +16180,7 @@
           "userId": null,
           "organizationId": "<doubly topping up subscriber>",
           "projectId": "<doubly topping up subscriber's Cuso's Project>",
+          "consumedCents": "0",
           "consumptions": []
         }
       ],
@@ -16749,6 +16755,7 @@
           "userId": null,
           "organizationId": "<yearly subscriber>",
           "projectId": "<yearly subscriber's Cuso's Project>",
+          "consumedCents": "250000000000000",
           "consumptions": [
             {
               "id": "<id 8>",
@@ -16773,6 +16780,7 @@
           "userId": null,
           "organizationId": "<yearly subscriber>",
           "projectId": "<yearly subscriber's Cuso's Project>",
+          "consumedCents": "0",
           "consumptions": []
         }
       ],
@@ -17393,6 +17401,7 @@
           "userId": null,
           "organizationId": "<first yearly subscriber>",
           "projectId": "<first yearly subscriber's Cuso's Project>",
+          "consumedCents": "250000000000000",
           "consumptions": [
             {
               "id": "<id 12>",
@@ -17417,6 +17426,7 @@
           "userId": null,
           "organizationId": "<first yearly subscriber>",
           "projectId": "<first yearly subscriber's Cuso's Project>",
+          "consumedCents": "0",
           "consumptions": []
         },
         {
@@ -17433,6 +17443,7 @@
           "userId": null,
           "organizationId": "<first yearly subscriber>",
           "projectId": "<first yearly subscriber's Cuso's Project>",
+          "consumedCents": "0",
           "consumptions": []
         },
         {
@@ -17449,6 +17460,7 @@
           "userId": null,
           "organizationId": "<first yearly subscriber>",
           "projectId": "<first yearly subscriber's Cuso's Project>",
+          "consumedCents": "0",
           "consumptions": []
         }
       ],
@@ -17753,6 +17765,7 @@
           "userId": null,
           "organizationId": "<renewed yearly subscriber>",
           "projectId": "<renewed yearly subscriber's Cuso's Project>",
+          "consumedCents": "250000000000000",
           "consumptions": [
             {
               "id": "<id 5>",
@@ -17777,6 +17790,7 @@
           "userId": null,
           "organizationId": "<renewed yearly subscriber>",
           "projectId": "<renewed yearly subscriber's Cuso's Project>",
+          "consumedCents": "0",
           "consumptions": []
         }
       ],
@@ -18233,6 +18247,7 @@
           "userId": null,
           "organizationId": "<doubly renewed subscriber>",
           "projectId": "<doubly renewed subscriber's Cuso's Project>",
+          "consumedCents": "250000000000000",
           "consumptions": [
             {
               "id": "<id 9>",
@@ -18257,6 +18272,7 @@
           "userId": null,
           "organizationId": "<doubly renewed subscriber>",
           "projectId": "<doubly renewed subscriber's Cuso's Project>",
+          "consumedCents": "0",
           "consumptions": []
         }
       ],
@@ -18615,6 +18631,7 @@
           "userId": null,
           "organizationId": "",
           "projectId": "<yearly subscriber with an empty id's Cuso's Project>",
+          "consumedCents": "250000000000000",
           "consumptions": [
             {
               "id": "<id 7>",
@@ -18993,6 +19010,7 @@
           "userId": null,
           "organizationId": "<refunded yearly subscriber>",
           "projectId": "<refunded yearly subscriber's Cuso's Project>",
+          "consumedCents": "250000000000000",
           "consumptions": [
             {
               "id": "<id 5>",
@@ -19685,6 +19703,7 @@
           "userId": null,
           "organizationId": "<upgrading yearly subscriber>",
           "projectId": "<upgrading yearly subscriber's Cuso's Project>",
+          "consumedCents": "250000000000000",
           "consumptions": [
             {
               "id": "<id 10>",
@@ -19709,6 +19728,7 @@
           "userId": null,
           "organizationId": "<upgrading yearly subscriber>",
           "projectId": "<upgrading yearly subscriber's Cuso's Project>",
+          "consumedCents": "0",
           "consumptions": []
         },
         {
@@ -19725,6 +19745,7 @@
           "userId": null,
           "organizationId": "<upgrading yearly subscriber>",
           "projectId": "<upgrading yearly subscriber's Cuso's Project>",
+          "consumedCents": "0",
           "consumptions": []
         },
         {
@@ -19741,6 +19762,7 @@
           "userId": null,
           "organizationId": "<upgrading yearly subscriber>",
           "projectId": "<upgrading yearly subscriber's Cuso's Project>",
+          "consumedCents": "0",
           "consumptions": []
         }
       ],
@@ -20444,6 +20466,7 @@
           "userId": null,
           "organizationId": "<upgrading renewed subscriber>",
           "projectId": "<upgrading renewed subscriber's Cuso's Project>",
+          "consumedCents": "250000000000000",
           "consumptions": [
             {
               "id": "<id 9>",
@@ -20468,6 +20491,7 @@
           "userId": null,
           "organizationId": "<upgrading renewed subscriber>",
           "projectId": "<upgrading renewed subscriber's Cuso's Project>",
+          "consumedCents": "0",
           "consumptions": []
         },
         {
@@ -20484,6 +20508,7 @@
           "userId": null,
           "organizationId": "<upgrading renewed subscriber>",
           "projectId": "<upgrading renewed subscriber's Cuso's Project>",
+          "consumedCents": "0",
           "consumptions": []
         },
         {
@@ -20500,6 +20525,7 @@
           "userId": null,
           "organizationId": "<upgrading renewed subscriber>",
           "projectId": "<upgrading renewed subscriber's Cuso's Project>",
+          "consumedCents": "0",
           "consumptions": []
         }
       ],
@@ -20731,7 +20757,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.id IN ($1,$2,$3,$4,$5,$6) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) GROUP BY cb.id, cb.\"organizationId\", cb.\"userId\", cb.amount HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.id IN ($1,$2,$3,$4,$5,$6) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
             "values": [
               "<id 1>",
               "<id 2>",
@@ -20855,6 +20881,7 @@
           "userId": null,
           "organizationId": "<refunded subscriber>",
           "projectId": null,
+          "consumedCents": "0",
           "consumptions": []
         },
         {
@@ -20871,6 +20898,7 @@
           "userId": null,
           "organizationId": "<refunded subscriber>",
           "projectId": "<refunded subscriber's other Project>",
+          "consumedCents": "0",
           "consumptions": []
         },
         {
@@ -20887,6 +20915,7 @@
           "userId": null,
           "organizationId": "<refunded subscriber>",
           "projectId": "<refunded subscriber's Cuso's Project>",
+          "consumedCents": "250000000000000",
           "consumptions": [
             {
               "id": "<id 20>",
@@ -20918,6 +20947,7 @@
           "userId": null,
           "organizationId": "<refunded subscriber>",
           "projectId": "<refunded subscriber's Cuso's Project>",
+          "consumedCents": "0",
           "consumptions": []
         },
         {
@@ -20934,6 +20964,7 @@
           "userId": null,
           "organizationId": "<refunded subscriber>",
           "projectId": "<refunded subscriber's Cuso's Project>",
+          "consumedCents": "250000000000000",
           "consumptions": [
             {
               "id": "<id 14>",
@@ -20958,6 +20989,7 @@
           "userId": null,
           "organizationId": "<refunded subscriber>",
           "projectId": "<refunded subscriber's Cuso's Project>",
+          "consumedCents": "0",
           "consumptions": []
         },
         {
@@ -20974,6 +21006,7 @@
           "userId": null,
           "organizationId": "<refunded subscriber>",
           "projectId": "<refunded subscriber's Cuso's Project>",
+          "consumedCents": "40000000000000",
           "consumptions": [
             {
               "id": "<id 26>",
@@ -21005,6 +21038,7 @@
           "userId": "<refunded subscriber's owner>",
           "organizationId": null,
           "projectId": null,
+          "consumedCents": "20000000000000",
           "consumptions": [
             {
               "id": "<id 12>",
@@ -21029,6 +21063,7 @@
           "userId": null,
           "organizationId": "<refunded subscriber>",
           "projectId": "<refunded subscriber's Cuso's Project>",
+          "consumedCents": "0",
           "consumptions": []
         }
       ],
@@ -21399,7 +21434,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.id IN ($1,$2,$3,$4,$5,$6) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) GROUP BY cb.id, cb.\"organizationId\", cb.\"userId\", cb.amount HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.id IN ($1,$2,$3,$4,$5,$6) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
             "values": [
               "<id 1>",
               "<id 2>",
@@ -21445,6 +21480,7 @@
           "userId": null,
           "organizationId": "<again refunded subscriber>",
           "projectId": null,
+          "consumedCents": "0",
           "consumptions": []
         },
         {
@@ -21461,6 +21497,7 @@
           "userId": null,
           "organizationId": "<again refunded subscriber>",
           "projectId": "<again refunded subscriber's other Project>",
+          "consumedCents": "0",
           "consumptions": []
         },
         {
@@ -21477,6 +21514,7 @@
           "userId": null,
           "organizationId": "<again refunded subscriber>",
           "projectId": "<again refunded subscriber's Cuso's Project>",
+          "consumedCents": "250000000000000",
           "consumptions": [
             {
               "id": "<id 12>",
@@ -21508,6 +21546,7 @@
           "userId": null,
           "organizationId": "<again refunded subscriber>",
           "projectId": "<again refunded subscriber's Cuso's Project>",
+          "consumedCents": "0",
           "consumptions": []
         },
         {
@@ -21524,6 +21563,7 @@
           "userId": null,
           "organizationId": "<again refunded subscriber>",
           "projectId": "<again refunded subscriber's Cuso's Project>",
+          "consumedCents": "250000000000000",
           "consumptions": [
             {
               "id": "<id 18>",
@@ -21548,6 +21588,7 @@
           "userId": null,
           "organizationId": "<again refunded subscriber>",
           "projectId": "<again refunded subscriber's Cuso's Project>",
+          "consumedCents": "0",
           "consumptions": []
         },
         {
@@ -21564,6 +21605,7 @@
           "userId": null,
           "organizationId": "<again refunded subscriber>",
           "projectId": "<again refunded subscriber's Cuso's Project>",
+          "consumedCents": "40000000000000",
           "consumptions": [
             {
               "id": "<id 22>",
@@ -21595,6 +21637,7 @@
           "userId": "<again refunded subscriber's owner>",
           "organizationId": null,
           "projectId": null,
+          "consumedCents": "20000000000000",
           "consumptions": [
             {
               "id": "<id 27>",
@@ -21619,6 +21662,7 @@
           "userId": null,
           "organizationId": "<again refunded subscriber>",
           "projectId": "<again refunded subscriber's Cuso's Project>",
+          "consumedCents": "0",
           "consumptions": []
         }
       ],
@@ -21987,7 +22031,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.id IN ($1,$2,$3,$4,$5,$6) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) GROUP BY cb.id, cb.\"organizationId\", cb.\"userId\", cb.amount HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.id IN ($1,$2,$3,$4,$5,$6) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
             "values": [
               "<id 1>",
               "<id 2>",
@@ -22124,7 +22168,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.id IN ($1,$2,$3,$4,$5,$6) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) GROUP BY cb.id, cb.\"organizationId\", cb.\"userId\", cb.amount HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.id IN ($1,$2,$3,$4,$5,$6) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
             "values": [
               "<id 1>",
               "<id 2>",
@@ -22192,6 +22236,7 @@
           "userId": null,
           "organizationId": "<doubly refunded subscriber>",
           "projectId": null,
+          "consumedCents": "0",
           "consumptions": []
         },
         {
@@ -22208,6 +22253,7 @@
           "userId": null,
           "organizationId": "<doubly refunded subscriber>",
           "projectId": "<doubly refunded subscriber's other Project>",
+          "consumedCents": "0",
           "consumptions": []
         },
         {
@@ -22224,6 +22270,7 @@
           "userId": null,
           "organizationId": "<doubly refunded subscriber>",
           "projectId": "<doubly refunded subscriber's Cuso's Project>",
+          "consumedCents": "250000000000000",
           "consumptions": [
             {
               "id": "<id 20>",
@@ -22255,6 +22302,7 @@
           "userId": null,
           "organizationId": "<doubly refunded subscriber>",
           "projectId": "<doubly refunded subscriber's Cuso's Project>",
+          "consumedCents": "0",
           "consumptions": []
         },
         {
@@ -22271,6 +22319,7 @@
           "userId": null,
           "organizationId": "<doubly refunded subscriber>",
           "projectId": "<doubly refunded subscriber's Cuso's Project>",
+          "consumedCents": "250000000000000",
           "consumptions": [
             {
               "id": "<id 14>",
@@ -22295,6 +22344,7 @@
           "userId": null,
           "organizationId": "<doubly refunded subscriber>",
           "projectId": "<doubly refunded subscriber's Cuso's Project>",
+          "consumedCents": "0",
           "consumptions": []
         },
         {
@@ -22311,6 +22361,7 @@
           "userId": null,
           "organizationId": "<doubly refunded subscriber>",
           "projectId": "<doubly refunded subscriber's Cuso's Project>",
+          "consumedCents": "40000000000000",
           "consumptions": [
             {
               "id": "<id 26>",
@@ -22342,6 +22393,7 @@
           "userId": "<doubly refunded subscriber's owner>",
           "organizationId": null,
           "projectId": null,
+          "consumedCents": "20000000000000",
           "consumptions": [
             {
               "id": "<id 12>",
@@ -22366,6 +22418,7 @@
           "userId": null,
           "organizationId": "<doubly refunded subscriber>",
           "projectId": "<doubly refunded subscriber's Cuso's Project>",
+          "consumedCents": "0",
           "consumptions": []
         }
       ],
@@ -23456,7 +23509,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.id IN ($1,$2) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $3) GROUP BY cb.id, cb.\"organizationId\", cb.\"userId\", cb.amount HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.id IN ($1,$2) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $3) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
             "values": ["<id 1>", "<id 2>", "<time>"]
           },
           {
@@ -23530,6 +23583,7 @@
           "userId": null,
           "organizationId": "",
           "projectId": "<refunded empty owners's Cuso's Project>",
+          "consumedCents": "250000000000000",
           "consumptions": [
             {
               "id": "<id 8>",
@@ -23561,6 +23615,7 @@
           "userId": "",
           "organizationId": null,
           "projectId": null,
+          "consumedCents": "20000000000000",
           "consumptions": [
             {
               "id": "<id 6>",
@@ -23908,7 +23963,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.id IN ($1) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) GROUP BY cb.id, cb.\"organizationId\", cb.\"userId\", cb.amount HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.id IN ($1) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
             "values": ["<id 2>", "<time>"]
           },
           {
@@ -24063,6 +24118,7 @@
           "userId": null,
           "organizationId": "<racing refund>",
           "projectId": "<racing refund's Cuso's Project>",
+          "consumedCents": "0",
           "consumptions": []
         },
         {
@@ -24079,6 +24135,7 @@
           "userId": null,
           "organizationId": "<racing refund>",
           "projectId": "<racing refund's Cuso's Project>",
+          "consumedCents": "250000000000000",
           "consumptions": [
             {
               "id": "<id 5>",
@@ -24419,7 +24476,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) GROUP BY cb.id, cb.\"organizationId\", cb.\"userId\", cb.amount HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
             "values": ["<closing subscriber's Cuso's Project>", "<time>"]
           },
           {
@@ -24640,6 +24697,7 @@
           "userId": null,
           "organizationId": "<closing subscriber>",
           "projectId": "<closing subscriber's Cuso's Project>",
+          "consumedCents": "0",
           "consumptions": []
         },
         {
@@ -24656,6 +24714,7 @@
           "userId": null,
           "organizationId": "<closing subscriber>",
           "projectId": "<closing subscriber's other Project>",
+          "consumedCents": "0",
           "consumptions": []
         },
         {
@@ -24672,6 +24731,7 @@
           "userId": null,
           "organizationId": "<closing subscriber>",
           "projectId": "<closing subscriber's Cuso's Project>",
+          "consumedCents": "250000000000000",
           "consumptions": [
             {
               "id": "<id 13>",
@@ -24703,6 +24763,7 @@
           "userId": null,
           "organizationId": "<closing subscriber>",
           "projectId": "<closing subscriber's Cuso's Project>",
+          "consumedCents": "50000000000000",
           "consumptions": [
             {
               "id": "<id 5>",
@@ -24983,7 +25044,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.id IN ($1) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) GROUP BY cb.id, cb.\"organizationId\", cb.\"userId\", cb.amount HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.id IN ($1) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
             "values": ["<id 1>", "<time>"]
           },
           {
@@ -25155,7 +25216,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) GROUP BY cb.id, cb.\"organizationId\", cb.\"userId\", cb.amount HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
             "values": ["<racing close's Cuso's Project>", "<time>"]
           },
           {
@@ -25373,6 +25434,7 @@
           "userId": null,
           "organizationId": "<racing close>",
           "projectId": "<racing close's Cuso's Project>",
+          "consumedCents": "0",
           "consumptions": []
         },
         {
@@ -25389,6 +25451,7 @@
           "userId": null,
           "organizationId": "<racing close>",
           "projectId": "<racing close's other Project>",
+          "consumedCents": "0",
           "consumptions": []
         },
         {
@@ -25405,6 +25468,7 @@
           "userId": null,
           "organizationId": "<racing close>",
           "projectId": "<racing close's Cuso's Project>",
+          "consumedCents": "250000000000000",
           "consumptions": [
             {
               "id": "<id 13>",
@@ -25436,6 +25500,7 @@
           "userId": null,
           "organizationId": "<racing close>",
           "projectId": "<racing close's Cuso's Project>",
+          "consumedCents": "50000000000000",
           "consumptions": [
             {
               "id": "<id 5>",
@@ -25856,7 +25921,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) GROUP BY cb.id, cb.\"organizationId\", cb.\"userId\", cb.amount HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
             "values": ["<paying while closing's Cuso's Project>", "<time>"]
           },
           {
@@ -26118,6 +26183,7 @@
           "userId": null,
           "organizationId": "<paying while closing>",
           "projectId": "<paying while closing's Cuso's Project>",
+          "consumedCents": "0",
           "consumptions": []
         },
         {
@@ -26134,6 +26200,7 @@
           "userId": null,
           "organizationId": "<paying while closing>",
           "projectId": "<paying while closing's other Project>",
+          "consumedCents": "0",
           "consumptions": []
         },
         {
@@ -26150,6 +26217,7 @@
           "userId": null,
           "organizationId": "<paying while closing>",
           "projectId": "<paying while closing's Cuso's Project>",
+          "consumedCents": "250000000000000",
           "consumptions": [
             {
               "id": "<id 13>",
@@ -26181,6 +26249,7 @@
           "userId": null,
           "organizationId": "<paying while closing>",
           "projectId": "<paying while closing's Cuso's Project>",
+          "consumedCents": "50000000000000",
           "consumptions": [
             {
               "id": "<id 5>",

@@ -39,7 +39,8 @@ export class InsufficientBalanceError extends Error {
 /**
  * Every active unexpired bucket row a credits view needs (spendable pool,
  * extra/project/enterprise lists, and current subscription period usage), read
- * in a single pass over `credit_bucket` and `credit_consumption`.
+ * in a single pass over `credit_bucket`, its `consumedCents` standing in for the
+ * sum of its consumptions.
  */
 export interface CreditsViewBucketRow {
   id: string;
@@ -117,9 +118,8 @@ export const creditBucketRepository = {
       WITH bucket_avail AS (
         SELECT
           cb.amount,
-          (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available
+          (cb.amount - cb."consumedCents")::bigint AS available
         FROM ${netTable(network, "credit_bucket")} cb
-        LEFT JOIN ${netTable(network, "credit_consumption")} cc ON cc."bucketId" = cb.id
         WHERE cb."organizationId" = ${organizationId}
           AND cb."referenceType" IN (
             ${CreditBucketReferenceType.ENTERPRISE_PERIOD},
@@ -127,7 +127,6 @@ export const creditBucketRepository = {
           )
           AND (cb."expiresAt" IS NULL OR cb."expiresAt" > ${now})
           AND ${creditBucketActivatesAtOrBeforeSql(now)}
-        GROUP BY cb.id, cb.amount
       )
       SELECT
         COALESCE(SUM(amount), 0)::bigint AS "totalCents",
@@ -150,16 +149,14 @@ export const creditBucketRepository = {
       WITH bucket_avail AS (
         SELECT
           cb.amount,
-          (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available
+          (cb.amount - cb."consumedCents")::bigint AS available
         FROM ${netTable(network, "credit_bucket")} cb
-        LEFT JOIN ${netTable(network, "credit_consumption")} cc ON cc."bucketId" = cb.id
         WHERE cb."organizationId" = ${organizationId}
           AND cb."userId" IS NULL
           AND cb."referenceType" IS DISTINCT FROM ${CreditBucketReferenceType.ENTERPRISE_PERIOD}
           AND cb."referenceType" IS DISTINCT FROM ${CreditBucketReferenceType.ENTERPRISE_TOP_UP}
           AND (cb."expiresAt" IS NULL OR cb."expiresAt" > ${now})
           AND ${creditBucketActivatesAtOrBeforeSql(now)}
-        GROUP BY cb.id, cb.amount
       )
       SELECT
         COALESCE(SUM(amount), 0)::bigint AS "totalCents",
@@ -213,10 +210,12 @@ export const creditBucketRepository = {
           ? Prisma.sql`cb."organizationId" = ${scopeContext.organizationId} AND (${currentSubPeriodSql})`
           : Prisma.sql`cb."organizationId" = ${scopeContext.organizationId}`;
 
+    // Only the current period's buckets need their dated usage, read through
+    // the bucket index; every other figure comes from "consumedCents".
     const lifetimeUsedSql = subscriptionPeriod
       ? Prisma.sql`
           CASE
-            WHEN (${currentSubPeriodSql}) THEN COALESCE(SUM(cc.amount), 0)::text
+            WHEN (${currentSubPeriodSql}) THEN cb."consumedCents"::text
             ELSE '0'
           END
         `
@@ -225,12 +224,12 @@ export const creditBucketRepository = {
     const periodUsedSql = subscriptionPeriod
       ? Prisma.sql`
           CASE
-            WHEN (${currentSubPeriodSql}) THEN COALESCE(
-              SUM(cc.amount) FILTER (
-                WHERE cc."createdAt" >= ${subscriptionPeriod.periodStart}
-                  AND cc."createdAt" < ${now}
-              ),
-              0
+            WHEN (${currentSubPeriodSql}) THEN (
+              SELECT COALESCE(SUM(cc.amount), 0)
+              FROM ${netTable(network, "credit_consumption")} cc
+              WHERE cc."bucketId" = cb.id
+                AND cc."createdAt" >= ${subscriptionPeriod.periodStart}
+                AND cc."createdAt" < ${now}
             )::text
             ELSE '0'
           END
@@ -250,7 +249,7 @@ export const creditBucketRepository = {
           cb.id,
           cb.amount,
           ${lifetimeUsedSql} AS "lifetimeUsedCents",
-          (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS "remainingCents",
+          (cb.amount - cb."consumedCents")::bigint AS "remainingCents",
           ${periodUsedSql} AS "periodUsedCents",
           cb."expiresAt",
           cb."createdAt",
@@ -258,13 +257,13 @@ export const creditBucketRepository = {
           cb."referenceType",
           cb."userId"
         FROM ${netTable(network, "credit_bucket")} cb
-        LEFT JOIN ${netTable(network, "credit_consumption")} cc ON cc."bucketId" = cb.id
         WHERE ${ownerWhereSql}
           AND (cb."expiresAt" IS NULL OR cb."expiresAt" > ${now})
           AND ${creditBucketActivatesAtOrBeforeSql(now)}
-        GROUP BY cb.id, cb.amount, cb."expiresAt", cb."createdAt", cb."projectId", cb."referenceType", cb."userId"
-        HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) <> 0
-          OR (${currentSubPeriodSql})
+          AND (
+            cb.amount - cb."consumedCents" <> 0
+            OR (${currentSubPeriodSql})
+          )
       )
       SELECT
         b.id,
@@ -409,13 +408,11 @@ async function sumAvailableCents(
   const result = await tx.$queryRaw<Array<{ balance: bigint }>>`
     WITH bucket_avail AS (
       SELECT
-        (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available
+        (cb.amount - cb."consumedCents")::bigint AS available
       FROM ${netTable(network, "credit_bucket")} cb
-      LEFT JOIN ${netTable(network, "credit_consumption")} cc ON cc."bucketId" = cb.id
       WHERE ${where}
         AND (cb."expiresAt" IS NULL OR cb."expiresAt" > ${now})
         AND ${creditBucketActivatesAtOrBeforeSql(now)}
-      GROUP BY cb.id, cb.amount
     )
     SELECT COALESCE(SUM(available), 0)::bigint AS balance
     FROM bucket_avail
@@ -447,17 +444,15 @@ async function getFifoBucketsToCoverSpend(
       SELECT
         cb.id,
         cb.amount,
-        (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available,
+        (cb.amount - cb."consumedCents")::bigint AS available,
         cb."expiresAt",
         cb."createdAt",
         cb."projectId"
       FROM ${netTable(network, "credit_bucket")} cb
-      LEFT JOIN ${netTable(network, "credit_consumption")} cc ON cc."bucketId" = cb.id
       WHERE ${where}
         AND (cb."expiresAt" IS NULL OR cb."expiresAt" > ${now})
         AND ${creditBucketActivatesAtOrBeforeSql(now)}
-      GROUP BY cb.id, cb.amount, cb."expiresAt", cb."createdAt", cb."projectId"
-      HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0
+        AND cb.amount - cb."consumedCents" > 0
     ),
     ordered AS (
       SELECT

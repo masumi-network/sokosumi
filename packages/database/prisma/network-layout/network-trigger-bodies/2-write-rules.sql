@@ -1,7 +1,8 @@
 -- The functions that check or complete a write to a Network table: the
 -- canonical credit cost unit (a CHECK and its trigger on `CreditCost`), a
--- Job's Project and Workspace placement, and the Task x402 payment rows. A
--- template: see `1-guard.sql` for the contract and the guard.
+-- Job's Project and Workspace placement, the Task x402 payment rows, and a
+-- bucket's `consumedCents`. A template: see `1-guard.sql` for the contract and
+-- the guard.
 
 CREATE OR REPLACE FUNCTION @network@.canonical_credit_cost_unit(text)
  RETURNS text
@@ -172,3 +173,21 @@ BEGIN
   RETURN NEW;
 END
 $function$;
+
+-- Created after the cutover by migration 20261221061310, already in this
+-- form: it reaches its bucket table through TG_TABLE_SCHEMA, its own Network.
+CREATE OR REPLACE FUNCTION @network@.credit_consumption_consumed_cents()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+    BEGIN
+      IF TG_OP IN ('UPDATE', 'DELETE') THEN
+        EXECUTE format('UPDATE %I."credit_bucket" SET "consumedCents" = "consumedCents" - $1 WHERE id = $2', TG_TABLE_SCHEMA)
+        USING OLD.amount, OLD."bucketId";
+      END IF;
+      IF TG_OP IN ('INSERT', 'UPDATE') THEN
+        EXECUTE format('UPDATE %I."credit_bucket" SET "consumedCents" = "consumedCents" + $1 WHERE id = $2', TG_TABLE_SCHEMA)
+        USING NEW.amount, NEW."bucketId";
+      END IF;
+      RETURN NULL;
+    END $function$;
