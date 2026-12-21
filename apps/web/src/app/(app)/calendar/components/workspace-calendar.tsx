@@ -215,6 +215,13 @@ export function WorkspaceCalendar({
   return <WorkspaceCalendarView key={calendarKey} {...props} />;
 }
 
+/** Whether two days fall in the range the server reads for `view` (see `calendarRangeDays`). */
+function sameLoadedRange(view: CalendarView, a: string, b: string): boolean {
+  if (view === "day") return a === b;
+  if (view === "month") return a.slice(0, 7) === b.slice(0, 7);
+  return weekStartOf(a) === weekStartOf(b);
+}
+
 function isTypingTarget(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
@@ -536,15 +543,23 @@ function WorkspaceCalendarView({
   }
 
   function go(next: Partial<typeof state>) {
-    // Picking the date already shown loads nothing, so the grid must not dim.
+    // A day inside the range already loaded needs no server round trip: only
+    // the picked day (and the URL) changes, so the grid neither dims nor reloads.
     const sameRange =
-      (next.date === undefined || next.date === cursor) &&
+      (next.date === undefined ||
+        (next.date !== null &&
+          // A phone's 3-day week starts at the picked day and can run past the loaded week.
+          (isMobile && view === "week"
+            ? next.date === cursor
+            : sameLoadedRange(view, cursor, next.date)))) &&
       (next.view === undefined || next.view === view) &&
       Object.keys(next).every((key) => key === "date" || key === "view");
-    void setState(next, {
-      shallow: false,
-      ...(sameRange ? {} : { startTransition: startRangeTransition }),
-    });
+    void setState(
+      next,
+      sameRange
+        ? { shallow: true }
+        : { shallow: false, startTransition: startRangeTransition },
+    );
   }
   const span =
     view === "day" ? 1 : view === "team" ? AGENDA_DAYS : isMobile ? 3 : 7;

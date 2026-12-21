@@ -520,6 +520,28 @@ describe("loadWorkspaceCalendarPage", () => {
     expect(await key("week")).not.toBe(await key(undefined));
   });
 
+  it("keeps one key for days of the same range and changes it for another range", async () => {
+    const key = async (view: string, date: string) =>
+      (
+        await loadWorkspaceCalendarPage({
+          searchParams: Promise.resolve({ view, date }),
+        })
+      ).calendarKey;
+    // Dec 21 to 27 is one week; picking inside it then refreshing must not remount.
+    expect(await key("week", "2026-12-21")).toBe(
+      await key("week", "2026-12-24"),
+    );
+    expect(await key("week", "2026-12-21")).not.toBe(
+      await key("week", "2026-12-28"),
+    );
+    expect(await key("month", "2026-12-02")).toBe(
+      await key("month", "2026-12-24"),
+    );
+    expect(await key("day", "2026-12-21")).not.toBe(
+      await key("day", "2026-12-22"),
+    );
+  });
+
   it("renders a URL without a zone in the zone the browser reported", async () => {
     getTimeZoneMock.mockResolvedValue("Europe/Berlin");
     const page = await loadWorkspaceCalendarPage({

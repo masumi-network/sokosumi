@@ -372,9 +372,12 @@ export async function readWorkspaceCalendarPage(
       : null;
   // A phone opens with no view, then asks for Agenda. Both keep one key: a new
   // key remounts the calendar and closes a form the person already opened.
+  // The loaded range, not the picked day, so a refresh after a pick inside it
+  // keeps the view; a different range still remounts.
   const calendarKey = [
     project?.id ?? requested.projectId ?? "all",
-    initialDate,
+    calendarRangeDays(view === "agenda" ? null : view, initialDate, todayKey)
+      .fromDay,
     view === "agenda" ? "default" : (view ?? "default"),
     typesQuery,
     requested.viewAs ?? "me",

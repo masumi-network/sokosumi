@@ -1,0 +1,242 @@
+import { act, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { service, notFoundMock, redirectMock, refreshMock } = vi.hoisted(() => ({
+  refreshMock: vi.fn(),
+  service: {
+    isEnabled: vi.fn(),
+    list: vi.fn(),
+    threads: vi.fn(),
+    thread: vi.fn(),
+  },
+  notFoundMock: vi.fn(() => {
+    throw new Error("NEXT_NOT_FOUND");
+  }),
+  redirectMock: vi.fn((path: string) => {
+    throw new Error(`NEXT_REDIRECT ${path}`);
+  }),
+}));
+
+vi.mock("next/navigation", () => ({
+  notFound: notFoundMock,
+  redirect: redirectMock,
+  useRouter: () => ({ refresh: refreshMock }),
+}));
+vi.mock("next/server", () => ({ connection: async () => {} }));
+vi.mock("next-intl/server", () => ({
+  getTranslations: async () => (key: string) => key,
+  getFormatter: async () => ({ dateTime: () => "when" }),
+}));
+vi.mock("@/lib/services/mailbox.service", () => ({ mailboxService: service }));
+
+import MailboxPage, { generateMetadata as mailboxMetadata } from "./[id]/page";
+import MailboxThreadPage, {
+  generateMetadata as threadMetadata,
+} from "./[id]/threads/[threadId]/page";
+import MailboxesLayout from "./layout";
+import MailboxesPage, { generateMetadata as listMetadata } from "./page";
+import {
+  RETURN_REFRESH_THROTTLE_MS,
+  RefreshOnFocus,
+} from "./refresh-on-focus.client";
+
+/** A right-to-left override that, unisolated, reorders the text after it. */
+const RLO = "\u202E";
+
+const MAILBOX = {
+  id: "mb-1",
+  address: "team@cmo.xyz",
+  displayName: "Team",
+  access: "read" as const,
+};
+
+function thread(id: string, caution = false) {
+  return {
+    id,
+    subject: `Subject ${id}`,
+    from: `${id}@example.com`,
+    receivedAt: "2026-12-21T10:00:00.000Z",
+    emailCount: 2,
+    caution,
+  };
+}
+
+const mailboxProps = (cursor?: string) => ({
+  params: Promise.resolve({ id: "mb-1" }),
+  searchParams: Promise.resolve({ cursor }),
+});
+
+describe("Mailbox pages", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    service.isEnabled.mockResolvedValue(true);
+    service.list.mockResolvedValue({ mailboxes: [MAILBOX] });
+  });
+
+  it("does not exist while the gate is closed", async () => {
+    service.isEnabled.mockResolvedValue(false);
+    service.list.mockResolvedValue(null);
+    await expect(MailboxesPage()).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+
+  it("lists the caller's Mailboxes, linking only those it reads", async () => {
+    service.list.mockResolvedValue({
+      mailboxes: [
+        MAILBOX,
+        { ...MAILBOX, id: "mb-2", displayName: "Other", access: null },
+      ],
+    });
+    render(await MailboxesPage());
+    expect(screen.getByRole("link", { name: /Team/ })).toHaveAttribute(
+      "href",
+      "/mailboxes/mb-1",
+    );
+    expect(screen.queryByRole("link", { name: /Other/ })).toBeNull();
+    expect(screen.getByText("noAccess")).toBeInTheDocument();
+  });
+
+  it("drops a Mailbox Core no longer shows (switch, 403 or 404)", async () => {
+    service.threads.mockResolvedValue(null);
+    await expect(MailboxPage(mailboxProps())).rejects.toThrow(
+      "NEXT_REDIRECT /mailboxes",
+    );
+
+    service.threads.mockResolvedValue({ threads: [], nextCursor: null });
+    service.list.mockResolvedValue({ mailboxes: [] });
+    await expect(MailboxPage(mailboxProps())).rejects.toThrow(
+      "NEXT_REDIRECT /mailboxes",
+    );
+  });
+
+  it("answers 404 without a hop through the list while the gate is closed", async () => {
+    service.isEnabled.mockResolvedValue(false);
+    service.list.mockResolvedValue(null);
+    service.threads.mockResolvedValue(null);
+    service.thread.mockResolvedValue(null);
+    await expect(MailboxPage(mailboxProps())).rejects.toThrow("NEXT_NOT_FOUND");
+    await expect(
+      MailboxThreadPage({
+        params: Promise.resolve({ id: "mb-1", threadId: "th-1" }),
+      }),
+    ).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(redirectMock).not.toHaveBeenCalled();
+  });
+
+  it("titles every page with the static title, never mail content", async () => {
+    for (const metadata of [listMetadata, mailboxMetadata, threadMetadata]) {
+      await expect(metadata()).resolves.toEqual({ title: "title" });
+    }
+  });
+
+  it("isolates mail text in the list so a bidi override cannot spoof it", async () => {
+    service.threads.mockResolvedValue({
+      threads: [
+        {
+          ...thread("t1"),
+          from: `${RLO}evil@example.com`,
+          subject: `${RLO}Hi`,
+        },
+      ],
+      nextCursor: null,
+    });
+    render(await MailboxPage(mailboxProps()));
+    expect(screen.getByText(`${RLO}evil@example.com`).tagName).toBe("BDI");
+    expect(screen.getByText(`${RLO}Hi`).tagName).toBe("BDI");
+    expect(screen.getByText("Team").tagName).toBe("BDI");
+  });
+
+  it("marks no sender in the list, flags caution and pages by cursor", async () => {
+    service.threads.mockResolvedValue({
+      threads: [thread("t1"), thread("t2", true)],
+      nextCursor: "next",
+    });
+    render(await MailboxPage(mailboxProps("c1")));
+    expect(service.threads).toHaveBeenCalledWith("mb-1", "c1");
+    expect(screen.queryByText(/^senderCheck\./)).toBeNull();
+    expect(screen.getAllByText("caution")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: /Subject t2/ })).toHaveTextContent(
+      "caution",
+    );
+    expect(
+      screen.getByRole("navigation", { name: "pagination" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "olderThreads" })).toHaveAttribute(
+      "href",
+      "/mailboxes/mb-1?cursor=next",
+    );
+  });
+
+  it("shows a thread as plain text, never as markup", async () => {
+    service.thread.mockResolvedValue({
+      emails: [
+        {
+          id: "e1",
+          direction: "inbound",
+          from: `${RLO}a@example.com`,
+          replyTo: [`${RLO}b@example.com`],
+          to: ["team@cmo.xyz"],
+          cc: [],
+          subject: `${RLO}Hello`,
+          text: "<img src=x onerror=alert(1)>\nsecond line",
+          receivedAt: "2026-12-21T10:00:00.000Z",
+          senderCheck: "mismatch",
+          guard: null,
+        },
+      ],
+    });
+    const { container } = render(
+      await MailboxThreadPage({
+        params: Promise.resolve({ id: "mb-1", threadId: "th-1" }),
+      }),
+    );
+    expect(container.querySelector("img")).toBeNull();
+    expect(screen.getByText(/onerror=alert/)).toBeInTheDocument();
+    // Each mail field is isolated: <bdi> per field, dir="auto" on the body.
+    for (const text of [
+      `${RLO}a@example.com`,
+      `${RLO}b@example.com`,
+      `${RLO}Hello`,
+    ])
+      expect(screen.getByText(text).tagName).toBe("BDI");
+    expect(screen.getByText(/onerror=alert/)).toHaveAttribute("dir", "auto");
+    expect(screen.getByText("senderCheck.mismatch")).toBeInTheDocument();
+  });
+
+  it("refreshes on focus at most once per 30 s", () => {
+    vi.useFakeTimers();
+    try {
+      render(<RefreshOnFocus />);
+      act(() => {
+        window.dispatchEvent(new Event("focus"));
+        window.dispatchEvent(new Event("focus"));
+      });
+      expect(refreshMock).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(RETURN_REFRESH_THROTTLE_MS - 1);
+      act(() => window.dispatchEvent(new Event("focus")));
+      expect(refreshMock).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(1);
+      act(() => window.dispatchEvent(new Event("focus")));
+      expect(refreshMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops a thread Core no longer shows", async () => {
+    service.thread.mockResolvedValue(null);
+    await expect(
+      MailboxThreadPage({
+        params: Promise.resolve({ id: "mb-1", threadId: "th-1" }),
+      }),
+    ).rejects.toThrow("NEXT_REDIRECT /mailboxes");
+  });
+
+  it("keeps Mailbox pages out of session replay", () => {
+    const { container } = render(
+      <MailboxesLayout>
+        <p>mail</p>
+      </MailboxesLayout>,
+    );
+    expect(container.querySelector("[data-sentry-block]")).not.toBeNull();
+  });
+});

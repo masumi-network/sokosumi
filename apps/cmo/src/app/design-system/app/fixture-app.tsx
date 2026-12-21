@@ -410,6 +410,7 @@ export const fixtureActions: CmoAppActions = {
     error: null,
   }),
   setSeoSuggestionStatus: async () => null,
+  setSeoSuggestionText: async () => null,
   setSiteBuilder: async () => null,
   sendSeoChangesToBuilder: async () => null,
   markLandingPageLive: async () => ({ note: null, error: null }),
@@ -428,6 +429,7 @@ interface FixtureAppProps {
    * busy: a full month, five or six posts a day.
    * quiet: no posts yet, nothing that needs the owner, a long business name.
    * upgraded: Cuso was just moved onto a newer version.
+   * noted: the CMO.xyz team left the members a note.
    * proposal…: the chat's strategy card in each of its states.
    */
   state?:
@@ -441,6 +443,7 @@ interface FixtureAppProps {
     | "busy"
     | "quiet"
     | "upgraded"
+    | "noted"
     | "planning"
     | ProposalState;
 }
@@ -587,7 +590,23 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
                   },
                 },
               }
-            : shown;
+            : state === "noted"
+              ? {
+                  ...shown,
+                  overview: {
+                    ...shown.overview,
+                    upgrade: {
+                      versionId: "note:1",
+                      title: "We updated your plan",
+                      lines: [
+                        "Your notes are in it now: the rebrand, your 10 years and all the ways to buy.",
+                        "We approved it for you, so Cuso is already making your posts.",
+                        "Nothing goes out until you connect an account.",
+                      ],
+                    },
+                  },
+                }
+              : shown;
   const shownOverview = previewGoogle
     ? {
         ...data.overview,

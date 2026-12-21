@@ -13,6 +13,7 @@ interface PrivateCachedAppSidebarProps {
   newsletterEnabled: boolean;
   companyManage: boolean;
   omiBetaEnabled?: boolean;
+  mailboxesEnabled?: boolean;
 }
 
 /**
@@ -27,6 +28,7 @@ export default function PrivateCachedAppSidebar({
   newsletterEnabled,
   companyManage,
   omiBetaEnabled = false,
+  mailboxesEnabled = false,
 }: PrivateCachedAppSidebarProps) {
   return (
     <Sidebar
@@ -34,6 +36,7 @@ export default function PrivateCachedAppSidebar({
       newsletterEnabled={newsletterEnabled}
       companyManage={companyManage}
       omiBetaEnabled={omiBetaEnabled}
+      mailboxesEnabled={mailboxesEnabled}
       chatList={
         <Suspense
           fallback={

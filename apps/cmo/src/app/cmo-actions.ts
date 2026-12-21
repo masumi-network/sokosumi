@@ -122,6 +122,7 @@ import {
   setCmoMetaAdBudgetForProject,
   setCmoPresenterForProject,
   setCmoSeoSuggestionStatusForProject,
+  setCmoSeoSuggestionTextForProject,
   setCmoSiteBuilderForProject,
   setCmoTimeZoneForProject,
   setCmoVideoSettingsForProject,
@@ -2297,17 +2298,36 @@ export async function setSeoSuggestionStatus(
   return error ? errorText(error, "Could not save that") : null;
 }
 
+/** The owner's own wording for a page change that still waits on their OK. */
+export async function setSeoSuggestionText(
+  projectId: string,
+  id: string,
+  newText: string,
+  /** The wording the owner read before they changed it. */
+  seenNewText: string,
+): Promise<string | null> {
+  const core = await requireCore();
+  const { error } = await setCmoSeoSuggestionTextForProject({
+    ...core,
+    path: { projectId, id },
+    body: { newText, seenNewText },
+  });
+  return error ? errorText(error, "Could not save that") : null;
+}
+
 /** Saves who puts the approved SEO changes on the site; a null email removes them. */
 export async function setSiteBuilder(
   projectId: string,
   name: string | null,
   email: string | null,
+  /** True makes a new link: the one sent before stops opening. */
+  newLink?: boolean,
 ): Promise<string | null> {
   const core = await requireCore();
   const { error } = await setCmoSiteBuilderForProject({
     ...core,
     path: { projectId },
-    body: { name, email },
+    body: { name, email, ...(newLink && { newLink }) },
   });
   return error ? errorText(error, "Could not save that") : null;
 }

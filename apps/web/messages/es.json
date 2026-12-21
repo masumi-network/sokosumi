@@ -5495,6 +5495,8 @@
         "reference_not_sendable": "No se pudo enviar una imagen de referencia al proveedor de imágenes.",
         "invalid_vector_image": "Studio no pudo convertir la imagen generada a PNG de forma segura.",
         "creative_harness_failed": "Studio no pudo terminar de diseñar esta imagen.",
+        "site_blocked": "Tu sitio web rechaza las visitas automáticas, también la nuestra, así que no pudimos tomar imágenes de tu producto para este video. Añade algunas imágenes del producto o pide a quien administra tu sitio web que permita las visitas de CMOxyzBot y vuelve a intentarlo.",
+        "no_product_pictures": "No pudimos tomar imágenes de tu sitio web y no hay imágenes del producto para mostrar en este video. Añade algunas imágenes del producto o comprueba que tu sitio web se abre y vuelve a intentarlo.",
         "product_cutout_unavailable": "La foto original debe ser un PNG estático y accesible con fondo transparente.",
         "voice_unavailable": "No se pudo generar la voz de este vídeo, así que no se envió nada.",
         "request_not_supported": "Este modelo, o estos ajustes, ya no están disponibles en el proveedor de imágenes.",
@@ -6473,7 +6475,8 @@
           "sokoBotNav": "Soko Bot",
           "agentsNav": "Agentes",
           "omi": "Omi",
-          "beta": "Beta"
+          "beta": "Beta",
+          "mailboxes": "Buzones"
         },
         "SeatRequired": {
           "title": "Se requiere un Seat asignado",
@@ -8105,6 +8108,18 @@
           "confirm": "Mover este bot",
           "done": "Movido a {version}.",
           "error": "No se pudo mover este bot."
+        },
+        "Notice": {
+          "title": "Nota para el propietario",
+          "description": "Todas las personas de esta empresa la ven una vez, como un aviso, la próxima vez que abran CMO.",
+          "titleLabel": "Título",
+          "linesLabel": "Mensaje, un punto por línea",
+          "linesHint": "Hasta {lines} líneas de {characters} caracteres cada una.",
+          "reasonLabel": "Motivo",
+          "reasonPlaceholder": "¿Por qué envía esto? (obligatorio, queda en el registro de auditoría y no se muestra)",
+          "confirm": "Mostrar esta nota",
+          "done": "La verán la próxima vez que abran CMO.",
+          "error": "No se pudo enviar esta nota."
         },
         "Migration": {
           "title": "Mover bots entre versiones",
@@ -18558,6 +18573,34 @@
         "summaryRefreshed": "Resumen del día actualizado",
         "summaryFailed": "No se pudo actualizar el resumen del día"
       }
+    },
+    "Mailboxes": {
+      "title": "Buzones",
+      "empty": "No estás en la lista de ningún buzón de este espacio de trabajo.",
+      "noAccess": "No estás en la lista",
+      "access": {
+        "read": "Lectura",
+        "reply": "Lectura y respuesta"
+      },
+      "threadsEmpty": "Aún no hay correo.",
+      "olderThreads": "Hilos anteriores",
+      "newestThreads": "Hilos recientes",
+      "backToMailboxes": "Todos los buzones",
+      "backToThreads": "Todos los hilos",
+      "caution": "Falló la verificación del remitente en este hilo",
+      "emailCount": "{count, plural, one {# correo} other {# correos}}",
+      "noSubject": "(sin asunto)",
+      "from": "De",
+      "replyTo": "Las respuestas van a",
+      "received": "Recibido",
+      "noText": "Este correo no tiene texto sin formato.",
+      "senderCheck": {
+        "verified": "Remitente verificado",
+        "mismatch": "Firmado por otra dirección",
+        "unverified": "Remitente no verificado",
+        "unchecked": "Remitente no comprobado"
+      },
+      "pagination": "Páginas de hilos"
     }
   },
   "Share": {

@@ -1,0 +1,733 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { errorHandler } from "@/helpers/error-handler";
+import { OpenAPIHonoWithAuth } from "@/lib/hono";
+import type { AuthenticationContext } from "@/middleware/auth";
+import type { WorkspaceContext } from "@/middleware/workspace";
+import { expectCoreLog } from "@/test/core-log";
+
+import mountThreadGet from "./[id]/threads/[threadId]/get";
+import mountThreadsGet from "./[id]/threads/get";
+import mountAvailability from "./availability/get";
+import mountGet from "./get";
+
+vi.mock("@/middleware/auth", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/middleware/auth")>();
+  const { stubAuthMiddleware } = await import(
+    "@/test-fixtures/auth-middleware"
+  );
+  return { ...actual, authMiddleware: stubAuthMiddleware };
+});
+
+const mocks = vi.hoisted(() => ({
+  env: {
+    MAILBOX_ALLOWLIST: ["reader@example.com", "admin@example.com"],
+    MAILBOX_DOMAIN: "cmo.test",
+  } as { MAILBOX_ALLOWLIST: string[]; MAILBOX_DOMAIN: string | undefined },
+  userFindUnique: vi.fn(),
+  mailboxFindFirst: vi.fn(),
+  mailboxFindMany: vi.fn(),
+  mailboxEmailFindMany: vi.fn(),
+  listInboxThreads: vi.fn(),
+  listInboxThreadMessages: vi.fn(),
+  takeSlot: vi.fn(),
+  cache: new Map<string, string>(),
+  zsets: new Map<string, Map<string, number>>(),
+  captureException: vi.fn(),
+}));
+
+/**
+ * The thread cache's write script over `mocks.cache` and `mocks.zsets`; the
+ * script itself runs against Redis in `src/lib/mailbox/redis-scripts.test.ts`.
+ */
+let clock = 0;
+function fakeRedis() {
+  return {
+    status: "ready",
+    eval: async (
+      _script: string,
+      _keys: number,
+      threadKey: string,
+      indexKey: string,
+      value: string,
+      _ttl: number,
+      threadId: string,
+      keep: number,
+      prefix: string,
+    ) => {
+      mocks.cache.set(threadKey, value);
+      const index = mocks.zsets.get(indexKey) ?? new Map<string, number>();
+      mocks.zsets.set(indexKey, index);
+      index.set(threadId, (clock += 1));
+      const evicted = [...index.entries()]
+        .toSorted((a, b) => a[1] - b[1])
+        .slice(0, Math.max(0, index.size - keep));
+      for (const [member] of evicted) {
+        index.delete(member);
+        mocks.cache.delete(prefix + member);
+      }
+      return evicted.length;
+    },
+  };
+}
+
+vi.mock("@/config/env", () => ({ getEnv: () => mocks.env }));
+vi.mock("@/lib/db/prisma", () => ({
+  default: {
+    user: { findUnique: mocks.userFindUnique },
+    mailbox: {
+      findFirst: mocks.mailboxFindFirst,
+      findMany: mocks.mailboxFindMany,
+    },
+    mailboxEmail: {
+      findMany: mocks.mailboxEmailFindMany,
+    },
+  },
+}));
+vi.mock("@/clients/email.client", () => ({
+  listInboxThreads: mocks.listInboxThreads,
+  listInboxThreadMessages: mocks.listInboxThreadMessages,
+}));
+vi.mock("@/lib/mailbox/limits", () => ({
+  takeMailboxResendSlot: mocks.takeSlot,
+}));
+vi.mock("@/lib/redis", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/redis")>()),
+  getRedisRateLimitClient: () => fakeRedis(),
+}));
+vi.mock("@sentry/node", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sentry/node")>()),
+  captureException: mocks.captureException,
+}));
+vi.mock("@/lib/cuso-email/redis", () => ({
+  readCache: async (key: string) => mocks.cache.get(key) ?? null,
+  writeCache: async (key: string, value: string) => {
+    mocks.cache.set(key, value);
+  },
+}));
+
+const USER_ID = "user-reader";
+const WORKSPACE_ID = "0193a5b0-0000-7000-8000-000000000001";
+const ORG_ID = "org-1";
+const MAILBOX_ID = "0193a5b0-0000-7000-8000-0000000000a1";
+const OTHER_MAILBOX_ID = "0193a5b0-0000-7000-8000-0000000000a2";
+const INBOX_ID = "inbox-a";
+const OTHER_INBOX_ID = "inbox-b";
+
+const session: AuthenticationContext = {
+  actor: "user",
+  userId: USER_ID,
+  organizationId: ORG_ID,
+  role: "user",
+  authenticationMethod: "session",
+};
+const orgWorkspace: WorkspaceContext = {
+  workspaceId: WORKSPACE_ID,
+  userId: null,
+  organizationId: ORG_ID,
+};
+
+function createApp(
+  authContext: AuthenticationContext,
+  workspaceContext: WorkspaceContext | null = orgWorkspace,
+) {
+  const app = new OpenAPIHonoWithAuth();
+  app.use("*", async (c, next) => {
+    c.set("requestId", "req_mailboxes");
+    c.set("isAuthenticated", true);
+    c.set("authContext", authContext);
+    c.set("workspaceContext", workspaceContext);
+    return await next();
+  });
+  app.onError(errorHandler);
+  mountAvailability(app);
+  mountGet(app);
+  mountThreadsGet(app);
+  mountThreadGet(app);
+  return app;
+}
+
+function person(role = "member", overrides: Record<string, unknown> = {}) {
+  return {
+    email: "reader@example.com",
+    emailVerified: true,
+    members: [{ role }],
+    ...overrides,
+  };
+}
+
+/** The predicate's query decides: a row only for the roster member's own live Mailbox. */
+function rosterLookup(
+  rosterUserId: string,
+  granted: string[] = [MAILBOX_ID, OTHER_MAILBOX_ID],
+) {
+  mocks.mailboxFindFirst.mockImplementation(
+    async ({ where }: { where: Record<string, unknown> }) => {
+      const onRoster =
+        (where.members as { some: { userId: string } }).some.userId ===
+          rosterUserId && granted.includes(where.id as string);
+      const ownWorkspace = where.workspaceId === WORKSPACE_ID;
+      const live = where.state === "ACTIVE";
+      if (!onRoster || !ownWorkspace || !live) return null;
+      if (where.id === MAILBOX_ID)
+        return {
+          id: MAILBOX_ID,
+          address: "sales@cmo.test",
+          displayName: "Sales",
+          resendInboxId: INBOX_ID,
+        };
+      if (where.id === OTHER_MAILBOX_ID)
+        return {
+          id: OTHER_MAILBOX_ID,
+          address: "press@cmo.test",
+          displayName: "Press",
+          resendInboxId: OTHER_INBOX_ID,
+        };
+      return null;
+    },
+  );
+}
+
+const ROUTES = [
+  "/availability",
+  "/",
+  `/${MAILBOX_ID}/threads`,
+  `/${MAILBOX_ID}/threads/thread-1`,
+];
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.cache.clear();
+  mocks.zsets.clear();
+  mocks.env.MAILBOX_ALLOWLIST = ["reader@example.com", "admin@example.com"];
+  mocks.env.MAILBOX_DOMAIN = "cmo.test";
+  mocks.userFindUnique.mockResolvedValue(person());
+  rosterLookup(USER_ID);
+  mocks.mailboxFindMany.mockResolvedValue([]);
+  mocks.mailboxEmailFindMany.mockResolvedValue([]);
+  mocks.takeSlot.mockResolvedValue(true);
+  mocks.listInboxThreads.mockResolvedValue({
+    object: "list",
+    has_more: false,
+    data: [
+      {
+        id: "thread-1",
+        subject: "Hello",
+        from: "Ann <ann@customer.test>",
+        received_at: "2026-12-20T10:00:00Z",
+        email_count: 2,
+      },
+    ],
+  });
+  mocks.listInboxThreadMessages.mockImplementation(
+    async ({ inboxId }: { inboxId: string }) => ({
+      object: "list",
+      has_more: false,
+      data: [
+        {
+          id: inboxId === INBOX_ID ? "email-a" : "email-b",
+          direction: "inbound",
+          from: "Ann <ann@customer.test>",
+          to: ["sales@cmo.test"],
+          cc: [],
+          bcc: [],
+          reply_to: [],
+          subject: "Hello",
+          text: "",
+          html: "<p>Hi <img src=https://tracker.test/x.gif></p>",
+          message_id: null,
+          attachments: [],
+          read: false,
+          received_at: "2026-12-20T10:00:00Z",
+        },
+      ],
+    }),
+  );
+});
+
+describe("Mailbox routes: who gets in", () => {
+  const refused: [string, AuthenticationContext][] = [
+    ["impersonated session", { ...session, impersonatedBy: "admin-1" }],
+    ["API key", { ...session, authenticationMethod: "api_key" }],
+    ["OAuth or MCP token", { ...session, authenticationMethod: "oauth" }],
+    [
+      "first-party OAuth token",
+      { ...session, authenticationMethod: "oauth", firstPartyClient: true },
+    ],
+    ["Coworker", { actor: "coworker", coworkerId: "cw", vendorId: "v" }],
+    [
+      "delegated Coworker",
+      {
+        actor: "coworker",
+        coworkerId: "cw",
+        vendorId: "v",
+        context: { userId: USER_ID, organizationId: ORG_ID },
+      },
+    ],
+    [
+      "bot turn token",
+      {
+        actor: "sokoBot",
+        scope: "personal",
+        sokoBotId: "bot",
+        workspaceId: WORKSPACE_ID,
+        userId: USER_ID,
+        organizationId: ORG_ID,
+      },
+    ],
+  ];
+
+  it.each(refused)("refuses a %s on every route", async (_kind, auth) => {
+    const app = createApp(auth);
+    const availability = await app.request("/availability");
+    expect(await availability.json()).toMatchObject({
+      data: { enabled: false, canManage: false },
+    });
+    for (const path of ROUTES.slice(1))
+      expect((await app.request(path)).status).toBe(404);
+    expect(mocks.listInboxThreads).not.toHaveBeenCalled();
+    expect(mocks.listInboxThreadMessages).not.toHaveBeenCalled();
+  });
+
+  it("lets a roster member's session through every route, never stored", async () => {
+    const app = createApp(session);
+    for (const path of ROUTES) {
+      const response = await app.request(path);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+    }
+  });
+
+  it.each([
+    [
+      "the gate is closed (no domain)",
+      () => (mocks.env.MAILBOX_DOMAIN = undefined),
+    ],
+    ["the allowlist is empty", () => (mocks.env.MAILBOX_ALLOWLIST = [])],
+    [
+      "the email is not on the list",
+      () =>
+        mocks.userFindUnique.mockResolvedValue(
+          person("member", { email: "else@example.com" }),
+        ),
+    ],
+    [
+      "the email is unverified",
+      () =>
+        mocks.userFindUnique.mockResolvedValue(
+          person("member", { emailVerified: false }),
+        ),
+    ],
+    [
+      "the caller left the Organization",
+      () =>
+        mocks.userFindUnique.mockResolvedValue(
+          person("member", { members: [] }),
+        ),
+    ],
+  ])(
+    "answers as if Mailboxes did not exist when %s",
+    async (_case, arrange) => {
+      arrange();
+      const app = createApp(session);
+      expect(await (await app.request("/availability")).json()).toMatchObject({
+        data: { enabled: false },
+      });
+      for (const path of ROUTES.slice(1))
+        expect((await app.request(path)).status).toBe(404);
+    },
+  );
+
+  it("has no Mailboxes in a personal workspace", async () => {
+    const app = createApp(session, {
+      workspaceId: WORKSPACE_ID,
+      userId: USER_ID,
+      organizationId: null,
+    });
+    expect((await app.request("/")).status).toBe(404);
+  });
+});
+
+describe("Mailbox routes: the roster is the only read grant", () => {
+  it("gives an admin without a roster row no threads", async () => {
+    mocks.userFindUnique.mockResolvedValue(person("admin"));
+    rosterLookup("someone-else");
+    const app = createApp(session);
+    expect(await (await app.request("/availability")).json()).toMatchObject({
+      data: { enabled: true, canManage: true },
+    });
+    expect((await app.request(`/${MAILBOX_ID}/threads`)).status).toBe(404);
+    expect((await app.request(`/${MAILBOX_ID}/threads/thread-1`)).status).toBe(
+      404,
+    );
+    expect(mocks.listInboxThreads).not.toHaveBeenCalled();
+  });
+
+  it("gives a member without a roster row a 404", async () => {
+    rosterLookup("someone-else");
+    const app = createApp(session);
+    expect((await app.request(`/${MAILBOX_ID}/threads`)).status).toBe(404);
+  });
+
+  it("answers 404 for another Workspace's Mailbox", async () => {
+    const app = createApp(session, {
+      ...orgWorkspace,
+      workspaceId: "0193a5b0-0000-7000-8000-000000000009",
+    });
+    expect((await app.request(`/${MAILBOX_ID}/threads`)).status).toBe(404);
+  });
+
+  it("answers 404 for a thread Resend does not know in this inbox", async () => {
+    mocks.listInboxThreadMessages.mockRejectedValue(
+      Object.assign(new Error("Resend inbox thread email list failed"), {
+        statusCode: 404,
+      }),
+    );
+    const app = createApp(session);
+    expect(
+      (await app.request(`/${MAILBOX_ID}/threads/foreign-thread`)).status,
+    ).toBe(404);
+  });
+
+  it("lists only the caller's Mailboxes; a manager also sees the others without read", async () => {
+    mocks.mailboxFindMany.mockResolvedValue([
+      {
+        id: MAILBOX_ID,
+        address: "sales@cmo.test",
+        displayName: "Sales",
+        state: "ACTIVE",
+        members: [{ access: "reply" }],
+      },
+      {
+        id: OTHER_MAILBOX_ID,
+        address: "press@cmo.test",
+        displayName: "Press",
+        state: "ACTIVE",
+        members: [],
+      },
+    ]);
+    const member = await (await createApp(session).request("/")).json();
+    expect(member.data).toEqual({
+      mailboxes: [
+        {
+          id: MAILBOX_ID,
+          address: "sales@cmo.test",
+          displayName: "Sales",
+          access: "reply",
+        },
+      ],
+    });
+    mocks.userFindUnique.mockResolvedValue(person("owner"));
+    const manager = await (await createApp(session).request("/")).json();
+    expect(
+      manager.data.mailboxes.map((m: { access: unknown }) => m.access),
+    ).toEqual(["reply", null]);
+    expect(manager.data).toMatchObject({ cap: 3, count: 2 });
+  });
+});
+
+describe("Mailbox threads", () => {
+  it("reads one thread id in two Mailboxes through each one's own inbox", async () => {
+    rosterLookup(USER_ID);
+    const app = createApp(session);
+    const first = await (
+      await app.request(`/${MAILBOX_ID}/threads/thread-1`)
+    ).json();
+    const second = await (
+      await app.request(`/${OTHER_MAILBOX_ID}/threads/thread-1`)
+    ).json();
+    expect(first.data.emails.map((e: { id: string }) => e.id)).toEqual([
+      "email-a",
+    ]);
+    expect(second.data.emails.map((e: { id: string }) => e.id)).toEqual([
+      "email-b",
+    ]);
+    // Warm caches answer each Mailbox with its own email id.
+    const again = await (
+      await app.request(`/${MAILBOX_ID}/threads/thread-1`)
+    ).json();
+    expect(again.data.emails.map((e: { id: string }) => e.id)).toEqual([
+      "email-a",
+    ]);
+    expect(mocks.listInboxThreadMessages).toHaveBeenCalledTimes(2);
+    for (const call of mocks.mailboxEmailFindMany.mock.calls)
+      expect(call[0].where.mailboxId).toBeDefined();
+  });
+
+  it("shows HTML-only mail as text that loads nothing, marked not checked without a row", async () => {
+    const body = await (
+      await createApp(session).request(`/${MAILBOX_ID}/threads/thread-1`)
+    ).json();
+    const [email] = body.data.emails;
+    expect(email.text).toContain("Hi");
+    expect(email.text).not.toContain("<img");
+    expect(email.senderCheck).toBe("unchecked");
+  });
+
+  it("never marks a sender in the list, whatever Core recorded", async () => {
+    mocks.mailboxEmailFindMany.mockResolvedValue([]);
+    const body = await (
+      await createApp(session).request(`/${MAILBOX_ID}/threads`)
+    ).json();
+    const [thread] = body.data.threads;
+    expect(thread).toEqual({
+      id: "thread-1",
+      subject: "Hello",
+      from: "Ann <ann@customer.test>",
+      receivedAt: "2026-12-20T10:00:00Z",
+      emailCount: 2,
+      caution: false,
+    });
+    expect(JSON.stringify(body)).not.toContain("verified");
+  });
+
+  it("flags caution from failed checks of this Mailbox only", async () => {
+    mocks.mailboxEmailFindMany.mockResolvedValue([
+      { resendThreadId: "thread-1" },
+    ]);
+    const body = await (
+      await createApp(session).request(`/${MAILBOX_ID}/threads`)
+    ).json();
+    expect(body.data.threads[0].caution).toBe(true);
+    expect(mocks.mailboxEmailFindMany.mock.calls[0]?.[0].where).toMatchObject({
+      mailboxId: MAILBOX_ID,
+      direction: "inbound",
+      senderCheck: { in: ["mismatch", "unverified"] },
+    });
+  });
+
+  function threadOf(ids: string[]) {
+    mocks.listInboxThreadMessages.mockResolvedValue({
+      object: "list",
+      has_more: false,
+      data: ids.map((id, index) => ({
+        id,
+        direction: "inbound",
+        from: "Ann <ann@customer.test>",
+        to: ["sales@cmo.test"],
+        cc: [],
+        bcc: [],
+        reply_to: [],
+        subject: "Hello",
+        text: id,
+        html: "",
+        message_id: null,
+        attachments: [],
+        read: false,
+        received_at: `2026-12-20T10:0${index}:00Z`,
+      })),
+    });
+  }
+
+  /** Rows by email id, answered only for the ids the query asks for. */
+  function rowsById(rows: Record<string, string>) {
+    mocks.mailboxEmailFindMany.mockImplementation(
+      async ({ where }: { where: { resendEmailId?: { in: string[] } } }) =>
+        Object.entries(rows)
+          .filter(([id]) => where.resendEmailId?.in.includes(id))
+          .map(([id, senderCheck]) => ({
+            resendEmailId: id,
+            senderCheck,
+            guard: null,
+          })),
+    );
+  }
+
+  async function threadMarks() {
+    const body = await (
+      await createApp(session).request(`/${MAILBOX_ID}/threads/thread-1`)
+    ).json();
+    return Object.fromEntries(
+      body.data.emails.map((email: { id: string; senderCheck: string }) => [
+        email.id,
+        email.senderCheck,
+      ]),
+    );
+  }
+
+  it("marks each email in the thread view by its own id and this Mailbox's row", async () => {
+    threadOf(["email-a", "email-b"]);
+    rowsById({ "email-a": "verified", "email-z": "verified" });
+    expect(await threadMarks()).toEqual({
+      "email-a": "verified",
+      "email-b": "unchecked",
+    });
+    const where = mocks.mailboxEmailFindMany.mock.calls.at(-1)?.[0].where;
+    expect(where).toMatchObject({ mailboxId: MAILBOX_ID });
+    expect(where.resendEmailId.in).toEqual(["email-a", "email-b"]);
+  });
+
+  it("a stale cached thread cannot move a mark to another email", async () => {
+    threadOf(["email-a"]);
+    rowsById({});
+    expect(await threadMarks()).toEqual({ "email-a": "unchecked" });
+    // email-b arrives and is verified; the cached thread still lists only email-a.
+    rowsById({ "email-b": "verified" });
+    expect(await threadMarks()).toEqual({ "email-a": "unchecked" });
+    expect(mocks.listInboxThreadMessages).toHaveBeenCalledOnce();
+  });
+
+  it("answers 429 without calling Resend when the window is full and nothing is cached", async () => {
+    mocks.takeSlot.mockResolvedValue(false);
+    const response = await createApp(session).request(`/${MAILBOX_ID}/threads`);
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("1");
+    expect(mocks.listInboxThreads).not.toHaveBeenCalled();
+  });
+
+  it("serves the cached first page without asking Resend again", async () => {
+    const app = createApp(session);
+    await app.request(`/${MAILBOX_ID}/threads`);
+    await app.request(`/${MAILBOX_ID}/threads`);
+    expect(mocks.listInboxThreads).toHaveBeenCalledTimes(1);
+    expect(mocks.listInboxThreads.mock.calls[0]?.[0]).toMatchObject({
+      inboxId: INBOX_ID,
+    });
+  });
+});
+
+describe("Mailbox reads: bounds and failures", () => {
+  it("serves a thread that Resend did not know a moment ago", async () => {
+    mocks.listInboxThreadMessages.mockRejectedValueOnce(
+      Object.assign(new Error("Resend inbox thread email list failed"), {
+        statusCode: 404,
+      }),
+    );
+    const app = createApp(session);
+    expect((await app.request(`/${MAILBOX_ID}/threads/thread-1`)).status).toBe(
+      404,
+    );
+    expect((await app.request(`/${MAILBOX_ID}/threads/thread-1`)).status).toBe(
+      200,
+    );
+    expect(
+      [...mocks.cache.keys()].filter((key) => key.includes("thread-1")),
+    ).toHaveLength(1);
+  });
+
+  it("keeps at most 20 cached pages per Mailbox, however many threads are opened", async () => {
+    const app = createApp(session);
+    await app.request(`/${MAILBOX_ID}/threads`);
+    for (let index = 0; index < 25; index += 1)
+      expect(
+        (await app.request(`/${MAILBOX_ID}/threads/thread-${index}`)).status,
+      ).toBe(200);
+    const cachedPages = [...mocks.cache.keys()].filter((key) =>
+      key.includes(MAILBOX_ID),
+    );
+    expect(cachedPages).toHaveLength(20);
+    expect(mocks.cache.has(`mailbox-thread:${MAILBOX_ID}:thread-24`)).toBe(
+      true,
+    );
+    expect(mocks.cache.has(`mailbox-thread:${MAILBOX_ID}:thread-0`)).toBe(
+      false,
+    );
+  });
+
+  it("answers a cold Resend failure 503 without Sentry or mail content", async () => {
+    const canary = "canary-reader-19@customer.test";
+    const logged = expectCoreLog("warn", "Could not refresh a Mailbox", 3);
+    mocks.listInboxThreads.mockRejectedValue(
+      Object.assign(new Error(`Resend failed for ${canary}`), {
+        statusCode: 500,
+      }),
+    );
+    mocks.listInboxThreadMessages.mockRejectedValue(
+      Object.assign(new Error(`Resend failed for ${canary}`), {
+        statusCode: 502,
+      }),
+    );
+    const app = createApp(session);
+    for (const path of [
+      `/${MAILBOX_ID}/threads`,
+      `/${MAILBOX_ID}/threads?cursor=thread-0`,
+      `/${MAILBOX_ID}/threads/thread-1`,
+    ]) {
+      const response = await app.request(path);
+      expect(response.status).toBe(503);
+      expect(await response.text()).not.toContain(canary);
+    }
+    expect(mocks.captureException).not.toHaveBeenCalled();
+    expect(JSON.stringify(logged)).not.toContain(canary);
+  });
+});
+
+describe("Mailbox routes: a roster row grants one Mailbox", () => {
+  it("reads the granted Mailbox and answers 404 for the other one in the same Workspace", async () => {
+    rosterLookup(USER_ID, [MAILBOX_ID]);
+    const app = createApp(session);
+    expect((await app.request(`/${MAILBOX_ID}/threads`)).status).toBe(200);
+    expect((await app.request(`/${MAILBOX_ID}/threads/thread-1`)).status).toBe(
+      200,
+    );
+    expect((await app.request(`/${OTHER_MAILBOX_ID}/threads`)).status).toBe(
+      404,
+    );
+    expect(
+      (await app.request(`/${OTHER_MAILBOX_ID}/threads/thread-1`)).status,
+    ).toBe(404);
+    for (const call of [
+      ...mocks.listInboxThreads.mock.calls,
+      ...mocks.listInboxThreadMessages.mock.calls,
+    ])
+      expect(call[0].inboxId).toBe(INBOX_ID);
+  });
+});
+
+describe("Mailbox routes: reviewer gap cases", () => {
+  it("keeps two Mailboxes' warm thread lists apart", async () => {
+    mocks.listInboxThreads.mockImplementation(
+      async ({ inboxId }: { inboxId: string }) => ({
+        object: "list",
+        has_more: false,
+        data: [
+          {
+            id: `thread-of-${inboxId}`,
+            subject: "Hello",
+            from: "Ann <ann@customer.test>",
+            received_at: "2026-12-20T10:00:00Z",
+            email_count: 1,
+          },
+        ],
+      }),
+    );
+    const app = createApp(session);
+    const ids = async (mailboxId: string) =>
+      (
+        await (await app.request(`/${mailboxId}/threads`)).json()
+      ).data.threads.map((thread: { id: string }) => thread.id);
+    for (let round = 0; round < 2; round += 1) {
+      expect(await ids(MAILBOX_ID)).toEqual([`thread-of-${INBOX_ID}`]);
+      expect(await ids(OTHER_MAILBOX_ID)).toEqual([
+        `thread-of-${OTHER_INBOX_ID}`,
+      ]);
+    }
+    expect(mocks.listInboxThreads).toHaveBeenCalledTimes(2);
+  });
+
+  it("answers as if Mailboxes did not exist without a Workspace", async () => {
+    const app = createApp(session, null);
+    expect(await (await app.request("/availability")).json()).toMatchObject({
+      data: { enabled: false },
+    });
+    for (const path of ROUTES.slice(1))
+      expect((await app.request(path)).status).toBe(404);
+  });
+
+  it("reads only an ACTIVE Mailbox with a Workspace, so PROVISIONING and CLOSING answer 404", async () => {
+    await createApp(session).request(`/${MAILBOX_ID}/threads`);
+    expect(mocks.mailboxFindFirst.mock.calls[0]?.[0].where).toMatchObject({
+      state: "ACTIVE",
+      workspaceId: WORKSPACE_ID,
+    });
+    for (const state of ["PROVISIONING", "CLOSING", "CLOSED"]) {
+      mocks.mailboxFindFirst.mockImplementationOnce(
+        async ({ where }: { where: { state: string } }) =>
+          where.state === state ? { id: MAILBOX_ID } : null,
+      );
+      expect(
+        (await createApp(session).request(`/${MAILBOX_ID}/threads`)).status,
+      ).toBe(404);
+    }
+  });
+});

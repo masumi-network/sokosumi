@@ -238,6 +238,16 @@ export interface CmoSiteBuilderEmailProps {
   recipientName?: null | string;
 }
 
+/** The weekly audit found approved changes on the site; the action opens the owner's SEO page. */
+export interface CmoChangesLiveEmailProps {
+  actionUrl: string;
+  businessName: string;
+  builderName?: null | string;
+  changeCount: number;
+  locale: string;
+  recipientName?: null | string;
+}
+
 /** Payment failures stay in-app; Stripe already mailed those. */
 export type BillingFollowUpReason = "lowBalance";
 

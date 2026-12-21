@@ -1979,20 +1979,32 @@ export async function getCmoCalendar(
     ...workspace,
   }));
 
+  // The slowest of these ends the wait: marks show which one ran past production.
+  const calendarRead = readOverviewCalendar(
+    strategiesRead,
+    fileViewer,
+    approvedCalendar,
+    limit,
+  );
+  const commercialsRead = fileViewer.then((viewer) =>
+    limit(() =>
+      listCmoCommercials({
+        projectId: cuso.projectId,
+        ...viewer,
+        mayRetry: isOrganizationOwnerOrAdmin(found.memberRole),
+        ...options,
+      }),
+    ),
+  );
+  void channelsRead.then(mark("channelsMs"), () => {});
+  void calendarRead.then(mark("calendarMs"), () => {});
+  void commercialsRead.then(mark("commercialsMs"), () => {});
+
   const [channels, calendar, commercials, calendarRevision, production] =
     await Promise.all([
       channelsRead,
-      readOverviewCalendar(strategiesRead, fileViewer, approvedCalendar, limit),
-      fileViewer.then((viewer) =>
-        limit(() =>
-          listCmoCommercials({
-            projectId: cuso.projectId,
-            ...viewer,
-            mayRetry: isOrganizationOwnerOrAdmin(found.memberRole),
-            ...options,
-          }),
-        ),
-      ),
+      calendarRead,
+      commercialsRead,
       calendarRevisionRead,
       Promise.all([
         productionService,

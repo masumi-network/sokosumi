@@ -719,3 +719,58 @@ it("verifies the URL of a published article without marking it done optimistical
   expect(page.setSeoSuggestionStatus).not.toHaveBeenCalled();
   expect(text()).toContain("Article not found");
 });
+
+it("approves a technical fix so it joins the list the site builder opens", async () => {
+  const page = actions(seo);
+  await render(page);
+  const card = [...container.querySelectorAll("section")].find(
+    (section) =>
+      section.querySelector("h3")?.textContent ===
+      "For whoever builds your site",
+  );
+  const approve = [...(card?.querySelectorAll("button") ?? [])].find(
+    (b) => b.textContent === "Approve",
+  );
+  if (!approve) throw new Error("No Approve on the technical fix");
+  await act(async () => approve.click());
+  expect(page.setSeoSuggestionStatus).toHaveBeenCalledWith(
+    expect.any(String),
+    "approved",
+    null,
+  );
+});
+
+it("makes a new link for the same builder and says the old one stopped", async () => {
+  const page = actions(seo);
+  await render(page);
+  await act(async () => button("Make a new link").click());
+  expect(page.setSiteBuilder).toHaveBeenCalledWith(
+    seo.siteBuilder?.name,
+    seo.siteBuilder?.email,
+    true,
+  );
+  expect(text()).toContain("The old one no longer opens.");
+});
+
+it("saves the owner's own wording over the wording they read", async () => {
+  const setSeoSuggestionText = vi.fn(async () => null);
+  await render(actions(seo, { setSeoSuggestionText }));
+  const field = container.querySelector<HTMLTextAreaElement>(
+    'textarea[name="newText"]',
+  );
+  if (!field) throw new Error("No wording field");
+  const read = field.value;
+  field.value = "My own words";
+  await act(async () => button("Save wording").click());
+  expect(setSeoSuggestionText).toHaveBeenCalledWith(
+    expect.any(String),
+    "My own words",
+    read,
+  );
+});
+
+it("says how many are approved when Core lists only the oldest", async () => {
+  await render(actions({ ...seo, approvedCount: 140 }));
+  expect(text()).toContain("140 are approved. This list shows the oldest 1");
+  expect(text()).toContain("Send 140 changes to Dana");
+});

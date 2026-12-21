@@ -1,0 +1,302 @@
+import { parseArgs } from "node:util";
+
+import { sharedTable } from "@sokosumi/database/sql-tables";
+import {
+  getInbox,
+  getInboxAgent,
+  listInboxThreads,
+} from "@/clients/email.client";
+import type { EnvConfig } from "@/config/env";
+import prisma from "@/lib/db/prisma";
+
+import { createCoreLogger } from "@/lib/evlog";
+import {
+  MAILBOX_ACCESS,
+  MAILBOX_STATE,
+  MAILBOXES_PER_WORKSPACE,
+  type MailboxAccess,
+  RESERVED_MAILBOX_LOCAL_PARTS,
+} from "@/lib/mailbox/config";
+import { waitForMailboxResendSlot } from "@/lib/mailbox/limits";
+
+export interface MailboxRegistrationInput {
+  inboxId: string;
+  workspaceId: string;
+  /** The first roster member's user id. */
+  memberUserId: string;
+  memberAccess: MailboxAccess;
+  reason: string;
+  /** Why the inbox's earlier mail may be shown to this team, if it has any. */
+  historyAuthorized: string | null;
+  operatorUserId: string | null;
+}
+
+export interface MailboxRegistrationPlan {
+  input: MailboxRegistrationInput;
+  address: string;
+  displayName: string;
+  organizationName: string;
+  organizationSlug: string;
+  hasHistory: boolean;
+}
+
+/** A refusal the operator reads; it names no address. */
+export class MailboxRegistrationRefused extends Error {
+  override name = "MailboxRegistrationRefused";
+}
+
+function refuse(message: string): never {
+  throw new MailboxRegistrationRefused(message);
+}
+
+type RegistrationEnv = Pick<
+  EnvConfig,
+  "MAILBOX_DOMAIN" | "CUSO_EMAIL_INBOX_ID" | "CUSO_EMAIL_FROM"
+>;
+
+/**
+ * The operator's flags as a registration input. Refuses a missing flag or an
+ * `--access` other than read or reply before anything calls Resend.
+ */
+export function parseRegistrationArgs(
+  args: string[],
+): MailboxRegistrationInput {
+  const { values } = parseArgs({
+    args: args.filter((arg) => arg !== "--"),
+    options: {
+      inbox: { type: "string" },
+      workspace: { type: "string" },
+      member: { type: "string" },
+      access: { type: "string", default: "reply" },
+      reason: { type: "string" },
+      operator: { type: "string" },
+      "history-authorized": { type: "string" },
+    },
+    strict: true,
+  });
+  if (!values.inbox || !values.workspace || !values.member || !values.reason)
+    refuse("--inbox, --workspace, --member and --reason are required");
+  const access = MAILBOX_ACCESS.find((level) => level === values.access);
+  if (!access) refuse("--access must be read or reply");
+  return {
+    inboxId: values.inbox,
+    workspaceId: values.workspace,
+    memberUserId: values.member,
+    memberAccess: access,
+    reason: values.reason,
+    historyAuthorized: values["history-authorized"] ?? null,
+    operatorUserId: values.operator ?? null,
+  };
+}
+
+/** Every operator call to Resend takes a slot of the shared Mailbox window. */
+async function throughWindow<T>(call: () => Promise<T>): Promise<T> {
+  if (!(await waitForMailboxResendSlot()))
+    refuse("The Mailbox Resend window stayed full or Redis did not answer");
+  return call();
+}
+
+/**
+ * Resend's own answer for the inbox, checked: address, forwarding, agent
+ * settings and whether it already holds mail.
+ */
+async function inspectInbox(
+  input: MailboxRegistrationInput,
+  env: RegistrationEnv,
+) {
+  const inbox = await throughWindow(() => getInbox(input.inboxId));
+  if (inbox.id !== input.inboxId) refuse("Resend answered with another inbox");
+  const address = inbox.email_address.trim().toLowerCase();
+  const at = address.lastIndexOf("@");
+  const local = address.slice(0, at);
+  if (at < 1 || address.slice(at + 1) !== env.MAILBOX_DOMAIN)
+    refuse("The inbox's address is not on MAILBOX_DOMAIN");
+  if (address === env.CUSO_EMAIL_FROM?.toLowerCase())
+    refuse("That is Cuso's address");
+  if (RESERVED_MAILBOX_LOCAL_PARTS.has(local))
+    refuse("The inbox's address is reserved");
+  // resend@6.40.1 types neither field. Live reads: a normal inbox answers
+  // `receiving_address: null` and no `forwarding`; a forwarding inbox has a
+  // generated receiving address. Only that null proves forwarding is off.
+  const { receiving_address: receivingAddress, forwarding } = inbox as {
+    receiving_address?: unknown;
+    forwarding?: unknown;
+  };
+  if (
+    receivingAddress !== null ||
+    (forwarding !== undefined && forwarding !== false)
+  )
+    refuse(
+      "Resend did not confirm that the inbox's forwarding is off; turn it off in Resend",
+    );
+  const agent = await throughWindow(() => getInboxAgent(input.inboxId));
+  if (agent.instructions?.trim() || agent.tone || agent.actions.length > 0)
+    refuse("The inbox has agent settings; clear them in Resend");
+  const threads = await throughWindow(() =>
+    listInboxThreads({ inboxId: input.inboxId, limit: 1 }),
+  );
+  const hasHistory = threads.data.length > 0;
+  if (hasHistory && !input.historyAuthorized?.trim())
+    refuse(
+      'The inbox already holds mail; pass --history-authorized "<reason>" to show it to this team',
+    );
+  return {
+    address,
+    displayName: inbox.from_name?.trim() || inbox.name || local,
+    hasHistory,
+  };
+}
+
+/**
+ * Every check of an operator registration (spec T6a), before anything is
+ * written: the env, Resend's own answer for the inbox, and Core's rows.
+ */
+export async function planMailboxRegistration(
+  input: MailboxRegistrationInput,
+  env: RegistrationEnv,
+): Promise<MailboxRegistrationPlan> {
+  if (!env.MAILBOX_DOMAIN || !env.CUSO_EMAIL_INBOX_ID || !env.CUSO_EMAIL_FROM)
+    refuse(
+      "MAILBOX_DOMAIN, CUSO_EMAIL_INBOX_ID and CUSO_EMAIL_FROM must all be set",
+    );
+  if (!input.reason.trim()) refuse("--reason is required");
+  if (!MAILBOX_ACCESS.includes(input.memberAccess))
+    refuse("--access must be read or reply");
+  if (input.inboxId === env.CUSO_EMAIL_INBOX_ID) refuse("That is Cuso's inbox");
+
+  const { address, displayName, hasHistory } = await inspectInbox(input, env);
+
+  const taken = await prisma.mailbox.findFirst({
+    where: { OR: [{ resendInboxId: input.inboxId }, { address }] },
+    select: { id: true },
+  });
+  if (taken)
+    refuse(`The inbox or address is already mapped (Mailbox ${taken.id})`);
+
+  const workspace = await prisma.workspace.findUnique({
+    where: { id: input.workspaceId },
+    select: {
+      organizationId: true,
+      organization: { select: { name: true, slug: true } },
+      _count: {
+        select: {
+          mailboxes: { where: { state: { not: MAILBOX_STATE.CLOSED } } },
+        },
+      },
+    },
+  });
+  if (!workspace) refuse("No such Workspace");
+  if (!workspace.organizationId || !workspace.organization)
+    refuse("A personal workspace has no Mailboxes");
+  if (workspace._count.mailboxes >= MAILBOXES_PER_WORKSPACE)
+    refuse("The Workspace is at its Mailbox cap");
+
+  const member = await prisma.user.findUnique({
+    where: { id: input.memberUserId },
+    select: {
+      emailVerified: true,
+      members: {
+        where: { organizationId: workspace.organizationId },
+        select: { id: true },
+      },
+    },
+  });
+  if (!member?.emailVerified || member.members.length === 0)
+    refuse(
+      "The first roster member must be a verified member of the Organization",
+    );
+
+  return {
+    input,
+    address,
+    displayName,
+    organizationName: workspace.organization.name,
+    organizationSlug: workspace.organization.slug ?? "",
+    hasHistory,
+  };
+}
+
+/**
+ * Writes a checked plan: the ACTIVE Mailbox with its reason and the first
+ * roster member. Asks Resend again first, since the inbox may have changed
+ * while the operator confirmed, then rechecks the cap and the verified
+ * Member row under locks held through the insert.
+ */
+export async function registerMailbox(
+  plan: MailboxRegistrationPlan,
+  env: RegistrationEnv,
+): Promise<{ mailboxId: string }> {
+  const { input } = plan;
+  const now = await inspectInbox(input, env);
+  if (now.address !== plan.address)
+    refuse("The inbox's address changed in Resend; run the script again");
+  if (now.hasHistory !== plan.hasHistory)
+    refuse("The inbox received mail since the check; run the script again");
+  const registrationReason = [
+    input.reason.trim(),
+    plan.hasHistory && input.historyAuthorized
+      ? `History authorized: ${input.historyAuthorized.trim()}`
+      : null,
+  ]
+    .filter(Boolean)
+    .join("\n");
+  const mailboxId = await prisma.$transaction(async (tx) => {
+    // Locks the Workspace row against a second registration.
+    await tx.$executeRaw`SELECT id FROM ${sharedTable("workspace")} WHERE id = ${input.workspaceId}::uuid FOR UPDATE`;
+    const workspace = await tx.workspace.findUniqueOrThrow({
+      where: { id: input.workspaceId },
+      select: { organizationId: true },
+    });
+    const count = await tx.mailbox.count({
+      where: {
+        workspaceId: input.workspaceId,
+        state: { not: MAILBOX_STATE.CLOSED },
+      },
+    });
+    if (count >= MAILBOXES_PER_WORKSPACE)
+      refuse("The Workspace is at its Mailbox cap");
+    // Held until commit: an exit's Member delete waits, and its trigger then
+    // removes the roster row this inserts (spec T7).
+    const members = await tx.$queryRaw<{ id: string }[]>`
+      SELECT m."id" FROM ${sharedTable("member")} m
+      JOIN ${sharedTable("user")} u ON u."id" = m."userId"
+      WHERE m."userId" = ${input.memberUserId}
+        AND m."organizationId" = ${workspace.organizationId ?? ""}
+        AND u."emailVerified" = true
+      FOR SHARE OF m
+    `;
+    if (members.length === 0)
+      refuse(
+        "The first roster member is no longer a verified member of the Organization",
+      );
+    const mailbox = await tx.mailbox.create({
+      data: {
+        workspaceId: input.workspaceId,
+        address: plan.address,
+        displayName: plan.displayName,
+        resendInboxId: input.inboxId,
+        state: MAILBOX_STATE.ACTIVE,
+        createdByUserId: input.operatorUserId,
+        registrationReason,
+        members: {
+          create: {
+            userId: input.memberUserId,
+            access: input.memberAccess,
+            addedByUserId: input.operatorUserId,
+          },
+        },
+      },
+      select: { id: true },
+    });
+    return mailbox.id;
+  });
+  // Ids only (spec T16).
+  createCoreLogger({
+    operation: "mailbox_register",
+    mailboxId,
+    workspaceId: input.workspaceId,
+    memberUserId: input.memberUserId,
+    operatorUserId: input.operatorUserId,
+  }).emit();
+  return { mailboxId };
+}

@@ -89,12 +89,15 @@ export default function MenuItems({
   newsletterEnabled = false,
   companyManage = false,
   omiBetaEnabled = false,
+  mailboxesEnabled = false,
 }: {
   newsletterEnabled?: boolean;
   /** The reader owns or administers the organization: the Company rows that are theirs show. */
   companyManage?: boolean;
   /** Patrick-only Omi voice capture beta visibility. */
   omiBetaEnabled?: boolean;
+  /** Core's Mailbox availability said enabled. */
+  mailboxesEnabled?: boolean;
 } = {}) {
   return (
     <Suspense fallback={null}>
@@ -102,6 +105,7 @@ export default function MenuItems({
         newsletterEnabled={newsletterEnabled}
         companyManage={companyManage}
         omiBetaEnabled={omiBetaEnabled}
+        mailboxesEnabled={mailboxesEnabled}
       />
     </Suspense>
   );
@@ -111,10 +115,12 @@ function ScopedMenuItems({
   newsletterEnabled,
   companyManage,
   omiBetaEnabled,
+  mailboxesEnabled,
 }: {
   newsletterEnabled: boolean;
   companyManage: boolean;
   omiBetaEnabled: boolean;
+  mailboxesEnabled: boolean;
 }) {
   const { hrefFor } = useProjectScope();
   const t = useTranslations("App.Sidebar.Content.MenuItems");
@@ -189,7 +195,7 @@ function ScopedMenuItems({
 
   const sections = groupDestinationsForDisplay(
     visibleSidebarDestinations(
-      { newsletterEnabled, companyManage, omiBetaEnabled },
+      { newsletterEnabled, companyManage, omiBetaEnabled, mailboxesEnabled },
       isMobile,
     ).filter((destination) => destination.group === group),
   );

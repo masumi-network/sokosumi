@@ -15,24 +15,45 @@ interface TrackedProject {
 
 const TRACKED_STATUSES = new Set(["done", "verified"]);
 
+/** Between which two times a change nobody marked done went live. */
+export interface FoundLive {
+  earliest: Date;
+  latest: Date;
+}
+
 /**
  * The tracked change row for a done page change, or null when the suggestion
  * is not one. A test copy is no customer, so it gets none; the callers skip
- * eval projects.
+ * eval projects. A change the audit found live with no done time is tracked
+ * like an audit recheck: from the two times it went live between.
  */
 export function trackedSeoChange(
   suggestion: TrackedSuggestion,
   project: TrackedProject,
+  foundLive?: FoundLive,
 ): Prisma.ProjectSeoImpactVerdictCreateManyInput | null {
   const { doneAt, pageUrl } = suggestion;
   if (
     suggestion.kind !== "page_change" ||
     !TRACKED_STATUSES.has(suggestion.status) ||
-    !doneAt ||
     !pageUrl ||
     project.testCopyOfProjectId
   )
     return null;
+  if (!doneAt) {
+    if (!foundLive || suggestion.status !== "verified") return null;
+    return {
+      projectId: suggestion.projectId,
+      changeSource: "audit_recheck",
+      suggestionId: suggestion.id,
+      changedAt: foundLive.earliest,
+      changeEarliest: foundLive.earliest,
+      changeLatest: foundLive.latest,
+      pageUrl,
+      title: suggestion.title,
+      kind: suggestion.kind,
+    };
+  }
   return {
     projectId: suggestion.projectId,
     changeSource: "cuso_done",
@@ -56,11 +77,14 @@ export async function updateSeoSuggestion(
     data: Prisma.ProjectSeoSuggestionUpdateInput;
   },
   tx?: Prisma.TransactionClient,
+  foundLive?: FoundLive,
 ): Promise<ProjectSeoSuggestion> {
   if (!getEnv().SEO_IMPACT_TRACKING_ENABLED)
     return await (tx ?? prisma).projectSeoSuggestion.update(args);
   if (!tx)
-    return await prisma.$transaction((own) => updateSeoSuggestion(args, own));
+    return await prisma.$transaction((own) =>
+      updateSeoSuggestion(args, own, foundLive),
+    );
   const suggestion = await tx.projectSeoSuggestion.update({
     ...args,
     include: {
@@ -68,7 +92,7 @@ export async function updateSeoSuggestion(
     },
   });
   const { project, ...row } = suggestion;
-  const change = trackedSeoChange(row, project);
+  const change = trackedSeoChange(row, project, foundLive);
   if (!change) return row;
   // An eval project is no customer. Read on this transaction's connection:
   // the global client would ask the pool for a second one per status write.
@@ -80,11 +104,28 @@ export async function updateSeoSuggestion(
       ],
     },
   });
-  // The cron backfill can have recorded this change already.
-  if (evalLanes === 0)
-    await tx.projectSeoImpactVerdict.createMany({
-      data: [change],
-      skipDuplicates: true,
+  if (evalLanes > 0) return row;
+  // The audit recheck can have tracked this page for the same weeks: that
+  // row becomes this change's, so the page is not measured twice. Only one
+  // inside these weeks: an earlier one measured another change.
+  if (!row.doneAt && foundLive) {
+    const { count } = await tx.projectSeoImpactVerdict.updateMany({
+      where: {
+        projectId: row.projectId,
+        changeSource: "audit_recheck",
+        suggestionId: null,
+        pageUrl: change.pageUrl,
+        changeEarliest: { gte: foundLive.earliest },
+        changeLatest: { lte: foundLive.latest },
+      },
+      data: { suggestionId: row.id, title: row.title, kind: row.kind },
     });
+    if (count > 0) return row;
+  }
+  // The cron backfill can have recorded this change already.
+  await tx.projectSeoImpactVerdict.createMany({
+    data: [change],
+    skipDuplicates: true,
+  });
   return row;
 }

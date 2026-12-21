@@ -32,6 +32,7 @@ const {
   editTalkingVideoMock,
   projectFindUniqueMock,
   captureSitePageMock,
+  listBrandPicturesMock,
   loadEndCardMock,
   fetchQueueResultMock,
   readAssetBytesMock,
@@ -60,6 +61,7 @@ const {
   timeSpokenWordsMock: vi.fn(),
   projectFindUniqueMock: vi.fn(),
   captureSitePageMock: vi.fn(),
+  listBrandPicturesMock: vi.fn(),
   loadEndCardMock: vi.fn(),
   fetchQueueResultMock: vi.fn(),
   readAssetBytesMock: vi.fn(),
@@ -147,6 +149,12 @@ vi.mock("@/lib/image-studio/talking-video-brand", () => ({
   captureTalkingVideoSitePage: captureSitePageMock,
   loadTalkingVideoEndCard: loadEndCardMock,
 }));
+vi.mock("@/services/cmo-brand-media.service", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/services/cmo-brand-media.service")
+  >()),
+  listCmoBrandPictures: listBrandPicturesMock,
+}));
 vi.mock("@/lib/image-studio/reference-files", () => ({
   requireStudioReferenceFiles: vi.fn(
     async ({ resourceIds }: { resourceIds: string[] }) => resourceIds,
@@ -200,6 +208,7 @@ import {
   reviewPresenterFallback,
   VideoReviewError,
 } from "@/lib/image-studio/talking-video-edit";
+import { type CaptureMiss, SiteShotUnavailable } from "@/lib/site-capture";
 import {
   advanceLaunchFilmJob,
   advanceLaunchFilms,
@@ -303,7 +312,10 @@ beforeEach(() => {
     logo: null,
     websiteUrl: null,
   });
-  captureSitePageMock.mockResolvedValue(null);
+  captureSitePageMock.mockRejectedValue(
+    new SiteShotUnavailable({ reason: "no_response" }),
+  );
+  listBrandPicturesMock.mockResolvedValue([]);
   loadEndCardMock.mockResolvedValue(null);
   writeHookLineMock.mockResolvedValue("Stop the scroll");
   putMock.mockResolvedValue({
@@ -351,6 +363,7 @@ describe("starting a talking video that shows the site", () => {
   });
 
   it("takes the cut-out off the charge when the site does not load", async () => {
+    expectCoreLog("warn", "A video went without a picture");
     await createTalkingVideoJob(BASE_INPUT);
 
     expect(jobUpdateMock).toHaveBeenCalledWith(
@@ -2021,11 +2034,12 @@ describe("asking for another shape of a delivered video", () => {
   });
 
   it("does not reserve a widescreen cut without its site on transient capture failure, and retries cleanly", async () => {
+    expectCoreLog("warn", "A video went without a picture");
     projectFindUniqueMock.mockResolvedValue({
       websiteUrl: "https://roastery.example",
     });
     captureSitePageMock
-      .mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(new SiteShotUnavailable({ reason: "no_response" }))
       .mockResolvedValueOnce(new Uint8Array([1, 2]));
     putMock.mockImplementation(async (pathname: string) => ({ pathname }));
     jobFindUniqueMock.mockResolvedValue(
@@ -2071,10 +2085,13 @@ describe("asking for another shape of a delivered video", () => {
   });
 
   it("bounds repeated unavailable desktop captures and falls back once attempts are exhausted", async () => {
+    expectCoreLog("warn", "A video went without a picture", 3);
     projectFindUniqueMock.mockResolvedValue({
       websiteUrl: "https://closed-shop.example",
     });
-    captureSitePageMock.mockResolvedValue(null);
+    captureSitePageMock.mockRejectedValue(
+      new SiteShotUnavailable({ reason: "http_error", status: 500 }),
+    );
     let current = delivered({
       shape: "9:16",
       siteShots: true,
@@ -2602,6 +2619,86 @@ describe("commercial production", () => {
     );
     expect(filmMocks.directCommercial).not.toHaveBeenCalled();
     expect(submitToQueueMock).not.toHaveBeenCalled();
+  });
+
+  describe("when the website gives no picture", () => {
+    const turnedAwayBy = (miss: CaptureMiss) =>
+      captureSitePageMock.mockRejectedValue(new SiteShotUnavailable(miss));
+    const CHECK = { reason: "bot_check", status: 429, by: "vercel" } as const;
+
+    it("shows the brand's saved pictures, desktop pages for a wide film, no portraits", async () => {
+      turnedAwayBy(CHECK);
+      listBrandPicturesMock.mockResolvedValue([
+        { fileId: "home", phoneFileId: "home-phone", alt: "Home page" },
+        { fileId: "ceo", alt: "Portrait of our CEO" },
+        { fileId: "bag", alt: "Coffee bag" },
+      ]);
+      const fetched = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async () => {
+          const { default: sharp } = await import("sharp");
+          const bytes = await sharp({
+            create: { width: 8, height: 8, channels: 3, background: "#333" },
+          })
+            .png()
+            .toBuffer();
+          return new Response(new Uint8Array(bytes), {
+            headers: { "content-type": "image/png" },
+          });
+        });
+      expectCoreLog("warn", "A video went without a picture");
+      try {
+        const out = await createCommercialVideoJob({
+          ...request,
+          aspectRatio: "16:9",
+        });
+
+        expect(out.status).toBe("QUEUED");
+        expect(fetched.mock.calls.map(([url]) => url)).toEqual([
+          "https://blob.test/home",
+          "https://blob.test/bag",
+        ]);
+        expect(stored.settings).toMatchObject({
+          siteShots: false,
+          sitePagePathname: null,
+          siteDesktopPagePathname: null,
+          picturePathnames: [
+            expect.stringContaining("job-1-picture-0"),
+            expect.stringContaining("job-1-picture-1"),
+          ],
+        });
+      } finally {
+        fetched.mockRestore();
+      }
+    });
+
+    it.each([
+      [CHECK, "site_blocked"],
+      [{ reason: "refused", status: 403 } as const, "site_blocked"],
+      [{ reason: "timed_out" } as const, "no_product_pictures"],
+    ])(
+      "fails unpaid with %o as %s when nothing real is saved",
+      async (miss, failureReason) => {
+        turnedAwayBy(miss);
+        const shot = expectCoreLog("warn", "A video went without a picture");
+        expectCoreLog("warn", "An image generation failed before it was sent");
+
+        const out = await createCommercialVideoJob(request);
+
+        expect(out).toMatchObject({ status: "FAILED", failureReason });
+        expect(shot[0]?.event.imageJobs).toEqual([
+          { id: "job-1", siteShot: { device: "phone", ...miss } },
+        ]);
+        expect(filmMocks.directCommercial).not.toHaveBeenCalled();
+        expect(speakVoiceoverMock).not.toHaveBeenCalled();
+        expect(submitToQueueMock).not.toHaveBeenCalled();
+      },
+    );
+
+    it("leaves saved pictures alone while the website can be captured", async () => {
+      await createCommercialVideoJob(request);
+      expect(listBrandPicturesMock).not.toHaveBeenCalled();
+    });
   });
 
   it("reserves the retired commercial namespace from ordinary requests", async () => {

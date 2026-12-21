@@ -21,7 +21,9 @@ import {
   type ProjectSocialProvider,
 } from "@/config/social-providers";
 import { serviceUnavailable } from "@/helpers/error";
+import { changesPlan } from "@/helpers/question-answers";
 import prisma from "@/lib/db/prisma";
+import { QUESTION_NOTE_MAX } from "@/schemas/question-answer.schema";
 import { tikTokPostSettingsSchema } from "@/schemas/social-post.schema";
 import {
   confirmBrandBrain,
@@ -763,7 +765,7 @@ export function createCmoMcpServer(
           .max(1_000)
           .optional()
           .describe(
-            "Correction note for action='request_fix' or optional detail for action='answer_question'.",
+            "Correction note for action='request_fix' or the owner's own words on any answer for action='answer_question' (at most 400 characters); Cuso works them into the Brand Brain and the strategy.",
           ),
         summary: z
           .string()
@@ -856,7 +858,13 @@ export function createCmoMcpServer(
               "questionId and answer are required when action is 'answer_question'.",
             );
           }
-          if (args.answer === "no") {
+          if (args.note && args.note.length > QUESTION_NOTE_MAX) {
+            return errorToolResult(
+              "invalid_input",
+              `A note on a question holds at most ${QUESTION_NOTE_MAX} characters.`,
+            );
+          }
+          if (changesPlan({ answer: args.answer, note: args.note })) {
             await assertCmoMcpPaidForWork(cuso);
           }
           await answerCmoBrandQuestion({
@@ -1003,7 +1011,7 @@ export function createCmoMcpServer(
           .describe("Defaults to the newest strategy version when omitted."),
         questionId: z.string().min(1),
         answer: z.enum(["yes", "no", "unsure"]),
-        note: z.string().trim().max(1_000).optional(),
+        note: z.string().trim().max(QUESTION_NOTE_MAX).optional(),
         applyChanges: z
           .boolean()
           .default(false)

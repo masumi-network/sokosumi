@@ -1454,6 +1454,7 @@ export async function writeCmoMonthCalendar(context: WriteContext): Promise<{
           title: clean(stripCmoInternalIds(moved.title), 120),
           brief: clean(stripCmoInternalIds(moved.brief), 1_200),
           claim: clean(stripCmoInternalIds(moved.claim), 300),
+          why: clean(stripCmoInternalIds(moved.why), 400),
           ...(mergedSourceIds.length > 0 ? { sourceIds: mergedSourceIds } : {}),
         });
       }

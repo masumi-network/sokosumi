@@ -5,6 +5,7 @@ import type {
   CmoKeywordSearch,
   CmoMeasurement,
   CmoSeo,
+  CmoSeoSuggestion,
 } from "@sokosumi/core-client";
 import { Loader2 } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
@@ -48,10 +49,17 @@ export interface SeoActions {
     /** With approved: the new text the owner read. */
     newText?: string | null,
   ) => Promise<string | null>;
-  /** Who puts the approved changes on the site; a null email removes them. */
+  /** The owner's own wording for a change that waits on their OK. Absent against a Core that cannot take it. */
+  setSeoSuggestionText?: (
+    id: string,
+    newText: string,
+    seenNewText: string,
+  ) => Promise<string | null>;
+  /** Who puts the approved changes on the site; a null email removes them. With newLink the link sent before stops opening. */
   setSiteBuilder: (
     name: string | null,
     email: string | null,
+    newLink?: boolean,
   ) => Promise<string | null>;
   /** One short email to the site builder, with a link to the approved changes. */
   sendSeoChangesToBuilder: () => Promise<string | null>;
@@ -385,6 +393,8 @@ export function SeoPage({
   const { first: next, later } = needsOk(seo, reviewId);
   const waiting = next.length + later.length;
   const approved = approvedChanges(seo);
+  // Core lists the oldest 100; the count is of all of them.
+  const approvedCount = Math.max(seo.approvedCount ?? 0, approved.length);
   const closed = liveChanges(seo);
   const builder = seo.siteBuilder;
   const sendToBuilder = async () => {
@@ -399,6 +409,19 @@ export function SeoPage({
     (a) => a.status !== "dismissed" && !shown.has(a.id),
   );
   const latest = seo.audit.latest;
+  const { setSeoSuggestionText } = actions;
+  const saveText =
+    setSeoSuggestionText && canApprove
+      ? (change: CmoSeoSuggestion) => async (text: string) => {
+          const error = await setSeoSuggestionText(
+            change.id,
+            text,
+            change.newText ?? "",
+          );
+          if (!error) await refresh();
+          return error;
+        }
+      : null;
   const step = (item: SeoStep) =>
     item.kind === "change" ? (
       <PageChange
@@ -406,6 +429,7 @@ export function SeoPage({
         change={item.item}
         setStatus={setStatus(item.item.id, item.item.newText)}
         approval={canApprove}
+        {...(saveText && { saveText: saveText(item.item) })}
       />
     ) : (
       <Article
@@ -505,13 +529,27 @@ export function SeoPage({
             ) : (
               <p className="note">Nothing is waiting to go on your site.</p>
             )}
+            {approvedCount > approved.length ? (
+              <p className="note">
+                {approvedCount} are approved. This list shows the oldest{" "}
+                {approved.length}; the rest follow as these go live.
+              </p>
+            ) : null}
             {builder ? (
               <SiteBuilderHandoff
                 builder={builder}
-                count={approved.length}
-                save={async (name, email) => {
-                  const error = await actions.setSiteBuilder(name, email);
-                  if (!error) await refresh();
+                count={approvedCount}
+                save={async (name, email, newLink) => {
+                  const error = await actions.setSiteBuilder(
+                    name,
+                    email,
+                    newLink,
+                  );
+                  if (!error) {
+                    if (newLink)
+                      setNote("New link made. The old one no longer opens.");
+                    await refresh();
+                  }
                   return error;
                 }}
                 send={sendToBuilder}
@@ -550,7 +588,7 @@ export function SeoPage({
         />
         <OnIt
           seo={seo}
-          approved={approved.length}
+          approved={approvedCount}
           measuring={measuring(seo)}
           schedule={auditSchedule(seo.audit, timeZone)}
         />
@@ -563,9 +601,10 @@ export function SeoPage({
               {fixes.length === 1
                 ? "1 technical fix"
                 : `${fixes.length} technical fixes`}
-              . You don't need to follow {fixes.length === 1 ? "it" : "them"}:
-              copy {fixes.length === 1 ? "it" : "each one"} and send it to
-              whoever builds your site, then mark it Done.
+              . You don't need to follow {fixes.length === 1 ? "it" : "them"}.
+              {canApprove
+                ? " Approve one and it joins the list your site builder opens. Or copy it, send it yourself and mark it Done."
+                : ` Copy ${fixes.length === 1 ? "it" : "each one"} and send it to whoever builds your site, then mark it Done.`}
             </p>
             <ul className="list">
               {fixes.map((change) => (

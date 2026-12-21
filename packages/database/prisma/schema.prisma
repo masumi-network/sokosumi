@@ -212,6 +212,8 @@ model Workspace {
 
   sokoBots SokoBot[]
 
+  mailboxes Mailbox[]
+
   imageSessions ProjectImageSession[]
   imageJobs     ProjectImageJob[]
   imageAssets   ProjectImageAsset[]

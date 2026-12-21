@@ -89,6 +89,7 @@ interface SidebarProps {
   newsletterEnabled: boolean;
   companyManage: boolean;
   omiBetaEnabled?: boolean;
+  mailboxesEnabled?: boolean;
 }
 
 export default function Sidebar({
@@ -97,6 +98,7 @@ export default function Sidebar({
   newsletterEnabled,
   companyManage,
   omiBetaEnabled = false,
+  mailboxesEnabled = false,
 }: SidebarProps) {
   return (
     <ShadcnSidebar
@@ -119,6 +121,7 @@ export default function Sidebar({
                 newsletterEnabled={newsletterEnabled}
                 companyManage={companyManage}
                 omiBetaEnabled={omiBetaEnabled}
+                mailboxesEnabled={mailboxesEnabled}
               />
             </div>
           </SidebarContextPanel>

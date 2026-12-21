@@ -7,6 +7,7 @@ import {
   type SocialPostMediaRef,
   socialPostProviderLabel,
 } from "@sokosumi/utils";
+import { getEnv } from "@/config/env";
 import {
   socialProviderProjectSelect,
   socialProviderWorkspaceForProject,
@@ -20,6 +21,7 @@ import {
   toLocalDateKey,
   zonedDateTimeLocalToUtc,
 } from "@/helpers/task-schedule";
+import { cusoEmailConfig } from "@/lib/cuso-email/config";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { isInDataRoom, publicDriveUrl } from "@/lib/drive-blob";
@@ -168,6 +170,36 @@ export async function retryCmoCommercial(
   return retry.id;
 }
 
+/**
+ * What an owner does when a commercial had nothing real to show. CMO's chat
+ * takes no files, so pictures go to Cuso by email, while that channel is on.
+ */
+function nothingToShowCopy(
+  reason: string | null,
+  canRetry: boolean,
+): string | null {
+  if (reason !== "site_blocked" && reason !== "no_product_pictures")
+    return null;
+  const inbox = cusoEmailConfig(getEnv())?.fromAddress;
+  const blocked = reason === "site_blocked";
+  const then = canRetry ? ", then try again" : "";
+  return [
+    blocked
+      ? "Your website turns away automatic visitors, Cuso's included, so he had no pictures of your product to show. Nothing was charged."
+      : "Cuso could not take pictures of your website and had no pictures of your product to show. Nothing was charged.",
+    inbox
+      ? `Email two or three product pictures to ${inbox} and ask him to make a commercial with them.`
+      : null,
+    `${inbox ? "Or ask" : "Ask"} whoever runs your website to ${
+      blocked
+        ? "let in the visitor named CMOxyzBot"
+        : "check that it opens for everyone"
+    }${then}.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 function isCommercialBriefSettings(settings: unknown): boolean {
   if (!settings || typeof settings !== "object" || Array.isArray(settings)) {
     return false;
@@ -310,6 +342,7 @@ export async function listCmoCommercials(input: {
     prompt: true,
     settings: true,
     error: true,
+    failureReason: true,
     createdAt: true,
     asset: { select: { id: true, durationSeconds: true } },
   } satisfies Prisma.ProjectImageJobSelect;
@@ -416,7 +449,9 @@ export async function listCmoCommercials(input: {
         status === "UNAVAILABLE"
           ? "The commercial video file is unavailable."
           : status === "FAILED"
-            ? (job.error ?? "This commercial could not be rendered.")
+            ? (nothingToShowCopy(job.failureReason, canRetry) ??
+              job.error ??
+              "This commercial could not be rendered.")
             : job.error;
 
       return {

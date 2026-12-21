@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "@hono/zod-openapi";
-import { ssrfSafeFetch } from "@sokosumi/net";
+import { ssrfSafeFetch, ssrfSafeStreamFetch } from "@sokosumi/net";
 import { Resend } from "resend";
 
 import { getEnv } from "@/config/env";
@@ -477,4 +477,205 @@ export async function removeInboxThreadLabel(input: {
 }): Promise<void> {
   const { error } = await resend().inboxes.threads.labels.remove(input);
   if (error) throwResendError(error);
+}
+
+// Mailbox inboxes (docs/features/mailboxes). Unused until ticket 02, which
+// reads their payloads against the ticket 01 owner check.
+
+let mailboxResendClient: Resend | null = null;
+
+/**
+ * Mailbox calls carry addresses and signed URLs, so they never reach the
+ * SDK's `RESEND_DEBUG` log, which prints the request path and provider error.
+ * shortcut: overrides resend@6.40.1's private `debug` field; the canary test
+ * in email.client.mailbox.test.ts fails if an upgrade renames it.
+ */
+function mailboxResend(): Resend {
+  if (!mailboxResendClient) {
+    mailboxResendClient = new Resend(getEnv().RESEND_API_KEY);
+    Object.defineProperty(mailboxResendClient, "debug", { value: false });
+  }
+  return mailboxResendClient;
+}
+
+/**
+ * A Mailbox failure without content: no address, provider message, cause or
+ * URL. The name (the provider's error class) and status stay for
+ * classification.
+ */
+function mailboxError(
+  operation: string,
+  failure: { name?: unknown; statusCode?: unknown },
+): Error {
+  return Object.assign(new Error(`Resend ${operation} failed`), {
+    name: typeof failure.name === "string" ? failure.name : "Error",
+    statusCode:
+      typeof failure.statusCode === "number" ? failure.statusCode : null,
+  });
+}
+
+export type ResendInbox = NonNullable<
+  Awaited<ReturnType<Resend["inboxes"]["get"]>>["data"]
+>;
+
+export async function getInbox(idOrEmail: string): Promise<ResendInbox> {
+  const { data, error } = await mailboxResend().inboxes.get(idOrEmail);
+  if (error) throw mailboxError("inbox get", error);
+  if (!data) throw new Error("Resend inbox get returned no inbox");
+  return data;
+}
+
+/**
+ * resend@6.40.1 takes no idempotency key for an inbox create; whether the API
+ * does is part of ticket 01's owner check.
+ */
+export async function createInbox(
+  input: Parameters<Resend["inboxes"]["create"]>[0],
+): Promise<{ id: string }> {
+  const { data, error } = await mailboxResend().inboxes.create(input);
+  if (error) throw mailboxError("inbox create", error);
+  if (!data?.id) throw new Error("Resend inbox create returned no id");
+  return { id: data.id };
+}
+
+export async function deleteInbox(idOrEmail: string): Promise<void> {
+  const { error } = await mailboxResend().inboxes.remove(idOrEmail);
+  if (error) throw mailboxError("inbox delete", error);
+}
+
+export type ResendInboxThreadPage = NonNullable<
+  Awaited<ReturnType<Resend["inboxes"]["threads"]["list"]>>["data"]
+>;
+
+/** One page of an inbox's threads; the caller pages with `after`. */
+export async function listInboxThreads(
+  options: Parameters<Resend["inboxes"]["threads"]["list"]>[0],
+): Promise<ResendInboxThreadPage> {
+  const { data, error } = await mailboxResend().inboxes.threads.list(options);
+  if (error) throw mailboxError("inbox thread list", error);
+  if (!data) throw new Error("Resend inbox thread list returned no page");
+  return data;
+}
+
+export type ResendInboxThread = NonNullable<
+  Awaited<ReturnType<Resend["inboxes"]["threads"]["get"]>>["data"]
+>;
+
+/**
+ * A thread read through its inbox: the inbox id is in the request path. Whether
+ * Resend answers 404 for another inbox's thread id is ticket 01's owner check.
+ */
+export async function getInboxThread(input: {
+  inboxId: string;
+  threadId: string;
+}): Promise<ResendInboxThread> {
+  const { data, error } = await mailboxResend().inboxes.threads.get(input);
+  if (error) throw mailboxError("inbox thread get", error);
+  if (!data) throw new Error("Resend inbox thread get returned no thread");
+  return data;
+}
+
+export type ResendInboxAgent = NonNullable<
+  Awaited<ReturnType<Resend["inboxes"]["agent"]["get"]>>["data"]
+>;
+
+/** An inbox's built-in agent settings, which a Mailbox requires empty. */
+export async function getInboxAgent(
+  inboxId: string,
+): Promise<ResendInboxAgent> {
+  const { data, error } = await mailboxResend().inboxes.agent.get({ inboxId });
+  if (error) throw mailboxError("inbox agent get", error);
+  if (!data) throw new Error("Resend inbox agent get returned no settings");
+  return data;
+}
+
+export type ResendInboxMessagePage = NonNullable<
+  Awaited<ReturnType<Resend["inboxes"]["threads"]["emails"]["list"]>>["data"]
+>;
+
+/**
+ * One page of a thread's emails read through its inbox: the emails that
+ * inbox received or sent, which is what proves an email belongs to a Mailbox
+ * (spec T2). The caller pages with `after`.
+ */
+export async function listInboxThreadMessages(
+  options: Parameters<Resend["inboxes"]["threads"]["emails"]["list"]>[0],
+): Promise<ResendInboxMessagePage> {
+  const { data, error } =
+    await mailboxResend().inboxes.threads.emails.list(options);
+  if (error) throw mailboxError("inbox thread email list", error);
+  if (!data) throw new Error("Resend inbox thread email list returned no page");
+  return data;
+}
+
+/** {@link getReceivedEmail} for a Mailbox: its failures carry no content. */
+export async function getMailboxReceivedEmail(
+  id: string,
+): Promise<ReceivedEmail> {
+  const { data, error } = await mailboxResend().emails.receiving.get(id);
+  if (error) throw mailboxError("received email get", error);
+  const parsed = receivedEmailSchema.safeParse(data);
+  if (!parsed.success) throw new Error("Resend received email did not parse");
+  const email = parsed.data;
+  return {
+    id: email.id,
+    from: email.from,
+    subject: email.subject ?? "",
+    headers: email.headers ?? {},
+    text: email.text ?? "",
+    html: email.html ?? "",
+    rawDownloadUrl: email.raw?.download_url ?? null,
+    authentication: email.authentication ?? null,
+    attachmentCount: email.attachments?.length ?? 0,
+  };
+}
+
+/** {@link downloadReceivedEmailRaw} for a Mailbox: its failures never quote the signed URL. */
+export async function downloadMailboxReceivedEmailRaw(
+  url: string,
+): Promise<Buffer> {
+  return downloadReceivedEmailFile(url, RAW_EMAIL_MAX_BYTES).catch(
+    (error: unknown) => {
+      throw mailboxError("raw download", error instanceof Error ? error : {});
+    },
+  );
+}
+
+/**
+ * A received email's attachment as a live response, capped at `maxBytes`.
+ * The caller pipes the body, never shows the signed URL, and owns the
+ * signal: aborting it closes the upstream download.
+ */
+export async function streamReceivedEmailAttachment(input: {
+  emailId: string;
+  attachmentId: string;
+  maxBytes: number;
+  signal: AbortSignal;
+}): Promise<Response> {
+  const { data, error } =
+    await mailboxResend().emails.receiving.attachments.get({
+      emailId: input.emailId,
+      id: input.attachmentId,
+    });
+  if (error) throw mailboxError("attachment get", error);
+  if (!data?.download_url)
+    throw new Error("Resend attachment get returned no download URL");
+  // An SSRF or URL parse failure can quote the signed URL.
+  const response = await ssrfSafeStreamFetch(data.download_url, {
+    maxResponseBytes: input.maxBytes,
+    signal: input.signal,
+  }).catch((error: unknown) => {
+    throw mailboxError(
+      "attachment download",
+      error instanceof Error ? error : {},
+    );
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw mailboxError("attachment download", {
+      name: "ResendReceivedEmailDownloadError",
+      statusCode: response.status,
+    });
+  }
+  return response;
 }
