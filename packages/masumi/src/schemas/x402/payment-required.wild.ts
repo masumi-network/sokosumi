@@ -75,7 +75,7 @@ const wildRequirementSchema = z
   .looseObject(wildRequirementShape)
   .refine(boundedMapCheck, { message: BOUNDED_MAP_MESSAGE });
 
-export type WildX402Requirement = z.infer<typeof wildRequirementSchema>;
+type WildX402Requirement = z.infer<typeof wildRequirementSchema>;
 
 /** Lenient parse of a wild-dialect 402 body (either generation). */
 export const wildPaymentRequiredSchema = z.object({

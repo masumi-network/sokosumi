@@ -19,7 +19,7 @@ export interface ActionEmailFact {
   value: string;
 }
 
-export interface ActionEmailTemplateProps {
+interface ActionEmailTemplateProps {
   actionLabel: string;
   actionUrl: string;
   body: string;
@@ -169,7 +169,7 @@ function ActionEmailTemplate({
   );
 }
 
-export interface RenderActionEmailProps extends ActionEmailTemplateProps {
+interface RenderActionEmailProps extends ActionEmailTemplateProps {
   subject: string;
 }
 

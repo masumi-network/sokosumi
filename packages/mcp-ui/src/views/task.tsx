@@ -49,7 +49,7 @@ export function initials(name: string): string {
 }
 
 /** Web's word for a Task status, if it is one this package knows. */
-export function statusWord(status: string): string | undefined {
+function statusWord(status: string): string | undefined {
   const key = `task.status.${status}`;
   return isMessageKey(key) ? t(key) : undefined;
 }

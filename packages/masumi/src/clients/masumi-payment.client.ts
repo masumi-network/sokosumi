@@ -55,7 +55,7 @@ export type MasumiPurchaseDiffEntry =
  * A node-owned response must still page when its status also looks like a
  * transient proxy status. `status` is null when no response arrived.
  */
-export interface MasumiPurchaseDiffFailure {
+interface MasumiPurchaseDiffFailure {
   hasNodeErrorEnvelope: boolean;
   message: string;
   status: number | null;

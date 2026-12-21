@@ -53,7 +53,7 @@ export function isUnknownTool(failure: unknown, name: string): boolean {
   );
 }
 
-export function systemTheme(): McpUiTheme {
+function systemTheme(): McpUiTheme {
   return window.matchMedia?.("(prefers-color-scheme: dark)").matches
     ? "dark"
     : "light";

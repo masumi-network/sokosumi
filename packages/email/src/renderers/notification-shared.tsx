@@ -8,11 +8,11 @@ import { DARK_CLASS, LIGHT_PALETTE } from "../theme/index.js";
  * The catalog entries every notification email draws on.
  *
  * The greeting, the link instructions and the stand-in names are the same
- * words whether the email is the notification itself (SOK-1090) or the
- * reminder a day later (SOK-916), so they live under one scope rather than
+ * words whether the email is the notification itself or the
+ * reminder a day later, so they live under one scope rather than
  * being spelled in each.
  */
-export const NOTIFICATION_SHARED_SCOPE = "notifications.shared";
+const NOTIFICATION_SHARED_SCOPE = "notifications.shared";
 
 export type TranslateFn = ReturnType<typeof createEmailTranslator>["t"];
 export type RichFn = ReturnType<typeof createEmailTranslator>["rich"];
