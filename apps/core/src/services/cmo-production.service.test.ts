@@ -119,11 +119,12 @@ vi.mock("@/lib/db/prisma", () => ({
     $transaction: async (work: (tx: unknown) => Promise<unknown>) =>
       work({
         $queryRaw: async () => [{ locked: productionLock.free }],
+        project: { count: async () => (productionLock.paused ? 1 : 0) },
         sokoBotTurn: { count: turnCount },
       }),
   },
 }));
-const productionLock = vi.hoisted(() => ({ free: true }));
+const productionLock = vi.hoisted(() => ({ free: true, paused: false }));
 
 const lastCmoAdminRestartAt = vi.hoisted(() =>
   vi.fn(async () => null as Date | null),
@@ -2283,6 +2284,26 @@ describe("advanceCmoProduction", () => {
     const status = await advanceCmoProduction(cuso(posts, runs), NOW);
     expect(status.state).toBe("running");
     expect(startTurn.mock.calls[0]?.[0].clientTurnId).toBe(`${RUN}:5:3w3`);
+  });
+
+  it("makes nothing while the owner has paused the month, and reads paused", async () => {
+    const paused = {
+      ...(cuso([post({ id: "a" }), post({ id: "b" })]) as {}),
+      productionPausedAt: NOW,
+    } as never;
+    const status = await advanceCmoProduction(paused, NOW);
+    expect(status).toMatchObject({ state: "paused", ready: 0, total: 2 });
+    expect(startTurn).not.toHaveBeenCalled();
+    expect(advanceMedia).not.toHaveBeenCalled();
+    expect(advanceCmoMonthReview).not.toHaveBeenCalled();
+  });
+
+  it("starts no run when the pause lands while the start waits for its lock", async () => {
+    productionLock.paused = true;
+    const status = await advanceCmoProduction(cuso([post({})]), NOW);
+    productionLock.paused = false;
+    expect(startTurn).not.toHaveBeenCalled();
+    expect(status.state).not.toBe("running");
   });
 
   it("starts an attempt once when a run's end and the sync race", async () => {

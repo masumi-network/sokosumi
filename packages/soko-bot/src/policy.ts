@@ -186,6 +186,7 @@ export const SOKO_BOT_CAPABILITIES = [
   "read_trend_post",
   "manage_trend_watchlist",
   "manage_brand_pictures",
+  "pause_production",
   "list_social_comments",
   "handle_social_comment",
   "read_seo",
@@ -290,6 +291,21 @@ export const SOKO_BOT_CMO_BRAND_PICTURE_CAPABILITIES = [
 export function isSokoBotCmoBrandPictureCapability(value: string): boolean {
   return (
     SOKO_BOT_CMO_BRAND_PICTURE_CAPABILITIES as readonly string[]
+  ).includes(value);
+}
+
+/**
+ * Opt-in CMO tool that pauses and resumes the making of the month's pieces
+ * when the owner asks in chat. Offered only on CMO versions with the
+ * `cmo-production-pause` skill (cmo-v44 on).
+ */
+export const SOKO_BOT_CMO_PRODUCTION_PAUSE_CAPABILITIES = [
+  "pause_production",
+] as const satisfies readonly SokoBotCapability[];
+
+export function isSokoBotCmoProductionPauseCapability(value: string): boolean {
+  return (
+    SOKO_BOT_CMO_PRODUCTION_PAUSE_CAPABILITIES as readonly string[]
   ).includes(value);
 }
 

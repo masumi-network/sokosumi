@@ -84245,9 +84245,10 @@ export const CmoProductionSchema = {
                 'running',
                 'ready',
                 'stuck',
-                'blocked'
+                'blocked',
+                'paused'
             ],
-            description: 'planning: paid, and Core is writing the month\'s calendar (cmo-v22). starting: approved, but no run is working yet; the next sync starts one. stuck: the last run made nothing ready; the next starts at retryAt. blocked: no run could start for half an hour; Core keeps trying.'
+            description: 'planning: paid, and Core is writing the month\'s calendar (cmo-v22). starting: approved, but no run is working yet; the next sync starts one. stuck: the last run made nothing ready; the next starts at retryAt. blocked: no run could start for half an hour; Core keeps trying. paused: the owner paused the month in chat; nothing new is made until he resumes it, and scheduled posts still go out.'
         },
         publishing: {
             $ref: '#/components/schemas/CmoPublishing'

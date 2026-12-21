@@ -6007,6 +6007,42 @@ describe("SokoBotControlPlane lifecycle", () => {
     expect(turnUpdateManyMock).toHaveBeenCalledTimes(1);
   });
 
+  it("stops a paused month's production runs, cancelling only those whose claim lands", async () => {
+    const run = (id: string) => ({
+      id,
+      requestedByUserId: "user_1",
+      sokoBotId: BOT_ID,
+      workspaceId: "workspace_1",
+      eveSessionId: "session_1",
+      eveTurnId: `eve_${id}`,
+    });
+    turnFindManyMock.mockResolvedValue([run("run_1"), run("run_2")]);
+    // Another pass already claimed run_2.
+    turnUpdateManyMock
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 });
+    const runtime = runtimeWithReset(vi.fn());
+    const cancelTurn = vi.fn<SokoBotRuntime["cancelTurn"]>();
+    runtime.cancelTurn = cancelTurn;
+    const plane = new SokoBotControlPlane(runtime);
+
+    expect(await plane.cancelCmoProductionTurns(BOT_ID)).toBe(1);
+    expect(turnFindManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          sokoBotId: BOT_ID,
+          clientTurnId: { startsWith: `cmo:production:${BOT_ID}:` },
+          status: { in: ["STARTING", "RUNNING"] },
+        }),
+      }),
+    );
+    expect(cancelTurn).toHaveBeenCalledTimes(1);
+    expect(cancelTurn).toHaveBeenCalledWith({
+      sessionId: "session_1",
+      eveTurnId: "eve_run_1",
+    });
+  });
+
   it("never sends a session-wide cancellation before Eve turn binding", async () => {
     turnFindFirstMock.mockResolvedValue({
       id: "turn_1",

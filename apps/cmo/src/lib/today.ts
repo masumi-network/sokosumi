@@ -527,6 +527,8 @@ export function todayLine(
     }
     return "I couldn't start your month yet. I keep trying every ten minutes.";
   }
+  if (state === "paused")
+    return `You asked me to pause, so I make no new posts until you tell me to go on. ${plural(ready, "post is", "posts are")} ready, and scheduled posts still go out.`;
   return "Check Calendar to see what's scheduled.";
 }
 
@@ -555,5 +557,6 @@ function monthNote(overview: CmoOverview, now: Date): string | null {
       ? "I couldn't resume your month yet."
       : "Your month hasn't started yet.";
   }
+  if (state === "paused") return "Your month is paused until you say go on.";
   return null;
 }
