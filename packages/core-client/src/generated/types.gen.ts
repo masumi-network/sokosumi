@@ -8180,6 +8180,81 @@ export type ImageStudioRecentProjects = {
     }>;
 };
 
+export type MailboxAvailability = {
+    /**
+     * The caller may use Mailboxes in the active Workspace.
+     */
+    enabled: boolean;
+    /**
+     * The caller is an owner or admin there; managing never grants reading.
+     */
+    canManage: boolean;
+};
+
+export type MailboxList = {
+    mailboxes: Array<Mailbox>;
+    /**
+     * Managers only: Mailboxes the Workspace may have.
+     */
+    cap?: number;
+    /**
+     * Managers only: Mailboxes the Workspace has, closing ones included.
+     */
+    count?: number;
+};
+
+export type Mailbox = {
+    id: string;
+    address: string;
+    displayName: string;
+    /**
+     * The caller's level; null for a manager not on the roster, who cannot read it.
+     */
+    access: 'read' | 'reply' | null;
+};
+
+export type MailboxThreadPage = {
+    threads: Array<MailboxThreadSummary>;
+    nextCursor: string | null;
+};
+
+export type MailboxThreadSummary = {
+    id: string;
+    subject: string;
+    from: string;
+    receivedAt: string;
+    emailCount: number;
+    /**
+     * verified: aligned DKIM signed exactly this From address. mismatch: DKIM signed another address. unverified: DKIM failed or the From is not one address. unchecked: Core did not check it.
+     */
+    senderCheck: 'verified' | 'unverified' | 'mismatch' | 'unchecked';
+    /**
+     * Auto-reply, bulk mail or a machine sender; fold it away.
+     */
+    automated: boolean;
+};
+
+export type MailboxThread = {
+    emails: Array<MailboxThreadEmail>;
+};
+
+export type MailboxThreadEmail = {
+    id: string;
+    direction: 'inbound' | 'outbound';
+    from: string;
+    replyTo: Array<string>;
+    to: Array<string>;
+    cc: Array<string>;
+    subject: string;
+    text: string;
+    receivedAt: string;
+    /**
+     * verified: aligned DKIM signed exactly this From address. mismatch: DKIM signed another address. unverified: DKIM failed or the From is not one address. unchecked: Core did not check it.
+     */
+    senderCheck: 'verified' | 'unverified' | 'mismatch' | 'unchecked' | null;
+    guard: string | null;
+};
+
 export type NewsletterAvailability = {
     enabled: boolean;
 };
@@ -64859,6 +64934,260 @@ export type GetImageStudioRecentProjectsResponses = {
 };
 
 export type GetImageStudioRecentProjectsResponse = GetImageStudioRecentProjectsResponses[keyof GetImageStudioRecentProjectsResponses];
+
+export type GetMailboxesAvailabilityData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/mailboxes/availability';
+};
+
+export type GetMailboxesAvailabilityErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetMailboxesAvailabilityError = GetMailboxesAvailabilityErrors[keyof GetMailboxesAvailabilityErrors];
+
+export type GetMailboxesAvailabilityResponses = {
+    /**
+     * Availability
+     */
+    200: {
+        data: MailboxAvailability;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetMailboxesAvailabilityResponse = GetMailboxesAvailabilityResponses[keyof GetMailboxesAvailabilityResponses];
+
+export type GetMailboxesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/mailboxes';
+};
+
+export type GetMailboxesErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetMailboxesError = GetMailboxesErrors[keyof GetMailboxesErrors];
+
+export type GetMailboxesResponses = {
+    /**
+     * Mailboxes
+     */
+    200: {
+        data: MailboxList;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetMailboxesResponse = GetMailboxesResponses[keyof GetMailboxesResponses];
+
+export type GetMailboxesByIdThreadsData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        cursor?: string;
+    };
+    url: '/mailboxes/{id}/threads';
+};
+
+export type GetMailboxesByIdThreadsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Too Many Requests
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetMailboxesByIdThreadsError = GetMailboxesByIdThreadsErrors[keyof GetMailboxesByIdThreadsErrors];
+
+export type GetMailboxesByIdThreadsResponses = {
+    /**
+     * Threads
+     */
+    200: {
+        data: MailboxThreadPage;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetMailboxesByIdThreadsResponse = GetMailboxesByIdThreadsResponses[keyof GetMailboxesByIdThreadsResponses];
+
+export type GetMailboxesByIdThreadsByThreadIdData = {
+    body?: never;
+    path: {
+        id: string;
+        threadId: string;
+    };
+    query?: never;
+    url: '/mailboxes/{id}/threads/{threadId}';
+};
+
+export type GetMailboxesByIdThreadsByThreadIdErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Too Many Requests
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetMailboxesByIdThreadsByThreadIdError = GetMailboxesByIdThreadsByThreadIdErrors[keyof GetMailboxesByIdThreadsByThreadIdErrors];
+
+export type GetMailboxesByIdThreadsByThreadIdResponses = {
+    /**
+     * Thread
+     */
+    200: {
+        data: MailboxThread;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetMailboxesByIdThreadsByThreadIdResponse = GetMailboxesByIdThreadsByThreadIdResponses[keyof GetMailboxesByIdThreadsByThreadIdResponses];
 
 export type GetNewsletterAvailabilityData = {
     body?: never;

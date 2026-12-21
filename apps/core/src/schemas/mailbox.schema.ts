@@ -1,0 +1,111 @@
+import { z } from "@hono/zod-openapi";
+
+import { MAILBOX_ACCESS, MAILBOX_SENDER_CHECKS } from "@/lib/mailbox/config";
+
+export const mailboxAvailabilitySchema = z
+  .object({
+    enabled: z
+      .boolean()
+      .describe("The caller may use Mailboxes in the active Workspace."),
+    canManage: z
+      .boolean()
+      .describe(
+        "The caller is an owner or admin there; managing never grants reading.",
+      ),
+  })
+  .openapi("MailboxAvailability");
+
+export const mailboxSchema = z
+  .object({
+    id: z.uuid(),
+    address: z.string(),
+    displayName: z.string(),
+    access: z
+      .enum(MAILBOX_ACCESS)
+      .nullable()
+      .describe(
+        "The caller's level; null for a manager not on the roster, who cannot read it.",
+      ),
+  })
+  .openapi("Mailbox");
+
+export const mailboxListSchema = z
+  .object({
+    mailboxes: z.array(mailboxSchema),
+    cap: z
+      .number()
+      .int()
+      .optional()
+      .describe("Managers only: Mailboxes the Workspace may have."),
+    count: z
+      .number()
+      .int()
+      .optional()
+      .describe(
+        "Managers only: Mailboxes the Workspace has, closing ones included.",
+      ),
+  })
+  .openapi("MailboxList");
+
+const senderCheckSchema = z
+  .enum(MAILBOX_SENDER_CHECKS)
+  .describe(
+    "verified: aligned DKIM signed exactly this From address. mismatch: DKIM signed another address. unverified: DKIM failed or the From is not one address. unchecked: Core did not check it.",
+  );
+
+export const mailboxThreadSummarySchema = z
+  .object({
+    id: z.string(),
+    subject: z.string(),
+    from: z.string(),
+    receivedAt: z.string(),
+    emailCount: z.number().int(),
+    senderCheck: senderCheckSchema,
+    automated: z
+      .boolean()
+      .describe("Auto-reply, bulk mail or a machine sender; fold it away."),
+  })
+  .openapi("MailboxThreadSummary");
+
+export const mailboxThreadPageSchema = z
+  .object({
+    threads: z.array(mailboxThreadSummarySchema),
+    nextCursor: z.string().nullable(),
+  })
+  .openapi("MailboxThreadPage");
+
+export const mailboxThreadEmailSchema = z
+  .object({
+    id: z.string(),
+    direction: z.enum(["inbound", "outbound"]),
+    from: z.string(),
+    replyTo: z.array(z.string()),
+    to: z.array(z.string()),
+    cc: z.array(z.string()),
+    subject: z.string(),
+    text: z.string(),
+    receivedAt: z.string(),
+    senderCheck: senderCheckSchema.nullable(),
+    guard: z.string().nullable(),
+  })
+  .openapi("MailboxThreadEmail");
+
+export const mailboxThreadSchema = z
+  .object({ emails: z.array(mailboxThreadEmailSchema) })
+  .openapi("MailboxThread");
+
+export const mailboxIdParamsSchema = z.object({
+  id: z.uuid().openapi({ param: { name: "id", in: "path" } }),
+});
+
+export const mailboxThreadParamsSchema = mailboxIdParamsSchema.extend({
+  threadId: z
+    .string()
+    .min(1)
+    .max(200)
+    .openapi({ param: { name: "threadId", in: "path" } }),
+});
+
+export const mailboxThreadsQuerySchema = z.object({
+  cursor: z.string().min(1).max(200).optional(),
+});

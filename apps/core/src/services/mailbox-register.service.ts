@@ -1,0 +1,212 @@
+import { sharedTable } from "@sokosumi/database/sql-tables";
+import {
+  getInbox,
+  getInboxAgent,
+  listInboxThreads,
+} from "@/clients/email.client";
+import type { EnvConfig } from "@/config/env";
+import prisma from "@/lib/db/prisma";
+
+import { createCoreLogger } from "@/lib/evlog";
+import {
+  MAILBOX_ACCESS,
+  MAILBOX_STATE,
+  MAILBOXES_PER_WORKSPACE,
+  type MailboxAccess,
+  RESERVED_MAILBOX_LOCAL_PARTS,
+} from "@/lib/mailbox/config";
+
+export interface MailboxRegistrationInput {
+  inboxId: string;
+  workspaceId: string;
+  /** The first roster member's user id. */
+  memberUserId: string;
+  memberAccess: MailboxAccess;
+  reason: string;
+  /** Why the inbox's earlier mail may be shown to this team, if it has any. */
+  historyAuthorized: string | null;
+  operatorUserId: string | null;
+}
+
+export interface MailboxRegistrationPlan {
+  input: MailboxRegistrationInput;
+  address: string;
+  displayName: string;
+  organizationName: string;
+  organizationSlug: string;
+  hasHistory: boolean;
+}
+
+/** A refusal the operator reads; it names no address. */
+export class MailboxRegistrationRefused extends Error {
+  override name = "MailboxRegistrationRefused";
+}
+
+function refuse(message: string): never {
+  throw new MailboxRegistrationRefused(message);
+}
+
+/**
+ * Every check of an operator registration (spec T6a), before anything is
+ * written: the env, Resend's own answer for the inbox, and Core's rows.
+ */
+export async function planMailboxRegistration(
+  input: MailboxRegistrationInput,
+  env: Pick<
+    EnvConfig,
+    "MAILBOX_DOMAIN" | "CUSO_EMAIL_INBOX_ID" | "CUSO_EMAIL_FROM"
+  >,
+): Promise<MailboxRegistrationPlan> {
+  if (!env.MAILBOX_DOMAIN || !env.CUSO_EMAIL_INBOX_ID || !env.CUSO_EMAIL_FROM)
+    refuse(
+      "MAILBOX_DOMAIN, CUSO_EMAIL_INBOX_ID and CUSO_EMAIL_FROM must all be set",
+    );
+  if (!input.reason.trim()) refuse("--reason is required");
+  if (!MAILBOX_ACCESS.includes(input.memberAccess))
+    refuse("--access must be read or reply");
+  if (input.inboxId === env.CUSO_EMAIL_INBOX_ID) refuse("That is Cuso's inbox");
+
+  const inbox = await getInbox(input.inboxId);
+  if (inbox.id !== input.inboxId) refuse("Resend answered with another inbox");
+  const address = inbox.email_address.trim().toLowerCase();
+  const at = address.lastIndexOf("@");
+  const local = address.slice(0, at);
+  if (at < 1 || address.slice(at + 1) !== env.MAILBOX_DOMAIN)
+    refuse("The inbox's address is not on MAILBOX_DOMAIN");
+  if (address === env.CUSO_EMAIL_FROM.toLowerCase())
+    refuse("That is Cuso's address");
+  if (RESERVED_MAILBOX_LOCAL_PARTS.has(local))
+    refuse("The inbox's address is reserved");
+  // resend@6.40.1 does not type `forwarding` on a read inbox.
+  if ((inbox as { forwarding?: unknown }).forwarding === true)
+    refuse("The inbox forwards mail; turn forwarding off in Resend");
+  const agent = await getInboxAgent(input.inboxId);
+  if (agent.instructions?.trim() || agent.tone || agent.actions.length > 0)
+    refuse("The inbox has agent settings; clear them in Resend");
+  const threads = await listInboxThreads({ inboxId: input.inboxId, limit: 1 });
+  const hasHistory = threads.data.length > 0;
+  if (hasHistory && !input.historyAuthorized?.trim())
+    refuse(
+      'The inbox already holds mail; pass --history-authorized "<reason>" to show it to this team',
+    );
+
+  const taken = await prisma.mailbox.findFirst({
+    where: { OR: [{ resendInboxId: input.inboxId }, { address }] },
+    select: { id: true },
+  });
+  if (taken)
+    refuse(`The inbox or address is already mapped (Mailbox ${taken.id})`);
+
+  const workspace = await prisma.workspace.findUnique({
+    where: { id: input.workspaceId },
+    select: {
+      organizationId: true,
+      organization: { select: { name: true, slug: true } },
+      _count: {
+        select: {
+          mailboxes: { where: { state: { not: MAILBOX_STATE.CLOSED } } },
+        },
+      },
+    },
+  });
+  if (!workspace) refuse("No such Workspace");
+  if (!workspace.organizationId || !workspace.organization)
+    refuse("A personal workspace has no Mailboxes");
+  if (workspace._count.mailboxes >= MAILBOXES_PER_WORKSPACE)
+    refuse("The Workspace is at its Mailbox cap");
+
+  const member = await prisma.user.findUnique({
+    where: { id: input.memberUserId },
+    select: {
+      emailVerified: true,
+      members: {
+        where: { organizationId: workspace.organizationId },
+        select: { id: true },
+      },
+    },
+  });
+  if (!member?.emailVerified || member.members.length === 0)
+    refuse(
+      "The first roster member must be a verified member of the Organization",
+    );
+
+  return {
+    input,
+    address,
+    displayName: inbox.from_name?.trim() || inbox.name || local,
+    organizationName: workspace.organization.name,
+    organizationSlug: workspace.organization.slug ?? "",
+    hasHistory,
+  };
+}
+
+/**
+ * Writes a checked plan: the ACTIVE Mailbox with its reason and the first
+ * roster member, rechecking the cap and the Member row under locks.
+ */
+export async function registerMailbox(
+  plan: MailboxRegistrationPlan,
+): Promise<{ mailboxId: string }> {
+  const { input } = plan;
+  const registrationReason = [
+    input.reason.trim(),
+    plan.hasHistory && input.historyAuthorized
+      ? `History authorized: ${input.historyAuthorized.trim()}`
+      : null,
+  ]
+    .filter(Boolean)
+    .join("\n");
+  const mailboxId = await prisma.$transaction(async (tx) => {
+    // Locks the Workspace row against a second registration.
+    await tx.$executeRaw`SELECT id FROM ${sharedTable("workspace")} WHERE id = ${input.workspaceId}::uuid FOR UPDATE`;
+    const workspace = await tx.workspace.findUniqueOrThrow({
+      where: { id: input.workspaceId },
+      select: { organizationId: true },
+    });
+    const count = await tx.mailbox.count({
+      where: {
+        workspaceId: input.workspaceId,
+        state: { not: MAILBOX_STATE.CLOSED },
+      },
+    });
+    if (count >= MAILBOXES_PER_WORKSPACE)
+      refuse("The Workspace is at its Mailbox cap");
+    const member = await tx.member.findFirst({
+      where: {
+        userId: input.memberUserId,
+        organizationId: workspace.organizationId ?? "",
+      },
+      select: { id: true },
+    });
+    if (!member) refuse("The first roster member left the Organization");
+    const mailbox = await tx.mailbox.create({
+      data: {
+        workspaceId: input.workspaceId,
+        address: plan.address,
+        displayName: plan.displayName,
+        resendInboxId: input.inboxId,
+        state: MAILBOX_STATE.ACTIVE,
+        createdByUserId: input.operatorUserId,
+        registrationReason,
+        members: {
+          create: {
+            userId: input.memberUserId,
+            access: input.memberAccess,
+            addedByUserId: input.operatorUserId,
+          },
+        },
+      },
+      select: { id: true },
+    });
+    return mailbox.id;
+  });
+  // Ids only (spec T16).
+  createCoreLogger({
+    operation: "mailbox_register",
+    mailboxId,
+    workspaceId: input.workspaceId,
+    memberUserId: input.memberUserId,
+    operatorUserId: input.operatorUserId,
+  }).emit();
+  return { mailboxId };
+}
