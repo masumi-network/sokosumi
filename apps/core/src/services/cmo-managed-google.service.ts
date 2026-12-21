@@ -4,7 +4,7 @@ import prisma from "@/lib/db/prisma";
 import { createAdCheckout } from "./cmo-ad-payment.service";
 import { adRenewal, scheduleAdRenewal } from "./cmo-ad-renewal.service";
 import { requireAdsOwner, withAdLock } from "./cmo-ads.service";
-import { maxAdBudgetCents } from "./cmo-catalog.service";
+import { monthlyAdBudgetSchema } from "./cmo-catalog.service";
 import { CmoConflictError, type CusoTarget } from "./cmo-cuso.service";
 import { refreshEnrollment } from "./cmo-managed-account.service";
 import { setManagedMonthlyCap } from "./cmo-managed-campaign.service";
@@ -23,7 +23,7 @@ export const managedGoogleAction = z
     ...enrollmentActionSchema.options,
     z.strictObject({
       action: z.literal("renewal"),
-      amountCents: z.int().min(0).max(maxAdBudgetCents).multipleOf(100),
+      amountCents: monthlyAdBudgetSchema,
     }),
     z.strictObject({ action: z.literal("tracking"), enabled: z.boolean() }),
     z.strictObject({
@@ -47,6 +47,7 @@ export const managedGoogleState = enrollmentStateSchema
         planCents: z.int(),
         renewsAt: z.string(),
         maxAdBudgetCents: z.int(),
+        roundsUpToDollar: z.boolean(),
       })
       .optional(),
     extrasEnabled: z.boolean().optional(),

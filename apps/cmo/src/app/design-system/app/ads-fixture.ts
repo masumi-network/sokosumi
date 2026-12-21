@@ -125,6 +125,7 @@ export function previewAdAccount(): ManagedGoogleAds {
           currentCents: 37500,
           nextCents,
           maxAdBudgetCents: 250000,
+          roundsUpToDollar: true,
           planCents: 50000,
           renewsAt: "2027-01-03T12:00:00Z",
         },

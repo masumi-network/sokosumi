@@ -251,11 +251,52 @@ it("does not grant ad funds from a checkout redirect", async () => {
     window.history.replaceState(null, "", "/");
   }
 });
+it("rejects $4, accepts $5 and explains what happens to extra cents", async () => {
+  const renewal = {
+    currentCents: 0,
+    nextCents: 0,
+    roundsUpToDollar: true,
+    maxAdBudgetCents: 250000,
+    planCents: 20000,
+    renewsAt: "2027-01-03T00:00:00Z",
+  };
+  const manage = vi.fn<ManagedGoogleAds>(async () => result({ renewal }));
+  await render(manage);
+  expect(host.textContent).toContain(
+    "Extra cents carry over without raising your spending limit.",
+  );
+  const input = field("renewalBudget");
+  const change = (value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )?.set?.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  await change("4");
+  expect(input.getAttribute("aria-invalid")).toBe("true");
+  expect(host.textContent).toContain(
+    "Enter US$0 or a whole dollar amount from US$5",
+  );
+  await press("Save for next renewal");
+  expect(manage).toHaveBeenCalledTimes(1);
+  await change("5");
+  expect(input.getAttribute("aria-invalid")).toBe("false");
+  expect(host.textContent).toContain("US$205 before tax");
+  await press("Save for next renewal");
+  expect(manage).toHaveBeenLastCalledWith({
+    action: "renewal",
+    amountCents: 500,
+  });
+});
+
 it("can stop next month's purchases before verification without changing the current cap", async () => {
   const renewal = {
     currentCents: 10000,
     nextCents: 10000,
     maxAdBudgetCents: 250000,
+    roundsUpToDollar: true,
     planCents: 20000,
     renewsAt: "2027-01-03T00:00:00Z",
   };
@@ -269,14 +310,14 @@ it("can stop next month's purchases before verification without changing the cur
     }),
   );
   await render(manage);
-  expect(host.textContent).toContain("refill your balance up to US$100");
+  expect(host.textContent).toContain("Your next budget is US$100");
   expect(host.textContent).not.toContain("Not saved yet");
   await press("Remove add-on");
   expect(host.textContent).toContain(
     "Removing the add-on keeps your plan and current spending limit in place.",
   );
   // Stopping is a choice until it is saved, and the screen says so.
-  expect(host.textContent).toContain("refill your balance up to US$100");
+  expect(host.textContent).toContain("Your next budget is US$100");
   expect(host.textContent).toContain("Not saved yet");
   expect(host.textContent).toContain("US$200 before tax");
   await press("Save for next renewal");

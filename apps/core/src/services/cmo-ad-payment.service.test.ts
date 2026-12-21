@@ -283,7 +283,7 @@ it("accepts a discount against the plan share only when the ad share is fully pa
       },
       "org",
     ),
-  ).toBeNull();
+  ).toMatchObject({ amountCents: 0, refillSubscriptionId: "sub" });
   for (const units of [null, 0, 50, 2502])
     expect(() => monthlyAdGrant({ ...invoice, units }, "org")).toThrow(
       "paid monthly",

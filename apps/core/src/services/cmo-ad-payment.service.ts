@@ -240,11 +240,9 @@ async function refreshPendingRefill(projectId: string) {
 /** Read the product actually invoiced. A pending plan change is never a payment. */
 export function monthlyAdGrant(order: Order, organizationId: string) {
   if (order.product?.metadata?.kind !== "ad-plan") return null;
-  const unitsCents = adBudgetForUnits(order.units);
   // Never reinterpret an older dollar-unit receipt as a cent-priced refill.
-  const refill = Number(order.product.metadata.refillUnitCents) === 1;
-  const amountCents =
-    unitsCents === null ? null : unitsCents * (refill ? 1 : 100);
+  const unitCents = Number(order.product.metadata.refillUnitCents ?? 100);
+  const amountCents = adBudgetForUnits(order.units, unitCents);
   // A fixed-to-unit conversion can also settle a prior period's proration lines.
   const proration = (order.items ?? []).reduce(
     (sum, item) => sum + (item.proration ? item.amount : 0),
@@ -272,15 +270,19 @@ export function monthlyAdGrant(order: Order, organizationId: string) {
     // Never commit only the plan half. A corrected delivery must be able to grant both.
     throw new Error("Polar could not confirm the paid monthly ad budget");
   }
-  return !refill && amountCents === 0
-    ? null
-    : {
-        amountCents,
-        polarOrderId: order.id,
-        userId,
-        refillSubscriptionId: refill ? order.subscription.id : null,
-        initial: order.billing_reason === "subscription_create",
-      };
+  return {
+    amountCents,
+    polarOrderId: order.id,
+    userId,
+    // Checkout metadata follows the subscription even when a cycle arrives first.
+    legacyDollar:
+      unitCents === 100 &&
+      order.product.metadata.refillUnitCents == null &&
+      order.subscription.metadata?.marketingRefill !== "true" &&
+      order.metadata.marketingRefill !== "true",
+    refillSubscriptionId: order.subscription.id,
+    initial: order.billing_reason === "subscription_create",
+  };
 }
 
 /** Runs in the plan grant transaction, after Polar's refund fence and subscription lock. */
@@ -291,7 +293,7 @@ export async function recordMonthlyAdGrant(
   periodStart: Date,
   paidAt: Date,
 ) {
-  const { refillSubscriptionId, initial, ...receipt } = grant;
+  const { refillSubscriptionId, initial, legacyDollar, ...receipt } = grant;
   const where = { projectId };
   const account = await tx.cmoManagedAds.upsert({
     where,
@@ -306,7 +308,10 @@ export async function recordMonthlyAdGrant(
   // A late renewal still pays for credits, but cannot undo a later budget choice.
   if (account.targetPeriodStart && account.targetPeriodStart >= periodStart)
     return;
-  if (!refillSubscriptionId) {
+  const same = account.refillSubscriptionId === refillSubscriptionId;
+  // A legacy subscription with no saved refill authorization still buys a fixed budget.
+  if (legacyDollar && !same) {
+    if (!receipt.amountCents) return;
     const latest = await tx.cmoAdPayment.findFirst({
       where: {
         projectId,
@@ -327,7 +332,6 @@ export async function recordMonthlyAdGrant(
       });
     return;
   }
-  const same = account.refillSubscriptionId === refillSubscriptionId;
   // Only the first purchase authorizes a target. A later invoice is just a refill,
   // including when the existing balance covers the entire target.
   const target = initial
