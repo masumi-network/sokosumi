@@ -18569,10 +18569,10 @@
         "reply": "Lectura y respuesta"
       },
       "threadsEmpty": "Aún no hay correo.",
-      "olderThreads": "Conversaciones anteriores",
-      "newestThreads": "Conversaciones recientes",
+      "olderThreads": "Hilos anteriores",
+      "newestThreads": "Hilos recientes",
       "backToMailboxes": "Todos los buzones",
-      "backToThreads": "Todas las conversaciones",
+      "backToThreads": "Todos los hilos",
       "caution": "Falló la verificación del remitente en este hilo",
       "emailCount": "{count, plural, one {# correo} other {# correos}}",
       "noSubject": "(sin asunto)",
@@ -18585,7 +18585,8 @@
         "mismatch": "Firmado por otra dirección",
         "unverified": "Remitente no verificado",
         "unchecked": "Remitente no comprobado"
-      }
+      },
+      "pagination": "Páginas de hilos"
     }
   },
   "Share": {

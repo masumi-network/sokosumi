@@ -18585,7 +18585,8 @@
         "mismatch": "Von anderer Adresse signiert",
         "unverified": "Absender nicht bestätigt",
         "unchecked": "Absender nicht geprüft"
-      }
+      },
+      "pagination": "Verlaufsseiten"
     }
   },
   "Share": {

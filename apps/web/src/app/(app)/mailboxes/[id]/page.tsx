@@ -1,7 +1,7 @@
 import type { MailboxThreadSummary } from "@sokosumi/core-client";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { getFormatter, getTranslations } from "next-intl/server";
 import { Badge } from "@/components/ui/badge";
@@ -43,23 +43,27 @@ export default async function MailboxPage({
     getTranslations("App.Mailboxes"),
     getFormatter(),
   ]);
-  const mailbox = list?.mailboxes.find((candidate) => candidate.id === id);
+  // Gate closed or not a Mailbox caller here: the feature does not exist.
+  if (!list) notFound();
+  const mailbox = list.mailboxes.find((candidate) => candidate.id === id);
   // Gone, another Workspace's or off the roster: drop it (spec, UI).
   if (!mailbox || !page) redirect("/mailboxes");
 
   return (
     <>
-      <div className="flex flex-col gap-1">
+      <div className="flex min-w-0 flex-col gap-1">
         <Link
           href="/mailboxes"
           className="text-muted-foreground w-fit text-sm hover:underline"
         >
           {t("backToMailboxes")}
         </Link>
-        <h1 className="text-2xl font-light tracking-tight">
-          {mailbox.displayName}
+        <h1 className="text-2xl font-light tracking-tight [overflow-wrap:anywhere]">
+          <bdi>{mailbox.displayName}</bdi>
         </h1>
-        <p className="text-muted-foreground text-sm">{mailbox.address}</p>
+        <p className="text-muted-foreground text-sm [overflow-wrap:anywhere]">
+          <bdi>{mailbox.address}</bdi>
+        </p>
       </div>
       {page.threads.length === 0 ? (
         <p className="text-muted-foreground text-sm">{t("threadsEmpty")}</p>
@@ -71,7 +75,7 @@ export default async function MailboxPage({
           format={format}
         />
       )}
-      <nav className="flex gap-4 text-sm">
+      <nav aria-label={t("pagination")} className="flex gap-4 text-sm">
         {cursor ? (
           <Link href={`/mailboxes/${id}`} className="hover:underline">
             {t("newestThreads")}
@@ -113,7 +117,8 @@ function ThreadList({
             )}
           >
             <span className="flex min-w-0 items-center gap-2">
-              <span className="min-w-0 truncate text-sm">{thread.from}</span>
+              {/* <bdi>: a right-to-left override in mail cannot reorder what follows. */}
+              <bdi className="min-w-0 truncate text-sm">{thread.from}</bdi>
               {/* No sender mark in the list: the summary names no email (spec T3). */}
               {thread.caution ? (
                 <Badge variant="outline">{t("caution")}</Badge>
@@ -126,9 +131,9 @@ function ThreadList({
               </time>
             </span>
             <span className="flex min-w-0 items-center gap-2">
-              <span className="min-w-0 truncate font-medium">
+              <bdi className="min-w-0 truncate font-medium">
                 {thread.subject || t("noSubject")}
-              </span>
+              </bdi>
               <span className="text-muted-foreground shrink-0 text-xs">
                 {t("emailCount", { count: thread.emailCount })}
               </span>

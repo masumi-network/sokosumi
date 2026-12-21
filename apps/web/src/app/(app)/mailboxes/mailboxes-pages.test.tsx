@@ -1,7 +1,8 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { service, notFoundMock, redirectMock } = vi.hoisted(() => ({
+const { service, notFoundMock, redirectMock, refreshMock } = vi.hoisted(() => ({
+  refreshMock: vi.fn(),
   service: {
     isEnabled: vi.fn(),
     list: vi.fn(),
@@ -19,7 +20,7 @@ const { service, notFoundMock, redirectMock } = vi.hoisted(() => ({
 vi.mock("next/navigation", () => ({
   notFound: notFoundMock,
   redirect: redirectMock,
-  useRouter: () => ({ refresh: vi.fn() }),
+  useRouter: () => ({ refresh: refreshMock }),
 }));
 vi.mock("next/server", () => ({ connection: async () => {} }));
 vi.mock("next-intl/server", () => ({
@@ -28,10 +29,19 @@ vi.mock("next-intl/server", () => ({
 }));
 vi.mock("@/lib/services/mailbox.service", () => ({ mailboxService: service }));
 
-import MailboxPage from "./[id]/page";
-import MailboxThreadPage from "./[id]/threads/[threadId]/page";
+import MailboxPage, { generateMetadata as mailboxMetadata } from "./[id]/page";
+import MailboxThreadPage, {
+  generateMetadata as threadMetadata,
+} from "./[id]/threads/[threadId]/page";
 import MailboxesLayout from "./layout";
-import MailboxesPage from "./page";
+import MailboxesPage, { generateMetadata as listMetadata } from "./page";
+import {
+  RETURN_REFRESH_THROTTLE_MS,
+  RefreshOnFocus,
+} from "./refresh-on-focus.client";
+
+/** A right-to-left override that, unisolated, reorders the text after it. */
+const RLO = "\u202E";
 
 const MAILBOX = {
   id: "mb-1",
@@ -98,6 +108,43 @@ describe("Mailbox pages", () => {
     );
   });
 
+  it("answers 404 without a hop through the list while the gate is closed", async () => {
+    service.isEnabled.mockResolvedValue(false);
+    service.list.mockResolvedValue(null);
+    service.threads.mockResolvedValue(null);
+    service.thread.mockResolvedValue(null);
+    await expect(MailboxPage(mailboxProps())).rejects.toThrow("NEXT_NOT_FOUND");
+    await expect(
+      MailboxThreadPage({
+        params: Promise.resolve({ id: "mb-1", threadId: "th-1" }),
+      }),
+    ).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(redirectMock).not.toHaveBeenCalled();
+  });
+
+  it("titles every page with the static title, never mail content", async () => {
+    for (const metadata of [listMetadata, mailboxMetadata, threadMetadata]) {
+      await expect(metadata()).resolves.toEqual({ title: "title" });
+    }
+  });
+
+  it("isolates mail text in the list so a bidi override cannot spoof it", async () => {
+    service.threads.mockResolvedValue({
+      threads: [
+        {
+          ...thread("t1"),
+          from: `${RLO}evil@example.com`,
+          subject: `${RLO}Hi`,
+        },
+      ],
+      nextCursor: null,
+    });
+    render(await MailboxPage(mailboxProps()));
+    expect(screen.getByText(`${RLO}evil@example.com`).tagName).toBe("BDI");
+    expect(screen.getByText(`${RLO}Hi`).tagName).toBe("BDI");
+    expect(screen.getByText("Team").tagName).toBe("BDI");
+  });
+
   it("marks no sender in the list, flags caution and pages by cursor", async () => {
     service.threads.mockResolvedValue({
       threads: [thread("t1"), thread("t2", true)],
@@ -110,6 +157,9 @@ describe("Mailbox pages", () => {
     expect(screen.getByRole("link", { name: /Subject t2/ })).toHaveTextContent(
       "caution",
     );
+    expect(
+      screen.getByRole("navigation", { name: "pagination" }),
+    ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "olderThreads" })).toHaveAttribute(
       "href",
       "/mailboxes/mb-1?cursor=next",
@@ -122,11 +172,11 @@ describe("Mailbox pages", () => {
         {
           id: "e1",
           direction: "inbound",
-          from: "a@example.com",
-          replyTo: ["b@example.com"],
+          from: `${RLO}a@example.com`,
+          replyTo: [`${RLO}b@example.com`],
           to: ["team@cmo.xyz"],
           cc: [],
-          subject: "Hello",
+          subject: `${RLO}Hello`,
           text: "<img src=x onerror=alert(1)>\nsecond line",
           receivedAt: "2026-12-21T10:00:00.000Z",
           senderCheck: "mismatch",
@@ -141,8 +191,35 @@ describe("Mailbox pages", () => {
     );
     expect(container.querySelector("img")).toBeNull();
     expect(screen.getByText(/onerror=alert/)).toBeInTheDocument();
-    expect(screen.getByText("b@example.com")).toBeInTheDocument();
+    // Each mail field is isolated: <bdi> per field, dir="auto" on the body.
+    for (const text of [
+      `${RLO}a@example.com`,
+      `${RLO}b@example.com`,
+      `${RLO}Hello`,
+    ])
+      expect(screen.getByText(text).tagName).toBe("BDI");
+    expect(screen.getByText(/onerror=alert/)).toHaveAttribute("dir", "auto");
     expect(screen.getByText("senderCheck.mismatch")).toBeInTheDocument();
+  });
+
+  it("refreshes on focus at most once per 30 s", () => {
+    vi.useFakeTimers();
+    try {
+      render(<RefreshOnFocus />);
+      act(() => {
+        window.dispatchEvent(new Event("focus"));
+        window.dispatchEvent(new Event("focus"));
+      });
+      expect(refreshMock).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(RETURN_REFRESH_THROTTLE_MS - 1);
+      act(() => window.dispatchEvent(new Event("focus")));
+      expect(refreshMock).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(1);
+      act(() => window.dispatchEvent(new Event("focus")));
+      expect(refreshMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("drops a thread Core no longer shows", async () => {

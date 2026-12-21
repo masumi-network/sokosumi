@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { getFormatter, getTranslations } from "next-intl/server";
 import {
@@ -35,20 +35,25 @@ export default async function MailboxThreadPage({
     getTranslations("App.Mailboxes"),
     getFormatter(),
   ]);
-  // Gone, another Workspace's or off the roster: drop it (spec, UI).
-  if (!thread) redirect("/mailboxes");
+  if (!thread) {
+    // Gate closed: the feature does not exist, so no hop through the list.
+    if (!(await mailboxService.isEnabled())) notFound();
+    // Gone, another Workspace's or off the roster: drop it (spec, UI).
+    redirect("/mailboxes");
+  }
 
   return (
     <>
-      <div className="flex flex-col gap-1">
+      <div className="flex min-w-0 flex-col gap-1">
         <Link
           href={`/mailboxes/${id}`}
           className="text-muted-foreground w-fit text-sm hover:underline"
         >
           {t("backToThreads")}
         </Link>
-        <h1 className="text-2xl font-light tracking-tight break-words">
-          {thread.emails[0]?.subject || t("noSubject")}
+        {/* Mail text sits in <bdi> or dir="auto": a right-to-left override in it cannot reorder what follows. */}
+        <h1 className="text-2xl font-light tracking-tight [overflow-wrap:anywhere]">
+          <bdi>{thread.emails[0]?.subject || t("noSubject")}</bdi>
         </h1>
       </div>
       <ol className={cn(HOLDER_CLASS, "flex flex-col gap-2")}>
@@ -64,7 +69,7 @@ export default async function MailboxThreadPage({
               <dl className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1 text-sm">
                 <dt className="text-muted-foreground">{t("from")}</dt>
                 <dd className="flex min-w-0 items-center gap-2">
-                  <span className="min-w-0 break-all">{email.from}</span>
+                  <bdi className="min-w-0 break-all">{email.from}</bdi>
                   {email.senderCheck ? (
                     <SenderCheckBadge
                       check={email.senderCheck}
@@ -75,7 +80,14 @@ export default async function MailboxThreadPage({
                 {replyTo.length > 0 ? (
                   <>
                     <dt className="text-muted-foreground">{t("replyTo")}</dt>
-                    <dd className="min-w-0 break-all">{replyTo.join(", ")}</dd>
+                    <dd className="min-w-0 break-all">
+                      {replyTo.map((address, index) => (
+                        <span key={address}>
+                          {index > 0 ? ", " : null}
+                          <bdi>{address}</bdi>
+                        </span>
+                      ))}
+                    </dd>
                   </>
                 ) : null}
                 <dt className="text-muted-foreground">{t("received")}</dt>
@@ -89,7 +101,10 @@ export default async function MailboxThreadPage({
                 </dd>
               </dl>
               {email.text ? (
-                <p className="text-sm break-words whitespace-pre-wrap">
+                <p
+                  dir="auto"
+                  className="min-w-0 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]"
+                >
                   {email.text}
                 </p>
               ) : (
