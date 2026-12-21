@@ -6,7 +6,7 @@ Current web behavior takes precedence when older requirements or this document d
 
 ## Resume checkpoint
 
-- **Work order.** The ids of the `Todo` rows, in the order to take them: take the first whose dependencies are Done or Merged. A session that takes a row removes its id here. Order: 38i. How earlier rows were taken and reordered is in [PARITY-LOG.md](PARITY-LOG.md#work-order-history).
+- **Work order.** The ids of the `Todo` rows, in the order to take them: take the first whose dependencies are Done or Merged. A session that takes a row removes its id here. Order: 38i.
 
 - **Web audited through.** `8533fe9e3` (2026-10-08): every web chat commit up to this SHA is a row or was judged parity-neutral. The docs PR that records the next audit moves it forward; `node apps/apple/scripts/parity-status.mjs` lists the commits after it.
 
