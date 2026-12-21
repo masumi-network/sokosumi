@@ -65,6 +65,7 @@ jobs:
       design-md: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.design-md }}
       # Markdown-only PRs still run the doc-script check.
       ci-config: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.ci-config }}
+      workflows: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.workflows }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -599,6 +600,21 @@ jobs:
 
       - name: Run Tests
         run: pnpm ci:test
+
+  # An invalid workflow file silently breaks its trigger (Nightly Web E2E did).
+  actionlint:
+    name: Lint workflows
+    needs: changes
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.workflows != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+
+      # Pinned release; the runner image ships shellcheck. Config: .github/actionlint.yaml.
+      - name: Run actionlint
+        run: |
+          bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash) 1.7.12
+          ./actionlint -color
 
   agent-db:
     name: Test Agent db
