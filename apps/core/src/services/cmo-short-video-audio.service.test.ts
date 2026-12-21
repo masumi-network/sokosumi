@@ -214,13 +214,13 @@ describe("cmo-short-video-audio.service", () => {
       submitToQueueMock
         .mockResolvedValueOnce({ kind: "queued", requestId: "one" })
         .mockResolvedValue({ kind: "queued", requestId: "two" });
-      fetchQueueStatusMock
-        .mockResolvedValueOnce({ kind: "error" })
-        .mockResolvedValue({ kind: "completed" });
-      fetchQueueResultMock.mockResolvedValue({
-        kind: "media",
-        media: [{ url: "https://fal.media/clip.mp4" }],
-      });
+      fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
+      fetchQueueResultMock
+        .mockResolvedValueOnce({ kind: "error", message: "no face" })
+        .mockResolvedValue({
+          kind: "media",
+          media: [{ url: "https://fal.media/clip.mp4" }],
+        });
       downloadMediaMock.mockResolvedValue({ bytes: Buffer.from("clip") });
       const made = generateShortVideoHeyGenClips(input);
       await vi.advanceTimersByTimeAsync(8_000);
@@ -231,11 +231,25 @@ describe("cmo-short-video-audio.service", () => {
 
       submitToQueueMock.mockClear();
       input.clipCache.clear();
-      fetchQueueStatusMock.mockResolvedValue({ kind: "error" });
-      const failed = generateShortVideoHeyGenClips(input);
-      await vi.advanceTimersByTimeAsync(8_000);
-      expect((await failed).clips.size).toBe(0);
+      fetchQueueResultMock.mockResolvedValue({
+        kind: "error",
+        message: "no face",
+      });
+      for (let render = 0; render < 2; render++) {
+        const failed = generateShortVideoHeyGenClips(input);
+        await vi.advanceTimersByTimeAsync(8_000);
+        expect((await failed).clips.size).toBe(0);
+      }
       expect(submitToQueueMock).toHaveBeenCalledTimes(2);
+
+      // A status fal will not show says nothing about the job.
+      submitToQueueMock.mockClear();
+      input.clipCache.clear();
+      fetchQueueStatusMock.mockResolvedValue({ kind: "error", message: "403" });
+      const unreadable = generateShortVideoHeyGenClips(input);
+      await vi.advanceTimersByTimeAsync(8_000);
+      expect((await unreadable).clips.size).toBe(0);
+      expect(submitToQueueMock).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
     }

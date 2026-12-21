@@ -2864,6 +2864,7 @@ export async function createShortVideoHarnessJob(
                 clipCache,
                 character: chosen,
                 existingVoiceover,
+                waitMs,
               }) => {
                 if (
                   !usesTalkingCharacter ||
@@ -2879,6 +2880,7 @@ export async function createShortVideoHarnessJob(
                   voiceoverDurationSec: existingVoiceover.durationSeconds,
                   talkingWindows,
                   clipCache,
+                  waitMs,
                   signal: runSignal,
                 });
                 return {

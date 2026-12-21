@@ -69,7 +69,9 @@ import { readStoredAssetBytes } from "@/services/image-studio-assets.service";
 const MAX_BRAND_VIDEO_BYTES = 25 * 1024 * 1024;
 const MAX_BRAND_VIDEOS_PER_REEL = 2;
 const HEYGEN_POLL_INTERVAL_MS = 3_000;
-const HEYGEN_CLIP_TIMEOUT_MS = 240_000;
+/** How long a render waits for its lip-sync clips: longer while the run has time to spare. */
+export const HEYGEN_WAIT_MIN_MS = 110_000;
+export const HEYGEN_WAIT_MAX_MS = 240_000;
 const LYRIA_MUSIC_COST_USD = TALKING_VIDEO_PRICE.musicUsd;
 const LYRIA_MUSIC_TIMEOUT_MS = 45_000;
 /**
@@ -155,13 +157,14 @@ type MissingClipReason =
   | "not_found"
   | "rejected"
   | "timed_out"
-  | "uncertain";
+  | "uncertain"
+  | "unreadable";
 
 async function pollFalVideoQueueJob(
   endpoint: string,
   requestId: string,
-  signal?: AbortSignal,
-  timeoutMs = HEYGEN_CLIP_TIMEOUT_MS,
+  signal: AbortSignal | undefined,
+  timeoutMs: number,
 ): Promise<{ url: string } | { missing: MissingClipReason; detail?: string }> {
   if (signal?.aborted) return { missing: "aborted" };
   const deadline = Date.now() + timeoutMs;
@@ -177,7 +180,7 @@ async function pollFalVideoQueueJob(
       requestId,
     });
     if (status.kind === "error")
-      return { missing: "failed", detail: status.message };
+      return { missing: "unreadable", detail: status.message };
     if (status.kind === "not_found") return { missing: "not_found" };
     if (status.kind === "completed") {
       const result = await fetchQueueResult({
@@ -198,6 +201,8 @@ async function pollFalVideoQueueJob(
 
 export interface HeyGenClip {
   requestId: string | null;
+  /** The job failed once and was ordered again. */
+  reordered?: true;
   url?: string;
   bytes?: Buffer;
   costUsd?: number;
@@ -260,6 +265,7 @@ export async function generateShortVideoHeyGenClips(input: {
   voiceoverDurationSec: number;
   talkingWindows: readonly TalkingWindow[];
   clipCache: Map<string, HeyGenClip>;
+  waitMs?: number;
   signal?: AbortSignal;
 }): Promise<{ clips: Map<number, Buffer>; costUsd: number }> {
   const clips = new Map<number, Buffer>();
@@ -268,13 +274,17 @@ export async function generateShortVideoHeyGenClips(input: {
   let costUsd = 0;
   let portraitUpload: Promise<string> | undefined;
   const details = new Map<number, string>();
+  const waitUntil = Date.now() + (input.waitMs ?? HEYGEN_WAIT_MIN_MS);
   const warn = (beatIndex: number, reason: string, error?: unknown) =>
     emitCoreWarning(
       {
         operation: "cmo_short_video_audio.heygen_clip",
         beatIndex,
         reason,
-        providerMessage: details.get(beatIndex)?.slice(0, 200),
+        providerMessage: details
+          .get(beatIndex)
+          ?.replace(/https?:\/\/\S+/g, "[url]")
+          .slice(0, 200),
       },
       {
         message: "Skipped failed Brand Cast HeyGen lip-sync clip for beat",
@@ -289,9 +299,11 @@ export async function generateShortVideoHeyGenClips(input: {
     [...windows].map(async ([key, { beatIndices, safeStart, sliceDur }]) => {
       if (input.signal?.aborted) return;
       const primaryBeatIndex = beatIndices[0]!;
-      const clipOrReason = async (): Promise<Buffer | MissingClipReason> => {
+      const clipOrReason = async (
+        reorder = false,
+      ): Promise<Buffer | MissingClipReason> => {
         let clip = input.clipCache.get(key);
-        if (!clip) {
+        if (!clip || reorder) {
           portraitUpload ??= uploadReference({
             bytes: input.portraitPng,
             contentType: "image/png",
@@ -317,6 +329,7 @@ export async function generateShortVideoHeyGenClips(input: {
           if (submitted.kind === "rejected") return "rejected";
           clip = {
             requestId: submitted.kind === "queued" ? submitted.requestId : null,
+            ...(reorder ? { reordered: true } : {}),
           };
           input.clipCache.set(key, clip);
         }
@@ -326,10 +339,9 @@ export async function generateShortVideoHeyGenClips(input: {
             model.endpoint,
             clip.requestId,
             input.signal,
+            waitUntil - Date.now(),
           );
           if ("missing" in polled) {
-            // Only a job fal reports as failed is over and safe to order again.
-            if (polled.missing === "failed") input.clipCache.delete(key);
             if (polled.detail) details.set(primaryBeatIndex, polled.detail);
             return polled.missing;
           }
@@ -350,9 +362,16 @@ export async function generateShortVideoHeyGenClips(input: {
       };
       try {
         let clip = await clipOrReason();
-        if (clip === "failed" && !input.signal?.aborted) {
+        // "failed" is a finished job without a video, so a new order cannot
+        // pay for a clip that is still being made.
+        if (
+          clip === "failed" &&
+          !input.clipCache.get(key)?.reordered &&
+          !input.signal?.aborted
+        ) {
           warn(primaryBeatIndex, "failed_once");
-          clip = await clipOrReason();
+          details.delete(primaryBeatIndex);
+          clip = await clipOrReason(true);
         }
         if (typeof clip === "string") {
           warn(primaryBeatIndex, clip);

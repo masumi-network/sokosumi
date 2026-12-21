@@ -82,6 +82,8 @@ import {
   makeVisionPreview,
 } from "@/services/cmo-creative-harness.service";
 import {
+  HEYGEN_WAIT_MAX_MS,
+  HEYGEN_WAIT_MIN_MS,
   type HeyGenClip,
   heyGenCostUsd,
   planHeyGenClips,
@@ -325,6 +327,8 @@ export interface ShortVideoHarnessInput {
     usesTalkingCharacter: boolean;
     talkingWindows: TalkingWindow[];
     clipCache: Map<string, HeyGenClip>;
+    /** How long to wait for lip-sync clips, so a repair still fits after them. */
+    waitMs?: number;
     character: ShortVideoCharacterContext | null;
     existingVoiceover?: {
       audio: Buffer;
@@ -1703,6 +1707,13 @@ async function runShortVideoWithRenderer(
                       usesTalkingCharacter,
                       talkingWindows,
                       clipCache,
+                      waitMs: Math.max(
+                        HEYGEN_WAIT_MIN_MS,
+                        Math.min(
+                          HEYGEN_WAIT_MAX_MS,
+                          remainingMs() - 2 * PASS2_MIN_REMAINING_MS,
+                        ),
+                      ),
                       character: input.brandCharacter ?? null,
                       existingVoiceover,
                     }),
@@ -2516,7 +2527,12 @@ async function runShortVideoWithRenderer(
     copy: finalCopy,
     script: finalScript,
     totalUsd,
-    closing,
+    // The delivered cut can be an earlier one, from before the ending changed.
+    closing:
+      SHORT_VIDEO_CLOSINGS.find(
+        (ending) =>
+          SHORT_VIDEO_CLOSING_KINDS[ending] === script?.beats.at(-1)?.kind,
+      ) ?? closing,
     settledUsd,
     manifest,
   };
