@@ -36,7 +36,7 @@ import { TALKING_VIDEO_PRICE } from "@sokosumi/utils";
 import { getEnv } from "@/config/env";
 import { driveHead, driveReadUrl } from "@/lib/drive-blob";
 import { emitCoreWarning } from "@/lib/evlog";
-import { runFfmpeg } from "@/lib/ffmpeg";
+import { readFfmpegLog, runFfmpeg } from "@/lib/ffmpeg";
 import type { FileActor } from "@/lib/files/actor";
 import { readStudioBlobToken, studioPut } from "@/lib/image-studio/blob-store";
 import {
@@ -201,10 +201,14 @@ async function pollFalVideoQueueJob(
 
 export interface HeyGenClip {
   requestId: string | null;
-  /** The job failed once and was ordered again. */
+  /** The job failed once, or its clip was refused, and it was ordered again. */
   reordered?: true;
+  /** The reviewer named this clip's lip sync: the next render orders another. */
+  refused?: true;
   url?: string;
   bytes?: Buffer;
+  /** Seconds of picture in `bytes`; null when it could not be read. */
+  seconds?: number | null;
   costUsd?: number;
 }
 
@@ -246,11 +250,42 @@ export function planHeyGenClips(input: {
     }
     windows.set(key, { beatIndices: [win.beatIndex], safeStart, sliceDur });
     const cached = input.clipCache.get(key);
-    if (!cached || (cached.requestId && !cached.url)) {
+    if (!cached || cached.refused || (cached.requestId && !cached.url)) {
       holdUsd += heyGenCostUsd(sliceDur);
     }
   }
   return { windows, holdUsd };
+}
+
+/** Marks the delivered clips of these windows so the next render orders new ones. An open job stays as it is. */
+export function refuseHeyGenClips(
+  input: Parameters<typeof planHeyGenClips>[0],
+): HeyGenClip[] {
+  return [...planHeyGenClips(input).windows.keys()].flatMap((key) => {
+    const clip = input.clipCache.get(key);
+    if (!clip?.url) return [];
+    clip.refused = true;
+    return [clip];
+  });
+}
+
+/** Seconds of picture in a clip; its header also counts a longer sound track. */
+async function pictureSeconds(mp4: Buffer): Promise<number | null> {
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), "cmo-sv-clip-"));
+  try {
+    writeFileSync(path.join(tmpDir, "clip.mp4"), mp4);
+    const log = await readFfmpegLog(
+      ["-i", "clip.mp4", "-map", "0:v:0", "-c", "copy", "-f", "null", "-"],
+      { cwd: tmpDir, timeoutMs: 10_000 },
+    );
+    const frames = Number(log.match(/frame=\s*(\d+)/)?.[1]);
+    const fps = Number(log.match(/Video:[^\n]*?([\d.]+) fps/)?.[1]);
+    return frames > 0 && fps > 0 ? Number((frames / fps).toFixed(2)) : null;
+  } catch {
+    return null;
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
 }
 
 /**
@@ -303,7 +338,8 @@ export async function generateShortVideoHeyGenClips(input: {
         reorder = false,
       ): Promise<Buffer | MissingClipReason> => {
         let clip = input.clipCache.get(key);
-        if (!clip || reorder) {
+        const again = reorder || clip?.refused;
+        if (!clip || again) {
           portraitUpload ??= uploadReference({
             bytes: input.portraitPng,
             contentType: "image/png",
@@ -329,7 +365,7 @@ export async function generateShortVideoHeyGenClips(input: {
           if (submitted.kind === "rejected") return "rejected";
           clip = {
             requestId: submitted.kind === "queued" ? submitted.requestId : null,
-            ...(reorder ? { reordered: true } : {}),
+            ...(again ? { reordered: true } : {}),
           };
           input.clipCache.set(key, clip);
         }
@@ -357,6 +393,23 @@ export async function generateShortVideoHeyGenClips(input: {
           );
           if (!bytes.byteLength) return "empty";
           clip.bytes = Buffer.from(bytes);
+          clip.seconds = await pictureSeconds(clip.bytes);
+          // The slice carries 0.45 s more than the beat, so this clip ends early.
+          if (clip.seconds !== null && clip.seconds < sliceDur - 0.45) {
+            emitCoreWarning(
+              {
+                operation: "cmo_short_video_audio.heygen_clip_short",
+                beatIndex: primaryBeatIndex,
+                askedSeconds: Number(sliceDur.toFixed(2)),
+                clipSeconds: clip.seconds,
+              },
+              {
+                message: "HeyGen lip-sync clip is shorter than its beat",
+                why: "HeyGen returned less picture than the audio slice it was given",
+                fix: "The beat holds the clip's last frame so later beats stay with the voice.",
+              },
+            );
+          }
         }
         return clip.bytes;
       };
