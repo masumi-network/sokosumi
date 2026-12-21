@@ -17,6 +17,7 @@ const {
   isMobileMock,
   localeMock,
   urlUpdates,
+  urlOptions,
   refreshMock,
   patchConnectionMock,
   postEventMock,
@@ -27,6 +28,7 @@ const {
   isMobileMock: vi.fn(() => false),
   localeMock: vi.fn(() => "en-US"),
   urlUpdates: [] as URLSearchParams[],
+  urlOptions: [] as { shallow?: boolean }[],
   refreshMock: vi.fn(),
   patchConnectionMock: vi.fn(),
   postEventMock: vi.fn(),
@@ -264,9 +266,13 @@ function renderCalendar(
   props: Partial<React.ComponentProps<typeof WorkspaceCalendar>> = {},
 ) {
   urlUpdates.length = 0;
+  urlOptions.length = 0;
   return render(
     <NuqsTestingAdapter
-      onUrlUpdate={({ searchParams }) => urlUpdates.push(searchParams)}
+      onUrlUpdate={({ searchParams, options }) => {
+        urlUpdates.push(searchParams);
+        urlOptions.push(options);
+      }}
       searchParams={search}
     >
       <CalendarSidebarSlot />
@@ -893,6 +899,69 @@ describe("WorkspaceCalendar", () => {
       expect(busyFrames.length).toBeGreaterThan(0);
       expect(busyFrames.every((empty) => !empty)).toBe(true);
       expect(screen.getByText("empty.nothingComing")).toBeInTheDocument();
+    });
+
+    it("picks a day inside the loaded week without asking the server or dimming", async () => {
+      renderCalendar("?view=week&timezone=UTC&date=2026-12-01", {
+        items: [],
+      });
+      const root = screen.getByTestId("workspace-calendar");
+      let dimmed = false;
+      const watch = new MutationObserver(() => {
+        if (root.querySelector('[aria-busy="true"]')) dimmed = true;
+      });
+      watch.observe(root, {
+        attributes: true,
+        attributeFilter: ["aria-busy"],
+        subtree: true,
+      });
+      fireEvent.click(miniDay("3"));
+      await waitFor(() => expect(marked()).toEqual(["3"]));
+      watch.disconnect();
+      expect(urlUpdates.at(-1)?.get("date")).toBe("2026-12-03");
+      // shallow: the URL changes, the server page is not read again.
+      expect(urlOptions.at(-1)?.shallow).toBe(true);
+      expect(dimmed).toBe(false);
+    });
+
+    it("loads the server range when the picked day is in another week", async () => {
+      renderCalendar("?view=week&timezone=UTC&date=2026-12-01");
+      fireEvent.click(miniDay("10"));
+      await waitFor(() => expect(marked()).toEqual(["10"]));
+      expect(urlOptions.at(-1)?.shallow).toBe(false);
+    });
+
+    // [view, phone, date shown, day picked, whether it stays in the loaded range]
+    it.each([
+      ["day", false, "2026-12-01", "2", false],
+      ["month", false, "2026-12-01", "10", true],
+      ["month", false, "2026-12-01", "31", true],
+      ["week", false, "2026-12-01", "3", true],
+      ["week", false, "2026-12-01", "10", false],
+    ] as const)(
+      "%s view (phone %s) on %s: picking day %s inside the range is shallow: %s",
+      async (view, phone, date, pick, shallow) => {
+        isMobileMock.mockReturnValue(phone);
+        renderCalendar(`?view=${view}&timezone=UTC&date=${date}`);
+        fireEvent.click(miniDay(pick));
+        await waitFor(() => expect(urlUpdates.length).toBeGreaterThan(0));
+        expect(urlOptions.at(-1)?.shallow).toBe(shallow);
+        isMobileMock.mockReturnValue(false);
+      },
+    );
+
+    it("reads the server again when a phone's 3-day week steps inside the same week", async () => {
+      isMobileMock.mockReturnValue(true);
+      renderCalendar("?view=week&timezone=UTC&date=2026-12-01");
+      // Dec 4 is in the loaded week, but Dec 4 to 6 is not all of it on a phone.
+      fireEvent.wheel(screen.getByTestId("calendar-week"), {
+        deltaX: 200,
+        deltaY: 4,
+      });
+      await waitFor(() =>
+        expect(urlUpdates.at(-1)?.get("date")).toBe("2026-12-04"),
+      );
+      expect(urlOptions.at(-1)?.shallow).toBe(false);
     });
 
     it("does not dim the grid when the date shown is picked again", () => {
