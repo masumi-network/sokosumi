@@ -250,6 +250,10 @@ describe("persistedToolResult", () => {
     expect(
       RECORDED_SAVES.manage_trend_watchlist.confirmed?.({ action: "list" }),
     ).toBe(false);
+    const pictures = RECORDED_SAVES.manage_brand_pictures.confirmed;
+    expect(pictures?.({ action: "set_logo" })).toBe(true);
+    expect(pictures?.({ action: "clear_logo", cleared: false })).toBe(false);
+    expect(pictures?.({ action: "list" })).toBe(false);
 
     // Many receipts exceeding 16 KB and the receipt budget report postsChangedMore + retrieval note.
     const manyReceipts = Array.from(

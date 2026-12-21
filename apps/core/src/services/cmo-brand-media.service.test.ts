@@ -170,15 +170,20 @@ import {
   captureCmoBrandMedia,
   captureCmoHomepage,
   cmoBrandMedia,
+  cmoBrandPictureFileIds,
   cmoCompetitorPages,
+  cmoOwnerLogoFileIds,
   cmoOwnPages,
   isCmoPeopleOrAvatarPicture,
   isNonSoftwareBrand,
   listCmoBrandPictures,
   listCmoBrandVideos,
+  listCmoChangeablePictures,
   readCmoBrandLogo,
+  readCmoBrandLogoMetadata,
   scheduleCmoBrandMedia,
   scheduleMissingCmoBrandIndex,
+  videoFallbackPictureIds,
 } from "./cmo-brand-media.service";
 
 const finding = (sourceUrl: string) => ({
@@ -304,8 +309,8 @@ describe("cmoCompetitorPages", () => {
 
 const ORG = "drive/organizations/org-1/Brand research";
 
-function researchFile(id: string, path: string) {
-  return { resource: { id, sourceId: `${ORG}/${path}` } };
+function researchFile(id: string, path: string, displayName?: string) {
+  return { resource: { id, sourceId: `${ORG}/${path}`, displayName } };
 }
 
 describe("isCmoPeopleOrAvatarPicture", () => {
@@ -378,6 +383,7 @@ describe("captureCmoBrandMedia", () => {
     });
     db.workspace.findUnique.mockResolvedValue({ organizationId: "org-1" });
     db.fileProjectLink.findFirst.mockResolvedValue(null);
+    db.fileProjectLink.findMany.mockResolvedValue([]);
     db.fileResource.findUnique.mockResolvedValue({ metadataRevision: 3 });
     files.put.mockImplementation(async (pathname: string) => ({
       url: `https://blob.example/${pathname}`,
@@ -435,6 +441,22 @@ describe("captureCmoBrandMedia", () => {
     expect(savedPictures).toEqual([
       `${ORG}/Pictures/01-red-sneaker-on-white.jpg`,
     ]);
+  });
+
+  it("leaves out a site picture the owner had taken out", async () => {
+    await captureCmoBrandMedia("bot-1");
+    const pictures = () =>
+      files.put.mock.calls
+        .map(([pathname]) => pathname as string)
+        .filter((pathname) => pathname.includes("/Pictures/"));
+    const [removed] = pictures().filter((path) => /\/\d+-/.test(path));
+    expect(removed).toBeDefined();
+    files.put.mockClear();
+    db.fileProjectLink.findMany.mockResolvedValue([
+      { resource: { sourceId: removed } },
+    ]);
+    await captureCmoBrandMedia("bot-1");
+    expect(pictures()).not.toContain(removed);
   });
 
   it("keeps no phone shot of a page that drew nothing", async () => {
@@ -961,7 +983,9 @@ describe("captureCmoBrandMedia", () => {
   });
 
   it("starts the index for one Cuso a sync, the first without a page read", async () => {
-    db.fileProjectLink.findMany.mockResolvedValue([{ projectId: "project-1" }]);
+    db.fileProjectLink.findMany.mockResolvedValueOnce([
+      { projectId: "project-1" },
+    ]);
     const now = new Date("2026-11-19T12:00:00Z");
     await scheduleMissingCmoBrandIndex(
       [
@@ -985,7 +1009,14 @@ describe("captureCmoBrandMedia", () => {
               updatedAt: { gte: new Date("2026-11-19T06:00:00Z") },
               resource: {
                 sourceId: { contains: "/Brand research/" },
-                NOT: { sourceId: { contains: "/Brand research/Site/" } },
+                NOT: [
+                  { sourceId: { contains: "/Brand research/Site/" } },
+                  // What the owner gave says nothing about the site.
+                  {
+                    sourceId: { contains: "/Brand research/Pictures/owner-" },
+                  },
+                  { sourceId: { contains: "/Brand research/Logo/owner-" } },
+                ],
               },
             },
           ],
@@ -1016,6 +1047,10 @@ describe("captureCmoBrandMedia", () => {
               // its essentials 26 seconds later and read only the homepage.
               { sourceId: { contains: "/Brand research/Logo/" } },
               { sourceId: { contains: "/Brand research/Site/" } },
+              {
+                sourceId: { contains: "/Brand research/Pictures/owner-" },
+              },
+              { sourceId: { contains: "/Brand research/Logo/owner-" } },
             ],
           }),
         }),
@@ -1132,6 +1167,93 @@ describe("the Project's brand research", () => {
         }),
       }),
     );
+  });
+
+  it("keeps every picture the owner gave beside the site's, whatever a capture saves", async () => {
+    db.fileProjectLink.findMany.mockResolvedValue([
+      researchFile("f-site", "Pictures/01-red-sneaker.jpg"),
+      researchFile(
+        "f-owner-1",
+        "Pictures/owner-01ab.jpg",
+        "Grüne Flasche 01.jpg",
+      ),
+      researchFile("f-owner-2", "Pictures/owner-01cd.jpg", "Blue bottle.jpg"),
+    ]);
+    const pictures = await listCmoBrandPictures("project-1");
+    expect(pictures).toEqual([
+      {
+        fileId: "f-owner-1",
+        alt: "Grüne Flasche 01",
+        kind: "photo",
+        fromOwner: true,
+      },
+      {
+        fileId: "f-owner-2",
+        alt: "Blue bottle",
+        kind: "photo",
+        fromOwner: true,
+      },
+      { fileId: "f-site", alt: "red sneaker", kind: "photo" },
+    ]);
+    // Taking one out never touches another whose name shares a number.
+    expect(await cmoBrandPictureFileIds("project-1", "f-owner-1")).toEqual([
+      "f-owner-1",
+    ]);
+    expect(await cmoBrandPictureFileIds("project-1", "f-site")).toEqual([
+      "f-site",
+    ]);
+  });
+
+  it("takes out every file of a site picture's slot, and no page or logo", async () => {
+    expect(await cmoBrandPictureFileIds("project-1", "f-new")).toEqual([
+      "f-new",
+      "f-old",
+    ]);
+    expect(await cmoBrandPictureFileIds("project-1", "f-home")).toEqual([]);
+  });
+
+  it("uses the owner's logo alone while there is one", async () => {
+    const site = [
+      researchFile("s-logo", "Logo/logo.png"),
+      researchFile("s-dark", "Logo/logo-dark.png"),
+      researchFile("s-mark", "Logo/mark.png"),
+    ];
+    db.fileProjectLink.findMany.mockResolvedValue(site);
+    expect(await readCmoBrandLogoMetadata("project-1")).toMatchObject({
+      fileId: "s-logo",
+      darkFileId: "s-dark",
+    });
+    db.fileProjectLink.findMany.mockResolvedValue([
+      ...site,
+      researchFile("o-logo", "Logo/owner-logo-main-ab12.png"),
+    ]);
+    expect(await readCmoBrandLogoMetadata("project-1")).toMatchObject({
+      fileId: "o-logo",
+      darkFileId: null,
+    });
+    expect(await cmoOwnerLogoFileIds("project-1")).toEqual(["o-logo"]);
+    expect((await listCmoChangeablePictures("project-1")).logo).toEqual({
+      fileId: "o-logo",
+      fromOwner: true,
+    });
+  });
+
+  it("shows the owner's pictures first in a video, portraits included", () => {
+    expect(
+      videoFallbackPictureIds(
+        [
+          { fileId: "page", alt: "Home page screenshot", kind: "page" },
+          { fileId: "team", alt: "Team headshot", kind: "photo" },
+          {
+            fileId: "mine",
+            alt: "Founder headshot",
+            kind: "photo",
+            fromOwner: true,
+          },
+        ],
+        { tall: false, limit: 3 },
+      ),
+    ).toEqual(["mine", "page"]);
   });
 
   it("offers a page with only its phone shot as that shot", async () => {

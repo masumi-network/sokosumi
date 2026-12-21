@@ -41,34 +41,56 @@ export async function cusoDrive(
   };
 }
 
+/** Edits a file's Project links, as Cuso's runner. False when nothing changed. */
+async function editProjectLink(
+  drive: CusoDrive,
+  resourceId: string,
+  edit: { confirmProjectIds: string[] } | { removeProjectIds: string[] },
+): Promise<boolean> {
+  // The index job queued on upload may edit the metadata at the same time.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const resource = await prisma.fileResource.findUnique({
+      where: { id: resourceId },
+      select: { metadataRevision: true },
+    });
+    if (!resource) return false;
+    const outcome = await updateFileMetadata({
+      workspaceId: drive.workspaceId,
+      actor: {
+        userId: drive.userId,
+        organizationId: drive.organizationId,
+        kind: "soko_bot",
+      },
+      resourceId,
+      request: { expectedMetadataRevision: resource.metadataRevision, ...edit },
+    });
+    if (outcome.status !== "conflict") return outcome.status === "applied";
+  }
+  return false;
+}
+
+/**
+ * Takes a file off Cuso's Project, so nothing is made from it any more. The
+ * file itself stays in Files. False when it could not be taken off.
+ */
+export function unlinkCusoProjectFile(
+  drive: CusoDrive,
+  resourceId: string,
+): Promise<boolean> {
+  return editProjectLink(drive, resourceId, {
+    removeProjectIds: [drive.projectId],
+  });
+}
+
 /** Confirms the file on the Project, as Cuso's runner; best effort. */
 async function linkToProject(
   drive: CusoDrive,
   resourceId: string,
 ): Promise<void> {
   try {
-    // The index job queued on upload may edit the metadata at the same time.
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const resource = await prisma.fileResource.findUnique({
-        where: { id: resourceId },
-        select: { metadataRevision: true },
-      });
-      if (!resource) return;
-      const outcome = await updateFileMetadata({
-        workspaceId: drive.workspaceId,
-        actor: {
-          userId: drive.userId,
-          organizationId: drive.organizationId,
-          kind: "soko_bot",
-        },
-        resourceId,
-        request: {
-          expectedMetadataRevision: resource.metadataRevision,
-          confirmProjectIds: [drive.projectId],
-        },
-      });
-      if (outcome.status !== "conflict") return;
-    }
+    await editProjectLink(drive, resourceId, {
+      confirmProjectIds: [drive.projectId],
+    });
   } catch (error) {
     // Cuso saves files from background turns and crons, never inside a
     // request, so this is its own event.

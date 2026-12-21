@@ -29,6 +29,7 @@ import mountGetCmoCalendarEntryTextForProject from "./projects/[projectId]/calen
 import mountUpdateCmoCalendarEntryTextForProject from "./projects/[projectId]/calendar/[id]/text/patch.js";
 import mountGetCmoCalendarForProject from "./projects/[projectId]/calendar/get.js";
 import mountSetCmoChannelProductionModeForProject from "./projects/[projectId]/channels/[channel]/mode/post.js";
+import mountUploadCmoChatPictureForProject from "./projects/[projectId]/chat-pictures/post.js";
 import mountGetCmoChatWorkTableForProject from "./projects/[projectId]/chat-work/[id]/table/get.js";
 import mountGetCmoChatWorkTextForProject from "./projects/[projectId]/chat-work/[id]/text/get.js";
 import mountGetCmoChatWorkForProject from "./projects/[projectId]/chat-work/get.js";
@@ -204,6 +205,7 @@ mountSetCmoSeoSuggestionStatusForProject(app);
 mountSetCmoSeoSuggestionTextForProject(app);
 mountMarkCmoLandingPageLiveForProject(app);
 mountSkipCmoSubscriptionForProject(app);
+mountUploadCmoChatPictureForProject(app);
 mountSetCmoPresenterForProject(app);
 mountClearCmoPresenterForProject(app);
 mountSetCmoVideoSettingsForProject(app);

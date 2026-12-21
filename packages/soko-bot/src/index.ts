@@ -4,6 +4,7 @@ export {
   withoutActionReceipts,
 } from "./action-labels.js";
 export * from "./avatar/index.js";
+export { manageBrandPicturesInputSchema } from "./brand-pictures.js";
 export {
   CMO_BRAND_SECTIONS,
   CMO_MEASUREMENT_SOURCES,
@@ -283,6 +284,7 @@ export {
 } from "./scenario-seo.js";
 export {
   CMO_AB_LINKEDIN_OPENINGS_CASE_ID,
+  CMO_BRAND_PICTURES_CASE_ID,
   CMO_MARKETING_COUNCIL_CASE_ID,
   CMO_META_ADS_PLAN_CASE_ID,
   CMO_POST_WITH_PICTURE_SCENARIO_ID,
@@ -414,6 +416,7 @@ export {
   trendWatchlistInputSchema,
 } from "./trends.js";
 export { cmoAppliesChanges } from "./versions/cmo-apply-changes-skill.js";
+export { cmoManagesBrandPictures } from "./versions/cmo-brand-pictures-skill.js";
 export {
   applyLaunchVideoStorytellingSkill,
   CMO_LAUNCH_VIDEO_SKILL,

@@ -79386,6 +79386,9 @@ export const CmoOverviewSchema = {
         presenterSet: {
             type: 'boolean'
         },
+        chatPictures: {
+            type: 'boolean'
+        },
         videoSettings: {
             type: 'object',
             properties: {
@@ -85914,6 +85917,9 @@ export const CmoOverviewShellSchema = {
         presenterSet: {
             type: 'boolean'
         },
+        chatPictures: {
+            type: 'boolean'
+        },
         videoSettings: {
             type: 'object',
             properties: {
@@ -89979,6 +89985,26 @@ export const CmoLandingPageLiveRequestSchema = {
         'url'
     ],
     additionalProperties: false
+} as const;
+
+export const CmoChatPictureUploadSchema = {
+    type: 'object',
+    properties: {
+        filename: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 255
+        },
+        picture: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 4200000
+        }
+    },
+    required: [
+        'filename',
+        'picture'
+    ]
 } as const;
 
 export const CmoPresenterPhotoSchema = {

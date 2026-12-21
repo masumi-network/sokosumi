@@ -1393,6 +1393,22 @@ export const RECORDED_SAVES: Record<
       return action === "add" || action === "remove";
     },
   },
+  manage_brand_pictures: {
+    label: "Updated the brand pictures or logo",
+    confirmed: (result) => {
+      if (typeof result !== "object" || result === null) return false;
+      const { action, cleared } = result as {
+        action?: unknown;
+        cleared?: unknown;
+      };
+      return (
+        action === "save" ||
+        action === "remove" ||
+        action === "set_logo" ||
+        (action === "clear_logo" && cleared === true)
+      );
+    },
+  },
 };
 
 /** Tools whose completed call Core records as a change: receipts and recorded saves. */

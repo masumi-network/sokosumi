@@ -67,6 +67,7 @@ const forProject = Object.fromEntries(
     "startCmoPlanCheckoutForProject",
     "startCmoTopUpForProject",
     "updateCmoBrandBrainForProject",
+    "uploadCmoChatPictureForProject",
   ].map((name) => [name, vi.fn()]),
 );
 
@@ -154,6 +155,7 @@ const {
   revertUpdate,
   saveBrandBrain,
   sendMessage,
+  uploadChatPicture,
   setAdBudget,
   setAdCampaignStatus,
   setAuditAccess,
@@ -1233,6 +1235,38 @@ describe("the Cuso on screen", () => {
       id: "sent-1",
       fromCuso: false,
       content: "hi",
+    });
+  });
+
+  it("keeps a picture in the owner's own Project before it is sent", async () => {
+    forProject.uploadCmoChatPictureForProject.mockResolvedValue({
+      data: {
+        data: {
+          fileId: "file-1",
+          name: "team.png",
+          url: "https://blob.example/team.png",
+        },
+      },
+    });
+    expect(await uploadChatPicture("project-2", "team.png", "cGlj")).toEqual({
+      picture: { name: "team.png", url: "https://blob.example/team.png" },
+      error: null,
+    });
+    expect(forProject.uploadCmoChatPictureForProject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        path: { projectId: "project-2" },
+        body: { filename: "team.png", picture: "cGlj" },
+      }),
+    );
+  });
+
+  it("hands back why a picture was refused", async () => {
+    forProject.uploadCmoChatPictureForProject.mockResolvedValue({
+      error: { message: "The picture must be a PNG, JPEG or WebP." },
+    });
+    expect(await uploadChatPicture("project-2", "a.png", "eA==")).toEqual({
+      picture: null,
+      error: "The picture must be a PNG, JPEG or WebP.",
     });
   });
 

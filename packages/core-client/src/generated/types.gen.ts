@@ -18574,6 +18574,7 @@ export type CmoOverview = {
     brandVisual: CmoBrandVisual | null;
     projectLogo: string | null;
     presenterSet: boolean;
+    chatPictures?: boolean;
     videoSettings?: {
         music?: boolean;
         broll?: boolean;
@@ -20082,6 +20083,7 @@ export type CmoOverviewShell = {
     brandVisual: CmoBrandVisual | null;
     projectLogo: string | null;
     presenterSet: boolean;
+    chatPictures?: boolean;
     videoSettings?: {
         music?: boolean;
         broll?: boolean;
@@ -21160,6 +21162,11 @@ export type CmoLandingPageLive = {
 
 export type CmoLandingPageLiveRequest = {
     url: string;
+};
+
+export type CmoChatPictureUpload = {
+    filename: string;
+    picture: string;
 };
 
 export type CmoPresenterPhoto = {
@@ -113651,6 +113658,100 @@ export type SkipCmoSubscriptionForProjectResponses = {
 };
 
 export type SkipCmoSubscriptionForProjectResponse = SkipCmoSubscriptionForProjectResponses[keyof SkipCmoSubscriptionForProjectResponses];
+
+export type UploadCmoChatPictureForProjectData = {
+    body: CmoChatPictureUpload;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/chat-pictures';
+};
+
+export type UploadCmoChatPictureForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not a usable picture
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type UploadCmoChatPictureForProjectError = UploadCmoChatPictureForProjectErrors[keyof UploadCmoChatPictureForProjectErrors];
+
+export type UploadCmoChatPictureForProjectResponses = {
+    /**
+     * Picture kept
+     */
+    200: {
+        data: {
+            fileId: string;
+            name: string;
+            url: string;
+        };
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type UploadCmoChatPictureForProjectResponse = UploadCmoChatPictureForProjectResponses[keyof UploadCmoChatPictureForProjectResponses];
 
 export type ClearCmoPresenterForProjectData = {
     body?: never;

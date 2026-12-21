@@ -302,7 +302,7 @@ export async function logoPng(bytes: Buffer): Promise<Buffer | null> {
 }
 
 /** Whether every visible pixel of a logo is near white. */
-async function lightOnly(png: Buffer): Promise<boolean> {
+export async function lightOnly(png: Buffer): Promise<boolean> {
   const { default: sharp } = await import("sharp");
   const { data, info } = await sharp(png)
     .ensureAlpha()

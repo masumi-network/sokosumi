@@ -30,6 +30,7 @@ const CMO_STEP_LABELS: Record<string, string> = {
   read_trend_breakouts: "Checking what's breaking out",
   read_trend_post: "Looking at a breakout post",
   manage_trend_watchlist: "Updating your watchlist",
+  manage_brand_pictures: "Looking at your brand pictures",
   list_project_social_accounts: "Checking your accounts",
   get_posting_instructions: "Checking how to post",
   create_social_post: "Writing a post",

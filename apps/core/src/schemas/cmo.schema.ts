@@ -1258,6 +1258,8 @@ export const cmoOverviewSchema = z
     projectLogo: z.union([z.string(), z.null()]),
     /** The owner gave their photo, with consent, to front talking videos. */
     presenterSet: z.boolean(),
+    /** Whether the owner can send this Cuso pictures in chat: his version works with them. */
+    chatPictures: z.boolean().optional(),
     /** Owner defaults for talking and short videos (music, B-roll, presenter, voice). */
     videoSettings: cmoVideoSettingsSchema.optional(),
     channelReviews: z

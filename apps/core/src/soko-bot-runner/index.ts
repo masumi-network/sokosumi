@@ -67,9 +67,12 @@ import {
 import { runTurnLoop } from "./loop";
 import type { TurnStallEvent } from "./stall-detector";
 import { superviseRunner } from "./supervise";
+import type { TurnPicture } from "./turn-picture";
 
 interface TurnStart {
   message: string;
+  /** Pictures sent with the message (cmo-v43); an older Core sends none. */
+  pictures?: TurnPicture[];
   system: string;
   model: string;
   capabilities: SokoBotCapability[];
@@ -689,6 +692,7 @@ async function main(): Promise<void> {
       model: gateway(start.model),
       system: start.system,
       message,
+      pictures: start.pictures,
       tools,
       maxSteps: start.maxSteps,
       budget,

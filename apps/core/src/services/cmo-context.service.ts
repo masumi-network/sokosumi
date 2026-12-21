@@ -407,6 +407,7 @@ export function cmoBrandPicturesContext(sources: CmoContextSources) {
     .map((picture) => ({
       fileId: picture.fileId,
       alt: picture.alt.slice(0, 80),
+      ...(picture.fromOwner ? { sentByOwner: true as const } : {}),
     }));
 }
 

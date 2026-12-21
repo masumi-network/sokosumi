@@ -64,6 +64,7 @@ vi.mock("@/services/cmo-brand-visual.service", () => ({
 vi.mock("@/services/cmo-brand-media.service", () => ({
   CMO_BRAND_MEDIA_FOLDER: "Brand research",
   captureCmoHomepage: mocks.captureCmoHomepage,
+  isCmoOwnerBrandFile: (path: string) => /\/owner-/.test(path),
 }));
 
 vi.mock("@/services/cmo-site-pages.service", async (importOriginal) => ({
@@ -348,6 +349,18 @@ describe("restartCmoInPlace", () => {
         id: "link-owner-folder",
         resource: {
           sourceId: `${drive}/Investors/Brand research/deck.pdf`,
+        },
+      },
+      {
+        id: "link-owner-picture",
+        resource: {
+          sourceId: `${drive}/Brand research/Pictures/owner-workshop-1a2b3c4d.jpg`,
+        },
+      },
+      {
+        id: "link-owner-logo",
+        resource: {
+          sourceId: `${drive}/Brand research/owner-logo-main-1a2b3c4d.png`,
         },
       },
     ]);
