@@ -3,6 +3,7 @@ import { FileSourceKind } from "@sokosumi/database";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
+  emitCoreWarningMock,
   envState,
   driveHeadMock,
   driveReadUrlMock,
@@ -16,7 +17,9 @@ const {
   uploadReferenceMock,
   downloadMediaMock,
   runFfmpegMock,
+  readFfmpegLogMock,
 } = vi.hoisted(() => ({
+  emitCoreWarningMock: vi.fn(),
   envState: {
     FAL_KEY: "test-fal-key" as string | undefined,
     CMO_VIDEO_MUSIC: "on" as "on" | "off",
@@ -33,6 +36,7 @@ const {
   uploadReferenceMock: vi.fn(),
   downloadMediaMock: vi.fn(),
   runFfmpegMock: vi.fn(),
+  readFfmpegLogMock: vi.fn(),
 }));
 
 vi.mock("@/config/env", () => ({ getEnv: () => envState }));
@@ -40,7 +44,7 @@ vi.mock("@/lib/drive-blob", () => ({
   driveHead: driveHeadMock,
   driveReadUrl: driveReadUrlMock,
 }));
-vi.mock("@/lib/evlog", () => ({ emitCoreWarning: vi.fn() }));
+vi.mock("@/lib/evlog", () => ({ emitCoreWarning: emitCoreWarningMock }));
 vi.mock("@/lib/image-studio/blob-store", () => ({
   readStudioBlobToken: readStudioBlobTokenMock,
   studioPut: studioPutMock,
@@ -58,7 +62,10 @@ vi.mock("@/lib/image-studio/fal-client", () => ({
   uploadReference: uploadReferenceMock,
   downloadMedia: downloadMediaMock,
 }));
-vi.mock("@/lib/ffmpeg", () => ({ runFfmpeg: runFfmpegMock }));
+vi.mock("@/lib/ffmpeg", () => ({
+  runFfmpeg: runFfmpegMock,
+  readFfmpegLog: readFfmpegLogMock,
+}));
 
 import { CreativeBudgetLedger } from "./cmo-creative-harness.service";
 import {
@@ -68,6 +75,7 @@ import {
   type HeyGenClip,
   loadHarnessBrandVideos,
   planHeyGenClips,
+  refuseHeyGenClips,
 } from "./cmo-short-video-audio.service";
 
 describe("cmo-short-video-audio.service", () => {
@@ -250,6 +258,63 @@ describe("cmo-short-video-audio.service", () => {
       await vi.advanceTimersByTimeAsync(8_000);
       expect((await unreadable).clips.size).toBe(0);
       expect(submitToQueueMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("orders a refused clip once more, never an open job, and reports a clip shorter than its beat", async () => {
+    vi.useFakeTimers();
+    try {
+      const input = {
+        portraitPng: Buffer.from("portrait"),
+        voiceoverMp3: Buffer.from("speech"),
+        voiceoverDurationSec: 10,
+        talkingWindows: [{ beatIndex: 0, startSec: 0, durationSec: 3 }],
+        clipCache: new Map<string, HeyGenClip>(),
+      };
+      const make = async () => {
+        const made = generateShortVideoHeyGenClips(input);
+        await vi.advanceTimersByTimeAsync(4_000);
+        return made;
+      };
+      runFfmpegMock.mockImplementation(async (args: string[]) => {
+        writeFileSync(args.at(-1)!, "slice");
+      });
+      readFfmpegLogMock.mockResolvedValue(
+        "Stream #0:0: Video: h264, 25 fps, 25 tbr\nframe=   50 fps=0.0",
+      );
+      uploadReferenceMock.mockResolvedValue("https://fal.media/ref");
+      submitToQueueMock
+        .mockResolvedValueOnce({ kind: "queued", requestId: "one" })
+        .mockResolvedValue({ kind: "queued", requestId: "two" });
+      fetchQueueStatusMock.mockResolvedValue({ kind: "not_found" });
+      await make();
+      expect(refuseHeyGenClips(input)).toEqual([]);
+      fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
+      fetchQueueResultMock.mockResolvedValue({
+        kind: "media",
+        media: [{ url: "https://fal.media/clip.mp4" }],
+      });
+      downloadMediaMock
+        .mockResolvedValueOnce({ bytes: Buffer.from("bad") })
+        .mockResolvedValue({ bytes: Buffer.from("good") });
+      expect((await make()).clips.get(0)).toEqual(Buffer.from("bad"));
+      expect(submitToQueueMock).toHaveBeenCalledTimes(1);
+      expect(emitCoreWarningMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ askedSeconds: 3.45, clipSeconds: 2 }),
+        expect.anything(),
+      );
+      expect(planHeyGenClips(input).holdUsd).toBe(0);
+
+      expect(refuseHeyGenClips(input)).toMatchObject([{ seconds: 2 }]);
+      expect(planHeyGenClips(input).holdUsd).toBeCloseTo(0.2);
+      expect(await make()).toEqual({
+        clips: new Map([[0, Buffer.from("good")]]),
+        costUsd: 0.2,
+      });
+      expect((await make()).costUsd).toBe(0);
+      expect(submitToQueueMock).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
     }

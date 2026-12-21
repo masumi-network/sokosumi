@@ -31,7 +31,9 @@ import {
 } from "@/lib/image-studio/creative-mechanical-audit";
 import {
   buildShortVideoAiMotionPrompt,
+  MAX_BEAT_SEC,
   MAX_PHONE_SCROLL_HEIGHT,
+  MIN_PRESENTER_BEAT_SEC,
   type RenderedShortBeat,
   type RenderShortVideoBeatsResult,
   renderShortVideoBeats,
@@ -41,6 +43,7 @@ import {
   type ShortVideoAudioSyncAudit,
   type ShortVideoBeatKind,
   type ShortVideoBeatSpec,
+  timeShortVideoBeats,
 } from "@/lib/image-studio/short-video-harness-renderer";
 import {
   reviewRenderedShortVideo,
@@ -87,6 +90,7 @@ import {
   type HeyGenClip,
   heyGenCostUsd,
   planHeyGenClips,
+  refuseHeyGenClips,
   type TalkingWindow,
 } from "@/services/cmo-short-video-audio.service";
 import {
@@ -157,6 +161,8 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 /** A repair render must leave time for both required reviews, which run one after the other (SOKOSUMI-CORE-7F). */
 const PASS2_MIN_REMAINING_MS =
   60_000 + REVIEW_CALL_TIMEOUT_MS + CLAUDE_REVIEW_MIN_REMAINING_SEC * 1000;
+/** What a repair that orders lip-sync clips leaves for both reviews and the director's steps. */
+const REPAIR_RESERVE_USD = 0.1;
 /** A reviewed cut at or above this Claude craft score ships when repairs run out. */
 const MIN_SHIP_CRAFT_SCORE = 6;
 /** Claude p0 categories a viewer sees as broken. Its other p0s are creative notes. */
@@ -484,7 +490,8 @@ const line = z.string().trim().min(1);
 
 const baseBeatSchema = z.object({
   kind: z.enum(SHORT_VIDEO_BEAT_KINDS),
-  durationSec: z.number().min(2).max(4.5),
+  // The range a rendered beat can have, so a repair can send its lengths back.
+  durationSec: z.number().min(MIN_PRESENTER_BEAT_SEC).max(MAX_BEAT_SEC),
   kicker: z.string().trim().max(28).optional(),
   onScreenText: z.string().trim().max(54).optional(),
   subline: z.string().trim().max(90).optional(),
@@ -1044,6 +1051,9 @@ async function runShortVideoWithRenderer(
   let voiceoverSynthesizedFor: string | null = null;
   let synthesizedAudioKey: string | null = null;
   const clipCache = new Map<string, HeyGenClip>();
+  let renderedTalkingWindows: TalkingWindow[] = [];
+  /** How many cuts the reviewer refused each beat's lip sync in. */
+  const lipSyncRefusals = new Map<number, number>();
   function checkDeadline(): void {
     abortSignal.throwIfAborted();
     if (remainingMs() === 0) {
@@ -1135,12 +1145,69 @@ async function runShortVideoWithRenderer(
     return { error: message };
   };
 
+  const beatNames = (windows: readonly TalkingWindow[]) =>
+    windows.map(({ beatIndex }) => `Beat ${beatIndex + 1}`).join(", ");
+
+  /** The presenter cannot close a video without a clip to close on: picks another ending and says so. */
+  function losePresenter(
+    { beats }: ShortVideoScript,
+    lost: readonly TalkingWindow[],
+  ): string {
+    if (
+      closing !== "presenter" ||
+      !lost.some(({ beatIndex }) => beatIndex === beats.length - 1)
+    )
+      return "";
+    closing = portraitSiteAssets.size > 0 ? "product" : "card";
+    return `This Reel now closes ${SHORT_VIDEO_CLOSING_NAMES[closing]}: make the last beat a ${SHORT_VIDEO_CLOSING_KINDS[closing]}. `;
+  }
+
   function narrationReady(candidate: ShortVideoScript): boolean {
     return (
       !input.prepareVoiceover ||
       (Boolean(resolvedVoiceoverAudio?.byteLength) &&
         voiceoverSynthesizedFor === candidate.voiceover)
     );
+  }
+
+  /**
+   * A repair over the same words got the same clip back, so a film with bad
+   * lip sync was rendered three times unchanged. The clip the reviewer named
+   * is ordered again once; a beat refused twice loses its presenter.
+   */
+  function refuseNamedLipSync(cut: ShortVideoCut): void {
+    if (!resolvedVoiceoverAudio || resolvedVoiceoverDurationSec === null)
+      return;
+    const named = new Set<TalkingWindow>();
+    for (const finding of cut.reviews.videoReview?.findings ?? []) {
+      if (finding.severity !== "p0" || finding.category !== "lip_sync")
+        continue;
+      const distance = ({ startSec, durationSec }: TalkingWindow) =>
+        Math.max(
+          startSec - finding.timestampSec,
+          finding.timestampSec - startSec - durationSec,
+        );
+      const window =
+        renderedTalkingWindows.findLast((w) => distance(w) <= 0) ??
+        renderedTalkingWindows.find((w) => distance(w) <= 0.3);
+      if (window) named.add(window);
+    }
+    for (const window of named) {
+      lipSyncRefusals.set(
+        window.beatIndex,
+        (lipSyncRefusals.get(window.beatIndex) ?? 0) + 1,
+      );
+      const [clip] = refuseHeyGenClips({
+        voiceoverMp3: resolvedVoiceoverAudio,
+        voiceoverDurationSec: resolvedVoiceoverDurationSec,
+        talkingWindows: [window],
+        clipCache,
+      });
+      if (clip) synthesizedAudioKey = null;
+      timeline.push(
+        `lip sync refused: beat ${window.beatIndex + 1} at ${window.startSec}s, clip ${clip?.seconds ?? "?"}s for a ${window.durationSec}s beat`,
+      );
+    }
   }
 
   function reviewIssues(): { hard: string[]; creative: string[] } {
@@ -1561,10 +1628,25 @@ async function runShortVideoWithRenderer(
           );
         }
         try {
+          const existingVoiceover =
+            resolvedVoiceoverAudio &&
+            resolvedVoiceoverDurationSec !== null &&
+            voiceoverSynthesizedFor === renderScript.voiceover
+              ? {
+                  audio: resolvedVoiceoverAudio,
+                  durationSeconds: resolvedVoiceoverDurationSec,
+                  wordTimings: resolvedWordTimings ?? [],
+                }
+              : null;
+          const timedBeats = timeShortVideoBeats(
+            renderScript.beats,
+            existingVoiceover?.wordTimings,
+            existingVoiceover?.durationSeconds,
+          );
           const talkingWindows: TalkingWindow[] = [];
           let cursorSec = 0;
-          renderScript.beats.forEach((b, idx) => {
-            const dur = Math.min(5, Math.max(2, b.durationSec));
+          timedBeats.forEach((b, idx) => {
+            const dur = b.durationSec;
             if (b.kind === "talking_character_clip") {
               talkingWindows.push({
                 beatIndex: idx,
@@ -1668,16 +1750,6 @@ async function runShortVideoWithRenderer(
 
           const prepareAudio = input.prepareAudioAndCharacter;
           const usesTalkingCharacter = talkingWindows.length > 0;
-          const existingVoiceover =
-            resolvedVoiceoverAudio &&
-            resolvedVoiceoverDurationSec !== null &&
-            voiceoverSynthesizedFor === renderScript.voiceover
-              ? {
-                  audio: resolvedVoiceoverAudio,
-                  durationSeconds: resolvedVoiceoverDurationSec,
-                  wordTimings: resolvedWordTimings ?? [],
-                }
-              : null;
           // Reserve estimated concurrent HeyGen spend so parallel AI B-roll
           // pre-warm cannot exhaust maxUsd before audio prep charges settle.
           const audioHold = existingVoiceover
@@ -1695,6 +1767,39 @@ async function runShortVideoWithRenderer(
           checkDeadline();
           if (rendersCount > 0 && remainingMs() < PASS2_MIN_REMAINING_MS) {
             return fail("Too little time remains for another render.");
+          }
+          const otherShots =
+            "Replace those beats with ai_video_clip, website_video_clip, site_capture, or studio_scene.";
+          const refusedTwice = talkingWindows.filter(
+            ({ beatIndex }) => (lipSyncRefusals.get(beatIndex) ?? 0) > 1,
+          );
+          if (refusedTwice.length > 0) {
+            return fail(
+              `The reviewer refused the lip sync of ${beatNames(refusedTwice)} twice. ${losePresenter(renderScript, refusedTwice)}${otherShots}`,
+            );
+          }
+          // A repair that cannot pay for its new clips, or wait for them, would end the run.
+          if (
+            rendersCount > 0 &&
+            prepareAudio &&
+            synthesizedAudioKey !== audioKey &&
+            existingVoiceover &&
+            audioHold > 0 &&
+            (ledger.remainingUsd() < audioHold + REPAIR_RESERVE_USD ||
+              remainingMs() < HEYGEN_WAIT_MIN_MS + PASS2_MIN_REMAINING_MS)
+          ) {
+            const unmade = talkingWindows.filter(
+              (window) =>
+                planHeyGenClips({
+                  voiceoverMp3: existingVoiceover.audio,
+                  voiceoverDurationSec: existingVoiceover.durationSeconds,
+                  talkingWindows: [window],
+                  clipCache,
+                }).holdUsd > 0,
+            );
+            return fail(
+              `Too little budget or time is left for a new lip-sync clip on ${beatNames(unmade)}. ${losePresenter(renderScript, unmade)}${otherShots}`,
+            );
           }
           const [preparedOutcome, prewarmOutcomes] = await Promise.all([
             prepareAudio && synthesizedAudioKey !== audioKey
@@ -1792,31 +1897,18 @@ async function runShortVideoWithRenderer(
                 !resolvedTalkingClips?.get(beatIndex)?.byteLength,
             )
           ) {
-            const missing = talkingWindows
-              .filter(
-                ({ beatIndex }) =>
-                  !resolvedTalkingClips?.get(beatIndex)?.byteLength,
-              )
-              .map(({ beatIndex }) => `Beat ${beatIndex + 1}`)
-              .join(", ");
-            // The presenter cannot close a video without a clip to close on.
-            const lastBeat = renderScript.beats.length - 1;
-            const closingLost =
-              closing === "presenter" &&
-              talkingWindows.some(
-                ({ beatIndex }) =>
-                  beatIndex === lastBeat &&
-                  !resolvedTalkingClips?.get(beatIndex)?.byteLength,
-              );
-            if (closingLost)
-              closing = portraitSiteAssets.size > 0 ? "product" : "card";
+            const missing = talkingWindows.filter(
+              ({ beatIndex }) =>
+                !resolvedTalkingClips?.get(beatIndex)?.byteLength,
+            );
+            const closingNote = losePresenter(renderScript, missing);
             return fail(
-              `Lip-sync video was unavailable for ${missing}. ${closingLost ? `This Reel now closes ${SHORT_VIDEO_CLOSING_NAMES[closing]}: make the last beat a ${SHORT_VIDEO_CLOSING_KINDS[closing]}. ` : ""}Replace ${closingLost ? "any other missing beat" : "those beats"} with ai_video_clip, website_video_clip, site_capture, or studio_scene instead of freezing the presenter in a still photo.`,
+              `Lip-sync video was unavailable for ${beatNames(missing)}. ${closingNote}Replace ${closingNote ? "any other missing beat" : "those beats"} with ai_video_clip, website_video_clip, site_capture, or studio_scene instead of freezing the presenter in a still photo.`,
             );
           }
 
           const rendered = await renderShortVideoBeats({
-            beats: renderScript.beats,
+            beats: timedBeats,
             renderer,
             assets,
             videoAssets,
@@ -1868,6 +1960,7 @@ async function runShortVideoWithRenderer(
             beatCache.set(b.hash, b);
           }
           lastRender = cut;
+          renderedTalkingWindows = talkingWindows;
           const result = {
             render: `cut-${rendersCount}.mp4`,
             durationSeconds: rendered.durationSeconds,
@@ -2005,6 +2098,7 @@ async function runShortVideoWithRenderer(
           );
         }
         previousReview = reviews;
+        if (!inspected) refuseNamedLipSync(cut);
         inspected = true;
         const craftScore = claudeReview?.craftScore ?? null;
         if (
