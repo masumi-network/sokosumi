@@ -84,6 +84,11 @@ agent-db:
 design-md:
   - "{apps/*/DESIGN.md,.github/workflows/ci.yml,.github/js-paths-filter.yml}"
 
+# Everything the `Lint workflows` job reads or is gated by: workflows, local
+# composite actions, the actionlint config and this filter file.
+workflows:
+  - ".github/{workflows/**,actions/**,actionlint.yaml,js-paths-filter.yml}"
+
 # The doc-script check reads every Markdown file and package.json; the
 # turbo and Vercel contract tests read the workflows, turbo.json, the
 # workspace file, every app vercel.json, .vercelignore, and the web build
@@ -96,7 +101,3 @@ design-md:
 # The committed capture check reads docs and *shots folders.
 ci-config:
   - "{*.md,**/*.md,*.mdc,**/*.mdc,package.json,**/package.json,.github/**,scripts/ci/**,scripts/agent-db/neon-api.mjs,turbo.json,vitest.config.ts,pnpm-workspace.yaml,.vercelignore,apps/*/vercel.json,apps/web/scripts/**,packages/database/src/helpers/migration-prefix-order.test.ts,apps/apple/release-please-config.json,apps/apple/.release-please-manifest.json,apps/apple/Version.xcconfig,apps/apple/Sokosumi.xcodeproj/project.pbxproj,apps/**,packages/**,scripts/**,docs/**,**/docs/**,*shots/**,**/*shots/**}"
-
-# Workflow files and the actionlint config the `Lint workflows` job reads.
-workflows:
-  - ".github/{workflows/**,actionlint.yaml}"

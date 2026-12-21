@@ -12,6 +12,6 @@ paths:
   .github/workflows/apple.yml:
     ignore:
       # The single quotes keep `$(TARGET_NAME)` literal: it is an Xcode build setting, not shell.
-      - "SC2016:"
+      - "SC2016:info:1:407:"
       # `codesign | grep -q` fails the step on no match; a SIGPIPE race only affects a passing run.
-      - "SC2337:"
+      - "SC2337:warning:2:5:"
