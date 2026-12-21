@@ -278,14 +278,16 @@ export function refuseHeyGenClips(
 export async function pictureSeconds(mp4: Buffer): Promise<number | null> {
   const tmpDir = mkdtempSync(path.join(os.tmpdir(), "cmo-sv-clip-"));
   try {
-    writeFileSync(path.join(tmpDir, "clip.mp4"), mp4);
+    const clip = path.join(tmpDir, "clip.mp4");
+    const picture = path.join(tmpDir, "picture.mp4");
+    writeFileSync(clip, mp4);
     const options = { cwd: tmpDir, timeoutMs: 10_000 };
     await runFfmpeg(
-      ["-i", "clip.mp4", "-map", "0:v:0", "-c", "copy", "picture.mp4"],
+      ["-i", clip, "-map", "0:v:0", "-c", "copy", picture],
       options,
     );
     const log = await readFfmpegLog(
-      ["-i", "picture.mp4", "-c", "copy", "-f", "null", "-"],
+      ["-i", picture, "-c", "copy", "-f", "null", "-"],
       options,
     );
     const [, h, m, s] =
