@@ -16418,7 +16418,7 @@
       "research": {
         "latest": "Latest",
         "botView": "What crawlers can read",
-        "botPages": "{count, plural, one {# page} other {# pages}} · HTML and JavaScript",
+        "botPages": "{count, plural, one {# page} other {# pages}} · before and after scripts run",
         "botIntro": "Compare the HTML sent by your server with the page after JavaScript runs. Check that both describe the product you sell and who it’s for.",
         "botUnavailable": "One or both captures are missing. No comparison is possible.",
         "botIncomplete": "The browser was still loading. Check again before editing.",
@@ -16427,7 +16427,7 @@
         "botReview": "No major increase in text or links after loading. Review the wording below.",
         "botField": "Page element",
         "botHtml": "Initial HTML",
-        "botRendered": "After JavaScript",
+        "botRendered": "Rendered page",
         "bot_title": "Title",
         "bot_description": "Description",
         "bot_h1": "Heading (H1)",

@@ -84,7 +84,7 @@ function ActivityWidget(props: Parameters<typeof useActivityStatus>[0]) {
                 </span>
               </Link>
               <button
-                className="hover:bg-accent ms-auto flex size-9 shrink-0 items-center justify-center rounded-full"
+                className="hit-area hover:bg-accent ms-auto flex size-9 shrink-0 items-center justify-center rounded-full"
                 aria-label={t("dismiss", { name })}
                 type="button"
                 onClick={() => forget(scope, id)}
