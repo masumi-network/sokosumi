@@ -1,3 +1,4 @@
+import { marketingStrategyPlanSchema } from "@sokosumi/soko-bot";
 import { describe, expect, it, vi } from "vitest";
 import { namesAnyEntry, reviewCmoPlan, saveCmoRecord } from "./cmo";
 import type { RuntimeOperations } from "./operations";
@@ -7,6 +8,9 @@ const mocks = vi.hoisted(() => ({
   save: vi.fn(),
   read: vi.fn(),
   language: vi.fn(),
+  earlier: vi.fn(async (): Promise<unknown> => null),
+  spread: vi.fn(async () => ({ pieces: new Map(), costUsd: 0 })),
+  distinct: vi.fn(async () => ({ claims: new Map(), costUsd: 0 })),
 }));
 vi.mock("@/lib/soko-bot/action-receipts", () => ({
   commitActionReceipt: vi.fn(),
@@ -16,8 +20,8 @@ vi.mock("@/lib/db/prisma", () => ({
     $transaction: (run: (tx: unknown) => unknown) => run({}),
     sokoBotTurn: { findUnique: mocks.turn },
     sokoBotToolCall: { count: async () => 0 },
-    marketingStrategy: { findFirst: async () => null },
-    sokoBot: { findUnique: async () => null },
+    marketingStrategy: { findFirst: mocks.earlier },
+    sokoBot: { findUnique: async () => null, findFirst: async () => null },
   },
 }));
 vi.mock("@/services/cmo-strategy.service", async (original) => ({
@@ -33,6 +37,9 @@ vi.mock("@/services/cmo-plan-review.service", async (original) => ({
   cmoCalendarLanguage: mocks.language,
   cmoCalendarRepeats: async () => ({ problems: [], costUsd: 0 }),
   cmoPlanProblemsSince: () => [],
+  cmoRejectedTerms: async () => ({ terms: [], costUsd: 0 }),
+  cmoSpreadPoints: mocks.spread,
+  cmoDistinctClaims: mocks.distinct,
 }));
 
 // cmo-v8: a weekly save hears only the repeats among the entries it sent.
@@ -52,6 +59,63 @@ describe("namesAnyEntry", () => {
 
   it("leaves out a repeat among earlier weeks only", () => {
     expect(namesAnyEntry(problem, new Set(["w4-x-01", "w2-x-1"]))).toBe(false);
+  });
+});
+
+// LCX, 2026-12-21: a note about their wallet changed 8 posts and Core moved
+// 62 others onto new points.
+describe("Core's own rewrites of repeated points", () => {
+  it.each([
+    ["a new month", "cmo:strategy:bot:plan", true],
+    ["an owner's correction", "cmo:strategy:bot:fix:1:2", false],
+    ["a change asked for in chat", "chat", false],
+  ])("on %s", async (_, clientTurnId, rewrites) => {
+    vi.clearAllMocks();
+    const strategy = marketingStrategyPlanSchema.parse({
+      month: "2026-12",
+      summary: "Compare swaps.",
+      goals: ["More swaps"],
+      channels: [],
+      pillars: [
+        { name: "Education", share: 60 },
+        { name: "Product", share: 40 },
+      ],
+      calendar: ["2026-12-01", "2026-12-08", "2026-12-15", "2026-12-22"].map(
+        (date, index) => ({
+          id: `x${index}`,
+          date,
+          title: `Title ${index}`,
+          channel: "x",
+          format: "post",
+          claim: "Compare the full cost",
+          status: "idea",
+        }),
+      ),
+    });
+    mocks.earlier.mockResolvedValueOnce({ plan: strategy });
+    mocks.turn.mockResolvedValue({
+      source: clientTurnId === "chat" ? "CHAT" : "EVENT",
+      clientTurnId,
+      userMessage: "Write about the wallet too.",
+    });
+    await reviewCmoPlan(
+      {} as RuntimeOperations,
+      {
+        turn: { id: "turn", sokoBotId: "bot", versionId: "cmo-v42" },
+      } as never,
+      { capability: "save_strategy", toolCallId: "save", input: {} } as never,
+      {
+        approved: false,
+        projectId: "project",
+        executing: false,
+        strategy,
+        planSent: false,
+        calendarSent: false,
+        versionId: "version",
+      },
+    );
+    expect(mocks.spread).toHaveBeenCalledTimes(rewrites ? 1 : 0);
+    expect(mocks.distinct).toHaveBeenCalledTimes(rewrites ? 1 : 0);
   });
 });
 
