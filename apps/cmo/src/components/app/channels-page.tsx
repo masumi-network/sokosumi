@@ -46,6 +46,7 @@ export function ChannelsPage({
   managedGoogleAds,
   onChange,
   connectError = null,
+  connectNotice = null,
   adsError = null,
   change,
   disconnect,
@@ -61,6 +62,8 @@ export function ChannelsPage({
   managedGoogleAds?: AdActions["managedGoogleAds"];
   /** Why the connection that sent the founder back did not finish. */
   connectError?: string | null;
+  /** The connection that sent the founder back finished. */
+  connectNotice?: string | null;
   /** Why the ad-account connection that sent the founder back did not finish. */
   adsError?: string | null;
   /** Signs in again to put another account in a connection's place. */
@@ -84,7 +87,7 @@ export function ChannelsPage({
   const [disconnecting, setDisconnecting] = useState<Provider | null>(null);
   const [updatingMode, setUpdatingMode] = useState<Provider | null>(null);
   const [disconnectError, setDisconnectError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(connectNotice);
   const [error, setError] = useState<string | null>(adsError ?? connectError);
   const [, startTransition] = useTransition();
   const disconnectInFlightRef = useRef(false);

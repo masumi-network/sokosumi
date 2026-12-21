@@ -291,6 +291,8 @@ interface CmoAppProps {
   initialFocusEntry?: string | null;
   /** Why the channel connection that sent the founder back did not finish. */
   connectError?: string | null;
+  /** The channel connection that sent the founder back finished. */
+  connectNotice?: string | null;
   /** Why the ad-account connection that sent the founder back did not finish. */
   adsError?: string | null;
   /** Why the measurement connection that sent the founder back did not finish. */
@@ -404,6 +406,7 @@ export function CmoApp({
   initialView = "today",
   initialFocusEntry = null,
   connectError = null,
+  connectNotice = null,
   adsError = null,
   measureError = null,
   plans = [],
@@ -435,6 +438,7 @@ export function CmoApp({
   const [nav, setNav] = useState({
     view: startView as View,
     connectError,
+    connectNotice,
     adsError,
     measureError,
   });
@@ -467,6 +471,8 @@ export function CmoApp({
             view: next,
             connectError:
               current.view === "channels" ? null : current.connectError,
+            connectNotice:
+              current.view === "channels" ? null : current.connectNotice,
             adsError: current.view === "channels" ? null : current.adsError,
             measureError:
               current.view === "results" ||
@@ -1481,6 +1487,7 @@ export function CmoApp({
                           connectAds={actions.connectAds}
                           onChange={setOverview}
                           connectError={nav.connectError}
+                          connectNotice={nav.connectNotice}
                           adsError={nav.adsError}
                           change={actions.changeChannel}
                           disconnect={actions.disconnectChannel}

@@ -37,6 +37,7 @@ const {
   advanceMedia,
   turnCount,
   subscriptionFindFirst,
+  socialConnectionFindFirst,
   toolCallFindMany,
   readCmoSitePages,
   readCmoIndustry,
@@ -72,6 +73,7 @@ const {
   isCmoSubscribed: vi.fn(),
   listCmoChannels: vi.fn(),
   subscriptionFindFirst: vi.fn(),
+  socialConnectionFindFirst: vi.fn(),
 }));
 
 type ScopeMarker = { key: string; cursorId: string; lastSyncedAt: Date };
@@ -108,6 +110,7 @@ vi.mock("@/lib/db/prisma", () => ({
       count: turnCount,
     },
     sokoBotToolCall: { findMany: toolCallFindMany },
+    projectSocialConnection: { findFirst: socialConnectionFindFirst },
     sokoBot: {
       findUniqueOrThrow: botFindUniqueOrThrow,
       findUnique: botFindUnique,
@@ -1093,6 +1096,7 @@ function stubProduction() {
   listMediaJobs.mockResolvedValue([]);
   advanceMedia.mockResolvedValue(undefined);
   turnCount.mockResolvedValue(0);
+  socialConnectionFindFirst.mockResolvedValue(null);
 }
 
 describe("advanceCmoProduction", () => {
@@ -2336,6 +2340,31 @@ describe("advanceCmoProduction", () => {
     );
     expect(startTurn).toHaveBeenCalledTimes(1);
     expect(startTurn.mock.calls[0]?.[0].productionRecovery).toBe(true);
+  });
+
+  it("starts at once, without the three-hour wait, when a network was connected after the run that made nothing", async () => {
+    pgClock.now = NOW;
+    const posts = [
+      post({ draft: "Done." }),
+      post({ id: "img", format: "image", draft: "Words" }),
+    ];
+    const runs = [
+      { clientTurnId: `${RUN}:1:1`, status: "COMPLETED", createdAt: NOW },
+    ];
+    socialConnectionFindFirst.mockResolvedValue({ id: "x-connection" });
+
+    const status = await advanceCmoProduction(cuso(posts, runs), NOW);
+
+    expect(status.retryAt).toBeNull();
+    expect(startTurn).toHaveBeenCalledTimes(1);
+    expect(socialConnectionFindFirst).toHaveBeenCalledWith({
+      where: {
+        projectId: expect.any(String),
+        status: "active",
+        connectedAt: { gt: NOW },
+      },
+      select: { id: true },
+    });
   });
 
   it("does not stall for three hours when a run wrote visual posts whose media is still rendering", async () => {

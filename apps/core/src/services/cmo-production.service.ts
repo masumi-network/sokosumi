@@ -703,6 +703,18 @@ export async function cmoConnectedChannels(
   );
 }
 
+/** Whether a social network of the Project was connected after `since`. */
+async function connectedSince(
+  projectId: string,
+  since: Date,
+): Promise<boolean> {
+  const connection = await prisma.projectSocialConnection.findFirst({
+    where: { projectId, status: "active", connectedAt: { gt: since } },
+    select: { id: true },
+  });
+  return connection !== null;
+}
+
 /** The mix as the calendar holds it, so the brief shows what each piece serves. */
 export function cmoMixLedger(
   strategy: Pick<MarketingStrategyPlan, "mix" | "calendar">,
@@ -1795,16 +1807,20 @@ export async function readCmoProduction(
   // Four runs that made nothing, or one that ended without making anything:
   // the next waits three hours, never a day. A CodePat test copy, 2026-11-21,
   // lives 10 hours and stalled at 67 of 171 behind a day-long wait.
-  const due =
-    capped || stalled
-      ? new Date(ended.getTime() + CMO_PRODUCTION_RETRY_MS)
-      : ended;
+  // A network connected since the last run opens pieces that run could not
+  // make: the next run is due now. cmo.xyz, 2026-12-20, connected X and
+  // waited three hours behind a samples-only run that made nothing.
+  const backOff =
+    (capped || stalled) && !(await connectedSince(cuso.projectId, ended));
+  const due = backOff
+    ? new Date(ended.getTime() + CMO_PRODUCTION_RETRY_MS)
+    : ended;
   if (runsNow < due) {
     retryAt = due.toISOString();
     writerFailed = last ? await writerWroteNothing(last.id) : false;
     return read("stuck", runs, working);
   }
-  restart = capped || stalled;
+  restart = backOff;
   // Every sync tries to start a run; one that has not started in half an
   // hour after it was due keeps failing, and the owner should not read
   // "about to start".

@@ -14,6 +14,10 @@ import {
   vi,
 } from "vitest";
 
+import {
+  connectReturnError,
+  connectReturnNotice,
+} from "../../lib/connect-return";
 import { cmoOverview } from "../../test-fixtures/cmo";
 import { CmoApp, type CmoAppActions } from "./cmo-app";
 import { preloadViewsInTurn } from "./view-chunks";
@@ -179,6 +183,34 @@ describe("CMO OAuth return errors during hydration", () => {
     expect(window.location.search).toBe("?project=project-1");
     expect(host.querySelector('[role="alert"]')?.textContent).toBe(
       expectedError,
+    );
+  });
+
+  it("says the channel is connected and the posts are being made, back from a finished sign-in", async () => {
+    const notice = connectReturnNotice("connected");
+    const element = (
+      <CmoApp
+        overview={cmoOverview()}
+        messages={[]}
+        name="Ada"
+        email="ada@example.com"
+        initialView="channels"
+        connectError={connectReturnError("connected")}
+        connectNotice={notice}
+        actions={stubActions()}
+      />
+    );
+    host.innerHTML = renderToString(element);
+
+    await act(async () => {
+      root = hydrateRoot(host, element);
+    });
+
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(
+      [...host.querySelectorAll('[role="status"]')].map((n) => n.textContent),
+    ).toContain(
+      "Connected. Cuso is making the posts for it now. Follow them on Today.",
     );
   });
 
