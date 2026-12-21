@@ -102,6 +102,7 @@ import {
   aiGatewayBudgetScope,
   GATEWAY_INTERNAL_SERVER_ERROR,
 } from "@/lib/ai-gateway-budget-error";
+import { isCusoVersion } from "@/lib/cuso-face";
 import { databaseNow } from "@/lib/db/database-now";
 import {
   createNetworkScope,
@@ -222,6 +223,7 @@ import {
   ONBOARDING_TURN_PREFIX,
   requireNotCuso,
 } from "@/services/cmo-cuso.service";
+import type { CmoTeamNotice } from "@/services/cmo-upgrade.service";
 import { competitorChecksOnFor } from "@/services/competitors.service";
 import { STRATEGY_TURN_PREFIX } from "@/services/marketing-strategy.service";
 import { isNewsletterDraftAvailable } from "@/services/newsletter-draft.service";
@@ -429,7 +431,8 @@ export type SokoBotAdminActionName =
   | "RETRY_LAST_FAILED"
   | "RETRY_SCHEDULE_RUN"
   | "DISABLE_SCHEDULE"
-  | "SET_VERSION";
+  | "SET_VERSION"
+  | "NOTIFY_OWNER";
 
 interface AdminActionIntentInput {
   sokoBotId: string;
@@ -6220,6 +6223,8 @@ export class SokoBotControlPlane {
     targetId?: string;
     /** `SET_VERSION` only: the version slug to move the bot to. */
     versionId?: string;
+    /** `NOTIFY_OWNER` only: what CMO's one-time dialog says to the members. */
+    notice?: CmoTeamNotice;
     reason: string;
     operationId?: string;
     requestId?: string;
@@ -6591,6 +6596,28 @@ export class SokoBotControlPlane {
           });
         }, "Soko Bot memory changed concurrently");
       } catch (error) {
+        await recordFailure(error);
+        throw error;
+      }
+    } else if (input.action === "NOTIFY_OWNER") {
+      try {
+        if (bot.archivedAt) {
+          throw new SokoBotNotFoundError("Soko Bot not found");
+        }
+        if (!input.notice || !isCusoVersion(bot.versionId)) {
+          throw new SokoBotValidationError("Only a Cuso can show a notice");
+        }
+        await prisma.sokoBotAdminAction.create({
+          data: {
+            operationId,
+            status: "SUCCEEDED",
+            ...intent,
+            before: jsonInput(before),
+            after: jsonInput({ ...before, notice: input.notice }),
+          },
+        });
+      } catch (error) {
+        if (isPrismaUniqueViolation(error)) return;
         await recordFailure(error);
         throw error;
       }

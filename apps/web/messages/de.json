@@ -8108,6 +8108,18 @@
           "done": "Auf {version} verschoben.",
           "error": "Dieser Bot konnte nicht verschoben werden."
         },
+        "Notice": {
+          "title": "Hinweis an den Inhaber",
+          "description": "Alle in diesem Unternehmen sehen ihn einmal als Dialog, wenn sie CMO das nächste Mal öffnen.",
+          "titleLabel": "Titel",
+          "linesLabel": "Nachricht, ein Punkt pro Zeile",
+          "linesHint": "Bis zu {lines} Zeilen mit je {characters} Zeichen.",
+          "reasonLabel": "Grund",
+          "reasonPlaceholder": "Warum senden Sie das? (erforderlich, steht im Audit-Log, wird nicht angezeigt)",
+          "confirm": "Hinweis anzeigen",
+          "done": "Der Hinweis erscheint, wenn sie CMO das nächste Mal öffnen.",
+          "error": "Der Hinweis konnte nicht gesendet werden."
+        },
         "Migration": {
           "title": "Bots zwischen Versionen verschieben",
           "description": "Eine Beförderung bestimmt, worauf neue Bots erstellt werden, und lässt bestehende unverändert. Jeder hier verschobene Bot erhält einen eigenen Audit-Eintrag.",

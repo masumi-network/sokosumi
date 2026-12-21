@@ -8489,7 +8489,8 @@ export const AdminSokoBotActionRequestSchema = {
                 'RETRY_LAST_FAILED',
                 'RETRY_SCHEDULE_RUN',
                 'DISABLE_SCHEDULE',
-                'SET_VERSION'
+                'SET_VERSION',
+                'NOTIFY_OWNER'
             ]
         },
         targetId: {
@@ -8501,6 +8502,32 @@ export const AdminSokoBotActionRequestSchema = {
             minLength: 2,
             maxLength: 41,
             pattern: '^[a-z0-9][a-z0-9-]*$'
+        },
+        notice: {
+            type: 'object',
+            properties: {
+                title: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 80
+                },
+                lines: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 240
+                    },
+                    minItems: 1,
+                    maxItems: 5
+                }
+            },
+            required: [
+                'title',
+                'lines'
+            ],
+            additionalProperties: false,
+            description: 'NOTIFY_OWNER only: what the one-time dialog in CMO says.'
         },
         reason: {
             type: 'string',
@@ -79443,6 +79470,9 @@ export const CmoOverviewSchema = {
                         versionId: {
                             type: 'string'
                         },
+                        title: {
+                            type: 'string'
+                        },
                         lines: {
                             type: 'array',
                             items: {
@@ -79459,7 +79489,7 @@ export const CmoOverviewSchema = {
                     type: 'null'
                 }
             ],
-            description: 'Cuso was moved onto a newer version and this member has not closed the dialog that says what changed: the version and its plain lines. Null otherwise.'
+            description: 'The one-time dialog this member has not closed: what changed when Cuso moved onto a newer version, or, with a title, a note from the CMO.xyz team (its id stands in versionId). Null otherwise.'
         },
         onboardingStep: {
             type: 'string',
@@ -85971,6 +86001,9 @@ export const CmoOverviewShellSchema = {
                         versionId: {
                             type: 'string'
                         },
+                        title: {
+                            type: 'string'
+                        },
                         lines: {
                             type: 'array',
                             items: {
@@ -85987,7 +86020,7 @@ export const CmoOverviewShellSchema = {
                     type: 'null'
                 }
             ],
-            description: 'Cuso was moved onto a newer version and this member has not closed the dialog that says what changed: the version and its plain lines. Null otherwise.'
+            description: 'The one-time dialog this member has not closed: what changed when Cuso moved onto a newer version, or, with a title, a note from the CMO.xyz team (its id stands in versionId). Null otherwise.'
         },
         onboardingStep: {
             type: 'string',

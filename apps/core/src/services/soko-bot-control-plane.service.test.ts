@@ -8255,6 +8255,42 @@ describe("SET_VERSION and fleet migration", () => {
     expect(audit.after).toMatchObject({ versionId: "v16" });
   });
 
+  it("keeps a note for a Cuso's members on the audit row and changes nothing", async () => {
+    botFindUniqueMock.mockResolvedValue(
+      adminBot({ userId: null, versionId: CMO_SOKO_BOT_VERSION_ID }),
+    );
+    const notice = { title: "We updated your plan", lines: ["One line."] };
+
+    await new SokoBotControlPlane().performAdminAction({
+      sokoBotId: BOT_ID,
+      operatorId: "admin_1",
+      action: "NOTIFY_OWNER",
+      notice,
+      reason: "Tell the owner",
+      operationId: "note-1",
+    });
+
+    const audit = adminActionCreateMock.mock.calls.at(-1)?.[0]?.data;
+    expect(audit).toMatchObject({ status: "SUCCEEDED", after: { notice } });
+    expect(botUpdateMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses a note for a bot that is not a Cuso", async () => {
+    botFindUniqueMock.mockResolvedValue(adminBot({ versionId: "v16" }));
+    await expect(
+      new SokoBotControlPlane().performAdminAction({
+        sokoBotId: BOT_ID,
+        operatorId: "admin_1",
+        action: "NOTIFY_OWNER",
+        notice: { title: "Hi", lines: ["One line."] },
+        reason: "Tell the owner",
+        operationId: "note-2",
+      }),
+    ).rejects.toThrow("Only a Cuso can show a notice");
+    const audit = adminActionCreateMock.mock.calls.at(-1)?.[0]?.data;
+    expect(audit).toMatchObject({ status: "FAILED" });
+  });
+
   it("writes off Cuso's Project credits when he moves to a version outside CMO", async () => {
     botFindUniqueMock.mockResolvedValue(
       adminBot({ userId: null, versionId: CMO_SOKO_BOT_VERSION_ID }),

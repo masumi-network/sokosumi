@@ -1928,9 +1928,16 @@ export type SokoBotConversation = {
 
 export type AdminSokoBotActionRequest = {
     operationId: string;
-    action: 'PAUSE' | 'RESUME' | 'RESET_SESSION' | 'RESET_MEMORY' | 'RETRY_LAST_FAILED' | 'RETRY_SCHEDULE_RUN' | 'DISABLE_SCHEDULE' | 'SET_VERSION';
+    action: 'PAUSE' | 'RESUME' | 'RESET_SESSION' | 'RESET_MEMORY' | 'RETRY_LAST_FAILED' | 'RETRY_SCHEDULE_RUN' | 'DISABLE_SCHEDULE' | 'SET_VERSION' | 'NOTIFY_OWNER';
     targetId?: string;
     versionId?: string;
+    /**
+     * NOTIFY_OWNER only: what the one-time dialog in CMO says.
+     */
+    notice?: {
+        title: string;
+        lines: Array<string>;
+    };
     reason: string;
 };
 
@@ -18587,10 +18594,11 @@ export type CmoOverview = {
         [key: string]: 'always' | Date;
     };
     /**
-     * Cuso was moved onto a newer version and this member has not closed the dialog that says what changed: the version and its plain lines. Null otherwise.
+     * The one-time dialog this member has not closed: what changed when Cuso moved onto a newer version, or, with a title, a note from the CMO.xyz team (its id stands in versionId). Null otherwise.
      */
     upgrade: {
         versionId: string;
+        title?: string;
         lines: Array<string>;
     } | null;
     /**
@@ -20095,10 +20103,11 @@ export type CmoOverviewShell = {
         [key: string]: 'always' | Date;
     };
     /**
-     * Cuso was moved onto a newer version and this member has not closed the dialog that says what changed: the version and its plain lines. Null otherwise.
+     * The one-time dialog this member has not closed: what changed when Cuso moved onto a newer version, or, with a title, a note from the CMO.xyz team (its id stands in versionId). Null otherwise.
      */
     upgrade: {
         versionId: string;
+        title?: string;
         lines: Array<string>;
     } | null;
     /**

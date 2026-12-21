@@ -8108,6 +8108,18 @@
           "done": "Movido a {version}.",
           "error": "No se pudo mover este bot."
         },
+        "Notice": {
+          "title": "Nota para el propietario",
+          "description": "Todas las personas de esta empresa la ven una vez, como un aviso, la próxima vez que abran CMO.",
+          "titleLabel": "Título",
+          "linesLabel": "Mensaje, un punto por línea",
+          "linesHint": "Hasta {lines} líneas de {characters} caracteres cada una.",
+          "reasonLabel": "Motivo",
+          "reasonPlaceholder": "¿Por qué envía esto? (obligatorio, queda en el registro de auditoría y no se muestra)",
+          "confirm": "Mostrar esta nota",
+          "done": "La verán la próxima vez que abran CMO.",
+          "error": "No se pudo enviar esta nota."
+        },
         "Migration": {
           "title": "Mover bots entre versiones",
           "description": "La promoción decide con qué versión se crean los bots nuevos y deja los existentes donde están. Cada bot movido aquí recibe su propia entrada de auditoría.",

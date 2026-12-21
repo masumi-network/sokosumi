@@ -8177,6 +8177,18 @@
           "done": "Moved to {version}.",
           "error": "Could not move this bot."
         },
+        "Notice": {
+          "title": "Note to the owner",
+          "description": "Everyone in this business sees it once, as a dialog the next time they open CMO.",
+          "titleLabel": "Title",
+          "linesLabel": "Message, one point per line",
+          "linesHint": "Up to {lines} lines, {characters} characters each.",
+          "reasonLabel": "Reason",
+          "reasonPlaceholder": "Why are you sending this? (required, recorded in the audit log, not shown to them)",
+          "confirm": "Show this note",
+          "done": "They will see it the next time they open CMO.",
+          "error": "Could not send this note."
+        },
         "Migration": {
           "title": "Move bots between versions",
           "description": "Promotion decides what new bots are created on and leaves existing ones where they are. Each bot moved here gets its own audit entry.",
