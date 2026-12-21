@@ -132,14 +132,17 @@ const WAITING_DRAFT: CmoOverview["drafts"][number] = {
   media: [{ kind: "image", url: PICTURE, name: "test-stand.jpg" }],
 };
 
-/** A TikTok video of the month: it goes out only once the owner confirms it. */
+/**
+ * A TikTok video of the month, planned two days out: it goes out only once
+ * the owner confirms it, so Post asks before its day.
+ */
 const TIKTOK_DRAFT: CmoOverview["drafts"][number] = {
   id: "d2",
   provider: "tiktok",
   text: "Three things nobody tells you about a test burn.",
   status: "NEEDS_APPROVAL",
   revision: 0,
-  scheduledAt: null,
+  scheduledAt: new Date(Date.now() + 2 * 24 * 60 * 60 * 1_000),
   publishedUrl: null,
   media: [{ kind: "image", url: PICTURE, name: "test-burn.jpg" }],
 };
