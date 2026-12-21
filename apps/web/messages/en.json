@@ -18571,7 +18571,7 @@
       "threadsEmpty": "No mail yet.",
       "olderThreads": "Older threads",
       "newestThreads": "Newest threads",
-      "backToMailboxes": "All Mailboxes",
+      "backToMailboxes": "All mailboxes",
       "backToThreads": "All threads",
       "automated": "Automated mail ({count})",
       "emailCount": "{count, plural, one {# email} other {# emails}}",
