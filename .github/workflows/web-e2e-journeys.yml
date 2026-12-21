@@ -84,31 +84,16 @@ jobs:
           # A pull request checks out a synthetic merge. Its first parent is the base.
           fetch-depth: ${{ inputs.changed-only && 2 || 1 }}
       - uses: ./.github/actions/setup
-      # Playwright's --only-changed takes spec files changed since the base
-      # and specs importing a changed helper. Over the cap (a fixtures.ts
-      # change reaches nearly all of them) only changed spec files run;
-      # still over it, nothing runs and the nightly covers them.
+      # scripts/ci/select-changed-journeys.mjs: specs Playwright's
+      # --only-changed lists, capped; default journeys when the change reaches
+      # none (support files, config, these workflows) or too many; nothing
+      # when it only deletes.
       - name: Select changed journeys
         id: select
         if: inputs.changed-only
-        working-directory: apps/web
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          base=$(git rev-parse HEAD^1)
-          files=$(pnpm exec playwright test --list --reporter=json --only-changed="$base" |
-            node -e 'const r = JSON.parse(require("fs").readFileSync(0, "utf8")); console.log([...new Set(r.suites.map((s) => "e2e/" + s.file))].join("\n"))')
-          count=$(printf '%s' "$files" | grep -c . || true)
-          if [ "$count" -gt "$CHANGED_JOURNEYS_CAP" ]; then
-            echo "$count journeys import changed files; running only changed spec files." >> "$GITHUB_STEP_SUMMARY"
-            files=$(git diff --name-only --diff-filter=AMR "$base" -- e2e/ | grep '\.spec\.ts$' | sed 's|^apps/web/||' || true)
-            count=$(printf '%s' "$files" | grep -c . || true)
-          fi
-          if [ "$count" -gt "$CHANGED_JOURNEYS_CAP" ]; then
-            echo "$count changed spec files exceed the cap of $CHANGED_JOURNEYS_CAP; the nightly runs them." >> "$GITHUB_STEP_SUMMARY"
-            files=
-          fi
-          printf 'Changed journeys:\n%s\n' "${files:-none}" >> "$GITHUB_STEP_SUMMARY"
-          echo "files=$(printf '%s' "$files" | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
+          node scripts/ci/select-changed-journeys.mjs "$(git rev-parse HEAD^1)"
       - name: Prepare disposable stack
         if: ${{ !inputs.changed-only || steps.select.outputs.files != '' }}
         run: |
@@ -125,7 +110,12 @@ jobs:
       - name: Run Playwright Test
         id: playwright
         if: ${{ !inputs.changed-only || steps.select.outputs.files != '' }}
+        shell: bash
+        env:
+          # Validated spec paths, space-separated; empty runs every journey.
+          JOURNEYS: ${{ steps.select.outputs.files }}
         run: |
+          read -ra journeys <<< "$JOURNEYS"
           mkdir -p "$EVAL_LOCAL_BLOB_DIR"
           NODE_OPTIONS="--import=$GITHUB_WORKSPACE/apps/core/scripts/e2e-local-blob.mjs" \
             PORT=8787 pnpm --filter @sokosumi/core start &
@@ -133,7 +123,7 @@ jobs:
             pnpm --filter web start &
           curl -fsS --retry 30 --retry-connrefused --retry-delay 1 "$CORE_APP_BASE_URL/auth/get-session" >/dev/null
           curl -fsS --retry 30 --retry-connrefused --retry-delay 1 "$E2E_BASE_URL/signin" >/dev/null
-          pnpm --filter web exec playwright test --shard=${{ matrix.shard }}/${{ strategy.job-total }} ${{ steps.select.outputs.files }}
+          pnpm --filter web exec playwright test --shard=${{ matrix.shard }}/${{ strategy.job-total }} "${journeys[@]}"
       - name: Upload Playwright report and traces
         if: ${{ !cancelled() && (failure() || steps.playwright.outputs.unstable == 'true') }}
         uses: actions/upload-artifact@v7.0.2

@@ -67,16 +67,16 @@ packages-database:
 # `web` output), where that test runs; the rest of the leg replays from the
 # Turbo cache. One positive pattern.
 cmo-plugin:
-  - "{apps/core/src/lib/cmo-mcp/**}"
+  - "apps/core/src/lib/cmo-mcp/**"
 
 # Advisory legs: the files their Vitest suites import or read.
 # These are positive lists, so `every` needs one pattern each — a file
 # matches the filter when it matches any of the patterns. See the
 # `predicate-quantifier` note in ci.yml.
+# `Web journeys (changed)`: the journeys and everything the job runs on.
+# Keep in step with E2E_INPUTS in scripts/ci/select-changed-journeys.mjs.
 e2e:
-  # One positive pattern without braces: picomatch leaves a single-item brace
-  # list literal, so "{apps/web/e2e/**}" matched nothing.
-  - "apps/web/e2e/**"
+  - "{apps/web/e2e/**,apps/web/playwright.config.ts,.github/workflows/web-e2e-journeys.yml,.github/workflows/web-e2e.yml,.github/js-paths-filter.yml}"
 
 local-env:
   - "{scripts/local-env/**,apps/web/.env.example,apps/core/.env.example,package.json,vitest.config.ts}"
