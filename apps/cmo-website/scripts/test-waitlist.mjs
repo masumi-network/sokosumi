@@ -460,11 +460,67 @@ test("resolves and claims VIP skip-the-waitlist invitations via /api/invite", as
   assert.equal(claimRes.statusCode, 200);
   assert.equal(claimRes.body.redirectUrl, "https://app.cmo.xyz/signup?vip=vip-alex-99");
 
-  // Once claimed by a user in Core, GET returns 410 Gone
+  // Once claimed by a user in Core, GET returns 410 Gone (on the next read
+  // of the table: a warm instance reuses its rows for a few seconds).
   rows[0].values.col_claimed = "user-alex";
   const usedRes = mockRes();
-  await inviteHandler({ method: "GET", url: "/api/invite?token=vip-alex-99" }, usedRes);
+  await loadFresh("../api/invite.js")(
+    { method: "GET", url: "/api/invite?token=vip-alex-99" },
+    usedRes,
+  );
   assert.equal(usedRes.statusCode, 410);
+});
+
+test("an invite email's burst of opens reads the table once and waits out the API's rate limit", async () => {
+  const inviteHandler = loadFresh("../api/invite.js");
+  process.env.SOKOSUMI_API_KEY = "k";
+  let queries = 0;
+  let limited = 1;
+  globalThis.fetch = async (url) => {
+    if (url.endsWith("/query")) {
+      queries++;
+      if (limited-- > 0) {
+        return new Response(
+          JSON.stringify({ error: "TooManyRequests", retryAfterSeconds: 0.01 }),
+          { status: 429 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          data: [
+            {
+              id: "r1",
+              values: { col_email: "a@b.co", col_status: "vip_invited", col_token: "vip-burst-1" },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        data: {
+          version: 1,
+          columns: [
+            { id: "col_email", name: "Email", type: "text" },
+            { id: "col_status", name: "Status", type: "select" },
+            { id: "col_token", name: "VIP Token", type: "text" },
+          ],
+        },
+      }),
+      { status: 200 },
+    );
+  };
+  const opens = await Promise.all(
+    [1, 2, 3, 4, 5].map(async () => {
+      const res = mockRes();
+      await inviteHandler({ method: "GET", url: "/api/invite?token=vip-burst-1" }, res);
+      return res.statusCode;
+    }),
+  );
+  assert.deepEqual(opens, [200, 200, 200, 200, 200]);
+  // One 429, then one read shared by all five.
+  assert.equal(queries, 2);
 });
 
 test("returns 502 on upstream error/timeout, clips logged error detail to 240 chars, and resets cache", async () => {
