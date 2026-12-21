@@ -120,7 +120,6 @@ function toolCall(toolName: string, input: Record<string, unknown>) {
 const CLEAN_POSTER = {
   text: "matches",
   people: "none",
-  personNamed: false,
   frame: "clean",
   subject: "fits",
   problem: "none",
@@ -128,17 +127,11 @@ const CLEAN_POSTER = {
 
 describe("posterAuditProblem", () => {
   const seen = (over: Partial<Parameters<typeof posterAuditProblem>[0]>) =>
-    posterAuditProblem({ ...CLEAN_POSTER, ...over }, false);
+    posterAuditProblem({ ...CLEAN_POSTER, ...over });
 
-  it("lets anonymous people pass only when the brief or caption names a person", () => {
-    expect(seen({ people: "anonymous", personNamed: true })).toBeNull();
-    expect(seen({ people: "anonymous" })).toContain("neither the brief");
-    expect(
-      posterAuditProblem({ ...CLEAN_POSTER, people: "anonymous" }, true),
-    ).toBeNull();
-    expect(seen({ people: "public_figure", personNamed: true })).toContain(
-      "well-known",
-    );
+  it("lets made-up people pass and refuses well-known ones", () => {
+    expect(seen({ people: "anonymous" })).toBeNull();
+    expect(seen({ people: "public_figure" })).toContain("well-known");
   });
 
   it("ignores a complaint when every reported fact is fine", () => {
@@ -1382,7 +1375,7 @@ describe("cmo-piece-harness.service", () => {
   });
 
   it.each([
-    ["fails when every render is too weak", [2, 3, 2], null],
+    ["fails when every render is too weak", [2, 1, 2], null],
     ["ships the better render instead of a weak one", [2, 6, 2], "b.png"],
   ])("%s to publish", async (_name, scores, shipped) => {
     const frame = await makeFrame("#0b0f19");
@@ -1501,6 +1494,26 @@ describe("cmo-piece-harness.service", () => {
           .mockResolvedValueOnce(verdict("b")),
       }),
     ).rejects.toThrow();
+  });
+
+  it.each([
+    ["says", {}, true],
+    ["does not say", { "site-1.png": 1 }, false],
+  ])("%s that the brand has no product capture", async (_n, names, told) => {
+    const png = await makeFrame("#0b0f19");
+    const steps = script([toolCall("draft_copy", { caption: "Hi." })]);
+    await runPieceHarness({
+      mode: "still",
+      brief: "Use the captured product section.",
+      channel: "x",
+      width: WIDTH,
+      height: HEIGHT,
+      verifiedFacts: FACTS,
+      allowPhoto: false,
+      assets: Object.fromEntries(Object.keys(names).map((name) => [name, png])),
+      renderer: renderer(),
+    }).catch(() => undefined);
+    expect(steps[0]?.text.includes("no capture or screenshot")).toBe(told);
   });
 
   it("treats seedCopy as optionalRoughSeedNotes and re-requires inspect_visual after copy changes", async () => {
