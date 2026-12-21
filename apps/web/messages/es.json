@@ -3798,7 +3798,6 @@
           "noAccounts": "Conecta una cuenta para ver su rendimiento.",
           "manageAccounts": "Gestionar cuentas",
           "reconnectHint": "Vuelve a conectar esta cuenta antes de sincronizar estadísticas.",
-          "accountMetricsUnavailable": "Las métricas de la cuenta no están disponibles para esta cuenta o sus permisos actuales.",
           "accountSyncFailed": "No se pudieron sincronizar las estadísticas. Se conservan los resultados guardados. Revisa los permisos de la cuenta y vuelve a intentarlo.",
           "historyComplete": "Se ha importado todo el historial disponible actualmente en la plataforma.",
           "historyLimited": "El historial está incompleto o limitado por la plataforma. Revisa los permisos y vuelve a sincronizar.",
@@ -15455,7 +15454,6 @@
         "auditsCount": "{count, plural, one {# resultado capturado} other {# resultados capturados}}",
         "coverageCounts": "Pruebas: {checked} con resultado, {skipped} sin resultado, {failed} no disponibles",
         "moduleCoverage": "Comprobaciones opcionales: {notRequested} no solicitadas, {failed} no disponibles",
-        "noFindingsBody": "Inicia una comprobación para consultar la evidencia. Una comprobación ausente no equivale a una comprobación superada.",
         "manageConnections": "Configurar estadísticas",
         "noDailyTrend": "Esta fuente no incluye mediciones diarias del período seleccionado.",
         "measurementDetails": "Sobre estos datos",
@@ -16098,7 +16096,6 @@
       "actions": {
         "title": "Acciones",
         "listTitle": "Acciones recomendadas",
-        "checkDetails": "Detalles de la comprobación",
         "empty": "No hay acciones recomendadas",
         "emptyBody": "Las acciones salen de los problemas que encuentra una comprobación y de tus búsquedas de Search Console. Ejecuta una comprobación o pregunta al agente SEO qué hacer a continuación.",
         "emptyBodyOff": "Las acciones salen de los problemas que encuentra una comprobación y de tus búsquedas de Search Console. Pregunta al agente SEO qué hacer a continuación.",
@@ -16617,7 +16614,6 @@
         "importSitemapHelp": "Se compartirán hasta {count} URL de páginas de la lista en esta auditoría. El archivo XML permanece en tu dispositivo.",
         "sitemapReading": "Leyendo sitemap…",
         "sitemapInvalid": "Elige un sitemap de menos de 512 KiB con páginas públicas de este sitio.",
-        "noPermission": "No se puede solicitar una comprobación para estas páginas.",
         "running": "Comprobaciones en curso",
         "requested": "Solicitada",
         "completed": "Completada",
@@ -17120,16 +17116,6 @@
           "tests": "{count, plural, one {# prueba} other {# pruebas}}",
           "competitors": "{count, plural, one {# sitio en resultados} other {# sitios en resultados}}"
         },
-        "demand": {
-          "title": "Demanda de búsqueda",
-          "context": "Consulta la posición de tu sitio para las {count} palabras clave que sigues con más búsquedas al mes.",
-          "volumePerMonth": "{volume}/mes",
-          "rank": "Puesto #{rank}",
-          "searchConsole": "Posición media {position} en Search Console, todos los países",
-          "pageNotInTop": "{depth, plural, one {La página auditada no es el primer resultado} other {La página auditada no está entre los # primeros resultados}}",
-          "pageNotFound": "La página auditada no está en los resultados revisados",
-          "planStep": "Paso {number}"
-        },
         "posture": {
           "label": "Enfoque estratégico",
           "introMixed": "{held, plural, one {# área clave en espera} other {# áreas clave en espera}}",
@@ -17235,7 +17221,6 @@
         "why": "¿Por qué este plan?",
         "then": "Después: {step}",
         "alternative": "Otra opción considerada",
-        "reassess": "¿Qué haría cambiar el plan?",
         "tie": "Las dos opciones tienen la misma prioridad. El informe mencionó antes la primera.",
         "open": "Ver detalles de la acción",
         "empty": "Este informe no respalda una acción siguiente para las páginas seleccionadas.",
@@ -17282,11 +17267,6 @@
           "searches": "{partial, select, yes {{total, plural, one {# búsqueda} other {# búsquedas}} al mes para {keywords, number} de {of, number} palabras clave} other {{total, plural, one {# búsqueda} other {# búsquedas}} al mes en {of, number} palabras clave seguidas}}",
           "traffic": "{clicks, plural, one {# clic} other {# clics}} · {impressions, plural, one {# impresión} other {# impresiones}}"
         },
-        "periodLast": "{days, plural, one {Último día} other {Últimos # días}} hasta el {date}",
-        "kpiSourceAudit": "Todas las páginas de esta propiedad",
-        "kpiSourcePages": "Páginas mostradas",
-        "dailyRangeWithDays": "Tendencia diaria · {range} ({days, plural, one {# día} other {# días}})",
-        "ctrShowAllDays": "Mostrar todos los días",
         "nothingNext": "No hay tareas pendientes. Las estadísticas de Google se cargan automáticamente para las páginas seleccionadas y se actualizan cuando sea necesario.",
         "steps": {
           "refresh": {
@@ -17362,9 +17342,7 @@
         "fixState": {
           "failing": "Siguió fallando en la comprobación del {day}",
           "notTested": "No se ha vuelto a comprobar desde el {day}"
-        },
-        "openTraffic": "Abrir tendencias de tráfico",
-        "searchOverview": "Resumen de búsqueda"
+        }
       },
       "scopeFilters": "Filtros",
       "unmeasuredColumns": "Aún no medido para estas filas: {columns}.",
@@ -17746,7 +17724,6 @@
         }
       },
       "summary": {
-        "issuesInCheck": "{count, plural, one {# problema en esta comprobación} other {# problemas en esta comprobación}}",
         "severityCount": "{count} {severity, select, critical {{count, plural, one {crítico} other {críticos}}} major {de impacto alto} other {de impacto bajo}}",
         "of": "de {total}",
         "totalsOnly": "Esta auditoría solo guardó los totales. No hay un desglose por comprobación.",

@@ -327,10 +327,9 @@ export function ScenarioLab({
           }));
           return;
         }
-        // The simulation starts the turn and hands back its id. It used to
-        // be left to the one-minute events cron and found by scanning state
-        // for a turn whose text mentioned the task, which reported "no turn"
-        // for every reason a wake can be withheld.
+        // The simulation starts the turn and hands back its id; scanning state
+        // for a turn mentioning the task would report "no turn" for every
+        // reason a wake can be withheld.
         turnId = simulated.value.turnId;
       } else {
         const started = await startSokoBotTurnAction({

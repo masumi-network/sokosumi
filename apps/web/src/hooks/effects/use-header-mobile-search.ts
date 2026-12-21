@@ -118,7 +118,7 @@ export function useHeaderMobileSearch() {
     }
 
     // Opened search from a non-history route: typing can race `router.push`.
-    // Debounced replaces no-op off /history and used to be cancelled on arrival.
+    // Debounced replaces no-op off /history and are cancelled on arrival.
     // Flush the local query once navigation lands so `?q=` reaches the URL.
     if (
       expanded &&

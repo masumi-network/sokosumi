@@ -67,10 +67,9 @@ export function reportBoundaryError(
     context,
   }: Pick<DefaultErrorBoundaryProps, "boundaryName" | "context">,
 ) {
-  // Previously a no-op: the fallback (e.g. chat's "Chat Error" card) showed
-  // the user nothing and reported nothing, so a render throw in one room was
-  // undiagnosable. Send the error, the caught component stack, and any
-  // caller context (the room id) to Sentry and the console instead.
+  // The fallback (e.g. chat's "Chat Error" card) shows the user nothing, so
+  // send the error, the caught component stack, and any caller context (the
+  // room id) to Sentry and the console to keep a render throw diagnosable.
   if (typeof console !== "undefined") {
     console.error(`[${boundaryName}-error-boundary]`, error, context ?? {});
   }
