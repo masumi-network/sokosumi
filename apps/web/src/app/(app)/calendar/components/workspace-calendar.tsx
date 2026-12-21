@@ -536,9 +536,14 @@ function WorkspaceCalendarView({
   }
 
   function go(next: Partial<typeof state>) {
+    // Picking the date already shown loads nothing, so the grid must not dim.
+    const sameRange =
+      (next.date === undefined || next.date === cursor) &&
+      (next.view === undefined || next.view === view) &&
+      Object.keys(next).every((key) => key === "date" || key === "view");
     void setState(next, {
       shallow: false,
-      startTransition: startRangeTransition,
+      ...(sameRange ? {} : { startTransition: startRangeTransition }),
     });
   }
   const span =
@@ -1712,7 +1717,7 @@ function WorkspaceCalendarView({
               "calendar-in relative flex min-h-0 flex-1 flex-col",
               searchResultsClass(searching || loadingRange),
             )}
-            aria-busy={loadingRange}
+            aria-busy={searching || loadingRange}
             key={view}
             onWheel={(event) => {
               // A sideways two-finger swipe turns the page; vertical scroll is left alone.
