@@ -121,10 +121,10 @@
 .ob-deck-stage {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
   min-width: 0;
   min-height: 0;
-  padding: 24px 28px;
+  padding: 20px 24px;
   border: var(--line-width) solid var(--border);
   border-radius: var(--radius);
   background: var(--card);
@@ -180,7 +180,7 @@
 .ob-deck-content {
   display: grid;
   grid-area: 1 / 1;
-  gap: 16px;
+  gap: 12px;
   align-content: start;
 }
 
@@ -395,43 +395,21 @@
   background: var(--strip);
 }
 
+/* One wrapped line of themes, as a legend under the mix bar. */
 .ob-deck-pillars {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .ob-deck-pillar {
-  display: grid;
-  gap: 4px;
-  align-content: start;
-  padding: 12px 14px;
-  border: var(--line-width) solid var(--border);
-  border-radius: var(--radius);
-  background: var(--card);
-  font-size: 0.875rem;
-}
-
-.ob-deck-pillar-head {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-}
-
-.ob-deck-pillar-head .num {
-  margin-left: auto;
-}
-
-.ob-deck-list {
-  display: grid;
   gap: 6px;
-  margin: 0;
-  padding-left: 18px;
   font-size: 0.875rem;
-  line-height: 1.45;
 }
 
 /* Slide 03: Dedicated Offer slide */

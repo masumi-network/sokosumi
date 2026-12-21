@@ -263,7 +263,7 @@ describe("StrategyDeck", () => {
     );
   });
 
-  it("strips leaked raw research citation IDs from rendered pillar copy and example posts", async () => {
+  it("shows pillars as one line each and strips leaked research citation IDs from example posts", async () => {
     const base = draft();
     const overview: CmoOverview = {
       ...base,
@@ -320,18 +320,8 @@ describe("StrategyDeck", () => {
       customerSlide?.click();
     });
 
-    expect(container.textContent).toContain(
-      "Separate project setup from confirmed delivery.",
-    );
-    expect(container.textContent).toContain(
-      "Budget what a launch costs and keeps.",
-    );
-    expect(container.textContent).toContain(
-      "Plan for wallet setup, purchase approval and recovery.",
-    );
-    expect(container.textContent).toContain(
-      "Weigh checkout rules and cash access before selling.",
-    );
+    // The slide keeps each theme to one line: the why stays out of it.
+    expect(container.textContent).not.toContain("Separate project setup");
     expect(container.textContent).not.toMatch(/\bi\d+\b/);
 
     const proofSlide = container.querySelector<HTMLButtonElement>(

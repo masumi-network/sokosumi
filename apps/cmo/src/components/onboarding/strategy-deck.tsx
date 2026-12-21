@@ -224,14 +224,6 @@ export function StrategyDeck({
 
   const pillars = strategy.pillars ?? [];
   const mix = strategy.mix ?? [];
-  const objections = useMemo(() => {
-    const direct = strategy.focus?.objections ?? [];
-    if (direct.length > 0) return direct.slice(0, 3);
-    const voc = (brain?.voiceOfCustomer ?? [])
-      .filter((item) => item.kind === "objection" || item.kind === "pain")
-      .map((item) => item.quote);
-    return voc.slice(0, 3);
-  }, [strategy.focus?.objections, brain?.voiceOfCustomer]);
 
   const stages = strategy.funnel ?? [];
   const shares = useMemo(
@@ -362,12 +354,7 @@ export function StrategyDeck({
 
   const slides = useMemo<SlideSpec[]>(() => {
     const list: SlideSpec[] = [{ id: "thesis", label: "Thesis" }];
-    if (
-      icpSegment ||
-      icpProblem ||
-      pillars.length > 0 ||
-      objections.length > 0
-    ) {
+    if (icpSegment || icpProblem || pillars.length > 0) {
       list.push({ id: "customer", label: "Target customer" });
     }
     if (mainOffer || ladderSteps.length > 0 || improvements.length > 0) {
@@ -387,7 +374,6 @@ export function StrategyDeck({
     icpSegment,
     icpProblem,
     pillars.length,
-    objections.length,
     mainOffer,
     ladderSteps.length,
     improvements.length,
@@ -658,29 +644,20 @@ export function StrategyDeck({
                       ))}
                     </div>
                   ) : null}
+                  {/* One line per theme: the why lives in the full strategy. */}
                   <ul className="ob-deck-pillars">
-                    {pillars.map((pillar, index) => {
-                      const cleanWhy = pillar.why
-                        ? stripCmoInternalIds(pillar.why)
-                        : "";
-                      return (
-                        <li key={pillar.name} className="ob-deck-pillar">
-                          <div className="ob-deck-pillar-head">
-                            <span
-                              className={`ob-deck-mix-dot fill-${PILLAR_FILLS[index % PILLAR_FILLS.length]}`}
-                              aria-hidden="true"
-                            />
-                            <strong>{pillar.name}</strong>
-                            <span className="ob-small muted num">
-                              {pillar.share}%
-                            </span>
-                          </div>
-                          {cleanWhy ? (
-                            <span className="ob-small muted">{cleanWhy}</span>
-                          ) : null}
-                        </li>
-                      );
-                    })}
+                    {pillars.map((pillar, index) => (
+                      <li key={pillar.name} className="ob-deck-pillar">
+                        <span
+                          className={`ob-deck-mix-dot fill-${PILLAR_FILLS[index % PILLAR_FILLS.length]}`}
+                          aria-hidden="true"
+                        />
+                        <strong>{pillar.name}</strong>
+                        <span className="ob-small muted num">
+                          {pillar.share}%
+                        </span>
+                      </li>
+                    ))}
                   </ul>
                   {mix.length > 0 ? (
                     <p className="ob-small muted">
@@ -690,19 +667,6 @@ export function StrategyDeck({
                         .join(" · ")}
                     </p>
                   ) : null}
-                </div>
-              ) : null}
-
-              {objections.length > 0 ? (
-                <div className="ob-deck-block">
-                  <span className="ob-deck-box-label">
-                    Buyer questions we answer
-                  </span>
-                  <ul className="ob-deck-list">
-                    {objections.map((item) => (
-                      <li key={item}>{item}</li>
-                    ))}
-                  </ul>
                 </div>
               ) : null}
             </div>
