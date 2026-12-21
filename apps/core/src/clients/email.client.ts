@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "@hono/zod-openapi";
-import { ssrfSafeFetch } from "@sokosumi/net";
+import { ssrfSafeFetch, ssrfSafeStreamFetch } from "@sokosumi/net";
 import { Resend } from "resend";
 
 import { getEnv } from "@/config/env";
@@ -477,4 +477,97 @@ export async function removeInboxThreadLabel(input: {
 }): Promise<void> {
   const { error } = await resend().inboxes.threads.labels.remove(input);
   if (error) throwResendError(error);
+}
+
+// Mailbox inboxes (docs/features/mailboxes). Unused until ticket 02, which
+// reads their payloads against the ticket 01 owner check.
+
+export type ResendInbox = NonNullable<
+  Awaited<ReturnType<Resend["inboxes"]["get"]>>["data"]
+>;
+
+export async function getInbox(idOrEmail: string): Promise<ResendInbox> {
+  const { data, error } = await resend().inboxes.get(idOrEmail);
+  if (error) throwResendError(error);
+  if (!data) throw new Error("Resend inbox get returned no inbox");
+  return data;
+}
+
+/**
+ * resend@6.40.1 takes no idempotency key for an inbox create; whether the API
+ * does is part of ticket 01's owner check.
+ */
+export async function createInbox(
+  input: Parameters<Resend["inboxes"]["create"]>[0],
+): Promise<{ id: string }> {
+  const { data, error } = await resend().inboxes.create(input);
+  if (error) throwResendError(error);
+  if (!data?.id) throw new Error("Resend inbox create returned no id");
+  return { id: data.id };
+}
+
+export async function deleteInbox(idOrEmail: string): Promise<void> {
+  const { error } = await resend().inboxes.remove(idOrEmail);
+  if (error) throwResendError(error);
+}
+
+export type ResendInboxThreadPage = NonNullable<
+  Awaited<ReturnType<Resend["inboxes"]["threads"]["list"]>>["data"]
+>;
+
+/** One page of an inbox's threads; the caller pages with `after`. */
+export async function listInboxThreads(
+  options: Parameters<Resend["inboxes"]["threads"]["list"]>[0],
+): Promise<ResendInboxThreadPage> {
+  const { data, error } = await resend().inboxes.threads.list(options);
+  if (error) throwResendError(error);
+  if (!data) throw new Error("Resend inbox thread list returned no page");
+  return data;
+}
+
+export type ResendInboxThread = NonNullable<
+  Awaited<ReturnType<Resend["inboxes"]["threads"]["get"]>>["data"]
+>;
+
+/** A thread read through its inbox, so another inbox's thread id never resolves. */
+export async function getInboxThread(input: {
+  inboxId: string;
+  threadId: string;
+}): Promise<ResendInboxThread> {
+  const { data, error } = await resend().inboxes.threads.get(input);
+  if (error) throwResendError(error);
+  if (!data) throw new Error("Resend inbox thread get returned no thread");
+  return data;
+}
+
+/**
+ * A received email's attachment as a live response, capped at `maxBytes`.
+ * The caller pipes the body, never shows the signed URL, and owns the
+ * signal: aborting it closes the upstream download.
+ */
+export async function streamReceivedEmailAttachment(input: {
+  emailId: string;
+  attachmentId: string;
+  maxBytes: number;
+  signal: AbortSignal;
+}): Promise<Response> {
+  const { data, error } = await resend().emails.receiving.attachments.get({
+    emailId: input.emailId,
+    id: input.attachmentId,
+  });
+  if (error) throwResendError(error);
+  if (!data?.download_url)
+    throw new Error("Resend attachment get returned no download URL");
+  const response = await ssrfSafeStreamFetch(data.download_url, {
+    maxResponseBytes: input.maxBytes,
+    signal: input.signal,
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw Object.assign(new Error("Resend received email download failed"), {
+      name: "ResendReceivedEmailDownloadError",
+      statusCode: response.status,
+    });
+  }
+  return response;
 }
