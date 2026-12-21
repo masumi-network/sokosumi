@@ -172,7 +172,6 @@ export async function generateImage(
         }),
         referenceFileIds: extraReferenceFileIds,
         ...(namedReferenceFiles.length > 0 ? { namedReferenceFiles } : {}),
-        sokoBotId: cuso.sokoBotId,
         idempotencyKey: `soko-bot:${authorized.turn.id}:${toolCallId}`,
       });
     } catch (error) {
