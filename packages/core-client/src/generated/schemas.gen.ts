@@ -30378,6 +30378,8 @@ export const ProjectImageJobSchema = {
                 'provider_unreachable',
                 'submission_uncertain',
                 'reference_not_sendable',
+                'site_blocked',
+                'no_product_pictures',
                 'product_cutout_unavailable',
                 'invalid_vector_image',
                 'creative_harness_failed',

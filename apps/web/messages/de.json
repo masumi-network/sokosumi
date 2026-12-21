@@ -5495,6 +5495,8 @@
         "reference_not_sendable": "Ein Referenzbild konnte nicht an den Bildanbieter gesendet werden.",
         "invalid_vector_image": "Studio konnte die erstellte Grafik nicht sicher in ein PNG umwandeln.",
         "creative_harness_failed": "Studio konnte das Design dieser Grafik nicht abschließen.",
+        "site_blocked": "Deine Website weist automatische Besucher ab, auch unseren. Deshalb konnten wir für dieses Video keine Bilder deines Produkts aufnehmen. Füge ein paar Produktbilder hinzu oder bitte die Person, die deine Website betreut, Besuche von CMOxyzBot zuzulassen, und versuche es dann erneut.",
+        "no_product_pictures": "Wir konnten keine Bilder deiner Website aufnehmen, und es gibt keine Produktbilder für dieses Video. Füge ein paar Produktbilder hinzu oder prüfe, ob sich deine Website öffnen lässt, und versuche es dann erneut.",
         "product_cutout_unavailable": "Das Originalfoto muss ein zugängliches, statisches PNG mit transparentem Hintergrund sein.",
         "voice_unavailable": "Die Stimme für dieses Video konnte nicht erzeugt werden, daher wurde nichts gesendet.",
         "request_not_supported": "Dieses Modell oder diese Einstellungen sind beim Bildanbieter nicht mehr verfügbar.",

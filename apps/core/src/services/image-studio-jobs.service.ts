@@ -273,7 +273,13 @@ import {
   safeErrorCode,
   safeErrorName,
 } from "@/lib/safe-error-fields";
-import { BrowserBusy, withBrowser } from "@/lib/site-capture";
+import {
+  BrowserBusy,
+  type CaptureMiss,
+  SiteShotUnavailable,
+  turnedAway,
+  withBrowser,
+} from "@/lib/site-capture";
 import { speakVoiceover } from "@/lib/soko-bot/voiceover";
 import { isDiskFull } from "@/lib/temp-space";
 import {
@@ -290,6 +296,10 @@ import {
   loadBrandCastForProject,
   pickBrandCastCharacter,
 } from "@/services/cmo-brand-cast-store.service";
+import {
+  listCmoBrandPictures,
+  videoFallbackPictureIds,
+} from "@/services/cmo-brand-media.service";
 import {
   CMO_COMMERCIAL_PREFIX,
   CMO_COMMERCIAL_RETIRED_PREFIX,
@@ -3664,16 +3674,21 @@ async function prepareCommercial(
   );
   const settings = readTalkingVideoSettings(job.settings);
   step("reference_not_sendable", "sources");
-  const [pages, picturePathnames, brand, isCmo] = await Promise.all([
+  const [{ pages, miss }, ownPictures, brand, isCmo] = await Promise.all([
     storeTalkingVideoSitePages(job, settings),
-    storeShortVideoPictures(job, organizationId).then((pictures) =>
-      pictures.map((picture) => picture.pathname),
-    ),
+    storeShortVideoPictures(job, organizationId),
     loadStudioBrand(job.projectId),
     isCmoVideoJob(job),
   ]);
-  if (!picturePathnames.length && !pages.siteShots)
+  const pictures =
+    ownPictures.length || pages.siteShots
+      ? ownPictures
+      : await storeBrandPictures(job, organizationId, settings.shape);
+  if (!pictures.length && !pages.siteShots) {
+    step(nothingToShowReason(miss), "sources");
     throw new Error("Missing commercial product proof");
+  }
+  const picturePathnames = pictures.map((picture) => picture.pathname);
   Object.assign(settings, pages, { picturePathnames });
   const sources = await commercialSources(job, settings);
   const colors = brand.look?.colors.length
@@ -5417,7 +5432,7 @@ async function prepareTalkingVideo(
     });
   }
 
-  const pages = await sitePage;
+  const { pages } = await sitePage;
   step("voice_unavailable");
   const { voiceBlobPathname, audioUrl, spokenSeconds, words, hookLine } =
     await speakScript(job, settings);
@@ -5604,6 +5619,34 @@ async function storeShortVideoPictures(
   );
 }
 
+/** Saved brand pictures one video shows in place of its site. */
+const MAX_BRAND_PICTURES = 4;
+
+/**
+ * What a video shows when it was given no pictures and its site cannot be
+ * captured: the brand's real pictures the Project already has. Empty when it
+ * has none; nothing is ever drawn in their place.
+ */
+async function storeBrandPictures(
+  job: Parameters<typeof storeShortVideoPictures>[0],
+  organizationId: string | null,
+  shape: VideoShape,
+) {
+  const referenceFileIds = videoFallbackPictureIds(
+    await listCmoBrandPictures(job.projectId),
+    { tall: shape !== "16:9", limit: MAX_BRAND_PICTURES },
+  );
+  return await storeShortVideoPictures(
+    { ...job, referenceAssetIds: [], referenceFileIds },
+    organizationId,
+  );
+}
+
+/** Why a video has nothing real to show, as its owner can act on it. */
+function nothingToShowReason(miss: CaptureMiss | null): ImageJobFailureReason {
+  return miss && turnedAway(miss) ? "site_blocked" : "no_product_pictures";
+}
+
 /**
  * Get a short ready to send: its pictures copied in, its site captured, its
  * voice spoken and timed (or its lines timed for reading). The request
@@ -5629,17 +5672,22 @@ async function prepareShortVideo(
   const sitePage = storeTalkingVideoSitePages(job, settings);
   sitePage.catch(() => undefined);
   step("reference_not_sendable");
-  const pictures = await storeShortVideoPictures(job, organizationId);
+  let pictures = await storeShortVideoPictures(job, organizationId);
   // Both sources before the voice is bought: a busy browser defers the short
   // unpaid, and a short with nothing to show fails before it costs anything.
-  const pages = await sitePage;
+  const { pages, miss } = await sitePage;
   const { storyboardPending, ...prepared } = settings;
   if (
     (!storyboardPending || settings.shapes.length > 0) &&
     !pictures.length &&
     !pages.siteShots
-  )
-    throw new Error("The short has neither pictures nor a site to show.");
+  ) {
+    pictures = await storeBrandPictures(job, organizationId, settings.shape);
+    if (!pictures.length) {
+      step(nothingToShowReason(miss));
+      throw new Error("The short has neither pictures nor a site to show.");
+    }
+  }
   let words: SpokenWord[];
   let seconds: number;
   let hookLine: string | null = null;
@@ -5733,41 +5781,54 @@ async function readTalkingVideoExtra(
 }
 
 /**
- * Screenshot the Project's website for a talking video and keep it in the
- * studio's store. Null when the Project has no website or it did not load.
- */
-/**
  * The site as each wanted shape shows it: a phone's page for the upright and
  * square shapes, a desktop's for widescreen. One after the other, so only one
- * browser runs at a time.
+ * browser runs at a time, and a site that turned the first away is not asked
+ * again. `miss` is why a page is missing.
  */
 async function storeTalkingVideoSitePages(
   job: { id: string; projectId: string },
   settings: TalkingVideoSettings,
-): Promise<
-  Pick<
+): Promise<{
+  pages: Pick<
     TalkingVideoSettings,
     "siteShots" | "sitePagePathname" | "siteDesktopPagePathname"
-  >
-> {
+  >;
+  miss: CaptureMiss | null;
+}> {
+  let miss: CaptureMiss | null = null;
+  const store = async (device: "phone" | "desktop") =>
+    miss && turnedAway(miss)
+      ? null
+      : await storeTalkingVideoSitePage(job, device, undefined, (reason) => {
+          miss = reason;
+        });
   const shapes = settings.storyboardPending
     ? settings.shapes
     : [settings.shape, ...settings.shapes];
   const sitePagePathname =
     settings.siteShots && shapes.some((shape) => shape !== "16:9")
-      ? await storeTalkingVideoSitePage(job)
+      ? await store("phone")
       : null;
   const siteDesktopPagePathname =
     settings.siteShots && shapes.includes("16:9")
-      ? await storeTalkingVideoSitePage(job, "desktop")
+      ? await store("desktop")
       : null;
   return {
-    siteShots: sitePagePathname !== null || siteDesktopPagePathname !== null,
-    sitePagePathname,
-    siteDesktopPagePathname,
+    pages: {
+      siteShots: sitePagePathname !== null || siteDesktopPagePathname !== null,
+      sitePagePathname,
+      siteDesktopPagePathname,
+    },
+    miss,
   };
 }
 
+/**
+ * Screenshot the Project's website for a talking video and keep it in the
+ * studio's store. Null when the Project has no website or it gave no picture;
+ * `onMiss` is told why.
+ */
 async function storeTalkingVideoSitePage(
   job: {
     id: string;
@@ -5775,6 +5836,7 @@ async function storeTalkingVideoSitePage(
   },
   device: "phone" | "desktop" = "phone",
   knownWebsiteUrl?: string | null,
+  onMiss?: (miss: CaptureMiss) => void,
 ): Promise<string | null> {
   try {
     const websiteUrl =
@@ -5788,7 +5850,6 @@ async function storeTalkingVideoSitePage(
           )?.websiteUrl;
     if (!websiteUrl) return null;
     const page = await captureTalkingVideoSitePage(websiteUrl, device);
-    if (!page) return null;
     const stored = await studioPut(
       `projects/${job.projectId}/image-studio/${job.id}-site${device === "desktop" ? "-desktop" : ""}.jpg`,
       // biome-ignore lint/plugin/no-double-cast: Existing double cast; repo-conventions.test.mjs keeps the count from growing.
@@ -5807,6 +5868,28 @@ async function storeTalkingVideoSitePage(
     // No browser came free, or no room to unpack one: the instance's
     // condition, retried later, not a site to go without.
     if (error instanceof BrowserBusy || isDiskFull(error)) throw error;
+    const miss = error instanceof SiteShotUnavailable ? error.miss : null;
+    if (miss) onMiss?.(miss);
+    recordCoreWarning(
+      {
+        operation: "video_site_shot",
+        imageJobs: [
+          {
+            id: job.id,
+            siteShot: { device, ...(miss ?? { reason: "not_stored" }) },
+            ...(miss ? {} : { failure: messageSafeErrorFields(error) }),
+          },
+        ],
+      },
+      {
+        message: "A video went without a picture of the brand's website",
+        why:
+          miss && turnedAway(miss)
+            ? "The website turned our browser away: a bot check, or a 403 or 429"
+            : "The page did not load as a usable picture, or could not be stored",
+        fix: "The video shows its own or the Project's saved pictures instead, and fails unpaid when there are none. Read siteShot.reason; for bot_check or refused the owner allows CMOxyzBot on their firewall. Never work around the check.",
+      },
+    );
     return null;
   }
 }

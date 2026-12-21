@@ -30,6 +30,7 @@ const {
   editTalkingVideoMock,
   projectFindUniqueMock,
   captureSitePageMock,
+  listBrandPicturesMock,
   loadEndCardMock,
   fetchQueueResultMock,
   readAssetBytesMock,
@@ -63,6 +64,7 @@ const {
   timeSpokenWordsMock: vi.fn(),
   projectFindUniqueMock: vi.fn(),
   captureSitePageMock: vi.fn(),
+  listBrandPicturesMock: vi.fn(),
   loadEndCardMock: vi.fn(),
   fetchQueueResultMock: vi.fn(),
   readAssetBytesMock: vi.fn(),
@@ -159,6 +161,12 @@ vi.mock("@/lib/image-studio/voiceover-story", async (importOriginal) => ({
   >()),
   directVoiceover: directVoiceoverMock,
 }));
+vi.mock("@/services/cmo-brand-media.service", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/services/cmo-brand-media.service")
+  >()),
+  listCmoBrandPictures: listBrandPicturesMock,
+}));
 vi.mock("@/lib/image-studio/reference-files", () => ({
   requireStudioReferenceFiles: vi.fn(
     async ({ resourceIds }: { resourceIds: string[] }) => resourceIds,
@@ -201,7 +209,7 @@ vi.mock("@/services/image-studio-assets.service", () => ({
 
 import type { MainnetScope } from "@/lib/db/network-scope";
 import { fitVideoPicture } from "@/lib/image-studio/talking-video";
-import { BrowserBusy } from "@/lib/site-capture";
+import { BrowserBusy, SiteShotUnavailable } from "@/lib/site-capture";
 import {
   createShortVideoJob,
   reconcileJob,
@@ -445,6 +453,30 @@ describe("starting a short", () => {
       where: expect.objectContaining({ id: "job-1", status: "PENDING" }),
       data: { submitAttempts: 0, submitLeaseAt: expect.any(Date) },
     });
+  });
+
+  it("fails a short with nothing real to show before any voice, and asks a site that turned us away once", async () => {
+    expectCoreLog("warn", "A video went without a picture");
+    expectCoreLog("warn", "An image generation failed before it was sent");
+    captureSitePageMock.mockRejectedValue(
+      new SiteShotUnavailable({ reason: "bot_check", by: "cloudflare" }),
+    );
+    listBrandPicturesMock.mockResolvedValue([]);
+
+    const out = await createShortVideoJob({
+      ...BASE_INPUT,
+      format: "site_tour" as const,
+      shapes: ["9:16", "16:9"],
+      pictures: { assetIds: [], fileIds: [] },
+    });
+
+    expect(out).toMatchObject({
+      status: "FAILED",
+      failureReason: "site_blocked",
+    });
+    expect(captureSitePageMock).toHaveBeenCalledOnce();
+    expect(speakVoiceoverMock).not.toHaveBeenCalled();
+    expect(submitToQueueMock).not.toHaveBeenCalled();
   });
 
   it("defers a site-only short unpaid when no browser comes free, and recovery sends it once one does", async () => {

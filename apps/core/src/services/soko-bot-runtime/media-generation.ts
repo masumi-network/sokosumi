@@ -12,6 +12,7 @@ import { isEvalWorkspaceNow } from "@/lib/evals/eval-guard";
 import { createCoreLogger, logCoreWarning } from "@/lib/evlog";
 import type { FileActor } from "@/lib/files/actor";
 import { requireProjectAccess } from "@/lib/image-studio/access";
+import { imageJobFailureMessage } from "@/lib/image-studio/failure-reason";
 import {
   DEFAULT_TALKING_VIDEO_VOICE,
   resolveTalkingVideoVoice,
@@ -872,6 +873,11 @@ export async function getStudioJob(
       jobId: job.id,
       status: job.status,
       failureReason: job.failureReason ?? null,
+      // The code alone does not say what the owner can do about it.
+      ...(job.failureReason === "site_blocked" ||
+      job.failureReason === "no_product_pictures"
+        ? { note: imageJobFailureMessage(job.failureReason) }
+        : {}),
       studioUrl: studioLink(input.projectId, job.assetId),
       ...(job.assetId ? { file } : {}),
     };
