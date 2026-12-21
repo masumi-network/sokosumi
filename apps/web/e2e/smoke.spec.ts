@@ -1,5 +1,4 @@
 import { expect, test } from "@playwright/test";
-// probe: exercises Web journeys (changed); removed before review.
 
 test.use({ screenshot: "on" });
 
