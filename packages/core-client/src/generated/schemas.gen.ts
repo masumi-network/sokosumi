@@ -90424,7 +90424,7 @@ export const CmoAdBudgetRequestSchema = {
         currency: {
             type: 'string',
             pattern: '^[A-Za-z]{3}$',
-            description: 'Ignored: the managed ad budget is always US dollars. A Meta ad account has its own budget.'
+            description: 'Optional, and only USD: the managed ad budget is always US dollars. A Meta ad account has its own budget.'
         }
     },
     required: [

@@ -21292,7 +21292,7 @@ export type CmoAdBudgetStarted = {
 export type CmoAdBudgetRequest = {
     monthly: number;
     /**
-     * Ignored: the managed ad budget is always US dollars. A Meta ad account has its own budget.
+     * Optional, and only USD: the managed ad budget is always US dollars. A Meta ad account has its own budget.
      */
     currency?: string;
 };

@@ -448,10 +448,17 @@ export function withoutUnaskedAds<T extends MarketingStrategyPlan>(
 ): T {
   const ads = plan.ads;
   const authorized = options.freshlyAuthorized ?? Boolean(ads?.setByOwner);
-  if (authorized && ads && ads.monthly > 0) return plan;
   // Meta ads the owner pays for from their own Meta budget are theirs
   // already: the Yes this waits for is about the managed budget.
   const metaPaid = hasMetaBudget(plan);
+  // That Yes pays for Google alone: Meta ads with no Meta budget go.
+  if (authorized && ads && ads.monthly > 0)
+    return metaPaid
+      ? plan
+      : withoutAdChannels(
+          plan,
+          (channel) => channel.toLowerCase() === "meta_ads",
+        );
   const isAd = (channel: string) => {
     const key = channel.toLowerCase();
     return AD_CHANNELS.has(key) && !(metaPaid && key === "meta_ads");
@@ -517,6 +524,19 @@ export function withoutUnaskedAds<T extends MarketingStrategyPlan>(
           },
         }
       : {}),
+    ...withoutAdChannels(
+      { channels: plan.channels, calendar: plan.calendar, funnel: plan.funnel },
+      isAd,
+    ),
+  };
+}
+
+/** The plan with these ad channels gone from channels, calendar and funnel. */
+function withoutAdChannels<
+  T extends Pick<MarketingStrategyPlan, "channels" | "calendar" | "funnel">,
+>(plan: T, isAd: (channel: string) => boolean): T {
+  return {
+    ...plan,
     channels: plan.channels.filter((channel) => !isAd(channel.channel)),
     calendar: plan.calendar.map((entry) =>
       isAd(entry.channel) && entry.status !== "skipped"

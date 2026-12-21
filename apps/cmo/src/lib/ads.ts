@@ -47,3 +47,26 @@ export const campaignStatus: Record<AdCampaign["status"], string> = {
   ENDED: "Ended",
   OTHER: "Check with provider",
 };
+
+/**
+ * The currencies Meta bills in whole units. Core's `metaFractionDigits`
+ * checks a budget against the same list, so keep the two in step.
+ */
+const META_WHOLE_UNIT_CURRENCIES = new Set([
+  "CLP",
+  "COP",
+  "CRC",
+  "HUF",
+  "ISK",
+  "IDR",
+  "JPY",
+  "KRW",
+  "PYG",
+  "TWD",
+  "VND",
+]);
+
+/** The smallest daily budget step Meta takes in a currency: 1 or 0.01. */
+export function metaBudgetStep(currency: string): number {
+  return META_WHOLE_UNIT_CURRENCIES.has(currency.toUpperCase()) ? 1 : 0.01;
+}

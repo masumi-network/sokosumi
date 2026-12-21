@@ -8350,7 +8350,7 @@ export const regenerateCmoCalendarEntryVisualForProject = <ThrowOnError extends 
 });
 
 /**
- * The owner's monthly ad budget. Stored as theirs (Cuso keeps it), then Cuso re-plans the ads around it; while he is busy with the strategy it waits and he plans it when that turn ends. Zero leaves paid ads out; when the plan already has none, only the answer is kept, with no re-plan.
+ * The owner's monthly budget for fully managed (Google) ads, in US dollars; their own Meta ad account has a budget of its own. Stored as theirs (Cuso keeps it), then Cuso re-plans the ads around it; while he is busy with the strategy it waits and he plans it when that turn ends. Zero leaves paid ads out; when the plan already has none, only the answer is kept, with no re-plan.
  */
 export const setCmoAdBudgetForProject = <ThrowOnError extends boolean = false>(options: Options<SetCmoAdBudgetForProjectData, ThrowOnError>): RequestResult<SetCmoAdBudgetForProjectResponses, SetCmoAdBudgetForProjectErrors, ThrowOnError> => (options.client ?? client).post<SetCmoAdBudgetForProjectResponses, SetCmoAdBudgetForProjectErrors, ThrowOnError>({
     responseTransformer: setCmoAdBudgetForProjectResponseTransformer,

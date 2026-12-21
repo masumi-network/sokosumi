@@ -8546,7 +8546,8 @@ button.week-more {
 
   /* Beside the docked chat a day can be narrower than its date chip. The
      date shrinks, today is the underline the phone uses, and the empty-day
-     note cuts off inside the cell. */
+     note hides but keeps its line: cut off it read as "N…", which says
+     nothing. The date's label and the open day still name it. */
   @container (max-width: 72px) {
     .week .week-day .week-date b {
       padding-inline: 1px;
@@ -8564,11 +8565,11 @@ button.week-more {
       text-underline-offset: 3px;
     }
 
-    .week-none,
-    .week-generating {
+    .week-day .week-none,
+    .week-day .week-generating {
       overflow: hidden;
-      text-overflow: ellipsis;
       white-space: nowrap;
+      visibility: hidden;
     }
   }
 }

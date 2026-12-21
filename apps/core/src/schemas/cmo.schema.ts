@@ -350,9 +350,13 @@ export const cmoAdBudgetRequestSchema = z
       .string()
       .trim()
       .regex(/^[A-Za-z]{3}$/)
+      .refine((currency) => currency.toUpperCase() === "USD", {
+        message:
+          "The managed ad budget is in US dollars. Reload CMO and set it again.",
+      })
       .optional()
       .describe(
-        "Ignored: the managed ad budget is always US dollars. A Meta ad account has its own budget.",
+        "Optional, and only USD: the managed ad budget is always US dollars. A Meta ad account has its own budget.",
       ),
   })
   .openapi("CmoAdBudgetRequest");
