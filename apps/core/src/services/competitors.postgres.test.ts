@@ -670,9 +670,12 @@ describe.skipIf(!enabled)("weekly competitor check (PostgreSQL)", () => {
     const paid = new Date("2026-11-18T20:59:00Z");
     await keepCusoFirstCompetitorCheck(cuso, paid);
     const due = paid.getTime() + FIRST_WATCH_DELAY_MS;
+    await keepCusoFirstCompetitorCheck(cuso, new Date(due - 600_000));
+    expect(readers.startCmoTurn).not.toHaveBeenCalled();
+    // The mocked turn never starts, so each sync in the window tries again.
     await keepCusoFirstCompetitorCheck(cuso, new Date(due + 600_000));
     await keepCusoFirstCompetitorCheck(cuso, new Date(due + 3_000_000));
-    expect(readers.startCmoTurn).toHaveBeenCalledTimes(1);
+    expect(readers.startCmoTurn).toHaveBeenCalledTimes(2);
     readers.startCmoTurn.mockClear();
     await keepCusoFirstCompetitorCheck(cuso, new Date(due + 4_200_000));
     expect(readers.startCmoTurn).not.toHaveBeenCalled();
