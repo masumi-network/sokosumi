@@ -638,10 +638,6 @@ it("skips checkout and opens Launch when approving strategy on an already-subscr
 
 it("goes from an approved strategy straight to Subscribe, with no Ad spending step", async () => {
   const overview = withAds(draft({ onboardingStep: "strategy" }));
-  const managedGoogleAds = vi.fn(async () => ({
-    state: { status: "new" as const, tracking: false, monthlyCapCents: null },
-    error: null,
-  }));
   const startPlanCheckout = vi.fn(async () => ({ url: null, error: null }));
   await act(async () =>
     root.render(
@@ -651,7 +647,6 @@ it("goes from an approved strategy straight to Subscribe, with no Ad spending st
         plans={cmoPlans}
         actions={actionsFor(overview, {
           approveStrategy: async () => withAds(unpaid()),
-          managedGoogleAds,
           startPlanCheckout,
         })}
       />,
@@ -662,7 +657,6 @@ it("goes from an approved strategy straight to Subscribe, with no Ad spending st
   );
   await press("Approve strategy");
   expect(currentStep()).toContain("Subscribe");
-  expect(managedGoogleAds).not.toHaveBeenCalled();
   expect(startPlanCheckout).not.toHaveBeenCalled();
 });
 
@@ -677,229 +671,73 @@ const noAds = (overview: CmoOverview): CmoOverview => ({
     : null,
 });
 
-it("offers no Google Ads on Launch when the founder said no to ads", async () => {
-  const managedGoogleAds = vi.fn();
+const buttonNames = () =>
+  [...container.querySelectorAll("button")].map((button) =>
+    button.textContent?.trim(),
+  );
+
+it("offers no ad accounts on Launch when the founder said no to ads", async () => {
   const launch = noAds(paid());
   await act(async () =>
     root.render(
       <OnboardingFlow
         overview={launch}
         messages={[]}
-        actions={actionsFor(launch, { managedGoogleAds })}
+        actions={actionsFor(launch)}
       />,
     ),
   );
   expect(currentStep()).toContain("Launch");
-  expect(
-    [...container.querySelectorAll("button")].some(
-      (button) => button.textContent?.trim() === "Google Ads",
-    ),
-  ).toBe(false);
+  expect(text()).not.toContain("Google Ads");
   expect(text()).not.toContain("Facebook & Instagram ads");
-  expect(managedGoogleAds).not.toHaveBeenCalled();
 });
 
-it("offers no marketing budget at Subscribe when the founder said no to ads", async () => {
-  const managedGoogleAds = vi.fn();
-  const checkout = noAds(unpaid({ viewerCanApprove: true }));
-  await act(async () =>
-    root.render(
-      <OnboardingFlow
-        overview={checkout}
-        messages={[]}
-        plans={cmoPlans.map((p) =>
-          p.interval === "month" ? { ...p, maxAdBudgetCents: 250000 } : p,
-        )}
-        actions={actionsFor(checkout, { managedGoogleAds })}
-      />,
-    ),
-  );
-  expect(currentStep()).toContain("Subscribe");
-  expect(container.querySelector('[name="marketingBudget"]')).toBeNull();
-  expect(managedGoogleAds).not.toHaveBeenCalled();
-});
-
-it("sets up Google Ads on Launch itself without opening OAuth, while Meta still connects", async () => {
-  const overview = withAds(paid());
+it("leaves Google Ads to the app after a yes to ads, while Meta still connects on Launch", async () => {
+  const overview = withAds(paid({ viewerCanApprove: true }));
   const connectAds = vi.fn(async () => ({ url: null, error: null }));
-  const managedGoogleAds = vi.fn(async () => ({
-    state: {
-      status: "email" as const,
-      tracking: false,
-      monthlyCapCents: 20000,
-      email: "owner@example.org",
-    },
-    error: null,
-  }));
   await act(async () =>
     root.render(
       <OnboardingFlow
         overview={overview}
         messages={[]}
-        actions={actionsFor(overview, { connectAds, managedGoogleAds })}
+        actions={actionsFor(overview, { connectAds })}
       />,
     ),
   );
-  await press("Google Ads");
   expect(currentStep()).toContain("Launch");
-  expect(container.querySelector(".ob-launch .managed-google")).toBeTruthy();
-  expect(text()).toContain("owner@example.org");
-  expect(text()).not.toContain("Zernio");
-  expect(connectAds).not.toHaveBeenCalled();
-  await press("Done");
-  expect(container.querySelector(".managed-google")).toBeNull();
+  expect(buttonNames().some((name) => name?.startsWith("Google Ads"))).toBe(
+    false,
+  );
   await press("Facebook & Instagram ads");
   expect(connectAds).toHaveBeenCalledWith("meta_ads", "onboarding");
 });
 
-/** Subscribe for an owner who said yes to ads and may add a marketing budget of up to $2,500. */
-async function subscribeWithBudget(
-  patch: Partial<CmoOverview> = {},
-  startPlanCheckout: OnboardingActions["startPlanCheckout"] = async () => ({
-    url: null,
+it("sells only the plan at Subscribe, even after a yes to ads", async () => {
+  const startPlanCheckout = vi.fn(async () => ({
+    url: "https://polar.sh/checkout/plan",
     error: null,
-  }),
-) {
-  const overview = withAds(unpaid({ viewerCanApprove: true, ...patch }));
-  const plans = cmoPlans.map((p) =>
-    p.interval === "month" ? { ...p, maxAdBudgetCents: 250000 } : p,
-  );
+  }));
+  const overview = withAds(unpaid({ viewerCanApprove: true }));
   await act(async () =>
     root.render(
       <OnboardingFlow
         overview={overview}
         messages={[]}
-        plans={plans}
-        actions={actionsFor(overview, {
-          startPlanCheckout,
-          managedGoogleAds: vi.fn(),
-        })}
+        plans={cmoPlans.map((plan) =>
+          plan.interval === "month"
+            ? { ...plan, maxAdBudgetCents: 250000 }
+            : plan,
+        )}
+        actions={actionsFor(overview, { startPlanCheckout })}
       />,
     ),
   );
-}
-const addOn = () => {
-  const box = container.querySelector<HTMLInputElement>(
-    '[name="marketingBudget"]',
-  );
-  if (!box) throw new Error("Missing marketing budget add-on");
-  return box;
-};
-const tick = () => act(async () => addOn().click());
-const amount = () =>
-  container.querySelector<HTMLInputElement>('[name="monthlyAdBudget"]');
-const fill = (value: string) =>
-  act(async () => {
-    // Asked for each time: switching the billing period remounts the field.
-    const input = amount();
-    if (!input) throw new Error("Missing marketing budget amount");
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value",
-    )?.set?.call(input, value);
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-const start = () =>
-  container.querySelector<HTMLButtonElement>(".ob-start button");
-
-it("charges only the explicitly selected monthly ad budget with the plan", async () => {
-  const startPlanCheckout = vi.fn(async () => ({
-    url: "https://polar.sh/checkout/combined",
-    error: null,
-  }));
-  await subscribeWithBudget({}, startPlanCheckout);
-  await press("Growth");
-  // The plan alone until the add-on is ticked: no amount to fill or clear.
-  expect(addOn().checked).toBe(false);
-  expect(amount()).toBeNull();
-  expect(container.querySelector(".ob-ad-budget")?.textContent).toContain(
-    "Optional",
-  );
-  expect(start()?.textContent).toContain("Start Growth for $500 a month");
-  await tick();
-  expect(amount()?.value).toBe("");
-  // Ticked with no amount is still the plan alone.
-  expect(start()?.disabled).toBe(false);
-  expect(start()?.textContent).toContain("Start Growth for $500 a month");
-  await fill("2501");
-  expect(start()?.disabled).toBe(true);
-  // The blocked button and the field both say what to fix.
-  expect(start()?.textContent).toBe("Check the marketing budget above");
-  expect(amount()?.getAttribute("aria-invalid")).toBe("true");
-  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-    "Enter a whole dollar amount from $1 to $2,500",
-  );
-  // Removing the add-on drops the refused amount with its error.
-  await tick();
-  expect(amount()).toBeNull();
-  expect(container.querySelector('[role="alert"]')).toBeNull();
-  expect(start()?.disabled).toBe(false);
-  expect(start()?.textContent).toContain("Start Growth for $500 a month");
-  await tick();
-  expect(amount()?.value).toBe("");
-  await fill("42.5");
-  expect(start()?.disabled).toBe(true);
-  await fill("2500");
-  expect(amount()?.getAttribute("aria-invalid")).toBe("false");
-  expect(text()).toContain("$3,000 before tax");
-  expect(container.querySelector(".ad-total")?.textContent).toContain(
-    "Marketing budget$2,500",
-  );
-  expect(text()).not.toContain("Google Ads credits");
-  await tick();
-  expect(container.querySelector(".ad-total")).toBeNull();
-  expect(start()?.textContent).toContain("Start Growth for $500 a month");
-  await tick();
-  await fill("375");
-  // Yearly sells no marketing budget: it says so and drops the amount.
+  expect(currentStep()).toContain("Subscribe");
+  expect(text().toLowerCase()).not.toContain("marketing budget");
+  expect(container.querySelector(".ob-checkout input")).toBeNull();
   await press("Yearly");
-  expect(container.querySelector('[name="marketingBudget"]')).toBeNull();
-  expect(amount()).toBeNull();
-  expect(text()).toContain("available with monthly billing only");
+  expect(text().toLowerCase()).not.toContain("marketing budget");
   await press("Monthly");
-  expect(addOn().checked).toBe(false);
-  expect(start()?.textContent).toContain("Start Growth for $500 a month");
-  await tick();
-  expect(amount()?.value).toBe("");
-  await fill("375");
-  expect(text()).toContain("$875 before tax");
-  expect(container.querySelector(".ob-selection")?.textContent).toContain(
-    "$875 today",
-  );
-  expect(container.querySelector(".ob-ad-budget .ad-total")).toBeNull();
-  expect(
-    container.querySelector(".ob-ad-budget + .ob-order-summary .ad-total"),
-  ).toBeTruthy();
-  expect(text()).toContain("Unused money rolls over");
-  expect(text()).toContain("refill your budget to $375");
-  expect(start()?.textContent).toContain("Start Growth for $875 today");
-  await press("Start Growth");
-  expect(startPlanCheckout).toHaveBeenCalledWith("month", "growth", 37500);
-});
-
-it("starts the plan alone when the marketing budget is never added", async () => {
-  const startPlanCheckout = vi.fn(async () => ({
-    url: "https://polar.sh/checkout/plan",
-    error: null,
-  }));
-  await subscribeWithBudget({}, startPlanCheckout);
-  await press("Start Growth");
+  await press("Start Growth for $500 a month");
   expect(startPlanCheckout).toHaveBeenCalledWith("month", "growth");
-});
-
-it("gives the free first month back when the marketing budget is removed", async () => {
-  await subscribeWithBudget({ billing: cmoBilling({ vipFreeMonth: true }) });
-  const about = () =>
-    container.querySelector(".ob-ad-budget-about")?.textContent;
-  expect(about()).toContain("replaces your free first month");
-  expect(start()?.textContent).toContain("Start Growth for $0 today");
-  await tick();
-  await fill("375");
-  expect(container.querySelector(".ob-vip-banner")).toBeNull();
-  expect(text()).toContain("Your free first month no longer applies");
-  expect(start()?.textContent).toContain("Start Growth for $875 today");
-  await tick();
-  expect(container.querySelector(".ob-vip-banner")).not.toBeNull();
-  expect(text()).not.toContain("no longer applies");
-  expect(start()?.textContent).toContain("Start Growth for $0 today");
 });

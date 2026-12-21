@@ -95,7 +95,6 @@ export interface OnboardingConnectActions {
     audit?: "both" | "search_console",
   ) => Promise<{ url: string | null; error: string | null }>;
   connectAds: AdActions["connectAds"];
-  managedGoogleAds?: AdActions["managedGoogleAds"];
 }
 
 /** Pay for a CMO plan, the last step of hiring. */
@@ -105,7 +104,6 @@ export interface OnboardingCheckoutActions {
     interval: CmoSubscriptionPlan["interval"],
     /** The plan Polar opens on; without one, the cheapest. */
     tier?: string,
-    adBudgetCents?: number,
   ) => Promise<{ url: string | null; error: string | null }>;
 }
 

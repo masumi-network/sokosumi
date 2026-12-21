@@ -43,8 +43,6 @@ const STATUS = {
 interface Props {
   overview: CmoOverview;
   managedGoogleAds?: ManagedGoogleAds;
-  /** On Launch: a button closes the setup again. */
-  onboarding?: { onContinue: () => void };
   /**
    * On the Ads page the strategy takes its monthly budget for fully managed
    * ads from the spending limit, so one field sets both. `card` is the
@@ -60,12 +58,7 @@ interface Props {
   };
 }
 
-export function ManagedGoogle({
-  overview,
-  managedGoogleAds,
-  onboarding,
-  budget,
-}: Props) {
+export function ManagedGoogle({ overview, managedGoogleAds, budget }: Props) {
   if (!overview.viewerCanApprove || !managedGoogleAds)
     return budget?.card ?? null;
   return (
@@ -73,7 +66,6 @@ export function ManagedGoogle({
       key={overview.projectId}
       overview={overview}
       managedGoogleAds={managedGoogleAds}
-      onboarding={onboarding}
       budget={budget}
     />
   );
@@ -82,7 +74,6 @@ export function ManagedGoogle({
 function ManagedSetup({
   overview,
   managedGoogleAds,
-  onboarding,
   budget,
 }: Props & { managedGoogleAds: ManagedGoogleAds }) {
   const limitHint = useId();
@@ -225,10 +216,8 @@ function ManagedSetup({
       >
         <div className="managed-google-head">
           <div>
-            {onboarding ? null : (
-              <span className="budget-kicker">We run and pay</span>
-            )}
-            <h2>{onboarding ? "Google Ads" : "Fully managed advertising"}</h2>
+            <span className="budget-kicker">We run and pay</span>
+            <h2>Fully managed advertising</h2>
           </div>
           {!loading && (!fresh || error) ? (
             <button
@@ -247,12 +236,10 @@ function ManagedSetup({
             </button>
           ) : null}
         </div>
-        {onboarding ? null : (
-          <p className="muted">
-            Google Ads on an account we open and pay for. You fund it from your
-            balance. Always in US dollars.
-          </p>
-        )}
+        <p className="muted">
+          Google Ads on an account we open and pay for. You fund it from your
+          balance. Always in US dollars.
+        </p>
         {loading ? (
           <p role="status">Checking your account…</p>
         ) : !state ? (
@@ -269,7 +256,7 @@ function ManagedSetup({
                 {state.message || STATUS[state.status]}
               </p>
             ) : null}
-            {fresh && !onboarding && !applying ? (
+            {fresh && !applying ? (
               <p className="note">
                 Ads in a previous Google account may still be running. Check
                 them in Google Ads before launching replacements.
@@ -284,7 +271,7 @@ function ManagedSetup({
               </p>
             ) : null}
             {oneBudget ? budget?.status : null}
-            {!onboarding && !suggested && (showSettings || canFund) ? (
+            {!suggested && (showSettings || canFund) ? (
               <p className="note">
                 {oneBudget
                   ? "Before launching, set your monthly budget and approve the updated strategy."
@@ -339,11 +326,7 @@ function ManagedSetup({
                 </p>
                 <div className="ads-actions">
                   <SubmitButton className="button">
-                    {fresh
-                      ? onboarding
-                        ? "Continue to setup"
-                        : "Set up Google ads"
-                      : "Save settings"}
+                    {fresh ? "Set up Google ads" : "Save settings"}
                   </SubmitButton>
                   {editing ? (
                     <button
@@ -400,7 +383,7 @@ function ManagedSetup({
                 ) : null}
               </>
             )}
-            {state.renewal && !onboarding ? (
+            {state.renewal ? (
               <AdRenewal
                 key={state.renewal.nextCents}
                 renewal={state.renewal}
@@ -426,20 +409,6 @@ function ManagedSetup({
           </p>
         ) : null}
         {notice ? <p role="status">{notice}</p> : null}
-        <div className="ads-actions">
-          {onboarding ? (
-            <button
-              type="button"
-              className="button button-ghost"
-              disabled={pending}
-              onClick={onboarding.onContinue}
-            >
-              {!state || (state.status === "new" && !applying)
-                ? "Skip ads for now"
-                : "Done"}
-            </button>
-          ) : null}
-        </div>
       </section>
       {!loading && !oneBudget ? budget?.card : null}
     </>

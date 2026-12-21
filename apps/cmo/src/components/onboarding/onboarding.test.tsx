@@ -1180,7 +1180,6 @@ describe("Launch", () => {
     renderToStaticMarkup(
       <LaunchStep
         overview={value}
-        managedGoogleAds={async () => ({ state: null, error: null })}
         onConnect={async () => ({ url: null, error: null })}
         onConnectAds={async () => ({ url: null, error: null })}
         onGoToday={() => {}}
@@ -1215,17 +1214,16 @@ describe("Launch", () => {
     expect(ads?.optional).toBeUndefined();
   });
 
-  it("offers every channel CMO can connect beyond the plan's networks, and leaves the newsletter out", () => {
+  it("offers every channel CMO can connect beyond the plan's networks, and leaves the newsletter and Google Ads to the app", () => {
     // The plan's ads and Cuso's proposals first, then every other network.
     expect(optionalChannels(approved()).map((channel) => channel.key)).toEqual([
       "meta_ads",
-      "google_ads",
       "instagram",
       "facebook",
       "youtube",
     ]);
     const html = render(approved());
-    for (const name of ["Facebook", "YouTube", "Google Ads"])
+    for (const name of ["Facebook", "YouTube"])
       expect(html).toMatch(new RegExp(`button-small[^>]*>${name}[,<]`));
     expect(html).not.toContain("TikTok");
   });
@@ -1298,7 +1296,7 @@ describe("Launch", () => {
     // Either network unlocks Launch, so neither row claims to be needed.
     expect(html).not.toContain("Needed to start");
     // The chips say what each would add.
-    expect(html).toContain("Google Ads, +4 ads");
+    expect(html).not.toContain("Google Ads");
     expect(html).toContain("Instagram, +4 posts");
     expect(html).toContain("Facebook &amp; Instagram ads, +1 ad");
     // Ads are an add-later chip, not a row.
