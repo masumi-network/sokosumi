@@ -824,6 +824,78 @@ describe("WorkspaceCalendar", () => {
     expect(heading()).toBe(expected);
   });
 
+  describe("the picked day", () => {
+    const marked = () =>
+      Array.from(
+        document.querySelectorAll('[data-head] button[aria-pressed="true"]'),
+      ).map((node) => node.textContent);
+    const miniDay = (name: string) =>
+      screen.getAllByRole("button", { name })[0]!;
+
+    it("is marked in the week and follows a mini-calendar pick", async () => {
+      renderCalendar("?view=week&timezone=UTC&date=2026-12-01");
+      expect(marked()).toEqual(["1"]);
+      fireEvent.click(miniDay("3"));
+      await waitFor(() => expect(marked()).toEqual(["3"]));
+    });
+
+    it("is not marked again in Day view, which shows only that day", () => {
+      renderCalendar("?view=day&timezone=UTC&date=2026-12-01");
+      expect(marked()).toEqual([]);
+      expect(document.querySelector("[data-head] button[aria-pressed]")).toBe(
+        null,
+      );
+    });
+
+    it("keeps today's fill when today is the picked day", () => {
+      renderCalendar("?view=week&timezone=UTC&date=2026-11-30");
+      const today = document.querySelector<HTMLElement>(
+        '[data-head] button[aria-pressed="true"]',
+      )!;
+      expect(today).toHaveTextContent("30");
+      expect(today).toHaveClass("bg-primary", "ring-foreground");
+    });
+
+    it("dims the grid and holds back the empty message while the week loads", async () => {
+      renderCalendar("?view=week&timezone=UTC&date=2026-12-01", {
+        items: [],
+      });
+      const root = screen.getByTestId("workspace-calendar");
+      // The test adapter settles a URL update at once, so watch for the busy flash.
+      const busyFrames: boolean[] = [];
+      const watch = new MutationObserver(() => {
+        if (root.querySelector('[aria-busy="true"]'))
+          busyFrames.push(!!screen.queryByText("empty.nothingComing"));
+      });
+      watch.observe(root, {
+        attributes: true,
+        attributeFilter: ["aria-busy"],
+        subtree: true,
+      });
+      expect(screen.getByText("empty.nothingComing")).toBeInTheDocument();
+      fireEvent.click(miniDay("10"));
+      await waitFor(() => expect(marked()).toEqual(["10"]));
+      await waitFor(() =>
+        expect(root.querySelector('[aria-busy="true"]')).toBeNull(),
+      );
+      watch.disconnect();
+      expect(busyFrames.length).toBeGreaterThan(0);
+      expect(busyFrames.every((empty) => !empty)).toBe(true);
+      expect(screen.getByText("empty.nothingComing")).toBeInTheDocument();
+    });
+
+    it("does not dim the grid when the date shown is picked again", () => {
+      renderCalendar("?view=week&timezone=UTC&date=2026-12-01", {
+        items: [],
+      });
+      fireEvent.click(miniDay("1"));
+      expect(screen.getByText("empty.nothingComing")).toBeInTheDocument();
+      expect(
+        screen.getByTestId("workspace-calendar").querySelector("[aria-busy]"),
+      ).toHaveAttribute("aria-busy", "false");
+    });
+  });
+
   it("shows both years of a phone's range across New Year", () => {
     isMobileMock.mockReturnValue(true);
     renderCalendar("?view=week&timezone=UTC&date=2026-12-30");
