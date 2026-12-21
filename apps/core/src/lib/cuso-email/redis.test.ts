@@ -22,9 +22,6 @@ function fakeClient(): Record<string, unknown> {
   return {
     status: "ready",
     get: vi.fn(async (key: string) => m.store.get(key) ?? null),
-    mget: vi.fn(async (...keys: string[]) =>
-      keys.map((key) => m.store.get(key) ?? null),
-    ),
     set: vi.fn(async (key: string, value: string, ...args: unknown[]) => {
       if (args.includes("NX") && m.store.has(key)) return null;
       m.store.set(key, value);
@@ -32,9 +29,19 @@ function fakeClient(): Record<string, unknown> {
     }),
     del: vi.fn(async (key: string) => (m.store.delete(key) ? 1 : 0)),
     eval: vi.fn(
-      async (_script: string, _keys: number, key: string, once: string) => {
+      async (
+        _script: string,
+        _keys: number,
+        key: string,
+        once: string,
+        _window: number,
+        _done: number,
+        cap?: number,
+      ) => {
         const seen = m.store.get(once);
         if (seen) return Number(seen);
+        if (cap !== undefined && Number(m.store.get(key) ?? 0) >= cap)
+          return cap + 1;
         const count = Number(m.store.get(key) ?? 0) + 1;
         m.store.set(key, String(count));
         m.store.set(once, String(count));

@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   claimDelivery: vi.fn(),
   finishDelivery: vi.fn(),
   releaseDelivery: vi.fn(),
+  invalidate: vi.fn(),
   counts: new Map<string, Set<string>>(),
   redisDown: false,
   windowCount: 0,
@@ -80,7 +81,7 @@ vi.mock("@/lib/redis-rate-limit", () => ({
   },
 }));
 vi.mock("@/lib/mailbox/cache", () => ({
-  invalidateMailboxThreadCaches: vi.fn(async () => {}),
+  invalidateMailboxThreadCaches: mocks.invalidate,
 }));
 vi.mock("@/lib/evlog", () => ({
   recordCoreWarning: (...args: unknown[]) => mocks.warnings.push(args),
@@ -140,6 +141,7 @@ beforeEach(() => {
   mocks.claimDelivery.mockResolvedValue("claimed");
   mocks.finishDelivery.mockResolvedValue(undefined);
   mocks.releaseDelivery.mockResolvedValue(undefined);
+  mocks.invalidate.mockResolvedValue(undefined);
   mocks.lockUpdateMany.mockResolvedValue({ count: 1 });
   mocks.createMany.mockResolvedValue({ count: 1 });
   mocks.upgradeMany.mockResolvedValue({ count: 0 });
@@ -187,6 +189,19 @@ describe("Mailbox webhook routing", () => {
   it("throws only for Postgres, so the route answers 503", async () => {
     mocks.mailboxFindUnique.mockRejectedValue(new Error("connection refused"));
     await expect(dispatchMailboxInboundEmail(event())).rejects.toThrow();
+  });
+
+  it.each([
+    ["claim", () => mocks.claimDelivery.mockRejectedValue(new Error("down"))],
+    ["finish", () => mocks.finishDelivery.mockRejectedValue(new Error("down"))],
+    [
+      "invalidation",
+      () => mocks.invalidate.mockRejectedValue(new Error("down")),
+    ],
+  ])("still records when the Redis %s fails", async (_step, arrange) => {
+    arrange();
+    expect(await dispatchMailboxInboundEmail(event())).toBe("recorded");
+    expect(writtenCheck()).toBe("verified");
   });
 
   it("leaves a retry to Resend while another attempt of the delivery runs", async () => {
@@ -332,6 +347,8 @@ describe("Mailbox limits and the Resend budget", () => {
   it.each([
     ["malformed", "not an address"],
     ["multi-address", "a@x.test, b@y.test"],
+    ["extra unquoted address", "a@x.test <b@y.test>"],
+    ["path after the domain", "alice@customer.test/other"],
   ])(
     "counts a %s From in invalid-sender and never verifies it",
     async (_case, from) => {

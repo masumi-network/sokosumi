@@ -4,6 +4,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { getFormatter, getTranslations } from "next-intl/server";
+import { Badge } from "@/components/ui/badge";
 import {
   HOLDER_CLASS,
   HOLDER_ITEM_CLASS,
@@ -11,7 +12,6 @@ import {
 } from "@/components/ui/holder-surface";
 import { mailboxService } from "@/lib/services/mailbox.service";
 import { cn } from "@/lib/utils";
-import { SenderCheckBadge } from "../sender-check-badge";
 
 // Wait for the gate and the roster before rendering (ADR 0098).
 export const instant = false;
@@ -47,9 +47,6 @@ export default async function MailboxPage({
   // Gone, another Workspace's or off the roster: drop it (spec, UI).
   if (!mailbox || !page) redirect("/mailboxes");
 
-  const people = page.threads.filter((thread) => !thread.automated);
-  const automated = page.threads.filter((thread) => thread.automated);
-
   return (
     <>
       <div className="flex flex-col gap-1">
@@ -67,24 +64,12 @@ export default async function MailboxPage({
       {page.threads.length === 0 ? (
         <p className="text-muted-foreground text-sm">{t("threadsEmpty")}</p>
       ) : (
-        <>
-          {people.length > 0 ? (
-            <ThreadList mailboxId={id} threads={people} t={t} format={format} />
-          ) : null}
-          {automated.length > 0 ? (
-            <details className="flex flex-col gap-2">
-              <summary className="text-muted-foreground cursor-pointer text-sm">
-                {t("automated", { count: automated.length })}
-              </summary>
-              <ThreadList
-                mailboxId={id}
-                threads={automated}
-                t={t}
-                format={format}
-              />
-            </details>
-          ) : null}
-        </>
+        <ThreadList
+          mailboxId={id}
+          threads={page.threads}
+          t={t}
+          format={format}
+        />
       )}
       <nav className="flex gap-4 text-sm">
         {cursor ? (
@@ -129,10 +114,10 @@ function ThreadList({
           >
             <span className="flex min-w-0 items-center gap-2">
               <span className="min-w-0 truncate text-sm">{thread.from}</span>
-              <SenderCheckBadge
-                check={thread.senderCheck}
-                label={t(`senderCheck.${thread.senderCheck}`)}
-              />
+              {/* No sender mark in the list: the summary names no email (spec T3). */}
+              {thread.caution ? (
+                <Badge variant="outline">{t("caution")}</Badge>
+              ) : null}
               <time
                 dateTime={thread.receivedAt}
                 className="text-muted-foreground ms-auto shrink-0 text-xs"

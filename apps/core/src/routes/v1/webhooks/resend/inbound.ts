@@ -124,7 +124,7 @@ app.openapi(route, async (c) => {
   // reaches a Mailbox.
   if (!env.CUSO_EMAIL_INBOX_ID || data.inbox_id !== env.CUSO_EMAIL_INBOX_ID) {
     // Only a Postgres failure gets here as an error; Resend retries it.
-    const outcome = await dispatchMailboxInboundEmail({
+    await dispatchMailboxInboundEmail({
       inboxId: data.inbox_id,
       threadId: data.thread_id,
       emailId: data.email_id,
@@ -143,7 +143,6 @@ app.openapi(route, async (c) => {
       );
       return retryLater();
     });
-    if (outcome === "running") retryLater();
     return ok(c, { received: true });
   }
   const config = cusoEmailConfig(env);

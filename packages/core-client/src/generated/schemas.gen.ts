@@ -30700,19 +30700,9 @@ export const MailboxThreadSummarySchema = {
         emailCount: {
             type: 'integer'
         },
-        senderCheck: {
-            type: 'string',
-            enum: [
-                'verified',
-                'unverified',
-                'mismatch',
-                'unchecked'
-            ],
-            description: 'verified: aligned DKIM signed exactly this From address. mismatch: DKIM signed another address. unverified: DKIM failed or the From is not one address. unchecked: Core did not check it.'
-        },
-        automated: {
+        caution: {
             type: 'boolean',
-            description: 'Every inbound email is auto-reply, bulk mail or a machine sender; fold it away.'
+            description: 'Some recorded inbound email of the thread failed its sender check (mismatch or unverified). The list never marks a sender verified; the thread view marks each email.'
         }
     },
     required: [
@@ -30721,8 +30711,7 @@ export const MailboxThreadSummarySchema = {
         'from',
         'receivedAt',
         'emailCount',
-        'senderCheck',
-        'automated'
+        'caution'
     ]
 } as const;
 

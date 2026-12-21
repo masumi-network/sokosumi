@@ -18573,7 +18573,7 @@
       "newestThreads": "Neueste Verläufe",
       "backToMailboxes": "Alle Postfächer",
       "backToThreads": "Alle Verläufe",
-      "automated": "Automatische E-Mails ({count})",
+      "caution": "Absenderprüfung in diesem Verlauf fehlgeschlagen",
       "emailCount": "{count, plural, one {# E-Mail} other {# E-Mails}}",
       "noSubject": "(kein Betreff)",
       "from": "Von",

@@ -16,7 +16,7 @@ const route = createRoute({
   path: "/{id}/threads",
   tags: ["Mailboxes"],
   description:
-    "One page of a Mailbox's threads, newest first. A thread's sender check is the worst check of its inbound emails, given only when Core recorded every email the page counts and none after the page was read; otherwise unchecked. Roster members only; anything else is 404. The first page is cached for a minute and refreshed in the background; 429 with Retry-After when the Mailbox share of Resend is busy, 503 when Resend fails a read nothing cached can answer.",
+    "One page of a Mailbox's threads, newest first. No thread carries a sender mark, since the summary names no email; caution flags a thread with a recorded inbound email that failed its sender check. The thread view marks each email. Roster members only; anything else is 404. The first page is cached for a minute and refreshed in the background; 429 with Retry-After when the Mailbox share of Resend is busy, 503 when Resend fails a read nothing cached can answer.",
   request: { params: mailboxIdParamsSchema, query: mailboxThreadsQuerySchema },
   responses: {
     200: jsonSuccessResponse(mailboxThreadPageSchema, "Threads"),

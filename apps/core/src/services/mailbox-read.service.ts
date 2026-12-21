@@ -83,9 +83,12 @@ export interface MailboxThreadSummary {
   from: string;
   receivedAt: string;
   emailCount: number;
-  senderCheck: MailboxSenderCheck;
-  /** Every inbound email hit a loop guard: auto-reply, bulk or a machine. */
-  automated: boolean;
+  /**
+   * Some recorded inbound email of the thread failed its sender check
+   * (mismatch or unverified). The list never marks a sender verified: the
+   * summary names no email id, so only the thread view, per email, can.
+   */
+  caution: boolean;
 }
 
 export interface MailboxThreadPage {
@@ -177,64 +180,22 @@ async function cachedRead<T>(input: {
   return coldRead(input.mailboxId, refresh);
 }
 
-/** Worst first: a thread shows the worst check of its inbound emails. */
-const SENDER_CHECK_ORDER: MailboxSenderCheck[] = [
-  "mismatch",
-  "unverified",
-  "unchecked",
-  "verified",
-];
-
-/**
- * The sender mark and fold of each listed thread (spec T3). Resend's summary
- * names no email id, so a mark applies only when Core holds a row for every
- * email the summary counts and none is newer than the summary: then the
- * email it shows is one Core checked. Otherwise the thread is unchecked.
- */
-async function threadMarks(
+/** Threads of the page with a recorded inbound email that failed its sender check. */
+async function cautionThreads(
   mailboxId: string,
-  threads: ProviderThread[],
-  fetchedAt: number,
-) {
-  const groups = await prisma.mailboxEmail.groupBy({
-    by: ["resendThreadId", "direction", "senderCheck", "guard"],
+  threadIds: string[],
+): Promise<Set<string>> {
+  const rows = await prisma.mailboxEmail.findMany({
     where: {
       mailboxId,
-      resendThreadId: { in: threads.map((thread) => thread.id) },
+      resendThreadId: { in: threadIds },
+      direction: "inbound",
+      senderCheck: { in: ["mismatch", "unverified"] },
     },
-    _count: { _all: true },
-    _max: { receivedAt: true },
+    select: { resendThreadId: true },
+    distinct: ["resendThreadId"],
   });
-  const marks = new Map<
-    string,
-    { senderCheck: MailboxSenderCheck; automated: boolean }
-  >();
-  for (const thread of threads) {
-    const rows = groups.filter((group) => group.resendThreadId === thread.id);
-    const recorded = rows.reduce((sum, group) => sum + group._count._all, 0);
-    const newest = Math.max(
-      0,
-      ...rows.map((group) => group._max.receivedAt?.getTime() ?? 0),
-    );
-    const inbound = rows.filter((group) => group.direction === "inbound");
-    const proven =
-      recorded === thread.email_count &&
-      newest <= fetchedAt &&
-      inbound.length > 0;
-    marks.set(
-      thread.id,
-      proven
-        ? {
-            senderCheck:
-              SENDER_CHECK_ORDER.find((check) =>
-                inbound.some((group) => group.senderCheck === check),
-              ) ?? "unchecked",
-            automated: inbound.every((group) => group.guard !== null),
-          }
-        : { senderCheck: "unchecked", automated: false },
-    );
-  }
-  return marks;
+  return new Set(rows.map((row) => row.resendThreadId));
 }
 
 interface ProviderThread {
@@ -248,8 +209,6 @@ interface ProviderThread {
 interface ProviderThreadPage {
   threads: ProviderThread[];
   nextCursor: string | null;
-  /** When Core asked Resend; absent on a copy cached before it was kept. */
-  fetchedAt?: number;
 }
 
 /**
@@ -261,7 +220,6 @@ export async function listMailboxThreads(
   cursor: string | undefined,
 ): Promise<MailboxThreadPage> {
   const load = async (): Promise<ProviderThreadPage> => {
-    const fetchedAt = Date.now();
     const page = await listInboxThreads({
       inboxId: mailbox.resendInboxId,
       limit: THREAD_PAGE,
@@ -277,7 +235,6 @@ export async function listMailboxThreads(
     return {
       threads,
       nextCursor: page.has_more ? (threads.at(-1)?.id ?? null) : null,
-      fetchedAt,
     };
   };
   const page = cursor
@@ -289,10 +246,9 @@ export async function listMailboxThreads(
         load,
       });
   if (!page) return { threads: [], nextCursor: null };
-  const marks = await threadMarks(
+  const caution = await cautionThreads(
     mailbox.id,
-    page.threads,
-    page.fetchedAt ?? 0,
+    page.threads.map((thread) => thread.id),
   );
   return {
     threads: page.threads.map((thread) => ({
@@ -301,8 +257,7 @@ export async function listMailboxThreads(
       from: thread.from ?? "",
       receivedAt: thread.received_at,
       emailCount: thread.email_count,
-      senderCheck: marks.get(thread.id)?.senderCheck ?? "unchecked",
-      automated: marks.get(thread.id)?.automated ?? false,
+      caution: caution.has(thread.id),
     })),
     nextCursor: page.nextCursor,
   };

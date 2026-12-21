@@ -18573,7 +18573,7 @@
       "newestThreads": "Conversaciones recientes",
       "backToMailboxes": "Todos los buzones",
       "backToThreads": "Todas las conversaciones",
-      "automated": "Correo automático ({count})",
+      "caution": "Falló la verificación del remitente en este hilo",
       "emailCount": "{count, plural, one {# correo} other {# correos}}",
       "noSubject": "(sin asunto)",
       "from": "De",

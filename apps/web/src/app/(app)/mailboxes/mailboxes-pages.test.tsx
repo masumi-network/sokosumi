@@ -40,15 +40,14 @@ const MAILBOX = {
   access: "read" as const,
 };
 
-function thread(id: string, automated = false) {
+function thread(id: string, caution = false) {
   return {
     id,
     subject: `Subject ${id}`,
     from: `${id}@example.com`,
     receivedAt: "2026-12-21T10:00:00.000Z",
     emailCount: 2,
-    senderCheck: "verified" as const,
-    automated,
+    caution,
   };
 }
 
@@ -99,19 +98,18 @@ describe("Mailbox pages", () => {
     );
   });
 
-  it("folds automated mail and pages by cursor", async () => {
+  it("marks no sender in the list, flags caution and pages by cursor", async () => {
     service.threads.mockResolvedValue({
       threads: [thread("t1"), thread("t2", true)],
       nextCursor: "next",
     });
     render(await MailboxPage(mailboxProps("c1")));
     expect(service.threads).toHaveBeenCalledWith("mb-1", "c1");
-    expect(
-      screen.getByRole("link", { name: /Subject t1/ }).closest("details"),
-    ).toBeNull();
-    expect(
-      screen.getByRole("link", { name: /Subject t2/ }).closest("details"),
-    ).not.toBeNull();
+    expect(screen.queryByText(/^senderCheck\./)).toBeNull();
+    expect(screen.getAllByText("caution")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: /Subject t2/ })).toHaveTextContent(
+      "caution",
+    );
     expect(screen.getByRole("link", { name: "olderThreads" })).toHaveAttribute(
       "href",
       "/mailboxes/mb-1?cursor=next",

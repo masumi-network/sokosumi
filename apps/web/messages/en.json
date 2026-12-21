@@ -18573,7 +18573,7 @@
       "newestThreads": "Newest threads",
       "backToMailboxes": "All mailboxes",
       "backToThreads": "All threads",
-      "automated": "Automated mail ({count})",
+      "caution": "Sender check failed in this thread",
       "emailCount": "{count, plural, one {# email} other {# emails}}",
       "noSubject": "(no subject)",
       "from": "From",

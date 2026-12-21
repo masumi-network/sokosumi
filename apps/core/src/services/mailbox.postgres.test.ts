@@ -16,7 +16,7 @@ vi.mock("@/clients/email.client", () => ({
     ...provider.inbox,
     name: "Sales",
     from_name: "Sales",
-    forwarding: false,
+    receiving_address: null,
   }),
   getInboxAgent: async () => ({ instructions: null, tone: null, actions: [] }),
   listInboxThreads: async () => ({ data: [], has_more: false }),

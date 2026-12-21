@@ -76,6 +76,10 @@ function deliveryKey(svixId: string): string {
 const COUNT_ONCE_SCRIPT = `
 local seen = redis.call("get", KEYS[2])
 if seen then return tonumber(seen) end
+local cap = tonumber(ARGV[3])
+if cap and tonumber(redis.call("get", KEYS[1]) or "0") >= cap then
+  return cap + 1
+end
 local count = redis.call("incr", KEYS[1])
 if count == 1 then redis.call("expire", KEYS[1], ARGV[1]) end
 redis.call("set", KEYS[2], count, "EX", ARGV[2])
@@ -95,21 +99,15 @@ export function countOnce(input: {
   once: string;
   cap?: number;
 }): Promise<number> {
-  const onceKey = `${input.key}:once:${input.once}`;
   return withRedis(async (redis) => {
-    if (input.cap !== undefined) {
-      // shortcut: uses racing at the boundary may each still store one key, bounded by requests in flight; move the check into the script if that matters.
-      const [seen, current] = await redis.mget(onceKey, input.key);
-      if (seen) return Number(seen);
-      if (Number(current ?? 0) >= input.cap) return input.cap + 1;
-    }
     const count = await redis.eval(
       COUNT_ONCE_SCRIPT,
       2,
       input.key,
-      onceKey,
+      `${input.key}:once:${input.once}`,
       input.windowSeconds,
       DONE_SECONDS,
+      ...(input.cap === undefined ? [] : [input.cap]),
     );
     if (typeof count !== "number") throw new Error("Unexpected count");
     return count;

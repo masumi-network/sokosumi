@@ -30,6 +30,15 @@ describe("parseSingleSender", () => {
     '"unterminated <ann@customer.test>',
     '"Ann \\" <boss@evil.test>',
     "Ann <ann@customer.test> <b@y.test>",
+    "a@x.test <b@y.test>",
+    "Ann a@x.test <b@y.test>",
+    "alice@customer.test/other",
+    "Ann <alice@customer.test/other>",
+    "alice@customer.test?x",
+    "alice@-customer.test",
+    "alice@customer..test",
+    "alice@customer.test.",
+    "alice@localhost",
     "<ann@customer.test",
     "ann",
     "@customer.test",
@@ -58,6 +67,11 @@ describe("parseSingleSender", () => {
       "group",
       "(",
       ")",
+      "/",
+      ".",
+      "-",
+      "b@y.test",
+      "<b@y.test>",
     ];
     let seed = 7;
     const next = () => {
@@ -74,7 +88,11 @@ describe("parseSingleSender", () => {
       expect(sender.address).toMatch(
         /^[^\s@<>(),;:"\\[\]]+@[^\s@<>(),;:"\\[\]]+$/,
       );
-      expect(value.split("@").length).toBeGreaterThan(1);
+      // One address only, with a domain that survives unchanged.
+      const unquoted = value.replace(/"(?:[^"\\]|\\.)*"/g, "");
+      expect(unquoted.split("@")).toHaveLength(2);
+      expect(sender.domain).toMatch(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/);
+      expect(unquoted.toLowerCase()).toContain(sender.address);
     }
   });
 });

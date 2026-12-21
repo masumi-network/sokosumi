@@ -44,7 +44,11 @@ export type MailboxInboundOutcome =
   | "duplicate"
   | "capped"
   | "recorded"
-  /** Another attempt of the same delivery still runs: the route asks Resend to retry. */
+  /**
+   * Another attempt of the same delivery still runs and settles it; this one
+   * is acknowledged (spec T15). An abandoned attempt's claim lapses after its
+   * lease, so Resend's next retry runs it again.
+   */
   | "running";
 
 interface RoutedMailbox {

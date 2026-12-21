@@ -115,9 +115,17 @@ async function inspectInbox(
     refuse("That is Cuso's address");
   if (RESERVED_MAILBOX_LOCAL_PARTS.has(local))
     refuse("The inbox's address is reserved");
-  // resend@6.40.1 does not type `forwarding` on a read inbox; only an
-  // explicit false proves it is off.
-  if ((inbox as { forwarding?: unknown }).forwarding !== false)
+  // resend@6.40.1 types neither field. Live reads: a normal inbox answers
+  // `receiving_address: null` and no `forwarding`; a forwarding inbox has a
+  // generated receiving address. Only that null proves forwarding is off.
+  const { receiving_address: receivingAddress, forwarding } = inbox as {
+    receiving_address?: unknown;
+    forwarding?: unknown;
+  };
+  if (
+    receivingAddress !== null ||
+    (forwarding !== undefined && forwarding !== false)
+  )
     refuse(
       "Resend did not confirm that the inbox's forwarding is off; turn it off in Resend",
     );

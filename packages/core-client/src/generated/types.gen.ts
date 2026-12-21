@@ -8225,13 +8225,9 @@ export type MailboxThreadSummary = {
     receivedAt: string;
     emailCount: number;
     /**
-     * verified: aligned DKIM signed exactly this From address. mismatch: DKIM signed another address. unverified: DKIM failed or the From is not one address. unchecked: Core did not check it.
+     * Some recorded inbound email of the thread failed its sender check (mismatch or unverified). The list never marks a sender verified; the thread view marks each email.
      */
-    senderCheck: 'verified' | 'unverified' | 'mismatch' | 'unchecked';
-    /**
-     * Every inbound email is auto-reply, bulk mail or a machine sender; fold it away.
-     */
-    automated: boolean;
+    caution: boolean;
 };
 
 export type MailboxThread = {

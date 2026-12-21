@@ -54,6 +54,24 @@ function threadIndexKey(mailboxId: string): string {
 }
 
 /**
+ * Sets one thread, indexes it at Redis's own clock in microseconds, and
+ * evicts the oldest threads past `keep`, in one script so no failure or
+ * concurrent write can leave more cached or evict the thread just written.
+ */
+const WRITE_THREAD_SCRIPT = `
+redis.call("set", KEYS[1], ARGV[1], "EX", ARGV[2])
+local time = redis.call("time")
+redis.call("zadd", KEYS[2], tonumber(time[1]) * 1000000 + tonumber(time[2]), ARGV[3])
+redis.call("expire", KEYS[2], ARGV[2])
+local evicted = redis.call("zrange", KEYS[2], 0, -(tonumber(ARGV[4]) + 1))
+for _, member in ipairs(evicted) do
+  redis.call("del", ARGV[5] .. member)
+  redis.call("zrem", KEYS[2], member)
+end
+return #evicted
+`;
+
+/**
  * Caches one thread and evicts the Mailbox's oldest cached threads beyond
  * the page limit, so probing many thread ids cannot grow Redis. Skipped
  * while Redis is not ready.
@@ -65,27 +83,18 @@ export async function writeCachedThread<T>(
 ): Promise<void> {
   const redis = getRedisRateLimitClient();
   if (redis?.status !== "ready") return;
-  const now = Date.now();
-  const index = threadIndexKey(mailboxId);
-  await redis
-    .multi()
-    .set(
-      threadCacheKey(mailboxId, threadId),
-      JSON.stringify({ at: now, value } satisfies CachedValue<T>),
-      "EX",
-      MAX_AGE_SECONDS,
-    )
-    .zadd(index, now, threadId)
-    .expire(index, MAX_AGE_SECONDS)
-    .exec();
-  // Keeps the newest MAILBOX_CACHED_PAGES - 1 threads; the list takes one page.
-  const evicted = await redis.zrange(index, 0, -MAILBOX_CACHED_PAGES);
-  if (evicted.length === 0) return;
-  await redis
-    .multi()
-    .zrem(index, ...evicted)
-    .del(...evicted.map((id) => threadCacheKey(mailboxId, id)))
-    .exec();
+  await redis.eval(
+    WRITE_THREAD_SCRIPT,
+    2,
+    threadCacheKey(mailboxId, threadId),
+    threadIndexKey(mailboxId),
+    JSON.stringify({ at: Date.now(), value } satisfies CachedValue<T>),
+    MAX_AGE_SECONDS,
+    threadId,
+    // The list's first page takes one of the pages.
+    MAILBOX_CACHED_PAGES - 1,
+    threadCacheKey(mailboxId, ""),
+  );
 }
 
 /** Drops a Mailbox's thread list and one thread after the webhook records an email. */

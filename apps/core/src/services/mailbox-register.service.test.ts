@@ -57,15 +57,33 @@ const input: MailboxRegistrationInput = {
   operatorUserId: "operator-1",
 };
 
+/**
+ * A live `resend inboxes get` of a normal inbox, redacted: no `forwarding`
+ * field and `receiving_address: null`. A forwarding inbox answers a
+ * generated receiving address instead.
+ */
+const NORMAL_INBOX = {
+  object: "inbox",
+  id: "inbox-a",
+  name: "Sales",
+  email_address: "Sales@cmo.test",
+  domain_id: "domain-redacted",
+  receiving_address: null,
+  from_name: "Acme Sales",
+  unread: 0,
+  drafts: 0,
+  last_received: null,
+  created_at: "2026-12-21T10:00:00.000Z",
+  updated_at: "2026-12-21T10:00:00.000Z",
+};
+const FORWARDING_INBOX = {
+  ...NORMAL_INBOX,
+  receiving_address: "fwd-redacted@inbound.resend.test",
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.getInbox.mockResolvedValue({
-    id: "inbox-a",
-    name: "Sales",
-    email_address: "Sales@cmo.test",
-    from_name: "Acme Sales",
-    forwarding: false,
-  });
+  mocks.getInbox.mockResolvedValue(NORMAL_INBOX);
   mocks.slot.mockResolvedValue(true);
   mocks.getInboxAgent.mockResolvedValue({
     instructions: null,
@@ -92,6 +110,12 @@ beforeEach(() => {
 });
 
 describe("planMailboxRegistration", () => {
+  it("accepts the live shape of a normal inbox as forwarding off", async () => {
+    await expect(planMailboxRegistration(input, ENV)).resolves.toMatchObject({
+      address: "sales@cmo.test",
+    });
+  });
+
   it("takes the address from Resend's answer, lower-cased", async () => {
     const plan = await planMailboxRegistration(input, ENV);
     expect(plan).toMatchObject({
@@ -160,34 +184,23 @@ describe("planMailboxRegistration", () => {
       /reserved/,
     ],
     [
-      "forwarding on",
-      () =>
-        mocks.getInbox.mockResolvedValue({
-          id: "inbox-a",
-          name: "",
-          email_address: "sales@cmo.test",
-          from_name: null,
-          forwarding: true,
-        }),
+      "a forwarding inbox (a generated receiving address)",
+      () => mocks.getInbox.mockResolvedValue(FORWARDING_INBOX),
       /forwarding is off/,
     ],
     ...(
       [
-        ["absent", undefined],
-        ["null", null],
-        ["an object", { enabled: true }],
-        ["a string", "false"],
+        ["absent", { receiving_address: undefined }],
+        ["not a string or null", { receiving_address: 0 }],
+        ["null with forwarding on", { forwarding: true }],
+        [
+          "null with forwarding as an object",
+          { forwarding: { enabled: true } },
+        ],
       ] as const
-    ).map(([kind, forwarding]): [string, () => void, RegExp] => [
-      `forwarding ${kind}`,
-      () =>
-        mocks.getInbox.mockResolvedValue({
-          id: "inbox-a",
-          name: "",
-          email_address: "sales@cmo.test",
-          from_name: null,
-          forwarding,
-        }),
+    ).map(([kind, fields]): [string, () => void, RegExp] => [
+      `receiving_address ${kind}`,
+      () => mocks.getInbox.mockResolvedValue({ ...NORMAL_INBOX, ...fields }),
       /forwarding is off/,
     ]),
     [
@@ -356,13 +369,7 @@ describe("registerMailbox", () => {
 
   it("refuses when forwarding was turned on while the operator confirmed", async () => {
     const plan = await planMailboxRegistration(input, ENV);
-    mocks.getInbox.mockResolvedValue({
-      id: "inbox-a",
-      name: "Sales",
-      email_address: "sales@cmo.test",
-      from_name: "Acme Sales",
-      forwarding: true,
-    });
+    mocks.getInbox.mockResolvedValue(FORWARDING_INBOX);
     await expect(registerMailbox(plan, ENV)).rejects.toThrow(
       /forwarding is off/,
     );

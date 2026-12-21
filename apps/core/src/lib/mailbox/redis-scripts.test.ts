@@ -1,0 +1,69 @@
+import Redis from "ioredis";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { countOnce } from "@/lib/cuso-email/redis";
+import { MAILBOX_CACHED_PAGES, writeCachedThread } from "./cache";
+
+/**
+ * The Lua scripts against a real Redis, which no fake reproduces:
+ * `MAILBOX_REDIS_TEST_URL=redis://127.0.0.1:<port> pnpm exec vitest run <this file>`.
+ * Use a throwaway server; each test flushes it.
+ */
+const url = process.env.MAILBOX_REDIS_TEST_URL;
+const redis = url ? new Redis(url) : null;
+
+vi.mock("@/lib/redis", () => ({ getRedisRateLimitClient: () => redis }));
+
+describe.skipIf(!redis)("Mailbox Redis scripts against Redis", () => {
+  beforeEach(async () => {
+    await redis?.flushdb();
+  });
+  afterAll(() => redis?.disconnect());
+
+  it("stores no key for concurrent uses over the cap", async () => {
+    const counts = await Promise.all(
+      Array.from({ length: 50 }, (_, index) =>
+        countOnce({
+          key: "cap",
+          windowSeconds: 60,
+          once: `email-${index}`,
+          cap: 2,
+        }),
+      ),
+    );
+    expect(counts.filter((count) => count <= 2)).toHaveLength(2);
+    expect(await redis?.get("cap")).toBe("2");
+    expect(await redis?.keys("cap:once:*")).toHaveLength(2);
+    const admitted = counts.findIndex((count) => count <= 2);
+    await expect(
+      countOnce({
+        key: "cap",
+        windowSeconds: 60,
+        once: `email-${admitted}`,
+        cap: 2,
+      }),
+    ).resolves.toBe(counts[admitted]);
+  });
+
+  it("keeps the newest threads within the page limit, also under concurrent writes", async () => {
+    await Promise.all(
+      Array.from({ length: 30 }, (_, index) =>
+        writeCachedThread("mb", `thread-${index}`, { index }),
+      ),
+    );
+    expect(await redis?.keys("mailbox-thread:mb:*")).toHaveLength(
+      MAILBOX_CACHED_PAGES - 1,
+    );
+    // A refreshed thread becomes the newest and survives the next evictions.
+    await writeCachedThread("mb", "thread-29", { index: 29 });
+    for (let index = 30; index < 30 + MAILBOX_CACHED_PAGES - 2; index += 1)
+      await writeCachedThread("mb", `thread-${index}`, { index });
+    expect(await redis?.exists("mailbox-thread:mb:thread-29")).toBe(1);
+    expect(await redis?.keys("mailbox-thread:mb:*")).toHaveLength(
+      MAILBOX_CACHED_PAGES - 1,
+    );
+    expect(await redis?.zcard("mailbox-thread-index:mb")).toBe(
+      MAILBOX_CACHED_PAGES - 1,
+    );
+  });
+});

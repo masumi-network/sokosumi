@@ -60,11 +60,10 @@ export const mailboxThreadSummarySchema = z
     from: z.string(),
     receivedAt: z.string(),
     emailCount: z.number().int(),
-    senderCheck: senderCheckSchema,
-    automated: z
+    caution: z
       .boolean()
       .describe(
-        "Every inbound email is auto-reply, bulk mail or a machine sender; fold it away.",
+        "Some recorded inbound email of the thread failed its sender check (mismatch or unverified). The list never marks a sender verified; the thread view marks each email.",
       ),
   })
   .openapi("MailboxThreadSummary");
