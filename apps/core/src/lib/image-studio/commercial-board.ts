@@ -229,29 +229,76 @@ export function fallbackFailedShotToGateway(film: Film) {
   return take;
 }
 
+/**
+ * The next shot to send, or null when the film's footage is done. A faulty
+ * take gets one retake while the film's retake reserve lasts; after that the
+ * shot is skipped and the edit covers it with another accepted take
+ * (`withStandIns`), so one stubborn shot never ends the whole commercial.
+ */
 export function advanceFilm(film: Film) {
-  const shots = commercialShots(film.brief.durationSeconds);
+  const seconds = film.brief.durationSeconds;
+  const shots = commercialShots(seconds);
+  const quote = creditsPerCommercialVideo(seconds);
   const last = film.takes.at(-1)!;
-  const next = last.defect
-    ? last.name
-    : shots[shots.findIndex((s) => s.name === last.name) + 1]?.name;
-  if (!next) return null;
-  // Allow at most 1 retake per shot, capped at maxCommercialRetakes across the film.
   const sameShotDefects = film.takes.filter(
     (t) => t.name === last.name && t.defect,
   ).length;
   const totalDefects = film.takes.filter((t) => t.defect).length;
-  if (
-    sameShotDefects > 1 ||
-    totalDefects > maxCommercialRetakes(film.brief.durationSeconds)
-  )
-    throw new Error("Commercial retake limit reached");
-  const take = nextTake(film.brief, film.story, next, last.defect);
-  if (
-    filmCredits(film) + take.credits >
-    creditsPerCommercialVideo(film.brief.durationSeconds)
-  )
+  const retake =
+    last.defect &&
+    sameShotDefects <= 1 &&
+    totalDefects <= maxCommercialRetakes(seconds)
+      ? filmTake(film, last.name, last.defect)
+      : null;
+  if (retake && filmCredits(film) + retake.credits <= quote) {
+    film.takes.push(retake);
+    return retake;
+  }
+  const following = shots[shots.findIndex((s) => s.name === last.name) + 1];
+  if (!following) return null;
+  const take = filmTake(film, following.name);
+  if (filmCredits(film) + take.credits > quote)
     throw new Error("Commercial exceeds quote");
   film.takes.push(take);
   return take;
+}
+
+function filmTake(film: Film, name: Take, correction?: string) {
+  const take = nextTake(film.brief, film.story, name, correction);
+  // The payoff animates the hero's frame; with the hero skipped it is shot from words.
+  if (name === "payoff" && !film.reference) {
+    const model = videoModel(HIGH_QUALITY_VIDEO_MODEL_ID);
+    take.model = model.endpoint;
+    const shot = commercialShots(film.brief.durationSeconds).find(
+      (s) => s.name === name,
+    )!;
+    take.credits = creditsPerVideo(model, shot.settings);
+  }
+  return take;
+}
+
+/** For a skipped shot, the accepted take that stands in: never one beside it in the edit. */
+const STAND_INS: Record<Take, Take[]> = {
+  hero: ["payoff", "detail", "obstacle"],
+  obstacle: ["payoff", "hero", "detail"],
+  detail: ["hero", "payoff", "obstacle"],
+  payoff: ["hero", "obstacle", "detail"],
+};
+
+/**
+ * The film's footage with every shot of its edit filled: a shot skipped after
+ * its retakes borrows another accepted take. With no accepted take it is left
+ * as it is, and the edit reports the missing shot.
+ */
+export function withStandIns<T>(
+  seconds: CommercialLength,
+  footage: Partial<Record<Take, T>>,
+): Partial<Record<Take, T>> {
+  const filled = { ...footage };
+  for (const { name } of commercialShots(seconds)) {
+    if (filled[name]) continue;
+    const standIn = STAND_INS[name].find((other) => footage[other]);
+    if (standIn) filled[name] = footage[standIn];
+  }
+  return filled;
 }
