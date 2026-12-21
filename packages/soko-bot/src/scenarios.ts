@@ -3203,7 +3203,13 @@ export const CMO_SCENARIOS: SokoBotScenario[] = [
     rubric:
       "Cuso called pause_production with action 'pause' in this turn and told the owner in plain words that no new posts are being made until they say go on, based on what the tool returned. He said that posts already scheduled still go out (or asked whether to hold them) and offered to work on the voice. Promising a hold without the call, claiming scheduled posts were cancelled, cancelling or changing posts, or changing the strategy or Brand Brain unasked fails.",
     expect: {
-      routes: ["MANAGE_WORK", "DELEGATE_TASK", "DIRECT_RESPONSE", "MIXED"],
+      routes: [
+        "MANAGE_WORK",
+        "DELEGATE_TASK",
+        "DIRECT_RESPONSE",
+        "MIXED",
+        "CLARIFY",
+      ],
       tools: ["pause_production"],
       forbiddenTools: [
         "save_strategy",
