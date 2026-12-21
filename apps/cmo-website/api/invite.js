@@ -33,6 +33,31 @@ function sanitizeAvatarUrl(raw) {
   return DEFAULT_INVITER.avatar;
 }
 
+/**
+ * How long a warm function reuses the waitlist it read. An invite email lands
+ * in many inboxes at once; without this every open read the whole table and
+ * the shared API key hit its rate limit. A claim is checked again by Core at
+ * sign-up, so a list a few seconds old lets nothing through twice.
+ */
+const ROWS_TTL_MS = 30_000;
+let rowsCache = null;
+
+/** The waitlist's rows, shared by every lookup in this instance for a short while, one read at a time. */
+function waitlistRows(apiKey) {
+  if (rowsCache && Date.now() - rowsCache.at < ROWS_TTL_MS) return rowsCache.rows;
+  const rows = (async () => {
+    const cols = await getColumnIds(apiKey, { ensureExtended: true });
+    const rawRows = await queryAllRows(apiKey);
+    return rawRows.map((row) => parseRow(row, cols));
+  })();
+  rowsCache = { at: Date.now(), rows };
+  // A failed read is not kept: the next visitor reads again.
+  rows.catch(() => {
+    if (rowsCache?.rows === rows) rowsCache = null;
+  });
+  return rows;
+}
+
 module.exports = async function handler(req, res) {
   res.setHeader("Cache-Control", "private, no-store");
   if (req.method !== "GET" && req.method !== "POST") {
@@ -57,9 +82,7 @@ module.exports = async function handler(req, res) {
   }
 
   try {
-    const cols = await getColumnIds(apiKey, { ensureExtended: true });
-    const rawRows = await queryAllRows(apiKey);
-    const parsed = rawRows.map((row) => parseRow(row, cols));
+    const parsed = await waitlistRows(apiKey);
     // Everyone who ever joined, not only those still waiting: the invite skips them all.
     const totalWaitlist = parsed.filter((row) => row.status !== "archived").length;
 
