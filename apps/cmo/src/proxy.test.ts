@@ -1,4 +1,4 @@
-import { listCmoCusos } from "@sokosumi/core-client";
+import { listCmoCusos, redeemCmoVipInvite } from "@sokosumi/core-client";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
 import { afterEach, expect, it, vi } from "vitest";
@@ -15,7 +15,10 @@ vi.mock("./lib/auth", () => ({
   renewSession: vi.fn(),
 }));
 
-vi.mock("@sokosumi/core-client", () => ({ listCmoCusos: vi.fn() }));
+vi.mock("@sokosumi/core-client", () => ({
+  listCmoCusos: vi.fn(),
+  redeemCmoVipInvite: vi.fn(),
+}));
 vi.mock("./lib/core", () => ({
   asSignedInPersonInPage: vi.fn(async () => ({})),
 }));
@@ -25,6 +28,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.mocked(renewSession).mockReset();
   vi.mocked(listCmoCusos).mockReset();
+  vi.mocked(redeemCmoVipInvite).mockReset();
 });
 
 it("gives a link preview bot the CMO.XYZ card instead of Sokosumi's sign in", async () => {
@@ -125,6 +129,60 @@ it("remembers on this device the Cuso an address opens", async () => {
   const plain = await proxy(new NextRequest("https://app.cmo.xyz/strategy"));
   expect(plain.cookies.get("cmo-last-cuso")).toBeUndefined();
   vi.mocked(hasSessionCookie).mockReturnValue(false);
+});
+
+function visitWithInvite(
+  url: string,
+  answer: { status: number; alreadyClaimed?: boolean },
+) {
+  vi.mocked(hasSessionCookie).mockReturnValueOnce(true);
+  vi.mocked(renewSession).mockResolvedValue(
+    new Response(null, { status: 204 }),
+  );
+  vi.mocked(redeemCmoVipInvite).mockResolvedValue({
+    data:
+      answer.alreadyClaimed === undefined
+        ? undefined
+        : { data: { redeemed: true, alreadyClaimed: answer.alreadyClaimed } },
+    response: new Response(null, { status: answer.status }),
+  } as Awaited<ReturnType<typeof redeemCmoVipInvite>>);
+  return proxy(
+    new NextRequest(url, { headers: { cookie: "cmo-vip-invite=vip_1234" } }),
+  );
+}
+
+it("opens the hire form once an invite is claimed", async () => {
+  const response = await visitWithInvite("https://app.cmo.xyz/?signed_in=1", {
+    status: 200,
+    alreadyClaimed: false,
+  });
+
+  expect(response.status).toBe(307);
+  expect(response.headers.get("location")).toBe(
+    "https://app.cmo.xyz/?signed_in=1&hire=1&invited=1",
+  );
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  // Kept, the invite would be claimed again on the next page.
+  expect(response.cookies.get("cmo-vip-invite")?.value).toBe("");
+});
+
+it("opens the page as usual for an invite that is not newly claimed", async () => {
+  for (const [url, answer] of [
+    ["https://app.cmo.xyz/", { status: 200, alreadyClaimed: true }],
+    ["https://app.cmo.xyz/", { status: 409 }],
+    ["https://app.cmo.xyz/", { status: 503 }],
+    [
+      "https://app.cmo.xyz/?project=project-1",
+      { status: 200, alreadyClaimed: false },
+    ],
+  ] as const) {
+    if (url.includes("project="))
+      vi.mocked(listCmoCusos).mockResolvedValue({
+        data: { data: { cusos: [], mayHire: true } },
+      } as unknown as Awaited<ReturnType<typeof listCmoCusos>>);
+    const response = await visitWithInvite(url, answer);
+    expect(response.headers.get("location")).toBeNull();
+  }
 });
 
 const BRANCH_ALIAS = "https://cmo-app-git-sok-1-fix.preview.cmo.xyz";

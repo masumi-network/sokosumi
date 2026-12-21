@@ -246,6 +246,15 @@ describe("CMO home page", () => {
     expect(page.props.cusoPicker).toBe(true);
   });
 
+  it("leaves Your Cusos off the hire form an invite opens", async () => {
+    loadCusos.mockResolvedValue({ cusos: [cuso("project-1")], mayHire: true });
+
+    const page = await open({ hire: "1", invited: "1" });
+
+    expect(page.type).toBe(Onboarding);
+    expect(page.props.cusoPicker).toBe(false);
+  });
+
   it("leaves Your Cusos off the hire form for a person with no Cuso", async () => {
     const page = await render();
 
