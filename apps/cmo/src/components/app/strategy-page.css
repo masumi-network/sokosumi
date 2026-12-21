@@ -231,7 +231,7 @@ main .plan {
     padding-inline: 0;
   }
 
-  & :is(.ob-deck-example, .ob-deck-fix, .ob-deck-ladder-step, .ob-deck-pillar) {
+  & :is(.ob-deck-example, .ob-deck-fix, .ob-deck-ladder-step) {
     padding-inline: 0;
     border-width: var(--line-width) 0 0;
     border-radius: 0;
