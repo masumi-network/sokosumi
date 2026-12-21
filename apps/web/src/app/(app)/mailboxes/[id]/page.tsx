@@ -2,6 +2,7 @@ import type { MailboxThreadSummary } from "@sokosumi/core-client";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { getFormatter, getTranslations } from "next-intl/server";
 import {
   HOLDER_CLASS,
@@ -29,6 +30,8 @@ export default async function MailboxPage({
   params,
   searchParams,
 }: MailboxPageProps) {
+  // Request time first: Core reads carry a fresh request id.
+  await connection();
   const [{ id }, { cursor: rawCursor }] = await Promise.all([
     params,
     searchParams,

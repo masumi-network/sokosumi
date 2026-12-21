@@ -21,6 +21,7 @@ vi.mock("next/navigation", () => ({
   redirect: redirectMock,
   useRouter: () => ({ refresh: vi.fn() }),
 }));
+vi.mock("next/server", () => ({ connection: async () => {} }));
 vi.mock("next-intl/server", () => ({
   getTranslations: async () => (key: string) => key,
   getFormatter: async () => ({ dateTime: () => "when" }),

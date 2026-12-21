@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { getFormatter, getTranslations } from "next-intl/server";
 import {
   HOLDER_CLASS,
@@ -26,6 +27,8 @@ interface MailboxThreadPageProps {
 export default async function MailboxThreadPage({
   params,
 }: MailboxThreadPageProps) {
+  // Request time first: Core reads carry a fresh request id.
+  await connection();
   const { id, threadId } = await params;
   const [thread, t, format] = await Promise.all([
     mailboxService.thread(id, threadId),

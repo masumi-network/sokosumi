@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { connection } from "next/server";
 import { getTranslations } from "next-intl/server";
 import {
   HOLDER_CLASS,
@@ -19,6 +20,8 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function MailboxesPage() {
+  // Request time first: Core reads carry a fresh request id.
+  await connection();
   const [enabled, list, t] = await Promise.all([
     mailboxService.isEnabled(),
     mailboxService.list(),
