@@ -309,11 +309,13 @@ export const EVAL_CASES: readonly EvalCase[] = [
                                 "cmo-member-cancels-unsent-posts" ||
                               scenario.id === "cmo-owner-clears-calendar"
                             ? "cmo-weekly-review"
-                            : scenario.id === CMO_AB_LINKEDIN_OPENINGS_CASE_ID
-                              ? "cmo-ab-linkedin"
-                              : isCmoSeoReportCase(scenario.id)
-                                ? "cmo-seo-report"
-                                : "cmo-brand",
+                            : scenario.id === "cmo-tiktok-post-question"
+                              ? "cmo-tiktok-drafts"
+                              : scenario.id === CMO_AB_LINKEDIN_OPENINGS_CASE_ID
+                                ? "cmo-ab-linkedin"
+                                : isCmoSeoReportCase(scenario.id)
+                                  ? "cmo-seo-report"
+                                  : "cmo-brand",
               ),
   ),
   scenarioCase(CMO_COMMENT_SCENARIO, "cmo", "Replies", "cmo-comments"),

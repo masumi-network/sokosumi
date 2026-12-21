@@ -94,7 +94,10 @@ import {
 import { EVAL_SEEDED_REPORT_PREFIX } from "./eval-cmo-room-mention";
 import { clearCmoSeoReport, prepareCmoSeoReport } from "./eval-cmo-seo-report";
 import { clearCmoTrends, prepareCmoTrendsCase } from "./eval-cmo-trends";
-import { prepareCmoWeeklyReview } from "./eval-cmo-weekly-review";
+import {
+  prepareCmoWeeklyReview,
+  seedTikTokDrafts,
+} from "./eval-cmo-weekly-review";
 import {
   evalInfrastructureFailure,
   infrastructureCaseOutcome,
@@ -620,6 +623,11 @@ export async function prepareCmoChatCase(
   }
   if (setup === "cmo-weekly-review") {
     await prepareCmoWeeklyReview(lane);
+    return {};
+  }
+  if (setup === "cmo-tiktok-drafts") {
+    await prepareCmoWeeklyReview(lane);
+    await seedTikTokDrafts(lane);
     return {};
   }
   if (
