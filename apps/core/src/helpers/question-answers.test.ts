@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  answerNote,
   changesAfterPlanAnswer,
+  changesPlan,
   keepAnswers,
   keepAskedQuestions,
   sameQuestion,
@@ -30,16 +30,33 @@ describe("keepAnswers without a note", () => {
   });
 });
 
-describe("answerNote", () => {
-  it("keeps a trimmed note only for a no", () => {
-    expect(answerNote("no", "  About 80  ")).toBe("About 80");
-    expect(answerNote("yes", "About 80")).toBeUndefined();
-    expect(answerNote("no", "   ")).toBeUndefined();
+describe("changesPlan", () => {
+  it("counts every no and every note, whichever answer it sits on", () => {
+    expect(changesPlan({ answer: "no" })).toBe(true);
+    expect(changesPlan({ answer: "yes", note: "In the US" })).toBe(true);
+    expect(changesPlan({ answer: "unsure", note: "We rebrand" })).toBe(true);
+    expect(changesPlan({ answer: "yes" })).toBe(false);
+    expect(changesPlan({ answer: "unsure" })).toBe(false);
+    expect(changesPlan({})).toBe(false);
   });
 });
 
 describe("changesAfterPlanAnswer", () => {
   const prior = ["LinkedIn twice a week"];
+
+  it("clears revision notes when a note lands on any answer, once", () => {
+    const answer = { answer: "unsure" as const, note: "We rebrand" };
+    expect(
+      changesAfterPlanAnswer({
+        changes: prior,
+        previous: undefined,
+        ...answer,
+      }),
+    ).toEqual([]);
+    expect(
+      changesAfterPlanAnswer({ changes: prior, previous: answer, ...answer }),
+    ).toEqual(prior);
+  });
 
   it("clears revision notes when a new no lands", () => {
     expect(

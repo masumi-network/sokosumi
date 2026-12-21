@@ -2697,6 +2697,14 @@ describe("plan questions", () => {
       '"Do you get about 30 orders a week?" No. What is true: About 80',
     );
     expect(note).toContain("You had assumed: About 30 orders a week.");
+    expect(
+      cmoPlanAnswerNote([
+        question("q1", { answer: "unsure", note: "We rebrand in January" }),
+        question("q2", { answer: "yes", note: "Mostly in the US" }),
+      ]),
+    ).toMatch(
+      /Not sure\. The owner added: We rebrand in January[\s\S]*Yes\. The owner added: Mostly in the US/,
+    );
   });
 });
 
@@ -3383,7 +3391,7 @@ describe("changes after the plan", () => {
     expect(startTurn).not.toHaveBeenCalled();
   });
 
-  describe("a no on a Brand Brain question", () => {
+  describe("an answer to a Brand Brain question", () => {
     const asked = {
       ...essentials,
       questions: [
@@ -3395,7 +3403,7 @@ describe("changes after the plan", () => {
         },
       ],
     };
-    const answer = (value: "yes" | "no", note?: string) =>
+    const answer = (value: "yes" | "no" | "unsure", note?: string) =>
       answerCmoBrandQuestion({
         projectId: "project-1",
         userId: "user-1",
@@ -3488,6 +3496,102 @@ describe("changes after the plan", () => {
         note: `Not true: Acme starts at 9 dollars a month. True instead: ${note}`,
         fixed: false,
       });
+    });
+
+    it.each([
+      ["unsure", "was not sure"],
+      ["yes", "said yes"],
+    ] as const)(
+      "works a note on %s into the brand and the plan",
+      async (value, said) => {
+        turnFindFirst.mockResolvedValue(turn("plan", 2));
+
+        await answer(value, "We rebrand and launch in the US on January 2.");
+
+        const stored = brainUpdate.mock.lastCall?.[0].data.body;
+        expect(stored.questions[0]).toMatchObject({ corrected: false });
+        expect(stored.profile.pricing.fix).toMatchObject({
+          note: expect.stringContaining("launch in the US on January 2."),
+          fixed: false,
+        });
+
+        seedStrategy(wholePlan());
+        cusoFind.mockResolvedValue({ ...cuso, brandBrain: stored });
+        turnFindFirst.mockResolvedValue(turn("plan", 1, "COMPLETED"));
+        await expect(
+          startNextCmoChange({ sokoBotId: "bot-1", userId: "user-1" }),
+        ).resolves.toEqual({ turnId: "turn-9" });
+        expect(message()).toContain(
+          `and the owner ${said}, and added: We rebrand and launch in the US on January 2.`,
+        );
+        expect(message()).toContain("part patch");
+      },
+    );
+
+    it("takes a note back when the owner answers again without it", async () => {
+      turnFindFirst.mockResolvedValue(turn("plan", 2));
+      await answer("unsure", "We rebrand.");
+      await answer("unsure");
+
+      const stored = brainUpdate.mock.lastCall?.[0].data.body;
+      expect(stored.profile.pricing.fix).toMatchObject({ fixed: true });
+      expect(stored.questions[0]).not.toHaveProperty("corrected");
+    });
+
+    it("saves an answer whose note no longer fits beside the section's other fixes", async () => {
+      turnFindFirst.mockResolvedValue(turn("plan", 2));
+      const waiting = "x".repeat(1_900);
+      const full = {
+        ...asked,
+        profile: {
+          ...asked.profile,
+          pricing: {
+            ...asked.profile.pricing,
+            fix: {
+              note: waiting,
+              at: "2026-01-01T00:00:00.000Z",
+              fixed: false,
+            },
+          },
+        },
+      };
+      brainFindUnique.mockImplementation(async () => ({
+        body: brainUpdate.mock.lastCall?.[0].data.body ?? full,
+      }));
+      const note = "We launch in the US.".padEnd(400, ".");
+
+      await answer("unsure", note);
+
+      // The question carries the words; the fix's new time sends them.
+      const stored = brainUpdate.mock.lastCall?.[0].data.body;
+      expect(stored.questions[0]).toMatchObject({ note, corrected: false });
+      expect(stored.profile.pricing.fix.note).toBe(waiting);
+      expect(stored.profile.pricing.fix.at).not.toBe(
+        "2026-01-01T00:00:00.000Z",
+      );
+    });
+
+    it("asks nothing new when the same answer is tapped again after its section holds it", async () => {
+      const done = {
+        ...asked,
+        questions: [
+          {
+            ...asked.questions[0],
+            answer: "unsure",
+            note: "We rebrand.",
+            corrected: true,
+          },
+        ],
+      };
+      brainFindUnique.mockImplementation(async () => ({
+        body: brainUpdate.mock.lastCall?.[0].data.body ?? done,
+      }));
+      seedStrategy(wholePlan());
+      turnFindFirst.mockResolvedValue(turn("plan", 30, "COMPLETED"));
+
+      await answer("unsure", "We rebrand.");
+
+      expect(startTurn).not.toHaveBeenCalled();
     });
 
     it("leaves a yes in its section and starts nothing", async () => {

@@ -10904,7 +10904,7 @@ export type QuestionAnswerRequest = {
     questionId: string;
     answer: 'yes' | 'no' | 'unsure';
     /**
-     * The member's own words. After a no: what is true instead. A Brand Brain question keeps them with any answer; a strategy question only with a no.
+     * The member's own words. After a no: what is true instead. Kept with any answer, and Cuso works every one into the Brand Brain and the strategy.
      */
     note?: string;
 };
