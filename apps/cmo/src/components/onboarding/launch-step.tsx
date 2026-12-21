@@ -12,6 +12,7 @@ import {
   type SocialProvider,
 } from "../../lib/calendar";
 import { channelInfo, channelKey } from "../../lib/channels";
+import type { ManagedGoogleAds } from "../../lib/managed-google";
 import { joinNames } from "../../lib/names";
 import {
   type LiveMonthGeneration,
@@ -25,6 +26,7 @@ import type { AdActions } from "../ads";
 import { cmoPause } from "../app/paused";
 import { ChannelIcon } from "../channel-icon";
 import { AutoPublishSwitch, type SetChannelMode } from "../channel-review";
+import { ManagedGoogle } from "../managed-google";
 import { MonthProgressBox } from "../month-progress-status";
 import { StatusDisc } from "../status";
 import { money, SOURCE_ICONS } from "../strategy-core";
@@ -55,7 +57,8 @@ interface LaunchStepProps {
     provider: SocialProvider | "tiktok",
   ) => Promise<{ url: string | null; error: string | null }>;
   onConnectAds: AdActions["connectAds"];
-  onManageGoogle?: () => void;
+  /** Google Ads setup, given only when the founder put an ad budget in the strategy. */
+  managedGoogleAds?: ManagedGoogleAds | undefined;
   /** Connects Google Analytics, Search Console or Shopify to Cuso. */
   onConnectMeasurement?: (
     provider: Source["provider"],
@@ -231,7 +234,7 @@ export function LaunchStep({
   overview,
   onConnect,
   onConnectAds,
-  onManageGoogle,
+  managedGoogleAds,
   onConnectMeasurement,
   onGoToday,
   onCelebratingChange,
@@ -251,6 +254,8 @@ export function LaunchStep({
   );
   const sources = onConnectMeasurement ? measurementToConnect(overview) : [];
   const [pending, setPending] = useState<string | null>(null);
+  // Google Ads opens its setup here, under the channels.
+  const [googleOpen, setGoogleOpen] = useState(false);
   // Undefined until the founder acts: then the return notice no longer shows.
   const [error, setError] = useState<string | null | undefined>(undefined);
   const shownError = error === undefined ? notice : error;
@@ -303,7 +308,7 @@ export function LaunchStep({
   function connect(key: string) {
     if (openingToday || pending !== null) return;
     if (key === "google_ads") {
-      onManageGoogle?.();
+      setGoogleOpen(true);
       return;
     }
     setPending(key);
@@ -501,9 +506,12 @@ export function LaunchStep({
   }
 
   const rows = [...required, ...(searchOnly ? ["seo"] : [])];
+  // A no to ads on the strategy: no ad account is offered here.
+  const noAds = plan?.ads?.monthly === 0;
   // Ads and channels Cuso proposed: add them now or later.
   const later = optional.filter(({ key }) => {
-    if (key === "google_ads" && !onManageGoogle) return false;
+    if (isAds(key) && noAds) return false;
+    if (key === "google_ads" && !managedGoogleAds) return false;
     return isAds(key)
       ? !overview.adProviders.includes(key)
       : !connected.has(key);
@@ -709,6 +717,14 @@ export function LaunchStep({
             })}
           </div>
         </div>
+      ) : null}
+
+      {googleOpen && managedGoogleAds ? (
+        <ManagedGoogle
+          overview={overview}
+          managedGoogleAds={managedGoogleAds}
+          onboarding={{ onContinue: () => setGoogleOpen(false) }}
+        />
       ) : null}
 
       {waiting ? (

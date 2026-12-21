@@ -26,7 +26,7 @@ export const SCREENS = [
   "planning",
   "launch",
   "launch-connected",
-  "spending",
+  "launch-ads",
   "subscribe",
   "subscribe-vip",
   "subscribe-confirming",
@@ -235,6 +235,7 @@ export function screenOverview(screen: Screen): CmoOverview {
     // Paid for: the accounts, then Launch.
     case "launch":
     case "launch-connected":
+    case "launch-ads":
       return draft({
         ...cmoStrategyVersion(new Date("2026-10-05T09:10:00Z")),
         onboardingStep: "accounts",
@@ -244,7 +245,19 @@ export function screenOverview(screen: Screen): CmoOverview {
           status: "active",
         }),
         brandBrain: richBrain,
-        strategy: richPlan,
+        // An ad budget on the strategy offers Google Ads under the channels.
+        strategy:
+          screen === "launch-ads"
+            ? {
+                ...richPlan,
+                ads: {
+                  monthly: 500,
+                  currency: "USD",
+                  expect: "About 40 demo requests a month",
+                  without: "Fewer demo requests",
+                },
+              }
+            : richPlan,
         channels:
           screen === "launch-connected"
             ? [
@@ -260,7 +273,6 @@ export function screenOverview(screen: Screen): CmoOverview {
             : [],
       });
     // Approved, nobody paid yet: the CMO plan checkout (ADR 0068).
-    case "spending":
     case "subscribe":
     case "subscribe-vip":
     case "subscribe-confirming":

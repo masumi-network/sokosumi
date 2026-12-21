@@ -4,16 +4,10 @@ import type { SkippedStep } from "../../lib/skipped-steps";
 import { strategyApproved } from "../../lib/strategy";
 
 /**
- * The six moments of hiring Cuso. "plan" is the marketing strategy; paying
+ * The five moments of hiring Cuso. "plan" is the marketing strategy; paying
  * for a CMO plan is "checkout" (ADR 0068), before the accounts and Launch.
  */
-export type OnboardingStep =
-  | "site"
-  | "brand"
-  | "plan"
-  | "spending"
-  | "checkout"
-  | "launch";
+export type OnboardingStep = "site" | "brand" | "plan" | "checkout" | "launch";
 
 /**
  * What the step shows: Site reads or asks, Plan waits, asks for a plan, or
@@ -49,7 +43,6 @@ export const STEPS: { id: OnboardingStep; label: string }[] = [
   { id: "site", label: "Research" },
   { id: "brand", label: "Brand" },
   { id: "plan", label: "Strategy" },
-  { id: "spending", label: "Ad spending" },
   { id: "checkout", label: "Subscribe" },
   { id: "launch", label: "Launch" },
 ];

@@ -5,9 +5,6 @@ import type { WatchActions } from "../../../components/competitor-watch";
 import { Onboarding } from "../../../components/onboarding";
 import { inertOnboardingActions } from "../../../components/onboarding/actions";
 import { OnboardingFlow } from "../../../components/onboarding/flow";
-import { SpendingStep } from "../../../components/onboarding/spending-step";
-import { stepIndex } from "../../../components/onboarding/step";
-import { StepMarkers } from "../../../components/onboarding/step-markers";
 import type {
   ManagedGoogleAds,
   ManagedGoogleState,
@@ -55,7 +52,6 @@ interface FixtureScreenProps {
 
 /** One onboarding screen over fixture data, for looking at without Core. */
 export function FixtureScreen({ screen }: FixtureScreenProps) {
-  const [spending, setSpending] = useState(screen === "spending");
   const [managedGoogleAds] = useState(adPreview);
   const [started, setStarted] = useState(false);
   if (screen === "hire" && !started) {
@@ -70,24 +66,6 @@ export function FixtureScreen({ screen }: FixtureScreenProps) {
     );
   }
   const overview = screenOverview(screen === "hire" ? "reading" : screen);
-  if (spending) {
-    const current = stepIndex("spending");
-    return (
-      <div className="ob">
-        <main className="ob-main">
-          <SpendingStep
-            overview={overview}
-            managedGoogleAds={managedGoogleAds}
-            next="Subscribe"
-            onContinue={() => setSpending(false)}
-          />
-        </main>
-        <footer className="ob-foot">
-          <StepMarkers current={current} reached={current} />
-        </footer>
-      </div>
-    );
-  }
   return (
     <OnboardingFlow
       overview={overview}

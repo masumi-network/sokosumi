@@ -85,6 +85,22 @@ const paid = (patch: Partial<CmoOverview> = {}) =>
     ...patch,
   });
 
+/** The strategy with a yes to ads: $500 a month. */
+const withAds = (overview: CmoOverview): CmoOverview => ({
+  ...overview,
+  strategy: overview.strategy
+    ? {
+        ...overview.strategy,
+        ads: {
+          monthly: 500,
+          currency: "USD",
+          expect: "More demo requests",
+          without: "Fewer demo requests",
+        },
+      }
+    : null,
+});
+
 function actionsFor(
   overview: CmoOverview,
   patch: Partial<OnboardingActions> = {},
@@ -92,7 +108,7 @@ function actionsFor(
   return { ...inertOnboardingActions(overview), ...patch };
 }
 
-it("shows Subscribe as the fifth step, before Launch, and starts Polar's checkout", async () => {
+it("shows Subscribe as the fourth step, before Launch, and starts Polar's checkout", async () => {
   const overview = unpaid();
   const startPlanCheckout = vi.fn(async () => ({
     url: "https://polar.sh/checkout/c_1",
@@ -108,7 +124,7 @@ it("shows Subscribe as the fifth step, before Launch, and starts Polar's checkou
       />,
     ),
   );
-  expect(currentStep()).toContain("5");
+  expect(currentStep()).toContain("4");
   expect(currentStep()).toContain("Subscribe");
   expect(
     container.querySelector(".ob-checkout .ob-lead .ob-subscribe-cuso"),
@@ -561,13 +577,12 @@ it("skips checkout and opens Launch when approving strategy on an already-subscr
   expect(text()).not.toContain("Start Growth");
 });
 
-it("offers Google spending before Subscribe and skips it without making a payment or changing the strategy", async () => {
-  const overview = draft({ onboardingStep: "strategy" });
+it("goes from an approved strategy straight to Subscribe, with no Ad spending step", async () => {
+  const overview = withAds(draft({ onboardingStep: "strategy" }));
   const managedGoogleAds = vi.fn(async () => ({
     state: { status: "new" as const, tracking: false, monthlyCapCents: null },
     error: null,
   }));
-  const setAdBudget = vi.fn(async () => ({ overview, error: null }));
   const startPlanCheckout = vi.fn(async () => ({ url: null, error: null }));
   await act(async () =>
     root.render(
@@ -576,28 +591,77 @@ it("offers Google spending before Subscribe and skips it without making a paymen
         messages={[]}
         plans={cmoPlans}
         actions={actionsFor(overview, {
-          approveStrategy: async () => unpaid(),
+          approveStrategy: async () => withAds(unpaid()),
           managedGoogleAds,
-          setAdBudget,
           startPlanCheckout,
         })}
       />,
     ),
   );
+  expect(container.querySelector(".ob-foot")?.textContent).not.toContain(
+    "Ad spending",
+  );
   await press("Approve strategy");
-  expect(currentStep()).toContain("Ad spending");
-  expect(
-    container.querySelector<HTMLInputElement>('[name="tracking"]')?.checked,
-  ).toBe(false);
-  await press("Skip ads for now");
   expect(currentStep()).toContain("Subscribe");
-  expect(managedGoogleAds.mock.calls).toEqual([[{ action: "refresh" }]]);
-  expect(setAdBudget).not.toHaveBeenCalled();
+  expect(managedGoogleAds).not.toHaveBeenCalled();
   expect(startPlanCheckout).not.toHaveBeenCalled();
 });
 
-it("resumes Google verification from Launch without opening OAuth, while Meta still connects", async () => {
-  const overview = paid();
+/** The strategy with a no to ads. */
+const noAds = (overview: CmoOverview): CmoOverview => ({
+  ...overview,
+  strategy: overview.strategy
+    ? {
+        ...overview.strategy,
+        ads: { monthly: 0, currency: "USD", expect: "", without: "" },
+      }
+    : null,
+});
+
+it("offers no Google Ads on Launch when the founder said no to ads", async () => {
+  const managedGoogleAds = vi.fn();
+  const launch = noAds(paid());
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={launch}
+        messages={[]}
+        actions={actionsFor(launch, { managedGoogleAds })}
+      />,
+    ),
+  );
+  expect(currentStep()).toContain("Launch");
+  expect(
+    [...container.querySelectorAll("button")].some(
+      (button) => button.textContent?.trim() === "Google Ads",
+    ),
+  ).toBe(false);
+  expect(text()).not.toContain("Facebook & Instagram ads");
+  expect(managedGoogleAds).not.toHaveBeenCalled();
+});
+
+it("offers no marketing budget at Subscribe when the founder said no to ads", async () => {
+  const managedGoogleAds = vi.fn();
+  const checkout = noAds(unpaid({ viewerCanApprove: true }));
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={checkout}
+        messages={[]}
+        plans={cmoPlans.map((p) =>
+          p.interval === "month" ? { ...p, maxAdBudgetCents: 250000 } : p,
+        )}
+        actions={actionsFor(checkout, { managedGoogleAds })}
+      />,
+    ),
+  );
+  expect(currentStep()).toContain("Subscribe");
+  expect(container.querySelector('[name="marketingBudget"]')).toBeNull();
+  expect(managedGoogleAds).not.toHaveBeenCalled();
+});
+
+it("sets up Google Ads on Launch itself without opening OAuth, while Meta still connects", async () => {
+  const overview = withAds(paid());
   const connectAds = vi.fn(async () => ({ url: null, error: null }));
   const managedGoogleAds = vi.fn(async () => ({
     state: {
@@ -618,15 +682,18 @@ it("resumes Google verification from Launch without opening OAuth, while Meta st
     ),
   );
   await press("Google Ads");
-  expect(currentStep()).toContain("Ad spending");
+  expect(currentStep()).toContain("Launch");
+  expect(container.querySelector(".ob-launch .managed-google")).toBeTruthy();
   expect(text()).toContain("owner@example.org");
+  expect(text()).not.toContain("Zernio");
   expect(connectAds).not.toHaveBeenCalled();
-  await press("Continue to Launch");
+  await press("Done");
+  expect(container.querySelector(".managed-google")).toBeNull();
   await press("Facebook & Instagram ads");
   expect(connectAds).toHaveBeenCalledWith("meta_ads", "onboarding");
 });
 
-/** Subscribe for an owner who may add a marketing budget of up to $2,500. */
+/** Subscribe for an owner who said yes to ads and may add a marketing budget of up to $2,500. */
 async function subscribeWithBudget(
   patch: Partial<CmoOverview> = {},
   startPlanCheckout: OnboardingActions["startPlanCheckout"] = async () => ({
@@ -634,7 +701,7 @@ async function subscribeWithBudget(
     error: null,
   }),
 ) {
-  const overview = unpaid({ viewerCanApprove: true, ...patch });
+  const overview = withAds(unpaid({ viewerCanApprove: true, ...patch }));
   const plans = cmoPlans.map((p) =>
     p.interval === "month" ? { ...p, maxAdBudgetCents: 250000 } : p,
   );

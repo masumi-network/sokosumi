@@ -11,7 +11,7 @@ interface CheckoutAdBudgetProps {
   /** The most the chosen plan takes, in cents. */
   maximum: number;
   invalid: boolean;
-  /** The limit set on the Ad spending step, offered as the budget. */
+  /** The monthly ad budget of the strategy, in cents, offered as the budget. */
   adLimit?: number | undefined;
   /** A free first month is on offer; a marketing budget replaces it. */
   freeMonthOffer: boolean;
@@ -108,7 +108,7 @@ export function CheckoutAdBudget({
                 disabled={disabled}
                 onClick={() => onChange(adLimit)}
               >
-                Use {money(adLimit / 100, "USD")} limit
+                Use {money(adLimit / 100, "USD")} from your strategy
               </button>
             ) : null}
           </div>

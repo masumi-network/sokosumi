@@ -22,15 +22,15 @@ import {
 import { SubmitButton } from "./submit-button";
 
 const STATUS = {
-  new: "CMO sets up a new Google Ads account with Zernio. Google checks your business before you can run ads.",
+  new: "Cuso opens a Google Ads account for you. Google checks your business before ads can run.",
   email: "Verify your email to send your application for review.",
   pending: "Your application is under review. You can come back later.",
-  info: "Zernio needs more information.",
+  info: "We need a little more information.",
   rejected:
     "Your application was declined. Correct your details before applying again.",
   approved: "Your application was approved. Open your account to continue.",
   capacity: "Your request is in the queue. Check back later.",
-  provisioning: "Zernio is setting up your account. Check back later.",
+  provisioning: "Your account is being set up. Check back later.",
   documents: "Send the requested documents for verification.",
   google: "Finish verification with Google, then check your status here.",
   ready: "Your managed Google Ads account is ready.",
@@ -43,11 +43,8 @@ const STATUS = {
 interface Props {
   overview: CmoOverview;
   managedGoogleAds?: ManagedGoogleAds;
-  onboarding?: {
-    next: string;
-    onContinue: () => void;
-    onLimit?: ((amount: number) => void) | undefined;
-  };
+  /** On Launch: a button closes the setup again. */
+  onboarding?: { onContinue: () => void };
   /**
    * On the Ads page the strategy takes its monthly budget for fully managed
    * ads from the spending limit, so one field sets both. `card` is the
@@ -195,7 +192,6 @@ function ManagedSetup({
         await send({ action: "limit", monthlyCapCents });
       if (state.tracking !== enabled)
         await send({ action: "tracking", enabled });
-      onboarding?.onLimit?.(monthlyCapCents);
       setEditing(false);
       if (fresh) setApplying(true);
       else setNotice("Google Ads settings saved.");
@@ -288,7 +284,7 @@ function ManagedSetup({
               </p>
             ) : null}
             {oneBudget ? budget?.status : null}
-            {!suggested && (showSettings || canFund) ? (
+            {!onboarding && !suggested && (showSettings || canFund) ? (
               <p className="note">
                 {oneBudget
                   ? "Before launching, set your monthly budget and approve the updated strategy."
@@ -440,7 +436,7 @@ function ManagedSetup({
             >
               {!state || (state.status === "new" && !applying)
                 ? "Skip ads for now"
-                : `Continue to ${onboarding.next}`}
+                : "Done"}
             </button>
           ) : null}
         </div>
