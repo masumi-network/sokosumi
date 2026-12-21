@@ -8489,7 +8489,8 @@ export const AdminSokoBotActionRequestSchema = {
                 'RETRY_LAST_FAILED',
                 'RETRY_SCHEDULE_RUN',
                 'DISABLE_SCHEDULE',
-                'SET_VERSION'
+                'SET_VERSION',
+                'NOTIFY_OWNER'
             ]
         },
         targetId: {
@@ -8501,6 +8502,32 @@ export const AdminSokoBotActionRequestSchema = {
             minLength: 2,
             maxLength: 41,
             pattern: '^[a-z0-9][a-z0-9-]*$'
+        },
+        notice: {
+            type: 'object',
+            properties: {
+                title: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 80
+                },
+                lines: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 240
+                    },
+                    minItems: 1,
+                    maxItems: 5
+                }
+            },
+            required: [
+                'title',
+                'lines'
+            ],
+            additionalProperties: false,
+            description: 'NOTIFY_OWNER only: what the one-time dialog in CMO says.'
         },
         reason: {
             type: 'string',
@@ -30584,6 +30611,230 @@ export const ImageStudioRecentProjectsSchema = {
     },
     required: [
         'projects'
+    ]
+} as const;
+
+export const MailboxAvailabilitySchema = {
+    type: 'object',
+    properties: {
+        enabled: {
+            type: 'boolean',
+            description: 'The caller may use Mailboxes in the active Workspace.'
+        },
+        canManage: {
+            type: 'boolean',
+            description: 'The caller is an owner or admin there; managing never grants reading.'
+        }
+    },
+    required: [
+        'enabled',
+        'canManage'
+    ]
+} as const;
+
+export const MailboxListSchema = {
+    type: 'object',
+    properties: {
+        mailboxes: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/Mailbox'
+            }
+        },
+        cap: {
+            type: 'integer',
+            description: 'Managers only: Mailboxes the Workspace may have.'
+        },
+        count: {
+            type: 'integer',
+            description: 'Managers only: Mailboxes the Workspace has, closing ones included.'
+        }
+    },
+    required: [
+        'mailboxes'
+    ]
+} as const;
+
+export const MailboxSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        address: {
+            type: 'string'
+        },
+        displayName: {
+            type: 'string'
+        },
+        access: {
+            type: [
+                'string',
+                'null'
+            ],
+            enum: [
+                'read',
+                'reply',
+                null
+            ],
+            description: 'The caller\'s level; null for a manager not on the roster, who cannot read it.'
+        }
+    },
+    required: [
+        'id',
+        'address',
+        'displayName',
+        'access'
+    ]
+} as const;
+
+export const MailboxThreadPageSchema = {
+    type: 'object',
+    properties: {
+        threads: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/MailboxThreadSummary'
+            }
+        },
+        nextCursor: {
+            type: [
+                'string',
+                'null'
+            ]
+        }
+    },
+    required: [
+        'threads',
+        'nextCursor'
+    ]
+} as const;
+
+export const MailboxThreadSummarySchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string'
+        },
+        subject: {
+            type: 'string'
+        },
+        from: {
+            type: 'string'
+        },
+        receivedAt: {
+            type: 'string'
+        },
+        emailCount: {
+            type: 'integer'
+        },
+        caution: {
+            type: 'boolean',
+            description: 'Some recorded inbound email of the thread failed its sender check (mismatch or unverified). The list never marks a sender verified; the thread view marks each email.'
+        }
+    },
+    required: [
+        'id',
+        'subject',
+        'from',
+        'receivedAt',
+        'emailCount',
+        'caution'
+    ]
+} as const;
+
+export const MailboxThreadSchema = {
+    type: 'object',
+    properties: {
+        emails: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/MailboxThreadEmail'
+            }
+        }
+    },
+    required: [
+        'emails'
+    ]
+} as const;
+
+export const MailboxThreadEmailSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string'
+        },
+        direction: {
+            type: 'string',
+            enum: [
+                'inbound',
+                'outbound'
+            ]
+        },
+        from: {
+            type: 'string'
+        },
+        replyTo: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        to: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        cc: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        subject: {
+            type: 'string'
+        },
+        text: {
+            type: 'string'
+        },
+        receivedAt: {
+            type: 'string'
+        },
+        senderCheck: {
+            type: [
+                'string',
+                'null'
+            ],
+            enum: [
+                'verified',
+                'unverified',
+                'mismatch',
+                'unchecked',
+                null
+            ],
+            description: 'verified: aligned DKIM signed exactly this From address. mismatch: DKIM signed another address. unverified: DKIM failed or the From is not one address. unchecked: Core did not check it.'
+        },
+        guard: {
+            type: [
+                'string',
+                'null'
+            ]
+        }
+    },
+    required: [
+        'id',
+        'direction',
+        'from',
+        'replyTo',
+        'to',
+        'cc',
+        'subject',
+        'text',
+        'receivedAt',
+        'senderCheck',
+        'guard'
     ]
 } as const;
 
@@ -79446,6 +79697,9 @@ export const CmoOverviewSchema = {
                         versionId: {
                             type: 'string'
                         },
+                        title: {
+                            type: 'string'
+                        },
                         lines: {
                             type: 'array',
                             items: {
@@ -79462,7 +79716,7 @@ export const CmoOverviewSchema = {
                     type: 'null'
                 }
             ],
-            description: 'Cuso was moved onto a newer version and this member has not closed the dialog that says what changed: the version and its plain lines. Null otherwise.'
+            description: 'The one-time dialog this member has not closed: what changed when Cuso moved onto a newer version, or, with a title, a note from the CMO.xyz team (its id stands in versionId). Null otherwise.'
         },
         onboardingStep: {
             type: 'string',
@@ -85977,6 +86231,9 @@ export const CmoOverviewShellSchema = {
                         versionId: {
                             type: 'string'
                         },
+                        title: {
+                            type: 'string'
+                        },
                         lines: {
                             type: 'array',
                             items: {
@@ -85993,7 +86250,7 @@ export const CmoOverviewShellSchema = {
                     type: 'null'
                 }
             ],
-            description: 'Cuso was moved onto a newer version and this member has not closed the dialog that says what changed: the version and its plain lines. Null otherwise.'
+            description: 'The one-time dialog this member has not closed: what changed when Cuso moved onto a newer version, or, with a title, a note from the CMO.xyz team (its id stands in versionId). Null otherwise.'
         },
         onboardingStep: {
             type: 'string',

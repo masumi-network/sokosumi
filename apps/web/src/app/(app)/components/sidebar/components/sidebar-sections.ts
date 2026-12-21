@@ -79,6 +79,8 @@ interface NavDestination extends MenuItemConfig {
   requiresCompanyManage?: true;
   /** Patrick-only Omi voice capture beta tab. */
   requiresOmiBeta?: true;
+  /** Shared Mailboxes, behind Core's closed-by-default gate (ADR 0098). */
+  requiresMailboxes?: true;
   /** Render a subtle Beta badge beside the label. */
   betaBadge?: true;
   /** A query the row adds to `href`; current only when the page's own matches. */
@@ -140,6 +142,15 @@ export const NAV_DESTINATIONS = [
     Icon: Plug,
     group: "work",
     dividerBefore: true,
+  },
+  // Shared team Mailboxes the reader is on (ADR 0098).
+  {
+    key: "mailboxes",
+    href: "/mailboxes",
+    labelKey: "mailboxes",
+    Icon: Mail,
+    group: "work",
+    requiresMailboxes: true,
   },
   // Private beta voice capture surface gated to the single beta tester.
   {
@@ -327,6 +338,7 @@ export interface SidebarDestinationAccess {
   newsletterEnabled?: boolean;
   companyManage?: boolean;
   omiBetaEnabled?: boolean;
+  mailboxesEnabled?: boolean;
 }
 
 const destinations: readonly SidebarDestination[] = NAV_DESTINATIONS;
@@ -336,6 +348,7 @@ export function visibleSidebarDestinations(
     newsletterEnabled,
     companyManage,
     omiBetaEnabled,
+    mailboxesEnabled,
   }: SidebarDestinationAccess,
   isMobile = false,
 ): SidebarDestination[] {
@@ -345,7 +358,8 @@ export function visibleSidebarDestinations(
       (isMobile || !destination.mobileOnly) &&
       (newsletterEnabled || !destination.requiresNewsletter) &&
       (companyManage || !destination.requiresCompanyManage) &&
-      (omiBetaEnabled || !destination.requiresOmiBeta),
+      (omiBetaEnabled || !destination.requiresOmiBeta) &&
+      (mailboxesEnabled || !destination.requiresMailboxes),
   );
 }
 

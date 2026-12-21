@@ -1272,12 +1272,13 @@ export const cmoOverviewSchema = z
       .union([
         z.object({
           versionId: z.string(),
+          title: z.string().optional(),
           lines: z.array(z.string()),
         }),
         z.null(),
       ])
       .describe(
-        "Cuso was moved onto a newer version and this member has not closed the dialog that says what changed: the version and its plain lines. Null otherwise.",
+        "The one-time dialog this member has not closed: what changed when Cuso moved onto a newer version, or, with a title, a note from the CMO.xyz team (its id stands in versionId). Null otherwise.",
       ),
     onboardingStep: z
       .enum(CMO_ONBOARDING_STEPS)

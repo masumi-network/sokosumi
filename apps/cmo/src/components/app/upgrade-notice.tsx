@@ -8,8 +8,8 @@ import { CusoFace } from "../cuso";
 export type CmoUpgrade = NonNullable<CmoOverview["upgrade"]>;
 
 /**
- * Shown once per move onto a newer version: what changed for the owner, in
- * plain lines, and one way out.
+ * Shown once per move onto a newer version, or per note the CMO.xyz team
+ * sent (it has its own title): plain lines, and one way out.
  */
 export function UpgradeNotice({
   upgrade,
@@ -31,7 +31,9 @@ export function UpgradeNotice({
         aria-labelledby="upgrade-notice-title"
       >
         <CusoFace size={48} />
-        <h2 id="upgrade-notice-title">{AGENT_NAME} just got better</h2>
+        <h2 id="upgrade-notice-title">
+          {upgrade.title ?? `${AGENT_NAME} just got better`}
+        </h2>
         <ul>
           {upgrade.lines.map((line) => (
             <li key={line}>{line}</li>

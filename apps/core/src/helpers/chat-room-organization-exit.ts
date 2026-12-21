@@ -21,7 +21,8 @@ export interface OrganizationExitChatRevocationResult {
 }
 
 /**
- * Organization exit (chat): hard-leave every room owned by the organization.
+ * Organization exit (chat and Mailboxes): hard-leave every room owned by the
+ * organization and drop the user's Mailbox roster rows there.
  *
  * Deletes the user's room memberships and read states for that org's rooms
  * (Channels, including External ones it hosts, and the Coworker and Soko Bot
@@ -42,6 +43,12 @@ export async function applyOrganizationExitChatRevocation(
   userId: string,
   organizationId: string,
 ): Promise<OrganizationExitChatRevocationResult> {
+  // Mailbox rosters go with the Organization (ADR 0098), chat rooms or not;
+  // the `member`-delete trigger covers direct deletes.
+  await tx.mailboxMember.deleteMany({
+    where: { userId, mailbox: { workspace: { organizationId } } },
+  });
+
   const memberships = await tx.chatRoomUserMember.findMany({
     where: {
       userId,

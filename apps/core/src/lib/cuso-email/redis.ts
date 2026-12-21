@@ -76,6 +76,10 @@ function deliveryKey(svixId: string): string {
 const COUNT_ONCE_SCRIPT = `
 local seen = redis.call("get", KEYS[2])
 if seen then return tonumber(seen) end
+local cap = tonumber(ARGV[3])
+if cap and tonumber(redis.call("get", KEYS[1]) or "0") >= cap then
+  return cap + 1
+end
 local count = redis.call("incr", KEYS[1])
 if count == 1 then redis.call("expire", KEYS[1], ARGV[1]) end
 redis.call("set", KEYS[2], count, "EX", ARGV[2])
@@ -85,12 +89,15 @@ return count
 /**
  * Counts one use of a fixed-window cap, once per `once` (an email or a
  * delivery): a retry of the same one gets the count its first attempt got,
- * so Resend's retries never use a cap up (ADR 0094).
+ * so Resend's retries never use a cap up (ADR 0094). With `cap`, a use over
+ * it counts and stores nothing and answers `cap + 1`, so a flood leaves no
+ * key per event.
  */
 export function countOnce(input: {
   key: string;
   windowSeconds: number;
   once: string;
+  cap?: number;
 }): Promise<number> {
   return withRedis(async (redis) => {
     const count = await redis.eval(
@@ -100,6 +107,7 @@ export function countOnce(input: {
       `${input.key}:once:${input.once}`,
       input.windowSeconds,
       DONE_SECONDS,
+      ...(input.cap === undefined ? [] : [input.cap]),
     );
     if (typeof count !== "number") throw new Error("Unexpected count");
     return count;

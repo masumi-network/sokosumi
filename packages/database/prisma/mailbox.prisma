@@ -1,0 +1,82 @@
+// Shared team Mailboxes on cmo.xyz (ADR 0098, docs/features/mailboxes).
+// Resend keeps the mail; these rows keep the inbox mapping, the roster and
+// one slim row per email. Core stores no subject, body, outside address or
+// file.
+
+/// One address, kept as a tombstone after closing so it is never reused.
+/// `state` is PROVISIONING, ACTIVE, CLOSING or CLOSED (SQL CHECK
+/// `mailbox_state_check`). Live means ACTIVE with a Workspace.
+model Mailbox {
+  id                 String    @id @default(uuid(7)) @db.Uuid
+  /// The Organization workspace. Null once it is deleted, which counts as closed.
+  workspaceId        String?   @db.Uuid
+  /// Lower-case full address.
+  address            String    @unique
+  /// The inbox's `from_name`.
+  displayName        String
+  /// Null only while provisioning.
+  resendInboxId      String?   @unique
+  state              String
+  createdByUserId    String?
+  /// Set only by `apps/core/scripts/mailbox-register.mts`: why the inbox was
+  /// registered or reconciled, and any authorization of its earlier mail.
+  registrationReason String?
+  createdAt          DateTime  @default(now())
+  closedAt           DateTime?
+
+  workspace Workspace?      @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  createdBy User?           @relation("MailboxCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  members   MailboxMember[]
+  emails    MailboxEmail[]
+
+  @@index([workspaceId, state])
+  @@index([createdByUserId])
+  @@map("mailbox")
+}
+
+/// The roster: who reads a Mailbox, shaped like `ChatRoomUserMember`.
+/// `access` is `read` or `reply` (SQL CHECK `mailbox_member_access_check`).
+/// The `member`-delete trigger `mailbox_member_leave_on_organization_member_delete`
+/// removes a person's rows for their Organization's Mailboxes.
+model MailboxMember {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  mailboxId     String   @db.Uuid
+  userId        String
+  access        String
+  addedByUserId String?
+  createdAt     DateTime @default(now())
+
+  mailbox Mailbox @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  user    User    @relation("MailboxMemberUser", fields: [userId], references: [id], onDelete: Cascade)
+  addedBy User?   @relation("MailboxMemberAddedBy", fields: [addedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([mailboxId, userId])
+  @@index([userId])
+  @@index([addedByUserId])
+  @@map("mailbox_member")
+}
+
+/// One email Core checked or sent. `direction` is `inbound` or `outbound`,
+/// `senderCheck` is `verified`, `unverified`, `mismatch` or `unchecked`
+/// (SQL CHECKs). A thread id is shared by every inbox a message reached, so
+/// no query uses `resendThreadId` without `mailboxId`.
+model MailboxEmail {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  mailboxId      String   @db.Uuid
+  resendEmailId  String
+  resendThreadId String
+  direction      String
+  senderCheck    String
+  /// The loop-guard reason, or null.
+  guard          String?
+  sentByUserId   String?
+  receivedAt     DateTime
+
+  mailbox Mailbox @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  sentBy  User?   @relation("MailboxEmailSentBy", fields: [sentByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([mailboxId, resendEmailId])
+  @@index([mailboxId, resendThreadId])
+  @@index([sentByUserId])
+  @@map("mailbox_email")
+}

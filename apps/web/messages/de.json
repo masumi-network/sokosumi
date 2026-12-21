@@ -6475,7 +6475,8 @@
           "sokoBotNav": "Soko Bot",
           "agentsNav": "Agenten",
           "omi": "Omi",
-          "beta": "Beta"
+          "beta": "Beta",
+          "mailboxes": "Postfächer"
         },
         "SeatRequired": {
           "title": "Zugewiesener Seat erforderlich",
@@ -8107,6 +8108,18 @@
           "confirm": "Diesen Bot verschieben",
           "done": "Auf {version} verschoben.",
           "error": "Dieser Bot konnte nicht verschoben werden."
+        },
+        "Notice": {
+          "title": "Hinweis an den Inhaber",
+          "description": "Alle in diesem Unternehmen sehen ihn einmal als Dialog, wenn sie CMO das nächste Mal öffnen.",
+          "titleLabel": "Titel",
+          "linesLabel": "Nachricht, ein Punkt pro Zeile",
+          "linesHint": "Bis zu {lines} Zeilen mit je {characters} Zeichen.",
+          "reasonLabel": "Grund",
+          "reasonPlaceholder": "Warum senden Sie das? (erforderlich, steht im Audit-Log, wird nicht angezeigt)",
+          "confirm": "Hinweis anzeigen",
+          "done": "Der Hinweis erscheint, wenn sie CMO das nächste Mal öffnen.",
+          "error": "Der Hinweis konnte nicht gesendet werden."
         },
         "Migration": {
           "title": "Bots zwischen Versionen verschieben",
@@ -18560,6 +18573,34 @@
         "summaryRefreshed": "Tageszusammenfassung aktualisiert",
         "summaryFailed": "Tageszusammenfassung konnte nicht aktualisiert werden"
       }
+    },
+    "Mailboxes": {
+      "title": "Postfächer",
+      "empty": "Du stehst in diesem Workspace auf keiner Postfach-Liste.",
+      "noAccess": "Nicht auf der Liste",
+      "access": {
+        "read": "Lesen",
+        "reply": "Lesen und antworten"
+      },
+      "threadsEmpty": "Noch keine E-Mails.",
+      "olderThreads": "Ältere Verläufe",
+      "newestThreads": "Neueste Verläufe",
+      "backToMailboxes": "Alle Postfächer",
+      "backToThreads": "Alle Verläufe",
+      "caution": "Absenderprüfung in diesem Verlauf fehlgeschlagen",
+      "emailCount": "{count, plural, one {# E-Mail} other {# E-Mails}}",
+      "noSubject": "(kein Betreff)",
+      "from": "Von",
+      "replyTo": "Antworten gehen an",
+      "received": "Empfangen",
+      "noText": "Diese E-Mail hat keinen Klartext.",
+      "senderCheck": {
+        "verified": "Absender bestätigt",
+        "mismatch": "Von anderer Adresse signiert",
+        "unverified": "Absender nicht bestätigt",
+        "unchecked": "Absender nicht geprüft"
+      },
+      "pagination": "Verlaufsseiten"
     }
   },
   "Share": {

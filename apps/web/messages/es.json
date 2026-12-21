@@ -6475,7 +6475,8 @@
           "sokoBotNav": "Soko Bot",
           "agentsNav": "Agentes",
           "omi": "Omi",
-          "beta": "Beta"
+          "beta": "Beta",
+          "mailboxes": "Buzones"
         },
         "SeatRequired": {
           "title": "Se requiere un Seat asignado",
@@ -8107,6 +8108,18 @@
           "confirm": "Mover este bot",
           "done": "Movido a {version}.",
           "error": "No se pudo mover este bot."
+        },
+        "Notice": {
+          "title": "Nota para el propietario",
+          "description": "Todas las personas de esta empresa la ven una vez, como un aviso, la próxima vez que abran CMO.",
+          "titleLabel": "Título",
+          "linesLabel": "Mensaje, un punto por línea",
+          "linesHint": "Hasta {lines} líneas de {characters} caracteres cada una.",
+          "reasonLabel": "Motivo",
+          "reasonPlaceholder": "¿Por qué envía esto? (obligatorio, queda en el registro de auditoría y no se muestra)",
+          "confirm": "Mostrar esta nota",
+          "done": "La verán la próxima vez que abran CMO.",
+          "error": "No se pudo enviar esta nota."
         },
         "Migration": {
           "title": "Mover bots entre versiones",
@@ -18560,6 +18573,34 @@
         "summaryRefreshed": "Resumen del día actualizado",
         "summaryFailed": "No se pudo actualizar el resumen del día"
       }
+    },
+    "Mailboxes": {
+      "title": "Buzones",
+      "empty": "No estás en la lista de ningún buzón de este espacio de trabajo.",
+      "noAccess": "No estás en la lista",
+      "access": {
+        "read": "Lectura",
+        "reply": "Lectura y respuesta"
+      },
+      "threadsEmpty": "Aún no hay correo.",
+      "olderThreads": "Hilos anteriores",
+      "newestThreads": "Hilos recientes",
+      "backToMailboxes": "Todos los buzones",
+      "backToThreads": "Todos los hilos",
+      "caution": "Falló la verificación del remitente en este hilo",
+      "emailCount": "{count, plural, one {# correo} other {# correos}}",
+      "noSubject": "(sin asunto)",
+      "from": "De",
+      "replyTo": "Las respuestas van a",
+      "received": "Recibido",
+      "noText": "Este correo no tiene texto sin formato.",
+      "senderCheck": {
+        "verified": "Remitente verificado",
+        "mismatch": "Firmado por otra dirección",
+        "unverified": "Remitente no verificado",
+        "unchecked": "Remitente no comprobado"
+      },
+      "pagination": "Páginas de hilos"
     }
   },
   "Share": {
