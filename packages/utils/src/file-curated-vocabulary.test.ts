@@ -2,9 +2,42 @@ import { describe, expect, it } from "vitest";
 
 import {
   CURATED_FILE_VOCABULARY,
-  curatedFileVocabularyProblems,
   curatedFileVocabularyRows,
 } from "./file-curated-vocabulary.js";
+import {
+  countGraphemes,
+  FILE_LABEL_DESCRIPTION_MAX_LENGTH,
+  FILE_LABEL_NAME_MAX_GRAPHEMES,
+} from "./file-vocabulary.js";
+
+/** What is wrong with the list, if anything. Empty means it is shippable. */
+function curatedFileVocabularyProblems(): string[] {
+  const problems: string[] = [];
+  const seen = new Set<string>();
+
+  for (const row of curatedFileVocabularyRows()) {
+    const key = `${row.kind}:${row.normalizedName}`;
+    if (seen.has(key)) problems.push(`duplicate ${key}`);
+    seen.add(key);
+
+    if (countGraphemes(row.displayName) > FILE_LABEL_NAME_MAX_GRAPHEMES) {
+      problems.push(`name too long: ${row.displayName}`);
+    }
+    if (row.displayName.includes("<") || row.displayName.includes(">")) {
+      problems.push(`name contains markup: ${row.displayName}`);
+    }
+    if (row.description.trim().length === 0) {
+      problems.push(`empty description: ${row.displayName}`);
+    }
+    if (row.description.length > FILE_LABEL_DESCRIPTION_MAX_LENGTH) {
+      problems.push(
+        `description too long (${row.description.length}): ${row.displayName}`,
+      );
+    }
+  }
+
+  return problems;
+}
 
 /**
  * The curated list is product data going in behind the route that would have
@@ -23,7 +56,7 @@ describe("the curated Files vocabulary", () => {
 
   it("fits the suggestion shortlist window with room to spare", () => {
     // SUGGESTION_VOCABULARY_MAX is 40 across both kinds with a floor of 10
-    // each, so at 20 nothing is ever truncated and a workspace can still hand-
+    // each, so at 13 + 24 nothing is ever truncated and a workspace can still hand-
     // make three labels before the model stops seeing all of them.
     const categories = CURATED_FILE_VOCABULARY.filter(
       (label) => label.kind === "CATEGORY",

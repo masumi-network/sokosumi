@@ -19,7 +19,7 @@ export interface ResetPasswordEmailProps extends LocalizedEmailProps {
 }
 
 /** A product that signs people in through Sokosumi and mails under its own name. */
-export type EmailBrand = "cmo";
+type EmailBrand = "cmo";
 
 export interface EmailCodeEmailProps extends LocalizedEmailProps {
   code: string;
@@ -75,7 +75,7 @@ export interface JobFailureNotificationEmailProps extends LocalizedEmailProps {
 }
 
 /** Same destination the in-app notification opens. Name optional. */
-export interface NotificationEmailProps extends LocalizedEmailProps {
+interface NotificationEmailProps extends LocalizedEmailProps {
   actionUrl: string;
   recipientName?: null | string;
   /** Notification settings page, linked from the footer note. */
@@ -115,7 +115,7 @@ interface TaskEmailProps extends NotificationEmailProps {
   taskName?: null | string;
 }
 
-/** A task that stopped for the reader, the moment it stopped (SOK-1090). */
+/** A task that stopped for the reader, the moment it stopped. */
 export interface TaskAttentionEmailProps extends TaskEmailProps {
   reason: TaskAttentionReason;
 }
@@ -128,7 +128,7 @@ export type TaskUpdateReason =
   | "seoMonitorClicksDrop"
   | "updated";
 
-/** A task changed without asking anything of the reader (SOK-1090, SOK-1142). */
+/** A task changed without asking anything of the reader. */
 export interface TaskUpdateEmailProps extends TaskEmailProps {
   reason: TaskUpdateReason;
   /** `seoMonitorWorse`: the host the monitor checks, and what got worse since the Run before. */
@@ -146,13 +146,13 @@ export interface ProjectUpdateEmailProps extends NotificationEmailProps {
   outcome: "closed" | "closeFailed";
 }
 
-/** A task that finished (SOK-1090). */
+/** A task that finished. */
 export interface TaskCompletedEmailProps extends TaskEmailProps {
   seoResult?: boolean;
 }
 
 /**
- * Unread messages wait in a room the reader is in (SOK-1142).
+ * Unread messages wait in a room the reader is in.
  *
  * One unread message is shown the way a mention is: who wrote, and what they
  * wrote. Several are counted instead, because no one of them speaks for the
@@ -166,9 +166,9 @@ export interface ChatRoomMessageEmailProps extends NotificationEmailProps {
   unreadCount?: null | number;
 }
 
-export type AccessRequestKind = "coworker" | "vendor";
+type AccessRequestKind = "coworker" | "vendor";
 
-/** Someone asked for access to a workspace the reader manages (SOK-1090). */
+/** Someone asked for access to a workspace the reader manages. */
 export interface AccessRequestEmailProps extends NotificationEmailProps {
   request: AccessRequestKind;
   requesterName?: null | string;
@@ -181,13 +181,13 @@ export interface AccessRequestEmailProps extends NotificationEmailProps {
  * The reminder is one per room per day, so it can stand for several unread
  * rows. One of them is shown the way the event email showed it: who wrote,
  * and what they wrote. Several are counted instead, because no one of them
- * speaks for the rest (SOK-1142).
+ * speaks for the rest.
  */
 interface ChatFollowUpCount {
   unreadCount?: null | number;
 }
 
-/** The reminders (SOK-916), a day after the emails above went unread. */
+/** The reminders, a day after the emails above went unread. */
 export interface ChatMentionFollowUpEmailProps
   extends ChatMentionEmailProps,
     ChatFollowUpCount {}

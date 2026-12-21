@@ -21,7 +21,7 @@ import {
   TEXT,
 } from "../theme/index.js";
 
-export interface EmailShellProps {
+interface EmailShellProps {
   children: ReactNode;
   footer: ReactNode;
   /** Resolved email locale, announced to screen readers. */

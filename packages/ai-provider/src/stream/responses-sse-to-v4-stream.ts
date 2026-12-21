@@ -34,7 +34,7 @@ export function finishStop(): LanguageModelV4FinishReason {
   return { unified: "stop", raw: undefined };
 }
 
-export interface ResponsesSseToV4Options {
+interface ResponsesSseToV4Options {
   warnings: SharedV4Warning[];
   onResponseStarted?: (responseId: string) => void | Promise<void>;
   onResponseCompleted?: (responseId: string) => void | Promise<void>;

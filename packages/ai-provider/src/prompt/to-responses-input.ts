@@ -32,7 +32,7 @@ type FilePartData = SharedV4FileData | Uint8Array | string | URL;
 
 type UnwrappedFileData = Uint8Array | string | URL;
 
-export type OpenRouterResponsesInputMessage = {
+type OpenRouterResponsesInputMessage = {
   type: "message";
   role: string;
   content: Array<

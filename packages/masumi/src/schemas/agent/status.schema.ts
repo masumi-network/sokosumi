@@ -3,7 +3,7 @@ import * as z from "zod";
 import { inputSchemaSchema } from "../input/input.schema.js";
 
 // Agent job status values - single source of truth
-export const JOB_STATUS = [
+const JOB_STATUS = [
   "awaiting_payment",
   "awaiting_input",
   "running",

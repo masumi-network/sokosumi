@@ -27,7 +27,7 @@ export type RegistryEntry =
 
 export type RegistryEntrySpec = GetRegistryEntrySpecResponse["data"];
 
-export interface ListRegistryEntriesParams {
+interface ListRegistryEntriesParams {
   cursorId?: string;
   limit: number;
   /** Omit for the registry default, which returns only Online entries. */

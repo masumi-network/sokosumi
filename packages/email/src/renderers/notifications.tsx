@@ -23,7 +23,7 @@ import {
   type TranslateFn,
 } from "./notification-shared.js";
 
-/** Notification emails (SOK-1090). */
+/** Notification emails. */
 const EVENT_SCOPE = "notifications.event";
 
 interface EventEmailOptions {

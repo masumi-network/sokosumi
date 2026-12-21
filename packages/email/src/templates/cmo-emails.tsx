@@ -19,7 +19,7 @@ import {
 } from "../theme/index.js";
 import type { RenderedEmail } from "../types.js";
 
-export interface CmoActionEmailProps {
+interface CmoActionEmailProps {
   actionLabel: string;
   actionUrl: string;
   body: string;
@@ -69,7 +69,7 @@ export async function renderCmoActionEmail({
   return { html, subject: toSingleLineSubject(subject) };
 }
 
-export interface CmoCodeEmailProps {
+interface CmoCodeEmailProps {
   body: string;
   code: string;
   footer: string;

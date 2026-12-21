@@ -75,7 +75,7 @@ export const DARK_PALETTE: EmailPalette = {
  * CMO's own colours (`apps/cmo/design-system.md`). Its emails draw one thin
  * line, an Iris stage for Cuso and one hard Iris shadow, not Sokosumi's card.
  */
-export interface CmoPalette {
+interface CmoPalette {
   /** Behind Cuso's avatar, and nowhere else. */
   avatar: string;
   /** Divider inside a card. Solid in light: Outlook drops an rgba border. */

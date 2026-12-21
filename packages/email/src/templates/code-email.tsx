@@ -13,7 +13,7 @@ import {
 } from "../theme/index.js";
 import type { RenderedEmail } from "../types.js";
 
-export interface CodeEmailTemplateProps {
+interface CodeEmailTemplateProps {
   body: string;
   code: string;
   footer: string;
@@ -84,7 +84,7 @@ function CodeEmailTemplate({
   );
 }
 
-export interface RenderCodeEmailProps extends CodeEmailTemplateProps {
+interface RenderCodeEmailProps extends CodeEmailTemplateProps {
   subject: string;
 }
 

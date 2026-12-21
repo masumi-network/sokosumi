@@ -12,23 +12,23 @@ export interface DesignMdRequestOptions {
   signal?: AbortSignal;
 }
 
-export interface DesignMdHttpError {
+interface DesignMdHttpError {
   type: "http_error";
   status: number;
   message: string;
 }
 
-export interface DesignMdJsonParseError {
+interface DesignMdJsonParseError {
   type: "json_parse_error";
   message: string;
 }
 
-export interface DesignMdSchemaValidationError {
+interface DesignMdSchemaValidationError {
   type: "schema_validation_error";
   message: string;
 }
 
-export interface DesignMdNetworkError {
+interface DesignMdNetworkError {
   type: "network_error";
   message: string;
 }

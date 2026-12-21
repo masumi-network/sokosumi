@@ -37,7 +37,7 @@ type Step =
  * object, or a bare list of groups or of fields. A schema without fields
  * has nothing to answer here.
  */
-export function parseInputSchema(text: string): InputSchema | undefined {
+function parseInputSchema(text: string): InputSchema | undefined {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);

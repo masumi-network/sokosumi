@@ -17,7 +17,7 @@ export interface JobFailureField {
   value: string;
 }
 
-export interface JobFailureNotificationEmailTemplateProps {
+interface JobFailureNotificationEmailTemplateProps {
   description: string;
   /** Identifiers a support reply needs, kept out of the reader's way. */
   details: JobFailureField[];
