@@ -1,7 +1,15 @@
 import prisma from "@/lib/db/prisma";
 import { auditDiscoveryResult } from "@/lib/seo/audit-discovery-actions";
 import { withinSearchConsoleRetention } from "@/lib/seo/native-statistics";
-import { searchOpportunities } from "@/lib/seo/search-opportunities";
+import {
+  ownProductSearch,
+  searchOpportunities,
+} from "@/lib/seo/search-opportunities";
+import {
+  comparisonAdvice,
+  domainNames,
+  searchQueryIntent,
+} from "@/lib/seo/search-query-intent";
 import type { SeoActor } from "@/schemas/project-seo.schema";
 import {
   type NativeSeoMetrics,
@@ -15,6 +23,7 @@ import {
   AUDIT_PERFORMANCE_KIND,
   AUDIT_QUERY_PREVIEW_LIMIT,
 } from "@/schemas/seo-audit-performance.schema";
+import type { SeoPageDiscovery } from "@/schemas/seo-page-discovery.schema";
 import { storedSeoAuditSearchConsoleSchema } from "@/schemas/seo-task-indexing.schema";
 import { seoOwnerWhere } from "./project-seo-store";
 import { readPublicAuditSitemaps } from "./seo-audit-public-sitemaps";
@@ -25,7 +34,35 @@ import {
 import {
   derivedSearchOpportunity,
   loadSearchDerivations,
+  visibleSearchOpportunities,
 } from "./seo-derived-reads";
+
+/** Preserve the measured query even when the saved action points at the wrong search intent. */
+function discoverySuggestions(discovery: SeoPageDiscovery) {
+  const names = domainNames(
+    discovery.pages.flatMap((page) => (page.query ? [page.query.query] : [])),
+  );
+  return {
+    ...discovery,
+    pages: discovery.pages.map((page) => {
+      if (!page.query || !page.suggestion) return page;
+      const intent = searchQueryIntent(page.query.query, names);
+      if (
+        intent === "navigate" ||
+        ownProductSearch(page.query.query, page.pageUrl, intent)
+      )
+        return { ...page, suggestion: null, expectedEffect: undefined };
+      const advice = comparisonAdvice(intent, page.query.query);
+      return advice
+        ? {
+            ...page,
+            suggestion: advice.title,
+            expectedEffect: advice.expectedEffect,
+          }
+        : page;
+    }),
+  };
+}
 
 function totals(data: NativeSeoMetrics, previous = false) {
   function value(key: string) {
@@ -187,7 +224,10 @@ export async function readAuditPerformanceSummaries(
         // its own result counts: another audit of the same pages is another run.
         opportunities: (derived
           ? derived.observationId === row.id && derived.result
-            ? derived.result.opportunities.map(derivedSearchOpportunity)
+            ? visibleSearchOpportunities(
+                derived.result,
+                data.queries?.rows,
+              ).map(derivedSearchOpportunity)
             : []
           : // Legacy: syncs from before seo-bot derived Search Console (masumi-network/seo-bot#679). Remove when no shown sync predates it.
             searchOpportunities({
@@ -229,7 +269,7 @@ export async function readAuditPerformanceSummaries(
         ...(data.auditClickHistory && { history: data.auditClickHistory }),
         ...totals(data),
         ...(data.auditPageDiscovery && {
-          pageDiscovery: data.auditPageDiscovery,
+          pageDiscovery: discoverySuggestions(data.auditPageDiscovery),
         }),
         ...(data.auditPropertyTotals && {
           propertyTotals: data.auditPropertyTotals,

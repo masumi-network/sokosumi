@@ -183,6 +183,14 @@ export const mutateSeo = withSession<
           withFullAuditPrice(command.body),
         );
         if (command.body.kind === "page_check") analyses = workspace.analyses;
+        if (command.body.kind === "audit_full")
+          analyses =
+            workspace?.analyses?.filter(
+              (row) =>
+                row.kind === "audit_full" &&
+                row.taskId &&
+                (row.status === "requested" || row.status === "running"),
+            ) ?? null;
         break;
       }
       case "continue_crawl":

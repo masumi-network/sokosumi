@@ -185,6 +185,33 @@ it("shows the SEO bot's decision on an idea and never recomputes it; a check fro
   ).toBe("priority");
 });
 
+it("keeps seasonal demand and old recommendations from overriding fit or navigation", () => {
+  const values = [
+    "illustrated stories",
+    "other.site",
+    "Other login",
+    "other alternatives",
+  ];
+  const rows = values.map((term, i) =>
+    idea(term, 9000, {
+      fit: i === 0 ? "partial" : "direct",
+      recommendation: { recommended: true, reason: "recommended" },
+      observationId: "old",
+    }),
+  );
+  const { ideas } = keywordGroups(rows);
+  const review = assessKeywordIdeas(
+    ideas,
+    new Set(values.map((k) => k.toLowerCase())),
+  );
+  expect(values.map((k) => review.get(k)?.reason)).toEqual([
+    "experiment",
+    "observe",
+    "observe",
+    "priority",
+  ]);
+});
+
 it("counts the ideas an action already names and offers that filter only when it narrows the list", () => {
   const rows = [idea("a", 5000), idea("b", 4000), idea("c", 10)];
   const { ideas } = keywordGroups(rows);

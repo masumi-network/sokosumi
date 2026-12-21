@@ -145,6 +145,17 @@ const SEO_AFTER_PAGES_SECONDS = 1200;
 const SEO_RUN_SHARE_MAX = 0.95;
 const MINUTE_MS = 60_000;
 
+// Acknowledge the launch immediately. Do not imply work is underway after a long queue wait.
+export function seoStarting(
+  check: { kind: string; createdAt: Date | string } | null | undefined,
+  now: Date,
+) {
+  return (
+    check?.kind === "audit_full" &&
+    now.getTime() - new Date(check.createdAt).getTime() < 2 * MINUTE_MS
+  );
+}
+
 /**
  * Use completed work from the worker. Before its first checkpoint show no invented percentage.
  * For older servers without a progress field the usual time
@@ -172,6 +183,7 @@ export function seoRunProgress(workspace: ProjectSeoWorkspace, now: Date) {
   )
     return {
       queued,
+      ...(queued && seoStarting(check, now) && { starting: true }),
       needsAttention,
       taskId,
       share: null,

@@ -1,6 +1,7 @@
 import type {
   SaveSeoAuditBriefRequest,
   SeoAuditBrief,
+  SeoBriefSuggestion,
 } from "@sokosumi/core-client";
 
 export const SEO_BRIEF_OBJECTIVES = ["sales", "traffic", "support"] as const;
@@ -71,6 +72,31 @@ export function briefDraft({
     constraints,
     pages,
   };
+}
+
+/** Only new drafts take defaults. A deliberately cleared field stays cleared. */
+export function suggestedBrief(
+  initial: SeoAuditBrief,
+  suggestion: (SeoBriefSuggestion & { pageId: string }) | null,
+) {
+  const draft = briefDraft(initial);
+  if (!suggestion) return draft;
+  if (!initial.revision) {
+    draft.audience ??= suggestion.audience ?? null;
+    draft.objective ??= suggestion.objective ?? null;
+  }
+  if (
+    (suggestion.role || suggestion.action) &&
+    !draft.pages.some((p) => p.pageId === suggestion.pageId) &&
+    canSetBriefPage(draft.pages, suggestion.pageId)
+  ) {
+    draft.pages = changeBriefPage(draft.pages, {
+      ...briefPage([], suggestion.pageId),
+      role: suggestion.role ?? null,
+      action: suggestion.action,
+    });
+  }
+  return draft;
 }
 
 export function briefPage(pages: BriefPage[], pageId: string): BriefPage {

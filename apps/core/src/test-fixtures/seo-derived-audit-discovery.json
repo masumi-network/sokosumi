@@ -247,7 +247,7 @@
   "result": {
     "schema": "sokosumi.seo-derived/1",
     "feed": "audit_discovery",
-    "rulesVersion": 1,
+    "rulesVersion": 2,
     "derivationId": "0b6f6c55-0c1e-4a51-9a1e-2f4c7d9e8a10",
     "observedAt": "2026-12-01T08:00:00.000Z",
     "minImpressions": 100,

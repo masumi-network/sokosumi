@@ -1,10 +1,13 @@
 "use client";
 
 import type {
+  ProjectSeoWorkspace,
   SaveSeoAuditBriefRequest,
   SeoAuditBrief,
+  SeoBriefSuggestion,
 } from "@sokosumi/core-client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import {
   SeoWorkspaceLoadError,
   seoLoadErrorStatus,
@@ -16,7 +19,39 @@ import {
   seoOwnerApiPath,
   seoViewerHeaders,
 } from "@/lib/seo/owner";
-import { type BriefPage, SEO_BRIEF_ACTIONS } from "./seo-brief-model";
+import { SEO_BRIEF_ACTIONS } from "./seo-brief-model";
+
+export function suggestionPages(
+  data: ProjectSeoWorkspace,
+  addedUrl: string | undefined,
+  first: boolean,
+) {
+  const addedId = addedUrl
+    ? data.pages.find(
+        (page) => page.url === (URL.parse(addedUrl)?.href ?? addedUrl),
+      )?.id
+    : undefined;
+  const setupGoalPageId = first
+    ? addedId && data.scope.pageIds.includes(addedId)
+      ? addedId
+      : data.scope.pageIds[0]
+    : undefined;
+  return { addedId, setupGoalPageId, suggestionId: addedId ?? setupGoalPageId };
+}
+
+export function useGoalDisclosure(
+  setupScopeKey: string,
+  setupGoalPageId?: string,
+) {
+  const [advancedScope, setAdvancedScope] = useState<string | null>(null);
+  const setupGoalAdvanced =
+    Boolean(setupGoalPageId) && advancedScope === setupScopeKey;
+  if (advancedScope !== null && !setupGoalAdvanced) setAdvancedScope(null);
+  function setSetupGoalAdvanced(open: boolean) {
+    setAdvancedScope(open && setupGoalPageId ? setupScopeKey : null);
+  }
+  return { setupGoalAdvanced, setSetupGoalAdvanced };
+}
 
 export function useSeoGoalSuggestion(
   owner: SeoOwner,
@@ -24,7 +59,7 @@ export function useSeoGoalSuggestion(
   organizationId: string | null,
   pageId: string | undefined,
 ) {
-  const suggestion = useQuery<BriefPage["action"]>({
+  const suggestion = useQuery<SeoBriefSuggestion | null>({
     queryKey: [
       "seo-goal-suggestion",
       viewerId,
@@ -48,11 +83,19 @@ export function useSeoGoalSuggestion(
         },
       );
       if (!response.ok) return null;
-      const value: unknown = (await response.json())?.action;
-      return SEO_BRIEF_ACTIONS.find((action) => action === value) ?? null;
+      const value: SeoBriefSuggestion = await response.json();
+      return {
+        ...value,
+        action:
+          SEO_BRIEF_ACTIONS.find((action) => action === value?.action) ?? null,
+      };
     },
   });
-  return pageId ? (suggestion.data ?? null) : null;
+  return {
+    setupGoalSuggestion:
+      pageId && suggestion.data ? { ...suggestion.data, pageId } : null,
+    inspectingPage: suggestion.isFetching,
+  };
 }
 
 export function useSeoBrief(

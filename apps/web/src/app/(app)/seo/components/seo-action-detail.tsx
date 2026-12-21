@@ -207,7 +207,11 @@ export function SeoActionDetail({
               tooltip={kindTooltip}
               className="text-muted-foreground border"
             >
-              {report(`actions.kind.${action.kind}`)}
+              {report(
+                action.id.startsWith("gsc:query:")
+                  ? "actions.querySuggestion"
+                  : `actions.kind.${action.kind}`,
+              )}
             </Chip>
           )}
           {priority ? (
@@ -496,7 +500,11 @@ export function SeoActionDetail({
           <DetailPart title={report("actions.why")}>
             {action.kind === "opportunity" && !severity ? (
               <p lang="en" className="text-muted-foreground">
-                {report("actions.opportunitiesHelp")}
+                {report(
+                  action.id.startsWith("gsc:query:")
+                    ? "actions.queryHelp"
+                    : "actions.opportunitiesHelp",
+                )}
               </p>
             ) : null}
             <p lang="en" className="whitespace-pre-wrap break-words">

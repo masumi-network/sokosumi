@@ -243,7 +243,7 @@
   "result": {
     "schema": "sokosumi.seo-derived/1",
     "feed": "search_console",
-    "rulesVersion": 1,
+    "rulesVersion": 2,
     "derivationId": "5d0c1b2a-3e4f-4a5b-8c6d-7e8f9a0b1c2d",
     "observedAt": "2026-11-30T08:00:00.000Z",
     "minImpressions": 100,

@@ -18,6 +18,28 @@ const month = z.enum([
   "December",
 ]);
 
+const capturedFields = z.object({
+  title: z.string().max(280),
+  description: z.string().max(280),
+  h1: z.string().max(280),
+  words: z.number().int().nonnegative(),
+  links: z.number().int().nonnegative(),
+});
+export const seoCrawlerViews = z
+  .array(
+    z.object({
+      device: z.enum(["mobile", "desktop"]),
+      html: capturedFields.nullable(),
+      rendered: capturedFields.nullable(),
+      settled: z.boolean(),
+    }),
+  )
+  .min(1)
+  .max(2)
+  .refine(
+    (rows) => new Set(rows.map((row) => row.device)).size === rows.length,
+  );
+
 export const seoFirstScreen = z.object({
   probe: z.enum(["mobile_first_screen", "desktop_first_screen"]),
   label: z.string().min(1).max(80),

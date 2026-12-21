@@ -101,7 +101,6 @@ export function SeoFullAuditOptionsButton({
   countryCode,
   languageCode,
   googleConnected,
-  includeGoogle,
 }: {
   controlsId: string;
   open: boolean;
@@ -109,19 +108,12 @@ export function SeoFullAuditOptionsButton({
   countryCode: string;
   languageCode: string;
   googleConnected: boolean;
-  includeGoogle: boolean;
 }) {
   const t = useTranslations("App.Seo");
   const locale = useLocale();
   const summary = [
     seoMarketName(locale, countryCode, languageCode),
-    googleConnected
-      ? t(
-          includeGoogle
-            ? "analysis.searchConsoleOn"
-            : "analysis.searchConsoleOff",
-        )
-      : null,
+    googleConnected ? t("analysis.searchConsoleOn") : null,
   ]
     .filter(Boolean)
     .join("\u00a0·\u00a0");
@@ -160,16 +152,12 @@ export function SeoFullAuditOptionsButton({
 /** Calm muted scope footnote for the full audit dialog. */
 export function SeoFullAuditScopeNote({
   oneOffFull,
-  includeGoogle,
   googleConnected,
-  optionsOpen,
   sendsFocus,
   selectedPageCount,
 }: {
   oneOffFull: boolean;
-  includeGoogle: boolean;
   googleConnected: boolean;
-  optionsOpen: boolean;
   sendsFocus: boolean;
   selectedPageCount: number;
 }) {
@@ -185,7 +173,7 @@ export function SeoFullAuditScopeNote({
     >
       <p>
         {t("analysis.publicLinkScope", { limit: SEO_MAX_PAGES })}
-        {oneOffFull && includeGoogle && googleConnected && !optionsOpen
+        {oneOffFull && googleConnected
           ? ` ${t("analysis.googleShared")}`
           : null}
       </p>

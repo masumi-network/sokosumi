@@ -77,6 +77,7 @@ export type AdminSeoAlerts = {
             otherApiMicroUsd: number;
         } | null;
         hasTimeline?: boolean;
+        reportFormats?: Array<'pdf' | 'markdown' | 'json'>;
         experiment?: {
             test: string;
             epoch: number;
@@ -14939,6 +14940,24 @@ export type ProjectSeoObservation = {
                 record: string;
                 reason: string;
             };
+            crawlerViews?: Array<{
+                device: 'mobile' | 'desktop';
+                html: {
+                    title: string;
+                    description: string;
+                    h1: string;
+                    words: number;
+                    links: number;
+                } | null;
+                rendered: {
+                    title: string;
+                    description: string;
+                    h1: string;
+                    words: number;
+                    links: number;
+                } | null;
+                settled: boolean;
+            }>;
             trends?: {
                 keywords: Array<{
                     keyword: string;
@@ -16746,6 +16765,12 @@ export type SaveSeoAuditBriefRequest = {
 
 export type SeoBriefSuggestion = {
     action: 'sign up' | 'buy' | 'contact sales' | 'book' | 'subscribe' | 'download' | 'call' | 'visit' | 'read' | 'none' | null;
+    role?: 'guide' | 'product' | 'pricing' | 'support' | 'comparison' | 'other';
+    objective?: 'sales' | 'traffic' | 'support';
+    audience?: string;
+    sitemapUrl?: string;
+    primaryLocale?: string;
+    locales?: Array<string>;
 };
 
 export type RequestSeoCrawlNext = {
@@ -24907,6 +24932,75 @@ export type GetAdminSeoAuditStepResponses = {
 };
 
 export type GetAdminSeoAuditStepResponse = GetAdminSeoAuditStepResponses[keyof GetAdminSeoAuditStepResponses];
+
+export type GetAdminSeoAuditReportData = {
+    body?: never;
+    path: {
+        id: string;
+        format: 'pdf' | 'markdown' | 'json';
+    };
+    query?: never;
+    url: '/admin/seo-alerts/{id}/report/{format}';
+};
+
+export type GetAdminSeoAuditReportErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Report unavailable
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetAdminSeoAuditReportError = GetAdminSeoAuditReportErrors[keyof GetAdminSeoAuditReportErrors];
+
+export type GetAdminSeoAuditReportResponses = {
+    /**
+     * Original SEO report file
+     */
+    200: Blob | File;
+};
+
+export type GetAdminSeoAuditReportResponse = GetAdminSeoAuditReportResponses[keyof GetAdminSeoAuditReportResponses];
 
 export type ReopenAdminSeoAlertData = {
     body?: never;
@@ -96490,7 +96584,7 @@ export type GetProjectSeoBriefSuggestionError = GetProjectSeoBriefSuggestionErro
 
 export type GetProjectSeoBriefSuggestionResponses = {
     /**
-     * A suggested page action, or null for manual selection
+     * Editable recommendations from the public page and its address
      */
     200: {
         data: SeoBriefSuggestion;
@@ -100044,7 +100138,7 @@ export type GetSeoAuditBriefSuggestionError = GetSeoAuditBriefSuggestionErrors[k
 
 export type GetSeoAuditBriefSuggestionResponses = {
     /**
-     * A suggested page action, or null for manual selection
+     * Editable recommendations from the public page and its address
      */
     200: {
         data: SeoBriefSuggestion;

@@ -5,12 +5,14 @@ import {
   Link2,
   ListChecks,
   type LucideIcon,
+  MonitorSmartphone,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
 import { type SeoResearchRow, seoResearchRows } from "./seo-advanced-model";
 import { SeoResearchStatus } from "./seo-audit-coverage";
 import { SeoDiscoveryActions } from "./seo-audit-discovery";
+import { SeoCrawlerComparison } from "./seo-crawler-comparison";
 import { SeoDate } from "./seo-date";
 import { pageSpeedSummary, SeoPageSpeed } from "./seo-page-speed";
 import { SEO_ROW_LIST_CLASS, SeoFoldSummary, SeoSection } from "./seo-shared";
@@ -81,6 +83,10 @@ export function SeoAuditResearch({
     shown.has(row) && (!rows || rows.includes(row));
   if (!(["checks", "speed", "site", "console"] as const).some(show))
     return null;
+  const pages =
+    research?.filter(
+      (row) => row.scope === "page" && row.crawlerViews?.length,
+    ) ?? [];
   const partial = research
     ?.flatMap((entry) => entry.stages)
     .find((stage) => stage.status === "partial");
@@ -104,6 +110,18 @@ export function SeoAuditResearch({
       }
     >
       <ul className={SEO_ROW_LIST_CLASS}>
+        {pages.length && show("checks") ? (
+          <ResearchRow
+            icon={MonitorSmartphone}
+            title={t("research.botView")}
+            summary={t("research.botPages", { count: pages.length })}
+          >
+            <p className="text-muted-foreground">{t("research.botIntro")}</p>
+            {pages.map((page) => (
+              <SeoCrawlerComparison key={page.pageUrl} page={page} />
+            ))}
+          </ResearchRow>
+        ) : null}
         {audit && research?.length && show("checks") ? (
           <ResearchRow
             icon={ClipboardList}

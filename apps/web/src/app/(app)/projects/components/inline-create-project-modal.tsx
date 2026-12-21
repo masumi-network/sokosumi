@@ -11,6 +11,8 @@ interface InlineCreateProjectModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialName?: string;
+  suggestedWebsite?: string;
+  suggestedName?: string;
   onCreated: (result: {
     projectId: string;
     name: string;
@@ -25,6 +27,8 @@ export function InlineCreateProjectModal({
   open,
   onOpenChange,
   initialName = "",
+  suggestedWebsite,
+  suggestedName,
   onCreated,
   onCloseAutoFocus,
   creationSource = "task_form",
@@ -44,6 +48,8 @@ export function InlineCreateProjectModal({
       open={open}
       onOpenChange={onOpenChange}
       initialName={initialName}
+      suggestedWebsite={suggestedWebsite}
+      suggestedName={suggestedName}
       creationSource={creationSource}
       onSuccess={handleSuccess}
       onCloseAutoFocus={onCloseAutoFocus}

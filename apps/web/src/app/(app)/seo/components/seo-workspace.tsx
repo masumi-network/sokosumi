@@ -296,6 +296,15 @@ export function SeoWorkspace({
         !inlineChatActive && SEO_ASK_BUTTON_CLEARANCE_CLASS,
       )}
     >
+      {model.addedId && !model.setupGoalPageId && model.setupGoalSuggestion && (
+        <button
+          type="button"
+          className="self-start text-sm underline underline-offset-2"
+          onClick={() => model.setDialog("brief")}
+        >
+          {t("setup.goal.reviewAdded")}
+        </button>
+      )}
       <SeoWorkspaceHeader
         model={model}
         listProjectId={listProjectId}

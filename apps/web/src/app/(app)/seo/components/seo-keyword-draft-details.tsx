@@ -10,6 +10,7 @@ import {
 import { SeoAgentButton } from "./seo-agent-button";
 import { seoClickGain, seoKeywordBriefSite } from "./seo-keyword-map-model";
 import { SeoKeywordRecommendationHelp } from "./seo-keyword-recommendation-help";
+import { keywordPromptKeys } from "./seo-keyword-recommendations";
 import {
   SEO_IDEA_SOURCES,
   type SeoKeywordGroup,
@@ -47,7 +48,8 @@ export function SeoKeywordDraftDetails({
   const url = pageUrl ?? page?.url;
   const format = useSeoResultFormatter();
   const wizard = useOptionalNewTaskWizard();
-  const { lead } = group;
+  const { lead, guidance } = group;
+  const { brief, question } = keywordPromptKeys(lead.keyword, guidance);
   const editorial = group.rows.find((row) => row.editorial)?.editorial;
   const band = seoDifficultyBand(group.difficulty);
   const gain = seoClickGain(group.clicks);
@@ -76,7 +78,15 @@ export function SeoKeywordDraftDetails({
 
   return (
     <div className="grid min-w-0 gap-3 text-sm [overflow-wrap:anywhere]">
-      {editorial?.angle && (
+      {guidance && (
+        <div lang="en" className="space-y-1">
+          <p className="font-medium">
+            {result(`keywords.guidance.${guidance}`)}
+          </p>
+          <p>{result(`keywords.shortlist.${guidance}`)}</p>
+        </div>
+      )}
+      {!guidance && editorial?.angle && (
         <div lang="en" className="space-y-1">
           <p className="font-medium">{editorial.angle.nextStep}</p>
           <blockquote dir="auto" lang="" className="border-s-2 ps-3">
@@ -84,7 +94,7 @@ export function SeoKeywordDraftDetails({
           </blockquote>
         </div>
       )}
-      {assessment && (
+      {!guidance && assessment && (
         <div lang="en" className="space-y-1">
           <p className="text-muted-foreground text-xs">
             {result(
@@ -102,7 +112,7 @@ export function SeoKeywordDraftDetails({
           <SeoKeywordRecommendationHelp />
         </div>
       )}
-      {idea && (
+      {!guidance && idea && (
         <SeoKeywordSeasonalReason keyword={lead.keyword} model={model} />
       )}
       {gain && (
@@ -184,14 +194,14 @@ export function SeoKeywordDraftDetails({
         )}
       </div>
       <div className="flex flex-wrap items-center gap-2 border-t pt-3">
-        {wizard ? (
+        {wizard && brief ? (
           <Button
             size="sm"
             onClick={() => {
               onLeave?.();
               // The Task gets the order to write; the agent gets a question, so it advises before it writes.
               wizard.openNewTaskWizard({
-                prompt: result("keywords.map.brief", facts),
+                prompt: result(brief, facts),
                 projectId: model.data.projectId ?? null,
               });
             }}
@@ -204,7 +214,7 @@ export function SeoKeywordDraftDetails({
         <SeoAgentButton
           onClick={() => {
             onLeave?.();
-            model.openChat(result("keywords.map.question", facts));
+            model.openChat(result(question, facts));
           }}
         >
           {t("keywords.map.ask")}

@@ -8,6 +8,7 @@ import {
   seoReportPlanSignal,
 } from "./seo-report-plan.schema";
 import {
+  seoCrawlerViews,
   seoFirstScreen,
   seoKeywordTrends,
 } from "./seo-research-details.schema";
@@ -58,6 +59,7 @@ export const seoResearchCoverage = z.object({
   pageUrl: seoUrlSchema,
   scope: z.enum(["page", "site"]),
   firstScreen: seoFirstScreen.optional(),
+  crawlerViews: seoCrawlerViews.optional(),
   trends: seoKeywordTrends.optional(),
   rankedKeywordIdeas: z.boolean().optional(),
   stages: z.array(researchStage).max(3),

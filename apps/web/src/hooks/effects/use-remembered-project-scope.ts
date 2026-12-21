@@ -28,7 +28,7 @@ function readRememberedScope(key: string | null): string | null {
 function writeRememberedScope(key: string | null, projectId: string | null) {
   if (!key || readRememberedScope(key) === projectId) return;
   try {
-    if (projectId) sessionStorage.setItem(key, projectId);
+    if (projectId !== null) sessionStorage.setItem(key, projectId);
     else sessionStorage.removeItem(key);
   } catch {
     // Blocked storage must not prevent navigation or explicit selection.
@@ -56,6 +56,7 @@ export function useRememberedProjectScope({
   routeProjectId,
 }: UseRememberedProjectScopeOptions): {
   rememberedProjectId: string | null;
+  explicitlyCleared: boolean;
   rememberProjectId: (nextProjectId: string | null) => void;
 } {
   const rememberedProjectId = useSyncExternalStore(
@@ -82,15 +83,21 @@ export function useRememberedProjectScope({
     ) {
       workspaceTransition = null;
     }
-    if (hasRouteScope && !workspaceTransition) {
+    if (
+      hasRouteScope &&
+      !workspaceTransition &&
+      (routeProjectId || readRememberedScope(storageKey) !== "")
+    ) {
       writeRememberedScope(storageKey, routeProjectId);
     }
   }, [hasRouteScope, pathname, routeProjectId, storageKey]);
 
   return {
-    rememberedProjectId,
+    rememberedProjectId: rememberedProjectId || null,
+    explicitlyCleared: rememberedProjectId === "",
     rememberProjectId: (nextProjectId: string | null) => {
-      writeRememberedScope(storageKey, nextProjectId);
+      // An explicit All projects choice should survive a bare Studio or Ads link.
+      writeRememberedScope(storageKey, nextProjectId ?? "");
     },
   };
 }

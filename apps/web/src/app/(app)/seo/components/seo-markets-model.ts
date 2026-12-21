@@ -94,7 +94,22 @@ export function seoMarketEvidence(
     share: totalImpressions > 0 ? row.impressions / totalImpressions : null,
   }));
   const candidates = site?.markets?.rows.filter((row) => row.candidate) ?? [];
-  const others = site?.markets?.rows.filter((row) => !row.candidate) ?? [];
+  const rows = site?.markets?.rows ?? [];
+  const primaryLanguage = rows.find((row) => row.start)?.language;
+  const compareLanguages = rows.some(
+    (row) =>
+      row.language !== primaryLanguage &&
+      (row.candidate || row.hasLanguage || row.regionVersion),
+  );
+  const languages = compareLanguages
+    ? rows.filter(
+        (row) =>
+          !row.candidate && (row.regionVersion || row.hasLanguage || row.start),
+      )
+    : [];
+  const others = rows.filter(
+    (row) => !row.candidate && !languages.includes(row),
+  );
   const versions = page?.pageMarketEvidence?.regionalVersions ?? [];
   const pageUrl =
     page && data.pages.find(({ id }) => id === page.pageIds[0])?.url;
@@ -113,6 +128,7 @@ export function seoMarketEvidence(
     primaryShare,
     internationalShare,
     candidates,
+    languages,
     others,
     versions,
   };

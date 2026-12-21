@@ -24,6 +24,8 @@ import { seasonalIdeaTiming } from "./seo-seasonal-ideas-model";
 export const MIN_GAIN_AT_3 = 5;
 
 type Reason =
+  | "experiment"
+  | "observe"
   | "priority"
   | "needsAssessment"
   | "medium"
@@ -97,13 +99,18 @@ export function seoIdeaMovesSummary(
   const activeSeasonalCount = (seasonalIdeas ?? []).filter(
     (item) => !seasonalIdeaTiming(item, now).passed,
   ).length;
-  const activeSeasonalIdeaCount = ideas.filter((group) =>
-    seasonalByKeyword.has(normalizeQuery(group.lead.keyword)),
+  const activeSeasonalIdeaCount = ideas.filter(
+    (group) =>
+      !group.guidance &&
+      seasonalByKeyword.has(normalizeQuery(group.lead.keyword)),
   ).length;
   // The ideas Actions already holds as a move: a content move, or a keyword in season.
   const actionLeadIds = new Set(seoContentMoveLeadIds(ideas));
   for (const group of ideas) {
-    if (seasonalByKeyword.has(normalizeQuery(group.lead.keyword)))
+    if (
+      !group.guidance &&
+      seasonalByKeyword.has(normalizeQuery(group.lead.keyword))
+    )
       actionLeadIds.add(group.lead.id);
   }
   // A seasonal move whose keyword is no idea has no row in the table: the strip names it.
@@ -355,13 +362,15 @@ export function assessKeywordIdeas(
     );
     const decided = seoIdeaRecommendation(idea);
     // Active seasonal stays "priority" until the SEO bot sends the seasonal decision.
-    const reason: Reason = isSeasonal
-      ? "priority"
-      : decided
-        ? decided.reason === "recommended"
-          ? "priority"
-          : decided.reason
-        : legacyIdeaReason(idea, gain3);
+    const reason: Reason =
+      idea.guidance ??
+      (isSeasonal
+        ? "priority"
+        : decided
+          ? decided.reason === "recommended"
+            ? "priority"
+            : decided.reason
+          : legacyIdeaReason(idea, gain3));
     assessments.set(idea.lead.id, { reason, extra, gain3, order });
   }
   return assessments;
@@ -380,7 +389,10 @@ export function shortlistCause(
   const unassessed = reasons.filter((r) => r === "needsAssessment").length;
   if (unassessed * 2 > reasons.length) return "needsAssessment";
   const high = reasons.filter(
-    (r) => !["needsAssessment", "medium", "low"].includes(r),
+    (r) =>
+      !["experiment", "observe", "needsAssessment", "medium", "low"].includes(
+        r,
+      ),
   );
   if (!high.length) return "fit";
   if (high.every((r) => r === "competition" || r === "difficultyUnknown"))

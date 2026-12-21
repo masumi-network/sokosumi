@@ -2,7 +2,15 @@ import { z } from "@hono/zod-openapi";
 import type { Prisma, ProjectSeoObservation } from "@sokosumi/database";
 
 import prisma from "@/lib/db/prisma";
-import type { SeoSearchOpportunity } from "@/lib/seo/search-opportunities";
+import {
+  adaptSearchOpportunity,
+  type SeoSearchOpportunity,
+} from "@/lib/seo/search-opportunities";
+import {
+  domainNames,
+  intentPriority,
+  searchQueryIntent,
+} from "@/lib/seo/search-query-intent";
 import {
   INDEX_INSPECTION_FEED,
   SEARCH_CONSOLE_FEED,
@@ -182,6 +190,25 @@ export async function loadSeoDerivations(
   return { searchDerivations, indexDerivations, siteEvidenceDerivations };
 }
 
+/** Old results may predate intent checks. Never replace a newer worker's rules or rerun eligibility. */
+export function visibleSearchOpportunities(
+  result: SeoDerivedSearchConsoleResult | null,
+  rows: readonly { query: string }[] = [],
+) {
+  if (!result) return [];
+  if (result.rulesVersion >= 2) return result.opportunities;
+  const domains = domainNames(
+    [...rows, ...result.opportunities].map((row) => row.query),
+  );
+  return result.opportunities
+    .map((item) => ({ item, intent: searchQueryIntent(item.query, domains) }))
+    .sort((a, b) => intentPriority(b.intent) - intentPriority(a.intent))
+    .flatMap(({ item, intent }) => {
+      const shown = adaptSearchOpportunity(item, item, item.position, intent);
+      return shown ? [shown] : [];
+    });
+}
+
 /** A stored opportunity in the workspace Action shape. */
 export function derivedSearchOpportunity(
   item: SeoDerivedOpportunity,
@@ -220,12 +247,16 @@ export async function findDerivedOpportunity(
     where: {
       observationId_feed: { observationId, feed: SEARCH_CONSOLE_FEED },
     },
-    select: { result: true },
+    select: { result: true, input: true },
   });
   if (!row) return null;
-  const item = storedResult(row.result)?.opportunities.find((opportunity) =>
-    matchesDerivedOpportunity(opportunity, actionId),
-  );
+  const queries = z
+    .object({ rows: z.array(z.object({ query: z.string() })) })
+    .safeParse(row.input).data?.rows;
+  const item = visibleSearchOpportunities(
+    storedResult(row.result),
+    queries,
+  ).find((opportunity) => matchesDerivedOpportunity(opportunity, actionId));
   return item
     ? { ...derivedSearchOpportunity(item), aliasIds: item.aliasIds }
     : undefined;

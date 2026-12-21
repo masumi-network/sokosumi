@@ -21,58 +21,29 @@ export function useSeoAnalysisMarket(
   /** Per-project storage key for remembering the reader's last-chosen market. */
   storageKey?: string,
 ) {
-  const [state, setState] = useState(() =>
-    initialSeoAnalysisMarket(
-      keywords,
-      fallback,
-      storageKey ? readSeoAnalysisOptions(storageKey) : undefined,
-    ),
+  const [saved] = useState(() =>
+    storageKey ? readSeoAnalysisOptions(storageKey) : undefined,
   );
+  const [edited, setState] =
+    useState<ReturnType<typeof initialSeoAnalysisMarket>>();
+  const state = edited ?? initialSeoAnalysisMarket(keywords, fallback, saved);
+  function setMarket(patch: Partial<SeoMarket>) {
+    const next = changeSeoAnalysisMarket(state, patch);
+    if (storageKey)
+      saveSeoAnalysisOptions(storageKey, {
+        countryCode: next.countryCode,
+        languageCode: next.languageCode,
+      });
+    setState(next);
+  }
   return {
     countryCode: state.countryCode,
     languageCode: state.languageCode,
     keywords: seoAnalysisKeywordDraft(state, keywords, limit),
-    setCountryCode: (countryCode: string) => {
-      if (storageKey) {
-        saveSeoAnalysisOptions(storageKey, {
-          countryCode,
-          languageCode: state.languageCode,
-        });
-      }
-      setState((previous) =>
-        changeSeoAnalysisMarket(previous, { countryCode }),
-      );
-    },
-    setLanguageCode: (languageCode: string) => {
-      if (storageKey) {
-        saveSeoAnalysisOptions(storageKey, {
-          countryCode: state.countryCode,
-          languageCode,
-        });
-      }
-      setState((previous) =>
-        changeSeoAnalysisMarket(previous, { languageCode }),
-      );
-    },
+    setMarket,
+    setCountryCode: (countryCode: string) => setMarket({ countryCode }),
+    setLanguageCode: (languageCode: string) => setMarket({ languageCode }),
     setKeywords: (value: string) =>
-      setState((previous) => editSeoAnalysisKeywords(previous, value)),
+      setState(editSeoAnalysisKeywords(state, value)),
   };
-}
-
-/** Persists the reader's Search Console inclusion choice per SEO project. */
-export function useSeoIncludeGoogle(storageKey?: string) {
-  const [includeGoogle, setIncludeGoogleState] = useState(
-    () =>
-      (storageKey ? readSeoAnalysisOptions(storageKey)?.includeGoogle : null) ??
-      true,
-  );
-  return [
-    includeGoogle,
-    (next: boolean) => {
-      if (storageKey) {
-        saveSeoAnalysisOptions(storageKey, { includeGoogle: next });
-      }
-      setIncludeGoogleState(next);
-    },
-  ] as const;
 }

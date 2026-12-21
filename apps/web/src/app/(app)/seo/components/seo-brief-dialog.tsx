@@ -29,6 +29,7 @@ import {
   SEO_BRIEF_PAGE_LIMIT,
   SEO_BRIEF_ROLES,
   SEO_BRIEF_TEXT_LIMIT,
+  suggestedBrief,
 } from "./seo-brief-model";
 import { SeoBriefFollowUp } from "./seo-brief-summary";
 import { SeoField, SeoSelect } from "./seo-form-fields";
@@ -72,7 +73,8 @@ export function SeoBriefDialog({
           <BriefEditor
             initial={model.brief.data}
             pages={model.data.pages}
-            selectedPage={model.filters.pageId}
+            selectedPage={model.addedId ?? model.filters.pageId}
+            suggestion={model.setupGoalSuggestion}
             brief={model.brief}
             busy={busy}
             setBusy={setBusy}
@@ -103,6 +105,7 @@ function BriefEditor({
   initial,
   pages,
   selectedPage,
+  suggestion,
   brief,
   busy,
   setBusy,
@@ -111,6 +114,7 @@ function BriefEditor({
   initial: SeoAuditBrief;
   pages: SavedPage[];
   selectedPage: string | null;
+  suggestion: SeoWorkspaceModel["setupGoalSuggestion"];
   brief: BriefModel;
   busy: boolean;
   setBusy: (value: boolean) => void;
@@ -118,7 +122,7 @@ function BriefEditor({
 }) {
   const t = useTranslations("App.Seo");
   const format = useFormatter();
-  const [draft, setDraft] = useState(() => briefDraft(initial));
+  const [draft, setDraft] = useState(() => suggestedBrief(initial, suggestion));
   const [pageId, setPageId] = useState(selectedPage ?? pages[0]?.id ?? "");
   const [error, setError] = useState<"conflict" | "error" | null>(null);
   const saving = useRef(false);

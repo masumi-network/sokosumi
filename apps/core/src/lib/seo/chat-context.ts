@@ -1,5 +1,10 @@
 import { z } from "@hono/zod-openapi";
-import { newerSeoAuditVerdict, seoIndexReviewState } from "@sokosumi/utils";
+import {
+  newerSeoAuditVerdict,
+  seoIndexReviewState,
+  seoKeywordDomains,
+  seoKeywordGuidance,
+} from "@sokosumi/utils";
 import type { PublicSeoPayload } from "@/helpers/project-seo-report";
 import { auditedSeoPageKey } from "@/helpers/project-seo-site-findings";
 import type { ProjectSeoWorkspace } from "@/schemas/project-seo.schema";
@@ -61,6 +66,8 @@ export const SEO_CHAT_SYSTEM = `You are the SEO assistant inside an audit. You a
 When selectedPlan is present, answer about that dated report. Use its strategy, reasons and findings. Treat other workspace figures as separate measurements.
 Explain the selected pages, saved keywords, competitors, findings, traffic statistics and actions using only the supplied audit evidence. Say when data is missing or old. A zero, missing value and unmeasured value are different.
 A page's googleIndex gives the verdict and when it was read. VERDICT_UNSPECIFIED means Google gave no definite answer. If googleIndex is missing, use any dated findings or indexing notes for that page before answering.
+Treat keywords with guidance "observe" as navigation evidence only. Never suggest targeting a bare brand, domain or login. For explicit comparison or switching queries, verify the use case and facts first.
+For guidance "experiment" or partial fit, confirm the audience and product actually match the use case before suggesting a separate localized example. Leave product titles and core positioning alone. Compare completed conversions per session with a comparable baseline before expanding. Missing fit is unknown.
 A keyword's observedPageUrl is the page associated with its observed result. Only ranked status with a measured position proves a ranking. targetPageUrl is the saved target; a saved target alone does not prove a ranking.
 Comparison rows with role page describe the audited page. Role competitor identifies a candidate. Exclude same_site (another page of the audited site) and weak_match (uncertain relevance) rows from competitor comparisons and recommendations. Use these roles when explaining backlink comparisons.
 productCompetitors lists verified direct competing products (and project-tracked rivals) with their pricing model, pricing quote, estimated monthly organic visits, ranked keyword count, and estimated search click share when measured. strategy.business holds the audited site's pricing model, quote, any pricing conflict against free rivals, and organic traffic share across the compared products. Use these facts directly when comparing pricing, scale, or search market share against competitors, and say clearly when a figure is unmeasured.
@@ -263,6 +270,7 @@ export function seoChatContext(
       row.share,
     ]),
   );
+  const keywordDomains = seoKeywordDomains(workspace);
   const context = {
     audit: workspace.auditName,
     scope: {
@@ -370,6 +378,8 @@ export function seoChatContext(
         );
         return {
           keyword: clip(row.keyword),
+          fit: row.fit,
+          guidance: seoKeywordGuidance(row, keywordDomains),
           observedPageUrl: row.observationId ? row.pageUrl : null,
           targetPageId: target?.id ?? null,
           targetPageUrl: target?.url ?? null,

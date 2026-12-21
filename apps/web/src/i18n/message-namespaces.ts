@@ -50,6 +50,7 @@ export const SETUP_ASSISTANT_MESSAGE_PATHS = [
  * so a feature's own copy belongs in `ROUTE_MESSAGE_PATHS`, not here.
  */
 export const APP_SHELL_MESSAGE_PATHS = [
+  "App.Activity",
   "App.Agents",
   "App.Billing",
   "App.Channels.Actions",
