@@ -3580,8 +3580,9 @@ export async function cmoSpreadPoints(
 }
 
 /**
- * Pieces this change gave a new subject that still carry the old one's
- * reason: the owner reads it beside the post, and the post is written from it.
+ * Pieces this change gave a new subject that still carry the old one's reason
+ * or claim: the post is written from both. hablalo.app's rebrand note moved 15
+ * posts to new subjects and left every old claim in place (2026-12-21).
  */
 export function cmoOldReasonProblems(
   strategy: Pick<MarketingStrategyPlan, "calendar" | "patched">,
@@ -3589,19 +3590,23 @@ export function cmoOldReasonProblems(
   const now = new Map(strategy.calendar.map((entry) => [entry.id, entry]));
   const old = strategy.patched.flatMap(({ id, was }) => {
     const entry = now.get(id);
-    return was?.why?.trim() &&
-      entry &&
-      entry.status !== "skipped" &&
-      entry.title !== was.title &&
-      entry.brief !== was.brief &&
-      entry.why === was.why
-      ? [id]
-      : [];
+    if (
+      !was ||
+      !entry ||
+      entry.status === "skipped" ||
+      entry.title === was.title ||
+      entry.brief === was.brief
+    )
+      return [];
+    const kept = (["why", "claim"] as const).filter(
+      (field) => was[field]?.trim() && entry[field] === was[field],
+    );
+    return kept.length > 0 ? [`${id} (${kept.join(", ")})`] : [];
   });
   return old.length === 0
     ? []
     : [
-        `${old.join(", ")}: the subject changed and why still explains the old one. Send why for each with part patch, one sentence on what the new piece does for its reader.`,
+        `${old.join(", ")}: the subject changed and the fields named still say the old one. Send them for each with part patch: why is one sentence on what the new piece does for its reader, claim one short sentence with the new piece's own point, in the language of its title.`,
       ];
 }
 
