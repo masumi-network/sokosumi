@@ -19,6 +19,7 @@ import { commercialCalendarId } from "../lib/commercials";
 import {
   adsReturnErrorFromCode,
   connectReturnError,
+  connectReturnNotice,
   measureReturnError,
 } from "../lib/connect-return";
 import { asSignedInPersonInPage, renderRequestHeaders } from "../lib/core";
@@ -474,6 +475,11 @@ export async function Home({ searchParams, view }: HomeProps) {
       connectError={
         step === "connect"
           ? connectReturnError(first(params.connect) ?? null)
+          : null
+      }
+      connectNotice={
+        step === "connect"
+          ? connectReturnNotice(first(params.connect) ?? null)
           : null
       }
       adsError={adsError}

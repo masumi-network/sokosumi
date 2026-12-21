@@ -29,6 +29,7 @@
 - Each change takes effect without breaking the month.
 - Disconnecting a social account stops scheduled posts on that network until an account is connected again, updates the row to Not connected with Connect, and keeps the confirmation open with an error if the disconnect fails.
 - One sign-in per Connect press; a second press while it starts does nothing, and an earlier unfinished try never blocks the next.
+- Back from a finished sign-in, Channels says the account is connected and that Cuso is making its posts; the month starts at once, never behind a wait from a run before the connection. Connect on an account whose sign-in expired reconnects that account instead of refusing it as already connected.
 - Money changes are confirmed before they happen.
 - Start over says exactly what ends and what stays.
 - Admin in-place restart is visible and allowed only for platform admins, preserves billing, credits, connected accounts, and published posts, and skips checkout after the restarted strategy is approved.

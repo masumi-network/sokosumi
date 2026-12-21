@@ -9,6 +9,7 @@ export function connectReturnError(code: string | null): string | null {
   switch (code) {
     case null:
     case "":
+    case "connected":
       return null;
     case "no_page":
       return "That Facebook login manages no Page. Connect again with the login that manages your Page.";
@@ -17,6 +18,13 @@ export function connectReturnError(code: string | null): string | null {
     default:
       return "That connection didn't finish. Try again.";
   }
+}
+
+/** What the owner reads when the connection that sent him back finished. */
+export function connectReturnNotice(code: string | null): string | null {
+  return code === "connected"
+    ? "Connected. Cuso is making the posts for it now. Follow them on Today."
+    : null;
 }
 
 /** What the owner reads for the `ads` marker on the return address. */

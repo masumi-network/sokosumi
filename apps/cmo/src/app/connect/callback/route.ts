@@ -61,9 +61,10 @@ export async function GET(request: NextRequest) {
   const back = new URL("/", request.nextUrl);
   back.searchParams.set("step", "connect");
   if (from) back.searchParams.set("from", from);
-  if (result.state === "failed") {
-    back.searchParams.set("connect", result.reason);
-  }
+  back.searchParams.set(
+    "connect",
+    result.state === "failed" ? result.reason : "connected",
+  );
   if (project) back.searchParams.set("project", project);
   return NextResponse.redirect(back);
 }

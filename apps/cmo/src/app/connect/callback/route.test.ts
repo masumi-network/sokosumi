@@ -30,7 +30,7 @@ describe("connect callback", () => {
       zernioConnectionId: null,
     });
     expect(response.headers.get("location")).toBe(
-      "http://localhost:3110/?step=connect&from=onboarding&project=project-2",
+      "http://localhost:3110/?step=connect&from=onboarding&connect=connected&project=project-2",
     );
   });
 
@@ -49,7 +49,7 @@ describe("connect callback", () => {
       zernioConnectionId: null,
     });
     expect(response.headers.get("location")).toBe(
-      "http://localhost:3110/?step=connect&from=app&project=project-2",
+      "http://localhost:3110/?step=connect&from=app&connect=connected&project=project-2",
     );
   });
 
