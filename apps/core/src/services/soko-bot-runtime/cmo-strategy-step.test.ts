@@ -840,6 +840,43 @@ describe("the repair loop keeps what was tried apart from what was saved", () =>
     });
   });
 
+  it.each([
+    ["saved", "v2"],
+    ["refused", null],
+  ])(
+    "keeps the owner's request in the reply when a repair follows a %s first try",
+    async (_, versionId) => {
+      const { end, saves } = await run({
+        part: "patch",
+        first: answer(
+          {
+            summary: "All Discords",
+            changes: ["Now for all Discord servers."],
+          },
+          "The plan now targets all Discord servers.",
+        ),
+        outcomes: [
+          { versionId, problems: ["a pillar has no entry"] },
+          { versionId: "v2", problems: [] },
+        ],
+        repairs: [
+          answer(
+            { goals: ["Trials"], changes: ["Each pillar has an entry."] },
+            "Each pillar now has a post.",
+          ),
+        ],
+      });
+      expect(end).toMatchObject({
+        toOwner:
+          "The plan now targets all Discord servers. Each pillar now has a post.",
+      });
+      expect(saves[1]?.strategy.changes).toEqual([
+        "Now for all Discord servers.",
+        "Each pillar has an entry.",
+      ]);
+    },
+  );
+
   it("fails when nothing was ever saved", async () => {
     const { end } = await run({
       part: "all",

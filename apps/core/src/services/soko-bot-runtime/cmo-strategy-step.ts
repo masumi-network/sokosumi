@@ -154,6 +154,8 @@ const REPAIR_MIN_MS = 70_000;
  * second round, told what is left, fixes.
  */
 const REPAIR_ROUNDS = 2;
+/** The plan schema keeps at most ten change notes. */
+const MAX_CHANGE_NOTES = 10;
 const POLL_MS = 2_000;
 /** A step with no end this long after its start died with its invocation. */
 const STALE_MS = 6 * 60_000;
@@ -2016,6 +2018,9 @@ export async function cmoRepairLoop(input: {
         }
       : null;
   if (outcome.versionId && part === "patch") attempt = {};
+  // A repair tells only what it repaired, so the owner's own request vanished
+  // from the reply and the plan's change notes (daxeon.bot, 2026-12-21).
+  let changes = first.strategy.changes ?? [];
   const initial = outcome.problems.length;
   for (
     let round = 1;
@@ -2032,6 +2037,12 @@ export async function cmoRepairLoop(input: {
       ),
     );
     attempt = fitted.strategy;
+    if (part === "patch") {
+      changes = [
+        ...new Set([...changes, ...(fix.strategy.changes ?? [])]),
+      ].slice(0, MAX_CHANGE_NOTES);
+      if (changes.length > 0) attempt = { ...attempt, changes };
+    }
     outcome = await input.save(
       round + 1,
       attempt,
@@ -2039,10 +2050,14 @@ export async function cmoRepairLoop(input: {
       saved?.versionId ?? null,
     );
     if (!outcome.versionId) continue;
+    const before = saved?.toOwner || first.toOwner;
     saved = {
       versionId: outcome.versionId,
       problems: outcome.problems,
-      toOwner: fix.toOwner || saved?.toOwner || first.toOwner,
+      toOwner:
+        part === "patch"
+          ? [...new Set([before, fix.toOwner])].filter(Boolean).join(" ")
+          : fix.toOwner || before,
     };
     if (part === "patch") attempt = {};
   }
