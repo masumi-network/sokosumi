@@ -242,17 +242,32 @@ export function monthlyAdGrant(order: Order, organizationId: string) {
   if (order.product?.metadata?.kind !== "ad-plan") return null;
   // Never reinterpret an older dollar-unit receipt as a cent-priced refill.
   const unitCents = Number(order.product.metadata.refillUnitCents ?? 100);
-  const amountCents = adBudgetForUnits(order.units, unitCents);
+  // The signed invoice remains authoritative after a product leaves the sales catalog.
+  const product = cmoProductMetadataSchema.parse(order.product.metadata);
+  if (product.kind !== "ad-plan") return null;
+  // Polar sends null units on cycle orders. A late invoice can include a
+  // subscription already in a different period, so use only its billed line.
+  let units = order.units;
+  if (units === null && order.billing_reason === "subscription_cycle") {
+    const lines = order.items?.filter((item) => !item.proration);
+    const line = lines?.length === 1 ? lines[0] : undefined;
+    if (
+      line?.product_price_id &&
+      line.start_timestamp &&
+      line.end_timestamp &&
+      Date.parse(line.start_timestamp) < Date.parse(line.end_timestamp)
+    ) {
+      units = 1 + (line.amount - product.basePriceCents) / unitCents;
+    }
+  }
+  const amountCents = adBudgetForUnits(units, unitCents);
   // A fixed-to-unit conversion can also settle a prior period's proration lines.
   const proration = (order.items ?? []).reduce(
     (sum, item) => sum + (item.proration ? item.amount : 0),
     0,
   );
-  // The signed invoice remains authoritative after a product leaves the sales catalog.
-  const product = cmoProductMetadataSchema.parse(order.product.metadata);
   const userId = order.subscription?.metadata?.userId ?? order.metadata.userId;
   if (
-    product.kind !== "ad-plan" ||
     amountCents === null ||
     amountCents > maxAdBudgetCents ||
     !order.subscription ||
