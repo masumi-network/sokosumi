@@ -1,8 +1,7 @@
 -- The functions that check or complete a write to a Network table: the
 -- canonical credit cost unit (a CHECK and its trigger on `CreditCost`), a
--- Job's Project and Workspace placement, the Task x402 payment rows, and a
--- bucket's `consumedCents`. A template: see `1-guard.sql` for the contract and
--- the guard.
+-- Job's Project and Workspace placement, and the Task x402 payment rows. A
+-- template: see `1-guard.sql` for the contract and the guard.
 
 CREATE OR REPLACE FUNCTION @network@.canonical_credit_cost_unit(text)
  RETURNS text
@@ -173,23 +172,3 @@ BEGIN
   RETURN NEW;
 END
 $function$;
-
--- Created after the cutover by migration 20261221061310, already in this
--- form: it reaches its bucket table through TG_TABLE_SCHEMA, its own Network.
--- It also runs as credit_bucket_id_fixed, refusing a bucket id change.
-CREATE OR REPLACE FUNCTION @network@.credit_consumption_consumed_cents()
- RETURNS trigger
- LANGUAGE plpgsql
-AS $function$
-    BEGIN
-      IF TG_OP = 'UPDATE' THEN
-        RAISE EXCEPTION 'Updating %.% is refused: credit_bucket."consumedCents" follows inserts and deletes of consumptions only', TG_TABLE_NAME,
-          CASE TG_TABLE_NAME WHEN 'credit_bucket' THEN 'id' ELSE 'amount or "bucketId"' END
-          USING ERRCODE = 'feature_not_supported',
-            HINT = 'Delete the consumption and insert a corrected one.';
-      END IF;
-      EXECUTE format('UPDATE %I."credit_bucket" SET "consumedCents" = "consumedCents" + $1 WHERE id = $2', TG_TABLE_SCHEMA)
-      USING CASE TG_OP WHEN 'INSERT' THEN NEW.amount ELSE -OLD.amount END,
-        CASE TG_OP WHEN 'INSERT' THEN NEW."bucketId" ELSE OLD."bucketId" END;
-      RETURN NULL;
-    END $function$;

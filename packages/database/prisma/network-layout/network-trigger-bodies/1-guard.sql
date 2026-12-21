@@ -93,7 +93,6 @@ BEGIN
       ('canonicalize_credit_cost_unit_write()', '0cc3908554473ec121e38746a4698ebb'),
       ('complete_task_x402_payment_action_snapshot()', '708d42f9fb18e6744588ae98a711607a'),
       ('compute_history_job_status(text)', '4a76a0061da7491c059bd5930ecfabc1'),
-      ('credit_consumption_consumed_cents()', '9a2be8c568cc67c0c0992f8cfc32d375'),
       ('enforce_job_project_workspace_placement()', '236c56cf1e4537c8dc2ad7c2b8f1639c'),
       ('history_job_amount(text)', 'dac4d7e001dafb319b0639ea64f99cfb'),
       ('normalize_task_x402_payment_replay_key()', '03c423a077261b9551e660240868ab3c'),
@@ -141,10 +140,14 @@ BEGIN
   END LOOP;
   -- These files replace every function of the Network's schema, so each must
   -- have had its digest compared above: one without a line there would be
-  -- replaced whatever a migration made of it.
+  -- replaced whatever a migration made of it. Except the functions a Network
+  -- migration created after the cutover, already free of Network names: these
+  -- files neither hold nor replace them, and a database being moved has none.
   SELECT string_agg(p.oid::regprocedure::text, ', ' ORDER BY p.oid::regprocedure::text) INTO problem
   FROM pg_proc p
   WHERE p.pronamespace = network AND p.oid <> ALL (checked)
+    -- 20261221061310_credit_bucket_consumed_cents
+    AND p.proname <> ALL (ARRAY['credit_consumption_consumed_cents'])
     AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e');
   IF problem IS NOT NULL THEN
     RAISE EXCEPTION 'no digest for %: add its line to the guard of %', problem, file;
