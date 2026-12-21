@@ -358,19 +358,21 @@ export interface CmoOwnBrandPicture {
 export async function listCmoChangeablePictures(projectId: string): Promise<{
   pictures: CmoOwnBrandPicture[];
   logo: { fileId: string; fromOwner: boolean } | null;
+  /** The version for dark backgrounds, when it stands beside `logo`. */
+  logoOnDark: { fileId: string; fromOwner: boolean } | null;
 }> {
   const files = await listResearchFiles(projectId);
   const logos = logoFilesInUse(files);
-  const logo = logos.src ?? logos.srcDark;
+  const inUse = (file: typeof logos.src) =>
+    file ? { fileId: file.fileId, fromOwner: isOwnerPicture(file) } : null;
   return {
     pictures: latestPictures(files).map((file) => ({
       fileId: file.fileId,
       description: pictureAlt(file),
       fromOwner: isOwnerPicture(file),
     })),
-    logo: logo
-      ? { fileId: logo.fileId, fromOwner: isOwnerPicture(logo) }
-      : null,
+    logo: inUse(logos.src ?? logos.srcDark),
+    logoOnDark: logos.src ? inUse(logos.srcDark) : null,
   };
 }
 

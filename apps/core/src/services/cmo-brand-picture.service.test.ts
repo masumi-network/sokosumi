@@ -176,6 +176,20 @@ describe("saveCmoBrandPicture", () => {
     expect(mocks.save).not.toHaveBeenCalled();
   });
 
+  it("refuses a white logo, which would be blank on a JPEG, but keeps a bright photo", async () => {
+    const save = () =>
+      saveCmoBrandPicture(cuso, {
+        fileId: "sent-1",
+        description: "White logo",
+      });
+    mocks.read.mockResolvedValue(await mark("#ffffff", CLEAR));
+    await expect(save()).rejects.toThrow("use set_logo");
+    expect(mocks.save).not.toHaveBeenCalled();
+
+    mocks.read.mockResolvedValue(await mark("#ffffff", "#f0f0f0"));
+    await expect(save()).resolves.toMatchObject({ fileId: "saved-1" });
+  });
+
   it("only redescribes a picture the owner gave before", async () => {
     const pathname = `${ORG}/Brand research/Pictures/owner-abc.jpg`;
     db.fileProjectLink.findFirst.mockResolvedValue({

@@ -45,6 +45,15 @@ describe("cmo-v43", () => {
     expect(content).not.toMatch(/sokosumi/i);
     expect(content).not.toContain("—");
   });
+
+  it("sends a white logo to set_logo, not to the brand pictures", () => {
+    const { content } = getSokoBotSkillForVersion(
+      CMO_BRAND_PICTURES_SKILL,
+      cmoV43,
+    );
+    expect(content).toContain("a white one for dark backgrounds too");
+    expect(content).toContain("Never `save` a logo as a brand picture");
+  });
 });
 
 describe("manage_brand_pictures input", () => {

@@ -48,7 +48,12 @@ export async function cmoBrandPictureChoices(projectId: string) {
     listCmoChatPictures(projectId),
     listCmoChangeablePictures(projectId),
   ]);
-  return { sentPictures, brandPictures: brand.pictures, logo: brand.logo };
+  return {
+    sentPictures,
+    brandPictures: brand.pictures,
+    logo: brand.logo,
+    logoOnDark: brand.logoOnDark,
+  };
 }
 
 async function driveOf(cuso: BrandOwner): Promise<CusoDrive> {
@@ -145,6 +150,15 @@ async function saveOnProject(
   return link ? fileId : null;
 }
 
+/** A white mark on transparency, which a JPEG on white would lose. */
+async function blankOnWhite(bytes: Uint8Array): Promise<boolean> {
+  const png = await logoPng(Buffer.from(bytes));
+  if (!png) return false;
+  const { default: sharp } = await import("sharp");
+  const { isOpaque } = await sharp(png).stats();
+  return !isOpaque && (await lightOnly(png));
+}
+
 /**
  * Keeps a picture of the Project as a brand picture: a JPEG (Instagram takes
  * nothing else) named by what it shows. Saving a brand picture the owner gave
@@ -167,6 +181,10 @@ export async function saveCmoBrandPicture(
       "replacesFileId is not one of the brand pictures. Use action list to see them.",
     );
   const source = await projectPicture(cuso.projectId, input.fileId);
+  if (await blankOnWhite(source.bytes))
+    throw new CmoBrandPictureError(
+      "That picture is white on a transparent background, so as a brand picture it would be blank. If it is the logo, use set_logo.",
+    );
   const drive = await driveOf(cuso);
   const isBrandPicture = Boolean(
     driveOwnerOf(source.sourceId)?.path.startsWith(

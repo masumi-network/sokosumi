@@ -1280,9 +1280,17 @@ describe("the Project's brand research", () => {
     expect(
       await cmoOwnerLogoFileIds("project-1", CMO_OWNER_LOGO_FILES.srcDark),
     ).toEqual([]);
-    expect((await listCmoChangeablePictures("project-1")).logo).toEqual({
-      fileId: "o-logo",
-      fromOwner: true,
+    expect(await listCmoChangeablePictures("project-1")).toMatchObject({
+      logo: { fileId: "o-logo", fromOwner: true },
+      logoOnDark: null,
+    });
+    db.fileProjectLink.findMany.mockResolvedValue([
+      researchFile("o-logo", "Logo/owner-logo-main-ab12.png"),
+      researchFile("o-white", "Logo/owner-logo-dark-cd34.png"),
+    ]);
+    expect(await listCmoChangeablePictures("project-1")).toMatchObject({
+      logo: { fileId: "o-logo", fromOwner: true },
+      logoOnDark: { fileId: "o-white", fromOwner: true },
     });
   });
 

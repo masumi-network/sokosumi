@@ -73,6 +73,7 @@ vi.mock("@vercel/blob", async (original) => {
   };
 });
 
+import { channelSlugWithId } from "@/helpers/channel-slug";
 import prisma from "@/lib/db/prisma";
 import { withAttachmentNote } from "@/services/chat-room-mention-context";
 import {
@@ -94,13 +95,19 @@ const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
   process.env.DATABASE_URL?.startsWith("postgres");
 
+/** Cuso with the shared room `createSharedSokoBot` gives him. */
 async function cusoWithRoom(): Promise<Seeded> {
   const cuso = await seedCuso();
   const room = await prisma.chatRoom.create({
     data: {
       organizationId: cuso.organizationId,
-      name: "Cuso",
       createdByUserId: cuso.userId,
+      name: "Cuso",
+      slug: channelSlugWithId("Cuso", cuso.sokoBotId, "bot"),
+      discoverability: "public",
+      userMembers: { create: [{ userId: cuso.userId, access: "member" }] },
+      readStates: { create: [{ userId: cuso.userId }] },
+      sokoBotMembers: { create: [{ sokoBotId: cuso.sokoBotId }] },
     },
     select: { id: true },
   });

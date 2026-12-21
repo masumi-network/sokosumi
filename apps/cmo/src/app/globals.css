@@ -45,6 +45,8 @@
   --primary-hover: var(--iris);
   --primary-foreground: #000000;
   --peach: #ffc8f0;
+  /* Behind a see-through picture: a white logo and a black one both show. */
+  --picture-plate: #8a8a8a;
   /* Green and yellow are fills under a primary-foreground glyph. */
   --ok: #00d43b;
   --warn: #ffd300;
@@ -3657,6 +3659,7 @@ video.draft-media {
   height: 100%;
   border: var(--line-width) solid var(--border);
   border-radius: var(--radius);
+  background: var(--picture-plate);
   object-fit: cover;
 }
 
@@ -3716,6 +3719,7 @@ video.draft-media {
   max-width: min(100%, 240px);
   max-height: 240px;
   border-radius: var(--radius);
+  background: var(--picture-plate);
 }
 
 .composer-bar {
