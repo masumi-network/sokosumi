@@ -39,6 +39,7 @@ export default async function AppViewPage({
           state === "busy" ||
           state === "quiet" ||
           state === "upgraded" ||
+          state === "noted" ||
           state === "planning"
             ? state
             : PROPOSAL_STATES.find((known) => known === state)

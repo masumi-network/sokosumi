@@ -94,6 +94,18 @@ const setVersionSchema = z.object({
   reason: z.string().trim().min(3).max(500),
 });
 
+const notifyOwnerSchema = z.object({
+  sokoBotId: z.string().trim().min(1),
+  notice: z
+    .object({
+      title: z.string().trim().min(1).max(80),
+      lines: z.array(z.string().trim().min(1).max(240)).min(1).max(5),
+    })
+    .strict(),
+  operationId: z.string().uuid(),
+  reason: z.string().trim().min(3).max(500),
+});
+
 const migrateVersionsSchema = z.object({
   /** Omitted means every live bot, not "bots with no version". */
   fromVersionId: versionSlugSchema.optional(),
@@ -504,6 +516,31 @@ export const setAdminSokoBotVersionAction = withSession<
     });
     revalidatePath(`${ADMIN_SOKO_BOTS_ROUTE}/${sokoBotId}`);
     revalidatePath(ADMIN_SOKO_BOTS_ROUTE);
+    return toActionResult(ok(detail));
+  } catch (error) {
+    return toActionResult(err(mapError(error)));
+  }
+});
+
+/** Shows a Cuso's members a one-time dialog in CMO. */
+export const notifyAdminCusoOwnerAction = withSession<
+  SetVersionParams,
+  ActionResultDto<AdminSokoBotDetail, ActionError>
+>(async ({ session, input }) => {
+  try {
+    assertAdminSession(session);
+    const parsed = notifyOwnerSchema.safeParse(input);
+    if (!parsed.success) {
+      return toActionResult(
+        err({ code: CommonErrorCode.BAD_INPUT, message: "Invalid input" }),
+      );
+    }
+    const { sokoBotId, ...rest } = parsed.data;
+    const detail = await adminSokoBotService.performAction(sokoBotId, {
+      ...rest,
+      action: "NOTIFY_OWNER",
+    });
+    revalidatePath(`${ADMIN_SOKO_BOTS_ROUTE}/${sokoBotId}`);
     return toActionResult(ok(detail));
   } catch (error) {
     return toActionResult(err(mapError(error)));
