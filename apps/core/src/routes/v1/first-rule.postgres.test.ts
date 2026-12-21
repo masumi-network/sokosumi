@@ -631,6 +631,7 @@ const NAMED_AS_GENERIC = [
   "strategyId",
   "subscriberId",
   "suggestionId",
+  "threadId",
   "turnId",
 ];
 for (const name of NAMED_AS_GENERIC) PARAMETERS[name] = GENERIC_ID;

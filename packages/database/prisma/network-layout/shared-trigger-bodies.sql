@@ -115,6 +115,7 @@ BEGIN
       ('invalidate_calendar_for_task_schedule_change()', '608f449fc0ef140cf285ee1239a60406'),
       ('invalidate_changed_workspace_tag_offers()', '053f53bf8060e1fa9b30688edb6759dd'),
       ('invalidate_task_workspace_tag_suggestions()', '216f1a4395fb53738ca97c71be7e68dd'),
+      ('mailbox_member_leave_on_organization_member_delete()', 'cf3e910e63a8f456894ea27183f6090d'),
       ('project_alias_old_identifier()', 'd3f6e922939239f81b93e4c7c14071cd'),
       ('project_default_identifier(text,uuid)', '815ad18acc7c9b59e821eae2068489b3'),
       ('project_set_identifier()', '51ebc5342f951bae9afa844890a270bd'),
@@ -1312,6 +1313,21 @@ BEGIN
     DELETE FROM shared."task_workspace_tag_decision" WHERE "taskId" = NEW.id AND state = 'JEV_SUGGESTED';
     RETURN NEW;
 END;
+$function$;
+
+CREATE OR REPLACE FUNCTION shared.mailbox_member_leave_on_organization_member_delete()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+BEGIN
+  DELETE FROM shared."mailbox_member" mm
+  USING shared."mailbox" m, shared."workspace" w
+  WHERE mm."mailboxId" = m."id"
+    AND m."workspaceId" = w."id"
+    AND w."organizationId" = OLD."organizationId"
+    AND mm."userId" = OLD."userId";
+  RETURN OLD;
+END
 $function$;
 
 CREATE OR REPLACE FUNCTION shared.project_alias_old_identifier()
