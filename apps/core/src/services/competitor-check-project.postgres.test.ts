@@ -37,6 +37,7 @@ import { creditBucketRepository } from "@sokosumi/database/repositories";
 
 import { COMPETITOR_CHECK_CREDITS } from "@/lib/competitors/price";
 import prisma from "@/lib/db/prisma";
+import { FIRST_WATCH_DELAY_MS } from "@/services/cmo-competitors.service";
 import { runProjectCompetitorCheck } from "@/services/competitor-check.service";
 import { syncCompetitorChecks } from "@/services/competitor-check-sync.service";
 import {
@@ -256,7 +257,13 @@ describe.skipIf(!enabled)("the weekly competitor sync (PostgreSQL)", () => {
         },
       }),
     ).toBe(1);
-    // Only Cuso writes the week's feed after his check.
+    // Only Cuso writes the week's feed after his check: his first one a few
+    // hours later, not on the founder's first screen.
+    expect(readers.startCmoTurn).not.toHaveBeenCalled();
+    await syncCompetitorChecks(
+      () => true,
+      new Date(MONDAY.getTime() + FIRST_WATCH_DELAY_MS),
+    );
     expect(readers.startCmoTurn).toHaveBeenCalledTimes(1);
   });
 });

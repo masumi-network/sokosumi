@@ -40,8 +40,10 @@ vi.mock("@/services/cmo-cuso.service", async (original) => ({
 import { COMPETITOR_CHECK_CREDITS } from "@/lib/competitors/price";
 import prisma from "@/lib/db/prisma";
 import {
+  FIRST_WATCH_DELAY_MS,
   keepCusoFirstCompetitorCheck,
   runCusoCompetitorCheck,
+  startCusoWatchRun,
   syncTrackedCompetitorsFromBrandBrain,
   watchedMapPlayers,
 } from "@/services/cmo-competitors.service";
@@ -626,7 +628,7 @@ describe.skipIf(!enabled)("weekly competitor check (PostgreSQL)", () => {
     expect(await spentCredits(cuso)).toBe(BigInt(COMPETITOR_CHECK_CREDITS * 4));
   });
 
-  it("checks a newly paid Cuso at once, charges once and starts his watch run", async () => {
+  it("checks a newly paid Cuso at once, charges once and starts his watch run hours later", async () => {
     const cuso = await cusoTracking("Calendly", "Zcal");
     const paid = new Date("2026-11-18T20:59:00Z");
     await keepCusoFirstCompetitorCheck(cuso, paid);
@@ -634,40 +636,46 @@ describe.skipIf(!enabled)("weekly competitor check (PostgreSQL)", () => {
       where: { projectId: cuso.projectId },
     });
     expect(check.finishedAt).not.toBeNull();
-    expect(readers.startCmoTurn).toHaveBeenCalledWith(
-      cuso,
-      cuso.userId,
-      expect.objectContaining({ clientTurnId: `cmo:competitors:${check.id}` }),
-    );
+    // No competitor message on the founder's first screen.
+    expect(readers.startCmoTurn).not.toHaveBeenCalled();
 
     // The next sync, ten minutes on: the same check, nothing charged again.
     await keepCusoFirstCompetitorCheck(
       cuso,
       new Date(paid.getTime() + 600_000),
     );
+    // The hourly competitor sync, an hour on, waits too.
+    await startCusoWatchRun(cuso, new Date(paid.getTime() + 3_600_000));
+    expect(readers.startCmoTurn).not.toHaveBeenCalled();
     expect(
       await prisma.competitorCheck.count({
         where: { projectId: cuso.projectId },
       }),
     ).toBe(1);
     expect(await spentCredits(cuso)).toBe(BigInt(COMPETITOR_CHECK_CREDITS * 2));
+
+    await keepCusoFirstCompetitorCheck(
+      cuso,
+      new Date(paid.getTime() + FIRST_WATCH_DELAY_MS + 600_000),
+    );
+    expect(readers.startCmoTurn).toHaveBeenCalledWith(
+      cuso,
+      cuso.userId,
+      expect.objectContaining({ clientTurnId: `cmo:competitors:${check.id}` }),
+    );
   });
 
-  it("stops retrying the first watch run after an hour", async () => {
+  it("stops retrying the first watch run an hour after its delay", async () => {
     const cuso = await cusoTracking("Calendly");
     const paid = new Date("2026-11-18T20:59:00Z");
     await keepCusoFirstCompetitorCheck(cuso, paid);
+    const due = paid.getTime() + FIRST_WATCH_DELAY_MS;
+    await keepCusoFirstCompetitorCheck(cuso, new Date(due + 600_000));
+    await keepCusoFirstCompetitorCheck(cuso, new Date(due + 3_000_000));
+    expect(readers.startCmoTurn).toHaveBeenCalledTimes(1);
     readers.startCmoTurn.mockClear();
-    await keepCusoFirstCompetitorCheck(
-      cuso,
-      new Date(paid.getTime() + 3_000_000),
-    );
-    expect(readers.startCmoTurn).toHaveBeenCalledTimes(1);
-    await keepCusoFirstCompetitorCheck(
-      cuso,
-      new Date(paid.getTime() + 4_200_000),
-    );
-    expect(readers.startCmoTurn).toHaveBeenCalledTimes(1);
+    await keepCusoFirstCompetitorCheck(cuso, new Date(due + 4_200_000));
+    expect(readers.startCmoTurn).not.toHaveBeenCalled();
   });
 
   it("does not check a Cuso nobody pays for", async () => {
