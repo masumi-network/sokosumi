@@ -1,0 +1,117 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * The Mailbox helpers against the real Resend SDK: neither a thrown error nor
+ * stderr may carry the address, the provider's message or a signed URL, even
+ * with `RESEND_DEBUG` on.
+ */
+const ADDRESS = "canary-7f3a@mail.example.com";
+const SIGNED_URL = "http://127.0.0.1/raw/att?signature=canary-sig-91c2";
+
+vi.mock("@/config/env", () => ({
+  getEnv: () => ({ RESEND_API_KEY: "re_test_key" }),
+}));
+
+// The repo's console guard already fails a test on any console.error or
+// console.warn; these spies pass through and record what reached them.
+let stderr: string[];
+let consoleSpies: { mock: { calls: unknown[][] } }[];
+
+beforeEach(() => {
+  vi.resetModules();
+  vi.stubEnv("RESEND_DEBUG", "true");
+  stderr = [];
+  consoleSpies = [
+    vi.spyOn(console, "error"),
+    vi.spyOn(console, "warn"),
+    vi.spyOn(console, "log"),
+  ];
+  vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+    stderr.push(String(chunk));
+    return true;
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+function answer(status: number, body: unknown) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () =>
+      Response.json(body, {
+        status,
+        headers: { "content-type": "application/json" },
+      }),
+    ),
+  );
+}
+
+async function thrown(call: () => Promise<unknown>) {
+  const error = await call().then(
+    () => expect.unreachable("the call should fail"),
+    (failure: unknown) => failure,
+  );
+  return error as Error & { statusCode: unknown; cause?: unknown };
+}
+
+function expectNoCanary(error: unknown) {
+  const seen = [
+    JSON.stringify(error, Object.getOwnPropertyNames(error)),
+    String(error),
+    ...stderr,
+    ...consoleSpies.flatMap((spy) =>
+      spy.mock.calls.map((call) => JSON.stringify(call)),
+    ),
+  ].join("\n");
+  expect(seen).not.toContain(ADDRESS);
+  expect(seen).not.toContain("canary-sig-91c2");
+  expect(seen).not.toContain("provider says");
+  expect(consoleSpies.every((spy) => spy.mock.calls.length === 0)).toBe(true);
+}
+
+describe("Mailbox Resend helpers", () => {
+  it("throw only the status and error class for a provider error", async () => {
+    answer(404, {
+      name: "not_found",
+      message: `provider says no inbox ${ADDRESS}`,
+      statusCode: 404,
+    });
+    const { getInbox } = await import("./email.client");
+
+    const error = await thrown(() => getInbox(ADDRESS));
+
+    expect(error).toMatchObject({
+      name: "not_found",
+      statusCode: 404,
+      message: "Resend inbox get failed",
+    });
+    expect(error.cause).toBeUndefined();
+    expectNoCanary(error);
+  });
+
+  it("keep the signed URL out of a refused download", async () => {
+    answer(200, {
+      object: "attachment",
+      id: "att",
+      download_url: SIGNED_URL,
+    });
+    const { streamReceivedEmailAttachment } = await import("./email.client");
+
+    const error = await thrown(() =>
+      streamReceivedEmailAttachment({
+        emailId: "email",
+        attachmentId: "att",
+        maxBytes: 1024,
+        signal: new AbortController().signal,
+      }),
+    );
+
+    expect(error.message).toBe("Resend attachment download failed");
+    expect(error.cause).toBeUndefined();
+    expectNoCanary(error);
+  });
+});

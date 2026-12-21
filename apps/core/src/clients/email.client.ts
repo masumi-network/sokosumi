@@ -482,13 +482,45 @@ export async function removeInboxThreadLabel(input: {
 // Mailbox inboxes (docs/features/mailboxes). Unused until ticket 02, which
 // reads their payloads against the ticket 01 owner check.
 
+let mailboxResendClient: Resend | null = null;
+
+/**
+ * Mailbox calls carry addresses and signed URLs, so they never reach the
+ * SDK's `RESEND_DEBUG` log, which prints the request path and provider error.
+ * shortcut: overrides resend@6.40.1's private `debug` field; the canary test
+ * in email.client.mailbox.test.ts fails if an upgrade renames it.
+ */
+function mailboxResend(): Resend {
+  if (!mailboxResendClient) {
+    mailboxResendClient = new Resend(getEnv().RESEND_API_KEY);
+    Object.defineProperty(mailboxResendClient, "debug", { value: false });
+  }
+  return mailboxResendClient;
+}
+
+/**
+ * A Mailbox failure without content: no address, provider message, cause or
+ * URL. The name (the provider's error class) and status stay for
+ * classification.
+ */
+function mailboxError(
+  operation: string,
+  failure: { name?: unknown; statusCode?: unknown },
+): Error {
+  return Object.assign(new Error(`Resend ${operation} failed`), {
+    name: typeof failure.name === "string" ? failure.name : "Error",
+    statusCode:
+      typeof failure.statusCode === "number" ? failure.statusCode : null,
+  });
+}
+
 export type ResendInbox = NonNullable<
   Awaited<ReturnType<Resend["inboxes"]["get"]>>["data"]
 >;
 
 export async function getInbox(idOrEmail: string): Promise<ResendInbox> {
-  const { data, error } = await resend().inboxes.get(idOrEmail);
-  if (error) throwResendError(error);
+  const { data, error } = await mailboxResend().inboxes.get(idOrEmail);
+  if (error) throw mailboxError("inbox get", error);
   if (!data) throw new Error("Resend inbox get returned no inbox");
   return data;
 }
@@ -500,15 +532,15 @@ export async function getInbox(idOrEmail: string): Promise<ResendInbox> {
 export async function createInbox(
   input: Parameters<Resend["inboxes"]["create"]>[0],
 ): Promise<{ id: string }> {
-  const { data, error } = await resend().inboxes.create(input);
-  if (error) throwResendError(error);
+  const { data, error } = await mailboxResend().inboxes.create(input);
+  if (error) throw mailboxError("inbox create", error);
   if (!data?.id) throw new Error("Resend inbox create returned no id");
   return { id: data.id };
 }
 
 export async function deleteInbox(idOrEmail: string): Promise<void> {
-  const { error } = await resend().inboxes.remove(idOrEmail);
-  if (error) throwResendError(error);
+  const { error } = await mailboxResend().inboxes.remove(idOrEmail);
+  if (error) throw mailboxError("inbox delete", error);
 }
 
 export type ResendInboxThreadPage = NonNullable<
@@ -519,8 +551,8 @@ export type ResendInboxThreadPage = NonNullable<
 export async function listInboxThreads(
   options: Parameters<Resend["inboxes"]["threads"]["list"]>[0],
 ): Promise<ResendInboxThreadPage> {
-  const { data, error } = await resend().inboxes.threads.list(options);
-  if (error) throwResendError(error);
+  const { data, error } = await mailboxResend().inboxes.threads.list(options);
+  if (error) throw mailboxError("inbox thread list", error);
   if (!data) throw new Error("Resend inbox thread list returned no page");
   return data;
 }
@@ -529,13 +561,16 @@ export type ResendInboxThread = NonNullable<
   Awaited<ReturnType<Resend["inboxes"]["threads"]["get"]>>["data"]
 >;
 
-/** A thread read through its inbox, so another inbox's thread id never resolves. */
+/**
+ * A thread read through its inbox: the inbox id is in the request path. Whether
+ * Resend answers 404 for another inbox's thread id is ticket 01's owner check.
+ */
 export async function getInboxThread(input: {
   inboxId: string;
   threadId: string;
 }): Promise<ResendInboxThread> {
-  const { data, error } = await resend().inboxes.threads.get(input);
-  if (error) throwResendError(error);
+  const { data, error } = await mailboxResend().inboxes.threads.get(input);
+  if (error) throw mailboxError("inbox thread get", error);
   if (!data) throw new Error("Resend inbox thread get returned no thread");
   return data;
 }
@@ -551,20 +586,27 @@ export async function streamReceivedEmailAttachment(input: {
   maxBytes: number;
   signal: AbortSignal;
 }): Promise<Response> {
-  const { data, error } = await resend().emails.receiving.attachments.get({
-    emailId: input.emailId,
-    id: input.attachmentId,
-  });
-  if (error) throwResendError(error);
+  const { data, error } =
+    await mailboxResend().emails.receiving.attachments.get({
+      emailId: input.emailId,
+      id: input.attachmentId,
+    });
+  if (error) throw mailboxError("attachment get", error);
   if (!data?.download_url)
     throw new Error("Resend attachment get returned no download URL");
+  // An SSRF or URL parse failure can quote the signed URL.
   const response = await ssrfSafeStreamFetch(data.download_url, {
     maxResponseBytes: input.maxBytes,
     signal: input.signal,
+  }).catch((error: unknown) => {
+    throw mailboxError(
+      "attachment download",
+      error instanceof Error ? error : {},
+    );
   });
   if (!response.ok) {
     await response.body?.cancel();
-    throw Object.assign(new Error("Resend received email download failed"), {
+    throw mailboxError("attachment download", {
       name: "ResendReceivedEmailDownloadError",
       statusCode: response.status,
     });

@@ -309,7 +309,7 @@ describe("POST /v1/webhooks/resend/inbound", () => {
     expect(response.status).toBe(401);
   });
 
-  it("does not handle Cuso while CUSO_EMAIL_INBOX_ID is unset", async () => {
+  it("hands every inbox to the Mailbox dispatcher while CUSO_EMAIL_INBOX_ID is unset", async () => {
     m.env.CUSO_EMAIL_INBOX_ID = undefined;
 
     const response = await app().request(
@@ -318,8 +318,31 @@ describe("POST /v1/webhooks/resend/inbound", () => {
     );
 
     expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      data: { received: true },
+    });
+    expect(m.dispatch).toHaveBeenCalledExactlyOnceWith({
+      inboxId: CUSO_INBOX_ID,
+      threadId: RESEND_THREAD_ID,
+      emailId: RECEIVED_EMAIL_ID,
+    });
     expect(m.handle).not.toHaveBeenCalled();
     expect(m.deliveries.size).toBe(0);
+  });
+
+  it("verifies first while CUSO_EMAIL_INBOX_ID is unset", async () => {
+    m.env.CUSO_EMAIL_INBOX_ID = undefined;
+
+    const response = await app().request(
+      URL,
+      signedRequest(inboxEmailReceivedEvent(), {
+        secret: "whsec_d3Jvbmctc2VjcmV0",
+      }),
+    );
+
+    expect(response.status).toBe(401);
+    expect(m.dispatch).not.toHaveBeenCalled();
+    expect(m.handle).not.toHaveBeenCalled();
   });
 
   it("hands another inbox to the Mailbox dispatcher and never to Cuso", async () => {
@@ -415,5 +438,30 @@ describe("POST /v1/webhooks/resend/inbound", () => {
 
     expect(response.status).toBe(200);
     expect(m.handle).not.toHaveBeenCalled();
+    expect(m.dispatch).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["a missing", { inbox_id: undefined }],
+    ["an empty", { inbox_id: "" }],
+    ["a numeric", { inbox_id: 42 }],
+  ])(
+    "acknowledges an otherwise valid event with %s inbox id and routes it nowhere",
+    async (_, data) => {
+      expectCoreLog(
+        "error",
+        "Ignored an inbound Cuso email event that does not parse",
+      );
+
+      const response = await app().request(
+        URL,
+        signedRequest(inboxEmailReceivedEvent(data)),
+      );
+
+      expect(response.status).toBe(200);
+      expect(m.handle).not.toHaveBeenCalled();
+      expect(m.dispatch).not.toHaveBeenCalled();
+      expect(m.deliveries.size).toBe(0);
+    },
+  );
 });
