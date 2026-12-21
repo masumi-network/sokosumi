@@ -644,6 +644,36 @@ describe.skipIf(!enabled)("migration 20261221061310 (PostgreSQL)", () => {
     }
   });
 
+  it("reruns on an installed schema without a table lock, leaving it as it is", async () => {
+    const schema = await scratch(10);
+    const client = await connect(schema);
+    const spender = await connect(schema);
+    try {
+      await client.query(readFileSync(MIGRATION, "utf8"));
+      // The table locks an open spend holds: step 1's SHARE ROW EXCLUSIVE
+      // would wait for them, and deadlock once the spend waits in turn.
+      await spender.query("BEGIN");
+      await spender.query(
+        "LOCK TABLE credit_bucket, credit_consumption IN ROW EXCLUSIVE MODE",
+      );
+      await client.query("SET lock_timeout = '1s'");
+      await client.query(readFileSync(MIGRATION, "utf8"));
+      expect(await drifted(schema)).toEqual([]);
+      const [installed] = await prisma.$queryRawUnsafe<
+        Array<{ triggers: bigint }>
+      >(`
+        SELECT count(*)::bigint AS triggers FROM pg_trigger
+        WHERE tgrelid IN ('"${schema}"."credit_consumption"'::regclass, '"${schema}"."credit_bucket"'::regclass)
+          AND NOT tgisinternal
+      `);
+      expect(installed?.triggers).toBe(2n);
+    } finally {
+      await spender.query("ROLLBACK").catch(() => {});
+      await spender.end();
+      await client.end();
+    }
+  });
+
   it("stops with the bucket id when a write holds it past its tries, and a rerun finishes", async () => {
     const schema = await scratch(10);
     const client = await connect(schema);
