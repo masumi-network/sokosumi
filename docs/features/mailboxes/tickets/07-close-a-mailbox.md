@@ -1,6 +1,6 @@
-# 07: Close a Mailbox and delete its mail
+# 07: Close a Mailbox and delete Sokosumi's copies of its mail
 
-**What to build:** a manager closes a Mailbox. Access and routing end at once, then Resend's inbox, Core's email rows and caches are deleted, and the address stays taken. Mailboxes of a deleted Workspace go the same way.
+**What to build:** a manager closes a Mailbox. Access and routing end at once, then Resend's inbox and Sokosumi's copies (email rows and caches) are deleted, while Resend keeps received mail for an unspecified period, and the address stays taken. Mailboxes of a deleted Workspace go the same way.
 
 **Blocked by:** 06, and the owner's answer to Q4. Ticket 01's owner check found that deleting an inbox does not delete its received mail (still readable by id) and Resend documents no retention.
 

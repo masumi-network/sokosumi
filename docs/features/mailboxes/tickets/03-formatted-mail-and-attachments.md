@@ -12,7 +12,7 @@
 
 - [ ] "Show formatted": DOMPurify plus the CSS rules of spec T10 (no `<style>`, `<link>`, `<meta>`, `<base>`, `<form>`, SVG or media, no `srcset`, no declarations with `url(`, `image-set(`, `@import`, `expression(`; links `http(s)` and `mailto` only). Rendered in `<iframe sandbox="allow-popups allow-popups-to-escape-sandbox">` through `srcdoc`; the wrapper's CSP `default-src 'none'; style-src 'unsafe-inline'; img-src data:` comes before any content.
 - [ ] The thread read lists attachments picked by Cuso's rules, with inline images listed as downloads under the same rules; the rest are named.
-- [ ] `GET /mailboxes/{id}/threads/{threadId}/emails/{emailId}/attachments/{attachmentId}`: predicate, then inbox-scoped thread read contains the email, the email lists the attachment, the pick allows it. Streams the provider body with a 10 MiB cap, `Content-Disposition: attachment` with a sanitized RFC 5987 filename, `nosniff`, `no-store`. No stored copy; no provider URL in any response. Counts against the Mailbox window.
+- [ ] `GET /mailboxes/{id}/threads/{threadId}/emails/{emailId}/attachments/{attachmentId}`: predicate, then the inbox-scoped thread read (or its cache) returned that email id for this inbox, the email lists the attachment, the pick allows it. Streams the provider body with a 10 MiB cap, `Content-Disposition: attachment` with a sanitized RFC 5987 filename, `nosniff`, `no-store`. No stored copy; no provider URL in any response. Counts against the Mailbox window.
 
 ## Test plan
 
