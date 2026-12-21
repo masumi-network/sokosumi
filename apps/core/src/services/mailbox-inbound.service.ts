@@ -5,7 +5,11 @@ import {
 } from "@/clients/email.client";
 import { verifyAlignedDkim } from "@/lib/cuso-email/dkim";
 import { loopGuardReason } from "@/lib/cuso-email/guards";
-import { claimDelivery, finishDelivery } from "@/lib/cuso-email/redis";
+import {
+  claimDelivery,
+  finishDelivery,
+  releaseDelivery,
+} from "@/lib/cuso-email/redis";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning, tryUseLogger } from "@/lib/evlog";
 import { parseSingleSender } from "@/lib/mailbox/address";
@@ -39,7 +43,9 @@ export type MailboxInboundOutcome =
   | "closed"
   | "duplicate"
   | "capped"
-  | "recorded";
+  | "recorded"
+  /** Another attempt of the same delivery still runs: the route asks Resend to retry. */
+  | "running";
 
 interface RoutedMailbox {
   id: string;
@@ -119,16 +125,56 @@ export async function dispatchMailboxInboundEmail(
     return "closed";
   }
 
+  const ids = { mailboxId: mailbox.id, emailId: event.emailId };
+  // Before the claim, so a capped event leaves no delivery key behind.
+  try {
+    const cap = await mailboxInboundCap(ids);
+    if (cap) {
+      warn(
+        mailbox.id,
+        event.emailId,
+        "A Mailbox email was over its cap",
+        "The hourly Mailbox cap is full",
+        { limit: cap },
+      );
+      logOutcome({ ...ids, outcome: "capped", limit: cap });
+      return "capped";
+    }
+  } catch (error) {
+    warn(
+      mailbox.id,
+      event.emailId,
+      "A Mailbox email was not recorded",
+      "Redis did not answer, so the caps could not count it",
+      { failure: messageSafeErrorFields(error) },
+    );
+    logOutcome({ ...ids, outcome: "capped", limit: "redis" });
+    return "capped";
+  }
+
   // Writes are idempotent, so without Redis the event goes on unclaimed.
   const claim = await claimDelivery(event.svixId).catch(
     () => "unclaimed" as const,
   );
   if (claim === "done") {
-    logOutcome({ mailboxId: mailbox.id, outcome: "duplicate" });
+    logOutcome({ ...ids, outcome: "duplicate" });
     return "duplicate";
   }
+  if (claim === "running") {
+    // One attempt at a time spends the Resend budget; the running one settles it.
+    logOutcome({ ...ids, outcome: "running" });
+    return "running";
+  }
 
-  const outcome = await handle(mailbox, event);
+  let outcome: MailboxInboundOutcome;
+  try {
+    outcome = await handle(mailbox, event);
+  } catch (error) {
+    // A Postgres failure: Resend's retry must find the delivery unclaimed.
+    if (claim === "claimed")
+      await releaseDelivery(event.svixId).catch(() => {});
+    throw error;
+  }
   if (claim === "claimed") await finishDelivery(event.svixId).catch(() => {});
   return outcome;
 }
@@ -163,31 +209,6 @@ async function handle(
       );
     return written ? "recorded" : "closed";
   };
-
-  try {
-    const cap = await mailboxInboundCap(ids);
-    if (cap) {
-      warn(
-        mailbox.id,
-        event.emailId,
-        "A Mailbox email was over its cap",
-        "The hourly Mailbox cap is full",
-        { limit: cap },
-      );
-      logOutcome({ ...ids, outcome: "capped", limit: cap });
-      return "capped";
-    }
-  } catch (error) {
-    warn(
-      mailbox.id,
-      event.emailId,
-      "A Mailbox email was not recorded",
-      "Redis did not answer, so the caps could not count it",
-      { failure: messageSafeErrorFields(error) },
-    );
-    logOutcome({ ...ids, outcome: "capped", limit: "redis" });
-    return "capped";
-  }
 
   const senderOver = async (from: string | null | undefined) => {
     try {

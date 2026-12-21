@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   type MailboxRegistrationInput,
+  parseRegistrationArgs,
   planMailboxRegistration,
   registerMailbox,
 } from "./mailbox-register.service";
@@ -13,11 +14,12 @@ const mocks = vi.hoisted(() => ({
   mailboxFindFirst: vi.fn(),
   workspaceFindUnique: vi.fn(),
   userFindUnique: vi.fn(),
+  slot: vi.fn(),
   tx: {
     $executeRaw: vi.fn(),
+    $queryRaw: vi.fn(),
     workspace: { findUniqueOrThrow: vi.fn() },
     mailbox: { count: vi.fn(), create: vi.fn() },
-    member: { findFirst: vi.fn() },
   },
 }));
 
@@ -35,6 +37,9 @@ vi.mock("@/lib/db/prisma", () => ({
   },
 }));
 vi.mock("@/lib/evlog", () => ({ createCoreLogger: () => ({ emit: vi.fn() }) }));
+vi.mock("@/lib/mailbox/limits", () => ({
+  waitForMailboxResendSlot: mocks.slot,
+}));
 
 const ENV = {
   MAILBOX_DOMAIN: "cmo.test",
@@ -59,7 +64,9 @@ beforeEach(() => {
     name: "Sales",
     email_address: "Sales@cmo.test",
     from_name: "Acme Sales",
+    forwarding: false,
   });
+  mocks.slot.mockResolvedValue(true);
   mocks.getInboxAgent.mockResolvedValue({
     instructions: null,
     tone: null,
@@ -80,7 +87,7 @@ beforeEach(() => {
     organizationId: "org-1",
   });
   mocks.tx.mailbox.count.mockResolvedValue(0);
-  mocks.tx.member.findFirst.mockResolvedValue({ id: "m-1" });
+  mocks.tx.$queryRaw.mockResolvedValue([{ id: "m-1" }]);
   mocks.tx.mailbox.create.mockResolvedValue({ id: "mailbox-1" });
 });
 
@@ -162,8 +169,27 @@ describe("planMailboxRegistration", () => {
           from_name: null,
           forwarding: true,
         }),
-      /forwards/,
+      /forwarding is off/,
     ],
+    ...(
+      [
+        ["absent", undefined],
+        ["null", null],
+        ["an object", { enabled: true }],
+        ["a string", "false"],
+      ] as const
+    ).map(([kind, forwarding]): [string, () => void, RegExp] => [
+      `forwarding ${kind}`,
+      () =>
+        mocks.getInbox.mockResolvedValue({
+          id: "inbox-a",
+          name: "",
+          email_address: "sales@cmo.test",
+          from_name: null,
+          forwarding,
+        }),
+      /forwarding is off/,
+    ]),
     [
       "agent instructions",
       () =>
@@ -280,7 +306,9 @@ describe("registerMailbox", () => {
       { ...input, historyAuthorized: "Owner agreed" },
       ENV,
     );
-    expect(await registerMailbox(plan)).toEqual({ mailboxId: "mailbox-1" });
+    expect(await registerMailbox(plan, ENV)).toEqual({
+      mailboxId: "mailbox-1",
+    });
     expect(mocks.tx.$executeRaw).toHaveBeenCalledOnce();
     expect(mocks.tx.mailbox.create.mock.calls[0]?.[0].data).toMatchObject({
       address: "sales@cmo.test",
@@ -298,15 +326,111 @@ describe("registerMailbox", () => {
     });
   });
 
-  it("rechecks the cap and the Member row under the Workspace lock", async () => {
+  it("rechecks the cap and the verified Member row under locks", async () => {
     const plan = await planMailboxRegistration(input, ENV);
     mocks.tx.mailbox.count.mockResolvedValue(3);
-    await expect(registerMailbox(plan)).rejects.toThrow(/cap/);
+    await expect(registerMailbox(plan, ENV)).rejects.toThrow(/cap/);
     mocks.tx.mailbox.count.mockResolvedValue(0);
-    mocks.tx.member.findFirst.mockResolvedValue(null);
-    await expect(registerMailbox(plan)).rejects.toThrow(
-      /left the Organization/,
+    mocks.tx.$queryRaw.mockResolvedValue([]);
+    await expect(registerMailbox(plan, ENV)).rejects.toThrow(
+      /no longer a verified member/,
+    );
+    const lock = mocks.tx.$queryRaw.mock.calls[0]?.[0].join("?");
+    expect(lock).toContain('"emailVerified" = true');
+    expect(lock).toContain("FOR SHARE");
+    expect(mocks.tx.mailbox.create).not.toHaveBeenCalled();
+  });
+
+  it("asks Resend again after the confirmation and refuses mail that arrived meanwhile", async () => {
+    const plan = await planMailboxRegistration(input, ENV);
+    expect(plan.hasHistory).toBe(false);
+    mocks.listInboxThreads.mockResolvedValue({
+      data: [{ id: "t" }],
+      has_more: false,
+    });
+    await expect(registerMailbox(plan, ENV)).rejects.toThrow(
+      /history-authorized/,
     );
     expect(mocks.tx.mailbox.create).not.toHaveBeenCalled();
+  });
+
+  it("refuses when forwarding was turned on while the operator confirmed", async () => {
+    const plan = await planMailboxRegistration(input, ENV);
+    mocks.getInbox.mockResolvedValue({
+      id: "inbox-a",
+      name: "Sales",
+      email_address: "sales@cmo.test",
+      from_name: "Acme Sales",
+      forwarding: true,
+    });
+    await expect(registerMailbox(plan, ENV)).rejects.toThrow(
+      /forwarding is off/,
+    );
+    expect(mocks.tx.mailbox.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("the shared Mailbox Resend window", () => {
+  it("takes one slot before each operator call to Resend", async () => {
+    const plan = await planMailboxRegistration(input, ENV);
+    const resendCalls = () =>
+      mocks.getInbox.mock.calls.length +
+      mocks.getInboxAgent.mock.calls.length +
+      mocks.listInboxThreads.mock.calls.length;
+    expect(resendCalls()).toBe(3);
+    expect(mocks.slot).toHaveBeenCalledTimes(3);
+    await registerMailbox(plan, ENV);
+    expect(resendCalls()).toBe(6);
+    expect(mocks.slot).toHaveBeenCalledTimes(6);
+  });
+
+  it("calls Resend no more once the window stays full", async () => {
+    mocks.slot.mockResolvedValueOnce(true).mockResolvedValue(false);
+    await expect(planMailboxRegistration(input, ENV)).rejects.toThrow(
+      /window stayed full/,
+    );
+    expect(mocks.getInbox).toHaveBeenCalledOnce();
+    expect(mocks.getInboxAgent).not.toHaveBeenCalled();
+    expect(mocks.listInboxThreads).not.toHaveBeenCalled();
+  });
+});
+
+describe("parseRegistrationArgs", () => {
+  const required = [
+    "--inbox",
+    "inbox-a",
+    "--workspace",
+    "ws-1",
+    "--member",
+    "user-1",
+    "--reason",
+    "Pilot",
+  ];
+
+  it("defaults to reply and takes read", () => {
+    expect(parseRegistrationArgs(required).memberAccess).toBe("reply");
+    expect(
+      parseRegistrationArgs([...required, "--access", "read"]).memberAccess,
+    ).toBe("read");
+    expect(
+      parseRegistrationArgs(["--", ...required, "--access", "reply"])
+        .memberAccess,
+    ).toBe("reply");
+  });
+
+  it.each(["READ", "Read", "read-only", "viewer", "", "reply "])(
+    "refuses --access %j before calling Resend",
+    (access) => {
+      expect(() =>
+        parseRegistrationArgs([...required, "--access", access]),
+      ).toThrow(/--access must be read or reply/);
+      expect(mocks.getInbox).not.toHaveBeenCalled();
+    },
+  );
+
+  it("refuses a missing required flag", () => {
+    expect(() => parseRegistrationArgs(required.slice(2))).toThrow(
+      /are required/,
+    );
   });
 });

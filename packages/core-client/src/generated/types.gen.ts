@@ -8229,7 +8229,7 @@ export type MailboxThreadSummary = {
      */
     senderCheck: 'verified' | 'unverified' | 'mismatch' | 'unchecked';
     /**
-     * Auto-reply, bulk mail or a machine sender; fold it away.
+     * Every inbound email is auto-reply, bulk mail or a machine sender; fold it away.
      */
     automated: boolean;
 };
@@ -65093,6 +65093,21 @@ export type GetMailboxesByIdThreadsErrors = {
             method: string;
         };
     };
+    /**
+     * Resend failed; try again shortly
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
 };
 
 export type GetMailboxesByIdThreadsError = GetMailboxesByIdThreadsErrors[keyof GetMailboxesByIdThreadsErrors];
@@ -65158,6 +65173,21 @@ export type GetMailboxesByIdThreadsByThreadIdErrors = {
      * Too Many Requests
      */
     429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Resend failed; try again shortly
+     */
+    503: {
         error: string;
         message: string;
         kind?: string;

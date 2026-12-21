@@ -3,7 +3,8 @@
  * Organization workspace, with its first roster member (ADR 0098, spec T6a).
  * Only an operator runs it, with production database access; no route does
  * this. It refuses unless MAILBOX_DOMAIN, CUSO_EMAIL_INBOX_ID and
- * CUSO_EMAIL_FROM are set, and asks before it writes.
+ * CUSO_EMAIL_FROM are set, and asks before it writes. Its Resend calls take
+ * slots of the shared Mailbox window, so it needs REDIS_URL too.
  *
  *   pnpm --filter @sokosumi/core exec tsx scripts/mailbox-register.mts \
  *     --inbox <resendInboxId> --workspace <workspaceId> --member <userId> \
@@ -15,52 +16,28 @@
  */
 import process from "node:process";
 import { createInterface } from "node:readline/promises";
-import { parseArgs } from "node:util";
 
 import { getEnv } from "../src/config/env";
 import prisma from "../src/lib/db/prisma";
+import { getRedisRateLimitClient } from "../src/lib/redis";
 import {
   MailboxRegistrationRefused,
+  parseRegistrationArgs,
   planMailboxRegistration,
   registerMailbox,
 } from "../src/services/mailbox-register.service";
 
-const { values } = parseArgs({
-  args: process.argv.slice(2).filter((arg) => arg !== "--"),
-  options: {
-    inbox: { type: "string" },
-    workspace: { type: "string" },
-    member: { type: "string" },
-    access: { type: "string", default: "reply" },
-    reason: { type: "string" },
-    operator: { type: "string" },
-    "history-authorized": { type: "string" },
-  },
-  strict: true,
-});
-
 try {
-  if (!values.inbox || !values.workspace || !values.member || !values.reason)
-    throw new MailboxRegistrationRefused(
-      "--inbox, --workspace, --member and --reason are required",
-    );
+  const env = getEnv();
   const plan = await planMailboxRegistration(
-    {
-      inboxId: values.inbox,
-      workspaceId: values.workspace,
-      memberUserId: values.member,
-      memberAccess: values.access === "read" ? "read" : "reply",
-      reason: values.reason,
-      historyAuthorized: values["history-authorized"] ?? null,
-      operatorUserId: values.operator ?? null,
-    },
-    getEnv(),
+    parseRegistrationArgs(process.argv.slice(2)),
+    env,
   );
   console.log(
     `Register ${plan.address} ("${plan.displayName}") for ${plan.organizationName} (${plan.organizationSlug})` +
       ` with ${plan.input.memberUserId} (${plan.input.memberAccess})` +
       (plan.hasHistory ? ", showing the inbox's earlier mail" : "") +
-      ". Check in Resend that forwarding is off.",
+      ". Resend reports forwarding off and no agent settings.",
   );
   const readline = createInterface({
     input: process.stdin,
@@ -71,7 +48,7 @@ try {
   if (answer.trim() !== "yes") {
     console.log("Nothing registered.");
   } else {
-    const { mailboxId } = await registerMailbox(plan);
+    const { mailboxId } = await registerMailbox(plan, env);
     console.log(`Registered Mailbox ${mailboxId}.`);
   }
 } catch (error) {
@@ -84,4 +61,5 @@ try {
   process.exitCode = 1;
 } finally {
   await prisma.$disconnect();
+  getRedisRateLimitClient()?.disconnect();
 }

@@ -20,6 +20,8 @@ const mocks = vi.hoisted(() => ({
   downloadRaw: vi.fn(),
   dkim: vi.fn(),
   claimDelivery: vi.fn(),
+  finishDelivery: vi.fn(),
+  releaseDelivery: vi.fn(),
   counts: new Map<string, Set<string>>(),
   redisDown: false,
   windowCount: 0,
@@ -48,10 +50,22 @@ vi.mock("@/clients/email.client", () => ({
 vi.mock("@/lib/cuso-email/dkim", () => ({ verifyAlignedDkim: mocks.dkim }));
 vi.mock("@/lib/cuso-email/redis", () => ({
   claimDelivery: mocks.claimDelivery,
-  finishDelivery: vi.fn(async () => {}),
-  countOnce: async ({ key, once }: { key: string; once: string }) => {
+  finishDelivery: mocks.finishDelivery,
+  releaseDelivery: mocks.releaseDelivery,
+  // Each stored `once` stands for one Redis key; over `cap` nothing is stored.
+  countOnce: async ({
+    key,
+    once,
+    cap,
+  }: {
+    key: string;
+    once: string;
+    cap?: number;
+  }) => {
     if (mocks.redisDown) throw new CusoEmailRetryLater("Redis is down");
     const seen = mocks.counts.get(key) ?? new Set<string>();
+    if (cap !== undefined && !seen.has(once) && seen.size >= cap)
+      return cap + 1;
     seen.add(once);
     mocks.counts.set(key, seen);
     return seen.size;
@@ -124,6 +138,8 @@ beforeEach(() => {
     workspaceId: "ws",
   });
   mocks.claimDelivery.mockResolvedValue("claimed");
+  mocks.finishDelivery.mockResolvedValue(undefined);
+  mocks.releaseDelivery.mockResolvedValue(undefined);
   mocks.lockUpdateMany.mockResolvedValue({ count: 1 });
   mocks.createMany.mockResolvedValue({ count: 1 });
   mocks.upgradeMany.mockResolvedValue({ count: 0 });
@@ -171,6 +187,21 @@ describe("Mailbox webhook routing", () => {
   it("throws only for Postgres, so the route answers 503", async () => {
     mocks.mailboxFindUnique.mockRejectedValue(new Error("connection refused"));
     await expect(dispatchMailboxInboundEmail(event())).rejects.toThrow();
+  });
+
+  it("leaves a retry to Resend while another attempt of the delivery runs", async () => {
+    mocks.claimDelivery.mockResolvedValue("running");
+    expect(await dispatchMailboxInboundEmail(event())).toBe("running");
+    expect(mocks.getReceivedEmail).not.toHaveBeenCalled();
+    expect(mocks.createMany).not.toHaveBeenCalled();
+  });
+
+  it("releases its claim when Postgres fails, so the retry runs", async () => {
+    mocks.lockUpdateMany.mockRejectedValue(new Error("connection refused"));
+    const failing = event();
+    await expect(dispatchMailboxInboundEmail(failing)).rejects.toThrow();
+    expect(mocks.releaseDelivery).toHaveBeenCalledWith(failing.svixId);
+    expect(mocks.finishDelivery).not.toHaveBeenCalled();
   });
 });
 
@@ -243,6 +274,31 @@ describe("Mailbox limits and the Resend budget", () => {
     expect(await dispatchMailboxInboundEmail(event())).toBe("capped");
     expect(mocks.createMany).not.toHaveBeenCalled();
     expect(mocks.getReceivedEmail).not.toHaveBeenCalled();
+  });
+
+  it("stores no key per event over the caps, however many arrive", async () => {
+    const over = 25;
+    for (let i = 0; i < MAILBOX_INBOUND_CAPS.mailbox + over; i += 1)
+      await dispatchMailboxInboundEmail(event({ from: `s${i}@x${i}.test` }));
+    expect(
+      mocks.counts.get(`mailbox-inbound:mailbox:${MAILBOX_ID}`)?.size,
+    ).toBe(MAILBOX_INBOUND_CAPS.mailbox);
+    // Capped events claim no delivery, so no 48-hour marker either.
+    expect(mocks.claimDelivery).toHaveBeenCalledTimes(
+      MAILBOX_INBOUND_CAPS.mailbox,
+    );
+    expect(mocks.finishDelivery).toHaveBeenCalledTimes(
+      MAILBOX_INBOUND_CAPS.mailbox,
+    );
+  });
+
+  it("stores no key per event over a sender limit", async () => {
+    for (let i = 0; i < MAILBOX_SENDER_LIMITS.sender + 10; i += 1)
+      await dispatchMailboxInboundEmail(event());
+    expect(
+      mocks.counts.get(`mailbox-inbound:${MAILBOX_ID}:sender:${CANARY_ADDRESS}`)
+        ?.size,
+    ).toBe(MAILBOX_SENDER_LIMITS.sender);
   });
 
   it("writes nothing, without failing, when Redis is down", async () => {

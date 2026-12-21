@@ -1,9 +1,30 @@
 import { randomUUID } from "node:crypto";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { applyOrganizationExitChatRevocation } from "@/helpers/chat-room-organization-exit";
 import prisma from "@/lib/db/prisma";
 import { recordMailboxEmail } from "./mailbox-inbound.service";
+import {
+  MailboxRegistrationRefused,
+  registerMailbox,
+} from "./mailbox-register.service";
+
+const provider = vi.hoisted(() => ({ inbox: { id: "", email_address: "" } }));
+
+vi.mock("@/clients/email.client", () => ({
+  getInbox: async () => ({
+    ...provider.inbox,
+    name: "Sales",
+    from_name: "Sales",
+    forwarding: false,
+  }),
+  getInboxAgent: async () => ({ instructions: null, tone: null, actions: [] }),
+  listInboxThreads: async () => ({ data: [], has_more: false }),
+}));
+vi.mock("@/lib/mailbox/limits", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/mailbox/limits")>()),
+  waitForMailboxResendSlot: async () => true,
+}));
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -80,6 +101,58 @@ describe.skipIf(!enabled)("Mailboxes against PostgreSQL", () => {
       ).toBe(0);
     });
     expect(await rosterRows(mailbox.id)).toBe(0);
+  });
+
+  it("a member exit that commits while a registration waits leaves no grant", async () => {
+    const { user, organization, workspace } = await rosterFixture();
+    const suffix = randomUUID();
+    const address = `new-${suffix}@cmo.test`;
+    provider.inbox = { id: `inbox-new-${suffix}`, email_address: address };
+    onTestFinished(async () => {
+      await prisma.mailbox.deleteMany({ where: { address } });
+    });
+    const plan = {
+      input: {
+        inboxId: provider.inbox.id,
+        workspaceId: workspace.id,
+        memberUserId: user.id,
+        memberAccess: "read" as const,
+        reason: "test",
+        historyAuthorized: null,
+        operatorUserId: null,
+      },
+      address,
+      displayName: "Sales",
+      organizationName: organization.name,
+      organizationSlug: organization.slug ?? "",
+      hasHistory: false,
+    };
+    const env = {
+      MAILBOX_DOMAIN: "cmo.test",
+      CUSO_EMAIL_INBOX_ID: "cuso-inbox",
+      CUSO_EMAIL_FROM: "cuso@cmo.test",
+    };
+    let registration: Promise<unknown> = Promise.resolve();
+    // The exit deletes the Member row first and commits while the
+    // registration runs; its trigger cannot see the grant written meanwhile.
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.member.deleteMany({
+          where: { userId: user.id, organizationId: organization.id },
+        });
+        registration = registerMailbox(plan, env).then(
+          () => "registered",
+          (error: unknown) => error,
+        );
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+      },
+      { timeout: 10_000 },
+    );
+    expect(await registration).toBeInstanceOf(MailboxRegistrationRefused);
+    expect(
+      await prisma.mailboxMember.count({ where: { userId: user.id } }),
+    ).toBe(0);
+    expect(await prisma.mailbox.count({ where: { address } })).toBe(0);
   });
 
   it("concurrent duplicate deliveries write one row and keep the checked verdict", async () => {

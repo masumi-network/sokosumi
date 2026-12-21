@@ -85,19 +85,29 @@ return count
 /**
  * Counts one use of a fixed-window cap, once per `once` (an email or a
  * delivery): a retry of the same one gets the count its first attempt got,
- * so Resend's retries never use a cap up (ADR 0094).
+ * so Resend's retries never use a cap up (ADR 0094). With `cap`, a use over
+ * it counts and stores nothing and answers `cap + 1`, so a flood leaves no
+ * key per event.
  */
 export function countOnce(input: {
   key: string;
   windowSeconds: number;
   once: string;
+  cap?: number;
 }): Promise<number> {
+  const onceKey = `${input.key}:once:${input.once}`;
   return withRedis(async (redis) => {
+    if (input.cap !== undefined) {
+      // shortcut: uses racing at the boundary may each still store one key, bounded by requests in flight; move the check into the script if that matters.
+      const [seen, current] = await redis.mget(onceKey, input.key);
+      if (seen) return Number(seen);
+      if (Number(current ?? 0) >= input.cap) return input.cap + 1;
+    }
     const count = await redis.eval(
       COUNT_ONCE_SCRIPT,
       2,
       input.key,
-      `${input.key}:once:${input.once}`,
+      onceKey,
       input.windowSeconds,
       DONE_SECONDS,
     );

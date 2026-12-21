@@ -46,6 +46,48 @@ export function writeCachedValue<T>(key: string, value: T): Promise<void> {
   );
 }
 
+/** Cached pages per Mailbox, its thread list's first page included (spec "Resend budget"). */
+export const MAILBOX_CACHED_PAGES = 20;
+
+function threadIndexKey(mailboxId: string): string {
+  return `mailbox-thread-index:${mailboxId}`;
+}
+
+/**
+ * Caches one thread and evicts the Mailbox's oldest cached threads beyond
+ * the page limit, so probing many thread ids cannot grow Redis. Skipped
+ * while Redis is not ready.
+ */
+export async function writeCachedThread<T>(
+  mailboxId: string,
+  threadId: string,
+  value: T,
+): Promise<void> {
+  const redis = getRedisRateLimitClient();
+  if (redis?.status !== "ready") return;
+  const now = Date.now();
+  const index = threadIndexKey(mailboxId);
+  await redis
+    .multi()
+    .set(
+      threadCacheKey(mailboxId, threadId),
+      JSON.stringify({ at: now, value } satisfies CachedValue<T>),
+      "EX",
+      MAX_AGE_SECONDS,
+    )
+    .zadd(index, now, threadId)
+    .expire(index, MAX_AGE_SECONDS)
+    .exec();
+  // Keeps the newest MAILBOX_CACHED_PAGES - 1 threads; the list takes one page.
+  const evicted = await redis.zrange(index, 0, -MAILBOX_CACHED_PAGES);
+  if (evicted.length === 0) return;
+  await redis
+    .multi()
+    .zrem(index, ...evicted)
+    .del(...evicted.map((id) => threadCacheKey(mailboxId, id)))
+    .exec();
+}
+
 /** Drops a Mailbox's thread list and one thread after the webhook records an email. */
 export async function invalidateMailboxThreadCaches(
   mailboxId: string,

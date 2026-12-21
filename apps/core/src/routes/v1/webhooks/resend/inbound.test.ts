@@ -378,6 +378,15 @@ describe("POST /v1/webhooks/resend/inbound", () => {
     expect(response.status).toBe(503);
   });
 
+  it("answers 503 for a Mailbox delivery whose earlier attempt still runs", async () => {
+    m.dispatch.mockResolvedValue("running");
+    const response = await app().request(
+      URL,
+      signedRequest(inboxEmailReceivedEvent({ inbox_id: MAILBOX_INBOX_ID })),
+    );
+    expect(response.status).toBe(503);
+  });
+
   it("hands Cuso's inbox to Cuso and never to the Mailbox dispatcher", async () => {
     await app().request(URL, signedRequest(inboxEmailReceivedEvent()));
 

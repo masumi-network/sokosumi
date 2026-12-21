@@ -22,6 +22,9 @@ function fakeClient(): Record<string, unknown> {
   return {
     status: "ready",
     get: vi.fn(async (key: string) => m.store.get(key) ?? null),
+    mget: vi.fn(async (...keys: string[]) =>
+      keys.map((key) => m.store.get(key) ?? null),
+    ),
     set: vi.fn(async (key: string, value: string, ...args: unknown[]) => {
       if (args.includes("NX") && m.store.has(key)) return null;
       m.store.set(key, value);
@@ -83,5 +86,15 @@ describe("caps counted once", () => {
     await expect(countOnce({ ...cap, once: "email_1" })).resolves.toBe(1);
     await expect(countOnce({ ...cap, once: "email_1" })).resolves.toBe(1);
     await expect(countOnce({ ...cap, once: "email_2" })).resolves.toBe(2);
+  });
+
+  it("stores nothing for a use over the cap, however many arrive", async () => {
+    const cap = { key: "cap", windowSeconds: 60, cap: 2 };
+    for (let index = 1; index <= 50; index += 1)
+      await countOnce({ ...cap, once: `email_${index}` });
+    expect(m.store.get("cap")).toBe("2");
+    expect(m.store.size).toBe(3);
+    await expect(countOnce({ ...cap, once: "email_9" })).resolves.toBe(3);
+    await expect(countOnce({ ...cap, once: "email_1" })).resolves.toBe(1);
   });
 });

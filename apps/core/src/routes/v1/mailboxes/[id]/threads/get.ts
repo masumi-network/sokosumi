@@ -16,13 +16,14 @@ const route = createRoute({
   path: "/{id}/threads",
   tags: ["Mailboxes"],
   description:
-    "One page of a Mailbox's threads, newest first, with Core's sender check of each thread's latest email. Roster members only; anything else is 404. The first page is cached for a minute and refreshed in the background; 429 with Retry-After when the Mailbox share of Resend is busy.",
+    "One page of a Mailbox's threads, newest first. A thread's sender check is the worst check of its inbound emails, given only when Core recorded every email the page counts and none after the page was read; otherwise unchecked. Roster members only; anything else is 404. The first page is cached for a minute and refreshed in the background; 429 with Retry-After when the Mailbox share of Resend is busy, 503 when Resend fails a read nothing cached can answer.",
   request: { params: mailboxIdParamsSchema, query: mailboxThreadsQuerySchema },
   responses: {
     200: jsonSuccessResponse(mailboxThreadPageSchema, "Threads"),
     401: jsonErrorResponse("Unauthorized"),
     404: jsonErrorResponse("Not Found"),
     429: jsonErrorResponse("Too Many Requests"),
+    503: jsonErrorResponse("Resend failed; try again shortly"),
   },
 });
 

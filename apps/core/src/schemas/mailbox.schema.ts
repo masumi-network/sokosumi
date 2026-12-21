@@ -63,7 +63,9 @@ export const mailboxThreadSummarySchema = z
     senderCheck: senderCheckSchema,
     automated: z
       .boolean()
-      .describe("Auto-reply, bulk mail or a machine sender; fold it away."),
+      .describe(
+        "Every inbound email is auto-reply, bulk mail or a machine sender; fold it away.",
+      ),
   })
   .openapi("MailboxThreadSummary");
 

@@ -3796,7 +3796,7 @@ export const getMailboxes = <ThrowOnError extends boolean = false>(options?: Opt
 });
 
 /**
- * One page of a Mailbox's threads, newest first, with Core's sender check of each thread's latest email. Roster members only; anything else is 404. The first page is cached for a minute and refreshed in the background; 429 with Retry-After when the Mailbox share of Resend is busy.
+ * One page of a Mailbox's threads, newest first. A thread's sender check is the worst check of its inbound emails, given only when Core recorded every email the page counts and none after the page was read; otherwise unchecked. Roster members only; anything else is 404. The first page is cached for a minute and refreshed in the background; 429 with Retry-After when the Mailbox share of Resend is busy, 503 when Resend fails a read nothing cached can answer.
  */
 export const getMailboxesByIdThreads = <ThrowOnError extends boolean = false>(options: Options<GetMailboxesByIdThreadsData, ThrowOnError>): RequestResult<GetMailboxesByIdThreadsResponses, GetMailboxesByIdThreadsErrors, ThrowOnError> => (options.client ?? client).get<GetMailboxesByIdThreadsResponses, GetMailboxesByIdThreadsErrors, ThrowOnError>({
     responseTransformer: getMailboxesByIdThreadsResponseTransformer,
@@ -3805,7 +3805,7 @@ export const getMailboxesByIdThreads = <ThrowOnError extends boolean = false>(op
 });
 
 /**
- * A Mailbox thread's emails, oldest first, as plain text, read through the Mailbox's own inbox: another inbox's thread, or one Resend does not know, is 404. Each inbound email carries Core's sender check, its full From and its Reply-To. Roster members only. Cached up to ten minutes; 429 with Retry-After when the Mailbox share of Resend is busy.
+ * A Mailbox thread's emails, oldest first, as plain text, read through the Mailbox's own inbox: another inbox's thread, or one Resend does not know, is 404. Each inbound email carries Core's sender check, its full From and its Reply-To. Roster members only. Cached up to ten minutes, at most 20 cached pages per Mailbox; a 404 is not cached. 429 with Retry-After when the Mailbox share of Resend is busy, 503 when Resend fails a read nothing cached can answer.
  */
 export const getMailboxesByIdThreadsByThreadId = <ThrowOnError extends boolean = false>(options: Options<GetMailboxesByIdThreadsByThreadIdData, ThrowOnError>): RequestResult<GetMailboxesByIdThreadsByThreadIdResponses, GetMailboxesByIdThreadsByThreadIdErrors, ThrowOnError> => (options.client ?? client).get<GetMailboxesByIdThreadsByThreadIdResponses, GetMailboxesByIdThreadsByThreadIdErrors, ThrowOnError>({
     responseTransformer: getMailboxesByIdThreadsByThreadIdResponseTransformer,

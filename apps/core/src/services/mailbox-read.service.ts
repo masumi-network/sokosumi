@@ -4,7 +4,7 @@ import {
   listInboxThreadMessages,
   listInboxThreads,
 } from "@/clients/email.client";
-import { tooManyRequests } from "@/helpers/error";
+import { serviceUnavailable, tooManyRequests } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning, runAsBackgroundWork } from "@/lib/evlog";
 import type { MailboxCaller } from "@/lib/mailbox/access";
@@ -14,6 +14,7 @@ import {
   readCachedValue,
   threadCacheKey,
   threadListCacheKey,
+  writeCachedThread,
   writeCachedValue,
 } from "@/lib/mailbox/cache";
 import {
@@ -83,7 +84,7 @@ export interface MailboxThreadSummary {
   receivedAt: string;
   emailCount: number;
   senderCheck: MailboxSenderCheck;
-  /** The latest recorded email hit a loop guard: auto-reply, bulk or a machine. */
+  /** Every inbound email hit a loop guard: auto-reply, bulk or a machine. */
   automated: boolean;
 }
 
@@ -114,34 +115,58 @@ function warnRead(mailboxId: string, error: unknown) {
   );
 }
 
+function isRetryLater(error: unknown): boolean {
+  return error instanceof Error && "status" in error && error.status === 429;
+}
+
+/**
+ * A cold read Resend failed: logged without content and answered 503, an
+ * expected failure that never reaches Sentry (spec T16). A 429 from the
+ * window and a 404 pass through.
+ */
+async function coldRead<T>(
+  mailboxId: string,
+  run: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (isRetryLater(error) || isNotFound(error)) throw error;
+    warnRead(mailboxId, error);
+    throw serviceUnavailable("Could not read this Mailbox; try again shortly", {
+      retryAfterSeconds: 5,
+      reportToSentry: false,
+    });
+  }
+}
+
 /**
  * Serves the cached copy when there is one and refreshes a stale one in the
  * background; a cold read waits on Resend once (docs/agents/polled-reads.md).
- * Redis down: the window fails closed, so the read answers 429.
+ * Redis down: the window fails closed, so the read answers 429. A null load
+ * (Resend does not know it yet) is not cached, so it resolves once it exists.
  */
 async function cachedRead<T>(input: {
   key: string;
   freshMs: number;
   mailboxId: string;
-  load: () => Promise<T>;
-}): Promise<T> {
+  load: () => Promise<T | null>;
+  write?: (value: T) => Promise<void>;
+}): Promise<T | null> {
   const cached = await readCachedValue<T>(input.key).catch(() => null);
+  const write =
+    input.write ?? ((value: T) => writeCachedValue(input.key, value));
   const refresh = async () => {
     await takeSlotOr429();
     const value = await input.load();
-    await writeCachedValue(input.key, value).catch(() => {});
+    if (value !== null) await write(value).catch(() => {});
     return value;
   };
   if (cached) {
     if (Date.now() - cached.at > input.freshMs) {
       const background = runAsBackgroundWork(() =>
         refresh().catch((error: unknown) => {
-          if (
-            error instanceof Error &&
-            "status" in error &&
-            error.status === 429
-          )
-            return;
+          if (isRetryLater(error)) return;
           warnRead(input.mailboxId, error);
         }),
       );
@@ -149,26 +174,67 @@ async function cachedRead<T>(input: {
     }
     return cached.value;
   }
-  return refresh();
+  return coldRead(input.mailboxId, refresh);
 }
 
-async function verdicts(mailboxId: string, threadIds: string[]) {
-  const rows = await prisma.mailboxEmail.findMany({
+/** Worst first: a thread shows the worst check of its inbound emails. */
+const SENDER_CHECK_ORDER: MailboxSenderCheck[] = [
+  "mismatch",
+  "unverified",
+  "unchecked",
+  "verified",
+];
+
+/**
+ * The sender mark and fold of each listed thread (spec T3). Resend's summary
+ * names no email id, so a mark applies only when Core holds a row for every
+ * email the summary counts and none is newer than the summary: then the
+ * email it shows is one Core checked. Otherwise the thread is unchecked.
+ */
+async function threadMarks(
+  mailboxId: string,
+  threads: ProviderThread[],
+  fetchedAt: number,
+) {
+  const groups = await prisma.mailboxEmail.groupBy({
+    by: ["resendThreadId", "direction", "senderCheck", "guard"],
     where: {
       mailboxId,
-      resendThreadId: { in: threadIds },
-      direction: "inbound",
+      resendThreadId: { in: threads.map((thread) => thread.id) },
     },
-    select: { resendThreadId: true, senderCheck: true, guard: true },
-    orderBy: [{ receivedAt: "desc" }, { id: "desc" }],
+    _count: { _all: true },
+    _max: { receivedAt: true },
   });
-  const latest = new Map<
+  const marks = new Map<
     string,
-    { senderCheck: string; guard: string | null }
+    { senderCheck: MailboxSenderCheck; automated: boolean }
   >();
-  for (const row of rows)
-    if (!latest.has(row.resendThreadId)) latest.set(row.resendThreadId, row);
-  return latest;
+  for (const thread of threads) {
+    const rows = groups.filter((group) => group.resendThreadId === thread.id);
+    const recorded = rows.reduce((sum, group) => sum + group._count._all, 0);
+    const newest = Math.max(
+      0,
+      ...rows.map((group) => group._max.receivedAt?.getTime() ?? 0),
+    );
+    const inbound = rows.filter((group) => group.direction === "inbound");
+    const proven =
+      recorded === thread.email_count &&
+      newest <= fetchedAt &&
+      inbound.length > 0;
+    marks.set(
+      thread.id,
+      proven
+        ? {
+            senderCheck:
+              SENDER_CHECK_ORDER.find((check) =>
+                inbound.some((group) => group.senderCheck === check),
+              ) ?? "unchecked",
+            automated: inbound.every((group) => group.guard !== null),
+          }
+        : { senderCheck: "unchecked", automated: false },
+    );
+  }
+  return marks;
 }
 
 interface ProviderThread {
@@ -179,6 +245,13 @@ interface ProviderThread {
   email_count: number;
 }
 
+interface ProviderThreadPage {
+  threads: ProviderThread[];
+  nextCursor: string | null;
+  /** When Core asked Resend; absent on a copy cached before it was kept. */
+  fetchedAt?: number;
+}
+
 /**
  * One page of a Mailbox's threads, newest first, with Core's sender checks.
  * The inbox id comes from the Mailbox row, never the request.
@@ -187,7 +260,8 @@ export async function listMailboxThreads(
   mailbox: { id: string; resendInboxId: string },
   cursor: string | undefined,
 ): Promise<MailboxThreadPage> {
-  const load = async () => {
+  const load = async (): Promise<ProviderThreadPage> => {
+    const fetchedAt = Date.now();
     const page = await listInboxThreads({
       inboxId: mailbox.resendInboxId,
       limit: THREAD_PAGE,
@@ -203,33 +277,33 @@ export async function listMailboxThreads(
     return {
       threads,
       nextCursor: page.has_more ? (threads.at(-1)?.id ?? null) : null,
+      fetchedAt,
     };
   };
   const page = cursor
-    ? await takeSlotOr429().then(load)
+    ? await coldRead(mailbox.id, () => takeSlotOr429().then(load))
     : await cachedRead({
         key: threadListCacheKey(mailbox.id),
         freshMs: MAILBOX_THREAD_LIST_FRESH_MS,
         mailboxId: mailbox.id,
         load,
       });
-  const checks = await verdicts(
+  if (!page) return { threads: [], nextCursor: null };
+  const marks = await threadMarks(
     mailbox.id,
-    page.threads.map((thread) => thread.id),
+    page.threads,
+    page.fetchedAt ?? 0,
   );
   return {
-    threads: page.threads.map((thread) => {
-      const check = checks.get(thread.id);
-      return {
-        id: thread.id,
-        subject: thread.subject ?? "",
-        from: thread.from ?? "",
-        receivedAt: thread.received_at,
-        emailCount: thread.email_count,
-        senderCheck: (check?.senderCheck ?? "unchecked") as MailboxSenderCheck,
-        automated: Boolean(check?.guard),
-      };
-    }),
+    threads: page.threads.map((thread) => ({
+      id: thread.id,
+      subject: thread.subject ?? "",
+      from: thread.from ?? "",
+      receivedAt: thread.received_at,
+      emailCount: thread.email_count,
+      senderCheck: marks.get(thread.id)?.senderCheck ?? "unchecked",
+      automated: marks.get(thread.id)?.automated ?? false,
+    })),
     nextCursor: page.nextCursor,
   };
 }
@@ -270,10 +344,11 @@ export async function readMailboxThread(
 ): Promise<MailboxThreadEmail[] | null> {
   let thread: CachedThread | null;
   try {
-    thread = await cachedRead<CachedThread | null>({
+    thread = await cachedRead<CachedThread>({
       key: threadCacheKey(mailbox.id, threadId),
       freshMs: MAILBOX_THREAD_FRESH_MS,
       mailboxId: mailbox.id,
+      write: (value) => writeCachedThread(mailbox.id, threadId, value),
       load: async () => {
         const emails: CachedThread["emails"] = [];
         let after: string | undefined;
@@ -306,7 +381,7 @@ export async function readMailboxThread(
           after = result.data.at(-1)?.id;
           if (!result.has_more || !after) break;
         }
-        return { emails };
+        return emails.length > 0 ? { emails } : null;
       },
     });
   } catch (error) {

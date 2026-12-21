@@ -33,6 +33,7 @@ export async function mailboxInboundCap(input: {
       key,
       windowSeconds: HOUR_SECONDS,
       once: input.emailId,
+      cap: MAILBOX_INBOUND_CAPS[name],
     });
     if (count > MAILBOX_INBOUND_CAPS[name]) return name;
   }
@@ -63,6 +64,7 @@ export async function mailboxSenderLimit(input: {
       key,
       windowSeconds: HOUR_SECONDS,
       once: input.emailId,
+      cap: MAILBOX_SENDER_LIMITS[name],
     });
     if (count > MAILBOX_SENDER_LIMITS[name])
       return { over: name, validSender: sender !== null };
@@ -87,6 +89,20 @@ export async function takeMailboxResendSlot(
     2,
   );
   return typeof count === "number" && count <= MAILBOX_RESEND_PER_SECOND;
+}
+
+/**
+ * Waits for a slot into the next seconds, for the operator script, which can
+ * wait where a request cannot. False after `seconds` full seconds.
+ */
+export async function waitForMailboxResendSlot(seconds = 5): Promise<boolean> {
+  for (let attempt = 0; attempt < seconds; attempt += 1) {
+    if (await takeMailboxResendSlot()) return true;
+    await new Promise((resolve) =>
+      setTimeout(resolve, 1_000 - (Date.now() % 1_000)),
+    );
+  }
+  return false;
 }
 
 const RAW_DOWNLOADS_PER_INSTANCE = 2;

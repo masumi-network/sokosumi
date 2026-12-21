@@ -30712,7 +30712,7 @@ export const MailboxThreadSummarySchema = {
         },
         automated: {
             type: 'boolean',
-            description: 'Auto-reply, bulk mail or a machine sender; fold it away.'
+            description: 'Every inbound email is auto-reply, bulk mail or a machine sender; fold it away.'
         }
     },
     required: [
