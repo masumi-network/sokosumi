@@ -114,6 +114,18 @@ describe("resultLine", () => {
     );
   });
 
+  it("puts the page's own clicks after the verdict, also when they point the other way", () => {
+    const line = resultLine(
+      item("x", {
+        impact: { ...impact("up"), clicksBefore: 1105, clicksAfter: 933 },
+      }),
+    );
+    expect(line).toMatch(/^It helped/);
+    expect(line).toContain(
+      "about 1,105 in 28 days before, about 933 in the 28 days after",
+    );
+  });
+
   it("promises no comparison for a change found live with no day marked", () => {
     expect(resultLine(item("x", { status: "verified" }))).toContain(
       "not compared",

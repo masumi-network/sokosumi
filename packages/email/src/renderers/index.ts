@@ -10,6 +10,7 @@ export {
   renderCusoLowCreditsEmail,
   renderLowBalanceEmail,
 } from "./billing.js";
+export { renderCmoChangesLiveEmail } from "./cmo-changes-live.js";
 export { renderCmoSignupRecoveryEmail } from "./cmo-signup-recovery.js";
 export { renderCmoSiteBuilderEmail } from "./cmo-site-builder.js";
 export { renderCmoWelcomeEmail } from "./cmo-welcome.js";

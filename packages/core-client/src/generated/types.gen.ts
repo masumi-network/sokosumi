@@ -18382,6 +18382,7 @@ export type CmoPlan = {
 export type SharedCmoSeoChanges = {
     businessName: string;
     websiteUrl: string;
+    total?: number;
     changes: Array<{
         id: string;
         title: string;
@@ -20474,6 +20475,8 @@ export type CmoSeoImpact = {
     changedAt: Date;
     windowStart: string | null;
     windowEnd: string | null;
+    clicksBefore?: number;
+    clicksAfter?: number;
 };
 
 export type CmoPictures = {
@@ -20954,6 +20957,7 @@ export type CmoSeo = {
     plan?: SeoAuditPlan;
     siteBuilder?: CmoSiteBuilder;
     next?: Array<string>;
+    approvedCount?: number;
     ideas?: Array<CmoSeoSuggestion>;
     articles: Array<CmoSeoSuggestion>;
     pageChanges: Array<CmoSeoSuggestion>;
@@ -21125,6 +21129,7 @@ export type CmoKeywordIdea = {
 export type CmoSiteBuilderUpdate = {
     name: string | null;
     email: string | null;
+    newLink?: boolean;
 };
 
 export type CmoKeywordSearchRequest = {
@@ -21137,6 +21142,14 @@ export type CmoSeoSuggestionStatusRequest = {
      * With approved: the new text the owner read. Core refuses the approval when the suggestion says something else by now.
      */
     newText?: string | null;
+};
+
+export type CmoSeoSuggestionTextRequest = {
+    newText: string;
+    /**
+     * The new text the owner read. Core refuses the edit when the suggestion says something else by now.
+     */
+    seenNewText: string;
 };
 
 export type CmoLandingPageLive = {
@@ -113364,6 +113377,97 @@ export type SetCmoSeoSuggestionStatusForProjectResponses = {
 };
 
 export type SetCmoSeoSuggestionStatusForProjectResponse = SetCmoSeoSuggestionStatusForProjectResponses[keyof SetCmoSeoSuggestionStatusForProjectResponses];
+
+export type SetCmoSeoSuggestionTextForProjectData = {
+    body: CmoSeoSuggestionTextRequest;
+    path: {
+        projectId: string;
+        id: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/seo/suggestions/{id}/text';
+};
+
+export type SetCmoSeoSuggestionTextForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * No such suggestion
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The wording changed, or the change is not open
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type SetCmoSeoSuggestionTextForProjectError = SetCmoSeoSuggestionTextForProjectErrors[keyof SetCmoSeoSuggestionTextForProjectErrors];
+
+export type SetCmoSeoSuggestionTextForProjectResponses = {
+    /**
+     * The suggestion
+     */
+    200: {
+        data: CmoSeoSuggestion;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type SetCmoSeoSuggestionTextForProjectResponse = SetCmoSeoSuggestionTextForProjectResponses[keyof SetCmoSeoSuggestionTextForProjectResponses];
 
 export type MarkCmoLandingPageLiveForProjectData = {
     body: CmoLandingPageLiveRequest;

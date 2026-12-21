@@ -79,6 +79,7 @@ import mountSearchCmoKeywordsForProject from "./projects/[projectId]/seo/keyword
 import mountRequestCmoArticleDraftForProject from "./projects/[projectId]/seo/suggestions/[id]/draft/post.js";
 import mountMarkCmoLandingPageLiveForProject from "./projects/[projectId]/seo/suggestions/[id]/live/post.js";
 import mountSetCmoSeoSuggestionStatusForProject from "./projects/[projectId]/seo/suggestions/[id]/status/post.js";
+import mountSetCmoSeoSuggestionTextForProject from "./projects/[projectId]/seo/suggestions/[id]/text/put.js";
 import mountGetCmoOverviewShellForProject from "./projects/[projectId]/shell/get.js";
 import mountSkipCmoSubscriptionForProject from "./projects/[projectId]/skip-subscription/post.js";
 import mountDisconnectCmoSocialConnectionForProject from "./projects/[projectId]/social-connections/[connectionId]/delete.js";
@@ -200,6 +201,7 @@ mountSearchCmoKeywordsForProject(app);
 mountRequestCmoArticleIdeasForProject(app);
 mountRequestCmoArticleDraftForProject(app);
 mountSetCmoSeoSuggestionStatusForProject(app);
+mountSetCmoSeoSuggestionTextForProject(app);
 mountMarkCmoLandingPageLiveForProject(app);
 mountSkipCmoSubscriptionForProject(app);
 mountSetCmoPresenterForProject(app);

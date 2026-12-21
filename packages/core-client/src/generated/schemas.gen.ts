@@ -78618,6 +78618,9 @@ export const SharedCmoSeoChangesSchema = {
         websiteUrl: {
             type: 'string'
         },
+        total: {
+            type: 'integer'
+        },
         changes: {
             type: 'array',
             items: {
@@ -87154,6 +87157,12 @@ export const CmoSeoImpactSchema = {
             ],
             pattern: '^\\d{4}-\\d{2}-\\d{2}$',
             example: '2026-11-27'
+        },
+        clicksBefore: {
+            type: 'integer'
+        },
+        clicksAfter: {
+            type: 'integer'
         }
     },
     required: [
@@ -89009,6 +89018,9 @@ export const CmoSeoSchema = {
             },
             maxItems: 3
         },
+        approvedCount: {
+            type: 'integer'
+        },
         ideas: {
             type: 'array',
             items: {
@@ -89859,6 +89871,9 @@ export const CmoSiteBuilderUpdateSchema = {
             ],
             maxLength: 254,
             format: 'email'
+        },
+        newLink: {
+            type: 'boolean'
         }
     },
     required: [
@@ -89905,6 +89920,26 @@ export const CmoSeoSuggestionStatusRequestSchema = {
     },
     required: [
         'status'
+    ],
+    additionalProperties: false
+} as const;
+
+export const CmoSeoSuggestionTextRequestSchema = {
+    type: 'object',
+    properties: {
+        newText: {
+            type: 'string',
+            minLength: 10,
+            maxLength: 2000
+        },
+        seenNewText: {
+            type: 'string',
+            description: 'The new text the owner read. Core refuses the edit when the suggestion says something else by now.'
+        }
+    },
+    required: [
+        'newText',
+        'seenNewText'
     ],
     additionalProperties: false
 } as const;

@@ -410,6 +410,7 @@ export const fixtureActions: CmoAppActions = {
     error: null,
   }),
   setSeoSuggestionStatus: async () => null,
+  setSeoSuggestionText: async () => null,
   setSiteBuilder: async () => null,
   sendSeoChangesToBuilder: async () => null,
   markLandingPageLive: async () => ({ note: null, error: null }),

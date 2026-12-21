@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
 import { seoBrandMatcher } from "@sokosumi/utils";
+import { z } from "zod";
 
 import { scopedAuditPlan } from "@/helpers/seo-audit-plan";
 import prisma from "@/lib/db/prisma";
@@ -55,6 +56,18 @@ export async function cmoBrandClicks(projectId: string, audit: Audit) {
   return brandClicksOf(audit, stored?.payload.rows ?? []);
 }
 
+/** The page's own clicks in the worker's result, before the change and after. */
+const rawClicksSchema = z.object({
+  uncontrolled: z.object({
+    pre: z.object({ clicks: z.number().min(0), days: z.number().positive() }),
+    window: z.object({
+      clicks: z.number().min(0),
+      days: z.number().positive(),
+    }),
+  }),
+});
+const DAYS_COMPARED = 28;
+
 /** What one stored impact row says to the owner. */
 export function cmoImpactOf(row: {
   state: string;
@@ -71,6 +84,10 @@ export function cmoImpactOf(row: {
   const verdict = result?.verdict?.verdict;
   const direction = result?.verdict?.direction;
   const waiting = row.state !== "measured" && row.state !== "not_measurable";
+  const raw = result ? rawClicksSchema.safeParse(result).data : undefined;
+  // The weeks before are more days than the weeks after: both as 28 days.
+  const in28 = (part: { clicks: number; days: number }) =>
+    Math.round((part.clicks / part.days) * DAYS_COMPARED);
   return {
     // An effect the worker gives no direction for tells the owner nothing.
     state: waiting
@@ -84,6 +101,10 @@ export function cmoImpactOf(row: {
     changedAt: row.changedAt.toISOString(),
     windowStart: day(row.windowStart),
     windowEnd: day(row.windowEnd),
+    ...(raw && {
+      clicksBefore: in28(raw.uncontrolled.pre),
+      clicksAfter: in28(raw.uncontrolled.window),
+    }),
   };
 }
 
@@ -252,11 +273,16 @@ export async function cmoSeoSuggestionRows(projectId: string, audit: Audit) {
   await Promise.all(
     ideaSeeds.map((seed) =>
       prisma.projectSeoSuggestion.updateMany({
+        // Only from an older audit: a read that began before this audit
+        // landed never puts the older text back. Audit ids sort by time.
         where: {
           projectId,
           key: seed.key,
           status: "open",
-          NOT: { observationId: seed.observationId },
+          OR: [
+            { observationId: null },
+            { observationId: { lt: seed.observationId! } },
+          ],
         },
         data: {
           observationId: seed.observationId,
@@ -270,7 +296,12 @@ export async function cmoSeoSuggestionRows(projectId: string, audit: Audit) {
   );
   const shown = { projectId, status: { not: "dismissed" } };
   const ideaKeys = ideaSeeds.map((seed) => seed.key);
-  const [newest, approved, ideas] = await Promise.all([
+  const waitsOnSite = {
+    projectId,
+    kind: "page_change",
+    status: "approved",
+  } as const;
+  const [newest, approved, approvedCount, ideas] = await Promise.all([
     prisma.projectSeoSuggestion.findMany({
       where: { ...shown, kind: { not: "idea" } },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -279,10 +310,12 @@ export async function cmoSeoSuggestionRows(projectId: string, audit: Audit) {
     // What the builder's link shows, however much is newer: the owner sees
     // what waits on the builder and can send it.
     prisma.projectSeoSuggestion.findMany({
-      where: { projectId, kind: "page_change", status: "approved" },
+      where: waitsOnSite,
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       take: 100,
     }),
+    // More than the page lists: the owner is told how many wait in all.
+    prisma.projectSeoSuggestion.count({ where: waitsOnSite }),
     ideaKeys.length > 0
       ? prisma.projectSeoSuggestion.findMany({
           where: { ...shown, key: { in: ideaKeys } },
@@ -298,9 +331,13 @@ export async function cmoSeoSuggestionRows(projectId: string, audit: Audit) {
   ];
   return {
     rows,
+    approvedCount,
+    // A change found live with no done time is measured too.
     impacts: await cmoSeoImpacts(
       projectId,
-      rows.flatMap((row) => (row.doneAt ? [row.id] : [])),
+      rows.flatMap((row) =>
+        row.doneAt || row.status === "verified" ? [row.id] : [],
+      ),
     ),
     plan: cmoSeoPlan(audit),
     next: cmoSeoNext(rows, new Map(seeds.map((s) => [s.key, s.rank]))),

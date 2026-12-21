@@ -61,29 +61,44 @@ const shortDay = (value: Date | string) =>
     timeZone: "UTC",
   });
 
+const whole = (value: number) => value.toLocaleString("en-US");
+
+/**
+ * The page's own clicks next to the verdict. The weeks before are longer
+ * than the 28 days after, so Core sends both as 28 days: "about".
+ */
+function clicksLine(impact: NonNullable<CmoSeoSuggestion["impact"]>): string {
+  const { clicksBefore, clicksAfter } = impact;
+  return clicksBefore === undefined || clicksAfter === undefined
+    ? ""
+    : ` Clicks from Google on this page: about ${whole(clicksBefore)} in 28 days before, about ${whole(clicksAfter)} in the 28 days after.`;
+}
+
 /**
  * What a change did, in one line. Core says which way the page went against
- * a comparison page of the same site, not by how much, so this names no
- * number and no rise or fall in the clicks themselves.
+ * a comparison page of the same site, so the verdict names no rise or fall
+ * in the clicks themselves: the page's own clicks follow it as they are,
+ * and can point the other way when the whole site moved.
  */
 export function resultLine(change: CmoSeoSuggestion): string {
   const { impact } = change;
   if (!impact) {
     if (change.status !== "verified")
       return "The next weekly audit checks that it is live.";
-    // The audit found it live with nobody marking the day, so there is no
-    // day to compare from.
+    // The audit found it live with nobody marking the day. Core compares
+    // from the week it went live when it tracks the page; an older one has
+    // no day to compare from.
     return change.doneAt
       ? "It is live. Too early to compare clicks."
       : "It is live. Nobody marked the day it went live, so the clicks are not compared.";
   }
   switch (impact.state) {
     case "up":
-      return "It helped. In the 28 days after, this page did better on Google than a similar page of yours.";
+      return `It helped. In the 28 days after, this page did better on Google than a similar page of yours.${clicksLine(impact)}`;
     case "down":
-      return "It did not help. In the 28 days after, this page did worse on Google than a similar page of yours.";
+      return `It did not help. In the 28 days after, this page did worse on Google than a similar page of yours.${clicksLine(impact)}`;
     case "no_effect":
-      return "No clear change in clicks from Google in the 28 days after.";
+      return `No clear change against a similar page of yours in the 28 days after.${clicksLine(impact)}`;
     case "not_measurable":
       return `${AGENT_NAME} could not compare the clicks for this page.`;
     case "waiting":
