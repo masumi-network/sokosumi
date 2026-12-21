@@ -68,7 +68,10 @@ const fixture = vi.hoisted(() => ({
   /** The next event response read throws once: after the charge, in its transaction. */
   failAfterCharge: false,
   /** Task ids whose first event response read waits for its release. */
-  held: new Map<string, { reached: () => void; release: Promise<void> }>(),
+  held: new Map<
+    string,
+    { reached: (pid: number) => void; release: Promise<void> }
+  >(),
   lowBalanceAlert: vi.fn(async (_billed: unknown) => undefined),
   downloadMedia: vi.fn(),
   put: vi.fn(),
@@ -183,7 +186,7 @@ vi.mock(
           const held = fixture.held.get(taskId);
           if (held) {
             fixture.held.delete(taskId);
-            held.reached();
+            held.reached(await backendPid(tx));
             await held.release;
           }
         }
@@ -230,7 +233,7 @@ import {
   transactionsWithoutChargeLinks,
 } from "@/test/charge-link";
 import { pngBytes } from "@/test/image-bytes";
-import { untilABackendWaitsForALock } from "@/test/lock-wait";
+import { backendPid, untilBlockedBy } from "@/test/lock-wait";
 import { onSplitLayout } from "@/test/split-layout";
 import {
   createCoreApp,
@@ -1113,9 +1116,9 @@ describe.skipIf(!enabled)(
           first: await task(payer, "first racing Task"),
           second: await task(payer, "second racing Task"),
         };
-        let reached = () => {};
+        let reached = (_pid: number) => {};
         let release = () => {};
-        const atGate = new Promise<void>((resolve) => {
+        const atGate = new Promise<number>((resolve) => {
           reached = resolve;
         });
         const released = new Promise<void>((resolve) => {
@@ -1133,14 +1136,22 @@ describe.skipIf(!enabled)(
                 status: "COMPLETED",
                 credits: 1,
               });
-              await atGate;
-              const second = event(tasks.second, {
-                status: "COMPLETED",
-                credits: 1,
-              });
-              await untilABackendWaitsForALock();
-              release();
-              return { first: await first, second: await second };
+              let second: ReturnType<typeof event> | undefined;
+              try {
+                const firstPid = await atGate;
+                second = event(tasks.second, {
+                  status: "COMPLETED",
+                  credits: 1,
+                });
+                await untilBlockedBy(firstPid);
+                release();
+                return { first: await first, second: await second };
+              } finally {
+                // Nothing stays held past the case, even when it fails.
+                release();
+                fixture.held.clear();
+                await Promise.allSettled([first, second]);
+              }
             },
             { interleaved: true },
           ),

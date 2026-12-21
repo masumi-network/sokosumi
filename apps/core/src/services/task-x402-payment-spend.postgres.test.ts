@@ -48,7 +48,7 @@ import {
   chargeLinkNetwork,
   transactionsWithoutChargeLinks,
 } from "@/test/charge-link";
-import { untilABackendWaitsForALock } from "@/test/lock-wait";
+import { backendPid, untilBlockedBy } from "@/test/lock-wait";
 import { recordedCursorReviver } from "@/test/network-cursors";
 import {
   baseFile,
@@ -67,7 +67,10 @@ const outside = vi.hoisted(() => ({
   /** The next charge throws once, after its debit, inside its transaction. */
   failAfterCharge: false,
   /** Projects whose first charge waits for its release after its debit. */
-  held: new Map<string, { reached: () => void; release: Promise<void> }>(),
+  held: new Map<
+    string,
+    { reached: (pid: number) => void; release: Promise<void> }
+  >(),
   /**
    * `observing` of the recorder instance every pool reports to. The mock's
    * factory runs once and survives `vi.resetModules()`, so a recorder
@@ -137,7 +140,7 @@ vi.mock("@/helpers/task-event-charge", async (importOriginal) => {
         : undefined;
       if (held && params.projectId) {
         outside.held.delete(params.projectId);
-        held.reached();
+        held.reached(await backendPid(params.tx));
         await held.release;
       }
       return charge;
@@ -1590,9 +1593,9 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
           outside.payX402.mockImplementation((request) =>
             agent.signed(request),
           );
-          let reached = () => {};
+          let reached = (_pid: number) => {};
           let release = () => {};
-          const atGate = new Promise<void>((resolve) => {
+          const atGate = new Promise<number>((resolve) => {
             reached = resolve;
           });
           const released = new Promise<void>((resolve) => {
@@ -1614,9 +1617,14 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
               try {
                 // The first has written its debit, and so moved the bucket's
                 // consumedCents: the second's debit waits for that row.
-                await Promise.race([atGate, first]);
+                const firstPid = await Promise.race([
+                  atGate,
+                  first.then(() => {
+                    throw new Error("The first payment ended before its gate");
+                  }),
+                ]);
                 second = pay(loaded, world, tasks.second, bodies.second);
-                await untilABackendWaitsForALock();
+                await untilBlockedBy(firstPid);
                 release();
                 const won = await first;
                 const lost = await second;

@@ -20757,7 +20757,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.id IN ($1,$2,$3,$4,$5,$6) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.id IN ($1,$2,$3,$4,$5,$6) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": [
               "<id 1>",
               "<id 2>",
@@ -20789,9 +20789,9 @@
               "<id 9>",
               "<time>",
               "<time>",
-              "-180000000000000",
-              null,
-              "<refunded subscriber>"
+              "-20000000000000",
+              "<refunded subscriber's owner>",
+              null
             ]
           },
           {
@@ -20799,8 +20799,8 @@
             "values": [
               "<id 10>",
               "<time>",
-              "180000000000000",
-              "<id 1>",
+              "20000000000000",
+              "<id 6>",
               "<id 9>"
             ]
           },
@@ -20810,9 +20810,9 @@
               "<id 11>",
               "<time>",
               "<time>",
-              "-20000000000000",
-              "<refunded subscriber's owner>",
-              null
+              "-180000000000000",
+              null,
+              "<refunded subscriber>"
             ]
           },
           {
@@ -20820,8 +20820,8 @@
             "values": [
               "<id 12>",
               "<time>",
-              "20000000000000",
-              "<id 6>",
+              "180000000000000",
+              "<id 1>",
               "<id 11>"
             ]
           },
@@ -20925,11 +20925,11 @@
               "transactionId": "<id 21>"
             },
             {
-              "id": "<id 10>",
+              "id": "<id 12>",
               "createdAt": "<time>",
               "amount": "180000000000000",
               "bucketId": "<id 1>",
-              "transactionId": "<id 9>"
+              "transactionId": "<id 11>"
             }
           ]
         },
@@ -21041,11 +21041,11 @@
           "consumedCents": "20000000000000",
           "consumptions": [
             {
-              "id": "<id 12>",
+              "id": "<id 10>",
               "createdAt": "<time>",
               "amount": "20000000000000",
               "bucketId": "<id 6>",
-              "transactionId": "<id 11>"
+              "transactionId": "<id 9>"
             }
           ]
         },
@@ -21113,7 +21113,7 @@
           "taskId": null
         },
         {
-          "id": "<id 9>",
+          "id": "<id 11>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "-180000000000000",
@@ -21212,7 +21212,7 @@
           "taskId": null
         },
         {
-          "id": "<id 11>",
+          "id": "<id 9>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "-20000000000000",
@@ -21434,7 +21434,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.id IN ($1,$2,$3,$4,$5,$6) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.id IN ($1,$2,$3,$4,$5,$6) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": [
               "<id 1>",
               "<id 2>",
@@ -22031,7 +22031,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.id IN ($1,$2,$3,$4,$5,$6) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.id IN ($1,$2,$3,$4,$5,$6) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": [
               "<id 1>",
               "<id 2>",
@@ -22063,9 +22063,9 @@
               "<id 9>",
               "<time>",
               "<time>",
-              "-180000000000000",
-              null,
-              "<doubly refunded subscriber>"
+              "-20000000000000",
+              "<doubly refunded subscriber's owner>",
+              null
             ]
           },
           {
@@ -22073,8 +22073,8 @@
             "values": [
               "<id 10>",
               "<time>",
-              "180000000000000",
-              "<id 1>",
+              "20000000000000",
+              "<id 6>",
               "<id 9>"
             ]
           },
@@ -22084,9 +22084,9 @@
               "<id 11>",
               "<time>",
               "<time>",
-              "-20000000000000",
-              "<doubly refunded subscriber's owner>",
-              null
+              "-180000000000000",
+              null,
+              "<doubly refunded subscriber>"
             ]
           },
           {
@@ -22094,8 +22094,8 @@
             "values": [
               "<id 12>",
               "<time>",
-              "20000000000000",
-              "<id 6>",
+              "180000000000000",
+              "<id 1>",
               "<id 11>"
             ]
           },
@@ -22168,7 +22168,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.id IN ($1,$2,$3,$4,$5,$6) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.id IN ($1,$2,$3,$4,$5,$6) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": [
               "<id 1>",
               "<id 2>",
@@ -22280,11 +22280,11 @@
               "transactionId": "<id 21>"
             },
             {
-              "id": "<id 10>",
+              "id": "<id 12>",
               "createdAt": "<time>",
               "amount": "180000000000000",
               "bucketId": "<id 1>",
-              "transactionId": "<id 9>"
+              "transactionId": "<id 11>"
             }
           ]
         },
@@ -22396,11 +22396,11 @@
           "consumedCents": "20000000000000",
           "consumptions": [
             {
-              "id": "<id 12>",
+              "id": "<id 10>",
               "createdAt": "<time>",
               "amount": "20000000000000",
               "bucketId": "<id 6>",
-              "transactionId": "<id 11>"
+              "transactionId": "<id 9>"
             }
           ]
         },
@@ -22468,7 +22468,7 @@
           "taskId": null
         },
         {
-          "id": "<id 9>",
+          "id": "<id 11>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "-180000000000000",
@@ -22567,7 +22567,7 @@
           "taskId": null
         },
         {
-          "id": "<id 11>",
+          "id": "<id 9>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "-20000000000000",
@@ -23509,13 +23509,28 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.id IN ($1,$2) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $3) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.id IN ($1,$2) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $3) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<id 1>", "<id 2>", "<time>"]
           },
           {
             "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
             "values": [
               "<id 3>",
+              "<time>",
+              "<time>",
+              "-20000000000000",
+              "",
+              null
+            ]
+          },
+          {
+            "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") VALUES ( $1, $2, $3, $4, $5 )",
+            "values": ["<id 4>", "<time>", "20000000000000", "<id 2>", "<id 3>"]
+          },
+          {
+            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "values": [
+              "<id 5>",
               "<time>",
               "<time>",
               "-200000000000000",
@@ -23526,27 +23541,12 @@
           {
             "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") VALUES ( $1, $2, $3, $4, $5 )",
             "values": [
-              "<id 4>",
+              "<id 6>",
               "<time>",
               "200000000000000",
               "<id 1>",
-              "<id 3>"
+              "<id 5>"
             ]
-          },
-          {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
-            "values": [
-              "<id 5>",
-              "<time>",
-              "<time>",
-              "-20000000000000",
-              "",
-              null
-            ]
-          },
-          {
-            "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") VALUES ( $1, $2, $3, $4, $5 )",
-            "values": ["<id 6>", "<time>", "20000000000000", "<id 2>", "<id 5>"]
           },
           {
             "sql": "UPDATE \"shared\".\"polar_subscription\" SET \"lastPaidOrderRefundedAt\" = $1, \"updatedAt\" = $2 WHERE (\"shared\".\"polar_subscription\".\"lastPaidOrderId\" = $3 AND \"shared\".\"polar_subscription\".\"lastPaidOrderRefundedAt\" IS NULL)",
@@ -23593,11 +23593,11 @@
               "transactionId": "<id 9>"
             },
             {
-              "id": "<id 4>",
+              "id": "<id 6>",
               "createdAt": "<time>",
               "amount": "200000000000000",
               "bucketId": "<id 1>",
-              "transactionId": "<id 3>"
+              "transactionId": "<id 5>"
             }
           ]
         },
@@ -23618,11 +23618,11 @@
           "consumedCents": "20000000000000",
           "consumptions": [
             {
-              "id": "<id 6>",
+              "id": "<id 4>",
               "createdAt": "<time>",
               "amount": "20000000000000",
               "bucketId": "<id 2>",
-              "transactionId": "<id 5>"
+              "transactionId": "<id 3>"
             }
           ]
         }
@@ -23651,7 +23651,7 @@
           "taskId": null
         },
         {
-          "id": "<id 3>",
+          "id": "<id 5>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "-200000000000000",
@@ -23673,7 +23673,7 @@
           "taskId": null
         },
         {
-          "id": "<id 5>",
+          "id": "<id 3>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "-20000000000000",
@@ -23963,7 +23963,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.id IN ($1) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.id IN ($1) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<id 2>", "<time>"]
           },
           {
@@ -24476,7 +24476,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<closing subscriber's Cuso's Project>", "<time>"]
           },
           {
@@ -25044,7 +25044,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.id IN ($1) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.id IN ($1) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<id 1>", "<time>"]
           },
           {
@@ -25216,7 +25216,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<racing close's Cuso's Project>", "<time>"]
           },
           {
@@ -25921,7 +25921,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<paying while closing's Cuso's Project>", "<time>"]
           },
           {

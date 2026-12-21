@@ -31807,7 +31807,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<Organization's Project>", "<time>"]
           },
           {
@@ -32400,7 +32400,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<Organization's Project>", "<time>"]
           },
           {
@@ -36033,7 +36033,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<Organization's Project>", "<time>"]
           },
           {
@@ -36670,7 +36670,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<Organization's Project>", "<time>"]
           },
           {
@@ -39157,7 +39157,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<Organization's Project>", "<time>"]
           },
           {
@@ -40174,7 +40174,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<Organization's Project>", "<time>"]
           },
           {
@@ -44120,7 +44120,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<Organization's Project>", "<time>"]
           },
           {
@@ -44713,7 +44713,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<Organization's Project>", "<time>"]
           },
           {
@@ -48346,7 +48346,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<Organization's Project>", "<time>"]
           },
           {
@@ -48983,7 +48983,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<Organization's Project>", "<time>"]
           },
           {
@@ -51470,7 +51470,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<Organization's Project>", "<time>"]
           },
           {
@@ -52487,7 +52487,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<Organization's Project>", "<time>"]
           },
           {
@@ -66206,7 +66206,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<Organization's Project>", "<time>"]
           },
           {
@@ -66721,7 +66721,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<Organization's Project>", "<time>"]
           },
           {
@@ -69453,7 +69453,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<Organization's Project>", "<time>"]
           },
           {
@@ -69968,7 +69968,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<Organization's Project>", "<time>"]
           },
           {
@@ -71980,7 +71980,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<Organization's Project>", "<time>"]
           },
           {
@@ -73196,7 +73196,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<Organization's Project>", "<time>"]
           },
           {
@@ -73367,7 +73367,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<Organization's Project>", "<time>"]
           },
           {
@@ -74643,7 +74643,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<Organization's Project>", "<time>"]
           },
           {
@@ -74714,7 +74714,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<Organization's Project>", "<time>"]
           },
           {
@@ -75469,7 +75469,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<Organization's Project>", "<time>"]
           },
           {
@@ -75615,7 +75615,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
+            "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - cb.\"consumedCents\")::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"projectId\" = $1::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND cb.amount - cb.\"consumedCents\" > 0 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<Organization's Project>", "<time>"]
           },
           {

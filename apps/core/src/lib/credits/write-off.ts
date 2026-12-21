@@ -1,5 +1,6 @@
 import type { Prisma } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
+import { creditBucketSpendOrderSql } from "@sokosumi/database/helpers";
 import { netTable } from "@sokosumi/database/sql-tables";
 import { v7 as uuidv7 } from "uuid";
 
@@ -78,7 +79,7 @@ async function writeOffCreditBuckets(
     WHERE ${where}
       AND (cb."expiresAt" IS NULL OR cb."expiresAt" > ${now})
       AND cb.amount - cb."consumedCents" > 0
-    ORDER BY cb."expiresAt" ASC NULLS LAST, cb."createdAt" ASC, cb.id ASC
+    ${creditBucketSpendOrderSql(null)}
   `);
   const txNetworkDb = networkUsesSharedSchema()
     ? (assertMainnetScope(scope), tx)

@@ -38,7 +38,7 @@ The caller keeps who may spend, the price, the transaction and its own receipt. 
 
 ## Balance
 
-What is left in a bucket is `amount - "consumedCents"`. The trigger `credit_consumption_consumed_cents` keeps `consumedCents` equal to the sum of the bucket's consumptions in the writer's transaction, on insert, update and delete, cascades included. Read a balance from the column and never write it from the application; sum `credit_consumption` only for a dated figure such as a period's usage. `src/lib/credits/consumed-cents.postgres.test.ts` checks the column after every writer.
+What is left in a bucket is `amount - "consumedCents"`. The trigger `credit_consumption_consumed_cents` keeps `consumedCents` equal to the sum of the bucket's consumptions in the writer's transaction, on insert, update and delete, cascades included. Read a balance from the column and never write it from the application; sum `credit_consumption` only for a dated figure such as a period's usage. A write that takes several buckets locks them in spend order (`creditBucketSpendOrderSql`), as a spend does, so two writers cannot deadlock on them. `src/lib/credits/consumed-cents.postgres.test.ts` checks the column after every writer, a bucket id change and every delete cascade.
 
 ## Preprod costs no credits
 

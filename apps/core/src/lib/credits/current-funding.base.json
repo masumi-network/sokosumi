@@ -8,20 +8,7 @@
       },
       "statements": [
         {
-          "sql": "41b0853e607be339ff13779e4d28cba0985b0af1632a6b74d7b417fed31ca614",
-          "bindings": ["$periodBucket", "0"]
-        },
-        {
-          "sql": "6e089a5b19a1e4b18536dc0e07578f1aa3ce768e4dd53434ceaf69b74b0b6d93",
-          "bindings": [
-            "$periodBucket",
-            "2026-10-01 00:00:00",
-            "2026-10-10 12:00:00",
-            "0"
-          ]
-        },
-        {
-          "sql": "f16a63512d2f70f0ac893873d4048e5103d7e695d4e4291c50c62ebdde1eb203",
+          "sql": "6a59ed557e9264173001eda299ce42ee65b8d01eef5b9ee055153bb6e5e3aa4a",
           "bindings": [
             "2026-10-10 12:00:00",
             "STRIPE_SUBSCRIPTION_PERIOD",
@@ -29,6 +16,15 @@
             "2026-10-01 00:00:00",
             "2026-11-01 00:00:00",
             "2026-10-10 12:00:00",
+            "2026-10-10 12:00:00",
+            "0"
+          ]
+        },
+        {
+          "sql": "6e089a5b19a1e4b18536dc0e07578f1aa3ce768e4dd53434ceaf69b74b0b6d93",
+          "bindings": [
+            "$periodBucket",
+            "2026-10-01 00:00:00",
             "2026-10-10 12:00:00",
             "0"
           ]

@@ -180,14 +180,32 @@ CREATE OR REPLACE FUNCTION @network@.credit_consumption_consumed_cents()
  RETURNS trigger
  LANGUAGE plpgsql
 AS $function$
+    DECLARE
+      add_sql CONSTANT text := format('UPDATE %I."credit_bucket" SET "consumedCents" = "consumedCents" + $1 WHERE id = $2', TG_TABLE_SCHEMA);
+      from_live_bucket boolean;
     BEGIN
-      IF TG_OP IN ('UPDATE', 'DELETE') THEN
-        EXECUTE format('UPDATE %I."credit_bucket" SET "consumedCents" = "consumedCents" - $1 WHERE id = $2', TG_TABLE_SCHEMA)
-        USING OLD.amount, OLD."bucketId";
-      END IF;
-      IF TG_OP IN ('INSERT', 'UPDATE') THEN
-        EXECUTE format('UPDATE %I."credit_bucket" SET "consumedCents" = "consumedCents" + $1 WHERE id = $2', TG_TABLE_SCHEMA)
-        USING NEW.amount, NEW."bucketId";
+      IF TG_OP = 'INSERT' THEN
+        EXECUTE add_sql USING NEW.amount, NEW."bucketId";
+      ELSIF TG_OP = 'DELETE' THEN
+        EXECUTE add_sql USING -OLD.amount, OLD."bucketId";
+      ELSIF OLD."bucketId" = NEW."bucketId" THEN
+        EXECUTE add_sql USING NEW.amount - OLD.amount, NEW."bucketId";
+      ELSE
+        -- A bucket whose id changed cascades the new id here once its own row,
+        -- which keeps its total, has left the old id: nothing moves.
+        EXECUTE format('SELECT EXISTS (SELECT FROM %I."credit_bucket" WHERE id = $1)', TG_TABLE_SCHEMA)
+        INTO from_live_bucket USING OLD."bucketId";
+        IF NOT from_live_bucket THEN
+          RETURN NULL;
+        END IF;
+        -- A move between two buckets locks them in id order, as a spend does.
+        IF OLD."bucketId" < NEW."bucketId" THEN
+          EXECUTE add_sql USING -OLD.amount, OLD."bucketId";
+          EXECUTE add_sql USING NEW.amount, NEW."bucketId";
+        ELSE
+          EXECUTE add_sql USING NEW.amount, NEW."bucketId";
+          EXECUTE add_sql USING -OLD.amount, OLD."bucketId";
+        END IF;
       END IF;
       RETURN NULL;
     END $function$;

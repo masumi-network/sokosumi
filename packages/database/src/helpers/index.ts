@@ -9,6 +9,7 @@ export {
   buildOrganizationCreditBucketScopeContext,
   type CreditBucketProjectOption,
   type CreditBucketScopeContext,
+  creditBucketSpendOrderSql,
   hasAssignedOrganizationSeat,
 } from "./credit-bucket-scope.js";
 export {

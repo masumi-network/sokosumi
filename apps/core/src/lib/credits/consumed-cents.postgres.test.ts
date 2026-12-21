@@ -387,44 +387,271 @@ describe.skipIf(!enabled)("credit_bucket.consumedCents (PostgreSQL)", () => {
     await expectParity("deleted charge");
   });
 
-  it("is rebuilt by the migration's backfill, beside live spends", async () => {
+  it("keeps the total through a bucket id change and every delete cascade", async () => {
     const { userId, organizationId, projectId } = await seed();
-    await charge(
+    const bucketTable = netTable("mainnet", "credit_bucket");
+    // Spends on every bucket kind, and a member's own charge on the pool.
+    const personal = await charge(
       { userId, organizationId: null, projectId: null },
-      33n * CREDIT,
+      35n * CREDIT,
     );
-    await charge({ userId: null, organizationId, projectId }, 7n * CREDIT);
-    // Wrong on purpose: the backfill must set it from the rows.
+    await charge(
+      { userId: null, organizationId, projectId: null },
+      3n * CREDIT,
+    );
+    await charge({ userId: null, organizationId, projectId }, 5n * CREDIT);
+    const memberCharge = randomUUID();
     await prisma.$executeRaw`
-      UPDATE ${netTable("mainnet", "credit_bucket")} SET "consumedCents" = 999
-      WHERE "userId" = ${userId} OR "organizationId" = ${organizationId}
+      INSERT INTO ${netTable("mainnet", "Transaction")} (id, amount, "userId", "organizationId", "updatedAt")
+      VALUES (${memberCharge}, ${-7n * CREDIT}, ${userId}, ${organizationId}, now())
     `;
-    expect(await drift()).toBeGreaterThan(0);
+    await prisma.$executeRaw`
+      INSERT INTO ${netTable("mainnet", "credit_consumption")} (id, amount, "bucketId", "transactionId")
+      SELECT ${randomUUID()}, ${7n * CREDIT}, id, ${memberCharge}
+      FROM ${bucketTable}
+      WHERE "organizationId" = ${organizationId} AND "projectId" IS NULL
+      ORDER BY id LIMIT 1
+    `;
+    const consumed = async (where: PrismaRaw.Sql) =>
+      (
+        await prisma.$queryRaw<Array<{ cents: bigint }>>`
+          SELECT COALESCE(SUM("consumedCents"), 0)::bigint AS cents FROM ${bucketTable} WHERE ${where}
+        `
+      )[0]?.cents;
+    expect(await drift()).toBe(0);
+    const poolBefore = await consumed(
+      PrismaRaw.sql`"organizationId" = ${organizationId} AND "projectId" IS NULL`,
+    );
 
+    // A bucket's new id cascades to its consumptions: the total stays once.
+    const [spentBucket] = await prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT "bucketId" AS id FROM ${netTable("mainnet", "credit_consumption")}
+      WHERE "transactionId" = ${personal.transactionId} ORDER BY "bucketId" LIMIT 1
+    `;
+    const renamed = randomUUID();
+    const before = await consumed(PrismaRaw.sql`id = ${spentBucket?.id}`);
+    await prisma.$executeRaw`UPDATE ${bucketTable} SET id = ${renamed} WHERE id = ${spentBucket?.id}`;
+    expect(await consumed(PrismaRaw.sql`id = ${renamed}`)).toBe(before);
+    expect({ step: "renamed bucket", drifted: await drift() }).toEqual({
+      step: "renamed bucket",
+      drifted: 0,
+    });
+
+    // A bucket deleted takes its consumptions along.
+    await prisma.$executeRaw`DELETE FROM ${bucketTable} WHERE id = ${renamed}`;
+    expect({ step: "deleted bucket", drifted: await drift() }).toEqual({
+      step: "deleted bucket",
+      drifted: 0,
+    });
+
+    // The Project deleted: its buckets go, the pool keeps its own total.
+    await prisma.project.delete({ where: { id: projectId } });
+    expect({ step: "deleted Project", drifted: await drift() }).toEqual({
+      step: "deleted Project",
+      drifted: 0,
+    });
+
+    // The member deleted: their charges cascade out of the pool's buckets.
+    await prisma.user.delete({ where: { id: userId } });
+    expect({ step: "deleted user", drifted: await drift() }).toEqual({
+      step: "deleted user",
+      drifted: 0,
+    });
+    expect(
+      await consumed(
+        PrismaRaw.sql`"organizationId" = ${organizationId} AND "projectId" IS NULL`,
+      ),
+    ).toBe((poolBefore ?? 0n) - 7n * CREDIT);
+
+    // The Organization deleted: its buckets go with their consumptions.
+    await prisma.organization.delete({ where: { id: organizationId } });
+    expect({ step: "deleted Organization", drifted: await drift() }).toEqual({
+      step: "deleted Organization",
+      drifted: 0,
+    });
+  });
+});
+
+/**
+ * The migration file itself, run in a scratch schema shaped like a Network's
+ * credit tables before it: one Network schema on the search path, as
+ * `migrate deploy` runs it, and no other test's rows or locks in reach.
+ */
+describe.skipIf(!enabled)("migration 20261221061310 (PostgreSQL)", () => {
+  const network = process.env.DATABASE_SCHEMA_MAINNET || "public";
+  const schemas: string[] = [];
+
+  async function connect(schema: string) {
     const client = new Client({ connectionString: process.env.DATABASE_URL });
     await client.connect();
-    try {
-      // As `migrate deploy` runs it: one Network schema on the search path.
-      await client.query(
-        `SET search_path TO "${process.env.DATABASE_SCHEMA_MAINNET || "public"}"`,
+    await client.query(`SET search_path TO "${schema}"`);
+    return client;
+  }
+
+  /** `buckets` buckets b00001…, each with `rows` consumptions of 3 cents. */
+  async function scratch(buckets: number, rows = 2): Promise<string> {
+    const schema = `consumed_cents_${randomUUID().replaceAll("-", "")}`;
+    schemas.push(schema);
+    await prisma.$executeRawUnsafe(`CREATE SCHEMA "${schema}"`);
+    for (const table of ["credit_bucket", "credit_consumption"]) {
+      await prisma.$executeRawUnsafe(
+        `CREATE TABLE "${schema}"."${table}" (LIKE "${network}"."${table}" INCLUDING DEFAULTS INCLUDING INDEXES)`,
       );
-      // Spends land while the backfill runs, as on a live deploy.
-      await Promise.all([
+    }
+    await prisma.$executeRawUnsafe(
+      `ALTER TABLE "${schema}"."credit_bucket" DROP COLUMN "consumedCents"`,
+    );
+    await prisma.$executeRawUnsafe(`
+      INSERT INTO "${schema}"."credit_bucket" (id, amount, "sourceTransactionId", "updatedAt")
+      SELECT 'b' || lpad(n::text, 5, '0'), 1000, 'grant' || n, now() FROM generate_series(1, ${buckets}) AS n
+    `);
+    await prisma.$executeRawUnsafe(`
+      INSERT INTO "${schema}"."credit_consumption" (id, amount, "bucketId", "transactionId")
+      SELECT b.id || '-' || r, 3, b.id, b.id || '-' || r FROM "${schema}"."credit_bucket" b, generate_series(1, ${rows}) AS r
+    `);
+    return schema;
+  }
+
+  async function drifted(schema: string, where = "true"): Promise<string[]> {
+    const rows = await prisma.$queryRawUnsafe<Array<{ id: string }>>(`
+      SELECT cb.id FROM "${schema}"."credit_bucket" cb
+      LEFT JOIN (SELECT "bucketId", SUM(amount) AS used FROM "${schema}"."credit_consumption" GROUP BY 1) s
+        ON s."bucketId" = cb.id
+      WHERE cb."consumedCents" <> COALESCE(s.used, 0) AND ${where}
+      ORDER BY cb.id
+    `);
+    return rows.map((row) => row.id);
+  }
+
+  /** An open write on one bucket: a consumption whose trigger holds the row. */
+  async function holdBucket(schema: string, bucketId: string) {
+    const holder = await connect(schema);
+    await holder.query("BEGIN");
+    await holder.query(
+      `INSERT INTO credit_consumption (id, amount, "bucketId", "transactionId") VALUES ($1, 5, $2, $1)`,
+      [`${bucketId}-held`, bucketId],
+    );
+    return holder;
+  }
+
+  afterAll(async () => {
+    for (const schema of schemas) {
+      await prisma.$executeRawUnsafe(
+        `DROP SCHEMA IF EXISTS "${schema}" CASCADE`,
+      );
+    }
+  });
+
+  it("refuses a bucket whose consumptions sum past bigint, before it changes anything", async () => {
+    const schema = await scratch(1, 0);
+    // A bucket the sum-based reads accepted: 8e18 granted, 1e19 spent,
+    // -2e18 left, which fits bigint while the total spent does not.
+    await prisma.$executeRawUnsafe(
+      `UPDATE "${schema}"."credit_bucket" SET amount = 8000000000000000000`,
+    );
+    await prisma.$executeRawUnsafe(`
+      INSERT INTO "${schema}"."credit_consumption" (id, amount, "bucketId", "transactionId")
+      VALUES ('o1', 5000000000000000000, 'b00001', 'c1'), ('o2', 5000000000000000000, 'b00001', 'c2');
+    `);
+    const client = await connect(schema);
+    try {
+      await expect(
         client.query(readFileSync(MIGRATION, "utf8")),
-        ...Array.from({ length: 8 }, () =>
-          charge({ userId, organizationId: null, projectId: null }, CREDIT),
-        ),
-      ]);
+      ).rejects.toMatchObject({
+        code: "22003",
+        message: expect.stringContaining("credit bucket b00001"),
+      });
     } finally {
       await client.end();
     }
+    const [left] = await prisma.$queryRawUnsafe<
+      Array<{ column: boolean; trigger: boolean; fn: boolean }>
+    >(`
+      SELECT
+        EXISTS (SELECT FROM information_schema.columns WHERE table_schema = '${schema}' AND column_name = 'consumedCents') AS column,
+        EXISTS (SELECT FROM pg_trigger WHERE tgrelid = '"${schema}"."credit_consumption"'::regclass AND NOT tgisinternal) AS trigger,
+        to_regprocedure('"${schema}".credit_consumption_consumed_cents()') IS NOT NULL AS fn
+    `);
+    expect(left).toEqual({ column: false, trigger: false, fn: false });
+  });
 
-    expect(await drift()).toBe(0);
-    // The trigger survives the rerun and still counts a new spend.
-    await charge(
-      { userId, organizationId: null, projectId: null },
-      1n * CREDIT,
-    );
-    expect(await drift()).toBe(0);
+  it("backfills across batches, waits out a held bucket without passing it, then counts the held write", async () => {
+    const schema = await scratch(1200);
+    const client = await connect(schema);
+    const notices: string[] = [];
+    client.on("notice", (notice) => notices.push(notice.message ?? ""));
+    let holder: Client | undefined;
+    try {
+      await client.query(readFileSync(MIGRATION, "utf8"));
+      expect(await drifted(schema)).toEqual([]);
+      // Wrong on purpose, then a write left open on a bucket of the second
+      // batch: the rerun must stop there until it commits.
+      await prisma.$executeRawUnsafe(
+        `UPDATE "${schema}"."credit_bucket" SET "consumedCents" = 999`,
+      );
+      holder = await holdBucket(schema, "b00700");
+      const held = holder;
+      const sawHeldBucket = new Promise<void>((resolve) => {
+        client.on("notice", (notice) => {
+          if (notice.message?.includes("credit bucket b00700")) resolve();
+        });
+      });
+      const rerun = client.query(readFileSync(MIGRATION, "utf8"));
+      await sawHeldBucket;
+      // While held, everything before the bucket is set, nothing after it.
+      expect(await drifted(schema, "cb.id < 'b00700'")).toEqual([]);
+      expect(await drifted(schema, "cb.id > 'b00700'")).toHaveLength(500);
+      await held.query("COMMIT");
+      await rerun;
+      expect(await drifted(schema)).toEqual([]);
+      expect(notices.some((n) => n.includes("b00700"))).toBe(true);
+
+      // The trigger survives the rerun and still counts a new write.
+      await prisma.$executeRawUnsafe(`
+        INSERT INTO "${schema}"."credit_consumption" (id, amount, "bucketId", "transactionId")
+        VALUES ('after', 4, 'b00001', 'after')
+      `);
+      expect(await drifted(schema)).toEqual([]);
+    } finally {
+      await holder?.query("ROLLBACK").catch(() => {});
+      await holder?.end();
+      await client.end();
+    }
+  });
+
+  it("stops with the bucket id when a write holds it past its tries, and a rerun finishes", async () => {
+    const schema = await scratch(10);
+    const client = await connect(schema);
+    let holder: Client | undefined;
+    try {
+      await client.query(readFileSync(MIGRATION, "utf8"));
+      await prisma.$executeRawUnsafe(
+        `UPDATE "${schema}"."credit_bucket" SET "consumedCents" = 999`,
+      );
+      holder = await holdBucket(schema, "b00005");
+      await client.query("SET sokosumi_backfill.row_tries = '2'");
+      await expect(
+        client.query(readFileSync(MIGRATION, "utf8")),
+      ).rejects.toMatchObject({
+        code: "55P03",
+        message: expect.stringContaining("credit bucket b00005"),
+      });
+      // It set every bucket before the held one and none after it.
+      expect(await drifted(schema)).toEqual([
+        "b00005",
+        "b00006",
+        "b00007",
+        "b00008",
+        "b00009",
+        "b00010",
+      ]);
+      await holder.query("COMMIT");
+      await client.query(readFileSync(MIGRATION, "utf8"));
+      expect(await drifted(schema)).toEqual([]);
+    } finally {
+      await holder?.query("ROLLBACK").catch(() => {});
+      await holder?.end();
+      await client.end();
+    }
   });
 });

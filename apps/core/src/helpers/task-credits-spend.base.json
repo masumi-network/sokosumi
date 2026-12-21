@@ -7623,6 +7623,10 @@
               "values": ["<id 4>", "1", "0"]
             },
             {
+              "sql": "SELECT pg_backend_pid() AS pid",
+              "values": []
+            },
+            {
               "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
               "values": ["<id 4>", "1", "0"]
             },

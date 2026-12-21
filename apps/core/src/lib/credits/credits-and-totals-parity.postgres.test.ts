@@ -1764,9 +1764,10 @@ describe.runIf(enabled)(
                 activatesAt: new Date(fixedNow.getTime() + 1),
                 expiresAt: null,
               },
-              // Huge non-subscription bucket overdrawn by 2e18 (3e18 - 5e18). Its consumptions
-              // used to sum past int64 max here; "consumedCents" is a bigint now, so such a
-              // write fails at the insert (22003) and the sums stay inside int64.
+              // Huge non-subscription bucket overdrawn by 2e18 (3e18 - 5e18). A total spent
+              // past int64 max (the 8e18 - 10e18 case this used) cannot be written now: the
+              // migration refuses it before any change and an insert fails with 22003
+              // (consumed-cents.postgres.test.ts). Mainnet's largest total is 1.4e16.
               {
                 id: bucketIds[3],
                 userId: overdrawnUserId,
