@@ -1,3 +1,5 @@
+import type { ProjectAdProvider } from "@sokosumi/core-client";
+import { metaFractionDigits } from "@sokosumi/utils";
 import { useTranslations } from "next-intl";
 import * as z from "zod";
 
@@ -12,9 +14,13 @@ import {
  * the typed amount and the message for a refused precision, all in the
  * currency's terms ("Use a whole number for JPY.").
  */
-export function useAdsBudget(currency: string) {
+export function useAdsBudget(currency: string, provider: ProjectAdProvider) {
   const t = useTranslations("App.Ads.campaigns.budget");
-  const digits = currencyFractionDigits(currency);
+  // Meta counts decimals its own way (TWD none, BHD two), as Core checks them.
+  const digits =
+    provider === "meta_ads"
+      ? metaFractionDigits(currency)
+      : currencyFractionDigits(currency);
   const precisionMessage =
     digits === 0
       ? t("wholeNumber", { currency })
