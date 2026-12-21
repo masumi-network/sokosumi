@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+// probe: exercises Web journeys (changed); removed before review.
 
 import {
   collectPageErrors,
