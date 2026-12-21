@@ -66,14 +66,6 @@ Main engineering flow. Use the `ask-matt` skill ([`.agents/skills/ask-matt/`](..
 
 When watching a pull request, fixing its CI, or merging `main` into it, read [`.agents/skills/steward/`](../../.agents/skills/steward/). Commit, check, and preview rules stay in [`delivery.md`](./delivery.md).
 
-### I have ADHD
-
-When the i-have-adhd skill is present, follow it for all replies. Off: "stop adhd mode" / "normal mode". Provided by the `i-have-adhd` plugin.
-
-### Ponytail
-
-Always-on for coding work. Default **full**. Off: "stop ponytail" / "normal mode". Switch: `/ponytail lite|full|ultra`. I have ADHD owns replies; ponytail owns what gets built. Provided by the `ponytail` plugin. On-demand: `ponytail-review`, `ponytail-audit`, `ponytail-debt`, `ponytail-gain`, `ponytail-help`.
-
 ### Sokosumi Task implementation
 
 Implement a Sokosumi Task that has its spec in `description` directly from that spec, and deliver it as [`delivery.md`](./delivery.md) describes. `/to-spec` publishes a new Task from a conversation; only the user starts it or `/implement`. Bugs and refactors need no written spec.
