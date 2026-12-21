@@ -854,6 +854,17 @@ describe("WorkspaceCalendar", () => {
       )!;
       expect(today).toHaveTextContent("30");
       expect(today).toHaveClass("bg-primary", "ring-foreground");
+      // The hover tint would turn today's light text unreadable.
+      expect(today).not.toHaveClass("hover:bg-quinary");
+    });
+
+    it("tints a picked day that is not today on hover and keeps its ring", () => {
+      renderCalendar("?view=week&timezone=UTC&date=2026-12-01");
+      expect(
+        document.querySelector<HTMLElement>(
+          '[data-head] button[aria-pressed="true"]',
+        ),
+      ).toHaveClass("hover:bg-quinary", "ring-foreground");
     });
 
     it("dims the grid and holds back the empty message while the week loads", async () => {

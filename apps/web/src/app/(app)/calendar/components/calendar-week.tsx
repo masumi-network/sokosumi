@@ -423,10 +423,10 @@ export function CalendarWeek({
                 <div className="mt-0.5 flex items-center gap-2">
                   <button
                     className={cn(
-                      "hover:bg-quinary focus-visible:ring-ring inline-grid h-7 min-w-7 place-items-center rounded-full text-lg leading-7 tabular-nums outline-hidden focus-visible:ring-2",
+                      "focus-visible:ring-ring inline-grid h-7 min-w-7 place-items-center rounded-full text-lg leading-7 tabular-nums outline-hidden focus-visible:ring-2",
                       today
                         ? "bg-primary text-primary-foreground px-1 font-medium"
-                        : "font-medium",
+                        : "hover:bg-quinary font-medium",
                       day === selectedDay &&
                         days.length > 1 &&
                         "ring-foreground ring-1",
