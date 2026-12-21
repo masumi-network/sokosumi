@@ -112,11 +112,11 @@ export function SiteStep({
       ? "I have a question."
       : running
         ? questions.length > 0
-          ? `Reading ${site}. Answer a few while you wait.`
+          ? `Reading ${site}. Answer a few questions while you wait.`
           : `Reading ${site}.`
         : finished
           ? `I read ${site}.`
-          : `I read ${site}. Answer a few before I show you.`;
+          : `I read ${site}. Answer a few questions before I show you.`;
 
   const found = work
     ? {
@@ -217,6 +217,7 @@ export function SiteStep({
           question={question}
           index={index}
           answered={answered}
+          sizeTo={questions.map((item) => item.question)}
           onAnswer={async (value, note) => {
             // The next question shows at once; a failed save comes back to this one.
             setAt(questions[index + 1]?.id ?? null);

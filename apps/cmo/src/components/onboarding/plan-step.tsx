@@ -860,6 +860,7 @@ export function PlanReview({
                   question={currentQuestion}
                   index={questionIndex}
                   answered={answered}
+                  sizeTo={questions.map((item) => item.question)}
                   onAnswer={async (value, text) => {
                     const editing = atIndex !== -1;
                     if (editing) {

@@ -66,6 +66,8 @@ interface QuestionCardProps {
   index: number;
   /** Whether each question has an answer, for the progress segments. */
   answered: boolean[];
+  /** Every question in the set: the card keeps the tallest one's height, so it does not jump between questions. */
+  sizeTo?: string[];
   onAnswer: (answer: Answer, note?: string) => Promise<void>;
   onSkip?: () => void;
 }
@@ -75,6 +77,7 @@ export function QuestionCard({
   question,
   index,
   answered,
+  sizeTo = [],
   onAnswer,
   onSkip,
 }: QuestionCardProps) {
@@ -117,7 +120,20 @@ export function QuestionCard({
         ))}
       </ol>
       <p className="ob-question-topic">{topic}</p>
-      <p className="ob-question-text">{question.question}</p>
+      <div className="ob-question-stack">
+        <p className="ob-question-text">{question.question}</p>
+        {sizeTo.map((text, at) => (
+          <span
+            // Fixed for the read, like the progress segments.
+            key={at}
+            className="ob-question-text ob-question-ghost"
+            // Drawn from the attribute: holds the height, but is no text to
+            // read, find or select.
+            data-text={text}
+            aria-hidden="true"
+          />
+        ))}
+      </div>
       <div className="ob-answers" role="group" aria-label="Your answer">
         {ANSWERS.map(({ value, label }) => (
           <button

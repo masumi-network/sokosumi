@@ -1097,6 +1097,23 @@ body:has(.cookie-panel) .ob-hire {
   font-size: 0.75rem;
 }
 
+/* Every question sits in one cell; the hidden ones hold the tallest height. */
+.ob-question-stack {
+  display: grid;
+}
+
+.ob-question-stack > * {
+  grid-area: 1 / 1;
+}
+
+.ob-question-ghost {
+  visibility: hidden;
+}
+
+.ob-question-ghost::before {
+  content: attr(data-text);
+}
+
 .ob-question-text {
   font-size: 1.5rem;
   line-height: 1.75rem;

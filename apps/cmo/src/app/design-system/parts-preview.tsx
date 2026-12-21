@@ -147,6 +147,11 @@ export function PartsPreview() {
           question={{ question: "Are households your largest customer group?" }}
           index={1}
           answered={[true, false, false]}
+          sizeTo={[
+            "Do you sell to companies?",
+            "Are households your largest customer group?",
+            "Do most of your customers find you through a friend, a review or a search for your product category?",
+          ]}
           onAnswer={noop}
           onSkip={() => {}}
         />
