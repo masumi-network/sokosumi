@@ -245,6 +245,8 @@ export interface HomeSearchParams {
   cusos?: string | string[];
   /** "Hire a new Cuso" and Start over: the hire form. */
   hire?: string | string[];
+  /** With `hire`: they just claimed an invite, so no way back to "Your Cusos". */
+  invited?: string | string[];
   /** With `hire`: the Project of the Cuso to hire a test copy of. */
   testCopyOf?: string | string[];
   connect?: string | string[];
@@ -348,7 +350,7 @@ export async function Home({ searchParams, view }: HomeProps) {
         websiteUrl={websiteUrl}
         organizations={organizations}
         signOut={signOut}
-        cusoPicker={opened.cusoPicker}
+        cusoPicker={opened.cusoPicker && first(params.invited) === undefined}
         testCopyOf={first(params.testCopyOf) || undefined}
         onboard={onboard}
       />
