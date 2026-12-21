@@ -3798,7 +3798,6 @@
           "noAccounts": "Connect an account to see its performance.",
           "manageAccounts": "Manage accounts",
           "reconnectHint": "Reconnect this account before syncing statistics.",
-          "accountMetricsUnavailable": "Account metrics are unavailable for this account or its current permissions.",
           "accountSyncFailed": "Failed to sync account statistics. Cached results are retained. Check the account permissions and try again.",
           "historyComplete": "All history currently available from the platform has been imported.",
           "historyLimited": "History is incomplete or limited by the platform. Check the account permissions and try syncing again.",
@@ -15455,7 +15454,6 @@
         "auditsCount": "{count, plural, one {# captured result} other {# captured results}}",
         "coverageCounts": "Tests: {checked} with a result, {skipped} without a result, {failed} unavailable",
         "moduleCoverage": "Optional checks: {notRequested} not requested, {failed} unavailable",
-        "noFindingsBody": "Run a check to inspect its evidence. Missing checks are not passing checks.",
         "manageConnections": "Set up statistics",
         "noDailyTrend": "This source did not include daily measurements for the selected period.",
         "measurementDetails": "About this data",
@@ -16098,7 +16096,6 @@
       "actions": {
         "title": "Actions",
         "listTitle": "Recommended actions",
-        "checkDetails": "Check details",
         "empty": "No recommended actions",
         "emptyBody": "Actions come from issues a check finds and from your Search Console searches. Run a check, or ask the SEO agent what to do next.",
         "emptyBodyOff": "Actions come from issues a check finds and from your Search Console searches. Ask the SEO agent what to do next.",
@@ -16617,7 +16614,6 @@
         "importSitemapHelp": "Review the first {count} eligible page URLs below. Starting the audit shares those URLs. The XML file stays on your device.",
         "sitemapReading": "Reading sitemap…",
         "sitemapInvalid": "Choose a sitemap URL set under 512 KiB with public pages from this site.",
-        "noPermission": "A check cannot be requested for these pages.",
         "running": "Checks in progress",
         "requested": "Requested",
         "completed": "Completed",
@@ -17120,16 +17116,6 @@
           "tests": "{count, plural, one {# test} other {# tests}}",
           "competitors": "{count, plural, one {# ranking site} other {# ranking sites}}"
         },
-        "demand": {
-          "title": "Search demand",
-          "context": "See where your site ranks for the {count} tracked keywords with the most monthly searches.",
-          "volumePerMonth": "{volume}/mo",
-          "rank": "Rank #{rank}",
-          "searchConsole": "Avg. position {position} in Search Console, all countries",
-          "pageNotInTop": "{depth, plural, one {Audited page not the top result} other {Audited page not in the top # results}}",
-          "pageNotFound": "Audited page not in the checked results",
-          "planStep": "Step {number}"
-        },
         "posture": {
           "label": "Strategic focus",
           "introMixed": "{held, plural, one {# focus area on hold} other {# focus areas on hold}}",
@@ -17235,7 +17221,6 @@
         "why": "Why this plan?",
         "then": "Then: {step}",
         "alternative": "Other option considered",
-        "reassess": "What would change the plan?",
         "tie": "Both options fit the same priority. This report listed the first one earlier.",
         "open": "Open action details",
         "empty": "There is no supported next action for the selected pages in this report.",
@@ -17282,11 +17267,6 @@
           "searches": "{partial, select, yes {{total, plural, one {# search} other {# searches}} a month for {keywords, number} of {of, number} keywords} other {{total, plural, one {# search} other {# searches}} a month across {of, number} tracked keywords}}",
           "traffic": "{clicks, plural, one {# click} other {# clicks}} · {impressions, plural, one {# impression} other {# impressions}}"
         },
-        "periodLast": "{days, plural, one {Last day} other {Last # days}} to {date}",
-        "kpiSourceAudit": "All pages in this property",
-        "kpiSourcePages": "Pages in view",
-        "dailyRangeWithDays": "Daily trend · {range} ({days, plural, one {# day} other {# days}})",
-        "ctrShowAllDays": "Show all days",
         "nothingNext": "Nothing is waiting. Google statistics load automatically for the selected pages and refresh when needed.",
         "steps": {
           "refresh": {
@@ -17362,9 +17342,7 @@
         "fixState": {
           "failing": "Still failed in the check on {day}",
           "notTested": "Not tested again since {day}"
-        },
-        "openTraffic": "Open traffic trends",
-        "searchOverview": "Search overview"
+        }
       },
       "scopeFilters": "Filters",
       "unmeasuredColumns": "Not measured for these rows yet: {columns}.",
@@ -17746,7 +17724,6 @@
         }
       },
       "summary": {
-        "issuesInCheck": "{count, plural, one {# issue in this check} other {# issues in this check}}",
         "severityCount": "{count} {severity, select, critical {critical} major {high impact} other {low impact}}",
         "of": "of {total}",
         "totalsOnly": "This audit saved totals only. A breakdown by check is unavailable.",

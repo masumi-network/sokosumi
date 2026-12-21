@@ -130,7 +130,9 @@ export function getMentionToken(
 
 export function isMentionSpan(node: Node): node is HTMLSpanElement {
   if (!(node instanceof HTMLSpanElement)) return false;
-  return Boolean(node.dataset.mentionKey && node.dataset.mentionSlug !== undefined);
+  return Boolean(
+    node.dataset.mentionKey && node.dataset.mentionSlug !== undefined,
+  );
 }
 
 export function getChannelLinkToken(label: string): string {
@@ -314,9 +316,10 @@ export function getCaretOffset(root: HTMLElement): number | null {
   return getSerializedOffset(root, endContainer, range.endOffset);
 }
 
-export function serializeEditor(
-  root: HTMLElement,
-): { text: string; caret: number } {
+export function serializeEditor(root: HTMLElement): {
+  text: string;
+  caret: number;
+} {
   const serializedText = serializeEditorText(root);
   const caret = getCaretOffset(root) ?? serializedText.length;
   return { text: serializedText, caret };
@@ -493,8 +496,8 @@ export function getPopupPositionFromRect(rect: DOMRect): TriggerPosition {
   const belowSpace = viewportBottom - rect.bottom - VIEWPORT_PADDING_PX;
   const aboveSpace = rect.top - viewportTop - VIEWPORT_PADDING_PX;
   // Prefer above when the preferred popup height cannot fit below and there is
-  // more room above (bottom composers). Cap used to be min(240, 96), which kept
-  // lists growing into a thin strip under the caret with little scroll room.
+  // more room above (bottom composers), so lists never shrink to a thin strip
+  // under the caret.
   const side =
     belowSpace < POPUP_HEIGHT_PX && aboveSpace > belowSpace ? "top" : "bottom";
   const maxHeight = Math.min(
@@ -515,10 +518,7 @@ export function getPopupPositionFromRect(rect: DOMRect): TriggerPosition {
 }
 
 function maxHeightFittingAboveAnchor(aboveSpace: number): number {
-  return Math.min(
-    POPUP_HEIGHT_PX,
-    Math.max(POPUP_MIN_HEIGHT_PX, aboveSpace),
-  );
+  return Math.min(POPUP_HEIGHT_PX, Math.max(POPUP_MIN_HEIGHT_PX, aboveSpace));
 }
 
 function aboveSpaceForComposerAnchor(

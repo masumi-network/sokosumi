@@ -21,8 +21,8 @@ export default async function ConnectionsRoute({
   const params = await searchParams;
   const tabValue = Array.isArray(params.tab) ? params.tab[0] : params.tab;
 
-  // API keys moved to Developer; MCP stays here as its own group; the
-  // authorized apps moved to Account.
+  // Old tab links: API keys live in Developer and authorized apps in Account;
+  // MCP stays here as its own group.
   if (tabValue === "api-keys") {
     redirect("/developer/api-keys");
   }

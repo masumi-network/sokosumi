@@ -33,11 +33,9 @@ export type PushDeviceFault =
  * What is wrong with this browser's push registration, or `null` when nothing
  * is.
  *
- * Six separate states used to answer one boolean, and the activation threw the
- * same sentence for every one of them. A reader whose registration stayed
- * unhealthy through a reset left a log that named none of the six, so the one
- * failure that repeats deterministically could not be told from the ones a
- * retry fixes. The reason is carried out of here for that log.
+ * Six separate states answer it, and the reason is carried out of here for the
+ * activation log, so the one failure that repeats deterministically can be
+ * told from the ones a retry fixes.
  *
  * Device authentication reads only this browser's registration, never admin
  * data.

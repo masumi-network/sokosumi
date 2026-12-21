@@ -11,9 +11,8 @@ import {
  */
 const JOB_STATUS_MARKERS: Record<SokosumiJobStatus, StatusMarkerSpec> = {
   // todo: the payment settles, then the coworker holds the job. Neither is
-  // running yet. They used to share a glyph as well as a hue, which left the
-  // labels as the only thing telling them apart; the glyphs now differ and
-  // the weight separates them.
+  // running yet. The glyphs differ and the weight separates them, so the
+  // labels are not the only difference.
   [SokosumiJobStatus.PAYMENT_PENDING]: {
     tone: { hue: "staged", weight: "outline" },
     icon: MARKER_ICONS.hiring,

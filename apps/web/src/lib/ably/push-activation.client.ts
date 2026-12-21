@@ -143,8 +143,8 @@ async function runActivation(
   // whose Ably deregistration fails during it is left without a subscription
   // until one answers: the replacement drops the browser subscription before
   // Ably is asked, and the id it would retire stays. That reader is quieter
-  // for the length of such a failure than this change found them. It is the
-  // price of naming a device that Ably will not name, and it is paid once.
+  // for the length of such a failure. It is the price of naming a device that
+  // Ably will not name, and it is paid once.
   //
   // The id rather than the identity token, because the id is what a channel
   // subscription is keyed on (`build/push.js:74-77`) and the id is what
