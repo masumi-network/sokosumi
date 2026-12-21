@@ -69,6 +69,7 @@ export async function proxy(request: NextRequest) {
     if (signedIn && request.cookies.has(SIGNED_OUT_COOKIE)) {
       response.cookies.delete(SIGNED_OUT_COOKIE);
     }
+    let justInvited = false;
     const vipToken = parseVipToken(
       request.cookies.get(VIP_INVITE_COOKIE)?.value,
     );
@@ -81,6 +82,7 @@ export async function proxy(request: NextRequest) {
             redeemCmoVipInvite({ ...person, body: { token: vipToken } }),
           )
           .catch(() => undefined);
+        justInvited = redeemed?.data?.data.alreadyClaimed === false;
         const status = redeemed?.response?.status;
         if (
           status !== undefined &&
@@ -129,6 +131,18 @@ export async function proxy(request: NextRequest) {
     // Validate a new choice before replacing the last opened Cuso.
     const { pathname, searchParams } = request.nextUrl;
     const project = searchParams.get("project");
+    // Claiming an invite opens the hire form, also for a person who already
+    // works with a Cuso. Only the first claim: a reopened invite link opens
+    // the Cuso they hired with it.
+    if (justInvited && pathname === "/" && !project) {
+      const target = request.nextUrl.clone();
+      target.searchParams.set("hire", "1");
+      target.searchParams.set("invited", "1");
+      const toHire = NextResponse.redirect(target, { headers });
+      for (const cookie of response.cookies.getAll())
+        toHire.cookies.set(cookie);
+      return toHire;
+    }
     if (
       signedIn &&
       project &&
