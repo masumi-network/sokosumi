@@ -16,6 +16,8 @@ fetchRetryMaxtimeout: 120000
 networkConcurrency: 8
 
 overrides:
+  # GHSA-j623-49p3-cqv8: @bluwy/giget-core still requires modern-tar ^0.7.5.
+  "@bluwy/giget-core>modern-tar@^0.7.5": "0.8.7"
   # js-yaml GHSA-2883-xcg3-v3hh, GHSA-5p4m-2wfm-xmqj, GHSA-52cp-r559-cp3m.
   # Patched in 4.3.2 (`v4-legacy`). 5.x is a separate major; do not force it.
   # 2026-11-27 re-resolve without overrides (pnpm 12.23.0) landed js-yaml@4.2.0
