@@ -1,21 +1,22 @@
 # 01: Route inbound mail by Resend inbox id
 
-**What to build:** a prefactor. The inbound webhook verifies the signature whether or not Cuso email is on, then routes `inbox.email.received` by inbox id: Cuso's id to his handler, unchanged; every other id dropped as today. The Mailbox branch exists but finds no Mailbox yet. Cuso's behaviour does not change.
+**What to build:** a prefactor. The inbound webhook routes `inbox.email.received` by inbox id. Cuso's configured id is reserved and goes to his path, even while Cuso email is off. Every other id is dropped as today; the Mailbox branch exists but finds no Mailbox yet. Cuso's service does not change.
 
 **Blocked by:** None (can start immediately).
 
 **Status:** ready-for-agent
 
-**Migration:** no. **Outside settings:** owner check only (below); no production change.
+**Migration:** no. **Outside settings:** the owner check below, with a non-production Resend key; no production change.
 
 ## Done means
 
-- [ ] The signature check runs before the Cuso-off early return. With Cuso email off and the secret set, a valid event answers 200 `received: true`; with no secret it answers `received: false` as today.
-- [ ] A dispatcher picks the handler by inbox id. Cuso's handler, labels, tables and env are not edited.
-- [ ] The Resend client functions Mailboxes need (create inbox, delete inbox, list threads, get thread) are written against the SDK types, unused by production code until ticket 02. If the SDK lacks one, the ticket says so instead of hand-rolling HTTP.
-- [ ] Owner check, written up in the PR, run by the owner with a non-production Resend key: an inbox-scoped thread read with another inbox's thread id answers 404; the inbox create payload (address, `from_name`) and idempotency; whether deleting an inbox deletes its mail (spec Q4).
+- [ ] Missing `RESEND_INBOUND_WEBHOOK_SECRET`: 200 `received: false` with today's warning.
+- [ ] Secret set: the signature is verified first (401 on failure). Then, in order and terminal: Cuso's configured id goes to Cuso's path (with `CUSO_EMAIL_FROM` unset it answers 200 `received: false` and warns, as today); other ids go to the Mailbox dispatcher, which drops them for now. No Mailbox lookup runs for Cuso's id. Claim, last-attempt and settlement behaviour for Cuso stays as it is.
+- [ ] The route's OpenAPI description says the above.
+- [ ] Resend client functions written against the SDK types and unused until 02: get inbox, create inbox, delete inbox, list threads, get thread, streaming attachment download. If the SDK lacks one, the PR says so instead of hand-rolling HTTP.
+- [ ] Owner check, written up in the PR: (1) does `inbox.email.received` carry the sender (`from`)? (2) an inbox-scoped thread read with another inbox's thread id answers 404; (3) one message sent to Cuso's inbox and a test inbox: one email id or two? (4) what the inbox reply API sends to when the email has `Reply-To`, `CC` or several recipients, and whether it accepts explicit recipients; (5) inbox create payload, `from_name`, idempotency, and whether the inbox agent and forwarding can be read and set through the API; (6) whether deleting an inbox deletes its mail, and Resend's retention for inbox mail (Q4); (7) Cuso's configured id resolves to `cuso@cmo.xyz`.
 
 ## Test plan
 
-- Cuso's existing inbound route and service tests pass unchanged.
-- New route tests with the signed-event helper: Cuso id goes to Cuso's handler; unknown id answers 200 and calls nothing; Cuso off plus a valid signature answers 200 without reading mail; bad signature answers 401.
+- Split the `it.each` in `inbound.test.ts` that covers the three unset variables: the missing-secret case keeps its assertions; `CUSO_EMAIL_FROM` unset and `CUSO_EMAIL_INBOX_ID` unset get their own cases with a signed event (verified, Cuso not handled, nothing read). The Cuso service tests pass unchanged.
+- New cases with the signed-event helper: Cuso id, unknown id, outbound, bad signature; a dual-recipient fixture and a Cuso-plus-Mailbox fixture, each asserting zero calls to the other handler.

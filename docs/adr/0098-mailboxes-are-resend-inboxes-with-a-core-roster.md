@@ -8,13 +8,13 @@ A Mailbox is a shared team address on `cmo.xyz`. Each one is its own Resend Inbo
 
 ## Decisions
 
-1. **One Resend Inbox per Mailbox, created by Core.** Admins create addresses in the app; Core creates the inbox through Resend's API. The alternative, one catch-all inbox for the domain that Core splits by recipient, would put every Workspace's mail in one Resend inbox, so one wrong filter leaks mail between Workspaces and one inbox's limits (100 labels) are shared by all.
+1. **One Resend Inbox per Mailbox.** First an operator registers an inbox the owner made in the Resend dashboard; later admins create addresses in the app and Core creates the inbox through Resend's API. A registration that would expose an inbox's earlier mail needs a recorded reason. The alternative, one catch-all inbox for the domain that Core splits by recipient, would put every Workspace's mail in one Resend inbox, so one wrong filter leaks mail between Workspaces and one inbox's limits (100 labels) are shared by all.
 2. **Resend stores the mail; Core stores no content.** No subject, body, outside address or file in Core. Reads go to Resend through a cache and a Mailbox share of the Resend budget. The alternative, copying mail into Core, makes reads fast and Resend-independent, but duplicates what Resend holds, doubles what deletion must reach, and is what ADR 0094 moved away from.
-3. **One webhook, routed by inbox id.** Cuso's inbox id goes to his handler unchanged, an active Mailbox's id to the Mailbox handler, any other id is dropped. A second webhook endpoint would need its own secret and still receive both inboxes' events, since Resend sends every inbox event of the team to each endpoint that listens to it.
-4. **The roster is the only read grant.** A person reads a Mailbox only with a roster row, a live Organization membership and the feature gate, checked on every request with nothing cached. Owners and admins manage the roster but do not read by default. The alternative, "every Workspace member reads", is simpler but makes a shared address as open as the Workspace, which the owner ruled out.
-5. **Mailbox traffic has its own budget.** Core counts every Resend call made for Mailboxes against a Redis window of 3 requests a second. Cuso and other mail never take from it, so Mailboxes cannot starve them.
+3. **One webhook, routed by inbox id.** Cuso's configured inbox id is reserved and goes to his path even while Cuso email is off; a live Mailbox's id goes to the Mailbox handler; any other id is dropped. The Mailbox handler never answers 5xx for its own limits, Resend or Redis: it records the email as not checked and answers 200, so a Mailbox flood cannot get the shared endpoint disabled. A second webhook endpoint would need its own secret and still receive both inboxes' events, since Resend sends every inbox event of the team to each endpoint that listens to it.
+4. **The roster is the only read grant, from the first slice.** A person reads a Mailbox only from a browser session (no API key, OAuth or MCP token, Coworker, bot turn or impersonation), with the feature gate, the Mailbox in their active Workspace, a live Organization membership and a roster row, checked on every request with nothing cached. The operator names the first roster member. Owners and admins manage the roster but do not read by default. The alternative, "every Workspace member reads", is simpler but makes a shared address as open as the Workspace, which the owner ruled out.
+5. **Mailbox traffic has a ceiling.** Core counts every Resend call made for Mailboxes, pages and retries included, against a Redis window of 3 requests a second. It caps Mailboxes; it reserves nothing for Cuso or other mail, which a team-wide limiter would.
 6. **Addresses are never reused.** A closed Mailbox keeps its row, without roster or inbox, so its address stays taken and mail meant for the old team never reaches a new one.
-7. **No agent access.** No Soko Bot tool, CLI command or MCP tool reads or sends from a Mailbox in v1. A later bot opt-in is read-only, a shared bot never sends from a Mailbox, and a turn without a role is a guest turn.
+7. **No agent access.** No Soko Bot tool, CLI command or MCP tool reads or sends from a Mailbox in v1, and no bot turn, a personal bot's owner turns included, gets Mailbox content or context. A later bot opt-in is read-only, a shared bot never sends from a Mailbox, and a turn without a role is a guest turn.
 
 ## Considered options
 
@@ -25,6 +25,6 @@ A Mailbox is a shared team address on `cmo.xyz`. Each one is its own Resend Inbo
 ## Consequences
 
 - Mailbox reads depend on Resend being up; a cache softens it but does not remove it.
-- A Mailbox flood cannot starve Cuso, but a newsletter burst can still slow Mailboxes.
-- The webhook route's Cuso-off early return moves behind the signature check, since Mailboxes work while Cuso email is off.
+- A Mailbox flood uses at most 3 of Resend's 10 requests a second and never 5xx's the shared webhook; other mail can still use all 10 and slow Mailboxes.
+- The webhook route's Cuso-off early return moves behind the signature check, so Mailboxes work while Cuso email is off; a missing secret still answers `received: false`.
 - Resend's thread grouping, which is undocumented, now decides the threads of every Mailbox as well as Cuso's.

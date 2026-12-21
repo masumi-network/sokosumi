@@ -1,22 +1,27 @@
 # 05: Reply from a Mailbox
 
-**What to build:** a roster member with Read and reply answers in a thread in plain text. The reply goes out from the Mailbox's address in the same thread and shows who sent it.
+**What to build:** a roster member with Read and reply answers a specific inbound email in plain text, sees every recipient before sending, and the reply goes out from the Mailbox's address in the same thread.
 
-**Blocked by:** 04.
+**Blocked by:** 04, and ticket 01's owner check answers on `Reply-To`, `CC` and reply-all.
 
 **Status:** ready-for-agent
 
-**Migration:** no (`mailbox_email.direction` and `sentByUserId` land in 02). **Outside settings:** none.
+**Migration:** no. **Outside settings:** none.
 
 ## Done means
 
-- [ ] `POST /mailboxes/{id}/threads/{threadId}/reply` with `{ text }` and an `Idempotency-Key`: access `reply`, thread inside the Mailbox's inbox, inbox id from the Mailbox row, Resend inbox reply API to the latest inbound email, `Auto-Submitted` and `X-Auto-Response-Suppress` as Cuso sets them. No recipient, `From`, header or HTML input.
-- [ ] Outbound `MailboxEmail` row with `sentByUserId`, upserted by `resendEmailId`; thread caches invalidated.
-- [ ] Caps per user and per Mailbox per hour in Redis, failing closed. Mailbox budget full or Resend 429 gives 429 with `Retry-After`; the client retries with the same key.
-- [ ] Web: reply box for `reply` only, sending state, one idempotency key per draft, "Sent by <name>" on replies.
+- [ ] The thread read returns, per inbound email, the effective recipients the reply would go to, computed by the rule the owner check established.
+- [ ] `POST /mailboxes/{id}/threads/{threadId}/reply` with `{ inReplyToEmailId, expectedRecipients, text, draftId }`: level `reply`; the email is inbound, in that thread of that Mailbox, and not loop-guard mail; recipients recomputed and equal to `expectedRecipients`, else 409 with the new list; several `Reply-To` addresses, an unparseable address or a `cmo.xyz` recipient refuse.
+- [ ] Replies serialized per Mailbox and person (Redis lock); the roster is rechecked just before the Resend call.
+- [ ] Resend inbox reply in a text-only form, inbox id from the Mailbox row, `Auto-Submitted` and `X-Auto-Response-Suppress` as Cuso sets them. Resend key `mailbox-reply:{mailboxId}:{userId}:{draftId}`; Redis keeps a hash of target and text for 24 hours, and a different target or text under the same key answers 409.
+- [ ] Outbound `MailboxEmail` row with `sentByUserId`; caches invalidated.
+- [ ] Caps per person and per Mailbox per hour, failing closed. Window full or Resend 429: 429 with `Retry-After`.
+- [ ] Logs per spec T16: no reply text, no recipients.
+- [ ] Web: reply opened from an email, "To:" lists every recipient, one `draftId` per draft, 409 shows the new list and asks again, "Sent by <name>" on replies.
 
 ## Test plan
 
-- Route tests: `read` level refused; foreign thread 404; Cuso's inbox never reachable; same key twice sends once; caps; budget full.
-- `*.postgres.test.ts`: roster removal committed before the send is refused; the one-request window is recorded with `sentByUserId`.
+- Route tests: `read` level refused; foreign thread or email 404; outbound or loop-guard target refused; a newer email arriving does not change the target; changed recipients 409; ambiguous recipients refused; same `draftId` twice sends once; same `draftId` with other text 409; caps; window full.
+- `*.postgres.test.ts`: removal committed before the recheck refuses; parallel sends by one person run one at a time.
+- Credential kinds as in 02 on the reply route.
 - One `verify-sokosumi` journey with Resend mocked: reply, see it in the thread.

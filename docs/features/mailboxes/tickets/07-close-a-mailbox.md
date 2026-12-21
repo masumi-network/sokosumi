@@ -1,21 +1,20 @@
 # 07: Close a Mailbox and delete its mail
 
-**What to build:** an admin closes a Mailbox. Access ends at once, mail stops routing, Resend's inbox and Core's email rows are deleted, and the address stays taken. Deleting the Workspace closes its Mailboxes the same way.
+**What to build:** a manager closes a Mailbox. Access and routing end at once, then Resend's inbox, Core's email rows and caches are deleted, and the address stays taken. Mailboxes of a deleted Workspace go the same way.
 
-**Blocked by:** 06.
+**Blocked by:** 06, and the owner's answer to Q4 (whether deleting an inbox deletes its mail; if not, closing deletes threads one by one).
 
 **Status:** ready-for-agent
 
-**Migration:** no (02 lands `workspaceId` as `ON DELETE SET NULL`). **Outside settings:** none, but the owner's answer to spec Q4 decides whether closing deletes threads one by one.
+**Migration:** no (02 lands `workspaceId` as `ON DELETE SET NULL`). **Outside settings:** none.
 
 ## Done means
 
-- [ ] `DELETE /mailboxes/{id}`: `CLOSING`, `closedAt`, roster deleted and routing cache invalidated in one transaction.
-- [ ] A sync job deletes the Resend inbox (Mailbox budget, idempotent, `shouldContinue` respected), then the `MailboxEmail` rows, then sets `CLOSED`. The row stays as a tombstone.
-- [ ] A Workspace deletion that nulls `workspaceId` is picked up by the same job.
+- [ ] `DELETE /mailboxes/{id}`: conditional `ACTIVE → CLOSING`, `closedAt`, roster deleted and routing cache purged in one transaction.
+- [ ] `/sync/mailboxes` drains `CLOSING` rows and live-looking rows whose `workspaceId` is null: deletes the Resend data per Q4 (Mailbox window, idempotent), then the `MailboxEmail` rows and Redis caches, then `CLOSING → CLOSED`. The row stays as a tombstone.
 - [ ] Web: close action with a confirm that says the mail is deleted.
 
 ## Test plan
 
-- `*.postgres.test.ts`: close during a webhook delivery (the event answers 200 `closed`); close then re-create the same address (refused); Workspace deletion closes.
-- Sync job tests: Resend 404 on delete counts as done; 429 leaves `CLOSING` for the next run.
+- `*.postgres.test.ts`: close during a webhook delivery (no row written, 200 `closed`); close then register or create the same address (refused); Workspace deletion drained.
+- Sync tests: Resend 404 counts as done only together with the Q4 rule; 429 leaves `CLOSING` for the next run; `shouldContinue` stops between Mailboxes.

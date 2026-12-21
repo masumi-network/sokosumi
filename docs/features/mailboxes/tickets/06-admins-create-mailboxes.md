@@ -2,21 +2,21 @@
 
 **What to build:** a gated Workspace owner or admin creates a Mailbox by choosing an address on `cmo.xyz` and a display name. Core creates the Resend inbox. A Workspace has at most a fixed number of Mailboxes.
 
-**Blocked by:** 04 (the creator joins the roster).
+**Blocked by:** 04, and the owner's answer to Q1 if creation opens beyond staff.
 
 **Status:** ready-for-agent
 
-**Migration:** no (`state` lands in 02). **Outside settings:** none per Mailbox once `MAILBOX_DOMAIN` is set; the domain's receiving setup already exists for Cuso.
+**Migration:** no (`state` and `closedAt` land in 02). **Outside settings:** none per Mailbox; `MAILBOX_DOMAIN` stays unset on preview and preprod before this merges.
 
 ## Done means
 
-- [ ] `POST /mailboxes` with `{ localPart, displayName }`: local-part syntax, reserved list, address free (closed tombstones count), cap `MAILBOXES_PER_WORKSPACE` counted under a Workspace lock, per-user creation rate limit. Row as `PROVISIONING`, creator on the roster with `reply`.
-- [ ] Resend inbox create with `from_name` and an idempotency key from the row id; store the id, `ACTIVE`, invalidate the routing cache. A Resend refusal deletes the row and names the reason.
-- [ ] The sync job finishes `PROVISIONING` rows older than a few minutes with the same key.
-- [ ] The 02 operator script stays for inboxes made in the Resend dashboard and shares the same checks.
-- [ ] Web: create form with fixed `@cmo.xyz`, the cap and errors (taken, reserved, cap reached).
+- [ ] `POST /mailboxes` with `{ localPart, displayName }` as the spec's "Provisioning": failed attempts rate-limited before availability checks; reserved, taken and provider conflicts all answer "address unavailable"; cap under a Workspace lock; `PROVISIONING` row; creator on the roster with `reply`.
+- [ ] Resend inbox created with agent and forwarding off and a key from the row id; `ACTIVE` only through a conditional update from `PROVISIONING`; a late success on a closing row queues the inbox for deletion.
+- [ ] `/sync/mailboxes` added to `apps/core/vercel.json` every 5 minutes, production only, honouring `shouldContinue`, finishing `PROVISIONING` rows older than five minutes.
+- [ ] The 02 operator script stays and shares the checks.
+- [ ] Web: create form with fixed `@cmo.xyz`, the cap shown, one error message for unavailable addresses.
 
 ## Test plan
 
-- `*.postgres.test.ts`: two concurrent creates at the cap (one wins); same address from two Workspaces (one wins); crash after the row then retry finishes with one inbox.
-- Route tests: reserved names, Cuso's address, non-admin, gate off, rate limit.
+- `*.postgres.test.ts`: two concurrent creates at the cap; same address from two Workspaces; crash after the row then sync finishes with one inbox; close during provisioning.
+- Route tests: reserved names and Cuso's address give the same answer as a taken one; non-manager; gate off; failed-attempt limit.
