@@ -82,6 +82,8 @@ import {
   makeVisionPreview,
 } from "@/services/cmo-creative-harness.service";
 import {
+  HEYGEN_WAIT_MAX_MS,
+  HEYGEN_WAIT_MIN_MS,
   type HeyGenClip,
   heyGenCostUsd,
   planHeyGenClips,
@@ -325,6 +327,8 @@ export interface ShortVideoHarnessInput {
     usesTalkingCharacter: boolean;
     talkingWindows: TalkingWindow[];
     clipCache: Map<string, HeyGenClip>;
+    /** How long to wait for lip-sync clips, so a repair still fits after them. */
+    waitMs?: number;
     character: ShortVideoCharacterContext | null;
     existingVoiceover?: {
       audio: Buffer;
@@ -1024,7 +1028,7 @@ async function runShortVideoWithRenderer(
       (input.brandCharacter?.portraitPng?.byteLength &&
         input.prepareAudioAndCharacter),
   );
-  const closing: ShortVideoClosing =
+  let closing: ShortVideoClosing =
     (input.closing === "presenter" && canUseTalkingCharacter) ||
     (input.closing === "product" && portraitSiteAssets.size > 0)
       ? input.closing
@@ -1092,7 +1096,6 @@ async function runShortVideoWithRenderer(
   let scriptFindings: MechanicalFinding[] = [];
   let scriptDrafts = 0;
   let rendersCount = 0;
-  let renderFailures = 0;
   let inspected = false;
   let lastRender: ShortVideoCut | null = null;
   const reviewsByCut = new Map<string, CutReviews>();
@@ -1704,6 +1707,13 @@ async function runShortVideoWithRenderer(
                       usesTalkingCharacter,
                       talkingWindows,
                       clipCache,
+                      waitMs: Math.max(
+                        HEYGEN_WAIT_MIN_MS,
+                        Math.min(
+                          HEYGEN_WAIT_MAX_MS,
+                          remainingMs() - 2 * PASS2_MIN_REMAINING_MS,
+                        ),
+                      ),
                       character: input.brandCharacter ?? null,
                       existingVoiceover,
                     }),
@@ -1789,8 +1799,19 @@ async function runShortVideoWithRenderer(
               )
               .map(({ beatIndex }) => `Beat ${beatIndex + 1}`)
               .join(", ");
+            // The presenter cannot close a video without a clip to close on.
+            const lastBeat = renderScript.beats.length - 1;
+            const closingLost =
+              closing === "presenter" &&
+              talkingWindows.some(
+                ({ beatIndex }) =>
+                  beatIndex === lastBeat &&
+                  !resolvedTalkingClips?.get(beatIndex)?.byteLength,
+              );
+            if (closingLost)
+              closing = portraitSiteAssets.size > 0 ? "product" : "card";
             return fail(
-              `Lip-sync video was unavailable for ${missing}. Replace those beats with ai_video_clip, website_video_clip, site_capture, or studio_scene instead of freezing the presenter in a still photo.`,
+              `Lip-sync video was unavailable for ${missing}. ${closingLost ? `This Reel now closes ${SHORT_VIDEO_CLOSING_NAMES[closing]}: make the last beat a ${SHORT_VIDEO_CLOSING_KINDS[closing]}. ` : ""}Replace ${closingLost ? "any other missing beat" : "those beats"} with ai_video_clip, website_video_clip, site_capture, or studio_scene instead of freezing the presenter in a still photo.`,
             );
           }
 
@@ -1863,10 +1884,6 @@ async function runShortVideoWithRenderer(
           return result;
         } catch (error) {
           if (error instanceof CreativeHarnessBudgetError) throw error;
-          renderFailures += 1;
-          if (renderFailures >= 2) {
-            throw error;
-          }
           return fail(
             error instanceof Error
               ? error.message
@@ -2337,6 +2354,14 @@ async function runShortVideoWithRenderer(
       };
     },
     onStepEnd: (stepResult) => {
+      // An invalid call and a tool that throws both end up here, not in the
+      // tool's own answer. The error quotes the whole call first and says what
+      // is wrong last.
+      const failed = stepResult.content?.find(
+        (part) => part.type === "tool-error",
+      );
+      if (failed)
+        fail(`${failed.toolName}: ${String(failed.error).slice(-300)}`);
       timeline.push(
         `${(stepResult.toolCalls ?? []).map((call) => call.toolName).join("+") || "text"} ${Math.round((performance.now() - stepStartedAt) / 1000)}s`,
       );
@@ -2502,7 +2527,12 @@ async function runShortVideoWithRenderer(
     copy: finalCopy,
     script: finalScript,
     totalUsd,
-    closing,
+    // The delivered cut can be an earlier one, from before the ending changed.
+    closing:
+      SHORT_VIDEO_CLOSINGS.find(
+        (ending) =>
+          SHORT_VIDEO_CLOSING_KINDS[ending] === script?.beats.at(-1)?.kind,
+      ) ?? closing,
     settledUsd,
     manifest,
   };

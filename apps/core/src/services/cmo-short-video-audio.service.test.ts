@@ -197,6 +197,64 @@ describe("cmo-short-video-audio.service", () => {
     },
   );
 
+  it("orders a failed HeyGen clip once more, and no more than that", async () => {
+    vi.useFakeTimers();
+    try {
+      const input = {
+        portraitPng: Buffer.from("portrait"),
+        voiceoverMp3: Buffer.from("speech"),
+        voiceoverDurationSec: 10,
+        talkingWindows: [{ beatIndex: 0, startSec: 0, durationSec: 3 }],
+        clipCache: new Map<string, HeyGenClip>(),
+      };
+      runFfmpegMock.mockImplementation(async (args: string[]) => {
+        writeFileSync(args.at(-1)!, "slice");
+      });
+      uploadReferenceMock.mockResolvedValue("https://fal.media/ref");
+      submitToQueueMock
+        .mockResolvedValueOnce({ kind: "queued", requestId: "one" })
+        .mockResolvedValue({ kind: "queued", requestId: "two" });
+      fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
+      fetchQueueResultMock
+        .mockResolvedValueOnce({ kind: "error", message: "no face" })
+        .mockResolvedValue({
+          kind: "media",
+          media: [{ url: "https://fal.media/clip.mp4" }],
+        });
+      downloadMediaMock.mockResolvedValue({ bytes: Buffer.from("clip") });
+      const made = generateShortVideoHeyGenClips(input);
+      await vi.advanceTimersByTimeAsync(8_000);
+      expect(await made).toEqual({
+        clips: new Map([[0, Buffer.from("clip")]]),
+        costUsd: 0.2,
+      });
+
+      submitToQueueMock.mockClear();
+      input.clipCache.clear();
+      fetchQueueResultMock.mockResolvedValue({
+        kind: "error",
+        message: "no face",
+      });
+      for (let render = 0; render < 2; render++) {
+        const failed = generateShortVideoHeyGenClips(input);
+        await vi.advanceTimersByTimeAsync(8_000);
+        expect((await failed).clips.size).toBe(0);
+      }
+      expect(submitToQueueMock).toHaveBeenCalledTimes(2);
+
+      // A status fal will not show says nothing about the job.
+      submitToQueueMock.mockClear();
+      input.clipCache.clear();
+      fetchQueueStatusMock.mockResolvedValue({ kind: "error", message: "403" });
+      const unreadable = generateShortVideoHeyGenClips(input);
+      await vi.advanceTimersByTimeAsync(8_000);
+      expect((await unreadable).clips.size).toBe(0);
+      expect(submitToQueueMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("skips invalid or oversized brand videos before hitting the 2-video cap", async () => {
     loadLiveResourcesMock.mockResolvedValue([
       {
