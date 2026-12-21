@@ -2531,7 +2531,9 @@ button.cuso-says:focus-visible {
     bottom: 0;
     width: calc(100vw - var(--side-width));
     height: 100dvh;
-    border-width: 0 0 0 var(--line-width);
+    /* The sidebar's own line is the edge: a second one beside it read as a
+       thick border no other page has. */
+    border-width: 0;
     border-radius: 0;
   }
 
@@ -2545,10 +2547,16 @@ button.cuso-says:focus-visible {
 
   /* The panel's head lines up with the page's month strip beside it: both
      one line of the same height, the strip's words cut short to fit. */
-  .chat-dock.full .chat-dock-head,
   .chat-dock.docked .chat-dock-head {
     height: var(--bar-height);
     padding-block: 0;
+  }
+
+  /* As a page beside the sidebar the chat needs no bar: the sidebar says
+     where the owner is and leads away. The hidden heading still names the
+     panel for screen readers. */
+  .chat-dock.full .chat-dock-head {
+    display: none;
   }
 
   /* Docked, the head's line is the strip's own hairline, so one line runs
