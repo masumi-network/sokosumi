@@ -34,6 +34,13 @@ export const IMAGE_JOB_FAILURE_REASONS = [
   "submission_uncertain",
   /** A reference image could not be handed to the provider. */
   "reference_not_sendable",
+  /**
+   * The brand's website turned our browser away (a bot check, or a 403 or
+   * 429) and the Project has no pictures of the product to show instead.
+   */
+  "site_blocked",
+  /** The website gave no picture and the Project has none to show instead. */
+  "no_product_pictures",
   "product_cutout_unavailable",
   "invalid_vector_image",
   /** Creative Sandbox Harness failed to produce an accepted visual. */
@@ -74,6 +81,10 @@ const MESSAGES: Record<ImageJobFailureReason, string> = {
     "The image provider did not confirm it received this request, so it may or may not have run.",
   reference_not_sendable:
     "A reference image could not be sent to the image provider.",
+  site_blocked:
+    "Your website turns away automatic visitors, ours included, so we could not take pictures of your product for this video. Add a few product pictures, or ask whoever runs your website to allow visits from CMOxyzBot, then try again.",
+  no_product_pictures:
+    "We could not take pictures of your website, and there are no product pictures to show in this video. Add a few product pictures, or check that your website opens, then try again.",
   invalid_vector_image:
     "Studio could not safely convert the generated artwork to PNG.",
   creative_harness_failed: "Studio could not finish designing this visual.",

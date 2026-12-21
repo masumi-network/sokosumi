@@ -12,6 +12,11 @@ import {
   takeHeavySlotForBrowser,
 } from "@/lib/heavy-work";
 import {
+  BOT_CHECK_MAX_TEXT,
+  botCheckInHeaders,
+  findBotCheck,
+} from "@/lib/site-bot-check";
+import {
   classifySiteHost,
   FIRST_PARTY_CRAWL_SUBDOMAINS,
 } from "@/lib/site-links";
@@ -105,6 +110,44 @@ export interface CaptureViewport {
   sections?: number;
   /** Also read the page's words and every link to its own site. */
   read?: boolean;
+  /**
+   * Added to the browser's own user agent, so the site's owner can recognise
+   * our visit and allow it. It adds a name; it never hides the browser's.
+   */
+  agent?: string;
+  /** Told why the page gave no capture, right before it returns null. */
+  onMiss?: (miss: CaptureMiss) => void;
+}
+
+/** Why a page gave no capture. Safe to log: no address and no page text. */
+export interface CaptureMiss {
+  reason: /** Its firewall showed a check meant to stop automated visitors. */
+    | "bot_check"
+    /** It answered 403 or 429, without saying which check refused us. */
+    | "refused"
+    | "http_error"
+    | "no_response"
+    | "styles_missing"
+    /** It drew one flat colour. */
+    | "blank"
+    | "timed_out"
+    | "failed";
+  status?: number;
+  /** The firewall that answered, when it said so. */
+  by?: string;
+}
+
+/** The site turned our browser away; a person may still see the page. */
+export function turnedAway(miss: CaptureMiss): boolean {
+  return miss.reason === "bot_check" || miss.reason === "refused";
+}
+
+/** A page a video needed gave no picture. */
+export class SiteShotUnavailable extends Error {
+  constructor(readonly miss: CaptureMiss) {
+    super(`The site gave no picture: ${miss.reason}`);
+    this.name = "SiteShotUnavailable";
+  }
 }
 
 const NAVIGATION_TIMEOUT_MS = 20_000;
@@ -362,7 +405,8 @@ async function loadPage(page: Page, url: string): Promise<HTTPResponse | null> {
  * private address. Cookie banners are declined, or hidden when there is no
  * button to decline. A page whose stylesheets did not all load is loaded
  * once more; still broken, it is left out rather than shown unstyled. Null
- * when the page does not load.
+ * when the page does not load, or when the site shows a bot check instead of
+ * the page: that is left alone and never kept as a picture of the brand.
  */
 export async function capturePage(
   browser: Browser,
@@ -382,11 +426,19 @@ async function capture(
   url: string,
   viewport: CaptureViewport,
 ): Promise<PageCapture | null> {
-  const target = await finalUrl(url);
+  const agent = viewport.agent
+    ? `${await browser.userAgent()} ${viewport.agent}`
+    : undefined;
+  const target = await finalUrl(url, agent);
   const page = await browser.newPage();
   const abort = new AbortController();
+  const missed = (miss: CaptureMiss) => {
+    viewport.onMiss?.(miss);
+    return null;
+  };
   try {
     const { width, height, scale = 1, screens = 1 } = viewport;
+    if (agent) await page.setUserAgent({ userAgent: agent });
     await page.setViewport({ width, height, deviceScaleFactor: scale });
     // The bundler wraps named functions in `__name(...)`, which a function
     // sent into the page would not find there.
@@ -397,9 +449,16 @@ async function capture(
     });
     const load = () => loadPage(page, target);
     let response = await load();
-    if (response && (await missingStyles(page))) response = await load();
-    if (!response || response.status() >= 400 || (await missingStyles(page)))
-      return null;
+    let away = response && (await turnedAwayBy(page, response));
+    if (response && !away && (await missingStyles(page))) {
+      response = await load();
+      away = response && (await turnedAwayBy(page, response));
+    }
+    if (away) return missed(away);
+    if (!response) return missed({ reason: "no_response" });
+    if (response.status() >= 400)
+      return missed({ reason: "http_error", status: response.status() });
+    if (await missingStyles(page)) return missed({ reason: "styles_missing" });
     await declineCookies(page);
     await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
     await loadLazyImages(page);
@@ -444,7 +503,7 @@ async function capture(
       await waitForContent(page, { areaHeight: clip?.height ?? 0 });
       screenshot = await shoot();
       // Still one flat colour, the page did not draw: a video must not show it.
-      if (await isBlank(screenshot)) return null;
+      if (await isBlank(screenshot)) return missed({ reason: "blank" });
     }
     if (!clip) await scrollThrough();
     const fullPage = viewport.fullScreens
@@ -466,7 +525,7 @@ async function capture(
       ...(viewport.read ? await pageWords(page) : {}),
     };
   } catch {
-    return null;
+    return missed({ reason: "failed" });
   } finally {
     abort.abort();
     await page.close().catch(() => undefined);
@@ -567,12 +626,13 @@ async function guardRequest(
  * address would render the new page's HTML under the wrong origin and lose
  * its styles. Falls back to the address given.
  */
-export async function finalUrl(url: string): Promise<string> {
+export async function finalUrl(url: string, agent?: string): Promise<string> {
   let current = url;
   try {
     for (let hop = 0; hop < 5; hop++) {
       const response = await ssrfSafeStreamFetch(current, {
         maxResponseBytes: MAX_RESOURCE_BYTES,
+        ...(agent ? { headers: { "user-agent": agent } } : {}),
       });
       await response.body?.cancel().catch(() => undefined);
       const location = response.headers.get("location");
@@ -584,6 +644,21 @@ export async function finalUrl(url: string): Promise<string> {
     // Unreachable or not identity-encoded: the browser tries the address.
   }
   return current;
+}
+
+/** The bot check or refusal the site answered with, or null for its page. */
+async function turnedAwayBy(
+  page: Page,
+  response: HTTPResponse,
+): Promise<CaptureMiss | null> {
+  const status = response.status();
+  const by =
+    botCheckInHeaders(response.headers()) ??
+    (await page.evaluate(findBotCheck, BOT_CHECK_MAX_TEXT).catch(() => null));
+  if (by) return { reason: "bot_check", status, by };
+  return status === 403 || status === 429
+    ? { reason: "refused", status }
+    : null;
 }
 
 /** True when a stylesheet the page links did not load. */

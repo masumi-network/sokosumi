@@ -506,6 +506,23 @@ export async function listCmoBrandPictures(
     : [...pages, ...sections, ...photos, ...siteShots];
 }
 
+/**
+ * The saved brand pictures a video shows when the website cannot be captured
+ * now: real pages, sections and photos from the brand's own site, best first,
+ * people's portraits left out. A tall video takes a page's phone shot.
+ */
+export function videoFallbackPictureIds(
+  pictures: readonly CmoBrandPicture[],
+  options: { tall: boolean; limit: number },
+): string[] {
+  return pictures
+    .filter((picture) => !isCmoPeopleOrAvatarPicture({ alt: picture.alt }))
+    .map((picture) =>
+      options.tall ? (picture.phoneFileId ?? picture.fileId) : picture.fileId,
+    )
+    .slice(0, options.limit);
+}
+
 /** A video saved from the brand's site, and the stills cut from it. */
 export interface CmoBrandVideo {
   fileId: string;

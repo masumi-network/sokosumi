@@ -5495,6 +5495,8 @@
         "reference_not_sendable": "A reference image could not be sent to the image provider.",
         "invalid_vector_image": "Studio could not safely convert the generated artwork to PNG.",
         "creative_harness_failed": "Studio could not finish designing this visual.",
+        "site_blocked": "Your website turns away automatic visitors, ours included, so we could not take pictures of your product for this video. Add a few product pictures, or ask whoever runs your website to allow visits from CMOxyzBot, then try again.",
+        "no_product_pictures": "We could not take pictures of your website, and there are no product pictures to show in this video. Add a few product pictures, or check that your website opens, then try again.",
         "product_cutout_unavailable": "The original product photo must be an accessible, still PNG with a transparent background.",
         "voice_unavailable": "The voice for this video could not be made, so nothing was sent.",
         "request_not_supported": "This model, or these settings, are no longer available from the image provider.",

@@ -1,6 +1,8 @@
 import { Prisma } from "@sokosumi/database";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import * as cusoEmail from "@/lib/cuso-email/config";
+
 const {
   projectImageJobFindMany,
   projectImageJobFindFirst,
@@ -488,6 +490,41 @@ describe("listCmoCommercials", () => {
         canRetry,
         videoUrl: null,
       });
+    },
+  );
+
+  it.each([
+    ["site_blocked", "turns away automatic visitors", "CMOxyzBot"],
+    ["no_product_pictures", "could not take pictures of your website", "opens"],
+  ])(
+    "tells the owner what to do about %s, naming the inbox only while it is on",
+    async (failureReason, happened, fix) => {
+      const failed = {
+        ...weekly,
+        status: "FAILED",
+        asset: null,
+        error: "The studio's own words.",
+        failureReason,
+      };
+      projectImageJobFindMany.mockResolvedValue([failed]);
+      const config = vi.spyOn(cusoEmail, "cusoEmailConfig");
+      config.mockReturnValueOnce({
+        webhookSecret: "s",
+        fromAddress: "cuso@cmo.example",
+        inboxId: "inbox",
+      });
+
+      const [on] = await listCmoCommercials(viewer);
+      expect(on?.error).toContain(happened);
+      expect(on?.error).toContain(fix);
+      expect(on?.error).toContain("cuso@cmo.example");
+      expect(on?.error).toContain("Nothing was charged");
+
+      config.mockReturnValueOnce(null);
+      const [off] = await listCmoCommercials(viewer);
+      expect(off?.error).toContain(happened);
+      expect(off?.error).not.toContain("Email");
+      config.mockRestore();
     },
   );
 
