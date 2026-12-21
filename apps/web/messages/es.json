@@ -6473,7 +6473,8 @@
           "sokoBotNav": "Soko Bot",
           "agentsNav": "Agentes",
           "omi": "Omi",
-          "beta": "Beta"
+          "beta": "Beta",
+          "mailboxes": "Buzones"
         },
         "SeatRequired": {
           "title": "Se requiere un Seat asignado",
@@ -18557,6 +18558,33 @@
         "syncFailed": "No se pudieron sincronizar las conversaciones de Omi",
         "summaryRefreshed": "Resumen del día actualizado",
         "summaryFailed": "No se pudo actualizar el resumen del día"
+      }
+    },
+    "Mailboxes": {
+      "title": "Buzones",
+      "empty": "No estás en la lista de ningún buzón de este espacio de trabajo.",
+      "noAccess": "No estás en la lista",
+      "access": {
+        "read": "Lectura",
+        "reply": "Lectura y respuesta"
+      },
+      "threadsEmpty": "Aún no hay correo.",
+      "olderThreads": "Conversaciones anteriores",
+      "newestThreads": "Conversaciones recientes",
+      "backToMailboxes": "Todos los buzones",
+      "backToThreads": "Todas las conversaciones",
+      "automated": "Correo automático ({count})",
+      "emailCount": "{count, plural, one {# correo} other {# correos}}",
+      "noSubject": "(sin asunto)",
+      "from": "De",
+      "replyTo": "Las respuestas van a",
+      "received": "Recibido",
+      "noText": "Este correo no tiene texto sin formato.",
+      "senderCheck": {
+        "verified": "Remitente verificado",
+        "mismatch": "Firmado por otra dirección",
+        "unverified": "Remitente no verificado",
+        "unchecked": "Remitente no comprobado"
       }
     }
   },

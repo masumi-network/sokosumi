@@ -1,0 +1,74 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { getTranslations } from "next-intl/server";
+import {
+  HOLDER_CLASS,
+  HOLDER_ITEM_CLASS,
+  HOLDER_ITEM_HOVER_CLASS,
+} from "@/components/ui/holder-surface";
+import { mailboxService } from "@/lib/services/mailbox.service";
+import { cn } from "@/lib/utils";
+
+// Wait for the gate and the roster before rendering (ADR 0098).
+export const instant = false;
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("App.Mailboxes");
+  return { title: t("title") };
+}
+
+export default async function MailboxesPage() {
+  const [enabled, list, t] = await Promise.all([
+    mailboxService.isEnabled(),
+    mailboxService.list(),
+    getTranslations("App.Mailboxes"),
+  ]);
+  if (!enabled || !list) notFound();
+
+  return (
+    <>
+      <h1 className="text-2xl font-light tracking-tight">{t("title")}</h1>
+      {list.mailboxes.length === 0 ? (
+        <p className="text-muted-foreground text-sm">{t("empty")}</p>
+      ) : (
+        <ul className={cn(HOLDER_CLASS, "flex flex-col gap-2")}>
+          {list.mailboxes.map((mailbox) => {
+            const body = (
+              <>
+                <span className="min-w-0 truncate font-medium">
+                  {mailbox.displayName}
+                </span>
+                <span className="text-muted-foreground min-w-0 truncate text-sm">
+                  {mailbox.address}
+                </span>
+                <span className="text-muted-foreground text-xs">
+                  {mailbox.access
+                    ? t(`access.${mailbox.access}`)
+                    : t("noAccess")}
+                </span>
+              </>
+            );
+            return (
+              <li key={mailbox.id} className={HOLDER_ITEM_CLASS}>
+                {mailbox.access ? (
+                  <Link
+                    href={`/mailboxes/${mailbox.id}`}
+                    className={cn(
+                      HOLDER_ITEM_HOVER_CLASS,
+                      "flex flex-col gap-0.5 rounded-lg p-4",
+                    )}
+                  >
+                    {body}
+                  </Link>
+                ) : (
+                  <div className="flex flex-col gap-0.5 p-4">{body}</div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </>
+  );
+}

@@ -6473,7 +6473,8 @@
           "sokoBotNav": "Soko Bot",
           "agentsNav": "Agents",
           "omi": "Omi",
-          "beta": "Beta"
+          "beta": "Beta",
+          "mailboxes": "Mailboxes"
         },
         "SeatRequired": {
           "title": "Assigned seat required",
@@ -18557,6 +18558,33 @@
         "syncFailed": "Failed to sync Omi conversations",
         "summaryRefreshed": "Summary of the day refreshed",
         "summaryFailed": "Failed to refresh summary of the day"
+      }
+    },
+    "Mailboxes": {
+      "title": "Mailboxes",
+      "empty": "You are not on any Mailbox roster in this workspace.",
+      "noAccess": "Not on the roster",
+      "access": {
+        "read": "Read",
+        "reply": "Read and reply"
+      },
+      "threadsEmpty": "No mail yet.",
+      "olderThreads": "Older threads",
+      "newestThreads": "Newest threads",
+      "backToMailboxes": "All Mailboxes",
+      "backToThreads": "All threads",
+      "automated": "Automated mail ({count})",
+      "emailCount": "{count, plural, one {# email} other {# emails}}",
+      "noSubject": "(no subject)",
+      "from": "From",
+      "replyTo": "Replies go to",
+      "received": "Received",
+      "noText": "This email has no plain text.",
+      "senderCheck": {
+        "verified": "Verified sender",
+        "mismatch": "Signed by another address",
+        "unverified": "Sender not verified",
+        "unchecked": "Sender not checked"
       }
     }
   },

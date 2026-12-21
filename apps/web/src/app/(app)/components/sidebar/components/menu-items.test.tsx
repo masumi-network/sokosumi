@@ -74,6 +74,7 @@ function renderMenu(
   newsletterEnabled = false,
   companyManage = false,
   omiBetaEnabled = false,
+  mailboxesEnabled = false,
 ) {
   sidebarIsMobile = isMobile;
   return render(
@@ -83,6 +84,7 @@ function renderMenu(
           newsletterEnabled={newsletterEnabled}
           companyManage={companyManage}
           omiBetaEnabled={omiBetaEnabled}
+          mailboxesEnabled={mailboxesEnabled}
         />
       </OrganizationSeatContext>
     </TestQueryProvider>,
@@ -429,6 +431,19 @@ describe("MenuItems groups", () => {
     renderMenu(true, false, false, false, true);
     const omiLink = screen.getByRole("link", { name: /omi.*beta/i });
     expect(omiLink).toHaveAttribute("href", "/omi");
+  });
+
+  // Closed by default (ADR 0098): only Core's availability shows the row.
+  it("shows the Mailboxes row only when Mailboxes are enabled", () => {
+    const { unmount } = renderMenu(true, false);
+    expect(screen.queryByRole("link", { name: /mailboxes/i })).toBeNull();
+    unmount();
+
+    renderMenu(true, false, false, false, false, true);
+    expect(screen.getByRole("link", { name: /mailboxes/i })).toHaveAttribute(
+      "href",
+      "/mailboxes",
+    );
   });
 
   // The phone keeps Home on the Sokosumi icon in its top bar.
