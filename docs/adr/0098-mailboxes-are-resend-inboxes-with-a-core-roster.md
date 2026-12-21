@@ -30,4 +30,6 @@ A Mailbox is a shared team address on `cmo.xyz`. Each one is its own Resend Inbo
 - A thread id is shared by every inbox a message reached, so a Mailbox thread is always the pair (inbox, thread).
 - Resend's reply goes to the original `Reply-To`, so inbound mail decides who a reply reaches; the reply is bound to the recipients the person saw.
 - Deleting a Resend inbox does not delete its received mail, and Resend documents no retention for it: closing a Mailbox removes the mail from Sokosumi, not from Resend (spec Q4).
+- The sender check is shown per email in the thread view only; the thread list carries a thread-wide caution, no verified badge.
+- An overlapping webhook delivery is answered 200 and a running claim lapses after 5 minutes, so an attempt that dies after its 200 leaves an email unchecked with no healing sync; it still shows from Resend.
 - Resend's thread grouping, which is undocumented, now decides the threads of every Mailbox as well as Cuso's.
