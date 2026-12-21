@@ -1,11 +1,5 @@
 import type { QueryIntent } from "@sokosumi/utils";
 
-export {
-  domainNames,
-  type QueryIntent,
-  searchQueryIntent,
-} from "@sokosumi/utils";
-
 export const intentPriority = (intent: QueryIntent) =>
   ({
     alternatives: 3,

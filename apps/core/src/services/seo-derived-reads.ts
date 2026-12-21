@@ -1,16 +1,12 @@
 import { z } from "@hono/zod-openapi";
 import type { Prisma, ProjectSeoObservation } from "@sokosumi/database";
-
+import { domainNames, searchQueryIntent } from "@sokosumi/utils";
 import prisma from "@/lib/db/prisma";
 import {
   adaptSearchOpportunity,
   type SeoSearchOpportunity,
 } from "@/lib/seo/search-opportunities";
-import {
-  domainNames,
-  intentPriority,
-  searchQueryIntent,
-} from "@/lib/seo/search-query-intent";
+import { intentPriority } from "@/lib/seo/search-query-intent";
 import {
   INDEX_INSPECTION_FEED,
   SEARCH_CONSOLE_FEED,

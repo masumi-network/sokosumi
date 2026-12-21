@@ -1,19 +1,16 @@
 import { createHash } from "node:crypto";
 
 import type { z } from "@hono/zod-openapi";
-
+import {
+  domainNames,
+  type QueryIntent,
+  searchQueryIntent,
+} from "@sokosumi/utils";
 import type {
   ProjectSeoWorkspace,
   seoSearchQueryRowSchema,
 } from "@/schemas/project-seo.schema";
-
-import {
-  comparisonAdvice,
-  domainNames,
-  intentPriority,
-  type QueryIntent,
-  searchQueryIntent,
-} from "./search-query-intent";
+import { comparisonAdvice, intentPriority } from "./search-query-intent";
 
 type SearchRow = z.infer<typeof seoSearchQueryRowSchema>;
 export type SeoSearchOpportunity = Omit<
@@ -141,7 +138,7 @@ export function adaptSearchOpportunity<T extends SeoSearchOpportunity>(
   };
 }
 
-/** Match only whole words of a known site name. "Tales of Us pricing" is not a rival comparison. */
+/** Match only whole words of a known site name. "Acme pricing" is not a rival comparison. */
 export function ownProductSearch(
   query: string,
   pageUrl: string,

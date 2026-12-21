@@ -1,3 +1,4 @@
+import { domainNames, searchQueryIntent } from "@sokosumi/utils";
 import prisma from "@/lib/db/prisma";
 import { auditDiscoveryResult } from "@/lib/seo/audit-discovery-actions";
 import { withinSearchConsoleRetention } from "@/lib/seo/native-statistics";
@@ -5,11 +6,7 @@ import {
   ownProductSearch,
   searchOpportunities,
 } from "@/lib/seo/search-opportunities";
-import {
-  comparisonAdvice,
-  domainNames,
-  searchQueryIntent,
-} from "@/lib/seo/search-query-intent";
+import { comparisonAdvice } from "@/lib/seo/search-query-intent";
 import type { SeoActor } from "@/schemas/project-seo.schema";
 import {
   type NativeSeoMetrics,

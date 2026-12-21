@@ -267,7 +267,7 @@ it("keeps the original discovery evidence but removes old advice to target anoth
     query: {
       ...metrics,
       pageUrl,
-      query: "thetalesofyou.com",
+      query: "otherbrand.example",
       ctr: 0,
       averagePosition: 9,
     },
