@@ -869,16 +869,16 @@ describe("cmo-short-video-harness.service", () => {
     expect(result.closing).toBe("card");
   });
 
-  it("tells the model why its tool call was invalid", async () => {
+  it("tells the model why its tool call was invalid or threw", async () => {
     const { input } = await shortVideoFixture();
     let state = "";
     agentGenerateMock.mockImplementationOnce(async (cfg) => {
       await cfg.prepareStep({ stepNumber: 0, steps: [] });
       cfg.onStepEnd({
-        toolCalls: [
+        content: [
           {
+            type: "tool-error",
             toolName: "render_short_video",
-            invalid: true,
             error: new Error("beats.2.durationSec: expected number"),
           },
         ],

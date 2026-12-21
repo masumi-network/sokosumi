@@ -1092,7 +1092,6 @@ async function runShortVideoWithRenderer(
   let scriptFindings: MechanicalFinding[] = [];
   let scriptDrafts = 0;
   let rendersCount = 0;
-  let renderFailures = 0;
   let inspected = false;
   let lastRender: ShortVideoCut | null = null;
   const reviewsByCut = new Map<string, CutReviews>();
@@ -1874,10 +1873,6 @@ async function runShortVideoWithRenderer(
           return result;
         } catch (error) {
           if (error instanceof CreativeHarnessBudgetError) throw error;
-          renderFailures += 1;
-          if (renderFailures >= 2) {
-            throw error;
-          }
           return fail(
             error instanceof Error
               ? error.message
@@ -2348,10 +2343,14 @@ async function runShortVideoWithRenderer(
       };
     },
     onStepEnd: (stepResult) => {
-      const invalid = stepResult.toolCalls?.find((call) => call.invalid);
-      // The error quotes the whole answer first and says what is wrong last.
-      if (invalid)
-        fail(`${invalid.toolName}: ${String(invalid.error).slice(-300)}`);
+      // An invalid call and a tool that throws both end up here, not in the
+      // tool's own answer. The error quotes the whole call first and says what
+      // is wrong last.
+      const failed = stepResult.content?.find(
+        (part) => part.type === "tool-error",
+      );
+      if (failed)
+        fail(`${failed.toolName}: ${String(failed.error).slice(-300)}`);
       timeline.push(
         `${(stepResult.toolCalls ?? []).map((call) => call.toolName).join("+") || "text"} ${Math.round((performance.now() - stepStartedAt) / 1000)}s`,
       );
