@@ -55,6 +55,7 @@ import {
   PIECE_HARNESS_INSTRUCTIONS,
   PIECE_HARNESS_PRESCREEN_MODEL_ID,
   pieceHarnessOutcomeSchema,
+  posterAuditProblem,
   runPieceHarness,
   runTextPieceHarness,
   studioPosterPromptSuffix,
@@ -115,6 +116,41 @@ function toolCall(toolName: string, input: Record<string, unknown>) {
     providerMetadata: { gateway: { cost: "0.002" } },
   };
 }
+
+const CLEAN_POSTER = {
+  text: "matches",
+  people: "none",
+  personNamed: false,
+  frame: "clean",
+  subject: "fits",
+  problem: "none",
+} as const;
+
+describe("posterAuditProblem", () => {
+  const seen = (over: Partial<Parameters<typeof posterAuditProblem>[0]>) =>
+    posterAuditProblem({ ...CLEAN_POSTER, ...over }, false);
+
+  it("lets anonymous people pass only when the brief or caption names a person", () => {
+    expect(seen({ people: "anonymous", personNamed: true })).toBeNull();
+    expect(seen({ people: "anonymous" })).toContain("neither the brief");
+    expect(
+      posterAuditProblem({ ...CLEAN_POSTER, people: "anonymous" }, true),
+    ).toBeNull();
+    expect(seen({ people: "public_figure", personNamed: true })).toContain(
+      "well-known",
+    );
+  });
+
+  it("ignores a complaint when every reported fact is fine", () => {
+    expect(seen({ problem: "The telephone is hard to see." })).toBeNull();
+  });
+
+  it("refuses broken text, a broken frame and another subject", () => {
+    expect(seen({ text: "broken" })).toContain("text");
+    expect(seen({ frame: "broken" })).toContain("frame");
+    expect(seen({ subject: "other" })).toContain("something else");
+  });
+});
 
 function textAnswer(value: unknown) {
   return {
@@ -858,10 +894,7 @@ describe("cmo-piece-harness.service", () => {
       const steps = script([
         toolCall("draft_copy", COPY),
         posterCall,
-        textAnswer({
-          ok: true,
-          reason: "Text matches and the frame is clean.",
-        }),
+        textAnswer(CLEAN_POSTER),
         toolCall("inspect_visual", { render: "a.png" }),
         ...htmlOptionB,
         toolCall("finalize_piece", {
@@ -954,10 +987,7 @@ describe("cmo-piece-harness.service", () => {
           visibleText: COPY.headline,
           review: "Single-shot sculptural editorial poster",
         }),
-        textAnswer({
-          ok: true,
-          reason: "Clean integrated display text, no seams or unwanted faces.",
-        }),
+        textAnswer(CLEAN_POSTER),
         toolCall("inspect_visual", { render: "a.png" }),
         toolCall("finalize_piece", {
           render: "a.png",
@@ -1015,7 +1045,7 @@ describe("cmo-piece-harness.service", () => {
             visibleText: COPY.headline,
             review: "An alternative angle",
           }),
-          textAnswer({ ok: true, reason: "Clear." }),
+          textAnswer(CLEAN_POSTER),
           toolCall("inspect_visual", { render: "a.png" }),
           toolCall("finalize_piece", {
             render: "a.png",
@@ -1070,7 +1100,11 @@ describe("cmo-piece-harness.service", () => {
       const steps = script([
         toolCall("draft_copy", COPY),
         posterCall,
-        textAnswer({ ok: false, reason: "The headline is misspelled." }),
+        textAnswer({
+          ...CLEAN_POSTER,
+          text: "broken",
+          problem: "The headline is misspelled.",
+        }),
         toolCall("inspect_visual", { render: "a.png" }),
         ...htmlOptionB,
         toolCall("finalize_piece", {
@@ -1092,7 +1126,7 @@ describe("cmo-piece-harness.service", () => {
       });
 
       expect(steps[3]?.text).toContain(
-        "The Content Studio poster failed its audit: The headline is misspelled.",
+        "The Content Studio poster failed its audit: The text is broken: The headline is misspelled.",
       );
       expect(steps[7]?.text).toContain("Not final yet");
       expect(result.frames[0]?.png.equals(optionB)).toBe(true);
@@ -1907,6 +1941,14 @@ describe("runTextPieceHarness", () => {
     doGenerateMock.mockReset();
     doGenerateMock
       .mockResolvedValueOnce(toolCall("draft_copy", COPY))
+      .mockResolvedValueOnce(
+        toolCall("render_html", {
+          name: "a.png",
+          archetype: "swiss_editorial_poster",
+          html: "<script></script>",
+          review: "Option",
+        }),
+      )
       .mockRejectedValueOnce(new DOMException("Timed out", "TimeoutError"));
 
     const error = await runPieceHarness({
@@ -1917,7 +1959,9 @@ describe("runTextPieceHarness", () => {
       height: HEIGHT,
       verifiedFacts: FACTS,
       allowPhoto: false,
-      renderer: renderer({}),
+      renderer: renderer({
+        render: vi.fn().mockRejectedValue(new Error("Forbidden tag <script")),
+      }),
     }).catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(CreativeHarnessRunError);
@@ -1926,6 +1970,7 @@ describe("runTextPieceHarness", () => {
       inspected: false,
       timeline: [
         expect.stringMatching(/^draft_copy \d+s$/),
+        expect.stringMatching(/^render_html \d+s: Forbidden tag <script$/),
         expect.stringMatching(/^in step \d+s$/),
       ],
     });
