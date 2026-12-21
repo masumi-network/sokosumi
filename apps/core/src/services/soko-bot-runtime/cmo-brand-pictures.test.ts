@@ -142,6 +142,17 @@ describe("executeCmoBrandPicturesTool", () => {
     });
   });
 
+  it("asks for a dark logo only while there is none, and names one that stays", async () => {
+    const white = { fileId: "logo-1", lightOnly: true, solidBackground: false };
+    mocks.setLogo.mockResolvedValue({ ...white, otherKept: false });
+    const alone = await run({ action: "set_logo", fileId: FILE_ID });
+    expect(alone.note).toContain("Ask for a dark version");
+    mocks.setLogo.mockResolvedValue({ ...white, otherKept: true });
+    const beside = await run({ action: "set_logo", fileId: FILE_ID });
+    expect(beside.note).not.toContain("Ask for a dark version");
+    expect(beside.note).toContain("light backgrounds stays in use");
+  });
+
   it("hands a refused change back in words", async () => {
     mocks.setLogo.mockRejectedValue(new CmoBrandPictureError("Not a logo."));
     const error = await run({ action: "set_logo", fileId: FILE_ID }).catch(

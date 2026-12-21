@@ -133,6 +133,45 @@ it("puts pictures back with the reason when one is refused, and sends nothing", 
   expect(alert()).toContain("Too large.");
 });
 
+it("holds a message back while put-back pictures make it more than four", async () => {
+  let fail: (reason: Error) => void = () => undefined;
+  const sendMessage = vi
+    .fn(async (): Promise<null> => null)
+    .mockImplementationOnce(
+      () =>
+        new Promise<null>((_, reject) => {
+          fail = reject;
+        }),
+    );
+  render({
+    uploadChatPicture: async (name) => ({
+      picture: { name, url: URL_1 },
+      error: null,
+    }),
+    sendMessage,
+  });
+  pick(...Array.from({ length: 4 }, (_, i) => picture(`${i}.png`)));
+  await send();
+  pick(picture("late.png"));
+  await act(async () => fail(new Error("offline")));
+  // None is dropped without a word, and none goes out that Cuso cannot see.
+  expect(previews()).toBe(5);
+  expect(alert()).toContain("Remove some to send");
+  act(() => {
+    host
+      .querySelector("form.composer")
+      ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  expect(sendMessage).toHaveBeenCalledTimes(1);
+  act(() =>
+    host
+      .querySelector<HTMLButtonElement>('[aria-label="Remove late.png"]')
+      ?.click(),
+  );
+  await send();
+  expect(sendMessage).toHaveBeenCalledTimes(2);
+});
+
 it("does not upload a picture again when only the message failed", async () => {
   const uploadChatPicture = vi.fn(async () => ({
     picture: { name: "team.png", url: URL_1 },

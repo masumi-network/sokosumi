@@ -37,7 +37,7 @@ import { AGENT_NAME } from "../../lib/agent";
 import { isSocialProvider } from "../../lib/calendar";
 import { changeIdeas } from "../../lib/change-ideas";
 import type { CusoMessage } from "../../lib/chat-messages";
-import { pictureMarkdown } from "../../lib/chat-pictures";
+import { MAX_CHAT_PICTURES, pictureMarkdown } from "../../lib/chat-pictures";
 import {
   CHAT_WORK_NOUN,
   type ChatTable,
@@ -992,6 +992,7 @@ export function CmoApp({
     const content = draft.trim();
     // Enter waits for the last message like the disabled Send button does.
     if ((!content && picked.length === 0) || sendingNow.current) return;
+    if (composerPictures.tooMany) return;
     const pictures = composerPictures.take();
     setChatTarget(null);
     setDraft("");
@@ -1693,6 +1694,11 @@ export function CmoApp({
                   {composerPictures.error}
                 </p>
               ) : null}
+              {composerPictures.tooMany ? (
+                <p className="note" role="alert">
+                  {`You can send up to ${MAX_CHAT_PICTURES} pictures at once. Remove some to send.`}
+                </p>
+              ) : null}
               <form className="composer" onSubmit={send}>
                 <PickedPictures
                   pictures={picked}
@@ -1737,7 +1743,11 @@ export function CmoApp({
                     type="submit"
                     className="send"
                     aria-label="Send"
-                    disabled={sending || (!draft.trim() && picked.length === 0)}
+                    disabled={
+                      sending ||
+                      composerPictures.tooMany ||
+                      (!draft.trim() && picked.length === 0)
+                    }
                   >
                     <ArrowUp size={16} aria-hidden="true" />
                   </button>

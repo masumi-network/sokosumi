@@ -92,7 +92,7 @@ export async function executeCmoBrandPicturesTool(
           fileId: request.fileId,
           note: fromOwner
             ? "New posts and videos no longer use it."
-            : "New posts and videos no longer use it. It came from the website: if the site still shows it under another name, it can come back when the site is read again.",
+            : "New posts and videos no longer use it. It came from the website: if the site still shows it, it can come back when the site is read again.",
         };
       }
       case "set_logo": {
@@ -107,9 +107,14 @@ export async function executeCmoBrandPicturesTool(
                   "The logo has a solid background, so it can show as a box on a picture. A PNG with a transparent background looks better.",
                 ]
               : []),
-            ...(logo.lightOnly
+            ...(logo.lightOnly && !logo.otherKept
               ? [
                   "It is a white logo, so it is used on dark backgrounds only. Ask for a dark version for light ones.",
+                ]
+              : []),
+            ...(logo.otherKept
+              ? [
+                  `The logo the owner gave before for ${logo.lightOnly ? "light" : "dark"} backgrounds stays in use there. If it is out of date, use clear_logo, then set this one again.`,
                 ]
               : []),
           ].join(" "),

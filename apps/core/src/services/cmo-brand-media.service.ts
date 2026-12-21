@@ -395,12 +395,13 @@ export async function cmoBrandPictureFileIds(
     .map((file) => file.fileId);
 }
 
-/** The owner's logo files on the Project. */
+/** The owner's logo files on the Project: all, or one version's (`CMO_OWNER_LOGO_FILES`). */
 export async function cmoOwnerLogoFileIds(
   projectId: string,
+  prefix: string = CMO_OWNER_FILE_PREFIX,
 ): Promise<string[]> {
   return (await listResearchFiles(projectId, "Logo/"))
-    .filter((file) => file.folder === "Logo" && isOwnerPicture(file))
+    .filter((file) => file.folder === "Logo" && file.name.startsWith(prefix))
     .map((file) => file.fileId);
 }
 
@@ -1408,13 +1409,16 @@ async function inBatches<T, R>(
   return results;
 }
 
+/** The slug of words without a Latin letter or digit. */
+const NO_SLUG = "page";
+
 export function cmoFileSlug(text: string): string {
   return (
     text
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "")
-      .slice(0, 60) || "page"
+      .slice(0, 60) || NO_SLUG
   );
 }
 
@@ -2071,8 +2075,16 @@ export async function captureCmoBrandMedia(sokoBotId: string): Promise<void> {
     );
     step = "save pictures";
     const removed = await removedPictureWords(cuso.projectId);
+    const slugs = media.pictures.map(({ image }) =>
+      image.alt.trim() ? cmoFileSlug(image.alt) : NO_SLUG,
+    );
+    // Words several pictures share, or that did not survive as a slug, cannot
+    // tell which one the owner had taken out: such a picture may come back.
+    const namesOne = (slug: string) =>
+      slug !== NO_SLUG && slugs.indexOf(slug) === slugs.lastIndexOf(slug);
     for (const [index, { image, body }] of media.pictures.entries()) {
-      if (image.alt.trim() && removed.has(cmoFileSlug(image.alt))) continue;
+      const words = slugs[index] ?? NO_SLUG;
+      if (removed.has(words) && namesOne(words)) continue;
       const slot = String(index + 1).padStart(2, "0");
       // The alt text names the picture, so Cuso finds a product's photo.
       const filename = image.alt.trim()

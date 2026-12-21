@@ -167,6 +167,7 @@ vi.mock("@/lib/site-capture", () => ({
 }));
 
 import {
+  CMO_OWNER_LOGO_FILES,
   captureCmoBrandMedia,
   captureCmoHomepage,
   cmoBrandMedia,
@@ -457,6 +458,50 @@ describe("captureCmoBrandMedia", () => {
     ]);
     await captureCmoBrandMedia("bot-1");
     expect(pictures()).not.toContain(removed);
+  });
+
+  it.each([
+    {
+      why: "whose words leave no slug",
+      alts: ["青い瓶", "赤い靴", "工房"],
+      removed: "01-page.jpg",
+      saved: ["01-page.jpg", "02-page.jpg", "03-page.jpg"],
+    },
+    {
+      why: "that share one name",
+      alts: ["Acme", "Acme", "Blue bottle"],
+      removed: "01-acme.jpg",
+      saved: ["01-acme.jpg", "02-acme.jpg", "03-blue-bottle.jpg"],
+    },
+    {
+      why: "beside the one taken out",
+      alts: ["Red sneaker", "Acme", "Blue bottle"],
+      removed: "02-red-sneaker.jpg",
+      saved: ["02-acme.jpg", "03-blue-bottle.jpg"],
+    },
+  ])("keeps the site's pictures $why", async ({ alts, removed, saved }) => {
+    site.imagesForUrl.fn = (url) =>
+      url === "https://acme.io/"
+        ? alts.map((alt, index) => ({
+            url: `https://acme.io/${index}.jpg`,
+            width: 1200,
+            height: 900,
+            alt,
+          }))
+        : [];
+    onTestFinished(() => {
+      site.imagesForUrl.fn = null;
+    });
+    db.fileProjectLink.findMany.mockResolvedValue([
+      { resource: { sourceId: `${ORG}/Pictures/${removed}` } },
+    ]);
+    await captureCmoBrandMedia("bot-1");
+    expect(
+      files.put.mock.calls
+        .map(([pathname]) => pathname as string)
+        .filter((pathname) => pathname.includes("/Pictures/"))
+        .map((pathname) => pathname.split("/").at(-1)),
+    ).toEqual(saved);
   });
 
   it("keeps no phone shot of a page that drew nothing", async () => {
@@ -1232,6 +1277,9 @@ describe("the Project's brand research", () => {
       darkFileId: null,
     });
     expect(await cmoOwnerLogoFileIds("project-1")).toEqual(["o-logo"]);
+    expect(
+      await cmoOwnerLogoFileIds("project-1", CMO_OWNER_LOGO_FILES.srcDark),
+    ).toEqual([]);
     expect((await listCmoChangeablePictures("project-1")).logo).toEqual({
       fileId: "o-logo",
       fromOwner: true,

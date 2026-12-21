@@ -107,6 +107,45 @@ async function unlinkAll(
 }
 
 /**
+ * Takes a brand picture off the Project. Older captures' files of its slot go
+ * without a trace: only the chosen one counts as taken out by the owner, so
+ * the next read of the site leaves out that picture and no other.
+ */
+async function takeOut(
+  drive: CusoDrive,
+  chosenId: string,
+  slotFileIds: readonly string[],
+): Promise<void> {
+  await prisma.fileProjectLink.deleteMany({
+    where: {
+      projectId: drive.projectId,
+      resourceId: { in: slotFileIds.filter((id) => id !== chosenId) },
+    },
+  });
+  await unlinkAll(drive, [chosenId]);
+}
+
+/**
+ * Saves a file and returns its id once it is confirmed on the Project, else
+ * null: the save itself does not fail when only the Project link does.
+ */
+async function saveOnProject(
+  ...save: Parameters<typeof saveCusoProjectFile>
+): Promise<string | null> {
+  const fileId = await saveCusoProjectFile(...save);
+  if (!fileId) return null;
+  const link = await prisma.fileProjectLink.findFirst({
+    where: {
+      projectId: save[0].projectId,
+      resourceId: fileId,
+      state: FileMetadataState.CONFIRMED,
+    },
+    select: { id: true },
+  });
+  return link ? fileId : null;
+}
+
+/**
  * Keeps a picture of the Project as a brand picture: a JPEG (Instagram takes
  * nothing else) named by what it shows. Saving a brand picture the owner gave
  * before only changes its description.
@@ -157,7 +196,7 @@ export async function saveCmoBrandPicture(
     .flatten({ background: "#ffffff" })
     .jpeg({ quality: 90 })
     .toBuffer();
-  const fileId = await saveCusoProjectFile(
+  const fileId = await saveOnProject(
     drive,
     { pathname, filename: `${description}.jpg` },
     body,
@@ -167,10 +206,9 @@ export async function saveCmoBrandPicture(
     throw new CmoBrandPictureError(
       "The picture could not be saved. Try again.",
     );
-  await unlinkAll(
-    drive,
-    replaces.filter((id) => id !== fileId),
-  );
+  // Replacing the brand picture made from this same file rewrote it in place.
+  if (input.replacesFileId && replaces.length > 0 && !replaces.includes(fileId))
+    await takeOut(drive, input.replacesFileId, replaces);
   return { fileId, description, replaced: replaces.length > 0 };
 }
 
@@ -188,18 +226,28 @@ export async function removeCmoBrandPicture(
       "That is not one of the brand pictures. Use action list to see them.",
     );
   const { pictures } = await listCmoChangeablePictures(cuso.projectId);
-  await unlinkAll(await driveOf(cuso), fileIds);
+  await takeOut(await driveOf(cuso), fileId, fileIds);
   return {
     fromOwner:
       pictures.find((picture) => picture.fileId === fileId)?.fromOwner ?? false,
   };
 }
 
-/** Uses a picture of the Project as the brand's logo, in place of the site's. */
+/**
+ * Uses a picture of the Project as the brand's logo, in place of the site's.
+ * A white logo and one for light backgrounds stand side by side: a new one
+ * takes the place of the owner's earlier logo of its own kind only.
+ */
 export async function setCmoOwnerLogo(
   cuso: BrandOwner,
   fileId: string,
-): Promise<{ fileId: string; lightOnly: boolean; solidBackground: boolean }> {
+): Promise<{
+  fileId: string;
+  lightOnly: boolean;
+  solidBackground: boolean;
+  /** The owner's logo for the other kind of background is still in use. */
+  otherKept: boolean;
+}> {
   const { bytes, sourceId } = await projectPicture(cuso.projectId, fileId);
   if (
     isCmoOwnerBrandFile(driveOwnerOf(sourceId)?.path ?? "") &&
@@ -215,11 +263,13 @@ export async function setCmoOwnerLogo(
   const light = await lightOnly(png);
   const { default: sharp } = await import("sharp");
   const { isOpaque } = await sharp(png).stats();
-  const saved = await saveCusoProjectFile(
+  const { src, srcDark } = CMO_OWNER_LOGO_FILES;
+  const [prefix, otherPrefix] = light ? [srcDark, src] : [src, srcDark];
+  const saved = await saveOnProject(
     drive,
     {
       folder: CMO_BRAND_LOGO_FOLDER,
-      filename: `${light ? CMO_OWNER_LOGO_FILES.srcDark : CMO_OWNER_LOGO_FILES.src}${ownerFileKey(fileId)}.png`,
+      filename: `${prefix}${ownerFileKey(fileId)}.png`,
     },
     png,
     "image/png",
@@ -228,9 +278,17 @@ export async function setCmoOwnerLogo(
     throw new CmoBrandPictureError("The logo could not be saved. Try again.");
   await unlinkAll(
     drive,
-    (await cmoOwnerLogoFileIds(cuso.projectId)).filter((id) => id !== saved),
+    (await cmoOwnerLogoFileIds(cuso.projectId, prefix)).filter(
+      (id) => id !== saved,
+    ),
   );
-  return { fileId: saved, lightOnly: light, solidBackground: isOpaque };
+  const others = await cmoOwnerLogoFileIds(cuso.projectId, otherPrefix);
+  return {
+    fileId: saved,
+    lightOnly: light,
+    solidBackground: isOpaque,
+    otherKept: others.length > 0,
+  };
 }
 
 /** Goes back to the website's logo. False when the owner gave none. */

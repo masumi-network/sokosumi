@@ -1,7 +1,9 @@
 import sharp, { type Color } from "sharp";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const db = vi.hoisted(() => ({ fileProjectLink: { findFirst: vi.fn() } }));
+const db = vi.hoisted(() => ({
+  fileProjectLink: { findFirst: vi.fn(), deleteMany: vi.fn() },
+}));
 const mocks = vi.hoisted(() => ({
   read: vi.fn(),
   save: vi.fn(),
@@ -79,6 +81,22 @@ beforeEach(async () => {
   mocks.logoFileIds.mockResolvedValue([]);
 });
 
+/** The source is a picture of the Project; the file saved from it is not on it. */
+function linkOfSavedFileFails() {
+  db.fileProjectLink.findFirst.mockImplementation(
+    async ({ where }: { where: { resourceId?: string } }) =>
+      where.resourceId
+        ? null
+        : { resource: { sourceId: `${ORG}/Chat pictures/desk-x7Yq.png` } },
+  );
+}
+
+/** Files whose Project link went without counting as taken out by the owner. */
+const droppedLinks = () =>
+  db.fileProjectLink.deleteMany.mock.calls.map(
+    ([{ where }]) => where.resourceId.in,
+  );
+
 describe("saveCmoBrandPicture", () => {
   it("saves a JPEG under an owner name, described in any language", async () => {
     await saveCmoBrandPicture(cuso, {
@@ -112,7 +130,22 @@ describe("saveCmoBrandPicture", () => {
       replacesFileId: "old-1",
     });
     expect(result.replaced).toBe(true);
-    expect(order).toEqual(["save", "old-1", "old-1-earlier"]);
+    expect(order).toEqual(["save", "old-1"]);
+    expect(droppedLinks()).toEqual([["old-1-earlier"]]);
+  });
+
+  it("keeps the old picture when the new one is not on the Project", async () => {
+    mocks.pictureFileIds.mockResolvedValue(["old-1", "old-1-earlier"]);
+    linkOfSavedFileFails();
+    await expect(
+      saveCmoBrandPicture(cuso, {
+        fileId: "sent-1",
+        description: "Blue bottle",
+        replacesFileId: "old-1",
+      }),
+    ).rejects.toThrow("could not be saved");
+    expect(mocks.unlink).not.toHaveBeenCalled();
+    expect(droppedLinks()).toEqual([]);
   });
 
   it("refuses a file that is no picture of this Project", async () => {
@@ -182,6 +215,15 @@ describe("removeCmoBrandPicture", () => {
     expect(mocks.unlink).not.toHaveBeenCalled();
   });
 
+  it("counts only the chosen picture as taken out, not an older one of its slot", async () => {
+    mocks.pictureFileIds.mockResolvedValue(["blue", "red-earlier"]);
+    await removeCmoBrandPicture(cuso, "blue");
+    expect(mocks.unlink.mock.calls.map(([, id]) => id)).toEqual(["blue"]);
+    expect(db.fileProjectLink.deleteMany).toHaveBeenCalledWith({
+      where: { projectId: "project-1", resourceId: { in: ["red-earlier"] } },
+    });
+  });
+
   it("says when a file could not be taken out", async () => {
     mocks.pictureFileIds.mockResolvedValue(["old-1"]);
     mocks.unlink.mockResolvedValue(false);
@@ -192,8 +234,10 @@ describe("removeCmoBrandPicture", () => {
 });
 
 describe("the owner's logo", () => {
-  it("saves a dark logo as the main one and drops the one before", async () => {
-    mocks.logoFileIds.mockResolvedValue(["saved-1", "logo-before"]);
+  it("saves a dark logo as the main one, drops the one before and keeps the white one", async () => {
+    mocks.logoFileIds.mockImplementation(async (_project, prefix) =>
+      prefix === "owner-logo-main-" ? ["saved-1", "logo-before"] : ["white"],
+    );
     const result = await setCmoOwnerLogo(cuso, "sent-1");
     expect(mocks.save.mock.calls[0]?.[1]).toMatchObject({
       folder: "Brand research/Logo",
@@ -202,7 +246,20 @@ describe("the owner's logo", () => {
     expect(mocks.unlink.mock.calls.map(([, id]) => id)).toEqual([
       "logo-before",
     ]);
-    expect(result).toMatchObject({ lightOnly: false, solidBackground: false });
+    expect(result).toMatchObject({
+      lightOnly: false,
+      solidBackground: false,
+      otherKept: true,
+    });
+  });
+
+  it("keeps the logo before when the new one is not on the Project", async () => {
+    mocks.logoFileIds.mockResolvedValue(["logo-before"]);
+    linkOfSavedFileFails();
+    await expect(setCmoOwnerLogo(cuso, "sent-1")).rejects.toThrow(
+      "could not be saved",
+    );
+    expect(mocks.unlink).not.toHaveBeenCalled();
   });
 
   it("keeps a white logo for dark backgrounds and names a solid background", async () => {

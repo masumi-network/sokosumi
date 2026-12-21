@@ -100,7 +100,17 @@ export function useComposerPictures(upload: UploadChatPicture | undefined) {
     return sent;
   }
 
-  return { picked, error, add, remove, take, putBack, uploadAll };
+  return {
+    picked,
+    error,
+    /** Pictures put back beside newly picked ones: too many for Cuso to see. */
+    tooMany: picked.length > MAX_CHAT_PICTURES,
+    add,
+    remove,
+    take,
+    putBack,
+    uploadAll,
+  };
 }
 
 /** The picked pictures above the message box, each with its own remove button. */
