@@ -10,7 +10,6 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const KEPT = [
   "apps/apple/",
   "apps/web/docs/images/studio-brand-prompt/",
-  "apps/web/docs/images/studio-headline-brand-font/",
   "docs/screenshots/auth-turnstile.png",
   "docs/screenshots/studio-10of10-verified/01-full-10-case-gallery.jpg",
   "docs/screenshots/studio-10of10-verified/02-round-progression-before-after.jpg",
