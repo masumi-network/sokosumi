@@ -354,9 +354,13 @@ src/app/(app)/agents/[agentId]/jobs/_lib/load-job-details.ts#loadJobDetails|quer
 src/app/(app)/agents/[agentId]/jobs/_lib/load-job-details.ts#loadJobDetails|query-client|dehydrate|1
 src/app/(app)/agents/[agentId]/jobs/components/jobs-list.tsx#NetworkJobsList/<callback>|map|Map|1
 src/app/(app)/agents/[agentId]/jobs/components/jobs-list.tsx#NetworkJobsList/handleStatusUpdate/<callback>|map|Map|1
+src/app/(app)/components/activity/use-activity.ts#read|storage|getItem|1
+src/app/(app)/components/activity/use-activity.ts#save|storage|removeItem|1
+src/app/(app)/components/activity/use-activity.ts#save|storage|setItem|1
 src/app/(app)/components/project-scope/project-scope-activity.tsx#ProjectScopeActivity|query|useQuery|1
 src/app/(app)/components/project-scope/use-scope-projects.ts#useHasAnyScopeProject|query|useQuery|1
 src/app/(app)/components/project-scope/use-scope-projects.ts#usePrefetchScopeProjects/<callback>|query-client|prefetchQuery|1
+src/app/(app)/components/project-scope/use-scope-projects.ts#useProjectSuggestion|query|useQuery|1
 src/app/(app)/components/project-scope/use-scope-projects.ts#useScopeProjects|query|useQuery|1
 src/app/(app)/components/project-scope/use-scope-projects.ts#useScopeProjects|query|useQuery|2
 src/app/(app)/components/project-scope/use-scope-projects.ts#useSelectedProjectQuery|query-client|getQueryData|1
@@ -391,6 +395,7 @@ src/queries/jobs.ts#getJobQueryOptions|query|queryOptions|1
 src/queries/needs-you-tasks.ts#needsYouTasksQueryOptions|query|queryOptions|1
 `,
   shared: `
+src/app/(app)/components/activity/activity-model.ts#readActivity|fetch|fetch|1
 src/components/documents/document-page.tsx#DocumentPage/fetchRemote|fetch|fetch|1
 src/app/(app)/components/use-tag-search-group.ts#useTagSearchGroup|query-wrapper|useWorkspaceTags|1
 src/app/(app)/components/project-scope/use-scope-projects.ts#useScopeProjects|map|Map|1
