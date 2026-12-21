@@ -3372,6 +3372,7 @@ describe("cmoOldReasonProblems", () => {
     title: "Liberty enforces your floor",
     brief: "Show the floor check.",
     why: "Gives a trader a reason to trust the quote.",
+    claim: "A quote needs a floor.",
     status: "idea" as const,
   };
   const names = (change: Partial<typeof was>) =>
@@ -3383,13 +3384,17 @@ describe("cmoOldReasonProblems", () => {
     title: "Give your agent a daily limit",
     brief: "Show the agent's budget.",
   };
+  const why = "Shows what a limit stops.";
+  const claim = "An agent needs a budget of its own.";
 
-  it("names a piece whose new subject kept the old one's reason", () => {
-    expect(names(subject)).toContain("x1");
+  it("names what a piece with a new subject kept of the old one", () => {
+    expect(names(subject)).toContain("x1 (why, claim)");
+    expect(names({ ...subject, claim })).toContain("x1 (why)");
+    expect(names({ ...subject, why })).toContain("x1 (claim)");
   });
 
-  it("leaves a new reason, a reworded title and a new date alone", () => {
-    expect(names({ ...subject, why: "Shows what a limit stops." })).toBe("");
+  it("leaves a new reason and claim, a reworded title and a new date alone", () => {
+    expect(names({ ...subject, why, claim })).toBe("");
     expect(names({ title: "Liberty checks your floor" })).toBe("");
     expect(names({ date: "2026-12-29" })).toBe("");
   });
