@@ -27,4 +27,7 @@ A Mailbox is a shared team address on `cmo.xyz`. Each one is its own Resend Inbo
 - Mailbox reads depend on Resend being up; a cache softens it but does not remove it.
 - A Mailbox flood uses at most 3 of Resend's 10 requests a second and never 5xx's the shared webhook; other mail can still use all 10 and slow Mailboxes.
 - The webhook route's Cuso-off early return moves behind the signature check, so Mailboxes work while Cuso email is off; a missing secret still answers `received: false`.
+- A thread id is shared by every inbox a message reached, so a Mailbox thread is always the pair (inbox, thread).
+- Resend's reply goes to the original `Reply-To`, so inbound mail decides who a reply reaches; the reply is bound to the recipients the person saw.
+- Deleting a Resend inbox does not delete its received mail, and Resend documents no retention for it: closing a Mailbox removes the mail from Sokosumi, not from Resend (spec Q4).
 - Resend's thread grouping, which is undocumented, now decides the threads of every Mailbox as well as Cuso's.
