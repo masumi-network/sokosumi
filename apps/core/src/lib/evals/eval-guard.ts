@@ -239,6 +239,9 @@ export function simulatedEvalTool(
       };
     return {
       ...parsed.data,
+      ...(parsed.data.action === "save"
+        ? { replaced: parsed.data.replacesFileId !== undefined }
+        : {}),
       ...(parsed.data.action === "clear_logo" ? { cleared: false } : {}),
       note: "New posts and videos use it. Finished ones stay as they are.",
     };
