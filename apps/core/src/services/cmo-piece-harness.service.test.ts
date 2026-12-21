@@ -1931,6 +1931,52 @@ describe("runTextPieceHarness", () => {
     });
   });
 
+  it("goes on from what it has when an answer carries no tool call", async () => {
+    const frame = await makeFrame("#0b0f19");
+    const noCall = {
+      ...toolCall("draft_copy", COPY),
+      content: [{ type: "text" as const, text: "Here is the design." }],
+      finishReason: { unified: "stop" as const, raw: "stop" },
+    };
+    const option = (name: string) => [
+      toolCall("render_html", {
+        name,
+        archetype: "swiss_editorial_poster",
+        html: "<div>130,000 NFTs, no code</div>",
+        review: "Option",
+      }),
+      toolCall("inspect_visual", { render: name }),
+    ];
+    const steps = script([
+      toolCall("draft_copy", COPY),
+      noCall,
+      ...option("a.png"),
+      ...option("b.png"),
+      toolCall("finalize_piece", {
+        render: "b.png",
+        rationale: "Clearer",
+        review: "Good",
+      }),
+    ]);
+
+    const result = await runPieceHarness({
+      mode: "still",
+      brief: "Show how many NFTs creators sold without code",
+      channel: "instagram",
+      width: WIDTH,
+      height: HEIGHT,
+      verifiedFacts: FACTS,
+      allowPhoto: false,
+      renderer: renderer({
+        render: vi.fn().mockResolvedValue(rendered(frame, "130,000 NFTs")),
+      }),
+    });
+
+    expect(result.renders).toBe(2);
+    expect(steps[2]?.text).toContain("No valid tool call returned");
+    expect(steps[2]?.toolNames).not.toContain("draft_copy");
+  });
+
   it("tries a step again when the model call fails for a moment", async () => {
     doGenerateMock.mockReset();
     doGenerateMock

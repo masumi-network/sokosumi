@@ -11,6 +11,7 @@ import {
   generateText,
   isStepCount,
   Output,
+  ToolChoiceViolationError,
   ToolLoopAgent,
   tool,
   type UserContent,
@@ -107,6 +108,10 @@ function isAbortOrTimeoutError(error: unknown): boolean {
 }
 const PRESCREEN_HOLD_USD = 0.004;
 const MAX_AGENT_STEPS = 16;
+/** Answers without a tool call one piece survives. */
+const MAX_TOOL_CHOICE_VIOLATIONS = 2;
+const NO_TOOL_CALL_FEEDBACK =
+  "No valid tool call returned. Call one available tool with compact code.";
 const MAX_COPY_DRAFTS = 4;
 const MAX_PHOTO_TRIES = 2;
 const MAX_RENDERS = 3;
@@ -1803,10 +1808,7 @@ async function runWithRenderer(
         );
         activeHold = null;
       }
-      if (!stepResult.toolCalls.length) {
-        lastFeedback =
-          "No valid tool call returned. Call one available tool with compact code.";
-      }
+      if (!stepResult.toolCalls.length) lastFeedback = NO_TOOL_CALL_FEEDBACK;
     },
   });
 
@@ -1859,18 +1861,39 @@ async function runWithRenderer(
     );
   };
 
+  const settleOpenHold = () => {
+    if (!activeHold) return;
+    ledger.settle(
+      activeHold,
+      undefined,
+      undefined,
+      Math.round(performance.now() - stepStartedAt),
+    );
+    activeHold = null;
+  };
   try {
-    await agent.generate({ prompt: taskSummary, abortSignal });
-  } catch (error) {
-    if (activeHold) {
-      ledger.settle(
-        activeHold,
-        undefined,
-        undefined,
-        Math.round(performance.now() - stepStartedAt),
-      );
-      activeHold = null;
+    for (let violations = 0; ; violations += 1) {
+      try {
+        await agent.generate({ prompt: taskSummary, abortSignal });
+        break;
+      } catch (error) {
+        // An answer without a tool call ends the loop, not the piece: every
+        // step reads the state above, so the next one goes on from it.
+        if (
+          !ToolChoiceViolationError.isInstance(error) ||
+          violations >= MAX_TOOL_CHOICE_VIOLATIONS
+        ) {
+          throw error;
+        }
+        settleOpenHold();
+        timeline.push(
+          `no tool call ${Math.round((performance.now() - stepStartedAt) / 1000)}s`,
+        );
+        lastFeedback = NO_TOOL_CALL_FEEDBACK;
+      }
     }
+  } catch (error) {
+    settleOpenHold();
     // Out of time, out of budget or cut off: a clean picture is still a picture.
     const salvaged = copy && !copyBlocked() ? pickSalvageRender() : null;
     if (salvaged) {
