@@ -20,7 +20,6 @@ import type { CusoMessage } from "../../lib/chat-messages";
 import { cusoSubscribed } from "../../lib/cuso-subscribed";
 import type { GoogleSource } from "../../lib/google-setup";
 import type { SkippedStep } from "../../lib/skipped-steps";
-import { adBudgetOf, wantsAds } from "../../lib/strategy";
 import { cusoPath } from "../../lib/views";
 import { AccountMenu } from "../account-menu";
 import { preloadCmoApp } from "../app/cmo-app-entry";
@@ -425,8 +424,7 @@ export function OnboardingFlow({
                 return;
               }
               setOverview(next);
-              // Approving opens Subscribe, or Launch with Tester credits. Google
-              // Ads, when the strategy has an ad budget, is set up on Launch.
+              // Approving opens Subscribe, or Launch with Tester credits.
               setViewing(null);
             }}
             onShare={actions.shareStrategy}
@@ -436,12 +434,6 @@ export function OnboardingFlow({
           />
         ) : step === "checkout" ? (
           <CheckoutStep
-            allowAdBudget={Boolean(
-              overview.viewerCanApprove &&
-                actions.managedGoogleAds &&
-                wantsAds(overview),
-            )}
-            adLimit={adBudgetOf(overview)}
             plans={plans}
             phase={position.step === "checkout" ? position.phase : "choosing"}
             strategy={overview.approvedStrategy ?? overview.strategy}
@@ -458,11 +450,6 @@ export function OnboardingFlow({
             overview={overview}
             onConnect={actions.connectChannel}
             onConnectAds={actions.connectAds}
-            managedGoogleAds={
-              overview.viewerCanApprove && wantsAds(overview)
-                ? actions.managedGoogleAds
-                : undefined
-            }
             onConnectMeasurement={(provider) =>
               actions.connectMeasurement(provider, "launch")
             }

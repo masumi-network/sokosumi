@@ -2044,7 +2044,6 @@ export async function startPlanCheckout(
   interval: CmoSubscriptionPlan["interval"],
   /** The plan Polar opens on; without one, the cheapest. */
   tier?: string,
-  adBudgetCents?: number,
 ): Promise<{ url: string | null; error: string | null }> {
   const core = await requireCore();
   const { data, error } = await startCmoPlanCheckoutForProject({
@@ -2053,7 +2052,6 @@ export async function startPlanCheckout(
     body: {
       interval,
       tier,
-      ...(adBudgetCents && { adBudgetCents }),
       returnUrl: await callbackUrl("/", {
         project: projectId,
         step: "subscribed",

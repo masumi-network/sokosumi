@@ -27,15 +27,16 @@ export function strategySocialChannels(
   return strategyChannels(overview).filter(isSocialProvider);
 }
 
-/** SEO has nothing to connect and the newsletter is not set up while hiring. */
-const isOptionalKey = (key: string) => key !== "seo" && key !== "newsletter";
+/** SEO has nothing to connect; the newsletter and Google Ads are set up in the app. */
+const isOptionalKey = (key: string) =>
+  key !== "seo" && key !== "newsletter" && key !== "google_ads";
 
 /**
  * What the founder may add but need not: every channel CMO can connect that
  * the strategy's networks above do not cover. The plan's ads and the channels
  * Cuso proposed come first, with how much each would bring a month, then the
  * other social networks (TikTok where Core lets this Project connect it) and
- * both ad accounts. The newsletter is not set up while hiring.
+ * the Meta ad account. The newsletter and Google Ads are not set up while hiring.
  */
 export function optionalChannels(
   overview: CmoOverview,
@@ -65,7 +66,6 @@ export function optionalChannels(
     ...SOCIAL_PROVIDERS.filter(
       (key) => key !== "tiktok" || overview.tiktokEnabled,
     ),
-    "google_ads",
     "meta_ads",
   ]
     .filter((key) => !planned.includes(key) || !isSocialProvider(key))

@@ -1,12 +1,12 @@
-# Google Ads during setup
+# Google Ads setup
 
-Hiring has no Ad spending step. The founder says yes or no to ads on the strategy. Only a yes with a monthly budget offers Google Ads later in setup: the marketing budget at Subscribe and the Google Ads chip under "Add later" on Launch. A no shows neither. Owners and admins can set Google Ads up at any time from Channels or Ads.
+Google Ads and its marketing budget live only in the app, never in hiring. The founder says yes or no to ads on the strategy; Subscribe sells the plan alone and Launch offers no Google Ads. Owners and admins set Google Ads up at any time from Channels or Ads.
 
 **Steps**
 
-1. On the strategy, answer the ads question with a monthly budget in USD and approve the strategy.
-2. At Subscribe, choose the monthly plan alone or add a **Marketing budget** for managed Google Ads. "Use $N from your strategy" fills in the strategy's budget. The initial payment funds the budget. At renewal, unused money carries over and Polar charges only enough to restore the monthly limit. When available, **Add money once** adds to the marketing balance after setup.
-3. On Launch, press **Google Ads** under "Add later". The setup opens on Launch itself: enter a monthly limit, optionally add campaign tags to new ads' links, and continue to the application. **Skip ads for now** or **Done** closes it.
+1. On the strategy, answer the ads question with a monthly budget in USD and approve the strategy. Finish hiring.
+2. Open **Tools → Ads** (or Channels). Enter a monthly limit, optionally add campaign tags to new ads' links, and continue to the application.
+3. On a monthly plan, optionally set a **Monthly marketing budget** there. It starts at the next renewal. Unused money carries over and Polar charges only enough to restore the monthly limit. A plan with a discount, such as a free first month, takes a budget once the discount ends. When available, **Add money once** funds the marketing balance right away.
 4. Choose a business or an individual, enter the legal and contact details, then confirm who receives them and the fee. A US business includes its IRS EIN letter.
 5. Enter the six-digit email code. Request another code or change the address if needed. Check status to see a review question, a request for documents or a decision.
 6. After approval, open the managed account. If Google asks for verification, follow its link or submit the requested files. Return to CMO to check the result. Review the [search ad](search-ads.md) before launching it.

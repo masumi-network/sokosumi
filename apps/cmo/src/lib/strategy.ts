@@ -8,21 +8,6 @@ export function strategyApproved(
   return overview.strategyVersion?.approvedAt != null;
 }
 
-/** The monthly ad budget the founder gave the strategy, in cents: 0 for no ads or not asked. */
-export function adBudgetOf(
-  overview: Pick<CmoOverview, "approvedStrategy" | "strategy">,
-): number {
-  const ads = (overview.approvedStrategy ?? overview.strategy)?.ads;
-  return ads ? Math.round(ads.monthly * 100) : 0;
-}
-
-/** Whether the founder said yes to ads on the strategy: Google Ads is set up only then. */
-export function wantsAds(
-  overview: Pick<CmoOverview, "approvedStrategy" | "strategy">,
-): boolean {
-  return adBudgetOf(overview) > 0;
-}
-
 type CalendarEntry = NonNullable<CmoOverview["strategy"]>["calendar"][number];
 
 /**

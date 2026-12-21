@@ -421,7 +421,6 @@ export async function Home({ searchParams, view }: HomeProps) {
           connectChannel: connectSetupChannel.bind(null, projectId),
           connectMeasurement: connectMeasurement.bind(null, projectId),
           connectAds: connectAds.bind(null, projectId),
-          managedGoogleAds: managedGoogleAds.bind(null, projectId),
           startPlanCheckout: startPlanCheckout.bind(null, projectId),
           startOver: startOver.bind(null, projectId),
           startTopUp: startTopUp.bind(null, projectId),
