@@ -2392,7 +2392,7 @@ const waitingKicks = new Map<
   {
     entries: OwedEntry[];
     done: Promise<void>;
-    harnessChain: CreativeHarnessChainBudget | undefined;
+    harnessChain: CreativeHarnessChainBudget;
   }
 >();
 
@@ -2425,6 +2425,8 @@ export async function kickCmoProduction(
 ): Promise<void> {
   const onlyIfPending = options?.onlyIfPending ?? false;
   const scoped = options?.onlyForEntryIds;
+  // The pass may wait minutes for the one before it, in the same invocation.
+  const harnessChain = options?.harnessChain ?? { startedAtMs: Date.now() };
   const kind = `${owedPrefix(sokoBotId)}${onlyIfPending}:`;
   const key = `${kind}${scoped ? "scoped" : "all"}`;
   const entries = [...new Set(scoped)].map((cursorId) => ({
@@ -2441,9 +2443,9 @@ export async function kickCmoProduction(
   if (equal) {
     equal.entries.push(...entries);
     if (!options?.harnessChain) {
-      // A fresh request/webhook brings a fresh invocation budget; clear any aging harness chain.
-      equal.harnessChain = undefined;
-    } else if (equal.harnessChain) {
+      // A fresh request/webhook brings a fresh invocation budget.
+      equal.harnessChain = harnessChain;
+    } else {
       // Merge conservatively so concurrent completions never under-count invocation age,
       // local starts, or assume an 800s sync budget when either side is a 240s default invocation.
       const mergedBudgetMs =
@@ -2472,7 +2474,7 @@ export async function kickCmoProduction(
   const waiting = {
     entries,
     done: Promise.resolve(),
-    harnessChain: options?.harnessChain,
+    harnessChain,
   };
   const done = runAsBackgroundWork(() =>
     serializeCmoPass(sokoBotId, async () => {
@@ -2484,18 +2486,9 @@ export async function kickCmoProduction(
             onlyForEntryIds: [
               ...new Set(entries.map(({ cursorId }) => cursorId)),
             ],
-            ...(waiting.harnessChain
-              ? { harnessChain: waiting.harnessChain }
-              : {}),
+            harnessChain: waiting.harnessChain,
           }
-        : options
-          ? {
-              ...options,
-              harnessChain: waiting.harnessChain,
-            }
-          : waiting.harnessChain
-            ? { harnessChain: waiting.harnessChain }
-            : undefined;
+        : { ...options, harnessChain: waiting.harnessChain };
       if (cuso) await advanceCmoProduction(cuso, undefined, nextOptions);
       await acknowledgeCmoEntries(entries);
     }).catch((error: unknown) => {

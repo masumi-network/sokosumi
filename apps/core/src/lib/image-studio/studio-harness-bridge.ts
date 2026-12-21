@@ -63,9 +63,9 @@ function gatewayImageSizeFor(
   const h = Number(hStr);
   const ratio = Number.isFinite(w) && Number.isFinite(h) && h > 0 ? w / h : 1;
   if (model === "gpt-image-2-6-flare") {
-    if (ratio > 1.15) return "1536x1024";
-    if (ratio < 0.87) return "1024x1536";
-    return "1024x1024";
+    // The asked shape itself: 2:3 cut down to 4:5 took the headline's top line.
+    const side = (scale: number) => Math.round((1024 * scale) / 16) * 16;
+    return ratio >= 1 ? `${side(ratio)}x1024` : `1024x${side(1 / ratio)}`;
   }
   if (model === "recraft-v4-1-pro") {
     if (ratio >= 1.45) return "2688x1536";

@@ -25,6 +25,7 @@ import { coreClient } from "@/lib/clients/core.client";
 import { PREPROD, readNetworkChoice } from "@/lib/network/network-choice";
 import { getRequestNetwork } from "@/lib/network/request-network.server";
 import { isNewsletterEnabled } from "@/lib/newsletter-access.server";
+import { mailboxService } from "@/lib/services/mailbox.service";
 import { organizationSeatService } from "@/lib/services/organization-seat.service";
 import { userService } from "@/lib/services/user.service";
 import { cn } from "@/lib/utils";
@@ -120,6 +121,7 @@ export default async function AuthenticatedAppFrame({
       return activeOrganizationId == null;
     });
   const newsletterEnabledRead = isNewsletterEnabled();
+  const mailboxesEnabledRead = mailboxService.isEnabled();
 
   // Workspace gate is the only access decision for product chrome — not
   // `onboardingCompleted`. Fail closed: not-ready or a failed workspaces read → gate
@@ -154,10 +156,12 @@ export default async function AuthenticatedAppFrame({
   const companyManage =
     activeWorkspace?.role === "owner" || activeWorkspace?.role === "admin";
   const omiBetaEnabled = isOmiBetaUserEmail(session.user.email);
-  const [hasAssignedSeat, newsletterEnabled] = await Promise.all([
-    hasAssignedSeatRead,
-    newsletterEnabledRead,
-  ]);
+  const [hasAssignedSeat, newsletterEnabled, mailboxesEnabled] =
+    await Promise.all([
+      hasAssignedSeatRead,
+      newsletterEnabledRead,
+      mailboxesEnabledRead,
+    ]);
 
   const requestNetwork = await getRequestNetwork();
   const isPreprod = requestNetwork.network === PREPROD;
@@ -258,6 +262,7 @@ export default async function AuthenticatedAppFrame({
                               newsletterEnabled={newsletterEnabled}
                               companyManage={companyManage}
                               omiBetaEnabled={omiBetaEnabled}
+                              mailboxesEnabled={mailboxesEnabled}
                             />
                             <PrivateCachedAppSidebar
                               sessionUser={session.user}
@@ -265,6 +270,7 @@ export default async function AuthenticatedAppFrame({
                               newsletterEnabled={newsletterEnabled}
                               companyManage={companyManage}
                               omiBetaEnabled={omiBetaEnabled}
+                              mailboxesEnabled={mailboxesEnabled}
                             />
                             {/* Right after the sidebar: it follows the sidebar's
                           `data-state` as its peer. */}

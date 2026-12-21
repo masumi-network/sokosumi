@@ -44,6 +44,7 @@ import {
   modelUserMessage,
   withReplyLanguage,
 } from "@/lib/soko-bot/turn-model-context";
+import { cmoTurnPictures } from "@/services/cmo-chat-picture.service";
 import { runTurnLoop, type TurnLoopInput } from "@/soko-bot-runner/loop";
 import { toTypedToolError } from "./core-tool-error";
 import { runCoreWebTool } from "./core-web-tools";
@@ -328,6 +329,7 @@ async function runTurn(
     // On Vercel the budget is one invocation: parts may use at most half of
     // it, so the turn still has time to write from their hand-overs.
     const partMs = Math.min(TURN_PART_MAX_MS, budgetMs / 2);
+    const sent = await cmoTurnPictures(turn.turnId, input.message);
     const userMessage = await withPartHandOvers(
       await modelUserMessage(turn, input.message, replyLanguage),
       turn.parts,
@@ -351,7 +353,8 @@ async function runTurn(
     const result = await runTurnLoop(
       {
         ...loop,
-        message: userMessage,
+        message: sent ? `${userMessage}\n\n${sent.note}` : userMessage,
+        ...(sent ? { pictures: sent.pictures } : {}),
         cacheKey: turn.cacheKey,
         fullCacheKey: turn.fullCacheKey,
         stallDetector: turn.stallDetector,

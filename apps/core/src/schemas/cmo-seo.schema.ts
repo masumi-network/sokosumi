@@ -38,6 +38,9 @@ export const cmoSeoImpactSchema = z
     /** The compared weeks; null until Google has crawled the change. */
     windowStart: searchConsoleDate.nullable(),
     windowEnd: searchConsoleDate.nullable(),
+    /** The page's clicks from Google in 28 days before the change and in the 28 days compared after. Absent until measured. */
+    clicksBefore: z.number().int().optional(),
+    clicksAfter: z.number().int().optional(),
   })
   .openapi("CmoSeoImpact");
 export type CmoSeoImpact = z.infer<typeof cmoSeoImpactSchema>;
@@ -68,7 +71,7 @@ export const cmoSeoSuggestionSchema = z
     createdAt: at,
     doneAt: at.nullable(),
     verifiedAt: at.nullable(),
-    /** A change marked done whose effect Core tracks. Absent for the rest. */
+    /** A change that is live whose effect Core tracks. Absent for the rest. */
     impact: cmoSeoImpactSchema.optional(),
   })
   .openapi("CmoSeoSuggestion");
@@ -307,6 +310,8 @@ export const cmoSeoSchema = z
     siteBuilder: cmoSiteBuilderSchema.optional(),
     /** Up to three open suggestions to do first, the first one leading. */
     next: z.array(z.string().uuid()).max(3).optional(),
+    /** Every approved page change that is not on the site yet; `pageChanges` lists the oldest 100. */
+    approvedCount: z.number().int().optional(),
     /** The latest audit's ideas. Absent from a Core older than them. */
     ideas: z.array(cmoSeoSuggestionSchema).optional(),
     articles: z.array(cmoSeoSuggestionSchema),
@@ -340,6 +345,19 @@ export const cmoSeoSuggestionStatusRequestSchema = z
   })
   .strict()
   .openapi("CmoSeoSuggestionStatusRequest");
+
+export const cmoSeoSuggestionTextRequestSchema = z
+  .object({
+    // The audit calls a change live when the page shows its text: a word
+    // or two is on most pages already.
+    newText: z.string().trim().min(10).max(2000),
+    seenNewText: z.string().openapi({
+      description:
+        "The new text the owner read. Core refuses the edit when the suggestion says something else by now.",
+    }),
+  })
+  .strict()
+  .openapi("CmoSeoSuggestionTextRequest");
 
 export const cmoLandingPageLiveRequestSchema = z
   .object({ url: z.string().trim().url().max(500) })

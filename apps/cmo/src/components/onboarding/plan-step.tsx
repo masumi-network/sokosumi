@@ -892,7 +892,7 @@ export function PlanReview({
                   </div>
                   {unfitted ? (
                     <div className="ob-unfitted" role="status">
-                      <p>This strategy still shows your old answer.</p>
+                      <p>This strategy does not show your latest answer yet.</p>
                       <button
                         type="button"
                         className="button button-secondary button-small"
@@ -909,7 +909,7 @@ export function PlanReview({
             {askingQuestion && currentQuestion && unfitted ? (
               <div className="card ob-checks">
                 <div className="ob-unfitted" role="status">
-                  <p>This strategy still shows your old answer.</p>
+                  <p>This strategy does not show your latest answer yet.</p>
                   <button
                     type="button"
                     className="button button-secondary button-small"

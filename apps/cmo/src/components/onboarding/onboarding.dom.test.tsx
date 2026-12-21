@@ -1786,7 +1786,9 @@ it("updates the plan after a No with details on QuestionCard, and shows it fitti
     answer: "no",
     note: "Every week",
   });
-  expect(text()).toContain("This strategy still shows your old answer.");
+  expect(text()).toContain(
+    "This strategy does not show your latest answer yet.",
+  );
   expect(text()).toContain("Update strategy");
   expect(text()).not.toContain("Approve strategy");
   await press("Update strategy");

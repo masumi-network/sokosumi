@@ -48,6 +48,30 @@ describe("adminSokoBotActionRequestSchema", () => {
     }
   });
 
+  it("takes a note only on NOTIFY_OWNER, and always with one", () => {
+    const request = {
+      operationId: "note-01960001",
+      reason: "Tell the owner what we changed",
+    };
+    const notice = { title: "We updated your plan", lines: ["One line."] };
+    expect(
+      adminSokoBotActionRequestSchema.parse({
+        ...request,
+        action: "NOTIFY_OWNER",
+        notice,
+      }),
+    ).toMatchObject({ notice });
+    for (const bad of [
+      { action: "NOTIFY_OWNER" },
+      { action: "PAUSE", notice },
+    ]) {
+      expect(
+        adminSokoBotActionRequestSchema.safeParse({ ...request, ...bad })
+          .success,
+      ).toBe(false);
+    }
+  });
+
   it("refuses a version on an action that does not move one", () => {
     // Otherwise a mistyped action would read as accepted and do something
     // else entirely to somebody's bot.

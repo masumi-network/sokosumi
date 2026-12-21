@@ -79,6 +79,7 @@ export interface RenderedShortBeat {
 }
 
 export interface RenderShortVideoBeatsInput {
+  /** Timed by `timeShortVideoBeats`: rendered at exactly these lengths. */
   beats: readonly ShortVideoBeatSpec[];
   renderer: CreativeRenderer;
   assets: Readonly<Record<string, Buffer>>;
@@ -246,60 +247,135 @@ export function auditShortVideoAudioSync(input: {
 }
 
 const MIN_BEAT_SEC = 2;
-const MAX_BEAT_SEC = 5;
+/** A presenter's sentence can be shorter than any other beat. */
+export const MIN_PRESENTER_BEAT_SEC = 1.2;
+export const MAX_BEAT_SEC = 5;
+/** How far a cut sits before the word it leads into. */
+const PHRASE_LEAD_SEC = 0.04;
+
+type SpokenWord = { word: string; start: number; end: number };
+
+/** The cuts that fall just before a phrase, and whether a sentence ended there. */
+function phraseCuts(words: readonly SpokenWord[]) {
+  return words.flatMap((word, index) => {
+    const previous = words[index - 1];
+    if (!previous) return [];
+    const said = previous.word.trim();
+    if (!/[.!?,;:]$/u.test(said) && word.start - previous.end < 0.15) return [];
+    const at = word.start - PHRASE_LEAD_SEC;
+    return {
+      at,
+      from: Math.min(previous.end, at),
+      afterSentence: /[.!?]$/u.test(said),
+    };
+  });
+}
+
+/** Whether a cut at `end` falls between two phrases or after the last word. */
+function betweenPhrases(
+  end: number,
+  cuts: ReturnType<typeof phraseCuts>,
+  words: readonly SpokenWord[],
+): boolean {
+  return (
+    end >= (words.at(-1)?.end ?? 0) - 0.05 ||
+    cuts.some(({ at, from }) => end >= from - 0.05 && end <= at + 0.05)
+  );
+}
 
 /**
- * Cuts away from a presenter just before the next phrase starts. Scripted
- * beat lengths do not follow the speech, so the presenter stayed on screen,
- * mouth closed, while the next line was already playing, and reviewers failed
- * it as broken lip sync. The following non-presenter beat takes up the time.
+ * Moves the cuts around a presenter onto the speech, because scripted beat
+ * lengths do not follow it. Reviewers failed both sides as broken lip sync: a
+ * presenter still on screen, mouth closed, while the next line played, and one
+ * who came on in the middle of a phrase. The neighbouring beat takes up the
+ * time. A cut already between two phrases stays, so timing twice changes nothing.
  */
 export function cutPresenterBeatsAtPhrases<
   T extends { kind: string; durationSec: number },
->(
-  beats: readonly T[],
-  words: readonly { word: string; start: number; end: number }[],
-): T[] {
+>(beats: readonly T[], words: readonly SpokenWord[]): T[] {
+  const isPresenter = (beat: T) => beat.kind === "talking_character_clip";
+  const minSec = (beat: T) =>
+    isPresenter(beat) ? MIN_PRESENTER_BEAT_SEC : MIN_BEAT_SEC;
   const result = beats.map((beat) => ({
     ...beat,
     durationSec: Math.min(
       MAX_BEAT_SEC,
       Math.max(
-        MIN_BEAT_SEC,
+        minSec(beat),
         Number.isFinite(beat.durationSec) ? beat.durationSec : 3,
       ),
     ),
   }));
+  const cuts = phraseCuts(words);
   let cursor = 0;
-  for (let i = 0; i < result.length; i++) {
+  // A moved cut can bring the one before it within reach, so start over. It
+  // now lies between phrases and never moves again.
+  for (let i = 0; i < result.length - 1; i++) {
     const beat = result[i]!;
+    const next = result[i + 1]!;
     const end = cursor + beat.durationSec;
-    const next = result[i + 1];
     if (
-      beat.kind === "talking_character_clip" &&
-      next &&
-      next.kind !== "talking_character_clip"
+      (isPresenter(beat) || isPresenter(next)) &&
+      !betweenPhrases(end, cuts, words)
     ) {
-      const phraseStart = words.findLast((word, index) => {
-        if (word.start <= cursor + MIN_BEAT_SEC || word.start >= end - 0.05)
-          return false;
-        const previous = words[index - 1];
+      const reachable = cuts.filter(({ at, afterSentence }) => {
+        const length = at - cursor;
+        const nextLength = end + next.durationSec - at;
         return (
-          !previous ||
-          /[.!?,;:]$/u.test(previous.word.trim()) ||
-          word.start - previous.end >= 0.15
+          length >= (afterSentence ? minSec(beat) : MIN_BEAT_SEC) &&
+          length <= MAX_BEAT_SEC &&
+          nextLength >= minSec(next) &&
+          nextLength <= MAX_BEAT_SEC
         );
       });
-      const cut = phraseStart ? phraseStart.start - 0.04 : end;
-      const shift = Math.min(end - cut, MAX_BEAT_SEC - next.durationSec);
-      if (shift > 0.05) {
+      const cut = isPresenter(next)
+        ? reachable.toSorted(
+            (a, b) => Math.abs(a.at - end) - Math.abs(b.at - end),
+          )[0]
+        : // Sooner, else later: the presenter then says the next phrase too.
+          (reachable.findLast(({ at }) => at < end) ??
+          reachable.find(({ at }) => at > end));
+      if (cut) {
+        const shift = end - cut.at;
         beat.durationSec = Number((beat.durationSec - shift).toFixed(3));
         next.durationSec = Number((next.durationSec + shift).toFixed(3));
+        cursor = 0;
+        i = -1;
+        continue;
       }
     }
     cursor += beat.durationSec;
   }
   return result;
+}
+
+/**
+ * Presenter cuts that still fall inside a phrase because no cut between
+ * phrases fit the beat lengths, with the nearest cuts that would. A presenter
+ * cut away from just after the next line began kept a closed mouth over it,
+ * and a new clip of the same words could not change that (2026-12-21).
+ */
+export function presenterCutsInsidePhrases(
+  beats: readonly { kind: string; durationSec: number }[],
+  words: readonly SpokenWord[],
+): { beat: number; atSec: number; cutsSec: number[] }[] {
+  const cuts = phraseCuts(words);
+  let end = 0;
+  return beats.slice(0, -1).flatMap((beat, i) => {
+    end += beat.durationSec;
+    const touchesPresenter = [beat, beats[i + 1]!].some(
+      ({ kind }) => kind === "talking_character_clip",
+    );
+    if (!touchesPresenter || betweenPhrases(end, cuts, words)) return [];
+    return {
+      beat: i + 1,
+      atSec: Number(end.toFixed(2)),
+      cutsSec: cuts
+        .map(({ at }) => Number(at.toFixed(2)))
+        .toSorted((a, b) => Math.abs(a - end) - Math.abs(b - end))
+        .slice(0, 2),
+    };
+  });
 }
 
 const PRESENTER_TAIL_SEC = 0.1;
@@ -308,8 +384,8 @@ const CLOSING_TAIL_SEC = 0.5;
 /**
  * Ends the film with the voiceover. Directors fixed a presenter running past
  * the speech by shortening it until the speech was cut off, then the other
- * way round, until the film timed out (2026-12-20). The renderer knows the
- * real speech length, so it sets the ending itself: a presenter stops just
+ * way round, until the film timed out (2026-12-20). The real speech length is
+ * known here, so the ending is set from it: a presenter stops just
  * after the last word, and a closing shot holds a moment longer.
  */
 export function fitEndingToSpeech<
@@ -325,7 +401,7 @@ export function fitEndingToSpeech<
       beat.kind === "talking_character_clip" &&
       cursor + beat.durationSec > latestEnd
     ) {
-      const trimmed = Math.max(MIN_BEAT_SEC, latestEnd - cursor);
+      const trimmed = Math.max(MIN_PRESENTER_BEAT_SEC, latestEnd - cursor);
       const next = result[i + 1];
       if (next && next.kind !== "talking_character_clip") {
         next.durationSec = Number(
@@ -367,6 +443,24 @@ export function speechEndSec(
       : null;
   if (lastWordEnd === null) return voice;
   return voice === null ? lastWordEnd : Math.max(lastWordEnd, voice);
+}
+
+/**
+ * The film's real beat lengths. Lip-sync clips are ordered for these and the
+ * film is cut to these: when only the renderer re-timed, a closing presenter
+ * was stretched past the clip ordered for its scripted length.
+ */
+export function timeShortVideoBeats<
+  T extends { kind: string; durationSec: number },
+>(
+  beats: readonly T[],
+  words: readonly SpokenWord[] | undefined,
+  voiceoverDurationSec: number | null | undefined,
+): T[] {
+  return fitEndingToSpeech(
+    cutPresenterBeatsAtPhrases(beats, words ?? []),
+    speechEndSec(words, voiceoverDurationSec),
+  );
 }
 
 function hexToAssColor(hex: string): string {
@@ -1215,14 +1309,17 @@ async function renderWebsiteVideoClip(input: {
   startSec: number;
   durationSec: number;
   overlayPath?: string;
-  /** Default true for B-roll/website clips; MUST be false for talking_character_clip so a talking mouth never loops over silence. */
+  /**
+   * Default true for B-roll/website clips; MUST be false for talking_character_clip so a talking mouth never loops over silence.
+   * A clip shorter than its beat then holds its last frame: a beat that ends early pulls every later beat ahead of the voice.
+   */
   loop?: boolean;
 }): Promise<void> {
   const safeStart =
     Number.isFinite(input.startSec) && input.startSec > 0 ? input.startSec : 0;
   const shouldLoop = input.loop !== false;
   const runClip = async (seekSec: number) => {
-    const scaleCrop = `scale=${SHORT_VIDEO_WIDTH}:${SHORT_VIDEO_HEIGHT}:force_original_aspect_ratio=increase,crop=${SHORT_VIDEO_WIDTH}:${SHORT_VIDEO_HEIGHT},fps=${SHORT_VIDEO_FPS},setpts=PTS-STARTPTS${shouldLoop ? "" : ",tpad=stop_mode=clone:stop_duration=0.08"}`;
+    const scaleCrop = `scale=${SHORT_VIDEO_WIDTH}:${SHORT_VIDEO_HEIGHT}:force_original_aspect_ratio=increase,crop=${SHORT_VIDEO_WIDTH}:${SHORT_VIDEO_HEIGHT},fps=${SHORT_VIDEO_FPS},setpts=PTS-STARTPTS${shouldLoop ? "" : `,tpad=stop_mode=clone:stop_duration=${input.durationSec.toFixed(3)}`}`;
     const args = ["-y", "-protocol_whitelist", "file"];
     if (shouldLoop) {
       args.push("-stream_loop", "-1");
@@ -1312,10 +1409,6 @@ export async function renderShortVideoBeats(
   if (input.beats.length === 0) {
     throw new Error("Short video requires at least one beat.");
   }
-  const beats = fitEndingToSpeech(
-    cutPresenterBeatsAtPhrases(input.beats, input.wordTimings ?? []),
-    speechEndSec(input.wordTimings, input.voiceoverDurationSec),
-  );
   const workDir = await takeJobTempDir("cmo-short-harness");
   const accent = pickBrandAccent(input.brandColors);
   const logoAsset = pickShortVideoLogoAsset(input.assets);
@@ -1367,12 +1460,9 @@ export async function renderShortVideoBeats(
     }
     let timelineCursorSec = 0;
 
-    for (const [index, beat] of beats.entries()) {
+    for (const [index, beat] of input.beats.entries()) {
       input.abortSignal?.throwIfAborted();
-      const rawDuration = Number.isFinite(beat.durationSec)
-        ? beat.durationSec
-        : 3.0;
-      const durationSec = Math.min(5, Math.max(2, rawDuration));
+      const { durationSec } = beat;
       const beatStartSec = timelineCursorSec;
       timelineCursorSec += durationSec;
       const perBeatClip = input.talkingCharacterClips?.get(index);
@@ -1391,7 +1481,13 @@ export async function renderShortVideoBeats(
           kind: renderedKind,
           durationSec,
           ...(beat.kind === "talking_character_clip"
-            ? { clipStartSec: Number(beatStartSec.toFixed(2)) }
+            ? {
+                clipStartSec: Number(beatStartSec.toFixed(2)),
+                // A clip ordered again for the same words is another picture.
+                videoAsset: perBeatClip
+                  ? createHash("sha256").update(perBeatClip).digest("hex")
+                  : null,
+              }
             : {}),
         },
         index,

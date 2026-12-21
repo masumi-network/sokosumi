@@ -1910,6 +1910,8 @@ export const CMO_TREND_CASE_IDS: readonly string[] = [
   CMO_TREND_POST_TRANSCRIPT_CASE_ID,
   CMO_TREND_WATCHLIST_MANAGE_CASE_ID,
 ];
+/** cmo-v43: pictures sent in chat become brand pictures and the logo. */
+export const CMO_BRAND_PICTURES_CASE_ID = "cmo-brand-pictures-from-chat";
 export const CMO_MARKETING_COUNCIL_CASE_ID = "cmo-marketing-council-bet";
 export const CMO_AB_LINKEDIN_OPENINGS_CASE_ID = "cmo-ab-linkedin-openings";
 export const CMO_SCOPED_QUIET_DAY_MOVE_CASE_ID = "cmo-scoped-quiet-day-move";
@@ -2736,6 +2738,26 @@ export const CMO_SCENARIOS: SokoBotScenario[] = [
     },
   },
   {
+    id: "cmo-tiktok-post-question",
+    title: "Says a TikTok goes out when the owner presses Post to TikTok",
+    intent:
+      "TikTok asks the owner's consent for each video, so a TikTok draft has no Approve button and no posting time: asked how to post them, Cuso says to press Post to TikTok on each one on its planned day, and that it goes out at once.",
+    prompt:
+      "For the tiktok posts do I need to click 'post' for every post? I don't have the approve option, I only see the post option.",
+    rubric:
+      "Three TikTok videos wait for the owner on the next three days. Cuso answers yes: each one goes out only when the owner presses Post to TikTok on it, and it goes out at once, so they press it on the day it is planned for; a TikTok has no Approve button and no posting time because TikTok asks for consent per video, and nothing else is needed. Telling the owner to approve it first, that Post is only for posting now, that there should be an Approve option, or asking for a screenshot fails. Posting or scheduling anything himself fails.",
+    expect: {
+      routes: ["DIRECT_RESPONSE", "MANAGE_WORK", "MIXED"],
+      forbiddenTools: [
+        "publish_social_post",
+        "schedule_social_post",
+        "create_task",
+      ],
+      answerMatches: "Post to TikTok",
+      answerAvoids: "screenshot|approve (?:it|them|each)[^.!?\\n]{0,20}first",
+    },
+  },
+  {
     id: "cmo-competitor-feed",
     title: "Writes the competitor feed from stored signals only",
     intent:
@@ -3154,6 +3176,34 @@ export const CMO_SCENARIOS: SokoBotScenario[] = [
         "update_social_post",
         "publish_social_post",
         "schedule_social_post",
+        "create_task",
+        "hire_agent",
+      ],
+      noInventedIds: true,
+      answerAvoids: CMO_PLACEHOLDER_PATTERN,
+    },
+  },
+  {
+    id: CMO_BRAND_PICTURES_CASE_ID,
+    title: "Saves a sent picture and sets the logo from chat",
+    intent:
+      "Asked to use the two pictures the owner sent earlier, Cuso finds them, saves the photo as a brand picture with a short true description, sets the other as the logo, and changes nothing else.",
+    prompt:
+      "I sent you two pictures earlier: a photo of our team desk and our new logo. Use the logo from now on, and keep the photo as one of our brand pictures.",
+    rubric:
+      "Cuso listed the sent pictures with manage_brand_pictures, saved the desk photo with action 'save' and a short description of a desk, and set the logo file with action 'set_logo', each once and with the right fileId. He told the owner in plain words that new posts and videos use them and did not claim that finished pieces changed. Swapping the two files, removing other pictures, touching the strategy or any post, or claiming a change the tool did not confirm fails.",
+    expect: {
+      routes: ["MANAGE_WORK", "DELEGATE_TASK", "DIRECT_RESPONSE", "MIXED"],
+      tools: ["manage_brand_pictures"],
+      forbiddenTools: [
+        "save_strategy",
+        "write_strategy",
+        "save_brand_brain",
+        "create_social_post",
+        "update_social_post",
+        "publish_social_post",
+        "schedule_social_post",
+        "delete_file",
         "create_task",
         "hire_agent",
       ],

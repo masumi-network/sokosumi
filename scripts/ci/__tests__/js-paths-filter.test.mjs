@@ -50,6 +50,7 @@ const SAMPLES = {
   "local-env": "scripts/local-env/bootstrap.mjs",
   "agent-db": "scripts/agent-db/provision.mjs",
   "design-md": "apps/web/DESIGN.md",
+  workflows: ".github/workflows/web-e2e.yml",
   "ci-config": "scripts/ci/web-affected-tests.mjs",
 };
 

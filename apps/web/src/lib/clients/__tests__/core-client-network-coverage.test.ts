@@ -40,6 +40,7 @@ const NO_CLIENT_OF_THEIR_OWN = [
   "core.cmo-video-formats.ts",
   "core.evals-admin.ts",
   "core.job-share.ts",
+  "core.mailboxes.ts",
   "core.omi.ts",
   "core.request.ts",
   "core.shared.ts",

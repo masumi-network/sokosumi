@@ -34,6 +34,7 @@ import {
   cmoLeftOutProblems,
   cmoMonthShortfall,
   cmoNewNetworkProblems,
+  cmoOldReasonProblems,
   cmoPlainWordsProblems,
   cmoPlanDrift,
   cmoPlanProblems,
@@ -3330,6 +3331,7 @@ describe("cmoSpreadPoints", () => {
                   title: "A 150 ADA audit before launch",
                   brief: "What the project audit checks.",
                   claim: "An audit catches setup mistakes before the mint",
+                  why: "Shows teams what an audit saves them.",
                 },
               ],
             },
@@ -3342,7 +3344,10 @@ describe("cmoSpreadPoints", () => {
       ask as never,
     );
     expect([...pieces.keys()]).toEqual(["li2"]);
-    expect(pieces.get("li2")?.title).toBe("A 150 ADA audit before launch");
+    expect(pieces.get("li2")).toMatchObject({
+      title: "A 150 ADA audit before launch",
+      why: "Shows teams what an audit saves them.",
+    });
     expect(costUsd).toBeCloseTo(0.000_5);
     const rewrite = (ask.mock.calls[1] as unknown as [{ prompt: string }])[0]
       .prompt;
@@ -3355,6 +3360,43 @@ describe("cmoSpreadPoints", () => {
     const { pieces } = await cmoSpreadPoints(calendar, [], ask as never);
     expect(pieces.size).toBe(0);
     expect(ask).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("cmoOldReasonProblems", () => {
+  const was = {
+    id: "x1",
+    date: "2026-12-28",
+    channel: "x",
+    format: "post",
+    title: "Liberty enforces your floor",
+    brief: "Show the floor check.",
+    why: "Gives a trader a reason to trust the quote.",
+    claim: "A quote needs a floor.",
+    status: "idea" as const,
+  };
+  const names = (change: Partial<typeof was>) =>
+    cmoOldReasonProblems({
+      calendar: [{ ...was, ...change }],
+      patched: [{ id: "x1", was }],
+    }).join();
+  const subject = {
+    title: "Give your agent a daily limit",
+    brief: "Show the agent's budget.",
+  };
+  const why = "Shows what a limit stops.";
+  const claim = "An agent needs a budget of its own.";
+
+  it("names what a piece with a new subject kept of the old one", () => {
+    expect(names(subject)).toContain("x1 (why, claim)");
+    expect(names({ ...subject, claim })).toContain("x1 (why)");
+    expect(names({ ...subject, why })).toContain("x1 (claim)");
+  });
+
+  it("leaves a new reason and claim, a reworded title and a new date alone", () => {
+    expect(names({ ...subject, why, claim })).toBe("");
+    expect(names({ title: "Liberty checks your floor" })).toBe("");
+    expect(names({ date: "2026-12-29" })).toBe("");
   });
 });
 

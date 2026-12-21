@@ -239,6 +239,8 @@ export class CreativeHarnessBudgetError extends Error {
   readonly spentOrHeldUsd: number;
   readonly settledUsd: number;
   readonly maxUsd: number;
+  /** Set by the loop that ran out, which knows what it had made. */
+  diagnostics?: CreativeHarnessRunDiagnostics;
 
   constructor(
     message: string,

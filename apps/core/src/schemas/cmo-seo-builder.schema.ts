@@ -18,6 +18,8 @@ export const cmoSiteBuilderUpdateSchema = z
   .object({
     name: z.string().trim().max(120).nullable(),
     email: z.string().trim().toLowerCase().email().max(254).nullable(),
+    /** True replaces the link to the changes: the old one stops opening. */
+    newLink: z.boolean().optional(),
   })
   .strict()
   .openapi("CmoSiteBuilderUpdate");
@@ -27,6 +29,8 @@ export const sharedCmoSeoChangesSchema = z
   .object({
     businessName: z.string(),
     websiteUrl: z.string(),
+    /** Every approved change, also those past the ones listed. */
+    total: z.number().int().optional(),
     changes: z.array(
       z.object({
         id: z.string().uuid(),
@@ -35,7 +39,7 @@ export const sharedCmoSeoChangesSchema = z
         element: z.enum(["title", "description", "heading", "text"]).nullable(),
         currentText: z.string().nullable(),
         newText: z.string().nullable(),
-        /** The audit's own wording of the edit, when it gave no current text. */
+        /** The audit's own wording: of the edit when it gave no current text, of a technical fix when it has no text to paste. */
         note: z.string().nullable(),
       }),
     ),

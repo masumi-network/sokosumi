@@ -408,6 +408,18 @@
       "newFromCuso": "Nuevo de Cuso",
       "siteChanges": "Cambios"
     },
+    "changesLive": {
+      "subject": "{businessName}: {changeCount} cambios aprobados ya están en tu sitio",
+      "subjectOne": "{businessName}: 1 cambio aprobado ya está en tu sitio",
+      "preview": "La revisión semanal los encontró publicados.",
+      "title": "{changeCount} cambios están publicados",
+      "titleOne": "1 cambio está publicado",
+      "body": "La revisión de esta semana encontró {changeCount} de los cambios que aprobaste en el sitio de {businessName}. No tienes que hacer nada. Después de 28 días, la página de SEO muestra qué hizo cada cambio por tus clics desde Google, si hay suficientes clics para comparar.",
+      "bodyOne": "La revisión de esta semana encontró 1 de los cambios que aprobaste en el sitio de {businessName}. No tienes que hacer nada. Después de 28 días, la página de SEO muestra qué hizo el cambio por tus clics desde Google, si hay suficientes clics para comparar.",
+      "builderFallback": "quien construye tu sitio",
+      "button": "Ver lo que está publicado",
+      "footer": "Recibes este correo porque enviaste estos cambios a {builderName}."
+    },
     "siteBuilder": {
       "subject": "{businessName}: {changeCount} cambios de texto para el sitio",
       "subjectOne": "{businessName}: 1 cambio de texto para el sitio",

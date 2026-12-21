@@ -66,6 +66,7 @@ jobs:
       e2e: ${{ steps.filter.outputs.e2e }}
       # Markdown-only PRs still run the doc-script check.
       ci-config: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.ci-config }}
+      workflows: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.workflows }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -614,6 +615,28 @@ jobs:
 
       - name: Run Tests
         run: pnpm ci:test
+
+  # An invalid workflow file silently breaks its trigger (Nightly Web E2E did).
+  actionlint:
+    name: Lint workflows
+    needs: changes
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.workflows != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+
+      # Pinned release tarball, verified against the SHA-256 from the release's
+      # actionlint_1.7.12_checksums.txt. The runner image's shellcheck is not pinned:
+      # a new shellcheck can add findings, fix them or extend .github/actionlint.yaml.
+      - name: Run actionlint
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          curl -fsSL -o actionlint.tar.gz "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "${ACTIONLINT_SHA256}  actionlint.tar.gz" | sha256sum -c -
+          tar -xzf actionlint.tar.gz actionlint
+          ./actionlint -color
 
   agent-db:
     name: Test Agent db

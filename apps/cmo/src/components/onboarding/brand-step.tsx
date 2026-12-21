@@ -516,10 +516,10 @@ export function BrandStep({
   const left = questions.filter((question) => !question.answer);
   const openQuestion = questions.findIndex((question) => !question.answer);
   const current = questions[openQuestion];
-  // A no waits for Cuso to rewrite its section; opened again after the plan,
+  // A no or a note waits for Cuso to rewrite its section; opened again after the plan,
   // the founder sends him to fix it instead of moving on.
   const corrections = questions.filter(
-    (question) => question.answer === "no" && question.corrected === false,
+    (question) => question.answer && question.corrected === false,
   ).length;
   const lead = corrections > 0 ? undefined : ahead;
   const insights = brain.reveal?.insights ?? [];

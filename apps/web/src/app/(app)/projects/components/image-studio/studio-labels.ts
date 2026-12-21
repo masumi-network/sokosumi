@@ -144,6 +144,8 @@ function failureBodies(t: Translator): Record<StudioFailureReason, string> {
     provider_unreachable: t("FailureReasons.provider_unreachable"),
     submission_uncertain: t("FailureReasons.submission_uncertain"),
     reference_not_sendable: t("FailureReasons.reference_not_sendable"),
+    site_blocked: t("FailureReasons.site_blocked"),
+    no_product_pictures: t("FailureReasons.no_product_pictures"),
     invalid_vector_image: t("FailureReasons.invalid_vector_image"),
     creative_harness_failed: t("FailureReasons.creative_harness_failed"),
     product_cutout_unavailable: t("FailureReasons.product_cutout_unavailable"),

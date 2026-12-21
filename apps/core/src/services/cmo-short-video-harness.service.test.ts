@@ -66,6 +66,7 @@ import {
   CreativeRendererUnavailable,
 } from "@/lib/image-studio/creative-harness-renderer";
 import { VoiceoverRefusedError } from "@/lib/soko-bot/voiceover";
+import { planHeyGenClips } from "./cmo-short-video-audio.service";
 import {
   pickShortVideoClosing,
   runShortVideoPieceHarness,
@@ -820,6 +821,272 @@ describe("cmo-short-video-harness.service", () => {
     expect(
       renderShortVideoBeatsMock.mock.calls[1]?.[0].talkingCharacterClips,
     ).toEqual(clips);
+  });
+
+  /** Renders three cuts of a Reel with one presenter beat whose lip sync the reviewer names every time. */
+  async function namedLipSync(maxUsd: number) {
+    const { input, draft } = await shortVideoFixture();
+    const base = renderShortVideoBeatsMock.getMockImplementation()!;
+    renderShortVideoBeatsMock.mockImplementation(async (args) => ({
+      ...(await base(args)),
+      mp4: Buffer.from(String(args.talkingCharacterClips?.get(0) ?? "none")),
+    }));
+    draft.beats[0] = { kind: "talking_character_clip", durationSec: 3 };
+    let ordered = 0;
+    const prepare = vi.fn(
+      async ({
+        talkingWindows,
+        clipCache,
+        existingVoiceover,
+      }: Parameters<
+        NonNullable<ShortVideoHarnessInput["prepareAudioAndCharacter"]>
+      >[0]) => {
+        const { windows } = planHeyGenClips({
+          voiceoverMp3: existingVoiceover!.audio,
+          voiceoverDurationSec: existingVoiceover!.durationSeconds,
+          talkingWindows,
+          clipCache,
+        });
+        const [key] = windows.keys();
+        const kept = clipCache.get(key!);
+        if (!kept || kept.refused) {
+          ordered += 1;
+          clipCache.set(key!, {
+            requestId: `job-${ordered}`,
+            url: "https://fal.media/clip.mp4",
+            bytes: Buffer.from(`clip-${ordered}`),
+          });
+        }
+        return {
+          talkingCharacterClips: new Map([[0, clipCache.get(key!)!.bytes!]]),
+          costUsd: 0.2,
+        };
+      },
+    );
+    const errors: (string | undefined)[] = [];
+    agentGenerateMock.mockImplementationOnce(async (cfg) => {
+      await cfg.tools.draft_video_script.execute(draft);
+      for (let cut = 1; cut <= 3; cut++) {
+        const { error } = (await cfg.tools.render_short_video.execute({
+          review: "Same words again",
+        })) as { error?: string };
+        errors.push(error);
+        // Looking at one cut twice counts once.
+        await cfg.tools.inspect_visual.execute({ render: `cut-${cut}.mp4` });
+        await cfg.tools.inspect_visual.execute({ render: `cut-${cut}.mp4` });
+      }
+    });
+    await expect(
+      runShortVideoPieceHarness({
+        ...input,
+        maxUsd,
+        brandCharacter: {
+          id: "mara",
+          name: "Mara",
+          role: "Founder",
+          vibe: "Direct",
+          voice: "Mara",
+          portraitPng: await tinyPng("#f4dabb"),
+        },
+        prepareVoiceover: async () => narration,
+        prepareAudioAndCharacter: prepare,
+        reviewFinalVideo: async () => ({
+          ...videoVerdict,
+          pass: false,
+          findings: [
+            {
+              severity: "p0",
+              category: "lip_sync",
+              timestampSec: 1.5,
+              detail: "Mouth closed",
+              fix: "Match the voice",
+            },
+          ],
+        }),
+      }),
+    ).rejects.toThrow("lip_sync");
+    return {
+      errors,
+      ordered,
+      films: renderShortVideoBeatsMock.mock.calls.map(([args]) =>
+        String(args.talkingCharacterClips?.get(0)),
+      ),
+    };
+  }
+
+  it("orders the lip-sync clip a reviewer named again once, then asks for another shot", async () => {
+    const { errors, ordered, films } = await namedLipSync(2.2);
+    expect(films).toEqual(["clip-1", "clip-2"]);
+    expect(ordered).toBe(2);
+    expect(errors).toEqual([
+      undefined,
+      undefined,
+      expect.stringContaining("refused the lip sync of Beat 1 twice"),
+    ]);
+  });
+
+  it("asks for another shot when the budget cannot pay for a new lip-sync clip", async () => {
+    const { errors, ordered } = await namedLipSync(0.45);
+    expect(ordered).toBe(1);
+    expect(errors[1]).toContain(
+      "Too little budget or time is left for a new lip-sync clip on Beat 1",
+    );
+  });
+
+  it("refuses a presenter cut inside a phrase before any clip is ordered", async () => {
+    const { input, draft } = await shortVideoFixture();
+    draft.beats[0] = { kind: "talking_character_clip", durationSec: 2.84 };
+    draft.beats[1] = { ...draft.beats[1]!, durationSec: 4.5 };
+    const prepare = vi.fn();
+    let error: string | undefined;
+    agentGenerateMock.mockImplementationOnce(async (cfg) => {
+      await cfg.tools.draft_video_script.execute(draft);
+      ({ error } = (await cfg.tools.render_short_video.execute({
+        review: "Cut",
+      })) as { error?: string });
+    });
+    await runShortVideoPieceHarness({
+      ...input,
+      brandCharacter: {
+        id: "mara",
+        name: "Mara",
+        role: "Founder",
+        vibe: "Direct",
+        voice: "Mara",
+        portraitPng: await tinyPng("#f4dabb"),
+      },
+      prepareVoiceover: async () => ({
+        ...narration,
+        wordTimings: [
+          { word: "No", start: 0.2, end: 1.4 },
+          { word: "brief.", start: 1.5, end: 2.2 },
+          { word: "The", start: 2.34, end: 2.6 },
+          { word: "plan", start: 2.62, end: 3.3 },
+          { word: "works", start: 3.32, end: 9 },
+        ],
+      }),
+      prepareAudioAndCharacter: prepare,
+    }).catch(() => undefined);
+    expect(error).toContain(
+      "The cut after Beat 1 falls at 2.84s, inside a spoken phrase",
+    );
+    expect(error).toContain("2.3s");
+    expect(prepare).not.toHaveBeenCalled();
+    expect(renderShortVideoBeatsMock).not.toHaveBeenCalled();
+  });
+
+  it("orders lip-sync clips for the lengths the film is cut to", async () => {
+    const { input, draft } = await shortVideoFixture();
+    draft.beats[draft.beats.length - 1] = {
+      kind: "talking_character_clip",
+      durationSec: 2,
+    };
+    const prepare = vi.fn(async () => ({
+      talkingCharacterClips: new Map([
+        [draft.beats.length - 1, Buffer.from("clip")],
+      ]),
+    }));
+    agentGenerateMock.mockImplementationOnce(async (cfg) => {
+      await cfg.tools.draft_video_script.execute(draft);
+      await cfg.tools.render_short_video.execute({ review: "Cut" });
+      await cfg.tools.inspect_visual.execute({ render: "cut-1.mp4" });
+      await cfg.tools.finalize_video.execute({
+        rationale: "Clean",
+        review: "Ready",
+      });
+    });
+    await runShortVideoPieceHarness({
+      ...input,
+      closing: "presenter",
+      brandCharacter: {
+        id: "mara",
+        name: "Mara",
+        role: "Founder",
+        vibe: "Direct",
+        voice: "Mara",
+        portraitPng: await tinyPng("#f4dabb"),
+      },
+      prepareVoiceover: async () => ({ ...narration, durationSeconds: 12 }),
+      prepareAudioAndCharacter: prepare,
+    });
+    // Two 4 s shots, then 4 s of speech plus the tail: scripted as only 2 s.
+    expect(prepare).toHaveBeenCalledWith(
+      expect.objectContaining({
+        talkingWindows: [{ beatIndex: 2, startSec: 8, durationSec: 4.1 }],
+      }),
+    );
+    expect(
+      renderShortVideoBeatsMock.mock.calls[0]?.[0].beats.at(-1)?.durationSec,
+    ).toBe(4.1);
+  });
+
+  it("lets a video close without the presenter once the closing clip failed", async () => {
+    const { input, draft } = await shortVideoFixture();
+    const portraitPng = await tinyPng("#f4dabb");
+    const card = draft.beats.at(-1)!;
+    draft.beats[draft.beats.length - 1] = {
+      kind: "talking_character_clip",
+      durationSec: 3,
+    };
+    const last = draft.beats.length;
+    agentGenerateMock.mockImplementationOnce(async (cfg) => {
+      await cfg.tools.draft_video_script.execute(draft);
+      const lost = (await cfg.tools.render_short_video.execute({
+        review: "First cut",
+      })) as { error?: string };
+      expect(lost.error).toContain(`Beat ${last}`);
+      expect(lost.error).toContain(
+        "This Reel now closes on a branded card: make the last beat a html_card.",
+      );
+      const cut = (await cfg.tools.render_short_video.execute({
+        beats: [...draft.beats.slice(0, -1), card],
+        review: "Close on the card",
+      })) as { error?: string };
+      expect(cut.error).toBeUndefined();
+      await cfg.tools.inspect_visual.execute({ render: "cut-1.mp4" });
+      await cfg.tools.finalize_video.execute({
+        rationale: "Clean",
+        review: "Ready",
+      });
+    });
+    const result = await runShortVideoPieceHarness({
+      ...input,
+      closing: "presenter",
+      brandCharacter: {
+        id: "mara",
+        name: "Mara",
+        role: "Founder",
+        vibe: "Direct",
+        voice: "Mara",
+        portraitPng,
+      },
+      prepareAudioAndCharacter: vi
+        .fn()
+        .mockResolvedValue({ talkingCharacterClips: new Map() }),
+    });
+    expect(result.closing).toBe("card");
+  });
+
+  it("tells the model why its tool call was invalid or threw", async () => {
+    const { input } = await shortVideoFixture();
+    let state = "";
+    agentGenerateMock.mockImplementationOnce(async (cfg) => {
+      await cfg.prepareStep({ stepNumber: 0, steps: [] });
+      cfg.onStepEnd({
+        content: [
+          {
+            type: "tool-error",
+            toolName: "render_short_video",
+            error: new Error("beats.2.durationSec: expected number"),
+          },
+        ],
+      });
+      state = JSON.stringify(
+        await cfg.prepareStep({ stepNumber: 1, steps: [] }),
+      );
+    });
+    await expect(runShortVideoPieceHarness(input)).rejects.toThrow();
+    expect(state).toContain("beats.2.durationSec: expected number");
   });
 
   it.each(["sync", "gemini", "claude"] as const)(

@@ -3,6 +3,8 @@
 Required when the matching trigger in [AGENTS.md](../../AGENTS.md) applies.
 This is the protocol agent reviewers follow; the author answers findings as [delivery](./delivery.md) describes.
 
+When the `code-review` skill runs, this file's severity, origin and limits decide the final report. When nobody can answer, compare with the PR's base branch (`origin/main` without a PR); if there is no spec, say so and skip the Spec part.
+
 ## Before the first finding
 
 - **Use base rules.** Check the relevant guidance at the PR base, including the preceding branch of a stack, and the topic files the [conventions index](./coding-conventions.md) lists for the change. A PR cannot change the rules used to judge itself.

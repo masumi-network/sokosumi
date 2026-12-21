@@ -123,6 +123,7 @@ import {
   setPresenter,
   setRecoveryEmails,
   setSeoSuggestionStatus,
+  setSeoSuggestionText,
   setSiteBuilder,
   setTimeZone,
   shareStrategy,
@@ -136,6 +137,7 @@ import {
   updateNewsletterIssue,
   updatePieceText,
   updateVideoSettings,
+  uploadChatPicture,
   verifyNewsletterDomain,
 } from "./cmo-actions";
 import { saveName } from "./name-actions";
@@ -245,6 +247,8 @@ export interface HomeSearchParams {
   cusos?: string | string[];
   /** "Hire a new Cuso" and Start over: the hire form. */
   hire?: string | string[];
+  /** With `hire`: they just claimed an invite, so no way back to "Your Cusos". */
+  invited?: string | string[];
   /** With `hire`: the Project of the Cuso to hire a test copy of. */
   testCopyOf?: string | string[];
   connect?: string | string[];
@@ -348,7 +352,7 @@ export async function Home({ searchParams, view }: HomeProps) {
         websiteUrl={websiteUrl}
         organizations={organizations}
         signOut={signOut}
-        cusoPicker={opened.cusoPicker}
+        cusoPicker={opened.cusoPicker && first(params.invited) === undefined}
         testCopyOf={first(params.testCopyOf) || undefined}
         onboard={onboard}
       />
@@ -487,6 +491,7 @@ export async function Home({ searchParams, view }: HomeProps) {
         loadApp: loadApp.bind(null, projectId),
         loadPlans,
         markChatRead: markChatRead.bind(null, room),
+        uploadChatPicture: uploadChatPicture.bind(null, projectId),
         loadComments: loadComments.bind(null, projectId),
         loadChatWorkText: loadChatWorkText.bind(null, projectId),
         loadChatWorkTable: loadChatWorkTable.bind(null, projectId),
@@ -503,6 +508,7 @@ export async function Home({ searchParams, view }: HomeProps) {
         setAuditAccess: setAuditAccess.bind(null, projectId),
         searchKeywords: searchKeywords.bind(null, projectId),
         setSeoSuggestionStatus: setSeoSuggestionStatus.bind(null, projectId),
+        setSeoSuggestionText: setSeoSuggestionText.bind(null, projectId),
         setSiteBuilder: setSiteBuilder.bind(null, projectId),
         sendSeoChangesToBuilder: sendSeoChangesToBuilder.bind(null, projectId),
         markLandingPageLive: markLandingPageLive.bind(null, projectId),

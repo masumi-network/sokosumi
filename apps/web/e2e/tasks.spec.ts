@@ -899,14 +899,29 @@ test("archived rows open where the loading frame drew them", async ({
     .getByRole("button", { name: "Archive", exact: true })
     .press("Enter");
   await expect(page).toHaveURL(/\/tasks$/);
+  // Archiving keeps refreshing the router, and each refresh drops the shell
+  // the app prefetched for Archived until it loads it again. A click in that
+  // gap meets a cold navigation, which the hold below would delay along with
+  // the shell. Start from a settled board.
+  prefetchedPaths.get(page)?.clear();
+  await openDocument(page, "/tasks");
+  // A press on the loading shell's button opens nothing: the shell is inert.
   await page
-    .getByRole("button", { name: "View options" })
+    .locator('button[aria-label="View options"]:not([inert] *)')
     .filter({ visible: true })
     .press("Enter");
+  const archivedLink = page.getByRole("link", {
+    name: "Archived",
+    exact: true,
+  });
+  await expect(
+    archivedLink,
+    "the View options menu did not open",
+  ).toBeVisible();
   const archived = await measureShellToPage(page, {
     pathname: "/tasks/archived",
     navigate: async () => {
-      await page.getByRole("link", { name: "Archived", exact: true }).click();
+      await archivedLink.click();
       await expect(
         page.getByRole("heading", { level: 1, name: "Archived tasks" }),
       ).toBeVisible();

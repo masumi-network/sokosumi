@@ -29,6 +29,7 @@ import mountGetCmoCalendarEntryTextForProject from "./projects/[projectId]/calen
 import mountUpdateCmoCalendarEntryTextForProject from "./projects/[projectId]/calendar/[id]/text/patch.js";
 import mountGetCmoCalendarForProject from "./projects/[projectId]/calendar/get.js";
 import mountSetCmoChannelProductionModeForProject from "./projects/[projectId]/channels/[channel]/mode/post.js";
+import mountUploadCmoChatPictureForProject from "./projects/[projectId]/chat-pictures/post.js";
 import mountGetCmoChatWorkTableForProject from "./projects/[projectId]/chat-work/[id]/table/get.js";
 import mountGetCmoChatWorkTextForProject from "./projects/[projectId]/chat-work/[id]/text/get.js";
 import mountGetCmoChatWorkForProject from "./projects/[projectId]/chat-work/get.js";
@@ -79,6 +80,7 @@ import mountSearchCmoKeywordsForProject from "./projects/[projectId]/seo/keyword
 import mountRequestCmoArticleDraftForProject from "./projects/[projectId]/seo/suggestions/[id]/draft/post.js";
 import mountMarkCmoLandingPageLiveForProject from "./projects/[projectId]/seo/suggestions/[id]/live/post.js";
 import mountSetCmoSeoSuggestionStatusForProject from "./projects/[projectId]/seo/suggestions/[id]/status/post.js";
+import mountSetCmoSeoSuggestionTextForProject from "./projects/[projectId]/seo/suggestions/[id]/text/put.js";
 import mountGetCmoOverviewShellForProject from "./projects/[projectId]/shell/get.js";
 import mountSkipCmoSubscriptionForProject from "./projects/[projectId]/skip-subscription/post.js";
 import mountDisconnectCmoSocialConnectionForProject from "./projects/[projectId]/social-connections/[connectionId]/delete.js";
@@ -200,8 +202,10 @@ mountSearchCmoKeywordsForProject(app);
 mountRequestCmoArticleIdeasForProject(app);
 mountRequestCmoArticleDraftForProject(app);
 mountSetCmoSeoSuggestionStatusForProject(app);
+mountSetCmoSeoSuggestionTextForProject(app);
 mountMarkCmoLandingPageLiveForProject(app);
 mountSkipCmoSubscriptionForProject(app);
+mountUploadCmoChatPictureForProject(app);
 mountSetCmoPresenterForProject(app);
 mountClearCmoPresenterForProject(app);
 mountSetCmoVideoSettingsForProject(app);

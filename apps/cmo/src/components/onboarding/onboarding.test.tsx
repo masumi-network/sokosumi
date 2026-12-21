@@ -1032,9 +1032,9 @@ describe("Plan", () => {
     expect(html).toContain("Update strategy");
     expect(html).not.toContain("Approve strategy");
     // Said beside the checks, where the owner just answered.
-    expect(html).toContain("still shows your old answer");
+    expect(html).toContain("does not show your latest answer yet");
     expect(plan(questionsOn(["yes", "yes"]))).not.toContain(
-      "still shows your old answer",
+      "does not show your latest answer yet",
     );
   });
 

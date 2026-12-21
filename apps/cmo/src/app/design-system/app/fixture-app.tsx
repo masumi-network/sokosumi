@@ -3,6 +3,7 @@
 import type { CmoAuditAccess, CmoOverview } from "@sokosumi/core-client";
 import { useRef, useState } from "react";
 import { CmoApp, type CmoAppActions } from "../../../components/app/cmo-app";
+import { splitChatPictures } from "../../../lib/chat-pictures";
 import type { View } from "../../../lib/views";
 import { cmoPlans } from "../../../test-fixtures/cmo";
 import {
@@ -32,6 +33,9 @@ import {
   trendRefreshSummary,
   trendWatchlist,
 } from "./trends-fixture";
+
+/** What the owner sent here, by the address the message carries. */
+const sentPictures = new Map<string, string>();
 
 /** Actions that change nothing: every call hands the same overview back. */
 export const fixtureActions: CmoAppActions = {
@@ -68,13 +72,27 @@ export const fixtureActions: CmoAppActions = {
   }),
   // Hands the message back as Core would, after a moment, so the chat's
   // sending state shows; the next read leaves the fixture as it was.
+  uploadChatPicture: async (name, picture) => {
+    const url = `https://fixture.public.blob.vercel-storage.com/users/u-1/chats/01a0f500-0000-7000-8000-000000000001/${crypto.randomUUID()}.png`;
+    sentPictures.set(url, `data:image/png;base64,${picture}`);
+    return { picture: { name, url }, error: null };
+  },
   sendMessage: async (content) => {
     await new Promise((resolve) => window.setTimeout(resolve, 1200));
+    const { text, pictures } = splitChatPictures(content);
     return {
       id: `sent-${Date.now()}`,
       fromCuso: false,
       author: "Francis Luz",
-      content,
+      content: text,
+      ...(pictures.length > 0
+        ? {
+            pictures: pictures.map(({ name, url }) => ({
+              name,
+              url: sentPictures.get(url) ?? url,
+            })),
+          }
+        : {}),
       createdAt: new Date().toISOString(),
     };
   },
@@ -410,6 +428,7 @@ export const fixtureActions: CmoAppActions = {
     error: null,
   }),
   setSeoSuggestionStatus: async () => null,
+  setSeoSuggestionText: async () => null,
   setSiteBuilder: async () => null,
   sendSeoChangesToBuilder: async () => null,
   markLandingPageLive: async () => ({ note: null, error: null }),
@@ -428,6 +447,7 @@ interface FixtureAppProps {
    * busy: a full month, five or six posts a day.
    * quiet: no posts yet, nothing that needs the owner, a long business name.
    * upgraded: Cuso was just moved onto a newer version.
+   * noted: the CMO.xyz team left the members a note.
    * proposal…: the chat's strategy card in each of its states.
    */
   state?:
@@ -441,6 +461,7 @@ interface FixtureAppProps {
     | "busy"
     | "quiet"
     | "upgraded"
+    | "noted"
     | "planning"
     | ProposalState;
 }
@@ -587,7 +608,23 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
                   },
                 },
               }
-            : shown;
+            : state === "noted"
+              ? {
+                  ...shown,
+                  overview: {
+                    ...shown.overview,
+                    upgrade: {
+                      versionId: "note:1",
+                      title: "We updated your plan",
+                      lines: [
+                        "Your notes are in it now: the rebrand, your 10 years and all the ways to buy.",
+                        "We approved it for you, so Cuso is already making your posts.",
+                        "Nothing goes out until you connect an account.",
+                      ],
+                    },
+                  },
+                }
+              : shown;
   const shownOverview = previewGoogle
     ? {
         ...data.overview,

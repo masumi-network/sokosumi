@@ -72,6 +72,17 @@ export function isTrendWatchlistWrite(rawInput: unknown): boolean {
   );
 }
 
+/**
+ * Input-aware write check for `manage_brand_pictures`: every action but
+ * `list`, and invalid input, changes the brand's pictures or logo.
+ */
+export function isBrandPictureWrite(rawInput: unknown): boolean {
+  return (
+    SOKO_BOT_TOOL_INPUT_SCHEMAS.manage_brand_pictures.safeParse(rawInput).data
+      ?.action !== "list"
+  );
+}
+
 export const ACTION_CAPABILITIES = new Set([
   ...SOKO_BOT_SEO_WRITE_CAPABILITIES,
   "newsletter_draft_issue",
@@ -209,6 +220,8 @@ export function isRetrySafeReadToolCall(
       SOKO_BOT_TOOL_INPUT_SCHEMAS.manage_trend_watchlist.safeParse(rawInput);
     return parsed.success && !isTrendWatchlistWrite(rawInput);
   }
+  if (capability === "manage_brand_pictures")
+    return !isBrandPictureWrite(rawInput);
   return false;
 }
 

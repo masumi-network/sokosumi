@@ -2,6 +2,8 @@ import { Prisma } from "@sokosumi/database";
 import { sharedTable, sharedType } from "@sokosumi/database/sql-tables";
 import {
   type CmoVideoSettings,
+  cmoManagesBrandPictures,
+  getSokoBotVersion,
   type MarketingStrategyPlan,
   parseCmoVideoSettings,
   SOKO_BOT_CMO_RHYTHMS,
@@ -275,6 +277,8 @@ export interface CmoOverview {
   projectLogo: string | null;
   /** The owner gave their photo, with consent, to front talking videos. */
   presenterSet: boolean;
+  /** The owner can send this Cuso pictures in chat: his version works with them. */
+  chatPictures: boolean;
   /** Owner preferences for talking and short videos (music, B-roll, defaults). */
   videoSettings: CmoVideoSettings;
   channelReviews?: Record<string, string>;
@@ -931,6 +935,7 @@ export async function getCmoOverview(
     presenterSet: Boolean(
       project.presenterFileId && project.presenterConsentAt,
     ),
+    chatPictures: cmoManagesBrandPictures(getSokoBotVersion(bot.versionId)),
     videoSettings,
     channelReviews: channelReviews(project.cmoChannelReviews),
     upgrade,
@@ -1796,6 +1801,7 @@ export async function getCmoOverviewShell(
     presenterSet: Boolean(
       project.presenterFileId && project.presenterConsentAt,
     ),
+    chatPictures: cmoManagesBrandPictures(getSokoBotVersion(bot.versionId)),
     videoSettings,
     channelReviews: channelReviews(project.cmoChannelReviews),
     upgrade,
@@ -1979,20 +1985,32 @@ export async function getCmoCalendar(
     ...workspace,
   }));
 
+  // The slowest of these ends the wait: marks show which one ran past production.
+  const calendarRead = readOverviewCalendar(
+    strategiesRead,
+    fileViewer,
+    approvedCalendar,
+    limit,
+  );
+  const commercialsRead = fileViewer.then((viewer) =>
+    limit(() =>
+      listCmoCommercials({
+        projectId: cuso.projectId,
+        ...viewer,
+        mayRetry: isOrganizationOwnerOrAdmin(found.memberRole),
+        ...options,
+      }),
+    ),
+  );
+  void channelsRead.then(mark("channelsMs"), () => {});
+  void calendarRead.then(mark("calendarMs"), () => {});
+  void commercialsRead.then(mark("commercialsMs"), () => {});
+
   const [channels, calendar, commercials, calendarRevision, production] =
     await Promise.all([
       channelsRead,
-      readOverviewCalendar(strategiesRead, fileViewer, approvedCalendar, limit),
-      fileViewer.then((viewer) =>
-        limit(() =>
-          listCmoCommercials({
-            projectId: cuso.projectId,
-            ...viewer,
-            mayRetry: isOrganizationOwnerOrAdmin(found.memberRole),
-            ...options,
-          }),
-        ),
-      ),
+      calendarRead,
+      commercialsRead,
       calendarRevisionRead,
       Promise.all([
         productionService,

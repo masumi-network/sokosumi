@@ -5,7 +5,7 @@ description: Drive the Sokosumi web app (and Core API) the way a user does — s
 
 # Verify Sokosumi
 
-Start with the **Fast path** below. The portless and agent-browser sections after it are the cloud-agent path.
+Start with the **Fast path** below. The portless and agent-browser sections after it are for interactive development, a Neon branch with real data, and cloud agents.
 
 Project-local verification for agents that have never seen this app. Primary surface is the **web UI** at the portless named HTTPS URL (`web_url=` from doctor). Secondary surface is the **Core API** (`core_url=` — OpenAPI / curl). Web never talks to Postgres directly — Core owns the DB.
 

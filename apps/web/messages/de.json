@@ -5507,6 +5507,8 @@
         "reference_not_sendable": "Ein Referenzbild konnte nicht an den Bildanbieter gesendet werden.",
         "invalid_vector_image": "Studio konnte die erstellte Grafik nicht sicher in ein PNG umwandeln.",
         "creative_harness_failed": "Studio konnte das Design dieser Grafik nicht abschließen.",
+        "site_blocked": "Deine Website weist automatische Besucher ab, auch unseren. Deshalb konnten wir für dieses Video keine Bilder deines Produkts aufnehmen. Füge ein paar Produktbilder hinzu oder bitte die Person, die deine Website betreut, Besuche von CMOxyzBot zuzulassen, und versuche es dann erneut.",
+        "no_product_pictures": "Wir konnten keine Bilder deiner Website aufnehmen, und es gibt keine Produktbilder für dieses Video. Füge ein paar Produktbilder hinzu oder prüfe, ob sich deine Website öffnen lässt, und versuche es dann erneut.",
         "product_cutout_unavailable": "Das Originalfoto muss ein zugängliches, statisches PNG mit transparentem Hintergrund sein.",
         "voice_unavailable": "Die Stimme für dieses Video konnte nicht erzeugt werden, daher wurde nichts gesendet.",
         "request_not_supported": "Dieses Modell oder diese Einstellungen sind beim Bildanbieter nicht mehr verfügbar.",
@@ -6485,7 +6487,8 @@
           "sokoBotNav": "Soko Bot",
           "agentsNav": "Agenten",
           "omi": "Omi",
-          "beta": "Beta"
+          "beta": "Beta",
+          "mailboxes": "Postfächer"
         },
         "SeatRequired": {
           "title": "Zugewiesener Seat erforderlich",
@@ -8117,6 +8120,18 @@
           "confirm": "Diesen Bot verschieben",
           "done": "Auf {version} verschoben.",
           "error": "Dieser Bot konnte nicht verschoben werden."
+        },
+        "Notice": {
+          "title": "Hinweis an den Inhaber",
+          "description": "Alle in diesem Unternehmen sehen ihn einmal als Dialog, wenn sie CMO das nächste Mal öffnen.",
+          "titleLabel": "Titel",
+          "linesLabel": "Nachricht, ein Punkt pro Zeile",
+          "linesHint": "Bis zu {lines} Zeilen mit je {characters} Zeichen.",
+          "reasonLabel": "Grund",
+          "reasonPlaceholder": "Warum senden Sie das? (erforderlich, steht im Audit-Log, wird nicht angezeigt)",
+          "confirm": "Hinweis anzeigen",
+          "done": "Der Hinweis erscheint, wenn sie CMO das nächste Mal öffnen.",
+          "error": "Der Hinweis konnte nicht gesendet werden."
         },
         "Migration": {
           "title": "Bots zwischen Versionen verschieben",
@@ -18630,6 +18645,34 @@
         "summaryRefreshed": "Tageszusammenfassung aktualisiert",
         "summaryFailed": "Tageszusammenfassung konnte nicht aktualisiert werden"
       }
+    },
+    "Mailboxes": {
+      "title": "Postfächer",
+      "empty": "Du stehst in diesem Workspace auf keiner Postfach-Liste.",
+      "noAccess": "Nicht auf der Liste",
+      "access": {
+        "read": "Lesen",
+        "reply": "Lesen und antworten"
+      },
+      "threadsEmpty": "Noch keine E-Mails.",
+      "olderThreads": "Ältere Verläufe",
+      "newestThreads": "Neueste Verläufe",
+      "backToMailboxes": "Alle Postfächer",
+      "backToThreads": "Alle Verläufe",
+      "caution": "Absenderprüfung in diesem Verlauf fehlgeschlagen",
+      "emailCount": "{count, plural, one {# E-Mail} other {# E-Mails}}",
+      "noSubject": "(kein Betreff)",
+      "from": "Von",
+      "replyTo": "Antworten gehen an",
+      "received": "Empfangen",
+      "noText": "Diese E-Mail hat keinen Klartext.",
+      "senderCheck": {
+        "verified": "Absender bestätigt",
+        "mismatch": "Von anderer Adresse signiert",
+        "unverified": "Absender nicht bestätigt",
+        "unchecked": "Absender nicht geprüft"
+      },
+      "pagination": "Verlaufsseiten"
     }
   },
   "Share": {

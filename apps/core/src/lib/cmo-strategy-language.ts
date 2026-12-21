@@ -54,7 +54,7 @@ export function cmoRequestedLanguage(brief: string): string | undefined {
     if (line.startsWith("What ") && line.includes("from the Brand Brain:"))
       continue;
     const ownerLine = line.replace(
-      /^.*(?:The owner asked|The owner's correction|True instead|\b(?:yes|no)):\s*/i,
+      /^.*(?:The owner asked|The owner's correction|True instead|and added|the owner added|\b(?:yes|no|not sure)):\s*/i,
       "",
     );
     for (const sentence of ownerLine.split(

@@ -23,7 +23,7 @@ const PAGES: Record<Exclude<View, "chat">, [string, string]> = {
   ],
   calendar: [
     "Calendar",
-    "the month's posts by day, each opening its draft, its time and its approval.",
+    "the month's posts by day, each opening its draft, its time and its approval; a TikTok has Post to TikTok instead.",
   ],
   seo: [
     "SEO",

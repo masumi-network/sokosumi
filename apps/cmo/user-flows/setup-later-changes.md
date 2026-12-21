@@ -22,9 +22,11 @@
 - On Results, taps "Ask Cuso what worked" to review performance, missing measurements, and what to expand or drop next.
 - Asks Cuso in chat for a change to the month.
 - Asks Cuso in chat to cancel posts that have not gone out yet, for example before starting a new strategy.
+- Sends Cuso a new logo or new brand pictures in chat and asks him to use them, for example after a rebrand (`cmo-v43` and later, not the live default yet; see [Asking Cuso in chat](chat-a-message.md)).
 
 **They expect**
 
+- A logo or picture they gave Cuso stays when he reads the website again. Asked to stop using a brand picture, Cuso takes it out of the brand pictures; the file itself stays. Posts already made keep their pictures.
 - If prices fail to load in Billing, retry to see the available plans. Open Settings, then Notifications to manage email reminders.
 - Each change takes effect without breaking the month.
 - Disconnecting a social account stops scheduled posts on that network until an account is connected again, updates the row to Not connected with Connect, and keeps the confirmation open with an error if the disconnect fails.

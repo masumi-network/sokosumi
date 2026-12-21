@@ -35,7 +35,11 @@ import {
 import { badRequest, unprocessableEntity } from "@/helpers/error";
 import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
 import { jsonInput } from "@/helpers/prisma-json";
-import { keepAnswers, sameQuestion } from "@/helpers/question-answers";
+import {
+  changesPlan,
+  keepAnswers,
+  sameQuestion,
+} from "@/helpers/question-answers";
 import { readChannelReviews } from "@/lib/cmo-channel-reviews";
 import { CMO_RECOVERY_TURN_PREFIX } from "@/lib/cuso-email/recovery";
 import {
@@ -1271,16 +1275,24 @@ async function startQueuedFix(
   }
 }
 
-/** The fix a no asks for, in the owner's words when they gave some. */
-function noFix(question: CmoBrandQuestion): string {
-  return `Not true: ${question.statement}${question.note ? ` True instead: ${question.note}` : ""}`;
+/**
+ * The fix an answer asks for: every no, and every note whatever the answer.
+ * hablalo.app answered "not sure" four times and wrote their rebrand and new
+ * market beside it (2026-12-21); the month never mentioned either.
+ */
+function answerFix(question: CmoBrandQuestion): string | null {
+  if (question.answer === "no")
+    return `Not true: ${question.statement}${question.note ? ` True instead: ${question.note}` : ""}`;
+  return question.note
+    ? `Asked "${question.question}", the owner added: ${question.note}`
+    : null;
 }
 
 /**
  * The owner answers one of Cuso's Brand Brain questions. The plan starts
- * when the research ends, so a no usually lands while it is written or
- * after: it becomes a fix on its section, which Cuso makes (and patches the
- * plan for) once his current turn ends.
+ * when the research ends, so an answer usually lands while it is written or
+ * after: a no or a note becomes a fix on its section, which Cuso makes (and
+ * patches the plan for) once his current turn ends.
  */
 export async function answerCmoBrandQuestion(
   input: CusoTarget & {
@@ -1290,7 +1302,7 @@ export async function answerCmoBrandQuestion(
   },
 ): Promise<void> {
   const cuso = await requireCuso(input);
-  // The answer and its fix are one write: an answered no always waits on
+  // The answer and its fix are one write: a no or a note always waits on
   // its section, so the next change picks it up.
   const fixed = await prisma.$transaction(async (tx) => {
     const { asked, answered } = await answerBrandBrainQuestion(
@@ -1298,18 +1310,21 @@ export async function answerCmoBrandQuestion(
       input,
       tx,
     );
-    // An earlier no's fix goes, so a changed answer never rewrites the section.
-    if (asked.answer === "no") {
+    // An earlier answer's fix goes, so a changed one never rewrites the section.
+    const earlier = answerFix(asked);
+    if (earlier) {
       await withdrawBrandBrainFix(
         cuso.projectId,
-        { section: asked.section, note: noFix(asked) },
+        { section: asked.section, note: earlier },
         tx,
       );
     }
-    if (answered.answer !== "no") return null;
+    const fix = answerFix(answered);
+    // The same answer tapped again, already in its section, asks nothing new.
+    if (!fix || answered.corrected !== false) return null;
     return requestBrandBrainFix(
       cuso.projectId,
-      { section: answered.section, note: noFix(answered) },
+      { section: answered.section, note: fix, onQuestion: true },
       tx,
     );
   });
@@ -1653,10 +1668,19 @@ function seasonLines(span: { start: string; end: string }): string[] {
   ];
 }
 
+/** An answer that waits for its section, as Cuso reads it. */
+function answerLine(question: CmoBrandQuestion): string {
+  const asked = `- ${question.section}: you asked "${question.question}" and the owner`;
+  if (question.answer === "no")
+    return `${asked} said no${question.note ? `. True instead: ${question.note}` : `, so this is false: "${question.statement}". Say the opposite plainly, never "unconfirmed" or "unclear".`}`;
+  return `${asked} ${question.answer === "yes" ? "said yes" : "was not sure"}, and added: ${question.note}`;
+}
+
 /**
- * Each Brand Brain section the owner said is wrong: a fix they wrote on the
- * section, and every no to one of Cuso's questions, named by the question
- * itself. A bare "True instead: Not true: …" once read as the opposite.
+ * Each Brand Brain section the owner corrected or added to: a fix they wrote
+ * on the section, and every no or note to one of Cuso's questions, named by
+ * the question itself. A bare "True instead: Not true: …" once read as the
+ * opposite.
  */
 function correctionLines(brain: BrandBrain): string[] {
   return [
@@ -1664,25 +1688,22 @@ function correctionLines(brain: BrandBrain): string[] {
       (fix) =>
         `- ${fix.section}: you wrote "${brain.profile[fix.section]?.answer ?? ""}". The owner's correction: ${fix.note}`,
     ),
-    ...brandBrainCorrections(brain).map(
-      (question) =>
-        `- ${question.section}: you asked "${question.question}" and the owner said no${question.note ? `. True instead: ${question.note}` : `, so this is false: "${question.statement}". Say the opposite plainly, never "unconfirmed" or "unclear".`}`,
-    ),
+    ...brandBrainCorrections(brain).map(answerLine),
   ];
 }
 
 const SECTION_SAVE =
-  "Call save_brand_brain once, with sections holding only these sections. Rewrite each one's answer (and its headline, if it says the same) so it states what is true and never repeats what the owner rejected; keep everything else the answer says that still holds, and send findings empty to keep them.";
+  "Call save_brand_brain once, with sections holding only these sections. Rewrite each one's answer (and its headline, if it says the same) so it states what is true, holds what the owner added, and never repeats what the owner rejected; keep everything else the answer says that still holds, and send findings empty to keep them.";
 
 /**
- * First the Brand Brain: each section the owner said no to is rewritten
- * before the plan is built on it. None when every no is already in.
+ * First the Brand Brain: each section the owner corrected or added to is
+ * rewritten before the plan is built on it. None when every answer is in.
  */
 function brandCorrections(brain: BrandBrain, everywhere: boolean): string[] {
   const lines = correctionLines(brain);
   if (lines.length === 0) return [];
   return [
-    "First correct the Brand Brain. The owner said no to what you wrote:",
+    "First correct the Brand Brain. The owner corrected or added to what you wrote:",
     ...lines,
     `${SECTION_SAVE}${everywhere ? ` ${ESSENTIALS_SAVE}` : ""} Then plan from the corrected Brand Brain.`,
     "",
@@ -1692,7 +1713,7 @@ function brandCorrections(brain: BrandBrain, everywhere: boolean): string[] {
 /** A short turn that rewrites only the sections the owner fixed. */
 function fixLines(businessName: string, brain: BrandBrain): string[] {
   return [
-    `Fix ${businessName}'s Brand Brain. The owner corrected what you wrote:`,
+    `Fix ${businessName}'s Brand Brain. The owner corrected or added to what you wrote:`,
     ...correctionLines(brain),
     `${SECTION_SAVE} The owner's words are the source: do not research again.`,
   ];
@@ -1701,14 +1722,15 @@ function fixLines(businessName: string, brain: BrandBrain): string[] {
 /** The owner's answers, for the strategy request; none when nothing was answered. */
 function ownerAnswers(brain: BrandBrain): string[] {
   const answered = brain.questions.filter(
-    (question) => question.answer && question.answer !== "unsure",
+    (question) =>
+      question.answer && (question.answer !== "unsure" || question.note),
   );
   if (answered.length === 0) return [];
   return [
-    "The owner answered your Brand Brain questions. A yes confirms the statement; a no overrides your reading, and its note says what is true instead:",
+    "The owner answered your Brand Brain questions. A yes confirms the statement; a no overrides your reading, and its note says what is true instead. A note is the owner's own information whatever the answer, so the strategy uses every one, also where it says more than you asked (a rebrand, a date, another market):",
     ...answered.map(
       (question) =>
-        `- ${question.question} ${question.answer}${question.note ? `: ${question.note}` : ""}`,
+        `- ${question.question} ${question.answer === "unsure" ? "not sure" : question.answer}${question.note ? `: ${question.note}` : ""}`,
     ),
   ];
 }
@@ -3157,33 +3179,36 @@ async function newestCmoStrategy(
 }
 
 /**
- * What the owner's answers change: each no, with what is true instead. A
- * yes confirms the plan as written and "not sure" leaves Cuso's guess.
+ * What the owner's answers change: each no, with what is true instead, and
+ * each note whatever the answer. A bare yes confirms the plan as written and
+ * a bare "not sure" leaves Cuso's guess.
  */
 export function cmoPlanAnswerNote(questions: CmoPlanQuestion[]): string | null {
   const changes = questions
-    .filter((question) => question.answer === "no")
-    .map(
-      (question) =>
-        `- "${question.question}" No.${question.note ? ` What is true: ${question.note}` : ""} (You had assumed: ${question.statement})`,
+    .filter(changesPlan)
+    .map((question) =>
+      question.answer === "no"
+        ? `- "${question.question}" No.${question.note ? ` What is true: ${question.note}` : ""} (You had assumed: ${question.statement})`
+        : `- "${question.question}" ${question.answer === "yes" ? "Yes" : "Not sure"}. The owner added: ${question.note}`,
     );
   return changes.length > 0
     ? [
-        "The owner answered your questions about the strategy. Change the strategy where an answer says your assumption was wrong; keep everything else.",
+        "The owner answered your questions about the strategy. Change the strategy where an answer says your assumption was wrong, and work in everything the owner added; keep everything else.",
         ...changes,
       ].join("\n")
     : null;
 }
 
 /**
- * A no the strategy does not show yet (CMO's `planUnfitted`): Core clears
- * `changes` when a new or changed no lands, and Cuso's fit fills it again.
+ * A no or a note the strategy does not show yet (CMO's `planUnfitted`): Core
+ * clears `changes` when a new or changed one lands, and Cuso's fit fills it
+ * again.
  */
 export function cmoStrategyUnfitted(plan: unknown): boolean {
   const parsed = parseMarketingPlan(plan);
   return (
     parsed !== null &&
-    parsed.questions.some((question) => question.answer === "no") &&
+    parsed.questions.some(changesPlan) &&
     (parsed.changes ?? []).length === 0
   );
 }

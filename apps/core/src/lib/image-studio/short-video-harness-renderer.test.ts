@@ -13,10 +13,12 @@ import {
   cutPresenterBeatsAtPhrases,
   fitEndingToSpeech,
   pickShortVideoLogoAsset,
+  presenterCutsInsidePhrases,
   type RenderShortVideoBeatsInput,
   renderShortVideoBeats,
   solidBandHeight,
   speechEndSec,
+  timeShortVideoBeats,
 } from "./short-video-harness-renderer";
 
 vi.mock("@/lib/ffmpeg", async (original) => ({
@@ -85,7 +87,7 @@ describe("short-video-harness-renderer talking beats", () => {
       commands.some((command) => command.includes("stop_duration=1.0")),
     ).toBe(false);
     expect(
-      commands.some((command) => command.includes("stop_duration=0.08")),
+      commands.some((command) => command.includes("stop_duration=3.000")),
     ).toBe(true);
   });
 
@@ -287,7 +289,126 @@ describe("short-video-harness-renderer logo selection", () => {
       ],
       words,
     );
-    expect(presenterNext.map((beat) => beat.durationSec)).toEqual([3.1, 3]);
+    // The second presenter would start inside "drop", so it starts at "Set".
+    expect(presenterNext.map((beat) => beat.durationSec)).toEqual([2.16, 3.94]);
+  });
+
+  it("keeps the next line out of a presenter's beat, or says where the cut must go", () => {
+    // torre-vision.com, 2026-12-21: the presenter closed her mouth after
+    // "No brief." while "The" played, because the shot after her was too long
+    // to take the earlier cut.
+    const words = [
+      { word: "No", start: 0.2, end: 1.4 },
+      { word: "brief.", start: 1.5, end: 2.2 },
+      { word: "The", start: 2.34, end: 2.6 },
+      { word: "plan.", start: 2.62, end: 3.3 },
+      { word: "Then", start: 3.5, end: 9 },
+    ];
+    const timed = cutPresenterBeatsAtPhrases(
+      [
+        { kind: "talking_character_clip", durationSec: 2.84 },
+        { kind: "site_capture", durationSec: 4.5 },
+        { kind: "html_card", durationSec: 3 },
+      ],
+      words,
+    );
+    expect(timed.map((beat) => beat.durationSec)).toEqual([3.46, 3.88, 3]);
+    expect(presenterCutsInsidePhrases(timed, words)).toEqual([]);
+
+    // Without the cut after "plan." no cut fits, and the render is refused.
+    const runOn = words
+      .with(3, { word: "plan", start: 2.62, end: 3.3 })
+      .with(4, { word: "Then", start: 3.32, end: 9 });
+    const stuck = cutPresenterBeatsAtPhrases(
+      [
+        { kind: "talking_character_clip", durationSec: 2.84 },
+        { kind: "site_capture", durationSec: 4.5 },
+        { kind: "html_card", durationSec: 3 },
+      ],
+      runOn,
+    );
+    expect(stuck.map((beat) => beat.durationSec)).toEqual([2.84, 4.5, 3]);
+    expect(presenterCutsInsidePhrases(stuck, runOn)).toEqual([
+      { beat: 1, atSec: 2.84, cutsSec: [2.3] },
+    ]);
+  });
+
+  it("brings a presenter on at a phrase, not in the middle of one", () => {
+    const words = [
+      { word: "Plan", start: 0.1, end: 3.9 },
+      { word: "every", start: 4, end: 7.6 },
+      { word: "role.", start: 7.65, end: 8.1 },
+      { word: "Try", start: 8.3, end: 8.5 },
+      { word: "this", start: 8.52, end: 11 },
+    ];
+    const scripted = [
+      { kind: "site_capture", durationSec: 4 },
+      { kind: "site_capture", durationSec: 3.8 },
+      { kind: "talking_character_clip", durationSec: 3 },
+      { kind: "html_card", durationSec: 2.5 },
+    ];
+    const timed = cutPresenterBeatsAtPhrases(scripted, words);
+    expect(timed.map((beat) => beat.durationSec)).toEqual([4, 4.26, 2.54, 2.5]);
+    expect(cutPresenterBeatsAtPhrases(timed, words)).toEqual(timed);
+  });
+
+  it("cuts away after a presenter's sentence even when it is under two seconds", () => {
+    const words = [
+      { word: "Stop", start: 0.1, end: 0.9 },
+      { word: "guessing.", start: 0.95, end: 1.6 },
+      { word: "Your", start: 1.74, end: 1.9 },
+      { word: "calendar", start: 1.92, end: 4 },
+    ];
+    const cut = (said: typeof words) =>
+      cutPresenterBeatsAtPhrases(
+        [
+          { kind: "talking_character_clip", durationSec: 2.4 },
+          { kind: "site_capture", durationSec: 3 },
+        ],
+        said,
+      ).map((beat) => beat.durationSec);
+    expect(cut(words)).toEqual([1.7, 3.7]);
+    // Timings can overlap; the cut still settles.
+    expect(
+      cut(words.with(1, { word: "guessing.", start: 0.95, end: 1.9 })),
+    ).toEqual([1.7, 3.7]);
+    // A comma that early is no reason to leave the presenter.
+    expect(
+      cut(words.with(1, { word: "guessing,", start: 0.95, end: 1.6 })),
+    ).toEqual([2.4, 3]);
+  });
+
+  it("times a film the same way twice, at lengths every beat may have", () => {
+    const words = Array.from({ length: 48 }, (_, i) => ({
+      word: i % 7 === 6 ? "end." : i % 5 === 4 ? "pause," : "word",
+      start: i * 0.33 + 0.1,
+      end: i * 0.33 + 0.38,
+    }));
+    const presenter = "talking_character_clip";
+    for (const kinds of [
+      [presenter, "site_capture", presenter, "studio_scene", "html_card"],
+      ["studio_scene", presenter, presenter, "site_capture", presenter],
+    ]) {
+      for (const lengths of [
+        [2, 2, 2, 2, 2],
+        [3.1, 4.4, 2.7, 3.3, 2.5],
+        [4.5, 4.5, 4.5, 4.5, 4.5],
+        [2.3, 4.1, 3.6, 2.2, 4],
+      ]) {
+        const timed = timeShortVideoBeats(
+          kinds.map((kind, i) => ({ kind, durationSec: lengths[i]! })),
+          words,
+          16.1,
+        );
+        expect(timeShortVideoBeats(timed, words, 16.1)).toEqual(timed);
+        for (const { kind, durationSec } of timed) {
+          expect(durationSec).toBeLessThanOrEqual(5);
+          expect(durationSec).toBeGreaterThanOrEqual(
+            kind === presenter ? 1.2 : 2,
+          );
+        }
+      }
+    }
   });
 
   it("ends a presenter just after the voiceover and never cuts the speech off", () => {

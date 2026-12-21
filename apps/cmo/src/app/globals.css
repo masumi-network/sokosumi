@@ -45,6 +45,8 @@
   --primary-hover: var(--iris);
   --primary-foreground: #000000;
   --peach: #ffc8f0;
+  /* Behind a see-through picture: a white logo and a black one both show. */
+  --picture-plate: #8a8a8a;
   /* Green and yellow are fills under a primary-foreground glyph. */
   --ok: #00d43b;
   --warn: #ffd300;
@@ -3544,6 +3546,10 @@ video.draft-media {
   padding: 4px var(--page-pad) 24px;
 }
 
+.composer-wrap > .note {
+  margin: 0 0 8px;
+}
+
 .composer-wrap > .cf {
   display: flex;
   align-items: center;
@@ -3625,6 +3631,95 @@ video.draft-media {
    Both heights are lengths, so the change can animate. */
 .composer-wrap[data-typing] .composer textarea {
   min-height: calc(42px + max(var(--suggest-room, 0px), 1lh));
+}
+
+/* Pictures to send sit on their own row above the words. */
+.composer:has(> .composer-pictures) {
+  flex-wrap: wrap;
+}
+
+.composer-pictures {
+  display: flex;
+  flex: 0 0 100%;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 10px 4px;
+  list-style: none;
+}
+
+.composer-pictures > li {
+  position: relative;
+  width: 64px;
+  height: 64px;
+}
+
+.composer-pictures img {
+  width: 100%;
+  height: 100%;
+  border: var(--line-width) solid var(--border);
+  border-radius: var(--radius);
+  background: var(--picture-plate);
+  object-fit: cover;
+}
+
+.composer-pictures button {
+  position: absolute;
+  top: 2px;
+  inset-inline-end: 2px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--foreground);
+  color: var(--background);
+  cursor: pointer;
+}
+
+.composer-add {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: 5px 0 5px 5px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--foreground);
+  cursor: pointer;
+}
+
+.composer-add:hover {
+  background: var(--surface);
+}
+
+.composer-add:focus-visible,
+.composer-pictures button:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.composer-add ~ textarea {
+  padding-inline-start: 6px;
+}
+
+.msg-pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.msg-pictures img {
+  display: block;
+  max-width: min(100%, 240px);
+  max-height: 240px;
+  border-radius: var(--radius);
+  background: var(--picture-plate);
 }
 
 .composer-bar {

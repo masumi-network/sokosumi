@@ -1,0 +1,225 @@
+import { randomUUID } from "node:crypto";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+
+import { applyOrganizationExitChatRevocation } from "@/helpers/chat-room-organization-exit";
+import prisma from "@/lib/db/prisma";
+import { recordMailboxEmail } from "./mailbox-inbound.service";
+import {
+  MailboxRegistrationRefused,
+  registerMailbox,
+} from "./mailbox-register.service";
+
+const provider = vi.hoisted(() => ({ inbox: { id: "", email_address: "" } }));
+
+vi.mock("@/clients/email.client", () => ({
+  getInbox: async () => ({
+    ...provider.inbox,
+    name: "Sales",
+    from_name: "Sales",
+    receiving_address: null,
+  }),
+  getInboxAgent: async () => ({ instructions: null, tone: null, actions: [] }),
+  listInboxThreads: async () => ({ data: [], has_more: false }),
+}));
+vi.mock("@/lib/mailbox/limits", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/mailbox/limits")>()),
+  waitForMailboxResendSlot: async () => true,
+}));
+
+const enabled =
+  process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
+  process.env.DATABASE_URL?.startsWith("postgres");
+
+/** A user in an Organization with one live Mailbox they are on. */
+async function rosterFixture() {
+  const suffix = randomUUID();
+  const user = await prisma.user.create({
+    data: {
+      name: "Mailbox reader",
+      email: `mailbox-${suffix}@example.test`,
+      emailVerified: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    },
+  });
+  const organization = await prisma.organization.create({
+    data: { name: "Mailbox org", slug: `mailbox-${suffix}` },
+  });
+  const workspace = await prisma.workspace.create({
+    data: { organizationId: organization.id },
+  });
+  await prisma.member.create({
+    data: { userId: user.id, organizationId: organization.id, role: "member" },
+  });
+  const mailbox = await prisma.mailbox.create({
+    data: {
+      workspaceId: workspace.id,
+      address: `sales-${suffix}@cmo.test`,
+      displayName: "Sales",
+      resendInboxId: `inbox-${suffix}`,
+      state: "ACTIVE",
+      registrationReason: "test",
+      members: { create: { userId: user.id, access: "read" } },
+    },
+  });
+  onTestFinished(async () => {
+    await prisma.mailbox.deleteMany({ where: { id: mailbox.id } });
+    await prisma.workspace.deleteMany({ where: { id: workspace.id } });
+    await prisma.organization.deleteMany({ where: { id: organization.id } });
+    await prisma.user.deleteMany({ where: { id: user.id } });
+  });
+  return { user, organization, workspace, mailbox };
+}
+
+function rosterRows(mailboxId: string) {
+  return prisma.mailboxMember.count({ where: { mailboxId } });
+}
+
+describe.skipIf(!enabled)("Mailboxes against PostgreSQL", () => {
+  it("a direct member delete removes the roster row, and rejoining restores nothing", async () => {
+    const { user, organization, mailbox } = await rosterFixture();
+    await prisma.member.deleteMany({
+      where: { userId: user.id, organizationId: organization.id },
+    });
+    expect(await rosterRows(mailbox.id)).toBe(0);
+    await prisma.member.create({
+      data: {
+        userId: user.id,
+        organizationId: organization.id,
+        role: "member",
+      },
+    });
+    expect(await rosterRows(mailbox.id)).toBe(0);
+  });
+
+  it("organization exit without chat rooms removes the roster row in its transaction", async () => {
+    const { user, organization, mailbox } = await rosterFixture();
+    await prisma.$transaction(async (tx) => {
+      await applyOrganizationExitChatRevocation(tx, user.id, organization.id);
+      expect(
+        await tx.mailboxMember.count({ where: { mailboxId: mailbox.id } }),
+      ).toBe(0);
+    });
+    expect(await rosterRows(mailbox.id)).toBe(0);
+  });
+
+  it("a member exit that commits while a registration waits leaves no grant", async () => {
+    const { user, organization, workspace } = await rosterFixture();
+    const suffix = randomUUID();
+    const address = `new-${suffix}@cmo.test`;
+    provider.inbox = { id: `inbox-new-${suffix}`, email_address: address };
+    onTestFinished(async () => {
+      await prisma.mailbox.deleteMany({ where: { address } });
+    });
+    const plan = {
+      input: {
+        inboxId: provider.inbox.id,
+        workspaceId: workspace.id,
+        memberUserId: user.id,
+        memberAccess: "read" as const,
+        reason: "test",
+        historyAuthorized: null,
+        operatorUserId: null,
+      },
+      address,
+      displayName: "Sales",
+      organizationName: organization.name,
+      organizationSlug: organization.slug ?? "",
+      hasHistory: false,
+    };
+    const env = {
+      MAILBOX_DOMAIN: "cmo.test",
+      CUSO_EMAIL_INBOX_ID: "cuso-inbox",
+      CUSO_EMAIL_FROM: "cuso@cmo.test",
+    };
+    let registration: Promise<unknown> = Promise.resolve();
+    // The exit deletes the Member row first and commits while the
+    // registration runs; its trigger cannot see the grant written meanwhile.
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.member.deleteMany({
+          where: { userId: user.id, organizationId: organization.id },
+        });
+        registration = registerMailbox(plan, env).then(
+          () => "registered",
+          (error: unknown) => error,
+        );
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+      },
+      { timeout: 10_000 },
+    );
+    expect(await registration).toBeInstanceOf(MailboxRegistrationRefused);
+    expect(
+      await prisma.mailboxMember.count({ where: { userId: user.id } }),
+    ).toBe(0);
+    expect(await prisma.mailbox.count({ where: { address } })).toBe(0);
+  });
+
+  it("concurrent duplicate deliveries write one row and keep the checked verdict", async () => {
+    const { mailbox } = await rosterFixture();
+    const base = {
+      mailboxId: mailbox.id,
+      resendEmailId: "email-1",
+      resendThreadId: "thread-1",
+      guard: null,
+      receivedAt: new Date(),
+    };
+    await Promise.all([
+      recordMailboxEmail({ ...base, senderCheck: "unchecked" }),
+      recordMailboxEmail({ ...base, senderCheck: "verified" }),
+      recordMailboxEmail({ ...base, senderCheck: "unchecked" }),
+    ]);
+    // A late unchecked replay never downgrades it.
+    await recordMailboxEmail({ ...base, senderCheck: "unchecked" });
+    const rows = await prisma.mailboxEmail.findMany({
+      where: { mailboxId: mailbox.id },
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.senderCheck).toBe("verified");
+  });
+
+  it("a deleted Workspace closes its Mailbox: delivery writes nothing", async () => {
+    const { workspace, mailbox } = await rosterFixture();
+    await prisma.workspace.delete({ where: { id: workspace.id } });
+    const written = await recordMailboxEmail({
+      mailboxId: mailbox.id,
+      resendEmailId: "email-2",
+      resendThreadId: "thread-2",
+      senderCheck: "verified",
+      guard: null,
+      receivedAt: new Date(),
+    });
+    expect(written).toBe(false);
+    expect(
+      await prisma.mailboxEmail.count({ where: { mailboxId: mailbox.id } }),
+    ).toBe(0);
+  });
+
+  it("refuses an unknown state, access level or verdict", async () => {
+    const { mailbox, user } = await rosterFixture();
+    await expect(
+      prisma.mailbox.update({
+        where: { id: mailbox.id },
+        data: { state: "OPEN" },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      prisma.mailboxMember.update({
+        where: { mailboxId_userId: { mailboxId: mailbox.id, userId: user.id } },
+        data: { access: "admin" },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      prisma.mailboxEmail.create({
+        data: {
+          mailboxId: mailbox.id,
+          resendEmailId: "e",
+          resendThreadId: "t",
+          direction: "inbound",
+          senderCheck: "trusted",
+          receivedAt: new Date(),
+        },
+      }),
+    ).rejects.toThrow();
+  });
+});

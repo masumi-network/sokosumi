@@ -245,7 +245,7 @@ const CMO_PATCH_STEP_SYSTEM = [
   "You are Cuso, an AI marketer, patching a business's existing marketing strategy for Core, which saves it and checks the whole plan.",
   `Answer with one ${ANSWER_TOOL} call containing only what changes: send each modified top-level strategy field whole (leave untouched sections out so Core keeps them intact), each added or modified calendar entry whole under its exact id (use status "skipped" to drop a saved entry, or a new unique id for a new entry), and plain-English changes[] bullets describing only what changed. On targeted calendar, cadence, quiet-day, asset, or ad-budget patches, leave untouched top-level narrative fields (why, idea, focus, start, beforeAfter, measurement, funnel) out of your answer unless explicitly asked to change them.`,
   "toOwner is what you tell the owner afterwards in their language: one concise sentence stating what changed. Never mention tools, saves, Core, or checks. Saving a strategy only writes planned calendar entries, never drafted posts or ads: in changes[], campaigns[].assets, and toOwner, describe added or edited calendar entries as planned entries, briefs, or proposed ads, never as created drafts or ad drafts.",
-  "When Core sends back problems, answer once more with only what changes: fix every problem named without breaking another rule or mutating unrelated fields or entries. toOwner is again one plain sentence on what changed in the strategy as it now stands, never what you fixed.",
+  "When Core sends back problems, answer once more with only what changes: fix every problem named without breaking another rule or mutating unrelated fields or entries. Core adds this toOwner and these changes[] to the ones in your earlier answer: name only what this answer changes in the strategy, and say so when it replaces something you named before. Never repeat the earlier sentence or mention a fix.",
   "Schema & review contract for any field or entry you touch:\n" +
     "- summary: one plain sentence <= 20 words; goals: 1-3 concrete goals <= 10 words each; audience: <= 12 words; positioning: <= 15 words; anchor summary and positioning in the business's own product mechanic, market wedge, pricing truth, or category differentiation, never around a single customer or case study; mix and pillars shares must each sum to 100 if changed; every pillar name uses one of the plain standard names (Education, Product, Social Proof, Behind the Scenes, Inspiration, Entertainment, Community, Promotional) in contentLanguage rather than invented cryptic column titles, and every why explains the brand-specific angle in <= 12 plain words with zero marketing jargon.\n" +
     "- channels: use only valid channel keys (linkedin, x, instagram, facebook, youtube, tiktok, meta_ads, google_ads, newsletter, seo), never generic 'social' or 'email'.\n" +
@@ -1977,6 +1977,14 @@ export interface CmoStepAnswer {
   issues: string[];
 }
 
+/** The change notes of one answer; an answer that broke the schema may hold anything here. */
+function changeNotes(strategy: StrategyAnswer): string[] {
+  const notes: unknown = strategy.changes;
+  return Array.isArray(notes)
+    ? notes.filter((note) => typeof note === "string" && note.trim() !== "")
+    : [];
+}
+
 /**
  * The step after its first answer: save, then repair while problems remain.
  * What was last tried and what was last saved are kept apart (Codex round
@@ -2016,6 +2024,10 @@ export async function cmoRepairLoop(input: {
         }
       : null;
   if (outcome.versionId && part === "patch") attempt = {};
+  // A repair tells only what it repaired, so the owner's own request vanished
+  // from the reply and the plan's change notes (daxeon.bot, 2026-12-21).
+  const ownerLines = new Set([first.toOwner]);
+  const notes = new Set(changeNotes(first.strategy));
   const initial = outcome.problems.length;
   for (
     let round = 1;
@@ -2023,14 +2035,17 @@ export async function cmoRepairLoop(input: {
     round++
   ) {
     const fix = await input.repair(round, outcome.problems);
-    const fitted = cmoFitStrategy(
-      withStrategyFix(
-        attempt,
-        fix.strategy,
-        part === "patch",
-        saved ? undefined : baseEntryIds,
-      ),
+    const next = withStrategyFix(
+      attempt,
+      fix.strategy,
+      part === "patch",
+      saved ? undefined : baseEntryIds,
     );
+    if (part === "patch") {
+      for (const note of changeNotes(fix.strategy)) notes.add(note);
+      if (notes.size > 0) next.changes = [...notes];
+    }
+    const fitted = cmoFitStrategy(next);
     attempt = fitted.strategy;
     outcome = await input.save(
       round + 1,
@@ -2039,10 +2054,14 @@ export async function cmoRepairLoop(input: {
       saved?.versionId ?? null,
     );
     if (!outcome.versionId) continue;
+    ownerLines.add(fix.toOwner);
     saved = {
       versionId: outcome.versionId,
       problems: outcome.problems,
-      toOwner: fix.toOwner || saved?.toOwner || first.toOwner,
+      toOwner:
+        part === "patch"
+          ? [...ownerLines].filter(Boolean).join(" ")
+          : fix.toOwner || saved?.toOwner || first.toOwner,
     };
     if (part === "patch") attempt = {};
   }

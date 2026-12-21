@@ -1355,11 +1355,36 @@ export async function runTurnTool(input: {
     : { evidenceToolCallId: callId, result: fitted };
 }
 
+/** What one `manage_brand_pictures` call changed: a reply about a logo needs more than "pictures or logo". */
+function brandPictureChange(result: unknown): string | null {
+  const { action, description, replaced } = result as {
+    action?: unknown;
+    description?: unknown;
+    replaced?: unknown;
+  };
+  if (action === "save") {
+    const name = typeof description === "string" ? ` "${description}"` : "";
+    return replaced === true
+      ? `Replaced a brand picture with${name || " a new one"}; new posts and videos use it`
+      : `Added the brand picture${name}; new posts and videos use it`;
+  }
+  if (action === "remove") return "Took a picture out of the brand pictures";
+  if (action === "set_logo")
+    return "Set the owner's picture as the brand's logo; new posts and videos use it";
+  if (action === "clear_logo") return "Went back to the website's logo";
+  return null;
+}
+
 /** The changes this turn's receipts confirm, as the answer names them. */
 /** Saves that carry no action receipt but are Core-checked writes the owner may hear about. */
 export const RECORDED_SAVES: Record<
   string,
-  { label: string; confirmed?: (result: unknown) => boolean }
+  {
+    label: string;
+    confirmed?: (result: unknown) => boolean;
+    /** Names the change itself, for a tool whose calls change different things. */
+    describe?: (result: unknown) => string | null;
+  }
 > = {
   save_seo_suggestions: {
     label: "Saved page changes or articles to the SEO page",
@@ -1392,6 +1417,23 @@ export const RECORDED_SAVES: Record<
       const action = (result as { action?: unknown }).action;
       return action === "add" || action === "remove";
     },
+  },
+  manage_brand_pictures: {
+    label: "Updated the brand pictures or logo",
+    confirmed: (result) => {
+      if (typeof result !== "object" || result === null) return false;
+      const { action, cleared } = result as {
+        action?: unknown;
+        cleared?: unknown;
+      };
+      return (
+        action === "save" ||
+        action === "remove" ||
+        action === "set_logo" ||
+        (action === "clear_logo" && cleared === true)
+      );
+    },
+    describe: brandPictureChange,
   },
 };
 
@@ -1615,7 +1657,9 @@ async function confirmedChanges(turnId: string): Promise<string[]> {
             )
           : [];
       return [
-        isPending ? pendingStrategyLabel : save.label,
+        isPending
+          ? pendingStrategyLabel
+          : (save.describe?.(call.result) ?? save.label),
         ...strategyChanges,
         ...changed,
       ];
