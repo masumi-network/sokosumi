@@ -100,7 +100,7 @@ beforeEach(() => {
   m.deliveries.clear();
   m.redisDown = false;
   m.handle.mockReset().mockResolvedValue("done");
-  m.dispatch.mockReset();
+  m.dispatch.mockReset().mockResolvedValue("not_mailbox");
 });
 
 describe("POST /v1/webhooks/resend/inbound", () => {
@@ -321,11 +321,13 @@ describe("POST /v1/webhooks/resend/inbound", () => {
     await expect(response.json()).resolves.toMatchObject({
       data: { received: true },
     });
-    expect(m.dispatch).toHaveBeenCalledExactlyOnceWith({
-      inboxId: CUSO_INBOX_ID,
-      threadId: RESEND_THREAD_ID,
-      emailId: RECEIVED_EMAIL_ID,
-    });
+    expect(m.dispatch).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        inboxId: CUSO_INBOX_ID,
+        threadId: RESEND_THREAD_ID,
+        emailId: RECEIVED_EMAIL_ID,
+      }),
+    );
     expect(m.handle).not.toHaveBeenCalled();
     expect(m.deliveries.size).toBe(0);
   });
@@ -355,13 +357,34 @@ describe("POST /v1/webhooks/resend/inbound", () => {
     await expect(response.json()).resolves.toMatchObject({
       data: { received: true },
     });
-    expect(m.dispatch).toHaveBeenCalledExactlyOnceWith({
-      inboxId: MAILBOX_INBOX_ID,
-      threadId: RESEND_THREAD_ID,
-      emailId: RECEIVED_EMAIL_ID,
-    });
+    expect(m.dispatch).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        inboxId: MAILBOX_INBOX_ID,
+        threadId: RESEND_THREAD_ID,
+        emailId: RECEIVED_EMAIL_ID,
+      }),
+    );
     expect(m.handle).not.toHaveBeenCalled();
     expect(m.deliveries.size).toBe(0);
+  });
+
+  it("answers 503 when the Mailbox handler cannot reach the database", async () => {
+    expectCoreLog("warn", "Could not record a Mailbox email yet");
+    m.dispatch.mockRejectedValue(new Error("connection refused"));
+    const response = await app().request(
+      URL,
+      signedRequest(inboxEmailReceivedEvent({ inbox_id: MAILBOX_INBOX_ID })),
+    );
+    expect(response.status).toBe(503);
+  });
+
+  it("answers 200 for a Mailbox delivery whose earlier attempt still runs (T15)", async () => {
+    m.dispatch.mockResolvedValue("running");
+    const response = await app().request(
+      URL,
+      signedRequest(inboxEmailReceivedEvent({ inbox_id: MAILBOX_INBOX_ID })),
+    );
+    expect(response.status).toBe(200);
   });
 
   it("hands Cuso's inbox to Cuso and never to the Mailbox dispatcher", async () => {

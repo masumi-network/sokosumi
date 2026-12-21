@@ -17,6 +17,7 @@ const hasAssignedOrganizationSeatMock = vi.fn();
 const privateCachedAppSidebarMock = vi.fn();
 const workspaceSwitcherProviderMock = vi.fn();
 const isNewsletterEnabledMock = vi.fn();
+const isMailboxesEnabledMock = vi.fn();
 const getRequestPathMock = vi.fn();
 const redirectMock = vi.fn((path: string) => {
   throw new Error(`REDIRECT:${path}`);
@@ -61,6 +62,9 @@ vi.mock("@/lib/clients/core.client", () => ({
 
 vi.mock("@/lib/newsletter-access.server", () => ({
   isNewsletterEnabled: () => isNewsletterEnabledMock(),
+}));
+vi.mock("@/lib/services/mailbox.service", () => ({
+  mailboxService: { isEnabled: () => isMailboxesEnabledMock() },
 }));
 
 vi.mock("@/app/chat/components/authenticated-room-cache", () => ({
@@ -185,6 +189,7 @@ describe("AuthenticatedAppFrame workspace gate", () => {
     });
     hasAssignedOrganizationSeatMock.mockResolvedValue(true);
     isNewsletterEnabledMock.mockResolvedValue(false);
+    isMailboxesEnabledMock.mockResolvedValue(false);
     getMyWorkspacesMock.mockResolvedValue({
       workspaces: [null, "utxo", "other"].map((slug) => ({
         id: slug ?? "personal",
@@ -318,6 +323,22 @@ describe("AuthenticatedAppFrame workspace gate", () => {
 
       expect(privateCachedAppSidebarMock.mock.calls[0]?.[0]).toMatchObject({
         newsletterEnabled: enabled,
+      });
+    },
+  );
+
+  it.each([true, false])(
+    "hands the sidebar the Mailbox availability: %s",
+    async (enabled) => {
+      isMailboxesEnabledMock.mockResolvedValue(enabled);
+
+      const { default: AuthenticatedAppFrame } = await import(
+        "../authenticated-app-frame"
+      );
+      render(await AuthenticatedAppFrame({ children: <div>app</div> }));
+
+      expect(privateCachedAppSidebarMock.mock.calls[0]?.[0]).toMatchObject({
+        mailboxesEnabled: enabled,
       });
     },
   );

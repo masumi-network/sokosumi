@@ -575,6 +575,72 @@ export async function getInboxThread(input: {
   return data;
 }
 
+export type ResendInboxAgent = NonNullable<
+  Awaited<ReturnType<Resend["inboxes"]["agent"]["get"]>>["data"]
+>;
+
+/** An inbox's built-in agent settings, which a Mailbox requires empty. */
+export async function getInboxAgent(
+  inboxId: string,
+): Promise<ResendInboxAgent> {
+  const { data, error } = await mailboxResend().inboxes.agent.get({ inboxId });
+  if (error) throw mailboxError("inbox agent get", error);
+  if (!data) throw new Error("Resend inbox agent get returned no settings");
+  return data;
+}
+
+export type ResendInboxMessagePage = NonNullable<
+  Awaited<ReturnType<Resend["inboxes"]["threads"]["emails"]["list"]>>["data"]
+>;
+
+/**
+ * One page of a thread's emails read through its inbox: the emails that
+ * inbox received or sent, which is what proves an email belongs to a Mailbox
+ * (spec T2). The caller pages with `after`.
+ */
+export async function listInboxThreadMessages(
+  options: Parameters<Resend["inboxes"]["threads"]["emails"]["list"]>[0],
+): Promise<ResendInboxMessagePage> {
+  const { data, error } =
+    await mailboxResend().inboxes.threads.emails.list(options);
+  if (error) throw mailboxError("inbox thread email list", error);
+  if (!data) throw new Error("Resend inbox thread email list returned no page");
+  return data;
+}
+
+/** {@link getReceivedEmail} for a Mailbox: its failures carry no content. */
+export async function getMailboxReceivedEmail(
+  id: string,
+): Promise<ReceivedEmail> {
+  const { data, error } = await mailboxResend().emails.receiving.get(id);
+  if (error) throw mailboxError("received email get", error);
+  const parsed = receivedEmailSchema.safeParse(data);
+  if (!parsed.success) throw new Error("Resend received email did not parse");
+  const email = parsed.data;
+  return {
+    id: email.id,
+    from: email.from,
+    subject: email.subject ?? "",
+    headers: email.headers ?? {},
+    text: email.text ?? "",
+    html: email.html ?? "",
+    rawDownloadUrl: email.raw?.download_url ?? null,
+    authentication: email.authentication ?? null,
+    attachmentCount: email.attachments?.length ?? 0,
+  };
+}
+
+/** {@link downloadReceivedEmailRaw} for a Mailbox: its failures never quote the signed URL. */
+export async function downloadMailboxReceivedEmailRaw(
+  url: string,
+): Promise<Buffer> {
+  return downloadReceivedEmailFile(url, RAW_EMAIL_MAX_BYTES).catch(
+    (error: unknown) => {
+      throw mailboxError("raw download", error instanceof Error ? error : {});
+    },
+  );
+}
+
 /**
  * A received email's attachment as a live response, capped at `maxBytes`.
  * The caller pipes the body, never shows the signed URL, and owns the

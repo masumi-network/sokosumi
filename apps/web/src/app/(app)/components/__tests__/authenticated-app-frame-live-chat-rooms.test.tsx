@@ -49,6 +49,9 @@ vi.mock("@/lib/clients/core.client", () => ({
 vi.mock("@/lib/newsletter-access.server", () => ({
   isNewsletterEnabled: async () => false,
 }));
+vi.mock("@/lib/services/mailbox.service", () => ({
+  mailboxService: { isEnabled: async () => false },
+}));
 vi.mock("@/app/chat/components/authenticated-room-cache", () => ({
   AuthenticatedRoomCache: ({ children }: { children: React.ReactNode }) => (
     <>{children}</>

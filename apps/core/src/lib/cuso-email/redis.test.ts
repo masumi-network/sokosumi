@@ -29,9 +29,19 @@ function fakeClient(): Record<string, unknown> {
     }),
     del: vi.fn(async (key: string) => (m.store.delete(key) ? 1 : 0)),
     eval: vi.fn(
-      async (_script: string, _keys: number, key: string, once: string) => {
+      async (
+        _script: string,
+        _keys: number,
+        key: string,
+        once: string,
+        _window: number,
+        _done: number,
+        cap?: number,
+      ) => {
         const seen = m.store.get(once);
         if (seen) return Number(seen);
+        if (cap !== undefined && Number(m.store.get(key) ?? 0) >= cap)
+          return cap + 1;
         const count = Number(m.store.get(key) ?? 0) + 1;
         m.store.set(key, String(count));
         m.store.set(once, String(count));
@@ -83,5 +93,15 @@ describe("caps counted once", () => {
     await expect(countOnce({ ...cap, once: "email_1" })).resolves.toBe(1);
     await expect(countOnce({ ...cap, once: "email_1" })).resolves.toBe(1);
     await expect(countOnce({ ...cap, once: "email_2" })).resolves.toBe(2);
+  });
+
+  it("stores nothing for a use over the cap, however many arrive", async () => {
+    const cap = { key: "cap", windowSeconds: 60, cap: 2 };
+    for (let index = 1; index <= 50; index += 1)
+      await countOnce({ ...cap, once: `email_${index}` });
+    expect(m.store.get("cap")).toBe("2");
+    expect(m.store.size).toBe(3);
+    await expect(countOnce({ ...cap, once: "email_9" })).resolves.toBe(3);
+    await expect(countOnce({ ...cap, once: "email_1" })).resolves.toBe(1);
   });
 });
