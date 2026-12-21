@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { APICallError } from "ai";
 import sharp from "sharp";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as catalog from "@/lib/image-studio/catalog";
@@ -43,7 +44,11 @@ vi.mock("@/lib/soko-bot/model-policy", () => ({
   sokoBotModelRequest: sokoBotModelRequestMock,
 }));
 
-import { CREATIVE_HARNESS_MODEL_ID } from "./cmo-creative-harness.service";
+import {
+  CREATIVE_HARNESS_MODEL_ID,
+  CreativeHarnessBudgetError,
+  CreativeHarnessRunError,
+} from "./cmo-creative-harness.service";
 import {
   cmoPieceHarnessMode,
   PHOTO_NEGATIVE_SUFFIX,
@@ -1287,31 +1292,29 @@ describe("cmo-piece-harness.service", () => {
       toolCall("inspect_visual", { render: "a.png" }),
     ]);
 
-    await expect(
-      runPieceHarness({
-        mode: "still",
-        brief: "Product still",
-        channel: "linkedin",
-        width: WIDTH,
-        height: HEIGHT,
-        verifiedFacts: FACTS,
-        allowPhoto: false,
-        assets: {
-          "logo.png": frame,
-          "site-1.png": tall,
-          "site-2.png": frame,
-          "site-3.png": frame,
-          "photo-1.png": frame,
-          "photo-2.png": frame,
-          "photo-3.png": frame,
-          "photo-4.png": frame,
-          "video-poster-1.png": frame,
-          "video-poster-2.png": frame,
-          "video-poster-3.png": frame,
-        },
-        renderer: renderer({ render }),
-      }),
-    ).rejects.toThrow();
+    await runPieceHarness({
+      mode: "still",
+      brief: "Product still",
+      channel: "linkedin",
+      width: WIDTH,
+      height: HEIGHT,
+      verifiedFacts: FACTS,
+      allowPhoto: false,
+      assets: {
+        "logo.png": frame,
+        "site-1.png": tall,
+        "site-2.png": frame,
+        "site-3.png": frame,
+        "photo-1.png": frame,
+        "photo-2.png": frame,
+        "photo-3.png": frame,
+        "photo-4.png": frame,
+        "video-poster-1.png": frame,
+        "video-poster-2.png": frame,
+        "video-poster-3.png": frame,
+      },
+      renderer: renderer({ render }),
+    });
 
     const sheet =
       "Brand Assets sheet (asset:site-1.png, asset:site-2.png, asset:site-3.png, asset:photo-1.png, asset:photo-2.png, asset:photo-3.png, asset:photo-4.png, asset:video-poster-1.png, asset:video-poster-2.png): look at each one before you place it.";
@@ -1839,35 +1842,74 @@ describe("runTextPieceHarness", () => {
     );
   });
 
-  it("auto-finalizes a clean inspected render when runPieceHarness hits a timeout", async () => {
-    const frame = await makeFrame("#0b0f19");
-    const render = vi.fn().mockResolvedValue(rendered(frame, "130,000 NFTs"));
-    const reviewCreative = vi.fn().mockResolvedValue({
-      pass: true,
-      craftScore: 8,
-      summary: "Crisp layout and strong contrast.",
-      findings: [],
-      costUsd: 0.01,
-      modelId: "anthropic/claude-sonnet-5",
-    });
+  it.each([
+    ["a timeout", () => new DOMException("Timed out", "TimeoutError")],
+    [
+      "an empty budget",
+      () =>
+        new CreativeHarnessBudgetError("over budget", {
+          spentOrHeldUsd: 0.85,
+          settledUsd: 0.8,
+          maxUsd: 0.85,
+        }),
+    ],
+    ["a failed model call", () => new Error("Gateway request failed")],
+  ])(
+    "keeps a clean inspected render when the run ends on %s",
+    async (_name, ending) => {
+      const frame = await makeFrame("#0b0f19");
+      const render = vi.fn().mockResolvedValue(rendered(frame, "130,000 NFTs"));
+      const reviewCreative = vi.fn().mockResolvedValue({
+        pass: true,
+        craftScore: 8,
+        summary: "Crisp layout and strong contrast.",
+        findings: [],
+        costUsd: 0.01,
+        modelId: "anthropic/claude-sonnet-5",
+      });
 
+      doGenerateMock.mockReset();
+      doGenerateMock
+        .mockResolvedValueOnce(toolCall("draft_copy", COPY))
+        .mockResolvedValueOnce(
+          toolCall("render_html", {
+            name: "option-a.png",
+            archetype: "swiss_editorial_poster",
+            html: "<div>130,000 NFTs, no code</div>",
+            review: "Bold number focus.",
+          }),
+        )
+        .mockResolvedValueOnce(
+          toolCall("inspect_visual", { render: "option-a.png" }),
+        )
+        .mockRejectedValueOnce(ending());
+
+      const result = await runPieceHarness({
+        mode: "still",
+        brief: "Show how many NFTs creators sold without code",
+        channel: "instagram",
+        width: WIDTH,
+        height: HEIGHT,
+        verifiedFacts: FACTS,
+        allowPhoto: false,
+        renderer: renderer({ render }),
+        reviewCreative,
+      });
+
+      expect(result.archetypeUsed).toBe("swiss_editorial_poster");
+      expect(result.copy.caption).toBe(COPY.caption);
+      expect(result.frames).toHaveLength(1);
+      expect(result.manifest.review).toContain("Crisp layout");
+    },
+  );
+
+  it("says what it had made and where the time went when nothing can be kept", async () => {
     doGenerateMock.mockReset();
     doGenerateMock
       .mockResolvedValueOnce(toolCall("draft_copy", COPY))
-      .mockResolvedValueOnce(
-        toolCall("render_html", {
-          name: "option-a.png",
-          archetype: "swiss_editorial_poster",
-          html: "<div>130,000 NFTs, no code</div>",
-          review: "Bold number focus.",
-        }),
-      )
-      .mockResolvedValueOnce(
-        toolCall("inspect_visual", { render: "option-a.png" }),
-      )
       .mockRejectedValueOnce(new DOMException("Timed out", "TimeoutError"));
 
-    const result = await runPieceHarness({
+    const error = await runPieceHarness({
       mode: "still",
       brief: "Show how many NFTs creators sold without code",
       channel: "instagram",
@@ -1875,14 +1917,49 @@ describe("runTextPieceHarness", () => {
       height: HEIGHT,
       verifiedFacts: FACTS,
       allowPhoto: false,
-      renderer: renderer({ render }),
-      reviewCreative,
-    });
+      renderer: renderer({}),
+    }).catch((e: unknown) => e);
 
-    expect(result.archetypeUsed).toBe("swiss_editorial_poster");
-    expect(result.copy.caption).toBe(COPY.caption);
-    expect(result.frames).toHaveLength(1);
-    expect(result.manifest.review).toContain("Crisp layout");
+    expect(error).toBeInstanceOf(CreativeHarnessRunError);
+    expect((error as CreativeHarnessRunError).diagnostics).toMatchObject({
+      rendersCount: 0,
+      inspected: false,
+      timeline: [
+        expect.stringMatching(/^draft_copy \d+s$/),
+        expect.stringMatching(/^in step \d+s$/),
+      ],
+    });
+  });
+
+  it("tries a step again when the model call fails for a moment", async () => {
+    doGenerateMock.mockReset();
+    doGenerateMock
+      .mockRejectedValueOnce(
+        new APICallError({
+          message: "Gateway request failed",
+          url: "https://ai-gateway.vercel.sh",
+          requestBodyValues: {},
+          statusCode: 500,
+          responseHeaders: { "retry-after-ms": "1" },
+        }),
+      )
+      .mockResolvedValueOnce(toolCall("draft_copy", COPY))
+      .mockRejectedValueOnce(new DOMException("Timed out", "TimeoutError"));
+
+    const error = await runPieceHarness({
+      mode: "still",
+      brief: "Show how many NFTs creators sold without code",
+      channel: "instagram",
+      width: WIDTH,
+      height: HEIGHT,
+      verifiedFacts: FACTS,
+      allowPhoto: false,
+      renderer: renderer({}),
+    }).catch((e: unknown) => e);
+
+    expect(
+      (error as CreativeHarnessRunError).diagnostics?.timeline?.[0],
+    ).toMatch(/^draft_copy/);
   });
 
   it("auto-finalizes a mechanically clean draft when runTextPieceHarness times out before review completes", async () => {

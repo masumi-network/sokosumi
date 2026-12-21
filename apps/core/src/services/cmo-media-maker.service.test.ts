@@ -7995,7 +7995,7 @@ describe("a cmo-v11 picture", () => {
             connected: new Set(["x"]),
             picksPictures: true,
             harnessChain: {
-              startedAtMs: Date.now() - 130_000,
+              startedAtMs: Date.now() - 70_000,
             },
           },
           [nextHarness],

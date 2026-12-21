@@ -1404,6 +1404,33 @@ describe("image studio job submission", () => {
       expect(jobCreateMock).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ["a sync, up to 300 s", 740_000, 10_000, 300_000],
+      ["a 300 s invocation, what is left of its 240 s", undefined, 0, 240_000],
+    ])(
+      "gives a picture started by %s",
+      async (_name, lambdaBudgetMs, age, limit) => {
+        jobCreateMock.mockImplementation(({ data }) =>
+          jobRow({ ...data, id: "job-ch-limit" }),
+        );
+        runCreativeHarnessMock.mockRejectedValueOnce(new Error("stop here"));
+        const pendingPromises: Promise<unknown>[] = [];
+        waitUntilMock.mockImplementation((work: Promise<unknown>) => {
+          pendingPromises.push(work);
+        });
+        expectCoreLog("warn", "Creative harness job failed", 1);
+        await createCreativeHarnessJob({
+          ...harnessInput,
+          harnessChain: { startedAtMs: Date.now() - age, lambdaBudgetMs },
+        });
+        await Promise.all(pendingPromises);
+
+        const { timeoutMs } = runCreativeHarnessMock.mock.calls[0]![0];
+        expect(timeoutMs).toBeGreaterThan(limit - 5_000);
+        expect(timeoutMs).toBeLessThanOrEqual(limit);
+      },
+    );
+
     it("clamps runCreativeHarness timeoutMs to remaining Lambda budget and forwards harnessChain into nudgeCmoMonth", async () => {
       const startedAtMs = Date.now() - 150_000;
       const harnessChain = { startedAtMs };

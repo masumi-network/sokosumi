@@ -386,7 +386,8 @@ export const CREATIVE_HARNESS_LAMBDA_BUDGET_MS = 240_000;
  * sync invocation (`api/sync.mjs`): 60 s are left to save a finished video.
  */
 export const CREATIVE_HARNESS_SYNC_LAMBDA_BUDGET_MS = 740_000;
-const CREATIVE_HARNESS_DEFAULT_TIMEOUT_MS = 180_000;
+/** The longest one picture may take, where the invocation has that long. */
+const CREATIVE_HARNESS_DEFAULT_TIMEOUT_MS = 300_000;
 const CREATIVE_HARNESS_MIN_TIMEOUT_MS = 30_000;
 /** Short videos a Project's next one looks back on to differ from. */
 const RECENT_SHORT_VIDEOS = 8;
@@ -429,6 +430,21 @@ export function isHarnessOutage(error: unknown): boolean {
   }
   const { status } = messageSafeErrorFields(error);
   return status === 429 || (status !== undefined && status >= 500);
+}
+
+/** What a failed run had made and where its time went, for the job's log. */
+function harnessFailureFields(error: unknown) {
+  const diagnostics =
+    error instanceof CreativeHarnessRunError ||
+    error instanceof CreativeHarnessBudgetError
+      ? error.diagnostics
+      : undefined;
+  return {
+    ...(error instanceof Error && error.cause
+      ? { cause: messageSafeErrorFields(error.cause) }
+      : {}),
+    ...(diagnostics ? { harness: diagnostics } : {}),
+  };
 }
 
 async function recordPartialHarnessUsage(
@@ -2478,7 +2494,10 @@ export async function createCreativeHarnessJob(
             why: "The creative harness did not produce an accepted PNG",
             fix: "Marked failed with 0 Studio credits charged; calendar slots fall back to the standard media pipeline.",
           },
-          { failure: messageSafeErrorFields(error) },
+          {
+            failure: messageSafeErrorFields(error),
+            ...harnessFailureFields(error),
+          },
         );
         await failImageJob(
           scope,
@@ -3014,14 +3033,6 @@ export async function createShortVideoHarnessJob(
         });
         nudgeCmoMonth(job.id, { harnessChain });
       } catch (error) {
-        const harnessDiagnostics =
-          error instanceof CreativeHarnessRunError
-            ? error.diagnostics
-            : undefined;
-        const harnessCause =
-          error instanceof Error && error.cause
-            ? messageSafeErrorFields(error.cause)
-            : undefined;
         emitCoreWarning(
           {
             operation: "short_video_harness_job",
@@ -3034,8 +3045,7 @@ export async function createShortVideoHarnessJob(
           },
           {
             failure: messageSafeErrorFields(error),
-            ...(harnessCause ? { cause: harnessCause } : {}),
-            ...(harnessDiagnostics ? { harness: harnessDiagnostics } : {}),
+            ...harnessFailureFields(error),
           },
         );
         await failImageJob(
