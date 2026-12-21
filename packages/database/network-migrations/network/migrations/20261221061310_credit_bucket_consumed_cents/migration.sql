@@ -3,14 +3,23 @@
 -- cascades alike, from this Core release or the previous one), so a balance
 -- read no longer sums a bucket's whole history.
 --
+-- Only inserts and deletes move it. No Core writer updates a consumption's
+-- amount or bucket or a bucket's id, so the trigger refuses those updates
+-- instead of following them (`feature_not_supported`): a correction is a new
+-- consumption or a deleted one.
+--
 -- One DO block and nothing else, so it may COMMIT between steps (Prisma runs a
 -- lone DO block outside a wrapping transaction):
---   0. Refuse, before any change, a bucket whose consumptions sum past bigint
---      (Mainnet's largest was 1.4e16 at review, bigint holds 9.2e18).
---   1. Replace the trigger function, then add the column (metadata only, with
---      a constant default) and the trigger, each only when missing, under a
---      5 s lock timeout, bucket table first as a spend takes them, and commit.
---      From here every write moves the column by its delta.
+--   1. In one transaction, under a 5 s lock timeout: add the column (metadata
+--      only, with a constant default; ACCESS EXCLUSIVE on credit_bucket), then
+--      lock both tables SHARE ROW EXCLUSIVE, so no bucket or consumption is
+--      written or deleted until the commit. Holding that, refuse a bucket
+--      whose consumptions sum past bigint (Mainnet's largest was 1.4e16 at
+--      review, bigint holds 9.2e18), then create the function and triggers,
+--      and commit. A refusal rolls all of it back. Writers wait for this step:
+--      one scan of credit_consumption: 1.8 M rows take 0.4 s warm, 1.5 s cold. From the
+--      commit every write moves the column by its delta, and an insert that
+--      would pass bigint fails (22003).
 --   2. Backfill in id order, up to 500 buckets per transaction. A batch locks
 --      its bucket rows FOR NO KEY UPDATE NOWAIT (consumption FK checks pass,
 --      a trigger's update conflicts): if a writer whose trigger already
@@ -25,9 +34,9 @@
 --      Bounded: one locked bucket is retried with backoff (50 ms doubling to
 --      1 s) 30 times, about 25 s, and the whole backfill stops after 10
 --      minutes; either raises with the bucket id. Every retry is a NOTICE.
--- A rerun takes no table lock and repeats the backfill, so a failed run can be
--- resolved as rolled back and deployed again; until then no Core release reads
--- the column. The `sokosumi_backfill.*` settings exist for the tests only.
+-- A rerun repeats step 1 with SHARE ROW EXCLUSIVE on both tables (the column
+-- exists) and the whole backfill, so a failed run can be resolved as rolled
+-- back and deployed again; until then no Core release reads the column. The `sokosumi_backfill.*` settings exist for the tests only.
 DO $consumed_cents$
 DECLARE
   max_batch CONSTANT int := COALESCE(NULLIF(current_setting('sokosumi_backfill.batch_size', true), '')::int, 500);
@@ -41,55 +50,7 @@ DECLARE
   batch_ids text[];
   done boolean := false;
 BEGIN
-  EXECUTE format(
-    'SELECT "bucketId" FROM %I."credit_consumption" GROUP BY "bucketId"
-     HAVING SUM(amount) NOT BETWEEN -9223372036854775808 AND 9223372036854775807 LIMIT 1',
-    current_schema()
-  ) INTO next_id;
-  IF next_id IS NOT NULL THEN
-    RAISE EXCEPTION 'consumedCents: the consumptions of credit bucket % sum past bigint', next_id
-      USING ERRCODE = 'numeric_value_out_of_range',
-        HINT = 'Nothing was changed. Widen the column in this migration before deploying it.';
-  END IF;
-
-  -- Function body first: it takes no table lock. The body names the bucket
-  -- table through TG_TABLE_SCHEMA, the schema of the consumption row: always
-  -- its own Network, and one text, so one digest, for both Networks.
-  EXECUTE replace($network_template$
-    CREATE OR REPLACE FUNCTION @network@.credit_consumption_consumed_cents()
-    RETURNS trigger LANGUAGE plpgsql AS $$
-    DECLARE
-      add_sql CONSTANT text := format('UPDATE %I."credit_bucket" SET "consumedCents" = "consumedCents" + $1 WHERE id = $2', TG_TABLE_SCHEMA);
-      from_live_bucket boolean;
-    BEGIN
-      IF TG_OP = 'INSERT' THEN
-        EXECUTE add_sql USING NEW.amount, NEW."bucketId";
-      ELSIF TG_OP = 'DELETE' THEN
-        EXECUTE add_sql USING -OLD.amount, OLD."bucketId";
-      ELSIF OLD."bucketId" = NEW."bucketId" THEN
-        EXECUTE add_sql USING NEW.amount - OLD.amount, NEW."bucketId";
-      ELSE
-        -- A bucket whose id changed cascades the new id here once its own row,
-        -- which keeps its total, has left the old id: nothing moves.
-        EXECUTE format('SELECT EXISTS (SELECT FROM %I."credit_bucket" WHERE id = $1)', TG_TABLE_SCHEMA)
-        INTO from_live_bucket USING OLD."bucketId";
-        IF NOT from_live_bucket THEN
-          RETURN NULL;
-        END IF;
-        -- A move between two buckets locks them in id order, as a spend does.
-        IF OLD."bucketId" < NEW."bucketId" THEN
-          EXECUTE add_sql USING -OLD.amount, OLD."bucketId";
-          EXECUTE add_sql USING NEW.amount, NEW."bucketId";
-        ELSE
-          EXECUTE add_sql USING NEW.amount, NEW."bucketId";
-          EXECUTE add_sql USING -OLD.amount, OLD."bucketId";
-        END IF;
-      END IF;
-      RETURN NULL;
-    END $$;
-  $network_template$, '@network@', quote_ident(current_schema()));
-  -- The table locks only when the column or the trigger is missing, bucket
-  -- table first, as a spend reads the buckets before it writes consumptions.
+  -- Bucket table first, then consumptions, as a spend takes them.
   SET lock_timeout = '5s';
   IF NOT EXISTS (
     SELECT FROM pg_attribute
@@ -101,6 +62,38 @@ BEGIN
       current_schema()
     );
   END IF;
+  EXECUTE format('LOCK TABLE %I."credit_bucket" IN SHARE ROW EXCLUSIVE MODE', current_schema());
+  EXECUTE format('LOCK TABLE %I."credit_consumption" IN SHARE ROW EXCLUSIVE MODE', current_schema());
+
+  EXECUTE format(
+    'SELECT "bucketId" FROM %I."credit_consumption" GROUP BY "bucketId"
+     HAVING SUM(amount) NOT BETWEEN -9223372036854775808 AND 9223372036854775807 LIMIT 1',
+    current_schema()
+  ) INTO next_id;
+  IF next_id IS NOT NULL THEN
+    RAISE EXCEPTION 'consumedCents: the consumptions of credit bucket % sum past bigint', next_id
+      USING ERRCODE = 'numeric_value_out_of_range',
+        HINT = 'Nothing was changed. Widen the column in this migration before deploying it.';
+  END IF;
+
+  -- The body names the bucket table through TG_TABLE_SCHEMA, the schema of
+  -- the row: always its own Network, and one text, so one digest, for both.
+  EXECUTE replace($network_template$
+    CREATE OR REPLACE FUNCTION @network@.credit_consumption_consumed_cents()
+    RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF TG_OP = 'UPDATE' THEN
+        RAISE EXCEPTION 'Updating %.% is refused: credit_bucket."consumedCents" follows inserts and deletes of consumptions only', TG_TABLE_NAME,
+          CASE TG_TABLE_NAME WHEN 'credit_bucket' THEN 'id' ELSE 'amount or "bucketId"' END
+          USING ERRCODE = 'feature_not_supported',
+            HINT = 'Delete the consumption and insert a corrected one.';
+      END IF;
+      EXECUTE format('UPDATE %I."credit_bucket" SET "consumedCents" = "consumedCents" + $1 WHERE id = $2', TG_TABLE_SCHEMA)
+      USING CASE TG_OP WHEN 'INSERT' THEN NEW.amount ELSE -OLD.amount END,
+        CASE TG_OP WHEN 'INSERT' THEN NEW."bucketId" ELSE OLD."bucketId" END;
+      RETURN NULL;
+    END $$;
+  $network_template$, '@network@', quote_ident(current_schema()));
   IF NOT EXISTS (
     SELECT FROM pg_trigger
     WHERE tgrelid = format('%I."credit_consumption"', current_schema())::regclass
@@ -110,6 +103,18 @@ BEGIN
       CREATE TRIGGER credit_consumption_consumed_cents
       AFTER INSERT OR DELETE OR UPDATE OF amount, "bucketId" ON @network@."credit_consumption"
       FOR EACH ROW EXECUTE FUNCTION @network@.credit_consumption_consumed_cents();
+    $network_template$, '@network@', quote_ident(current_schema()));
+  END IF;
+  IF NOT EXISTS (
+    SELECT FROM pg_trigger
+    WHERE tgrelid = format('%I."credit_bucket"', current_schema())::regclass
+      AND tgname = 'credit_bucket_id_fixed'
+  ) THEN
+    EXECUTE replace($network_template$
+      CREATE TRIGGER credit_bucket_id_fixed
+      BEFORE UPDATE OF id ON @network@."credit_bucket"
+      FOR EACH ROW WHEN (OLD.id IS DISTINCT FROM NEW.id)
+      EXECUTE FUNCTION @network@.credit_consumption_consumed_cents();
     $network_template$, '@network@', quote_ident(current_schema()));
   END IF;
   RESET lock_timeout;

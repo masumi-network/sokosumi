@@ -363,8 +363,8 @@ describe.skipIf(!enabled)("credit_bucket.consumedCents (PostgreSQL)", () => {
     );
     await expectParity("write-off");
 
-    // A corrected consumption: a new amount on another bucket.
-    await prisma.$executeRaw`
+    // A consumption is never corrected in place: the update is refused.
+    await expect(prisma.$executeRaw`
       UPDATE ${netTable("mainnet", "credit_consumption")}
       SET amount = amount - 1, "bucketId" = (
         SELECT id FROM ${netTable("mainnet", "credit_bucket")}
@@ -377,8 +377,8 @@ describe.skipIf(!enabled)("credit_bucket.consumedCents (PostgreSQL)", () => {
         ORDER BY id
         LIMIT 1
       )
-    `;
-    await expectParity("reversed consumption");
+    `).rejects.toThrow(/is refused/);
+    await expectParity("refused correction");
 
     // The charge deleted, its consumptions with it (as a user deletion does).
     await prisma.$executeRaw`
@@ -387,7 +387,7 @@ describe.skipIf(!enabled)("credit_bucket.consumedCents (PostgreSQL)", () => {
     await expectParity("deleted charge");
   });
 
-  it("keeps the total through a bucket id change and every delete cascade", async () => {
+  it("refuses a bucket id change or a moved consumption, and keeps the total through every delete cascade", async () => {
     const { userId, organizationId, projectId } = await seed();
     const bucketTable = netTable("mainnet", "credit_bucket");
     // Spends on every bucket kind, and a member's own charge on the pool.
@@ -423,22 +423,34 @@ describe.skipIf(!enabled)("credit_bucket.consumedCents (PostgreSQL)", () => {
       PrismaRaw.sql`"organizationId" = ${organizationId} AND "projectId" IS NULL`,
     );
 
-    // A bucket's new id cascades to its consumptions: the total stays once.
+    // No Core writer changes a bucket's id or moves a consumption: refused,
+    // spent bucket or not, and nothing moves.
     const [spentBucket] = await prisma.$queryRaw<Array<{ id: string }>>`
       SELECT "bucketId" AS id FROM ${netTable("mainnet", "credit_consumption")}
       WHERE "transactionId" = ${personal.transactionId} ORDER BY "bucketId" LIMIT 1
     `;
-    const renamed = randomUUID();
-    const before = await consumed(PrismaRaw.sql`id = ${spentBucket?.id}`);
-    await prisma.$executeRaw`UPDATE ${bucketTable} SET id = ${renamed} WHERE id = ${spentBucket?.id}`;
-    expect(await consumed(PrismaRaw.sql`id = ${renamed}`)).toBe(before);
-    expect({ step: "renamed bucket", drifted: await drift() }).toEqual({
-      step: "renamed bucket",
+    const [unspentBucket] = await prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM ${bucketTable} WHERE "userId" = ${userId} AND "consumedCents" = 0 LIMIT 1
+    `;
+    for (const bucket of [spentBucket, unspentBucket]) {
+      await expect(
+        prisma.$executeRaw`UPDATE ${bucketTable} SET id = ${randomUUID()} WHERE id = ${bucket?.id}`,
+      ).rejects.toThrow(/Updating credit_bucket\.id is refused/);
+    }
+    await expect(prisma.$executeRaw`
+      UPDATE ${netTable("mainnet", "credit_consumption")} SET "bucketId" = ${unspentBucket?.id}
+      WHERE id = (
+          SELECT id FROM ${netTable("mainnet", "credit_consumption")}
+          WHERE "transactionId" = ${personal.transactionId} ORDER BY id LIMIT 1
+        )
+    `).rejects.toThrow(/is refused/);
+    expect({ step: "refused updates", drifted: await drift() }).toEqual({
+      step: "refused updates",
       drifted: 0,
     });
 
     // A bucket deleted takes its consumptions along.
-    await prisma.$executeRaw`DELETE FROM ${bucketTable} WHERE id = ${renamed}`;
+    await prisma.$executeRaw`DELETE FROM ${bucketTable} WHERE id = ${spentBucket?.id}`;
     expect({ step: "deleted bucket", drifted: await drift() }).toEqual({
       step: "deleted bucket",
       drifted: 0,
@@ -523,15 +535,26 @@ describe.skipIf(!enabled)("migration 20261221061310 (PostgreSQL)", () => {
     return rows.map((row) => row.id);
   }
 
-  /** An open write on one bucket: a consumption whose trigger holds the row. */
+  /**
+   * An open write on one bucket: its row lock, as a spend's trigger takes it.
+   * It writes its consumption later, with `writeHeld`: an open consumption
+   * insert would hold the migration's first step instead.
+   */
   async function holdBucket(schema: string, bucketId: string) {
     const holder = await connect(schema);
     await holder.query("BEGIN");
     await holder.query(
+      "SELECT FROM credit_bucket WHERE id = $1 FOR NO KEY UPDATE",
+      [bucketId],
+    );
+    return holder;
+  }
+
+  function writeHeld(holder: Client, bucketId: string) {
+    return holder.query(
       `INSERT INTO credit_consumption (id, amount, "bucketId", "transactionId") VALUES ($1, 5, $2, $1)`,
       [`${bucketId}-held`, bucketId],
     );
-    return holder;
   }
 
   afterAll(async () => {
@@ -569,7 +592,7 @@ describe.skipIf(!enabled)("migration 20261221061310 (PostgreSQL)", () => {
     >(`
       SELECT
         EXISTS (SELECT FROM information_schema.columns WHERE table_schema = '${schema}' AND column_name = 'consumedCents') AS column,
-        EXISTS (SELECT FROM pg_trigger WHERE tgrelid = '"${schema}"."credit_consumption"'::regclass AND NOT tgisinternal) AS trigger,
+        EXISTS (SELECT FROM pg_trigger WHERE tgrelid IN ('"${schema}"."credit_consumption"'::regclass, '"${schema}"."credit_bucket"'::regclass) AND NOT tgisinternal) AS trigger,
         to_regprocedure('"${schema}".credit_consumption_consumed_cents()') IS NOT NULL AS fn
     `);
     expect(left).toEqual({ column: false, trigger: false, fn: false });
@@ -601,6 +624,8 @@ describe.skipIf(!enabled)("migration 20261221061310 (PostgreSQL)", () => {
       // While held, everything before the bucket is set, nothing after it.
       expect(await drifted(schema, "cb.id < 'b00700'")).toEqual([]);
       expect(await drifted(schema, "cb.id > 'b00700'")).toHaveLength(500);
+      // The held write lands while the backfill waits, then commits.
+      await writeHeld(held, "b00700");
       await held.query("COMMIT");
       await rerun;
       expect(await drifted(schema)).toEqual([]);

@@ -176,36 +176,20 @@ $function$;
 
 -- Created after the cutover by migration 20261221061310, already in this
 -- form: it reaches its bucket table through TG_TABLE_SCHEMA, its own Network.
+-- It also runs as credit_bucket_id_fixed, refusing a bucket id change.
 CREATE OR REPLACE FUNCTION @network@.credit_consumption_consumed_cents()
  RETURNS trigger
  LANGUAGE plpgsql
 AS $function$
-    DECLARE
-      add_sql CONSTANT text := format('UPDATE %I."credit_bucket" SET "consumedCents" = "consumedCents" + $1 WHERE id = $2', TG_TABLE_SCHEMA);
-      from_live_bucket boolean;
     BEGIN
-      IF TG_OP = 'INSERT' THEN
-        EXECUTE add_sql USING NEW.amount, NEW."bucketId";
-      ELSIF TG_OP = 'DELETE' THEN
-        EXECUTE add_sql USING -OLD.amount, OLD."bucketId";
-      ELSIF OLD."bucketId" = NEW."bucketId" THEN
-        EXECUTE add_sql USING NEW.amount - OLD.amount, NEW."bucketId";
-      ELSE
-        -- A bucket whose id changed cascades the new id here once its own row,
-        -- which keeps its total, has left the old id: nothing moves.
-        EXECUTE format('SELECT EXISTS (SELECT FROM %I."credit_bucket" WHERE id = $1)', TG_TABLE_SCHEMA)
-        INTO from_live_bucket USING OLD."bucketId";
-        IF NOT from_live_bucket THEN
-          RETURN NULL;
-        END IF;
-        -- A move between two buckets locks them in id order, as a spend does.
-        IF OLD."bucketId" < NEW."bucketId" THEN
-          EXECUTE add_sql USING -OLD.amount, OLD."bucketId";
-          EXECUTE add_sql USING NEW.amount, NEW."bucketId";
-        ELSE
-          EXECUTE add_sql USING NEW.amount, NEW."bucketId";
-          EXECUTE add_sql USING -OLD.amount, OLD."bucketId";
-        END IF;
+      IF TG_OP = 'UPDATE' THEN
+        RAISE EXCEPTION 'Updating %.% is refused: credit_bucket."consumedCents" follows inserts and deletes of consumptions only', TG_TABLE_NAME,
+          CASE TG_TABLE_NAME WHEN 'credit_bucket' THEN 'id' ELSE 'amount or "bucketId"' END
+          USING ERRCODE = 'feature_not_supported',
+            HINT = 'Delete the consumption and insert a corrected one.';
       END IF;
+      EXECUTE format('UPDATE %I."credit_bucket" SET "consumedCents" = "consumedCents" + $1 WHERE id = $2', TG_TABLE_SCHEMA)
+      USING CASE TG_OP WHEN 'INSERT' THEN NEW.amount ELSE -OLD.amount END,
+        CASE TG_OP WHEN 'INSERT' THEN NEW."bucketId" ELSE OLD."bucketId" END;
       RETURN NULL;
     END $function$;
