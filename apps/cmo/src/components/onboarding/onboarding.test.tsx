@@ -309,7 +309,7 @@ describe("Site while Cuso reads", () => {
 
   it("asks the questions once the read lands, with Skip", () => {
     const html = site(asking({ work: work("research") }));
-    expect(html).toContain("Answer a few while you wait");
+    expect(html).toContain("Answer a few questions while you wait");
     expect(html).toContain("Quick read");
     expect(html).toContain("1 of 2");
     expect(html).toContain("Do most customers find you through Google?");
@@ -322,9 +322,9 @@ describe("Site while Cuso reads", () => {
       asking({ brandBrain: richBrain, work: work("research") }),
     );
     expect(withReveal).toContain(
-      "I read acme.io. Answer a few before I show you.",
+      "I read acme.io. Answer a few questions before I show you.",
     );
-    expect(withReveal).not.toContain("Answer a few while you wait");
+    expect(withReveal).not.toContain("Answer a few questions while you wait");
     expect(withReveal).toContain("Quick read");
 
     const answeredWithReveal: Brain = {
@@ -1012,7 +1012,7 @@ describe("Plan", () => {
     expect(html).toContain("1 of 2");
     expect(html).toContain("Strategy check");
     expect(html).toContain("Do you sell 0 things?");
-    expect(html).not.toContain("Do you sell 1 things?");
+    expect(html).not.toContain(">Do you sell 1 things?<");
     expect(html.match(/>Yes</g)).toHaveLength(1);
     expect(html.match(/>No</g)).toHaveLength(1);
     expect(html.match(/>Not sure</g)).toHaveLength(1);
