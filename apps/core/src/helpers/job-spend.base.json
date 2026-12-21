@@ -4913,7 +4913,7 @@
             "values": []
           },
           {
-            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
+            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - cb.\"consumedCents\")::bigint AS available FROM \"public\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
             "values": ["<paying person>", "<time>", "<time>"]
           },
           {
@@ -4931,11 +4931,11 @@
             "values": []
           },
           {
-            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
+            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - cb.\"consumedCents\")::bigint AS available FROM \"public\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
             "values": ["<paying person>", "<time>", "<time>"]
           },
           {
-            "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+            "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - cb.\"consumedCents\")::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"public\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) AND cb.amount - cb.\"consumedCents\" > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<paying person>", "<time>", "<time>", "30000000000"]
           },
           {
@@ -5401,7 +5401,7 @@
             ]
           },
           {
-            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"organizationId\" = $1 AND (cb.\"projectId\" IS NULL OR cb.\"projectId\" = $2) AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $3 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 AND cb.\"referenceType\" IS DISTINCT FROM $6 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $8) GROUP BY cb.id, cb.amount ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
+            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - cb.\"consumedCents\")::bigint AS available FROM \"public\".\"credit_bucket\" cb WHERE cb.\"organizationId\" = $1 AND (cb.\"projectId\" IS NULL OR cb.\"projectId\" = $2) AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $3 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 AND cb.\"referenceType\" IS DISTINCT FROM $6 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $8) ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
             "values": [
               "<paying Organization>",
               "<paying Organization's Project>",
@@ -5480,7 +5480,7 @@
             ]
           },
           {
-            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"organizationId\" = $1 AND (cb.\"projectId\" IS NULL OR cb.\"projectId\" = $2) AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $3 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 AND cb.\"referenceType\" IS DISTINCT FROM $6 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $8) GROUP BY cb.id, cb.amount ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
+            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - cb.\"consumedCents\")::bigint AS available FROM \"public\".\"credit_bucket\" cb WHERE cb.\"organizationId\" = $1 AND (cb.\"projectId\" IS NULL OR cb.\"projectId\" = $2) AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $3 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 AND cb.\"referenceType\" IS DISTINCT FROM $6 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $8) ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
             "values": [
               "<paying Organization>",
               "<paying Organization's Project>",
@@ -5519,7 +5519,7 @@
             ]
           },
           {
-            "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"organizationId\" = $1 AND (cb.\"projectId\" IS NULL OR cb.\"projectId\" = $2) AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $3 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 AND cb.\"referenceType\" IS DISTINCT FROM $6 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $8) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $9 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+            "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - cb.\"consumedCents\")::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"public\".\"credit_bucket\" cb WHERE cb.\"organizationId\" = $1 AND (cb.\"projectId\" IS NULL OR cb.\"projectId\" = $2) AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $3 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 AND cb.\"referenceType\" IS DISTINCT FROM $6 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $8) AND cb.amount - cb.\"consumedCents\" > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $9 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": [
               "<paying Organization>",
               "<paying Organization's Project>",
@@ -5858,7 +5858,7 @@
             "values": []
           },
           {
-            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
+            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - cb.\"consumedCents\")::bigint AS available FROM \"public\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
             "values": ["<short person>", "<time>", "<time>"]
           },
           {
@@ -5941,7 +5941,7 @@
             "values": []
           },
           {
-            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
+            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - cb.\"consumedCents\")::bigint AS available FROM \"public\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
             "values": ["<drained person>", "<time>", "<time>"]
           },
           {
@@ -5959,7 +5959,7 @@
             "values": []
           },
           {
-            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
+            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - cb.\"consumedCents\")::bigint AS available FROM \"public\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
             "values": ["<drained person>", "<time>", "<time>"]
           },
           {
@@ -6080,7 +6080,7 @@
             "values": []
           },
           {
-            "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+            "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - cb.\"consumedCents\")::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"public\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) AND cb.amount - cb.\"consumedCents\" > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<overstated person>", "<time>", "<time>", "30000000000"]
           },
           {
@@ -6298,7 +6298,7 @@
             "values": []
           },
           {
-            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
+            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - cb.\"consumedCents\")::bigint AS available FROM \"public\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
             "values": ["<first holds person>", "<time>", "<time>"]
           },
           {
@@ -6316,7 +6316,7 @@
             "values": []
           },
           {
-            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
+            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - cb.\"consumedCents\")::bigint AS available FROM \"public\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
             "values": ["<first holds person>", "<time>", "<time>"]
           },
           {
@@ -6334,11 +6334,11 @@
             "values": []
           },
           {
-            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
+            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - cb.\"consumedCents\")::bigint AS available FROM \"public\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
             "values": ["<first holds person>", "<time>", "<time>"]
           },
           {
-            "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+            "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - cb.\"consumedCents\")::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"public\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) AND cb.amount - cb.\"consumedCents\" > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": [
               "<first holds person>",
               "<time>",
@@ -6375,11 +6375,11 @@
             "values": []
           },
           {
-            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
+            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - cb.\"consumedCents\")::bigint AS available FROM \"public\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
             "values": ["<first holds person>", "<time>", "<time>"]
           },
           {
-            "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+            "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - cb.\"consumedCents\")::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"public\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) AND cb.amount - cb.\"consumedCents\" > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": [
               "<first holds person>",
               "<time>",
@@ -6520,7 +6520,7 @@
             "values": []
           },
           {
-            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
+            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - cb.\"consumedCents\")::bigint AS available FROM \"public\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
             "values": ["<first holds person>", "<time>", "<time>"]
           },
           {
@@ -6826,7 +6826,7 @@
             "values": []
           },
           {
-            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
+            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - cb.\"consumedCents\")::bigint AS available FROM \"public\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
             "values": ["<second holds person>", "<time>", "<time>"]
           },
           {
@@ -6844,7 +6844,7 @@
             "values": []
           },
           {
-            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
+            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - cb.\"consumedCents\")::bigint AS available FROM \"public\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
             "values": ["<second holds person>", "<time>", "<time>"]
           },
           {
@@ -6862,11 +6862,11 @@
             "values": []
           },
           {
-            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
+            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - cb.\"consumedCents\")::bigint AS available FROM \"public\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
             "values": ["<second holds person>", "<time>", "<time>"]
           },
           {
-            "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+            "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - cb.\"consumedCents\")::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"public\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) AND cb.amount - cb.\"consumedCents\" > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": [
               "<second holds person>",
               "<time>",
@@ -6903,11 +6903,11 @@
             "values": []
           },
           {
-            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
+            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - cb.\"consumedCents\")::bigint AS available FROM \"public\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
             "values": ["<second holds person>", "<time>", "<time>"]
           },
           {
-            "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+            "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - cb.\"consumedCents\")::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"public\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) AND cb.amount - cb.\"consumedCents\" > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": [
               "<second holds person>",
               "<time>",
@@ -7048,7 +7048,7 @@
             "values": []
           },
           {
-            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
+            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - cb.\"consumedCents\")::bigint AS available FROM \"public\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
             "values": ["<second holds person>", "<time>", "<time>"]
           },
           {
@@ -7340,7 +7340,7 @@
             "values": []
           },
           {
-            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
+            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - cb.\"consumedCents\")::bigint AS available FROM \"public\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
             "values": ["<Task owner>", "<time>", "<time>"]
           },
           {
@@ -7358,11 +7358,11 @@
             "values": []
           },
           {
-            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
+            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - cb.\"consumedCents\")::bigint AS available FROM \"public\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
             "values": ["<Task owner>", "<time>", "<time>"]
           },
           {
-            "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+            "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - cb.\"consumedCents\")::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"public\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) AND cb.amount - cb.\"consumedCents\" > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": ["<Task owner>", "<time>", "<time>", "30000000000"]
           },
           {
@@ -7811,7 +7811,7 @@
             ]
           },
           {
-            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"organizationId\" = $1 AND (cb.\"projectId\" IS NULL OR cb.\"projectId\" = $2) AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $3 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 AND cb.\"referenceType\" IS DISTINCT FROM $6 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $8) GROUP BY cb.id, cb.amount ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
+            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - cb.\"consumedCents\")::bigint AS available FROM \"public\".\"credit_bucket\" cb WHERE cb.\"organizationId\" = $1 AND (cb.\"projectId\" IS NULL OR cb.\"projectId\" = $2) AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $3 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 AND cb.\"referenceType\" IS DISTINCT FROM $6 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $8) ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
             "values": [
               "<deciding Organization>",
               "<deciding Organization's Project>",
@@ -7890,7 +7890,7 @@
             ]
           },
           {
-            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"organizationId\" = $1 AND (cb.\"projectId\" IS NULL OR cb.\"projectId\" = $2) AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $3 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 AND cb.\"referenceType\" IS DISTINCT FROM $6 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $8) GROUP BY cb.id, cb.amount ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
+            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - cb.\"consumedCents\")::bigint AS available FROM \"public\".\"credit_bucket\" cb WHERE cb.\"organizationId\" = $1 AND (cb.\"projectId\" IS NULL OR cb.\"projectId\" = $2) AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $3 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 AND cb.\"referenceType\" IS DISTINCT FROM $6 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $8) ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
             "values": [
               "<deciding Organization>",
               "<deciding Organization's Project>",
@@ -7929,7 +7929,7 @@
             ]
           },
           {
-            "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"organizationId\" = $1 AND (cb.\"projectId\" IS NULL OR cb.\"projectId\" = $2) AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $3 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 AND cb.\"referenceType\" IS DISTINCT FROM $6 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $8) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $9 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+            "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - cb.\"consumedCents\")::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"public\".\"credit_bucket\" cb WHERE cb.\"organizationId\" = $1 AND (cb.\"projectId\" IS NULL OR cb.\"projectId\" = $2) AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $3 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 AND cb.\"referenceType\" IS DISTINCT FROM $6 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $8) AND cb.amount - cb.\"consumedCents\" > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $9 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": [
               "<deciding Organization>",
               "<deciding Organization's Project>",
@@ -8311,7 +8311,7 @@
             ]
           },
           {
-            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"organizationId\" = $1 AND (cb.\"projectId\" IS NULL OR cb.\"projectId\" = $2) AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $3 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 AND cb.\"referenceType\" IS DISTINCT FROM $6 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $8) GROUP BY cb.id, cb.amount ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
+            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - cb.\"consumedCents\")::bigint AS available FROM \"public\".\"credit_bucket\" cb WHERE cb.\"organizationId\" = $1 AND (cb.\"projectId\" IS NULL OR cb.\"projectId\" = $2) AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $3 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 AND cb.\"referenceType\" IS DISTINCT FROM $6 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $8) ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
             "values": [
               "<failed attachment Organization>",
               "<failed attachment Organization's Project>",
@@ -8390,7 +8390,7 @@
             ]
           },
           {
-            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"organizationId\" = $1 AND (cb.\"projectId\" IS NULL OR cb.\"projectId\" = $2) AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $3 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 AND cb.\"referenceType\" IS DISTINCT FROM $6 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $8) GROUP BY cb.id, cb.amount ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
+            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - cb.\"consumedCents\")::bigint AS available FROM \"public\".\"credit_bucket\" cb WHERE cb.\"organizationId\" = $1 AND (cb.\"projectId\" IS NULL OR cb.\"projectId\" = $2) AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $3 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 AND cb.\"referenceType\" IS DISTINCT FROM $6 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $8) ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
             "values": [
               "<failed attachment Organization>",
               "<failed attachment Organization's Project>",
@@ -8429,7 +8429,7 @@
             ]
           },
           {
-            "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"organizationId\" = $1 AND (cb.\"projectId\" IS NULL OR cb.\"projectId\" = $2) AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $3 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 AND cb.\"referenceType\" IS DISTINCT FROM $6 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $8) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $9 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+            "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - cb.\"consumedCents\")::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"public\".\"credit_bucket\" cb WHERE cb.\"organizationId\" = $1 AND (cb.\"projectId\" IS NULL OR cb.\"projectId\" = $2) AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $3 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 AND cb.\"referenceType\" IS DISTINCT FROM $6 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $8) AND cb.amount - cb.\"consumedCents\" > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $9 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
             "values": [
               "<failed attachment Organization>",
               "<failed attachment Organization's Project>",

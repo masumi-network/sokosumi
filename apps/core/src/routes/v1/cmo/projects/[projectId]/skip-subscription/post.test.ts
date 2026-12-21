@@ -20,7 +20,7 @@ const PROJECT_ID = "aaaaaaaa-aaaa-4aaa-8aaa-000000000002";
 const m = vi.hoisted(() => ({
   allowlist: [] as string[],
   /** The Project's Tester credit buckets, as the database holds them. */
-  buckets: [] as { amount: bigint; consumptions: { amount: bigint }[] }[],
+  buckets: [] as { amount: bigint; consumedCents: bigint }[],
   grantFreeCredits: vi.fn(),
   member: true,
   prisma: {
@@ -96,7 +96,7 @@ function skip() {
 /** Spends what the Project's Tester credits hold. */
 function spendAll() {
   for (const bucket of m.buckets) {
-    bucket.consumptions.push({ amount: bucket.amount });
+    bucket.consumedCents = bucket.amount;
   }
 }
 
@@ -134,7 +134,7 @@ beforeEach(() => {
     return turn;
   });
   m.grantFreeCredits.mockImplementation(async ({ credits }) => {
-    m.buckets.push({ amount: BigInt(credits) * CREDIT, consumptions: [] });
+    m.buckets.push({ amount: BigInt(credits) * CREDIT, consumedCents: 0n });
     return { bucketId: `bucket-${m.buckets.length}` };
   });
 });
@@ -219,7 +219,7 @@ describe("POST /v1/cmo/projects/{projectId}/skip-subscription", () => {
   });
 
   it("refuses while his Tester credits are not used up", async () => {
-    m.buckets = [{ amount: 10_000n * CREDIT, consumptions: [] }];
+    m.buckets = [{ amount: 10_000n * CREDIT, consumedCents: 0n }];
 
     expect((await skip()).status).toBe(409);
     expect(m.grantFreeCredits).not.toHaveBeenCalled();

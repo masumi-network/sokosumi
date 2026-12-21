@@ -8,20 +8,7 @@
       },
       "statements": [
         {
-          "sql": "41b0853e607be339ff13779e4d28cba0985b0af1632a6b74d7b417fed31ca614",
-          "bindings": ["$periodBucket", "0"]
-        },
-        {
-          "sql": "6e089a5b19a1e4b18536dc0e07578f1aa3ce768e4dd53434ceaf69b74b0b6d93",
-          "bindings": [
-            "$periodBucket",
-            "2026-10-01 00:00:00",
-            "2026-10-10 12:00:00",
-            "0"
-          ]
-        },
-        {
-          "sql": "f16a63512d2f70f0ac893873d4048e5103d7e695d4e4291c50c62ebdde1eb203",
+          "sql": "6a59ed557e9264173001eda299ce42ee65b8d01eef5b9ee055153bb6e5e3aa4a",
           "bindings": [
             "2026-10-10 12:00:00",
             "STRIPE_SUBSCRIPTION_PERIOD",
@@ -29,6 +16,15 @@
             "2026-10-01 00:00:00",
             "2026-11-01 00:00:00",
             "2026-10-10 12:00:00",
+            "2026-10-10 12:00:00",
+            "0"
+          ]
+        },
+        {
+          "sql": "6e089a5b19a1e4b18536dc0e07578f1aa3ce768e4dd53434ceaf69b74b0b6d93",
+          "bindings": [
+            "$periodBucket",
+            "2026-10-01 00:00:00",
             "2026-10-10 12:00:00",
             "0"
           ]
@@ -43,8 +39,13 @@
       },
       "statements": [
         {
-          "sql": "5537d0df2c3a37cb88d17718b5e3be43f4779102624b47f783678874373184f7",
-          "bindings": ["$testerBucket", "0"]
+          "sql": "4866790d4bf64447d3f123c9b6c3844b78c71856c4ef46e04143195c703d6f5e",
+          "bindings": [
+            "CMO_TESTER_CREDITS",
+            "$project",
+            "2026-10-10 12:00:00",
+            "0"
+          ]
         },
         {
           "sql": "95ba4a5d14841a6131294796f152aaf52c4afbeaf05e1275d5a8c9f8370676c9",
@@ -55,15 +56,6 @@
             false,
             "2026-10-10 12:00:00",
             "1",
-            "0"
-          ]
-        },
-        {
-          "sql": "aba2ae8d70b8176a73611d130fe17a2326451f3e0a7f34f581248296e1c0c814",
-          "bindings": [
-            "CMO_TESTER_CREDITS",
-            "$project",
-            "2026-10-10 12:00:00",
             "0"
           ]
         }
@@ -97,17 +89,13 @@
           "createdAt": "2026-10-01T00:00:00.000Z",
           "expiresAt": null,
           "amount": "30000000000",
-          "consumptions": []
+          "consumedCents": "0"
         }
       ],
       "statements": [
         {
-          "sql": "19895807a3c857e8235c77844cff1573da1abf068c8bb027037a43288f1da652",
+          "sql": "4eea84edaa404cb213b91afbcdf2da138539733d758b73d89103780934e461ea",
           "bindings": ["$project", "2026-10-10 12:00:00", "0"]
-        },
-        {
-          "sql": "5537d0df2c3a37cb88d17718b5e3be43f4779102624b47f783678874373184f7",
-          "bindings": ["$testerBucket", "0"]
         }
       ]
     },

@@ -63,6 +63,7 @@ jobs:
       local-env: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.local-env }}
       agent-db: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.agent-db }}
       design-md: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.design-md }}
+      e2e: ${{ steps.filter.outputs.e2e }}
       # Markdown-only PRs still run the doc-script check.
       ci-config: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.ci-config }}
       workflows: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.workflows }}
@@ -153,7 +154,7 @@ jobs:
       - name: Check browser image matches the installed Playwright
         run: |
           version=$(pnpm --filter web exec playwright --version | cut -d ' ' -f 2)
-          for workflow in .github/workflows/ci.yml .github/workflows/web-e2e.yml; do
+          for workflow in .github/workflows/ci.yml .github/workflows/web-e2e-journeys.yml; do
             grep -Fqx "    container: mcr.microsoft.com/playwright:v$version-noble" "$workflow"
           done
       - name: Build Web dependencies
@@ -171,6 +172,20 @@ jobs:
       - name: Report browser result and elapsed time
         if: always()
         run: echo "Web browsers — ${{ job.status }} in $(($(date +%s) - START))s from first step" >> "$GITHUB_STEP_SUMMARY"
+
+  # Advisory pilot: the Playwright journeys a pull request adds or changes,
+  # on the nightly's stack, capped at 10 minutes. Not required; promote it in
+  # the ruleset after a clean week. Pull requests only: the selection diffs
+  # the merge commit against its base parent.
+  web-e2e:
+    name: Web journeys (changed)
+    needs: changes
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.changes.outputs.e2e != 'false' }}
+    uses: ./.github/workflows/web-e2e-journeys.yml
+    with:
+      changed-only: true
+      advisory: true
+      timeout-minutes: 10
 
   # Core's PostgreSQL suites in a job of their own, beside the unit suite in
   # `Test Core` instead of after it: the unit suite no longer waits ~100s on

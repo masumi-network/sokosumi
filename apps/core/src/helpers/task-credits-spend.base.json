@@ -4305,7 +4305,7 @@
               "values": ["<funded person's Task>", "1", "0"]
             },
             {
-              "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+              "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - cb.\"consumedCents\")::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) AND cb.amount - cb.\"consumedCents\" > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
               "values": ["<funded person>", "<time>", "<time>", "10000000000"]
             },
             {
@@ -4636,7 +4636,7 @@
               ]
             },
             {
-              "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"organizationId\" = $1 AND (cb.\"projectId\" IS NULL OR cb.\"projectId\" = $2) AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $3 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 AND cb.\"referenceType\" IS DISTINCT FROM $6 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $8) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $9 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+              "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - cb.\"consumedCents\")::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"organizationId\" = $1 AND (cb.\"projectId\" IS NULL OR cb.\"projectId\" = $2) AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $3 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 AND cb.\"referenceType\" IS DISTINCT FROM $6 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $8) AND cb.amount - cb.\"consumedCents\" > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $9 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
               "values": [
                 "<Owner's Organization>",
                 "<Owner's Organization's Project>",
@@ -4949,7 +4949,7 @@
               ]
             },
             {
-              "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"organizationId\" = $1 AND (cb.\"projectId\" IS NULL OR cb.\"projectId\" = $2) AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $3 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 AND cb.\"referenceType\" IS DISTINCT FROM $6 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $8) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $9 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+              "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - cb.\"consumedCents\")::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"organizationId\" = $1 AND (cb.\"projectId\" IS NULL OR cb.\"projectId\" = $2) AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $3 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 AND cb.\"referenceType\" IS DISTINCT FROM $6 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $7) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $8) AND cb.amount - cb.\"consumedCents\" > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $9 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
               "values": [
                 "<ownerless Organization>",
                 "<ownerless Organization's Project>",
@@ -5231,7 +5231,7 @@
                 "values": ["<short person's Task>", "1", "0"]
               },
               {
-                "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+                "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - cb.\"consumedCents\")::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) AND cb.amount - cb.\"consumedCents\" > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
                 "values": ["<short person>", "<time>", "<time>", "20000000000"]
               },
               {
@@ -5361,7 +5361,7 @@
                 ]
               },
               {
-                "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"expiresAt\",\"sourceTransactionId\",\"userId\") VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING \"mainnet\".\"credit_bucket\".\"id\"",
+                "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"expiresAt\",\"sourceTransactionId\",\"userId\",\"consumedCents\") VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING \"mainnet\".\"credit_bucket\".\"id\"",
                 "values": [
                   "<bucket top-up of short person>",
                   "<time>",
@@ -5369,7 +5369,8 @@
                   "10000000000",
                   "<time>",
                   "<grant of top-up of short person>",
-                  "<short person>"
+                  "<short person>",
+                  "0"
                 ]
               },
               {
@@ -5581,7 +5582,7 @@
                 "values": ["<short person's Task>", "1", "0"]
               },
               {
-                "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+                "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - cb.\"consumedCents\")::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) AND cb.amount - cb.\"consumedCents\" > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
                 "values": ["<short person>", "<time>", "<time>", "20000000000"]
               },
               {
@@ -5847,7 +5848,7 @@
               "values": ["<short person's finished Task>", "1", "0"]
             },
             {
-              "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+              "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - cb.\"consumedCents\")::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) AND cb.amount - cb.\"consumedCents\" > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
               "values": [
                 "<short person, finished Task>",
                 "<time>",
@@ -6018,7 +6019,7 @@
                 "values": ["<rolled back person's Task>", "1", "0"]
               },
               {
-                "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+                "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - cb.\"consumedCents\")::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) AND cb.amount - cb.\"consumedCents\" > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
                 "values": [
                   "<rolled back person>",
                   "<time>",
@@ -6201,7 +6202,7 @@
                 "values": ["<rolled back person's Task>", "1", "0"]
               },
               {
-                "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+                "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - cb.\"consumedCents\")::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) AND cb.amount - cb.\"consumedCents\" > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
                 "values": [
                   "<rolled back person>",
                   "<time>",
@@ -6464,7 +6465,7 @@
                 "values": []
               },
               {
-                "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+                "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - cb.\"consumedCents\")::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) AND cb.amount - cb.\"consumedCents\" > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
                 "values": ["<paying person>", "<time>", "<time>", "10000000000"]
               },
               {
@@ -6736,7 +6737,7 @@
                 "values": []
               },
               {
-                "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+                "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - cb.\"consumedCents\")::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) AND cb.amount - cb.\"consumedCents\" > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
                 "values": ["<paying person>", "<time>", "<time>", "10000000000"]
               },
               {
@@ -6937,1027 +6938,6 @@
         }
       }
     },
-    "two requests, the first commits first": {
-      "answer": {
-        "first": {
-          "status": 201,
-          "body": {
-            "data": {
-              "id": "<id 1>",
-              "taskId": "<first racing Task, first first>",
-              "createdAt": "<time>",
-              "updatedAt": "<time>",
-              "agentName": null,
-              "actor": {
-                "type": "coworker",
-                "id": "<coworker>",
-                "coworker": {
-                  "id": "<coworker>",
-                  "name": "Fixture",
-                  "image": null,
-                  "slug": "<coworker slug>"
-                }
-              },
-              "userId": null,
-              "coworkerId": "<coworker>",
-              "coworker": {
-                "id": "<coworker>",
-                "name": "Fixture",
-                "image": null,
-                "slug": "<coworker slug>"
-              },
-              "sokoBotId": null,
-              "transactionId": "<id 2>",
-              "credits": 1,
-              "comment": null,
-              "authenticationUrl": null,
-              "channel": "SOKOSUMI",
-              "origin": "SOKOSUMI",
-              "status": "COMPLETED"
-            },
-            "meta": {}
-          }
-        },
-        "second": {
-          "status": 422,
-          "body": {
-            "error": "UnprocessableEntity",
-            "message": "Insufficient balance",
-            "kind": "insufficient_balance",
-            "data": {
-              "id": "<id 3>",
-              "taskId": "<second racing Task, first first>",
-              "createdAt": "<time>",
-              "updatedAt": "<time>",
-              "agentName": null,
-              "actor": {
-                "type": "coworker",
-                "id": "<coworker>",
-                "coworker": {
-                  "id": "<coworker>",
-                  "name": "Fixture",
-                  "image": null,
-                  "slug": "<coworker slug>"
-                }
-              },
-              "userId": null,
-              "coworkerId": "<coworker>",
-              "coworker": {
-                "id": "<coworker>",
-                "name": "Fixture",
-                "image": null,
-                "slug": "<coworker slug>"
-              },
-              "sokoBotId": null,
-              "transactionId": null,
-              "credits": 1,
-              "comment": null,
-              "authenticationUrl": null,
-              "channel": "SOKOSUMI",
-              "origin": "SOKOSUMI",
-              "status": "OUT_OF_CREDITS"
-            },
-            "attemptedCredits": 1,
-            "requestedStatus": "COMPLETED",
-            "meta": {
-              "path": "/v1/tasks/<second racing Task, first first>/events",
-              "method": "POST"
-            }
-          }
-        }
-      },
-      "lowBalanceAlerts": [
-        {
-          "userId": "<racing person, first first>",
-          "organizationId": null
-        }
-      ],
-      "statements": {
-        "transactions": [
-          [
-            {
-              "sql": "BEGIN",
-              "values": []
-            },
-            {
-              "sql": "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE",
-              "values": []
-            },
-            {
-              "sql": "SELECT \"shared\".\"coworker\".\"id\", \"shared\".\"coworker\".\"slug\", \"shared\".\"coworker\".\"baseURL\" FROM \"shared\".\"coworker\" WHERE (\"shared\".\"coworker\".\"id\" = $1 AND \"shared\".\"coworker\".\"archivedAt\" IS NULL AND \"shared\".\"coworker\".\"capabilities\" @> $2) LIMIT $3 OFFSET $4",
-              "values": ["<coworker>", ["tasks"], "1", "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"task\".\"id\", \"shared\".\"task\".\"createdAt\", \"shared\".\"task\".\"updatedAt\", \"shared\".\"task\".\"archivedAt\", \"shared\".\"task\".\"ownerId\", \"shared\".\"task\".\"organizationId\", \"shared\".\"task\".\"name\", \"shared\".\"task\".\"description\", \"shared\".\"task\".\"automaticTags\", \"shared\".\"task\".\"previousAutomaticTags\", \"shared\".\"task\".\"manualTags\", \"shared\".\"task\".\"rejectedTags\", \"shared\".\"task\".\"tagContentRevision\", \"shared\".\"task\".\"tagClassificationState\", \"shared\".\"task\".\"tagClassificationAttempts\", \"shared\".\"task\".\"tagClassificationLease\", \"shared\".\"task\".\"tagClassificationAvailableAt\", \"shared\".\"task\".\"tagVocabularyVersion\", \"shared\".\"task\".\"status\"::text, \"shared\".\"task\".\"visibility\"::text, \"shared\".\"task\".\"priority\"::text, \"shared\".\"task\".\"assigneeId\", \"shared\".\"task\".\"assigneeSokoBotId\", \"shared\".\"task\".\"assigneeUserId\", \"shared\".\"task\".\"creatorUserId\", \"shared\".\"task\".\"creatorCoworkerId\", \"shared\".\"task\".\"creatorSokoBotId\", \"shared\".\"task\".\"workspaceId\", \"shared\".\"task\".\"pendingVendorGrantId\", \"shared\".\"task\".\"grantResumeStatus\"::text, \"shared\".\"task\".\"maxCents\", \"shared\".\"task\".\"autoApproveSpendWithinCap\", \"shared\".\"task\".\"ownerLastViewedAt\", \"shared\".\"task\".\"projectId\", \"shared\".\"task\".\"number\", \"shared\".\"task\".\"scheduleId\", \"shared\".\"task\".\"runAt\", \"shared\".\"task\".\"dueOn\", \"shared\".\"task\".\"parentTaskId\", \"shared\".\"task\".\"position\" FROM \"shared\".\"task\" WHERE (\"shared\".\"task\".\"id\" = $1 AND (\"shared\".\"task\".\"status\" <> CAST($2::text AS \"shared\".\"TaskStatus\") AND \"shared\".\"task\".\"archivedAt\" IS NULL)) LIMIT $3 OFFSET $4",
-              "values": ["<first racing Task, first first>", "DRAFT", "1", "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-              "values": ["<first racing Task, first first>", "1", "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\", \"shared\".\"project_seo_analysis\".\"auditId\", \"shared\".\"project_seo_analysis\".\"projectId\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-              "values": ["<first racing Task, first first>", "1", "0"]
-            },
-            {
-              "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
-              "values": [
-                "<racing person, first first>",
-                "<time>",
-                "<time>",
-                "10000000000"
-              ]
-            },
-            {
-              "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\", \"coworkerId\", \"workspaceId\", \"taskId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid, $9)",
-              "values": [
-                "<id 1>",
-                "<time>",
-                "<time>",
-                "-10000000000",
-                "<racing person, first first>",
-                null,
-                "<coworker>",
-                "<racing person, first first's workspace>",
-                "<first racing Task, first first>"
-              ]
-            },
-            {
-              "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") SELECT c.id, $1::timestamp(3), c.amount, c.\"bucketId\", $2::text FROM unnest($3::text[], $4::bigint[], $5::text[]) AS c(id, amount, \"bucketId\")",
-              "values": [
-                "<time>",
-                "<id 1>",
-                ["<id 2>", "<id 3>"],
-                ["5000000000", "5000000000"],
-                [
-                  "<bucket expiring first of racing person, first first>",
-                  "<bucket expiring later of racing person, first first>"
-                ]
-              ]
-            },
-            {
-              "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"network\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
-              "values": [
-                "<id 4>",
-                "<time>",
-                "<time>",
-                "<first racing Task, first first>",
-                "COMPLETED",
-                "10000000000",
-                "SOKOSUMI",
-                null,
-                "<coworker>",
-                null,
-                "mainnet"
-              ]
-            },
-            {
-              "sql": "UPDATE \"shared\".\"task\" SET \"status\" = CAST($1::text AS \"shared\".\"TaskStatus\"), \"updatedAt\" = $2 WHERE (\"shared\".\"task\".\"id\" = $3 AND \"shared\".\"task\".\"status\" = CAST($4::text AS \"shared\".\"TaskStatus\"))",
-              "values": [
-                "COMPLETED",
-                "<time>",
-                "<first racing Task, first first>",
-                "RUNNING"
-              ]
-            },
-            {
-              "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"taskId\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-              "values": ["<id 4>", "1", "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-              "values": ["<id 4>", "1", "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" = $1 OFFSET $2",
-              "values": [null, "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"coworker\".\"id\", \"shared\".\"coworker\".\"name\", \"shared\".\"coworker\".\"image\", \"shared\".\"coworker\".\"slug\", \"shared\".\"coworker\".\"vendorId\" FROM \"shared\".\"coworker\" WHERE \"shared\".\"coworker\".\"id\" = $1 OFFSET $2",
-              "values": ["<coworker>", "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"name\", \"shared\".\"soko_bot\".\"avatarSeed\", \"shared\".\"soko_bot\".\"avatarImageUrl\", \"shared\".\"soko_bot\".\"versionId\", \"shared\".\"soko_bot\".\"userId\" FROM \"shared\".\"soko_bot\" WHERE \"shared\".\"soko_bot\".\"id\" = $1 OFFSET $2",
-              "values": [null, "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1",
-              "values": ["0"]
-            },
-            {
-              "sql": "SELECT \"transactionId\" FROM \"mainnet\".\"task_event_charge\" WHERE \"taskEventId\" = $1",
-              "values": ["<id 4>"]
-            },
-            {
-              "sql": "COMMIT",
-              "values": []
-            }
-          ],
-          [
-            {
-              "sql": "BEGIN",
-              "values": []
-            },
-            {
-              "sql": "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE",
-              "values": []
-            },
-            {
-              "sql": "SELECT \"shared\".\"coworker\".\"id\", \"shared\".\"coworker\".\"slug\", \"shared\".\"coworker\".\"baseURL\" FROM \"shared\".\"coworker\" WHERE (\"shared\".\"coworker\".\"id\" = $1 AND \"shared\".\"coworker\".\"archivedAt\" IS NULL AND \"shared\".\"coworker\".\"capabilities\" @> $2) LIMIT $3 OFFSET $4",
-              "values": ["<coworker>", ["tasks"], "1", "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"task\".\"id\", \"shared\".\"task\".\"createdAt\", \"shared\".\"task\".\"updatedAt\", \"shared\".\"task\".\"archivedAt\", \"shared\".\"task\".\"ownerId\", \"shared\".\"task\".\"organizationId\", \"shared\".\"task\".\"name\", \"shared\".\"task\".\"description\", \"shared\".\"task\".\"automaticTags\", \"shared\".\"task\".\"previousAutomaticTags\", \"shared\".\"task\".\"manualTags\", \"shared\".\"task\".\"rejectedTags\", \"shared\".\"task\".\"tagContentRevision\", \"shared\".\"task\".\"tagClassificationState\", \"shared\".\"task\".\"tagClassificationAttempts\", \"shared\".\"task\".\"tagClassificationLease\", \"shared\".\"task\".\"tagClassificationAvailableAt\", \"shared\".\"task\".\"tagVocabularyVersion\", \"shared\".\"task\".\"status\"::text, \"shared\".\"task\".\"visibility\"::text, \"shared\".\"task\".\"priority\"::text, \"shared\".\"task\".\"assigneeId\", \"shared\".\"task\".\"assigneeSokoBotId\", \"shared\".\"task\".\"assigneeUserId\", \"shared\".\"task\".\"creatorUserId\", \"shared\".\"task\".\"creatorCoworkerId\", \"shared\".\"task\".\"creatorSokoBotId\", \"shared\".\"task\".\"workspaceId\", \"shared\".\"task\".\"pendingVendorGrantId\", \"shared\".\"task\".\"grantResumeStatus\"::text, \"shared\".\"task\".\"maxCents\", \"shared\".\"task\".\"autoApproveSpendWithinCap\", \"shared\".\"task\".\"ownerLastViewedAt\", \"shared\".\"task\".\"projectId\", \"shared\".\"task\".\"number\", \"shared\".\"task\".\"scheduleId\", \"shared\".\"task\".\"runAt\", \"shared\".\"task\".\"dueOn\", \"shared\".\"task\".\"parentTaskId\", \"shared\".\"task\".\"position\" FROM \"shared\".\"task\" WHERE (\"shared\".\"task\".\"id\" = $1 AND (\"shared\".\"task\".\"status\" <> CAST($2::text AS \"shared\".\"TaskStatus\") AND \"shared\".\"task\".\"archivedAt\" IS NULL)) LIMIT $3 OFFSET $4",
-              "values": ["<second racing Task, first first>", "DRAFT", "1", "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-              "values": ["<second racing Task, first first>", "1", "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\", \"shared\".\"project_seo_analysis\".\"auditId\", \"shared\".\"project_seo_analysis\".\"projectId\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-              "values": ["<second racing Task, first first>", "1", "0"]
-            },
-            {
-              "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
-              "values": [
-                "<racing person, first first>",
-                "<time>",
-                "<time>",
-                "10000000000"
-              ]
-            },
-            {
-              "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\", \"coworkerId\", \"workspaceId\", \"taskId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid, $9)",
-              "values": [
-                "<id 1>",
-                "<time>",
-                "<time>",
-                "-10000000000",
-                "<racing person, first first>",
-                null,
-                "<coworker>",
-                "<racing person, first first's workspace>",
-                "<second racing Task, first first>"
-              ]
-            },
-            {
-              "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") SELECT c.id, $1::timestamp(3), c.amount, c.\"bucketId\", $2::text FROM unnest($3::text[], $4::bigint[], $5::text[]) AS c(id, amount, \"bucketId\")",
-              "values": [
-                "<time>",
-                "<id 1>",
-                ["<id 2>", "<id 3>"],
-                ["5000000000", "5000000000"],
-                [
-                  "<bucket expiring first of racing person, first first>",
-                  "<bucket expiring later of racing person, first first>"
-                ]
-              ]
-            },
-            {
-              "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"network\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
-              "values": [
-                "<id 4>",
-                "<time>",
-                "<time>",
-                "<second racing Task, first first>",
-                "COMPLETED",
-                "10000000000",
-                "SOKOSUMI",
-                null,
-                "<coworker>",
-                null,
-                "mainnet"
-              ]
-            },
-            {
-              "sql": "UPDATE \"shared\".\"task\" SET \"status\" = CAST($1::text AS \"shared\".\"TaskStatus\"), \"updatedAt\" = $2 WHERE (\"shared\".\"task\".\"id\" = $3 AND \"shared\".\"task\".\"status\" = CAST($4::text AS \"shared\".\"TaskStatus\"))",
-              "values": [
-                "COMPLETED",
-                "<time>",
-                "<second racing Task, first first>",
-                "RUNNING"
-              ]
-            },
-            {
-              "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"taskId\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-              "values": ["<id 4>", "1", "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-              "values": ["<id 4>", "1", "0"]
-            },
-            {
-              "sql": "ROLLBACK",
-              "values": []
-            }
-          ],
-          [
-            {
-              "sql": "BEGIN",
-              "values": []
-            },
-            {
-              "sql": "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE",
-              "values": []
-            },
-            {
-              "sql": "SELECT \"shared\".\"coworker\".\"id\", \"shared\".\"coworker\".\"slug\", \"shared\".\"coworker\".\"baseURL\" FROM \"shared\".\"coworker\" WHERE (\"shared\".\"coworker\".\"id\" = $1 AND \"shared\".\"coworker\".\"archivedAt\" IS NULL AND \"shared\".\"coworker\".\"capabilities\" @> $2) LIMIT $3 OFFSET $4",
-              "values": ["<coworker>", ["tasks"], "1", "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"task\".\"id\", \"shared\".\"task\".\"createdAt\", \"shared\".\"task\".\"updatedAt\", \"shared\".\"task\".\"archivedAt\", \"shared\".\"task\".\"ownerId\", \"shared\".\"task\".\"organizationId\", \"shared\".\"task\".\"name\", \"shared\".\"task\".\"description\", \"shared\".\"task\".\"automaticTags\", \"shared\".\"task\".\"previousAutomaticTags\", \"shared\".\"task\".\"manualTags\", \"shared\".\"task\".\"rejectedTags\", \"shared\".\"task\".\"tagContentRevision\", \"shared\".\"task\".\"tagClassificationState\", \"shared\".\"task\".\"tagClassificationAttempts\", \"shared\".\"task\".\"tagClassificationLease\", \"shared\".\"task\".\"tagClassificationAvailableAt\", \"shared\".\"task\".\"tagVocabularyVersion\", \"shared\".\"task\".\"status\"::text, \"shared\".\"task\".\"visibility\"::text, \"shared\".\"task\".\"priority\"::text, \"shared\".\"task\".\"assigneeId\", \"shared\".\"task\".\"assigneeSokoBotId\", \"shared\".\"task\".\"assigneeUserId\", \"shared\".\"task\".\"creatorUserId\", \"shared\".\"task\".\"creatorCoworkerId\", \"shared\".\"task\".\"creatorSokoBotId\", \"shared\".\"task\".\"workspaceId\", \"shared\".\"task\".\"pendingVendorGrantId\", \"shared\".\"task\".\"grantResumeStatus\"::text, \"shared\".\"task\".\"maxCents\", \"shared\".\"task\".\"autoApproveSpendWithinCap\", \"shared\".\"task\".\"ownerLastViewedAt\", \"shared\".\"task\".\"projectId\", \"shared\".\"task\".\"number\", \"shared\".\"task\".\"scheduleId\", \"shared\".\"task\".\"runAt\", \"shared\".\"task\".\"dueOn\", \"shared\".\"task\".\"parentTaskId\", \"shared\".\"task\".\"position\" FROM \"shared\".\"task\" WHERE (\"shared\".\"task\".\"id\" = $1 AND (\"shared\".\"task\".\"status\" <> CAST($2::text AS \"shared\".\"TaskStatus\") AND \"shared\".\"task\".\"archivedAt\" IS NULL)) LIMIT $3 OFFSET $4",
-              "values": ["<second racing Task, first first>", "DRAFT", "1", "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-              "values": ["<second racing Task, first first>", "1", "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\", \"shared\".\"project_seo_analysis\".\"auditId\", \"shared\".\"project_seo_analysis\".\"projectId\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-              "values": ["<second racing Task, first first>", "1", "0"]
-            },
-            {
-              "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
-              "values": [
-                "<racing person, first first>",
-                "<time>",
-                "<time>",
-                "10000000000"
-              ]
-            },
-            {
-              "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
-              "values": [
-                "<id 1>",
-                "<time>",
-                "<time>",
-                "<second racing Task, first first>",
-                "OUT_OF_CREDITS",
-                "10000000000",
-                "SOKOSUMI",
-                null,
-                "<coworker>",
-                null
-              ]
-            },
-            {
-              "sql": "UPDATE \"shared\".\"task\" SET \"status\" = CAST($1::text AS \"shared\".\"TaskStatus\"), \"updatedAt\" = $2 WHERE (\"shared\".\"task\".\"id\" = $3 AND \"shared\".\"task\".\"status\" = CAST($4::text AS \"shared\".\"TaskStatus\"))",
-              "values": [
-                "OUT_OF_CREDITS",
-                "<time>",
-                "<second racing Task, first first>",
-                "RUNNING"
-              ]
-            },
-            {
-              "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-              "values": ["<id 1>", "1", "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" = $1 OFFSET $2",
-              "values": [null, "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"coworker\".\"id\", \"shared\".\"coworker\".\"name\", \"shared\".\"coworker\".\"image\", \"shared\".\"coworker\".\"slug\", \"shared\".\"coworker\".\"vendorId\" FROM \"shared\".\"coworker\" WHERE \"shared\".\"coworker\".\"id\" = $1 OFFSET $2",
-              "values": ["<coworker>", "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"name\", \"shared\".\"soko_bot\".\"avatarSeed\", \"shared\".\"soko_bot\".\"avatarImageUrl\", \"shared\".\"soko_bot\".\"versionId\", \"shared\".\"soko_bot\".\"userId\" FROM \"shared\".\"soko_bot\" WHERE \"shared\".\"soko_bot\".\"id\" = $1 OFFSET $2",
-              "values": [null, "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1",
-              "values": ["0"]
-            },
-            {
-              "sql": "COMMIT",
-              "values": []
-            }
-          ]
-        ],
-        "outsideTransactions": {
-          "SELECT \"shared\".\"coworker\".\"id\", \"shared\".\"coworker\".\"archivedAt\", \"shared\".\"coworker\".\"vendorId\", \"shared\".\"coworker\".\"legacyUnrestricted\" FROM \"shared\".\"coworker\" WHERE \"shared\".\"coworker\".\"id\" = $1 OFFSET $2": 2,
-          "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\", \"shared\".\"coworker_api_key\".\"chatRoomId\", \"shared\".\"coworker_api_key\".\"network\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 2,
-          "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"archivedAt\", \"shared\".\"soko_bot\".\"deletedAt\", \"shared\".\"soko_bot\".\"userId\", \"shared\".\"soko_bot\".\"projectId\", \"shared\".\"soko_bot\".\"workspaceId\" FROM \"shared\".\"soko_bot\" WHERE \"shared\".\"soko_bot\".\"id\" = $1 OFFSET $2": 2,
-          "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banExpires\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1": 2,
-          "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE (\"shared\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 2
-        }
-      },
-      "rows": {
-        "buckets": [
-          {
-            "id": "<bucket expiring first of racing person, first first>",
-            "amount": "5000000000",
-            "userId": "<racing person, first first>",
-            "organizationId": null,
-            "projectId": null,
-            "consumptions": [
-              {
-                "amount": "5000000000",
-                "transactionId": "<id 2>"
-              }
-            ]
-          },
-          {
-            "id": "<bucket expiring later of racing person, first first>",
-            "amount": "10000000000",
-            "userId": "<racing person, first first>",
-            "organizationId": null,
-            "projectId": null,
-            "consumptions": [
-              {
-                "amount": "5000000000",
-                "transactionId": "<id 2>"
-              }
-            ]
-          }
-        ],
-        "debits": [
-          {
-            "id": "<id 2>",
-            "createdAt": "<time>",
-            "updatedAt": "<time>",
-            "amount": "-10000000000",
-            "userId": "<racing person, first first>",
-            "organizationId": null,
-            "coworkerId": "<coworker>",
-            "workspaceId": "<racing person, first first's workspace>",
-            "taskId": "<first racing Task, first first>"
-          }
-        ],
-        "consumptions": [
-          {
-            "id": "<id 4>",
-            "createdAt": "<time>",
-            "amount": "5000000000",
-            "bucketId": "<bucket expiring first of racing person, first first>",
-            "transactionId": "<id 2>"
-          },
-          {
-            "id": "<id 5>",
-            "createdAt": "<time>",
-            "amount": "5000000000",
-            "bucketId": "<bucket expiring later of racing person, first first>",
-            "transactionId": "<id 2>"
-          }
-        ],
-        "claims": [],
-        "tasks": [
-          {
-            "id": "<first racing Task, first first>",
-            "status": "COMPLETED"
-          },
-          {
-            "id": "<second racing Task, first first>",
-            "status": "OUT_OF_CREDITS"
-          }
-        ],
-        "events": [
-          {
-            "id": "<id 1>",
-            "taskId": "<first racing Task, first first>",
-            "status": "COMPLETED",
-            "comment": null,
-            "cents": "10000000000",
-            "network": "mainnet",
-            "userId": null,
-            "coworkerId": "<coworker>",
-            "channel": "SOKOSUMI",
-            "transactionId": "<id 2>"
-          },
-          {
-            "id": "<id 3>",
-            "taskId": "<second racing Task, first first>",
-            "status": "OUT_OF_CREDITS",
-            "comment": null,
-            "cents": "10000000000",
-            "network": null,
-            "userId": null,
-            "coworkerId": "<coworker>",
-            "channel": "SOKOSUMI",
-            "transactionId": null
-          }
-        ],
-        "contactSuggestions": [],
-        "contactSearches": [],
-        "studioJobs": [],
-        "studioAssets": []
-      }
-    },
-    "two requests, the second commits first": {
-      "answer": {
-        "second": {
-          "status": 201,
-          "body": {
-            "data": {
-              "id": "<id 1>",
-              "taskId": "<second racing Task, second first>",
-              "createdAt": "<time>",
-              "updatedAt": "<time>",
-              "agentName": null,
-              "actor": {
-                "type": "coworker",
-                "id": "<coworker>",
-                "coworker": {
-                  "id": "<coworker>",
-                  "name": "Fixture",
-                  "image": null,
-                  "slug": "<coworker slug>"
-                }
-              },
-              "userId": null,
-              "coworkerId": "<coworker>",
-              "coworker": {
-                "id": "<coworker>",
-                "name": "Fixture",
-                "image": null,
-                "slug": "<coworker slug>"
-              },
-              "sokoBotId": null,
-              "transactionId": "<id 2>",
-              "credits": 1,
-              "comment": null,
-              "authenticationUrl": null,
-              "channel": "SOKOSUMI",
-              "origin": "SOKOSUMI",
-              "status": "COMPLETED"
-            },
-            "meta": {}
-          }
-        },
-        "first": {
-          "status": 422,
-          "body": {
-            "error": "UnprocessableEntity",
-            "message": "Insufficient balance",
-            "kind": "insufficient_balance",
-            "data": {
-              "id": "<id 3>",
-              "taskId": "<first racing Task, second first>",
-              "createdAt": "<time>",
-              "updatedAt": "<time>",
-              "agentName": null,
-              "actor": {
-                "type": "coworker",
-                "id": "<coworker>",
-                "coworker": {
-                  "id": "<coworker>",
-                  "name": "Fixture",
-                  "image": null,
-                  "slug": "<coworker slug>"
-                }
-              },
-              "userId": null,
-              "coworkerId": "<coworker>",
-              "coworker": {
-                "id": "<coworker>",
-                "name": "Fixture",
-                "image": null,
-                "slug": "<coworker slug>"
-              },
-              "sokoBotId": null,
-              "transactionId": null,
-              "credits": 1,
-              "comment": null,
-              "authenticationUrl": null,
-              "channel": "SOKOSUMI",
-              "origin": "SOKOSUMI",
-              "status": "OUT_OF_CREDITS"
-            },
-            "attemptedCredits": 1,
-            "requestedStatus": "COMPLETED",
-            "meta": {
-              "path": "/v1/tasks/<first racing Task, second first>/events",
-              "method": "POST"
-            }
-          }
-        }
-      },
-      "lowBalanceAlerts": [
-        {
-          "userId": "<racing person, second first>",
-          "organizationId": null
-        }
-      ],
-      "statements": {
-        "transactions": [
-          [
-            {
-              "sql": "BEGIN",
-              "values": []
-            },
-            {
-              "sql": "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE",
-              "values": []
-            },
-            {
-              "sql": "SELECT \"shared\".\"coworker\".\"id\", \"shared\".\"coworker\".\"slug\", \"shared\".\"coworker\".\"baseURL\" FROM \"shared\".\"coworker\" WHERE (\"shared\".\"coworker\".\"id\" = $1 AND \"shared\".\"coworker\".\"archivedAt\" IS NULL AND \"shared\".\"coworker\".\"capabilities\" @> $2) LIMIT $3 OFFSET $4",
-              "values": ["<coworker>", ["tasks"], "1", "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"task\".\"id\", \"shared\".\"task\".\"createdAt\", \"shared\".\"task\".\"updatedAt\", \"shared\".\"task\".\"archivedAt\", \"shared\".\"task\".\"ownerId\", \"shared\".\"task\".\"organizationId\", \"shared\".\"task\".\"name\", \"shared\".\"task\".\"description\", \"shared\".\"task\".\"automaticTags\", \"shared\".\"task\".\"previousAutomaticTags\", \"shared\".\"task\".\"manualTags\", \"shared\".\"task\".\"rejectedTags\", \"shared\".\"task\".\"tagContentRevision\", \"shared\".\"task\".\"tagClassificationState\", \"shared\".\"task\".\"tagClassificationAttempts\", \"shared\".\"task\".\"tagClassificationLease\", \"shared\".\"task\".\"tagClassificationAvailableAt\", \"shared\".\"task\".\"tagVocabularyVersion\", \"shared\".\"task\".\"status\"::text, \"shared\".\"task\".\"visibility\"::text, \"shared\".\"task\".\"priority\"::text, \"shared\".\"task\".\"assigneeId\", \"shared\".\"task\".\"assigneeSokoBotId\", \"shared\".\"task\".\"assigneeUserId\", \"shared\".\"task\".\"creatorUserId\", \"shared\".\"task\".\"creatorCoworkerId\", \"shared\".\"task\".\"creatorSokoBotId\", \"shared\".\"task\".\"workspaceId\", \"shared\".\"task\".\"pendingVendorGrantId\", \"shared\".\"task\".\"grantResumeStatus\"::text, \"shared\".\"task\".\"maxCents\", \"shared\".\"task\".\"autoApproveSpendWithinCap\", \"shared\".\"task\".\"ownerLastViewedAt\", \"shared\".\"task\".\"projectId\", \"shared\".\"task\".\"number\", \"shared\".\"task\".\"scheduleId\", \"shared\".\"task\".\"runAt\", \"shared\".\"task\".\"dueOn\", \"shared\".\"task\".\"parentTaskId\", \"shared\".\"task\".\"position\" FROM \"shared\".\"task\" WHERE (\"shared\".\"task\".\"id\" = $1 AND (\"shared\".\"task\".\"status\" <> CAST($2::text AS \"shared\".\"TaskStatus\") AND \"shared\".\"task\".\"archivedAt\" IS NULL)) LIMIT $3 OFFSET $4",
-              "values": ["<first racing Task, second first>", "DRAFT", "1", "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-              "values": ["<first racing Task, second first>", "1", "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\", \"shared\".\"project_seo_analysis\".\"auditId\", \"shared\".\"project_seo_analysis\".\"projectId\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-              "values": ["<first racing Task, second first>", "1", "0"]
-            },
-            {
-              "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
-              "values": [
-                "<racing person, second first>",
-                "<time>",
-                "<time>",
-                "10000000000"
-              ]
-            },
-            {
-              "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\", \"coworkerId\", \"workspaceId\", \"taskId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid, $9)",
-              "values": [
-                "<id 1>",
-                "<time>",
-                "<time>",
-                "-10000000000",
-                "<racing person, second first>",
-                null,
-                "<coworker>",
-                "<racing person, second first's workspace>",
-                "<first racing Task, second first>"
-              ]
-            },
-            {
-              "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") SELECT c.id, $1::timestamp(3), c.amount, c.\"bucketId\", $2::text FROM unnest($3::text[], $4::bigint[], $5::text[]) AS c(id, amount, \"bucketId\")",
-              "values": [
-                "<time>",
-                "<id 1>",
-                ["<id 2>", "<id 3>"],
-                ["5000000000", "5000000000"],
-                [
-                  "<bucket expiring first of racing person, second first>",
-                  "<bucket expiring later of racing person, second first>"
-                ]
-              ]
-            },
-            {
-              "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"network\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
-              "values": [
-                "<id 4>",
-                "<time>",
-                "<time>",
-                "<first racing Task, second first>",
-                "COMPLETED",
-                "10000000000",
-                "SOKOSUMI",
-                null,
-                "<coworker>",
-                null,
-                "mainnet"
-              ]
-            },
-            {
-              "sql": "UPDATE \"shared\".\"task\" SET \"status\" = CAST($1::text AS \"shared\".\"TaskStatus\"), \"updatedAt\" = $2 WHERE (\"shared\".\"task\".\"id\" = $3 AND \"shared\".\"task\".\"status\" = CAST($4::text AS \"shared\".\"TaskStatus\"))",
-              "values": [
-                "COMPLETED",
-                "<time>",
-                "<first racing Task, second first>",
-                "RUNNING"
-              ]
-            },
-            {
-              "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"taskId\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-              "values": ["<id 4>", "1", "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-              "values": ["<id 4>", "1", "0"]
-            },
-            {
-              "sql": "ROLLBACK",
-              "values": []
-            }
-          ],
-          [
-            {
-              "sql": "BEGIN",
-              "values": []
-            },
-            {
-              "sql": "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE",
-              "values": []
-            },
-            {
-              "sql": "SELECT \"shared\".\"coworker\".\"id\", \"shared\".\"coworker\".\"slug\", \"shared\".\"coworker\".\"baseURL\" FROM \"shared\".\"coworker\" WHERE (\"shared\".\"coworker\".\"id\" = $1 AND \"shared\".\"coworker\".\"archivedAt\" IS NULL AND \"shared\".\"coworker\".\"capabilities\" @> $2) LIMIT $3 OFFSET $4",
-              "values": ["<coworker>", ["tasks"], "1", "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"task\".\"id\", \"shared\".\"task\".\"createdAt\", \"shared\".\"task\".\"updatedAt\", \"shared\".\"task\".\"archivedAt\", \"shared\".\"task\".\"ownerId\", \"shared\".\"task\".\"organizationId\", \"shared\".\"task\".\"name\", \"shared\".\"task\".\"description\", \"shared\".\"task\".\"automaticTags\", \"shared\".\"task\".\"previousAutomaticTags\", \"shared\".\"task\".\"manualTags\", \"shared\".\"task\".\"rejectedTags\", \"shared\".\"task\".\"tagContentRevision\", \"shared\".\"task\".\"tagClassificationState\", \"shared\".\"task\".\"tagClassificationAttempts\", \"shared\".\"task\".\"tagClassificationLease\", \"shared\".\"task\".\"tagClassificationAvailableAt\", \"shared\".\"task\".\"tagVocabularyVersion\", \"shared\".\"task\".\"status\"::text, \"shared\".\"task\".\"visibility\"::text, \"shared\".\"task\".\"priority\"::text, \"shared\".\"task\".\"assigneeId\", \"shared\".\"task\".\"assigneeSokoBotId\", \"shared\".\"task\".\"assigneeUserId\", \"shared\".\"task\".\"creatorUserId\", \"shared\".\"task\".\"creatorCoworkerId\", \"shared\".\"task\".\"creatorSokoBotId\", \"shared\".\"task\".\"workspaceId\", \"shared\".\"task\".\"pendingVendorGrantId\", \"shared\".\"task\".\"grantResumeStatus\"::text, \"shared\".\"task\".\"maxCents\", \"shared\".\"task\".\"autoApproveSpendWithinCap\", \"shared\".\"task\".\"ownerLastViewedAt\", \"shared\".\"task\".\"projectId\", \"shared\".\"task\".\"number\", \"shared\".\"task\".\"scheduleId\", \"shared\".\"task\".\"runAt\", \"shared\".\"task\".\"dueOn\", \"shared\".\"task\".\"parentTaskId\", \"shared\".\"task\".\"position\" FROM \"shared\".\"task\" WHERE (\"shared\".\"task\".\"id\" = $1 AND (\"shared\".\"task\".\"status\" <> CAST($2::text AS \"shared\".\"TaskStatus\") AND \"shared\".\"task\".\"archivedAt\" IS NULL)) LIMIT $3 OFFSET $4",
-              "values": ["<first racing Task, second first>", "DRAFT", "1", "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-              "values": ["<first racing Task, second first>", "1", "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\", \"shared\".\"project_seo_analysis\".\"auditId\", \"shared\".\"project_seo_analysis\".\"projectId\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-              "values": ["<first racing Task, second first>", "1", "0"]
-            },
-            {
-              "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
-              "values": [
-                "<racing person, second first>",
-                "<time>",
-                "<time>",
-                "10000000000"
-              ]
-            },
-            {
-              "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
-              "values": [
-                "<id 1>",
-                "<time>",
-                "<time>",
-                "<first racing Task, second first>",
-                "OUT_OF_CREDITS",
-                "10000000000",
-                "SOKOSUMI",
-                null,
-                "<coworker>",
-                null
-              ]
-            },
-            {
-              "sql": "UPDATE \"shared\".\"task\" SET \"status\" = CAST($1::text AS \"shared\".\"TaskStatus\"), \"updatedAt\" = $2 WHERE (\"shared\".\"task\".\"id\" = $3 AND \"shared\".\"task\".\"status\" = CAST($4::text AS \"shared\".\"TaskStatus\"))",
-              "values": [
-                "OUT_OF_CREDITS",
-                "<time>",
-                "<first racing Task, second first>",
-                "RUNNING"
-              ]
-            },
-            {
-              "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-              "values": ["<id 1>", "1", "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" = $1 OFFSET $2",
-              "values": [null, "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"coworker\".\"id\", \"shared\".\"coworker\".\"name\", \"shared\".\"coworker\".\"image\", \"shared\".\"coworker\".\"slug\", \"shared\".\"coworker\".\"vendorId\" FROM \"shared\".\"coworker\" WHERE \"shared\".\"coworker\".\"id\" = $1 OFFSET $2",
-              "values": ["<coworker>", "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"name\", \"shared\".\"soko_bot\".\"avatarSeed\", \"shared\".\"soko_bot\".\"avatarImageUrl\", \"shared\".\"soko_bot\".\"versionId\", \"shared\".\"soko_bot\".\"userId\" FROM \"shared\".\"soko_bot\" WHERE \"shared\".\"soko_bot\".\"id\" = $1 OFFSET $2",
-              "values": [null, "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1",
-              "values": ["0"]
-            },
-            {
-              "sql": "COMMIT",
-              "values": []
-            }
-          ],
-          [
-            {
-              "sql": "BEGIN",
-              "values": []
-            },
-            {
-              "sql": "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE",
-              "values": []
-            },
-            {
-              "sql": "SELECT \"shared\".\"coworker\".\"id\", \"shared\".\"coworker\".\"slug\", \"shared\".\"coworker\".\"baseURL\" FROM \"shared\".\"coworker\" WHERE (\"shared\".\"coworker\".\"id\" = $1 AND \"shared\".\"coworker\".\"archivedAt\" IS NULL AND \"shared\".\"coworker\".\"capabilities\" @> $2) LIMIT $3 OFFSET $4",
-              "values": ["<coworker>", ["tasks"], "1", "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"task\".\"id\", \"shared\".\"task\".\"createdAt\", \"shared\".\"task\".\"updatedAt\", \"shared\".\"task\".\"archivedAt\", \"shared\".\"task\".\"ownerId\", \"shared\".\"task\".\"organizationId\", \"shared\".\"task\".\"name\", \"shared\".\"task\".\"description\", \"shared\".\"task\".\"automaticTags\", \"shared\".\"task\".\"previousAutomaticTags\", \"shared\".\"task\".\"manualTags\", \"shared\".\"task\".\"rejectedTags\", \"shared\".\"task\".\"tagContentRevision\", \"shared\".\"task\".\"tagClassificationState\", \"shared\".\"task\".\"tagClassificationAttempts\", \"shared\".\"task\".\"tagClassificationLease\", \"shared\".\"task\".\"tagClassificationAvailableAt\", \"shared\".\"task\".\"tagVocabularyVersion\", \"shared\".\"task\".\"status\"::text, \"shared\".\"task\".\"visibility\"::text, \"shared\".\"task\".\"priority\"::text, \"shared\".\"task\".\"assigneeId\", \"shared\".\"task\".\"assigneeSokoBotId\", \"shared\".\"task\".\"assigneeUserId\", \"shared\".\"task\".\"creatorUserId\", \"shared\".\"task\".\"creatorCoworkerId\", \"shared\".\"task\".\"creatorSokoBotId\", \"shared\".\"task\".\"workspaceId\", \"shared\".\"task\".\"pendingVendorGrantId\", \"shared\".\"task\".\"grantResumeStatus\"::text, \"shared\".\"task\".\"maxCents\", \"shared\".\"task\".\"autoApproveSpendWithinCap\", \"shared\".\"task\".\"ownerLastViewedAt\", \"shared\".\"task\".\"projectId\", \"shared\".\"task\".\"number\", \"shared\".\"task\".\"scheduleId\", \"shared\".\"task\".\"runAt\", \"shared\".\"task\".\"dueOn\", \"shared\".\"task\".\"parentTaskId\", \"shared\".\"task\".\"position\" FROM \"shared\".\"task\" WHERE (\"shared\".\"task\".\"id\" = $1 AND (\"shared\".\"task\".\"status\" <> CAST($2::text AS \"shared\".\"TaskStatus\") AND \"shared\".\"task\".\"archivedAt\" IS NULL)) LIMIT $3 OFFSET $4",
-              "values": [
-                "<second racing Task, second first>",
-                "DRAFT",
-                "1",
-                "0"
-              ]
-            },
-            {
-              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-              "values": ["<second racing Task, second first>", "1", "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\", \"shared\".\"project_seo_analysis\".\"auditId\", \"shared\".\"project_seo_analysis\".\"projectId\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-              "values": ["<second racing Task, second first>", "1", "0"]
-            },
-            {
-              "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
-              "values": [
-                "<racing person, second first>",
-                "<time>",
-                "<time>",
-                "10000000000"
-              ]
-            },
-            {
-              "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\", \"coworkerId\", \"workspaceId\", \"taskId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid, $9)",
-              "values": [
-                "<id 1>",
-                "<time>",
-                "<time>",
-                "-10000000000",
-                "<racing person, second first>",
-                null,
-                "<coworker>",
-                "<racing person, second first's workspace>",
-                "<second racing Task, second first>"
-              ]
-            },
-            {
-              "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") SELECT c.id, $1::timestamp(3), c.amount, c.\"bucketId\", $2::text FROM unnest($3::text[], $4::bigint[], $5::text[]) AS c(id, amount, \"bucketId\")",
-              "values": [
-                "<time>",
-                "<id 1>",
-                ["<id 2>", "<id 3>"],
-                ["5000000000", "5000000000"],
-                [
-                  "<bucket expiring first of racing person, second first>",
-                  "<bucket expiring later of racing person, second first>"
-                ]
-              ]
-            },
-            {
-              "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"network\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
-              "values": [
-                "<id 4>",
-                "<time>",
-                "<time>",
-                "<second racing Task, second first>",
-                "COMPLETED",
-                "10000000000",
-                "SOKOSUMI",
-                null,
-                "<coworker>",
-                null,
-                "mainnet"
-              ]
-            },
-            {
-              "sql": "UPDATE \"shared\".\"task\" SET \"status\" = CAST($1::text AS \"shared\".\"TaskStatus\"), \"updatedAt\" = $2 WHERE (\"shared\".\"task\".\"id\" = $3 AND \"shared\".\"task\".\"status\" = CAST($4::text AS \"shared\".\"TaskStatus\"))",
-              "values": [
-                "COMPLETED",
-                "<time>",
-                "<second racing Task, second first>",
-                "RUNNING"
-              ]
-            },
-            {
-              "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"taskId\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-              "values": ["<id 4>", "1", "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-              "values": ["<id 4>", "1", "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" = $1 OFFSET $2",
-              "values": [null, "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"coworker\".\"id\", \"shared\".\"coworker\".\"name\", \"shared\".\"coworker\".\"image\", \"shared\".\"coworker\".\"slug\", \"shared\".\"coworker\".\"vendorId\" FROM \"shared\".\"coworker\" WHERE \"shared\".\"coworker\".\"id\" = $1 OFFSET $2",
-              "values": ["<coworker>", "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"name\", \"shared\".\"soko_bot\".\"avatarSeed\", \"shared\".\"soko_bot\".\"avatarImageUrl\", \"shared\".\"soko_bot\".\"versionId\", \"shared\".\"soko_bot\".\"userId\" FROM \"shared\".\"soko_bot\" WHERE \"shared\".\"soko_bot\".\"id\" = $1 OFFSET $2",
-              "values": [null, "0"]
-            },
-            {
-              "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1",
-              "values": ["0"]
-            },
-            {
-              "sql": "SELECT \"transactionId\" FROM \"mainnet\".\"task_event_charge\" WHERE \"taskEventId\" = $1",
-              "values": ["<id 4>"]
-            },
-            {
-              "sql": "COMMIT",
-              "values": []
-            }
-          ]
-        ],
-        "outsideTransactions": {
-          "SELECT \"shared\".\"coworker\".\"id\", \"shared\".\"coworker\".\"archivedAt\", \"shared\".\"coworker\".\"vendorId\", \"shared\".\"coworker\".\"legacyUnrestricted\" FROM \"shared\".\"coworker\" WHERE \"shared\".\"coworker\".\"id\" = $1 OFFSET $2": 2,
-          "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\", \"shared\".\"coworker_api_key\".\"chatRoomId\", \"shared\".\"coworker_api_key\".\"network\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 2,
-          "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"archivedAt\", \"shared\".\"soko_bot\".\"deletedAt\", \"shared\".\"soko_bot\".\"userId\", \"shared\".\"soko_bot\".\"projectId\", \"shared\".\"soko_bot\".\"workspaceId\" FROM \"shared\".\"soko_bot\" WHERE \"shared\".\"soko_bot\".\"id\" = $1 OFFSET $2": 2,
-          "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banExpires\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1": 2,
-          "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE (\"shared\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 2
-        }
-      },
-      "rows": {
-        "buckets": [
-          {
-            "id": "<bucket expiring first of racing person, second first>",
-            "amount": "5000000000",
-            "userId": "<racing person, second first>",
-            "organizationId": null,
-            "projectId": null,
-            "consumptions": [
-              {
-                "amount": "5000000000",
-                "transactionId": "<id 2>"
-              }
-            ]
-          },
-          {
-            "id": "<bucket expiring later of racing person, second first>",
-            "amount": "10000000000",
-            "userId": "<racing person, second first>",
-            "organizationId": null,
-            "projectId": null,
-            "consumptions": [
-              {
-                "amount": "5000000000",
-                "transactionId": "<id 2>"
-              }
-            ]
-          }
-        ],
-        "debits": [
-          {
-            "id": "<id 2>",
-            "createdAt": "<time>",
-            "updatedAt": "<time>",
-            "amount": "-10000000000",
-            "userId": "<racing person, second first>",
-            "organizationId": null,
-            "coworkerId": "<coworker>",
-            "workspaceId": "<racing person, second first's workspace>",
-            "taskId": "<second racing Task, second first>"
-          }
-        ],
-        "consumptions": [
-          {
-            "id": "<id 4>",
-            "createdAt": "<time>",
-            "amount": "5000000000",
-            "bucketId": "<bucket expiring first of racing person, second first>",
-            "transactionId": "<id 2>"
-          },
-          {
-            "id": "<id 5>",
-            "createdAt": "<time>",
-            "amount": "5000000000",
-            "bucketId": "<bucket expiring later of racing person, second first>",
-            "transactionId": "<id 2>"
-          }
-        ],
-        "claims": [],
-        "tasks": [
-          {
-            "id": "<first racing Task, second first>",
-            "status": "OUT_OF_CREDITS"
-          },
-          {
-            "id": "<second racing Task, second first>",
-            "status": "COMPLETED"
-          }
-        ],
-        "events": [
-          {
-            "id": "<id 3>",
-            "taskId": "<first racing Task, second first>",
-            "status": "OUT_OF_CREDITS",
-            "comment": null,
-            "cents": "10000000000",
-            "network": null,
-            "userId": null,
-            "coworkerId": "<coworker>",
-            "channel": "SOKOSUMI",
-            "transactionId": null
-          },
-          {
-            "id": "<id 1>",
-            "taskId": "<second racing Task, second first>",
-            "status": "COMPLETED",
-            "comment": null,
-            "cents": "10000000000",
-            "network": "mainnet",
-            "userId": null,
-            "coworkerId": "<coworker>",
-            "channel": "SOKOSUMI",
-            "transactionId": "<id 2>"
-          }
-        ],
-        "contactSuggestions": [],
-        "contactSearches": [],
-        "studioJobs": [],
-        "studioAssets": []
-      }
-    },
     "Find people": {
       "answer": {
         "credits": 1,
@@ -8019,7 +6999,7 @@
               ]
             },
             {
-              "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"organizationId\" = $1 AND cb.\"projectId\" IS NULL AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $2 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $3 AND cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $6) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $7) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $8 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+              "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - cb.\"consumedCents\")::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"organizationId\" = $1 AND cb.\"projectId\" IS NULL AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $2 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $3 AND cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $6) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $7) AND cb.amount - cb.\"consumedCents\" > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $8 ORDER BY \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
               "values": [
                 "<contacts Organization>",
                 "STRIPE_SUBSCRIPTION_PERIOD",
@@ -8125,7 +7105,7 @@
           "SELECT \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\" FROM \"shared\".\"subscription\" WHERE (\"shared\".\"subscription\".\"referenceId\" = $1 AND \"shared\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND \"shared\".\"subscription\".\"periodStart\" <= $6 AND \"shared\".\"subscription\".\"periodEnd\" > $7) ORDER BY \"shared\".\"subscription\".\"updatedAt\" DESC, \"shared\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"shared\".\"subscription\".\"id\" DESC OFFSET $8": 1,
           "SELECT \"shared\".\"subscription\".\"id\", \"shared\".\"subscription\".\"createdAt\", \"shared\".\"subscription\".\"updatedAt\", \"shared\".\"subscription\".\"plan\", \"shared\".\"subscription\".\"referenceId\", \"shared\".\"subscription\".\"stripeCustomerId\", \"shared\".\"subscription\".\"stripeSubscriptionId\", \"shared\".\"subscription\".\"status\", \"shared\".\"subscription\".\"periodStart\", \"shared\".\"subscription\".\"periodEnd\", \"shared\".\"subscription\".\"trialStart\", \"shared\".\"subscription\".\"trialEnd\", \"shared\".\"subscription\".\"cancelAtPeriodEnd\", \"shared\".\"subscription\".\"cancelAt\", \"shared\".\"subscription\".\"canceledAt\", \"shared\".\"subscription\".\"endedAt\", \"shared\".\"subscription\".\"seats\", \"shared\".\"subscription\".\"billingInterval\", \"shared\".\"subscription\".\"stripeScheduleId\" FROM \"shared\".\"subscription\" WHERE (\"shared\".\"subscription\".\"referenceId\" = $1 AND \"shared\".\"subscription\".\"status\" IN ($2,$3,$4,$5) AND (\"shared\".\"subscription\".\"periodStart\" IS NULL OR \"shared\".\"subscription\".\"periodStart\" <= $6)) ORDER BY \"shared\".\"subscription\".\"periodEnd\"DESC NULLS LAST, \"shared\".\"subscription\".\"updatedAt\" DESC, \"shared\".\"subscription\".\"id\" DESC LIMIT $7 OFFSET $8": 1,
           "SELECT \"shared\".\"workspace\".\"id\", \"shared\".\"workspace\".\"organizationId\" FROM \"shared\".\"workspace\" WHERE (\"shared\".\"workspace\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 1,
-          "WITH bucket_avail AS ( SELECT (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"organizationId\" = $1 AND cb.\"projectId\" IS NULL AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $2 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $3 AND cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $6) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $7) GROUP BY cb.id, cb.amount ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail": 1
+          "WITH bucket_avail AS ( SELECT (cb.amount - cb.\"consumedCents\")::bigint AS available FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"organizationId\" = $1 AND cb.\"projectId\" IS NULL AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $2 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $3 AND cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $6) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $7) ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail": 1
         }
       },
       "rows": {
@@ -8275,7 +7255,7 @@
               "values": ["<id 2>", "1", "0"]
             },
             {
-              "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+              "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - cb.\"consumedCents\")::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) AND cb.amount - cb.\"consumedCents\" > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
               "values": ["<Studio person>", "<time>", "<time>", "80000000000"]
             },
             {
@@ -8458,6 +7438,470 @@
             "checksum": "894d8af2df812d8950baf328b704ce996135345f4fc9038ec674a6e314f30354"
           }
         ]
+      }
+    },
+    "two requests, the second waits for the first": {
+      "answer": {
+        "first": {
+          "status": 201,
+          "body": {
+            "data": {
+              "id": "<id 1>",
+              "taskId": "<first racing Task>",
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "agentName": null,
+              "actor": {
+                "type": "coworker",
+                "id": "<coworker>",
+                "coworker": {
+                  "id": "<coworker>",
+                  "name": "Fixture",
+                  "image": null,
+                  "slug": "<coworker slug>"
+                }
+              },
+              "userId": null,
+              "coworkerId": "<coworker>",
+              "coworker": {
+                "id": "<coworker>",
+                "name": "Fixture",
+                "image": null,
+                "slug": "<coworker slug>"
+              },
+              "sokoBotId": null,
+              "transactionId": "<id 2>",
+              "credits": 1,
+              "comment": null,
+              "authenticationUrl": null,
+              "channel": "SOKOSUMI",
+              "origin": "SOKOSUMI",
+              "status": "COMPLETED"
+            },
+            "meta": {}
+          }
+        },
+        "second": {
+          "status": 422,
+          "body": {
+            "error": "UnprocessableEntity",
+            "message": "Insufficient balance",
+            "kind": "insufficient_balance",
+            "data": {
+              "id": "<id 3>",
+              "taskId": "<second racing Task>",
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "agentName": null,
+              "actor": {
+                "type": "coworker",
+                "id": "<coworker>",
+                "coworker": {
+                  "id": "<coworker>",
+                  "name": "Fixture",
+                  "image": null,
+                  "slug": "<coworker slug>"
+                }
+              },
+              "userId": null,
+              "coworkerId": "<coworker>",
+              "coworker": {
+                "id": "<coworker>",
+                "name": "Fixture",
+                "image": null,
+                "slug": "<coworker slug>"
+              },
+              "sokoBotId": null,
+              "transactionId": null,
+              "credits": 1,
+              "comment": null,
+              "authenticationUrl": null,
+              "channel": "SOKOSUMI",
+              "origin": "SOKOSUMI",
+              "status": "OUT_OF_CREDITS"
+            },
+            "attemptedCredits": 1,
+            "requestedStatus": "COMPLETED",
+            "meta": {
+              "path": "/v1/tasks/<second racing Task>/events",
+              "method": "POST"
+            }
+          }
+        }
+      },
+      "lowBalanceAlerts": [
+        {
+          "userId": "<racing person>",
+          "organizationId": null
+        }
+      ],
+      "statements": {
+        "transactions": [
+          [
+            {
+              "sql": "BEGIN",
+              "values": []
+            },
+            {
+              "sql": "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE",
+              "values": []
+            },
+            {
+              "sql": "SELECT \"shared\".\"coworker\".\"id\", \"shared\".\"coworker\".\"slug\", \"shared\".\"coworker\".\"baseURL\" FROM \"shared\".\"coworker\" WHERE (\"shared\".\"coworker\".\"id\" = $1 AND \"shared\".\"coworker\".\"archivedAt\" IS NULL AND \"shared\".\"coworker\".\"capabilities\" @> $2) LIMIT $3 OFFSET $4",
+              "values": ["<coworker>", ["tasks"], "1", "0"]
+            },
+            {
+              "sql": "SELECT \"shared\".\"task\".\"id\", \"shared\".\"task\".\"createdAt\", \"shared\".\"task\".\"updatedAt\", \"shared\".\"task\".\"archivedAt\", \"shared\".\"task\".\"ownerId\", \"shared\".\"task\".\"organizationId\", \"shared\".\"task\".\"name\", \"shared\".\"task\".\"description\", \"shared\".\"task\".\"automaticTags\", \"shared\".\"task\".\"previousAutomaticTags\", \"shared\".\"task\".\"manualTags\", \"shared\".\"task\".\"rejectedTags\", \"shared\".\"task\".\"tagContentRevision\", \"shared\".\"task\".\"tagClassificationState\", \"shared\".\"task\".\"tagClassificationAttempts\", \"shared\".\"task\".\"tagClassificationLease\", \"shared\".\"task\".\"tagClassificationAvailableAt\", \"shared\".\"task\".\"tagVocabularyVersion\", \"shared\".\"task\".\"status\"::text, \"shared\".\"task\".\"visibility\"::text, \"shared\".\"task\".\"priority\"::text, \"shared\".\"task\".\"assigneeId\", \"shared\".\"task\".\"assigneeSokoBotId\", \"shared\".\"task\".\"assigneeUserId\", \"shared\".\"task\".\"creatorUserId\", \"shared\".\"task\".\"creatorCoworkerId\", \"shared\".\"task\".\"creatorSokoBotId\", \"shared\".\"task\".\"workspaceId\", \"shared\".\"task\".\"pendingVendorGrantId\", \"shared\".\"task\".\"grantResumeStatus\"::text, \"shared\".\"task\".\"maxCents\", \"shared\".\"task\".\"autoApproveSpendWithinCap\", \"shared\".\"task\".\"ownerLastViewedAt\", \"shared\".\"task\".\"projectId\", \"shared\".\"task\".\"number\", \"shared\".\"task\".\"scheduleId\", \"shared\".\"task\".\"runAt\", \"shared\".\"task\".\"dueOn\", \"shared\".\"task\".\"parentTaskId\", \"shared\".\"task\".\"position\" FROM \"shared\".\"task\" WHERE (\"shared\".\"task\".\"id\" = $1 AND (\"shared\".\"task\".\"status\" <> CAST($2::text AS \"shared\".\"TaskStatus\") AND \"shared\".\"task\".\"archivedAt\" IS NULL)) LIMIT $3 OFFSET $4",
+              "values": ["<first racing Task>", "DRAFT", "1", "0"]
+            },
+            {
+              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "values": ["<first racing Task>", "1", "0"]
+            },
+            {
+              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\", \"shared\".\"project_seo_analysis\".\"auditId\", \"shared\".\"project_seo_analysis\".\"projectId\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "values": ["<first racing Task>", "1", "0"]
+            },
+            {
+              "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - cb.\"consumedCents\")::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) AND cb.amount - cb.\"consumedCents\" > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+              "values": ["<racing person>", "<time>", "<time>", "10000000000"]
+            },
+            {
+              "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\", \"coworkerId\", \"workspaceId\", \"taskId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid, $9)",
+              "values": [
+                "<id 1>",
+                "<time>",
+                "<time>",
+                "-10000000000",
+                "<racing person>",
+                null,
+                "<coworker>",
+                "<racing person's workspace>",
+                "<first racing Task>"
+              ]
+            },
+            {
+              "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") SELECT c.id, $1::timestamp(3), c.amount, c.\"bucketId\", $2::text FROM unnest($3::text[], $4::bigint[], $5::text[]) AS c(id, amount, \"bucketId\")",
+              "values": [
+                "<time>",
+                "<id 1>",
+                ["<id 2>", "<id 3>"],
+                ["5000000000", "5000000000"],
+                [
+                  "<bucket expiring first of racing person>",
+                  "<bucket expiring later of racing person>"
+                ]
+              ]
+            },
+            {
+              "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"network\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
+              "values": [
+                "<id 4>",
+                "<time>",
+                "<time>",
+                "<first racing Task>",
+                "COMPLETED",
+                "10000000000",
+                "SOKOSUMI",
+                null,
+                "<coworker>",
+                null,
+                "mainnet"
+              ]
+            },
+            {
+              "sql": "UPDATE \"shared\".\"task\" SET \"status\" = CAST($1::text AS \"shared\".\"TaskStatus\"), \"updatedAt\" = $2 WHERE (\"shared\".\"task\".\"id\" = $3 AND \"shared\".\"task\".\"status\" = CAST($4::text AS \"shared\".\"TaskStatus\"))",
+              "values": [
+                "COMPLETED",
+                "<time>",
+                "<first racing Task>",
+                "RUNNING"
+              ]
+            },
+            {
+              "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"taskId\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "values": ["<id 4>", "1", "0"]
+            },
+            {
+              "sql": "SELECT pg_backend_pid() AS pid",
+              "values": []
+            },
+            {
+              "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "values": ["<id 4>", "1", "0"]
+            },
+            {
+              "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" = $1 OFFSET $2",
+              "values": [null, "0"]
+            },
+            {
+              "sql": "SELECT \"shared\".\"coworker\".\"id\", \"shared\".\"coworker\".\"name\", \"shared\".\"coworker\".\"image\", \"shared\".\"coworker\".\"slug\", \"shared\".\"coworker\".\"vendorId\" FROM \"shared\".\"coworker\" WHERE \"shared\".\"coworker\".\"id\" = $1 OFFSET $2",
+              "values": ["<coworker>", "0"]
+            },
+            {
+              "sql": "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"name\", \"shared\".\"soko_bot\".\"avatarSeed\", \"shared\".\"soko_bot\".\"avatarImageUrl\", \"shared\".\"soko_bot\".\"versionId\", \"shared\".\"soko_bot\".\"userId\" FROM \"shared\".\"soko_bot\" WHERE \"shared\".\"soko_bot\".\"id\" = $1 OFFSET $2",
+              "values": [null, "0"]
+            },
+            {
+              "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1",
+              "values": ["0"]
+            },
+            {
+              "sql": "SELECT \"transactionId\" FROM \"mainnet\".\"task_event_charge\" WHERE \"taskEventId\" = $1",
+              "values": ["<id 4>"]
+            },
+            {
+              "sql": "COMMIT",
+              "values": []
+            }
+          ],
+          [
+            {
+              "sql": "BEGIN",
+              "values": []
+            },
+            {
+              "sql": "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE",
+              "values": []
+            },
+            {
+              "sql": "SELECT \"shared\".\"coworker\".\"id\", \"shared\".\"coworker\".\"slug\", \"shared\".\"coworker\".\"baseURL\" FROM \"shared\".\"coworker\" WHERE (\"shared\".\"coworker\".\"id\" = $1 AND \"shared\".\"coworker\".\"archivedAt\" IS NULL AND \"shared\".\"coworker\".\"capabilities\" @> $2) LIMIT $3 OFFSET $4",
+              "values": ["<coworker>", ["tasks"], "1", "0"]
+            },
+            {
+              "sql": "SELECT \"shared\".\"task\".\"id\", \"shared\".\"task\".\"createdAt\", \"shared\".\"task\".\"updatedAt\", \"shared\".\"task\".\"archivedAt\", \"shared\".\"task\".\"ownerId\", \"shared\".\"task\".\"organizationId\", \"shared\".\"task\".\"name\", \"shared\".\"task\".\"description\", \"shared\".\"task\".\"automaticTags\", \"shared\".\"task\".\"previousAutomaticTags\", \"shared\".\"task\".\"manualTags\", \"shared\".\"task\".\"rejectedTags\", \"shared\".\"task\".\"tagContentRevision\", \"shared\".\"task\".\"tagClassificationState\", \"shared\".\"task\".\"tagClassificationAttempts\", \"shared\".\"task\".\"tagClassificationLease\", \"shared\".\"task\".\"tagClassificationAvailableAt\", \"shared\".\"task\".\"tagVocabularyVersion\", \"shared\".\"task\".\"status\"::text, \"shared\".\"task\".\"visibility\"::text, \"shared\".\"task\".\"priority\"::text, \"shared\".\"task\".\"assigneeId\", \"shared\".\"task\".\"assigneeSokoBotId\", \"shared\".\"task\".\"assigneeUserId\", \"shared\".\"task\".\"creatorUserId\", \"shared\".\"task\".\"creatorCoworkerId\", \"shared\".\"task\".\"creatorSokoBotId\", \"shared\".\"task\".\"workspaceId\", \"shared\".\"task\".\"pendingVendorGrantId\", \"shared\".\"task\".\"grantResumeStatus\"::text, \"shared\".\"task\".\"maxCents\", \"shared\".\"task\".\"autoApproveSpendWithinCap\", \"shared\".\"task\".\"ownerLastViewedAt\", \"shared\".\"task\".\"projectId\", \"shared\".\"task\".\"number\", \"shared\".\"task\".\"scheduleId\", \"shared\".\"task\".\"runAt\", \"shared\".\"task\".\"dueOn\", \"shared\".\"task\".\"parentTaskId\", \"shared\".\"task\".\"position\" FROM \"shared\".\"task\" WHERE (\"shared\".\"task\".\"id\" = $1 AND (\"shared\".\"task\".\"status\" <> CAST($2::text AS \"shared\".\"TaskStatus\") AND \"shared\".\"task\".\"archivedAt\" IS NULL)) LIMIT $3 OFFSET $4",
+              "values": ["<second racing Task>", "DRAFT", "1", "0"]
+            },
+            {
+              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "values": ["<second racing Task>", "1", "0"]
+            },
+            {
+              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\", \"shared\".\"project_seo_analysis\".\"auditId\", \"shared\".\"project_seo_analysis\".\"projectId\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "values": ["<second racing Task>", "1", "0"]
+            },
+            {
+              "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - cb.\"consumedCents\")::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) AND cb.amount - cb.\"consumedCents\" > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+              "values": ["<racing person>", "<time>", "<time>", "10000000000"]
+            },
+            {
+              "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\", \"coworkerId\", \"workspaceId\", \"taskId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid, $9)",
+              "values": [
+                "<id 1>",
+                "<time>",
+                "<time>",
+                "-10000000000",
+                "<racing person>",
+                null,
+                "<coworker>",
+                "<racing person's workspace>",
+                "<second racing Task>"
+              ]
+            },
+            {
+              "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") SELECT c.id, $1::timestamp(3), c.amount, c.\"bucketId\", $2::text FROM unnest($3::text[], $4::bigint[], $5::text[]) AS c(id, amount, \"bucketId\")",
+              "values": [
+                "<time>",
+                "<id 1>",
+                ["<id 2>", "<id 3>"],
+                ["5000000000", "5000000000"],
+                [
+                  "<bucket expiring first of racing person>",
+                  "<bucket expiring later of racing person>"
+                ]
+              ]
+            },
+            {
+              "sql": "ROLLBACK",
+              "values": []
+            }
+          ],
+          [
+            {
+              "sql": "BEGIN",
+              "values": []
+            },
+            {
+              "sql": "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE",
+              "values": []
+            },
+            {
+              "sql": "SELECT \"shared\".\"coworker\".\"id\", \"shared\".\"coworker\".\"slug\", \"shared\".\"coworker\".\"baseURL\" FROM \"shared\".\"coworker\" WHERE (\"shared\".\"coworker\".\"id\" = $1 AND \"shared\".\"coworker\".\"archivedAt\" IS NULL AND \"shared\".\"coworker\".\"capabilities\" @> $2) LIMIT $3 OFFSET $4",
+              "values": ["<coworker>", ["tasks"], "1", "0"]
+            },
+            {
+              "sql": "SELECT \"shared\".\"task\".\"id\", \"shared\".\"task\".\"createdAt\", \"shared\".\"task\".\"updatedAt\", \"shared\".\"task\".\"archivedAt\", \"shared\".\"task\".\"ownerId\", \"shared\".\"task\".\"organizationId\", \"shared\".\"task\".\"name\", \"shared\".\"task\".\"description\", \"shared\".\"task\".\"automaticTags\", \"shared\".\"task\".\"previousAutomaticTags\", \"shared\".\"task\".\"manualTags\", \"shared\".\"task\".\"rejectedTags\", \"shared\".\"task\".\"tagContentRevision\", \"shared\".\"task\".\"tagClassificationState\", \"shared\".\"task\".\"tagClassificationAttempts\", \"shared\".\"task\".\"tagClassificationLease\", \"shared\".\"task\".\"tagClassificationAvailableAt\", \"shared\".\"task\".\"tagVocabularyVersion\", \"shared\".\"task\".\"status\"::text, \"shared\".\"task\".\"visibility\"::text, \"shared\".\"task\".\"priority\"::text, \"shared\".\"task\".\"assigneeId\", \"shared\".\"task\".\"assigneeSokoBotId\", \"shared\".\"task\".\"assigneeUserId\", \"shared\".\"task\".\"creatorUserId\", \"shared\".\"task\".\"creatorCoworkerId\", \"shared\".\"task\".\"creatorSokoBotId\", \"shared\".\"task\".\"workspaceId\", \"shared\".\"task\".\"pendingVendorGrantId\", \"shared\".\"task\".\"grantResumeStatus\"::text, \"shared\".\"task\".\"maxCents\", \"shared\".\"task\".\"autoApproveSpendWithinCap\", \"shared\".\"task\".\"ownerLastViewedAt\", \"shared\".\"task\".\"projectId\", \"shared\".\"task\".\"number\", \"shared\".\"task\".\"scheduleId\", \"shared\".\"task\".\"runAt\", \"shared\".\"task\".\"dueOn\", \"shared\".\"task\".\"parentTaskId\", \"shared\".\"task\".\"position\" FROM \"shared\".\"task\" WHERE (\"shared\".\"task\".\"id\" = $1 AND (\"shared\".\"task\".\"status\" <> CAST($2::text AS \"shared\".\"TaskStatus\") AND \"shared\".\"task\".\"archivedAt\" IS NULL)) LIMIT $3 OFFSET $4",
+              "values": ["<second racing Task>", "DRAFT", "1", "0"]
+            },
+            {
+              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "values": ["<second racing Task>", "1", "0"]
+            },
+            {
+              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\", \"shared\".\"project_seo_analysis\".\"auditId\", \"shared\".\"project_seo_analysis\".\"projectId\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "values": ["<second racing Task>", "1", "0"]
+            },
+            {
+              "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - cb.\"consumedCents\")::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) AND cb.amount - cb.\"consumedCents\" > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+              "values": ["<racing person>", "<time>", "<time>", "10000000000"]
+            },
+            {
+              "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\"",
+              "values": [
+                "<id 1>",
+                "<time>",
+                "<time>",
+                "<second racing Task>",
+                "OUT_OF_CREDITS",
+                "10000000000",
+                "SOKOSUMI",
+                null,
+                "<coworker>",
+                null
+              ]
+            },
+            {
+              "sql": "UPDATE \"shared\".\"task\" SET \"status\" = CAST($1::text AS \"shared\".\"TaskStatus\"), \"updatedAt\" = $2 WHERE (\"shared\".\"task\".\"id\" = $3 AND \"shared\".\"task\".\"status\" = CAST($4::text AS \"shared\".\"TaskStatus\"))",
+              "values": [
+                "OUT_OF_CREDITS",
+                "<time>",
+                "<second racing Task>",
+                "RUNNING"
+              ]
+            },
+            {
+              "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"agentName\", \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "values": ["<id 1>", "1", "0"]
+            },
+            {
+              "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" = $1 OFFSET $2",
+              "values": [null, "0"]
+            },
+            {
+              "sql": "SELECT \"shared\".\"coworker\".\"id\", \"shared\".\"coworker\".\"name\", \"shared\".\"coworker\".\"image\", \"shared\".\"coworker\".\"slug\", \"shared\".\"coworker\".\"vendorId\" FROM \"shared\".\"coworker\" WHERE \"shared\".\"coworker\".\"id\" = $1 OFFSET $2",
+              "values": ["<coworker>", "0"]
+            },
+            {
+              "sql": "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"name\", \"shared\".\"soko_bot\".\"avatarSeed\", \"shared\".\"soko_bot\".\"avatarImageUrl\", \"shared\".\"soko_bot\".\"versionId\", \"shared\".\"soko_bot\".\"userId\" FROM \"shared\".\"soko_bot\" WHERE \"shared\".\"soko_bot\".\"id\" = $1 OFFSET $2",
+              "values": [null, "0"]
+            },
+            {
+              "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1",
+              "values": ["0"]
+            },
+            {
+              "sql": "COMMIT",
+              "values": []
+            }
+          ]
+        ],
+        "outsideTransactions": {
+          "SELECT \"shared\".\"coworker\".\"id\", \"shared\".\"coworker\".\"archivedAt\", \"shared\".\"coworker\".\"vendorId\", \"shared\".\"coworker\".\"legacyUnrestricted\" FROM \"shared\".\"coworker\" WHERE \"shared\".\"coworker\".\"id\" = $1 OFFSET $2": 2,
+          "SELECT \"shared\".\"coworker_api_key\".\"id\", \"shared\".\"coworker_api_key\".\"lastUsedAt\", \"shared\".\"coworker_api_key\".\"coworkerId\", \"shared\".\"coworker_api_key\".\"sokoBotId\", \"shared\".\"coworker_api_key\".\"revokedAt\", \"shared\".\"coworker_api_key\".\"expiresAt\", \"shared\".\"coworker_api_key\".\"chatRoomId\", \"shared\".\"coworker_api_key\".\"network\" FROM \"shared\".\"coworker_api_key\" WHERE (\"shared\".\"coworker_api_key\".\"keyHash\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 2,
+          "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"archivedAt\", \"shared\".\"soko_bot\".\"deletedAt\", \"shared\".\"soko_bot\".\"userId\", \"shared\".\"soko_bot\".\"projectId\", \"shared\".\"soko_bot\".\"workspaceId\" FROM \"shared\".\"soko_bot\" WHERE \"shared\".\"soko_bot\".\"id\" = $1 OFFSET $2": 2,
+          "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"role\", \"shared\".\"user\".\"banned\", \"shared\".\"user\".\"banExpires\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1": 2,
+          "SELECT \"shared\".\"vendor\".\"id\", \"shared\".\"vendor\".\"trustTier\"::text FROM \"shared\".\"vendor\" WHERE (\"shared\".\"vendor\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3": 2
+        }
+      },
+      "rows": {
+        "buckets": [
+          {
+            "id": "<bucket expiring first of racing person>",
+            "amount": "5000000000",
+            "userId": "<racing person>",
+            "organizationId": null,
+            "projectId": null,
+            "consumptions": [
+              {
+                "amount": "5000000000",
+                "transactionId": "<id 2>"
+              }
+            ]
+          },
+          {
+            "id": "<bucket expiring later of racing person>",
+            "amount": "10000000000",
+            "userId": "<racing person>",
+            "organizationId": null,
+            "projectId": null,
+            "consumptions": [
+              {
+                "amount": "5000000000",
+                "transactionId": "<id 2>"
+              }
+            ]
+          }
+        ],
+        "debits": [
+          {
+            "id": "<id 2>",
+            "createdAt": "<time>",
+            "updatedAt": "<time>",
+            "amount": "-10000000000",
+            "userId": "<racing person>",
+            "organizationId": null,
+            "coworkerId": "<coworker>",
+            "workspaceId": "<racing person's workspace>",
+            "taskId": "<first racing Task>"
+          }
+        ],
+        "consumptions": [
+          {
+            "id": "<id 4>",
+            "createdAt": "<time>",
+            "amount": "5000000000",
+            "bucketId": "<bucket expiring first of racing person>",
+            "transactionId": "<id 2>"
+          },
+          {
+            "id": "<id 5>",
+            "createdAt": "<time>",
+            "amount": "5000000000",
+            "bucketId": "<bucket expiring later of racing person>",
+            "transactionId": "<id 2>"
+          }
+        ],
+        "claims": [],
+        "tasks": [
+          {
+            "id": "<first racing Task>",
+            "status": "COMPLETED"
+          },
+          {
+            "id": "<second racing Task>",
+            "status": "OUT_OF_CREDITS"
+          }
+        ],
+        "events": [
+          {
+            "id": "<id 1>",
+            "taskId": "<first racing Task>",
+            "status": "COMPLETED",
+            "comment": null,
+            "cents": "10000000000",
+            "network": "mainnet",
+            "userId": null,
+            "coworkerId": "<coworker>",
+            "channel": "SOKOSUMI",
+            "transactionId": "<id 2>"
+          },
+          {
+            "id": "<id 3>",
+            "taskId": "<second racing Task>",
+            "status": "OUT_OF_CREDITS",
+            "comment": null,
+            "cents": "10000000000",
+            "network": null,
+            "userId": null,
+            "coworkerId": "<coworker>",
+            "channel": "SOKOSUMI",
+            "transactionId": null
+          }
+        ],
+        "contactSuggestions": [],
+        "contactSearches": [],
+        "studioJobs": [],
+        "studioAssets": []
       }
     }
   }

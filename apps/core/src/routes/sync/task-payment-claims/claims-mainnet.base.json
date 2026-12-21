@@ -2594,7 +2594,8 @@
           "sourceTransactionId": "01970000-0000-7000-8000-0000000000b1",
           "userId": "01970000-0000-7000-8000-0000000000a1",
           "organizationId": null,
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0n"
         }
       ],
       "consumptions": []
@@ -2906,7 +2907,8 @@
           "sourceTransactionId": "01970000-0000-7000-8000-0000000000b1",
           "userId": "01970000-0000-7000-8000-0000000000a1",
           "organizationId": null,
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "1000000n"
         }
       ],
       "consumptions": [
@@ -3113,7 +3115,7 @@
         "transaction": 1
       },
       {
-        "text": "INSERT INTO \"mainnet\".\"credit_bucket\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"expiresAt\",\"referenceId\",\"referenceType\",\"sourceTransactionId\",\"userId\",\"organizationId\",\"projectId\") VALUES ($1,$2,$3,$4,$5,$6,CAST($7::text AS \"mainnet\".\"CreditBucketReferenceType\"),$8,$9,$10,$11) RETURNING \"mainnet\".\"credit_bucket\".\"id\"",
+        "text": "INSERT INTO \"mainnet\".\"credit_bucket\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"expiresAt\",\"referenceId\",\"referenceType\",\"sourceTransactionId\",\"userId\",\"organizationId\",\"projectId\",\"consumedCents\") VALUES ($1,$2,$3,$4,$5,$6,CAST($7::text AS \"mainnet\".\"CreditBucketReferenceType\"),$8,$9,$10,$11,$12) RETURNING \"mainnet\".\"credit_bucket\".\"id\"",
         "values": [
           "<id 5>",
           "2026-11-30 12:00:00",
@@ -3125,7 +3127,8 @@
           "<id 4>",
           "01970000-0000-7000-8000-0000000000a1",
           null,
-          null
+          null,
+          "0"
         ],
         "transaction": 1
       },
@@ -3343,7 +3346,8 @@
           "sourceTransactionId": "<id 4>",
           "userId": "01970000-0000-7000-8000-0000000000a1",
           "organizationId": null,
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0n"
         },
         {
           "id": "01970000-0000-7000-8000-0000000000c1",
@@ -3358,7 +3362,8 @@
           "sourceTransactionId": "01970000-0000-7000-8000-0000000000b1",
           "userId": "01970000-0000-7000-8000-0000000000a1",
           "organizationId": null,
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "1000000n"
         }
       ],
       "consumptions": [
@@ -3683,7 +3688,8 @@
           "sourceTransactionId": "01970000-0000-7000-8000-0000000000b1",
           "userId": "01970000-0000-7000-8000-0000000000a1",
           "organizationId": null,
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "1000000n"
         }
       ],
       "consumptions": [
@@ -3920,7 +3926,8 @@
           "sourceTransactionId": "01970000-0000-7000-8000-0000000000b1",
           "userId": "01970000-0000-7000-8000-0000000000a1",
           "organizationId": null,
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0n"
         }
       ],
       "consumptions": []
@@ -4232,7 +4239,8 @@
           "sourceTransactionId": "01970000-0000-7000-8000-0000000000b1",
           "userId": "01970000-0000-7000-8000-0000000000a1",
           "organizationId": null,
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "1000000n"
         }
       ],
       "consumptions": [
@@ -4439,7 +4447,7 @@
         "transaction": 1
       },
       {
-        "text": "INSERT INTO \"mainnet\".\"credit_bucket\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"expiresAt\",\"referenceId\",\"referenceType\",\"sourceTransactionId\",\"userId\",\"organizationId\",\"projectId\") VALUES ($1,$2,$3,$4,$5,$6,CAST($7::text AS \"mainnet\".\"CreditBucketReferenceType\"),$8,$9,$10,$11) RETURNING \"mainnet\".\"credit_bucket\".\"id\"",
+        "text": "INSERT INTO \"mainnet\".\"credit_bucket\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"expiresAt\",\"referenceId\",\"referenceType\",\"sourceTransactionId\",\"userId\",\"organizationId\",\"projectId\",\"consumedCents\") VALUES ($1,$2,$3,$4,$5,$6,CAST($7::text AS \"mainnet\".\"CreditBucketReferenceType\"),$8,$9,$10,$11,$12) RETURNING \"mainnet\".\"credit_bucket\".\"id\"",
         "values": [
           "<id 5>",
           "2026-11-30 12:00:00",
@@ -4451,7 +4459,8 @@
           "<id 4>",
           "01970000-0000-7000-8000-0000000000a1",
           null,
-          null
+          null,
+          "0"
         ],
         "transaction": 1
       },
@@ -4669,7 +4678,8 @@
           "sourceTransactionId": "<id 4>",
           "userId": "01970000-0000-7000-8000-0000000000a1",
           "organizationId": null,
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0n"
         },
         {
           "id": "01970000-0000-7000-8000-0000000000c1",
@@ -4684,7 +4694,8 @@
           "sourceTransactionId": "01970000-0000-7000-8000-0000000000b1",
           "userId": "01970000-0000-7000-8000-0000000000a1",
           "organizationId": null,
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "1000000n"
         }
       ],
       "consumptions": [
@@ -5009,7 +5020,8 @@
           "sourceTransactionId": "01970000-0000-7000-8000-0000000000b1",
           "userId": "01970000-0000-7000-8000-0000000000a1",
           "organizationId": null,
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "1000000n"
         }
       ],
       "consumptions": [

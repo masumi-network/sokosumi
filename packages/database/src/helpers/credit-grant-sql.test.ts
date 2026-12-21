@@ -292,7 +292,10 @@ describe("credit-grant-sql boundaries and error mapping", () => {
           .sort(),
     );
     expect(inserted).toEqual([
-      Object.values(Prisma.CreditBucketScalarFieldEnum).sort(),
+      // consumedCents starts at its default 0; only its trigger writes it.
+      Object.values(Prisma.CreditBucketScalarFieldEnum)
+        .filter((column) => column !== "consumedCents")
+        .sort(),
       Object.values(Prisma.TransactionScalarFieldEnum).sort(),
     ]);
   });
