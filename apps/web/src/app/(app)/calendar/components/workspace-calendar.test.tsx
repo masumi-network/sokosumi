@@ -931,6 +931,39 @@ describe("WorkspaceCalendar", () => {
       expect(urlOptions.at(-1)?.shallow).toBe(false);
     });
 
+    // [view, phone, date shown, day picked, whether it stays in the loaded range]
+    it.each([
+      ["day", false, "2026-12-01", "2", false],
+      ["month", false, "2026-12-01", "10", true],
+      ["month", false, "2026-12-01", "31", true],
+      ["week", false, "2026-12-01", "3", true],
+      ["week", false, "2026-12-01", "10", false],
+    ] as const)(
+      "%s view (phone %s) on %s: picking day %s inside the range is shallow: %s",
+      async (view, phone, date, pick, shallow) => {
+        isMobileMock.mockReturnValue(phone);
+        renderCalendar(`?view=${view}&timezone=UTC&date=${date}`);
+        fireEvent.click(miniDay(pick));
+        await waitFor(() => expect(urlUpdates.length).toBeGreaterThan(0));
+        expect(urlOptions.at(-1)?.shallow).toBe(shallow);
+        isMobileMock.mockReturnValue(false);
+      },
+    );
+
+    it("reads the server again when a phone's 3-day week steps inside the same week", async () => {
+      isMobileMock.mockReturnValue(true);
+      renderCalendar("?view=week&timezone=UTC&date=2026-12-01");
+      // Dec 4 is in the loaded week, but Dec 4 to 6 is not all of it on a phone.
+      fireEvent.wheel(screen.getByTestId("calendar-week"), {
+        deltaX: 200,
+        deltaY: 4,
+      });
+      await waitFor(() =>
+        expect(urlUpdates.at(-1)?.get("date")).toBe("2026-12-04"),
+      );
+      expect(urlOptions.at(-1)?.shallow).toBe(false);
+    });
+
     it("does not dim the grid when the date shown is picked again", () => {
       renderCalendar("?view=week&timezone=UTC&date=2026-12-01", {
         items: [],
