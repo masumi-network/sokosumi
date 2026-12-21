@@ -3307,7 +3307,7 @@ export async function advanceCmoMedia(
     context.harnessChain?.lambdaBudgetMs !== undefined
       ? Math.max(
           LIMITS.CMO_CREATIVE_HARNESS_CHAIN_CUTOFF_MS,
-          context.harnessChain.lambdaBudgetMs - 180_000,
+          context.harnessChain.lambdaBudgetMs - 300_000,
         )
       : LIMITS.CMO_CREATIVE_HARNESS_CHAIN_CUTOFF_MS;
   const chainExhausted =
@@ -4502,7 +4502,6 @@ async function start(
                 LIMITS.CMO_PICKED_MONTH_CONCURRENT_JOBS_PER_PROJECT,
             }
           : {}),
-        sokoBotId: context.cuso.sokoBotId,
         prompt: brief || piece.title,
         channel: piece.channel,
         ...(piece.angle ? { angle: piece.angle } : {}),
@@ -4656,7 +4655,6 @@ async function start(
                 LIMITS.CMO_PICKED_MONTH_CONCURRENT_JOBS_PER_PROJECT,
             }
           : {}),
-        sokoBotId: context.cuso.sokoBotId,
         prompt:
           visualWithRegenNote(
             piece.visual?.trim() || piece.title,

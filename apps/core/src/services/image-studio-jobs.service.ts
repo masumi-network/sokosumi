@@ -344,7 +344,6 @@ import {
 } from "@/services/image-studio-drive.service";
 import { recordStudioAdEvent } from "@/services/image-studio-events.service";
 import { readReferenceImage } from "@/services/reference-library.service";
-import { recordSokoBotCheckUsage } from "@/services/soko-bot-billing.service";
 import {
   type AcquiredSyncLock,
   syncLockService,
@@ -386,7 +385,8 @@ export const CREATIVE_HARNESS_LAMBDA_BUDGET_MS = 240_000;
  * sync invocation (`api/sync.mjs`): 60 s are left to save a finished video.
  */
 export const CREATIVE_HARNESS_SYNC_LAMBDA_BUDGET_MS = 740_000;
-const CREATIVE_HARNESS_DEFAULT_TIMEOUT_MS = 180_000;
+/** The longest one picture may take, where the invocation has that long. */
+const CREATIVE_HARNESS_DEFAULT_TIMEOUT_MS = 600_000;
 const CREATIVE_HARNESS_MIN_TIMEOUT_MS = 30_000;
 /** Short videos a Project's next one looks back on to differ from. */
 const RECENT_SHORT_VIDEOS = 8;
@@ -431,33 +431,24 @@ export function isHarnessOutage(error: unknown): boolean {
   return status === 429 || (status !== undefined && status >= 500);
 }
 
-async function recordPartialHarnessUsage(
-  input: { projectId: string; sokoBotId?: string | null },
-  key: string,
-  maxUsd: number,
-  error: unknown,
-  settledUsd: number,
-): Promise<void> {
-  const partialUsd =
-    error instanceof CreativeHarnessBudgetError ||
-    error instanceof CreativeHarnessRunError
-      ? Math.max(settledUsd, error.settledUsd)
-      : settledUsd;
-  if (!(partialUsd > 0)) return;
-  const sokoBotId =
-    input.sokoBotId ??
-    (
-      await prisma.sokoBot.findFirst({
-        where: { projectId: input.projectId },
-        select: { id: true },
-      })
-    )?.id;
-  if (!sokoBotId) return;
-  await recordSokoBotCheckUsage({
-    sokoBotId,
-    key,
-    costUsd: Math.min(maxUsd, partialUsd),
-  }).catch(() => undefined);
+/**
+ * What a failed run had made, where its time went and what it cost, for the
+ * job's log. The owner never pays for it: they got nothing.
+ */
+function harnessFailureFields(error: unknown, settledUsd: number) {
+  const runError =
+    error instanceof CreativeHarnessRunError ||
+    error instanceof CreativeHarnessBudgetError
+      ? error
+      : undefined;
+  const diagnostics = runError?.diagnostics;
+  return {
+    unchargedUsd: Math.max(settledUsd, runError?.settledUsd ?? 0),
+    ...(error instanceof Error && error.cause
+      ? { cause: messageSafeErrorFields(error.cause) }
+      : {}),
+    ...(diagnostics ? { harness: diagnostics } : {}),
+  };
 }
 
 function studioObjectPath(job: { projectId: string; id: string }) {
@@ -1998,7 +1989,6 @@ export interface CreateCreativeHarnessJobInput
   assetDescriptions?: Readonly<Record<string, string>>;
   namedReferenceFiles?: readonly NamedHarnessReferenceFile[];
   maxUsd?: number;
-  sokoBotId?: string | null;
   /** Invocation-scoped harness chain budget so waitUntil nudges never outlive Vercel maxDuration. */
   harnessChain?: CreativeHarnessChainBudget;
   /**
@@ -2478,7 +2468,10 @@ export async function createCreativeHarnessJob(
             why: "The creative harness did not produce an accepted PNG",
             fix: "Marked failed with 0 Studio credits charged; calendar slots fall back to the standard media pipeline.",
           },
-          { failure: messageSafeErrorFields(error) },
+          {
+            failure: messageSafeErrorFields(error),
+            ...harnessFailureFields(error, harnessSettledUsd),
+          },
         );
         await failImageJob(
           scope,
@@ -2489,13 +2482,6 @@ export async function createCreativeHarnessJob(
           {
             harnessChain,
           },
-        );
-        await recordPartialHarnessUsage(
-          input,
-          `cmo-creative-harness-partial:${job.id}`,
-          maxUsd,
-          error,
-          harnessSettledUsd,
         );
       }
     }),
@@ -2536,7 +2522,6 @@ export interface CreateShortVideoHarnessJobInput
   /** The brand site's pages closest to this video, for the director's capture_page. */
   sitePages?: readonly ShortVideoSitePage[];
   maxUsd?: number;
-  sokoBotId?: string | null;
   harnessChain?: CreativeHarnessChainBudget;
 }
 
@@ -3014,14 +2999,6 @@ export async function createShortVideoHarnessJob(
         });
         nudgeCmoMonth(job.id, { harnessChain });
       } catch (error) {
-        const harnessDiagnostics =
-          error instanceof CreativeHarnessRunError
-            ? error.diagnostics
-            : undefined;
-        const harnessCause =
-          error instanceof Error && error.cause
-            ? messageSafeErrorFields(error.cause)
-            : undefined;
         emitCoreWarning(
           {
             operation: "short_video_harness_job",
@@ -3034,8 +3011,10 @@ export async function createShortVideoHarnessJob(
           },
           {
             failure: messageSafeErrorFields(error),
-            ...(harnessCause ? { cause: harnessCause } : {}),
-            ...(harnessDiagnostics ? { harness: harnessDiagnostics } : {}),
+            ...harnessFailureFields(
+              error,
+              Math.max(harnessSettledUsd, ledger.settledUsd()),
+            ),
           },
         );
         await failImageJob(
@@ -3048,13 +3027,6 @@ export async function createShortVideoHarnessJob(
           undefined,
           undefined,
           { harnessChain },
-        );
-        await recordPartialHarnessUsage(
-          input,
-          `cmo-short-video-harness-partial:${job.id}`,
-          maxUsd,
-          error,
-          Math.max(harnessSettledUsd, ledger.settledUsd()),
         );
       }
     }).finally(leaveRun),

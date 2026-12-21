@@ -931,7 +931,6 @@ describe("image studio job submission", () => {
       aspectRatio: "16:9",
       channel: "x",
       idempotencyKey: "cmo-media:v1:p1:0:image:abc1234567:h1",
-      sokoBotId: "bot-1",
     };
     let studioPutSpy: MockInstance;
 
@@ -1104,7 +1103,7 @@ describe("image studio job submission", () => {
     });
 
     it.each(["budget", "run"])(
-      "caps partial video debits at the quote on %s errors",
+      "charges nothing for a video that failed on a %s error",
       async (kind) => {
         const { CreativeHarnessBudgetError, CreativeHarnessRunError } =
           await import("@/services/cmo-creative-harness.service");
@@ -1123,11 +1122,7 @@ describe("image studio job submission", () => {
         expectCoreLog("warn", "Short video harness job failed", 1);
         await createShortVideoHarnessJob({ ...videoInput, maxUsd: 2.2 });
         await Promise.all(waitUntilMock.mock.calls.map(([work]) => work));
-        expect(recordSokoBotCheckUsageMock).toHaveBeenCalledExactlyOnceWith({
-          sokoBotId: "bot-1",
-          key: "cmo-short-video-harness-partial:video-failed",
-          costUsd: 2.2,
-        });
+        expect(recordSokoBotCheckUsageMock).not.toHaveBeenCalled();
         expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
       },
     );
@@ -1313,7 +1308,7 @@ describe("image studio job submission", () => {
       );
     });
 
-    it("fails with creative_harness_failed (0 Studio credits) and logs partial Gateway spend on error", async () => {
+    it("charges nothing for a picture that failed with creative_harness_failed", async () => {
       const { CreativeHarnessRunError } = await import(
         "@/services/cmo-creative-harness.service"
       );
@@ -1341,14 +1336,10 @@ describe("image studio job submission", () => {
           }),
         }),
       );
-      expect(recordSokoBotCheckUsageMock).toHaveBeenCalledWith({
-        sokoBotId: "bot-1",
-        key: "cmo-creative-harness-partial:job-ch-fail",
-        costUsd: 0.032,
-      });
+      expect(recordSokoBotCheckUsageMock).not.toHaveBeenCalled();
     });
 
-    it("still logs Gateway spend telemetry when post-harness blob upload fails", async () => {
+    it("charges nothing when the finished picture could not be stored", async () => {
       const png = Buffer.from("fake-png-bytes");
       jobCreateMock.mockImplementation(({ data }) =>
         jobRow({ ...data, id: "job-ch-blob-fail" }),
@@ -1389,11 +1380,7 @@ describe("image studio job submission", () => {
           }),
         }),
       );
-      expect(recordSokoBotCheckUsageMock).toHaveBeenCalledWith({
-        sokoBotId: "bot-1",
-        key: "cmo-creative-harness-partial:job-ch-blob-fail",
-        costUsd: 0.051,
-      });
+      expect(recordSokoBotCheckUsageMock).not.toHaveBeenCalled();
     });
 
     it("enforces CMO_CREATIVE_HARNESS_CONCURRENT_JOBS cap before creating a job", async () => {
@@ -1403,6 +1390,33 @@ describe("image studio job submission", () => {
       );
       expect(jobCreateMock).not.toHaveBeenCalled();
     });
+
+    it.each([
+      ["a sync, up to 600 s", 740_000, 10_000, 600_000],
+      ["a 300 s invocation, what is left of its 240 s", undefined, 0, 240_000],
+    ])(
+      "gives a picture started by %s",
+      async (_name, lambdaBudgetMs, age, limit) => {
+        jobCreateMock.mockImplementation(({ data }) =>
+          jobRow({ ...data, id: "job-ch-limit" }),
+        );
+        runCreativeHarnessMock.mockRejectedValueOnce(new Error("stop here"));
+        const pendingPromises: Promise<unknown>[] = [];
+        waitUntilMock.mockImplementation((work: Promise<unknown>) => {
+          pendingPromises.push(work);
+        });
+        expectCoreLog("warn", "Creative harness job failed", 1);
+        await createCreativeHarnessJob({
+          ...harnessInput,
+          harnessChain: { startedAtMs: Date.now() - age, lambdaBudgetMs },
+        });
+        await Promise.all(pendingPromises);
+
+        const { timeoutMs } = runCreativeHarnessMock.mock.calls[0]![0];
+        expect(timeoutMs).toBeGreaterThan(limit - 5_000);
+        expect(timeoutMs).toBeLessThanOrEqual(limit);
+      },
+    );
 
     it("clamps runCreativeHarness timeoutMs to remaining Lambda budget and forwards harnessChain into nudgeCmoMonth", async () => {
       const startedAtMs = Date.now() - 150_000;

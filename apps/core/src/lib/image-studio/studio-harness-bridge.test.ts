@@ -369,6 +369,29 @@ describe("studio-harness-bridge", () => {
     },
   );
 
+  it.each([
+    ["4:5", "1024x1280"],
+    ["1:1", "1024x1024"],
+    ["16:9", "1824x1024"],
+    ["9:16", "1024x1824"],
+  ])(
+    "asks GPT Image for %s as %s, so nothing is cut off",
+    async (aspectRatio, size) => {
+      env.AI_GATEWAY_API_KEY = "gateway";
+      generateImage.mockResolvedValue({
+        image: { uint8Array: await solid(80, 100, "#336699") },
+      });
+      await generateStudioHarnessImage({
+        model: "gpt-image-2-6-flare",
+        prompt: "x",
+        aspectRatio,
+      });
+      expect(generateImage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ size }),
+      );
+    },
+  );
+
   it("uses the requested Nano Banana editor for a style reference", async () => {
     env.AI_GATEWAY_API_KEY = "gateway";
     const png = await solid(80, 100, "#336699");

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { APICallError } from "ai";
 import sharp from "sharp";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as catalog from "@/lib/image-studio/catalog";
@@ -43,13 +44,18 @@ vi.mock("@/lib/soko-bot/model-policy", () => ({
   sokoBotModelRequest: sokoBotModelRequestMock,
 }));
 
-import { CREATIVE_HARNESS_MODEL_ID } from "./cmo-creative-harness.service";
+import {
+  CREATIVE_HARNESS_MODEL_ID,
+  CreativeHarnessBudgetError,
+  CreativeHarnessRunError,
+} from "./cmo-creative-harness.service";
 import {
   cmoPieceHarnessMode,
   PHOTO_NEGATIVE_SUFFIX,
   PIECE_HARNESS_INSTRUCTIONS,
   PIECE_HARNESS_PRESCREEN_MODEL_ID,
   pieceHarnessOutcomeSchema,
+  posterAuditProblem,
   runPieceHarness,
   runTextPieceHarness,
   studioPosterPromptSuffix,
@@ -110,6 +116,34 @@ function toolCall(toolName: string, input: Record<string, unknown>) {
     providerMetadata: { gateway: { cost: "0.002" } },
   };
 }
+
+const CLEAN_POSTER = {
+  text: "matches",
+  people: "none",
+  frame: "clean",
+  subject: "fits",
+  problem: "none",
+} as const;
+
+describe("posterAuditProblem", () => {
+  const seen = (over: Partial<Parameters<typeof posterAuditProblem>[0]>) =>
+    posterAuditProblem({ ...CLEAN_POSTER, ...over });
+
+  it("lets made-up people pass and refuses well-known ones", () => {
+    expect(seen({ people: "anonymous" })).toBeNull();
+    expect(seen({ people: "public_figure" })).toContain("well-known");
+  });
+
+  it("ignores a complaint when every reported fact is fine", () => {
+    expect(seen({ problem: "The telephone is hard to see." })).toBeNull();
+  });
+
+  it("refuses broken text, a broken frame and another subject", () => {
+    expect(seen({ text: "broken" })).toContain("text");
+    expect(seen({ frame: "broken" })).toContain("frame");
+    expect(seen({ subject: "other" })).toContain("something else");
+  });
+});
 
 function textAnswer(value: unknown) {
   return {
@@ -853,10 +887,7 @@ describe("cmo-piece-harness.service", () => {
       const steps = script([
         toolCall("draft_copy", COPY),
         posterCall,
-        textAnswer({
-          ok: true,
-          reason: "Text matches and the frame is clean.",
-        }),
+        textAnswer(CLEAN_POSTER),
         toolCall("inspect_visual", { render: "a.png" }),
         ...htmlOptionB,
         toolCall("finalize_piece", {
@@ -949,10 +980,7 @@ describe("cmo-piece-harness.service", () => {
           visibleText: COPY.headline,
           review: "Single-shot sculptural editorial poster",
         }),
-        textAnswer({
-          ok: true,
-          reason: "Clean integrated display text, no seams or unwanted faces.",
-        }),
+        textAnswer(CLEAN_POSTER),
         toolCall("inspect_visual", { render: "a.png" }),
         toolCall("finalize_piece", {
           render: "a.png",
@@ -1010,7 +1038,7 @@ describe("cmo-piece-harness.service", () => {
             visibleText: COPY.headline,
             review: "An alternative angle",
           }),
-          textAnswer({ ok: true, reason: "Clear." }),
+          textAnswer(CLEAN_POSTER),
           toolCall("inspect_visual", { render: "a.png" }),
           toolCall("finalize_piece", {
             render: "a.png",
@@ -1065,7 +1093,11 @@ describe("cmo-piece-harness.service", () => {
       const steps = script([
         toolCall("draft_copy", COPY),
         posterCall,
-        textAnswer({ ok: false, reason: "The headline is misspelled." }),
+        textAnswer({
+          ...CLEAN_POSTER,
+          text: "broken",
+          problem: "The headline is misspelled.",
+        }),
         toolCall("inspect_visual", { render: "a.png" }),
         ...htmlOptionB,
         toolCall("finalize_piece", {
@@ -1087,7 +1119,7 @@ describe("cmo-piece-harness.service", () => {
       });
 
       expect(steps[3]?.text).toContain(
-        "The Content Studio poster failed its audit: The headline is misspelled.",
+        "The Content Studio poster failed its audit: The text is broken: The headline is misspelled.",
       );
       expect(steps[7]?.text).toContain("Not final yet");
       expect(result.frames[0]?.png.equals(optionB)).toBe(true);
@@ -1287,31 +1319,29 @@ describe("cmo-piece-harness.service", () => {
       toolCall("inspect_visual", { render: "a.png" }),
     ]);
 
-    await expect(
-      runPieceHarness({
-        mode: "still",
-        brief: "Product still",
-        channel: "linkedin",
-        width: WIDTH,
-        height: HEIGHT,
-        verifiedFacts: FACTS,
-        allowPhoto: false,
-        assets: {
-          "logo.png": frame,
-          "site-1.png": tall,
-          "site-2.png": frame,
-          "site-3.png": frame,
-          "photo-1.png": frame,
-          "photo-2.png": frame,
-          "photo-3.png": frame,
-          "photo-4.png": frame,
-          "video-poster-1.png": frame,
-          "video-poster-2.png": frame,
-          "video-poster-3.png": frame,
-        },
-        renderer: renderer({ render }),
-      }),
-    ).rejects.toThrow();
+    await runPieceHarness({
+      mode: "still",
+      brief: "Product still",
+      channel: "linkedin",
+      width: WIDTH,
+      height: HEIGHT,
+      verifiedFacts: FACTS,
+      allowPhoto: false,
+      assets: {
+        "logo.png": frame,
+        "site-1.png": tall,
+        "site-2.png": frame,
+        "site-3.png": frame,
+        "photo-1.png": frame,
+        "photo-2.png": frame,
+        "photo-3.png": frame,
+        "photo-4.png": frame,
+        "video-poster-1.png": frame,
+        "video-poster-2.png": frame,
+        "video-poster-3.png": frame,
+      },
+      renderer: renderer({ render }),
+    });
 
     const sheet =
       "Brand Assets sheet (asset:site-1.png, asset:site-2.png, asset:site-3.png, asset:photo-1.png, asset:photo-2.png, asset:photo-3.png, asset:photo-4.png, asset:video-poster-1.png, asset:video-poster-2.png): look at each one before you place it.";
@@ -1342,6 +1372,148 @@ describe("cmo-piece-harness.service", () => {
         renderer: renderer(),
       }),
     ).rejects.toThrow("stopped without a finalized piece");
+  });
+
+  it.each([
+    ["fails when every render is too weak", [2, 1, 2], null],
+    ["ships the better render instead of a weak one", [2, 6, 2], "b.png"],
+  ])("%s to publish", async (_name, scores, shipped) => {
+    const frame = await makeFrame("#0b0f19");
+    const reviewCreative = vi.fn();
+    for (const craftScore of scores) {
+      reviewCreative.mockResolvedValueOnce({
+        pass: false,
+        craftScore,
+        summary: "Mostly empty page.",
+        findings: [
+          {
+            severity: "p0" as const,
+            category: "composition",
+            detail: "The page is empty below the headline.",
+            fix: "Show the product.",
+          },
+        ],
+        costUsd: 0.005,
+        modelId: "anthropic/claude-sonnet-5",
+      });
+    }
+    const finalize = (render: string) =>
+      toolCall("finalize_piece", {
+        render,
+        rationale: "Strongest option",
+        review: "Good enough",
+      });
+    script([
+      toolCall("draft_copy", {
+        caption: "Creators sold 130,000 NFTs.",
+        headline: "130,000 NFTs",
+      }),
+      ...["a.png", "b.png", "c.png"].flatMap((name) => [
+        toolCall("render_html", {
+          name,
+          archetype: "metric_data_poster",
+          html: `<div>${name}</div>`,
+          review: name,
+        }),
+        toolCall("inspect_visual", { render: name }),
+      ]),
+      finalize("c.png"),
+      finalize("b.png"),
+    ]);
+    const run = runPieceHarness({
+      mode: "still",
+      brief: "NFT sales",
+      channel: "x",
+      width: WIDTH,
+      height: HEIGHT,
+      verifiedFacts: FACTS,
+      allowPhoto: false,
+      renderer: renderer({
+        render: vi.fn().mockResolvedValue(rendered(frame, "130,000 NFTs")),
+      }),
+      reviewCreative,
+    });
+    if (shipped === null) {
+      await expect(run).rejects.toThrow("too weak to publish");
+    } else {
+      expect((await run).frames[0]?.html).toContain(shipped);
+    }
+  });
+
+  it("never delivers a refused picture when new words cleared its review", async () => {
+    const frame = await makeFrame("#0b0f19");
+    const verdict = (name: string) => ({
+      pass: false,
+      craftScore: 6,
+      summary: name,
+      findings: [
+        {
+          severity: "p0" as const,
+          category: "composition",
+          detail: "Invented product screen.",
+          fix: "Show the real one.",
+        },
+      ],
+      costUsd: 0.005,
+      modelId: "anthropic/claude-sonnet-5",
+    });
+    script([
+      toolCall("draft_copy", {
+        caption: "Creators sold 130,000 NFTs.",
+        headline: "130,000 NFTs",
+      }),
+      ...["a.png", "b.png"].flatMap((name) => [
+        toolCall("render_html", {
+          name,
+          archetype: "metric_data_poster",
+          html: `<div>${name}</div>`,
+          review: name,
+        }),
+        toolCall("inspect_visual", { render: name }),
+      ]),
+      toolCall("draft_copy", {
+        caption: "Creators sold 130,000 NFTs without code.",
+        headline: "130,000 NFTs",
+      }),
+    ]);
+    await expect(
+      runPieceHarness({
+        mode: "still",
+        brief: "NFT sales",
+        channel: "x",
+        width: WIDTH,
+        height: HEIGHT,
+        verifiedFacts: FACTS,
+        allowPhoto: false,
+        renderer: renderer({
+          render: vi.fn().mockResolvedValue(rendered(frame, "130,000 NFTs")),
+        }),
+        reviewCreative: vi
+          .fn()
+          .mockResolvedValueOnce(verdict("a"))
+          .mockResolvedValueOnce(verdict("b")),
+      }),
+    ).rejects.toThrow();
+  });
+
+  it.each([
+    ["says", {}, true],
+    ["does not say", { "site-1.png": 1 }, false],
+  ])("%s that the brand has no product capture", async (_n, names, told) => {
+    const png = await makeFrame("#0b0f19");
+    const steps = script([toolCall("draft_copy", { caption: "Hi." })]);
+    await runPieceHarness({
+      mode: "still",
+      brief: "Use the captured product section.",
+      channel: "x",
+      width: WIDTH,
+      height: HEIGHT,
+      verifiedFacts: FACTS,
+      allowPhoto: false,
+      assets: Object.fromEntries(Object.keys(names).map((name) => [name, png])),
+      renderer: renderer(),
+    }).catch(() => undefined);
+    expect(steps[0]?.text.includes("no capture or screenshot")).toBe(told);
   });
 
   it("treats seedCopy as optionalRoughSeedNotes and re-requires inspect_visual after copy changes", async () => {
@@ -1839,33 +2011,133 @@ describe("runTextPieceHarness", () => {
     );
   });
 
-  it("auto-finalizes a clean inspected render when runPieceHarness hits a timeout", async () => {
-    const frame = await makeFrame("#0b0f19");
-    const render = vi.fn().mockResolvedValue(rendered(frame, "130,000 NFTs"));
-    const reviewCreative = vi.fn().mockResolvedValue({
-      pass: true,
-      craftScore: 8,
-      summary: "Crisp layout and strong contrast.",
-      findings: [],
-      costUsd: 0.01,
-      modelId: "anthropic/claude-sonnet-5",
-    });
+  it.each([
+    ["a timeout", () => new DOMException("Timed out", "TimeoutError")],
+    [
+      "an empty budget",
+      () =>
+        new CreativeHarnessBudgetError("over budget", {
+          spentOrHeldUsd: 0.85,
+          settledUsd: 0.8,
+          maxUsd: 0.85,
+        }),
+    ],
+    ["a failed model call", () => new Error("Gateway request failed")],
+  ])(
+    "keeps a clean inspected render when the run ends on %s",
+    async (_name, ending) => {
+      const frame = await makeFrame("#0b0f19");
+      const render = vi.fn().mockResolvedValue(rendered(frame, "130,000 NFTs"));
+      const reviewCreative = vi.fn().mockResolvedValue({
+        pass: true,
+        craftScore: 8,
+        summary: "Crisp layout and strong contrast.",
+        findings: [],
+        costUsd: 0.01,
+        modelId: "anthropic/claude-sonnet-5",
+      });
 
+      doGenerateMock.mockReset();
+      doGenerateMock
+        .mockResolvedValueOnce(toolCall("draft_copy", COPY))
+        .mockResolvedValueOnce(
+          toolCall("render_html", {
+            name: "option-a.png",
+            archetype: "swiss_editorial_poster",
+            html: "<div>130,000 NFTs, no code</div>",
+            review: "Bold number focus.",
+          }),
+        )
+        .mockResolvedValueOnce(
+          toolCall("inspect_visual", { render: "option-a.png" }),
+        )
+        .mockRejectedValueOnce(ending());
+
+      const result = await runPieceHarness({
+        mode: "still",
+        brief: "Show how many NFTs creators sold without code",
+        channel: "instagram",
+        width: WIDTH,
+        height: HEIGHT,
+        verifiedFacts: FACTS,
+        allowPhoto: false,
+        renderer: renderer({ render }),
+        reviewCreative,
+      });
+
+      expect(result.archetypeUsed).toBe("swiss_editorial_poster");
+      expect(result.copy.caption).toBe(COPY.caption);
+      expect(result.frames).toHaveLength(1);
+      expect(result.manifest.review).toContain("Crisp layout");
+    },
+  );
+
+  it("says what it had made and where the time went when nothing can be kept", async () => {
     doGenerateMock.mockReset();
     doGenerateMock
       .mockResolvedValueOnce(toolCall("draft_copy", COPY))
       .mockResolvedValueOnce(
         toolCall("render_html", {
-          name: "option-a.png",
+          name: "a.png",
           archetype: "swiss_editorial_poster",
-          html: "<div>130,000 NFTs, no code</div>",
-          review: "Bold number focus.",
+          html: "<script></script>",
+          review: "Option",
         }),
       )
-      .mockResolvedValueOnce(
-        toolCall("inspect_visual", { render: "option-a.png" }),
-      )
       .mockRejectedValueOnce(new DOMException("Timed out", "TimeoutError"));
+
+    const error = await runPieceHarness({
+      mode: "still",
+      brief: "Show how many NFTs creators sold without code",
+      channel: "instagram",
+      width: WIDTH,
+      height: HEIGHT,
+      verifiedFacts: FACTS,
+      allowPhoto: false,
+      renderer: renderer({
+        render: vi.fn().mockRejectedValue(new Error("Forbidden tag <script")),
+      }),
+    }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(CreativeHarnessRunError);
+    expect((error as CreativeHarnessRunError).diagnostics).toMatchObject({
+      rendersCount: 0,
+      inspected: false,
+      timeline: [
+        expect.stringMatching(/^draft_copy \d+s$/),
+        expect.stringMatching(/^render_html \d+s: Forbidden tag <script$/),
+        expect.stringMatching(/^in step \d+s$/),
+      ],
+    });
+  });
+
+  it("goes on from what it has when an answer carries no tool call", async () => {
+    const frame = await makeFrame("#0b0f19");
+    const noCall = {
+      ...toolCall("draft_copy", COPY),
+      content: [{ type: "text" as const, text: "Here is the design." }],
+      finishReason: { unified: "stop" as const, raw: "stop" },
+    };
+    const option = (name: string) => [
+      toolCall("render_html", {
+        name,
+        archetype: "swiss_editorial_poster",
+        html: "<div>130,000 NFTs, no code</div>",
+        review: "Option",
+      }),
+      toolCall("inspect_visual", { render: name }),
+    ];
+    const steps = script([
+      toolCall("draft_copy", COPY),
+      noCall,
+      ...option("a.png"),
+      ...option("b.png"),
+      toolCall("finalize_piece", {
+        render: "b.png",
+        rationale: "Clearer",
+        review: "Good",
+      }),
+    ]);
 
     const result = await runPieceHarness({
       mode: "still",
@@ -1875,14 +2147,45 @@ describe("runTextPieceHarness", () => {
       height: HEIGHT,
       verifiedFacts: FACTS,
       allowPhoto: false,
-      renderer: renderer({ render }),
-      reviewCreative,
+      renderer: renderer({
+        render: vi.fn().mockResolvedValue(rendered(frame, "130,000 NFTs")),
+      }),
     });
 
-    expect(result.archetypeUsed).toBe("swiss_editorial_poster");
-    expect(result.copy.caption).toBe(COPY.caption);
-    expect(result.frames).toHaveLength(1);
-    expect(result.manifest.review).toContain("Crisp layout");
+    expect(result.renders).toBe(2);
+    expect(steps[2]?.text).toContain("No valid tool call returned");
+    expect(steps[2]?.toolNames).not.toContain("draft_copy");
+  });
+
+  it("tries a step again when the model call fails for a moment", async () => {
+    doGenerateMock.mockReset();
+    doGenerateMock
+      .mockRejectedValueOnce(
+        new APICallError({
+          message: "Gateway request failed",
+          url: "https://ai-gateway.vercel.sh",
+          requestBodyValues: {},
+          statusCode: 500,
+          responseHeaders: { "retry-after-ms": "1" },
+        }),
+      )
+      .mockResolvedValueOnce(toolCall("draft_copy", COPY))
+      .mockRejectedValueOnce(new DOMException("Timed out", "TimeoutError"));
+
+    const error = await runPieceHarness({
+      mode: "still",
+      brief: "Show how many NFTs creators sold without code",
+      channel: "instagram",
+      width: WIDTH,
+      height: HEIGHT,
+      verifiedFacts: FACTS,
+      allowPhoto: false,
+      renderer: renderer({}),
+    }).catch((e: unknown) => e);
+
+    expect(
+      (error as CreativeHarnessRunError).diagnostics?.timeline?.[0],
+    ).toMatch(/^draft_copy/);
   });
 
   it("auto-finalizes a mechanically clean draft when runTextPieceHarness times out before review completes", async () => {

@@ -2039,7 +2039,8 @@ describe("advanceCmoProduction", () => {
       harnessChain: { startedAtMs: 1_500 },
     });
 
-    // While pass 2 is in flight, a chained kick followed by a fresh kick clears harnessChain.
+    // While pass 2 is in flight, a fresh kick after a chained one starts the clock again.
+    const freshAt = Date.now();
     await kickCmoProduction("bot-1", {
       harnessChain: { startedAtMs: 1_500 },
     });
@@ -2047,10 +2048,9 @@ describe("advanceCmoProduction", () => {
 
     gates.shift()?.();
     await vi.waitFor(() => expect(advanceMedia).toHaveBeenCalledTimes(3));
-    expect(advanceMedia.mock.calls[2]?.[0]).not.toHaveProperty(
-      "harnessChain",
-      expect.anything(),
-    );
+    expect(
+      advanceMedia.mock.calls[2]?.[0].harnessChain.startedAtMs,
+    ).toBeGreaterThanOrEqual(freshAt);
 
     gates.shift()?.();
     await Promise.all(vi.mocked(waitUntil).mock.calls.map(([work]) => work));

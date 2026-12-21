@@ -53,6 +53,7 @@ import {
   tagCreativeAssetImages,
   validateCreativeHtml,
   withCreativeRenderer,
+  withoutPageMeta,
 } from "./creative-harness-renderer";
 
 async function makeTestPng(width: number, height: number): Promise<Buffer> {
@@ -141,6 +142,27 @@ describe("creative-harness-renderer", () => {
       expect(() =>
         validateCreativeHtml({ width: 400, height: 300, html }),
       ).toThrow(CreativeRenderValidationError);
+    });
+
+    it("drops the page's own charset and viewport, and nothing that acts", () => {
+      expect(
+        withoutPageMeta(
+          '<html><head><META charset="utf-8"><meta name="viewport" content="width=400"></head><div>hi</div></html>',
+        ),
+      ).toBe("<html><head></head><div>hi</div></html>");
+      for (const html of [
+        '<meta http-equiv="refresh" content="0;url=https://evil.test">',
+        '<meta charset="utf-8" http-equiv="refresh" content="0">',
+        "<scr<meta charset=utf-8>ipt>alert(1)</script>",
+      ]) {
+        expect(() =>
+          validateCreativeHtml({
+            width: 400,
+            height: 300,
+            html: withoutPageMeta(html),
+          }),
+        ).toThrow(CreativeRenderValidationError);
+      }
     });
 
     it("names the offending forbidden tag so harness builders can fix it in one turn", () => {

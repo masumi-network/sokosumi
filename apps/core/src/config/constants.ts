@@ -110,9 +110,11 @@ export const LIMITS = {
   /**
    * Elapsed wall-clock cutoff (ms) after which a `waitUntil`-chained CMO
    * production pass stops starting additional creative harness jobs in the same
-   * aging Lambda invocation.
+   * aging Lambda invocation. A 300 s invocation gives its harness work 240 s,
+   * so a picture started here still has 210 s; the next sync, where a picture
+   * has at least 300 s, starts the rest.
    */
-  CMO_CREATIVE_HARNESS_CHAIN_CUTOFF_MS: 120_000,
+  CMO_CREATIVE_HARNESS_CHAIN_CUTOFF_MS: 30_000,
 
   /**
    * Image-studio generations one user may start per hour, across all projects.

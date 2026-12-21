@@ -194,6 +194,18 @@ function sanitizeSandboxJobId(jobId: string | undefined): string {
 }
 
 /**
+ * Drops the charset and viewport tags a model writes from habit: the page sets
+ * its own. Any other meta tag stays for `validateCreativeHtml` to refuse, which
+ * must run on the result.
+ */
+export function withoutPageMeta(html: string): string {
+  return html.replace(
+    /<meta\s+(?:charset|name\s*=\s*["']?viewport)\b(?![^<>]*http-equiv)[^<>]*>/gi,
+    "",
+  );
+}
+
+/**
  * Hard gate before touching any browser or sandbox VM: bounds artboard pixels,
  * HTML size, banned active/network tags, and registered asset names.
  */
