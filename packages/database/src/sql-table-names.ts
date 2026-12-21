@@ -373,6 +373,7 @@ export type NetworkFunctionName =
   | "canonicalize_credit_cost_unit_write"
   | "complete_task_x402_payment_action_snapshot"
   | "compute_history_job_status"
+  | "credit_consumption_consumed_cents"
   | "enforce_job_project_workspace_placement"
   | "history_job_amount"
   | "normalize_task_x402_payment_replay_key"

@@ -11428,7 +11428,8 @@
           "sourceTransactionId": "<id 48>",
           "userId": null,
           "organizationId": "<new Organization>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [
@@ -11569,7 +11570,8 @@
           "sourceTransactionId": "<id 3>",
           "userId": null,
           "organizationId": "<again Organization>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [
@@ -12373,7 +12375,8 @@
           "sourceTransactionId": "<id 48>",
           "userId": null,
           "organizationId": "<doubled Organization>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [
@@ -13051,7 +13054,8 @@
           "sourceTransactionId": "<id 48>",
           "userId": null,
           "organizationId": "",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [
@@ -13226,7 +13230,8 @@
           "sourceTransactionId": "<id 3>",
           "userId": null,
           "organizationId": "<customer Organization>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [
@@ -13357,7 +13362,8 @@
           "sourceTransactionId": "<id 1>",
           "userId": null,
           "organizationId": "<again customer Organization>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [
@@ -13642,7 +13648,8 @@
           "sourceTransactionId": "<id 3>",
           "userId": null,
           "organizationId": "<doubled customer Organization>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [
@@ -13951,7 +13958,8 @@
           "sourceTransactionId": "<id 5>",
           "userId": "<overdue person>",
           "organizationId": null,
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [
@@ -14258,7 +14266,8 @@
           "sourceTransactionId": "<id 5>",
           "userId": null,
           "organizationId": "<overdue Organization>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [
@@ -14562,7 +14571,8 @@
           "sourceTransactionId": "<id 5>",
           "userId": null,
           "organizationId": "<upcoming Organization>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [
@@ -14765,7 +14775,8 @@
           "sourceTransactionId": "<id 3>",
           "userId": "<renewed person>",
           "organizationId": null,
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [
@@ -15145,7 +15156,8 @@
           "sourceTransactionId": "<id 5>",
           "userId": "<doubly renewed person>",
           "organizationId": null,
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [
@@ -15564,7 +15576,8 @@
           "sourceTransactionId": "<id 4>",
           "userId": null,
           "organizationId": "<downgraded Organization>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [
@@ -15805,7 +15818,8 @@
           "sourceTransactionId": "<id 4>",
           "userId": "<downgraded person>",
           "organizationId": null,
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [
@@ -15982,7 +15996,8 @@
           "sourceTransactionId": "<id 3>",
           "userId": null,
           "organizationId": "<again downgraded Organization>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [
@@ -16353,7 +16368,8 @@
           "sourceTransactionId": "<id 4>",
           "userId": null,
           "organizationId": "<doubly downgraded Organization>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [
@@ -16866,7 +16882,8 @@
           "sourceTransactionId": "<id 6>",
           "userId": null,
           "organizationId": "<enterprise Organization with a top-up>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         },
         {
           "id": "<id 7>",
@@ -16881,7 +16898,8 @@
           "sourceTransactionId": "<id 8>",
           "userId": null,
           "organizationId": "<enterprise Organization with a top-up>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [],
@@ -17214,7 +17232,8 @@
           "sourceTransactionId": "<id 6>",
           "userId": null,
           "organizationId": "<enterprise Organization without a top-up>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [],
@@ -17397,7 +17416,8 @@
           "sourceTransactionId": "<id 2>",
           "userId": null,
           "organizationId": "<again enterprise Organization>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         },
         {
           "id": "<id 6>",
@@ -17412,7 +17432,8 @@
           "sourceTransactionId": "<id 3>",
           "userId": null,
           "organizationId": "<again enterprise Organization>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [],
@@ -18001,7 +18022,8 @@
           "sourceTransactionId": "<id 6>",
           "userId": null,
           "organizationId": "<doubly activated Organization>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         },
         {
           "id": "<id 7>",
@@ -18016,7 +18038,8 @@
           "sourceTransactionId": "<id 8>",
           "userId": null,
           "organizationId": "<doubly activated Organization>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [],
@@ -18384,7 +18407,8 @@
           "sourceTransactionId": "<id 6>",
           "userId": null,
           "organizationId": "",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         },
         {
           "id": "<id 7>",
@@ -18399,7 +18423,8 @@
           "sourceTransactionId": "<id 8>",
           "userId": null,
           "organizationId": "",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [],
@@ -18774,7 +18799,8 @@
           "sourceTransactionId": "<id 11>",
           "userId": null,
           "organizationId": "<renewing enterprise>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         },
         {
           "id": "<id 6>",
@@ -18789,7 +18815,8 @@
           "sourceTransactionId": "<id 7>",
           "userId": null,
           "organizationId": "<renewing enterprise>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         },
         {
           "id": "<id 9>",
@@ -18804,7 +18831,8 @@
           "sourceTransactionId": "<id 10>",
           "userId": null,
           "organizationId": "<renewing enterprise>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         },
         {
           "id": "<id 14>",
@@ -18819,7 +18847,8 @@
           "sourceTransactionId": "<id 12>",
           "userId": null,
           "organizationId": "<renewing enterprise>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [],
@@ -19128,7 +19157,8 @@
           "sourceTransactionId": "<id 5>",
           "userId": null,
           "organizationId": "<renewed enterprise>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         },
         {
           "id": "<id 11>",
@@ -19143,7 +19173,8 @@
           "sourceTransactionId": "<id 6>",
           "userId": null,
           "organizationId": "<renewed enterprise>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         },
         {
           "id": "<id 12>",
@@ -19158,7 +19189,8 @@
           "sourceTransactionId": "<id 7>",
           "userId": null,
           "organizationId": "<renewed enterprise>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         },
         {
           "id": "<id 13>",
@@ -19173,7 +19205,8 @@
           "sourceTransactionId": "<id 8>",
           "userId": null,
           "organizationId": "<renewed enterprise>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [],
@@ -19618,7 +19651,8 @@
           "sourceTransactionId": "<id 12>",
           "userId": null,
           "organizationId": "<doubly renewed enterprise>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         },
         {
           "id": "<id 6>",
@@ -19633,7 +19667,8 @@
           "sourceTransactionId": "<id 7>",
           "userId": null,
           "organizationId": "<doubly renewed enterprise>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         },
         {
           "id": "<id 9>",
@@ -19648,7 +19683,8 @@
           "sourceTransactionId": "<id 10>",
           "userId": null,
           "organizationId": "<doubly renewed enterprise>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         },
         {
           "id": "<id 15>",
@@ -19663,7 +19699,8 @@
           "sourceTransactionId": "<id 13>",
           "userId": null,
           "organizationId": "<doubly renewed enterprise>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [],
@@ -20054,7 +20091,8 @@
           "sourceTransactionId": "<id 11>",
           "userId": null,
           "organizationId": "",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         },
         {
           "id": "<id 6>",
@@ -20069,7 +20107,8 @@
           "sourceTransactionId": "<id 7>",
           "userId": null,
           "organizationId": "",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         },
         {
           "id": "<id 9>",
@@ -20084,7 +20123,8 @@
           "sourceTransactionId": "<id 10>",
           "userId": null,
           "organizationId": "",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         },
         {
           "id": "<id 14>",
@@ -20099,7 +20139,8 @@
           "sourceTransactionId": "<id 12>",
           "userId": null,
           "organizationId": "",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [],
@@ -20379,7 +20420,8 @@
           "sourceTransactionId": "<id 5>",
           "userId": null,
           "organizationId": "<canceling enterprise>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         },
         {
           "id": "<id 9>",
@@ -20394,7 +20436,8 @@
           "sourceTransactionId": "<id 6>",
           "userId": null,
           "organizationId": "<canceling enterprise>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         },
         {
           "id": "<id 10>",
@@ -20409,7 +20452,8 @@
           "sourceTransactionId": "<id 7>",
           "userId": null,
           "organizationId": "<canceling enterprise>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [],
@@ -20615,7 +20659,8 @@
           "sourceTransactionId": "<id 2>",
           "userId": null,
           "organizationId": "<canceled enterprise>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         },
         {
           "id": "<id 7>",
@@ -20630,7 +20675,8 @@
           "sourceTransactionId": "<id 3>",
           "userId": null,
           "organizationId": "<canceled enterprise>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         },
         {
           "id": "<id 9>",
@@ -20645,7 +20691,8 @@
           "sourceTransactionId": "<id 4>",
           "userId": null,
           "organizationId": "<canceled enterprise>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [],
@@ -21016,7 +21063,8 @@
           "sourceTransactionId": "<id 5>",
           "userId": null,
           "organizationId": "<doubly canceled enterprise>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         },
         {
           "id": "<id 9>",
@@ -21031,7 +21079,8 @@
           "sourceTransactionId": "<id 6>",
           "userId": null,
           "organizationId": "<doubly canceled enterprise>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         },
         {
           "id": "<id 10>",
@@ -21046,7 +21095,8 @@
           "sourceTransactionId": "<id 7>",
           "userId": null,
           "organizationId": "<doubly canceled enterprise>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [],
@@ -21309,7 +21359,8 @@
           "sourceTransactionId": "<id 5>",
           "userId": null,
           "organizationId": "",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         },
         {
           "id": "<id 9>",
@@ -21324,7 +21375,8 @@
           "sourceTransactionId": "<id 6>",
           "userId": null,
           "organizationId": "",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         },
         {
           "id": "<id 10>",
@@ -21339,7 +21391,8 @@
           "sourceTransactionId": "<id 7>",
           "userId": null,
           "organizationId": "",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [],
@@ -23934,7 +23987,8 @@
           "sourceTransactionId": "<id 5>",
           "userId": "",
           "organizationId": null,
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [
@@ -24234,7 +24288,8 @@
           "sourceTransactionId": "<id 5>",
           "userId": null,
           "organizationId": "",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [
@@ -24468,7 +24523,8 @@
           "sourceTransactionId": "<id 4>",
           "userId": "",
           "organizationId": null,
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [
@@ -24698,7 +24754,8 @@
           "sourceTransactionId": "<id 4>",
           "userId": null,
           "organizationId": "",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [
@@ -24903,7 +24960,8 @@
           "sourceTransactionId": "<id 5>",
           "userId": "",
           "organizationId": null,
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [

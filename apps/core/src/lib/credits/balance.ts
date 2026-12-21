@@ -123,7 +123,7 @@ export function cusoFunding(scope: NetworkScope, projectId: string, now: Date) {
       createdAt: true,
       expiresAt: true,
       amount: true,
-      consumptions: { select: { amount: true } },
+      consumedCents: true,
     },
   });
 }

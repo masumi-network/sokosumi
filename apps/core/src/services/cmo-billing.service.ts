@@ -245,30 +245,22 @@ export async function hasCmoTesterCreditsLeft(
         testerFundingQuery(projectId, now),
       );
       return testerBuckets.some(
-        (bucket) =>
-          bucket.consumptions.reduce((spent, c) => spent + c.amount, 0n) <
-          bucket.amount,
+        (bucket) => bucket.consumedCents < bucket.amount,
       );
     }
     const remaining = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT cb."id"
       FROM ${netTable("mainnet", "credit_bucket")} AS cb
-      LEFT JOIN ${netTable("mainnet", "credit_consumption")} AS cc ON cc."bucketId" = cb."id"
       WHERE cb."referenceType" = CAST(${CreditBucketReferenceType.CMO_TESTER_CREDITS}::text AS ${netType("mainnet", "CreditBucketReferenceType")})
         AND cb."projectId" = ${projectId}::uuid
         AND (cb."expiresAt" IS NULL OR cb."expiresAt" > ${now})
-      GROUP BY cb."id", cb."amount"
-      HAVING cb."amount" > COALESCE(SUM(cc."amount"), 0)
+        AND cb."amount" > cb."consumedCents"
       LIMIT 1
     `;
     return remaining.length > 0;
   }
   const testerBuckets = await testerFunding(scope, projectId, now);
-  return testerBuckets.some(
-    (bucket) =>
-      bucket.consumptions.reduce((spent, c) => spent + c.amount, 0n) <
-      bucket.amount,
-  );
+  return testerBuckets.some((bucket) => bucket.consumedCents < bucket.amount);
 }
 
 /**
@@ -605,13 +597,10 @@ export async function readCmoBillingAndPaid(
         SELECT
           cb."amount",
           cb."expiresAt",
-          COALESCE(SUM(cc."amount"), 0) AS "spent"
+          cb."consumedCents" AS "spent"
         FROM ${scope.networkTable("credit_bucket")} AS cb
-        LEFT JOIN ${scope.networkTable("credit_consumption")} AS cc
-          ON cc."bucketId" = cb."id"
         WHERE cb."referenceType" = CAST(${CreditBucketReferenceType.CMO_TESTER_CREDITS}::text AS ${netType(scope.network, "CreditBucketReferenceType")})
           AND cb."projectId" = ${projectId}::uuid
-        GROUP BY cb."id", cb."amount", cb."expiresAt"
       ) AS b
     `,
   ]);

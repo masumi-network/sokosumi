@@ -385,7 +385,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           },
           {
             "id": "hire-bucket-hire-owner",
@@ -400,7 +401,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -415,7 +417,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -946,7 +949,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           },
           {
             "id": "hire-bucket-hire-owner",
@@ -961,7 +965,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -976,7 +981,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -1731,7 +1737,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           },
           {
             "id": "hire-bucket-hire-owner",
@@ -1746,7 +1753,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "30000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -1761,7 +1769,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -2610,7 +2619,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           },
           {
             "id": "hire-bucket-hire-owner",
@@ -2625,7 +2635,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "60000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -2640,7 +2651,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -3608,7 +3620,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           },
           {
             "id": "hire-bucket-hire-owner",
@@ -3623,7 +3636,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "90000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -3638,7 +3652,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -4650,7 +4665,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           },
           {
             "id": "hire-bucket-hire-owner",
@@ -4665,7 +4681,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "120000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -4680,7 +4697,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -5488,7 +5506,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           },
           {
             "id": "hire-bucket-hire-owner",
@@ -5503,7 +5522,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "120000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -5518,7 +5538,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -6380,7 +6401,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           },
           {
             "id": "hire-bucket-hire-owner",
@@ -6395,7 +6417,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "120000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -6410,7 +6433,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -7139,7 +7163,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           },
           {
             "id": "hire-bucket-hire-owner",
@@ -7154,7 +7179,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "120000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -7169,7 +7195,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -8003,7 +8030,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           },
           {
             "id": "hire-bucket-hire-owner",
@@ -8018,7 +8046,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "120000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -8033,7 +8062,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -8826,7 +8856,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           },
           {
             "id": "hire-bucket-hire-owner",
@@ -8841,7 +8872,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "120000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -8856,7 +8888,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -9655,7 +9688,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           },
           {
             "id": "hire-bucket-hire-owner",
@@ -9670,7 +9704,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "120000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -9685,7 +9720,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -10489,7 +10525,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           },
           {
             "id": "hire-bucket-hire-owner",
@@ -10504,7 +10541,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "120000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -10519,7 +10557,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -11357,7 +11396,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "120000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -11372,7 +11412,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -12244,7 +12285,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "120000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -12259,7 +12301,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -12912,7 +12955,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "120000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -12927,7 +12971,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -13608,7 +13653,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "120000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -13623,7 +13669,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -14274,7 +14321,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "120000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -14289,7 +14337,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [
@@ -14970,7 +15019,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "120000000000"
           },
           {
             "id": "hire-bucket-hire-short",
@@ -14985,7 +15035,8 @@
             "organizationId": null,
             "activatesAt": null,
             "referenceNote": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0"
           }
         ],
         "agents": [

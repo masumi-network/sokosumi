@@ -8486,7 +8486,8 @@
           "sourceTransactionId": "<id 50>",
           "userId": "<newcomer>",
           "organizationId": null,
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         },
         {
           "id": "<id 47>",
@@ -8501,7 +8502,8 @@
           "sourceTransactionId": "<id 48>",
           "userId": "<newcomer>",
           "organizationId": null,
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [
@@ -9193,7 +9195,8 @@
           "sourceTransactionId": "<id 46>",
           "userId": "<returning newcomer>",
           "organizationId": null,
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         },
         {
           "id": "<id 49>",
@@ -9208,7 +9211,8 @@
           "sourceTransactionId": "<id 47>",
           "userId": "<returning newcomer>",
           "organizationId": null,
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [
@@ -10588,7 +10592,8 @@
           "sourceTransactionId": "<id 50>",
           "userId": "<doubled newcomer>",
           "organizationId": null,
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         },
         {
           "id": "<id 47>",
@@ -10603,7 +10608,8 @@
           "sourceTransactionId": "<id 48>",
           "userId": "<doubled newcomer>",
           "organizationId": null,
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [
@@ -11553,7 +11559,8 @@
           "sourceTransactionId": "<id 3>",
           "userId": "<admin's person>",
           "organizationId": null,
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [],
@@ -11738,7 +11745,8 @@
           "sourceTransactionId": "<id 3>",
           "userId": null,
           "organizationId": "<admin's Organization>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [],
@@ -11930,7 +11938,8 @@
           "sourceTransactionId": "<id 5>",
           "userId": "<admin's repeated person>",
           "organizationId": null,
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         },
         {
           "id": "<id 1>",
@@ -11945,7 +11954,8 @@
           "sourceTransactionId": "<id 3>",
           "userId": "<admin's repeated person>",
           "organizationId": null,
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [],
@@ -12224,7 +12234,8 @@
           "sourceTransactionId": "<id 4>",
           "userId": null,
           "organizationId": "<admin's doubled Organization>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         },
         {
           "id": "<id 2>",
@@ -12239,7 +12250,8 @@
           "sourceTransactionId": "<id 6>",
           "userId": null,
           "organizationId": "<admin's doubled Organization>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [],
@@ -12800,7 +12812,8 @@
           "sourceTransactionId": "<id 3>",
           "userId": "<admin's person with null Project id>",
           "organizationId": null,
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [],
@@ -12993,7 +13006,8 @@
           "sourceTransactionId": "<id 3>",
           "userId": null,
           "organizationId": "<admin's Organization with null Project id>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [],
@@ -13260,7 +13274,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.\"id\" FROM \"mainnet\".\"credit_bucket\" AS cb LEFT JOIN \"mainnet\".\"credit_consumption\" AS cc ON cc.\"bucketId\" = cb.\"id\" WHERE cb.\"referenceType\" = CAST($1::text AS \"mainnet\".\"CreditBucketReferenceType\") AND cb.\"projectId\" = $2::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $3) GROUP BY cb.\"id\", cb.\"amount\" HAVING cb.\"amount\" > COALESCE(SUM(cc.\"amount\"), 0) LIMIT 1",
+            "sql": "SELECT cb.\"id\" FROM \"mainnet\".\"credit_bucket\" AS cb WHERE cb.\"referenceType\" = CAST($1::text AS \"mainnet\".\"CreditBucketReferenceType\") AND cb.\"projectId\" = $2::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $3) AND cb.\"amount\" > cb.\"consumedCents\" LIMIT 1",
             "values": [
               "CMO_TESTER_CREDITS",
               "<Tester Organization's Project>",
@@ -13385,7 +13399,8 @@
           "sourceTransactionId": "<id 3>",
           "userId": null,
           "organizationId": "<Tester Organization>",
-          "projectId": "<Tester Organization's Project>"
+          "projectId": "<Tester Organization's Project>",
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [],
@@ -13520,7 +13535,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.\"id\" FROM \"mainnet\".\"credit_bucket\" AS cb LEFT JOIN \"mainnet\".\"credit_consumption\" AS cc ON cc.\"bucketId\" = cb.\"id\" WHERE cb.\"referenceType\" = CAST($1::text AS \"mainnet\".\"CreditBucketReferenceType\") AND cb.\"projectId\" = $2::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $3) GROUP BY cb.\"id\", cb.\"amount\" HAVING cb.\"amount\" > COALESCE(SUM(cc.\"amount\"), 0) LIMIT 1",
+            "sql": "SELECT cb.\"id\" FROM \"mainnet\".\"credit_bucket\" AS cb WHERE cb.\"referenceType\" = CAST($1::text AS \"mainnet\".\"CreditBucketReferenceType\") AND cb.\"projectId\" = $2::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $3) AND cb.\"amount\" > cb.\"consumedCents\" LIMIT 1",
             "values": [
               "CMO_TESTER_CREDITS",
               "<repeated Tester Organization's Project>",
@@ -13566,7 +13581,8 @@
           "sourceTransactionId": "<id 1>",
           "userId": null,
           "organizationId": "<repeated Tester Organization>",
-          "projectId": "<repeated Tester Organization's Project>"
+          "projectId": "<repeated Tester Organization's Project>",
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [],
@@ -13703,7 +13719,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.\"id\" FROM \"mainnet\".\"credit_bucket\" AS cb LEFT JOIN \"mainnet\".\"credit_consumption\" AS cc ON cc.\"bucketId\" = cb.\"id\" WHERE cb.\"referenceType\" = CAST($1::text AS \"mainnet\".\"CreditBucketReferenceType\") AND cb.\"projectId\" = $2::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $3) GROUP BY cb.\"id\", cb.\"amount\" HAVING cb.\"amount\" > COALESCE(SUM(cc.\"amount\"), 0) LIMIT 1",
+            "sql": "SELECT cb.\"id\" FROM \"mainnet\".\"credit_bucket\" AS cb WHERE cb.\"referenceType\" = CAST($1::text AS \"mainnet\".\"CreditBucketReferenceType\") AND cb.\"projectId\" = $2::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $3) AND cb.\"amount\" > cb.\"consumedCents\" LIMIT 1",
             "values": [
               "CMO_TESTER_CREDITS",
               "<doubled Tester Organization's Project>",
@@ -13926,7 +13942,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.\"id\" FROM \"mainnet\".\"credit_bucket\" AS cb LEFT JOIN \"mainnet\".\"credit_consumption\" AS cc ON cc.\"bucketId\" = cb.\"id\" WHERE cb.\"referenceType\" = CAST($1::text AS \"mainnet\".\"CreditBucketReferenceType\") AND cb.\"projectId\" = $2::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $3) GROUP BY cb.\"id\", cb.\"amount\" HAVING cb.\"amount\" > COALESCE(SUM(cc.\"amount\"), 0) LIMIT 1",
+            "sql": "SELECT cb.\"id\" FROM \"mainnet\".\"credit_bucket\" AS cb WHERE cb.\"referenceType\" = CAST($1::text AS \"mainnet\".\"CreditBucketReferenceType\") AND cb.\"projectId\" = $2::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $3) AND cb.\"amount\" > cb.\"consumedCents\" LIMIT 1",
             "values": [
               "CMO_TESTER_CREDITS",
               "<doubled Tester Organization's Project>",
@@ -13978,7 +13994,8 @@
           "sourceTransactionId": "<id 3>",
           "userId": null,
           "organizationId": "<doubled Tester Organization>",
-          "projectId": "<doubled Tester Organization's Project>"
+          "projectId": "<doubled Tester Organization's Project>",
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [],
@@ -14236,7 +14253,7 @@
             ]
           },
           {
-            "sql": "SELECT cb.\"id\" FROM \"mainnet\".\"credit_bucket\" AS cb LEFT JOIN \"mainnet\".\"credit_consumption\" AS cc ON cc.\"bucketId\" = cb.\"id\" WHERE cb.\"referenceType\" = CAST($1::text AS \"mainnet\".\"CreditBucketReferenceType\") AND cb.\"projectId\" = $2::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $3) GROUP BY cb.\"id\", cb.\"amount\" HAVING cb.\"amount\" > COALESCE(SUM(cc.\"amount\"), 0) LIMIT 1",
+            "sql": "SELECT cb.\"id\" FROM \"mainnet\".\"credit_bucket\" AS cb WHERE cb.\"referenceType\" = CAST($1::text AS \"mainnet\".\"CreditBucketReferenceType\") AND cb.\"projectId\" = $2::uuid AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $3) AND cb.\"amount\" > cb.\"consumedCents\" LIMIT 1",
             "values": [
               "CMO_TESTER_CREDITS",
               "<unlucky Tester Organization's Project>",
@@ -14523,7 +14540,7 @@
           ]
         },
         {
-          "sql": "WITH bucket_avail AS ( SELECT (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"organizationId\" = $1 AND cb.\"projectId\" IS NULL AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $2 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $3 AND cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $6) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $7) GROUP BY cb.id, cb.amount ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
+          "sql": "WITH bucket_avail AS ( SELECT (cb.amount - cb.\"consumedCents\")::bigint AS available FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"organizationId\" = $1 AND cb.\"projectId\" IS NULL AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $2 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $3 AND cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $6) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $7) ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
           "values": [
             "<empty lane>",
             "STRIPE_SUBSCRIPTION_PERIOD",
@@ -14567,7 +14584,8 @@
           "sourceTransactionId": "<id 3>",
           "userId": null,
           "organizationId": "<empty lane>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [],
@@ -14686,7 +14704,7 @@
           ]
         },
         {
-          "sql": "WITH bucket_avail AS ( SELECT (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"organizationId\" = $1 AND cb.\"projectId\" IS NULL AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $2 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $3 AND cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $6) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $7) GROUP BY cb.id, cb.amount ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
+          "sql": "WITH bucket_avail AS ( SELECT (cb.amount - cb.\"consumedCents\")::bigint AS available FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"organizationId\" = $1 AND cb.\"projectId\" IS NULL AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $2 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $3 AND cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $6) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $7) ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
           "values": [
             "<full lane>",
             "STRIPE_SUBSCRIPTION_PERIOD",
@@ -14730,7 +14748,8 @@
           "sourceTransactionId": "<id 1>",
           "userId": null,
           "organizationId": "<full lane>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [],
@@ -14976,7 +14995,7 @@
           ]
         },
         {
-          "sql": "WITH bucket_avail AS ( SELECT (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"organizationId\" = $1 AND cb.\"projectId\" IS NULL AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $2 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $3 AND cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $6) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $7) GROUP BY cb.id, cb.amount ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
+          "sql": "WITH bucket_avail AS ( SELECT (cb.amount - cb.\"consumedCents\")::bigint AS available FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"organizationId\" = $1 AND cb.\"projectId\" IS NULL AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $2 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $3 AND cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $6) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $7) ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
           "values": [
             "<doubled lane>",
             "STRIPE_SUBSCRIPTION_PERIOD",
@@ -15046,7 +15065,7 @@
           ]
         },
         {
-          "sql": "WITH bucket_avail AS ( SELECT (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"organizationId\" = $1 AND cb.\"projectId\" IS NULL AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $2 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $3 AND cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $6) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $7) GROUP BY cb.id, cb.amount ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
+          "sql": "WITH bucket_avail AS ( SELECT (cb.amount - cb.\"consumedCents\")::bigint AS available FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"organizationId\" = $1 AND cb.\"projectId\" IS NULL AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $2 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $3 AND cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $6) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $7) ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
           "values": [
             "<doubled lane>",
             "STRIPE_SUBSCRIPTION_PERIOD",
@@ -15107,7 +15126,8 @@
           "sourceTransactionId": "<id 3>",
           "userId": null,
           "organizationId": "<doubled lane>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         },
         {
           "id": "<id 5>",
@@ -15122,7 +15142,8 @@
           "sourceTransactionId": "<id 6>",
           "userId": null,
           "organizationId": "<doubled lane>",
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [],
@@ -15344,7 +15365,7 @@
           ]
         },
         {
-          "sql": "WITH bucket_avail AS ( SELECT (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"organizationId\" = $1 AND cb.\"projectId\" IS NULL AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $2 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $3 AND cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $6) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $7) GROUP BY cb.id, cb.amount ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
+          "sql": "WITH bucket_avail AS ( SELECT (cb.amount - cb.\"consumedCents\")::bigint AS available FROM \"mainnet\".\"credit_bucket\" cb WHERE cb.\"organizationId\" = $1 AND cb.\"projectId\" IS NULL AND ( cb.\"referenceType\" IS NULL OR ( cb.\"referenceType\" = $2 AND cb.\"userId\" IS NULL ) OR ( cb.\"referenceType\" IS DISTINCT FROM $3 AND cb.\"referenceType\" IS DISTINCT FROM $4 AND cb.\"referenceType\" IS DISTINCT FROM $5 ) ) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $6) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $7) ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
           "values": [
             "<unlucky lane>",
             "STRIPE_SUBSCRIPTION_PERIOD",
@@ -18356,7 +18377,8 @@
           "sourceTransactionId": "<id 50>",
           "userId": "<newcomer with a bonus>",
           "organizationId": null,
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         },
         {
           "id": "<id 47>",
@@ -18371,7 +18393,8 @@
           "sourceTransactionId": "<id 48>",
           "userId": "<newcomer with a bonus>",
           "organizationId": null,
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [
@@ -19089,7 +19112,8 @@
           "sourceTransactionId": "<id 47>",
           "userId": "<newcomer with a bonus and a period>",
           "organizationId": null,
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         },
         {
           "id": "<id 50>",
@@ -19104,7 +19128,8 @@
           "sourceTransactionId": "<id 48>",
           "userId": "<newcomer with a bonus and a period>",
           "organizationId": null,
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [
@@ -19858,7 +19883,8 @@
           "sourceTransactionId": "<id 50>",
           "userId": "<unlucky newcomer with a bonus>",
           "organizationId": null,
-          "projectId": null
+          "projectId": null,
+          "consumedCents": "0"
         }
       ],
       "subscriptions": [],
