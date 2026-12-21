@@ -23,4 +23,4 @@
 - Nothing reaches TikTok without their own tap, and nothing is ticked for them.
 - The AI label is set for them.
 
-**Today:** a TikTok video has no posting time: it goes out when the owner posts it, not on the planned day by itself. Only public videos can be posted. Comments on TikTok are read and answered daily (up to 20 replies/day across channels) for accounts connected through Zernio; sensitive comments stay on Today for the owner. Paid partnerships cannot be declared.
+**Today:** a TikTok video has no posting time and no Approve button: it goes out at once when the owner presses Post to TikTok, not on the planned day by itself. Asked how, Cuso says to press Post to TikTok on each video's planned day. Only public videos can be posted. Comments on TikTok are read and answered daily (up to 20 replies/day across channels) for accounts connected through Zernio; sensitive comments stay on Today for the owner. Paid partnerships cannot be declared.
