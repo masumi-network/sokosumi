@@ -9,6 +9,7 @@ import type {
   LoadCommentsOptions,
   LoadCommentsResult,
 } from "../../app/cmo-actions";
+import { isGeneratedAd } from "../../lib/ads";
 import {
   channelLabel,
   connectedNetworks,
@@ -256,6 +257,9 @@ export function TodayPage({
           entries={entries}
           today={today}
           openEntry={setSheetId}
+          isMade={(entry) =>
+            isGeneratedAd(entry) || pieceMade(entry, media.has(entry.id))
+          }
           generatingStage={
             month &&
             month.stage !== "paused" &&

@@ -1,4 +1,5 @@
 import type { CmoChannelModeRequest, CmoOverview } from "@sokosumi/core-client";
+import { useState } from "react";
 import { channelLabel } from "../lib/calendar";
 
 export type SetChannelMode = (
@@ -8,7 +9,9 @@ export type SetChannelMode = (
 
 /**
  * Hiring's quiet version of the choice: one switch, on unless the owner asked
- * to review. Off means every post waits for approval.
+ * to review. Off means every post waits for approval. It flips at once and
+ * saves behind it, flipping back only if the save fails, so the page never
+ * waits on it.
  */
 export function AutoPublishSwitch({
   provider,
@@ -19,10 +22,17 @@ export function AutoPublishSwitch({
   provider: string;
   overview: CmoOverview;
   busy: boolean;
-  save: (mode: "review" | "auto") => void;
+  /** Resolves true once saved. */
+  save: (mode: "review" | "auto") => Promise<boolean>;
 }) {
+  const [wanted, setWanted] = useState<boolean | null>(null);
+  // TikTok's posting rules need the owner's yes on each video's preview.
   if (provider === "tiktok")
-    return <span className="auto-switch-note">You confirm each video</span>;
+    return (
+      <span className="auto-switch-note">
+        TikTok asks you to confirm each video
+      </span>
+    );
   const rule = overview.channelReviews?.[provider];
   const auto =
     rule !== "always" &&
@@ -34,11 +44,13 @@ export function AutoPublishSwitch({
         type="checkbox"
         role="switch"
         aria-label={`Auto-publish on ${channelLabel(provider)}`}
-        checked={auto}
+        checked={wanted ?? auto}
         disabled={!overview.viewerCanApprove || busy}
-        onChange={(event) =>
-          save(event.currentTarget.checked ? "auto" : "review")
-        }
+        onChange={(event) => {
+          const next = event.currentTarget.checked;
+          setWanted(next);
+          void save(next ? "auto" : "review").finally(() => setWanted(null));
+        }}
       />
     </label>
   );

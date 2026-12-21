@@ -1294,7 +1294,7 @@ describe("Launch", () => {
     const html = render(approved());
     expect(html).toContain("One thing, then I start.");
     expect(html).toContain("LinkedIn");
-    expect(html).toContain("1 post paused until connected (no credits spent)");
+    expect(html).toContain("1 post paused until connected");
     // Either network unlocks Launch, so neither row claims to be needed.
     expect(html).not.toContain("Needed to start");
     // The chips say what each would add.

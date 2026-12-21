@@ -176,6 +176,65 @@ it("lets the owner hold LinkedIn posts before connecting a profile", async () =>
   expect(connectChannel).not.toHaveBeenCalled();
 });
 
+it("flips Auto-publish at once and keeps the page usable while it saves, flipping back if the save fails", async () => {
+  const overview = paid({ viewerCanApprove: true });
+  let finish: (value: { overview: null; error: string }) => void = () => {};
+  const setChannelMode = vi.fn(
+    () =>
+      new Promise<{ overview: null; error: string }>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={overview}
+        messages={[]}
+        plans={cmoPlans}
+        actions={actionsFor(overview, { setChannelMode })}
+      />,
+    ),
+  );
+  const auto = container.querySelector<HTMLInputElement>(
+    '[role="switch"][aria-label="Auto-publish on LinkedIn"]',
+  )!;
+  await act(async () => auto.click());
+  // Saving: the switch shows the choice, and nothing else is locked.
+  expect(auto.checked).toBe(false);
+  const connects = [...container.querySelectorAll("button")].filter(
+    (button) => button.textContent?.trim() === "Connect",
+  );
+  expect(connects.length).toBeGreaterThan(0);
+  expect(connects.every((button) => !button.disabled)).toBe(true);
+  expect(
+    container.querySelector<HTMLInputElement>(
+      '[role="switch"][aria-label="Auto-publish on X"]',
+    )?.disabled,
+  ).toBe(false);
+  await act(async () => finish({ overview: null, error: "Nope" }));
+  expect(auto.checked).toBe(true);
+  expect(text()).toContain("Nope");
+});
+
+it("says why TikTok has no Auto-publish switch and drops the credits aside", async () => {
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={paid({ viewerCanApprove: true })}
+        messages={[]}
+        plans={cmoPlans}
+        actions={actionsFor(paid({ viewerCanApprove: true }))}
+      />,
+    ),
+  );
+  expect(text()).not.toContain("no credits spent");
+  expect(
+    container.querySelector(
+      '[role="switch"][aria-label="Auto-publish on TikTok"]',
+    ),
+  ).toBeNull();
+});
+
 it("goes on to Launch once the payment is confirmed", async () => {
   const overview = unpaid();
   let polled: CmoOverview = overview;
