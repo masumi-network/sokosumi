@@ -15,6 +15,7 @@ import { recordCoreError, recordCoreWarning } from "@/lib/evlog";
 import { defaultValidationHook } from "@/lib/hono";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { handleCusoInboundEmail } from "@/services/cuso-email-inbound.service";
+import { dispatchMailboxInboundEmail } from "@/services/mailbox-inbound.service";
 
 const eventSchema = z.object({
   type: z.literal("inbox.email.received"),
@@ -39,7 +40,7 @@ const route = createRoute({
   tags: ["Webhooks"],
   security: [],
   description:
-    "Receive an email to Cuso's Resend Inbox (ADR 0094). Verifies the raw body with RESEND_INBOUND_WEBHOOK_SECRET and the svix-id, svix-timestamp and svix-signature headers, then handles `inbox.email.received` for CUSO_EMAIL_INBOX_ID before answering; other events and inboxes are ignored. Answers 503 only for a temporary failure, so Resend retries it; every other outcome answers 200. While Cuso email is not configured it answers received: false, so Resend keeps the webhook enabled.",
+    "Receive an email to a Resend Inbox: Cuso's (ADR 0094) or, later, a Mailbox's. Without RESEND_INBOUND_WEBHOOK_SECRET it answers 200 received: false and reads nothing, so Resend keeps the webhook enabled. Otherwise it first verifies the raw body with the secret and the svix-id, svix-timestamp and svix-signature headers (401 on failure), and answers 200 for other events and outbound emails. It then routes `inbox.email.received` by inbox id, first match terminal: CUSO_EMAIL_INBOX_ID always goes to Cuso, handled before answering, or answered received: false while CUSO_EMAIL_FROM is unset; no Mailbox lookup runs for it. Every other inbox goes to the Mailbox dispatcher, which drops it until Mailboxes ship. Answers 503 only for a temporary failure, so Resend retries it; every other outcome answers 200.",
   responses: {
     200: jsonSuccessResponse(z.object({ received: z.boolean() }), "Received"),
     401: jsonErrorResponse("Invalid webhook signature"),
@@ -57,20 +58,26 @@ function retryLater(): never {
   });
 }
 
+/** Today's warning while Cuso email is off; it names no email. */
+function warnCusoEmailOff() {
+  recordCoreWarning(
+    { operation: "cuso_email_inbound" },
+    {
+      message: "Ignored an inbound Cuso email: Cuso email is off",
+      why: "RESEND_INBOUND_WEBHOOK_SECRET, CUSO_EMAIL_FROM or CUSO_EMAIL_INBOX_ID is unset",
+      fix: "Set all three to turn Cuso email on (docs/agents/core-environment.md).",
+    },
+  );
+}
+
 app.openapi(route, async (c) => {
-  const config = cusoEmailConfig(getEnv());
-  if (!config) {
+  const env = getEnv();
+  const webhookSecret = env.RESEND_INBOUND_WEBHOOK_SECRET;
+  if (!webhookSecret) {
     // Without the secret nothing can be verified, so nothing is trusted or
     // read. A failure here would make Resend retry and then disable the
     // webhook (SOKOSUMI-CORE-63).
-    recordCoreWarning(
-      { operation: "cuso_email_inbound" },
-      {
-        message: "Ignored an inbound Cuso email: Cuso email is off",
-        why: "RESEND_INBOUND_WEBHOOK_SECRET, CUSO_EMAIL_FROM or CUSO_EMAIL_INBOX_ID is unset",
-        fix: "Set all three to turn Cuso email on (docs/agents/core-environment.md).",
-      },
-    );
+    warnCusoEmailOff();
     return ok(c, { received: false });
   }
 
@@ -84,7 +91,7 @@ app.openapi(route, async (c) => {
         timestamp: c.req.header("svix-timestamp") ?? "",
         signature: c.req.header("svix-signature") ?? "",
       },
-      webhookSecret: config.webhookSecret,
+      webhookSecret,
     });
   } catch {
     throw unauthorized("Invalid inbound email webhook signature");
@@ -106,8 +113,23 @@ app.openapi(route, async (c) => {
     return ok(c, { received: true });
   }
   const { data, created_at: createdAt } = parsed.data;
-  if (data.inbox_id !== config.inboxId || data.email?.direction === "outbound")
+  if (data.email?.direction === "outbound") return ok(c, { received: true });
+
+  // Cuso's inbox id is reserved even while his email is off, so it never
+  // reaches a Mailbox.
+  if (!env.CUSO_EMAIL_INBOX_ID || data.inbox_id !== env.CUSO_EMAIL_INBOX_ID) {
+    dispatchMailboxInboundEmail({
+      inboxId: data.inbox_id,
+      threadId: data.thread_id,
+      emailId: data.email_id,
+    });
     return ok(c, { received: true });
+  }
+  const config = cusoEmailConfig(env);
+  if (!config) {
+    warnCusoEmailOff();
+    return ok(c, { received: false });
+  }
 
   const context = {
     operation: "cuso_email_inbound",

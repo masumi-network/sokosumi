@@ -21,6 +21,7 @@ const m = vi.hoisted(() => ({
   deliveries: new Map<string, string>(),
   redisDown: false,
   handle: vi.fn(),
+  dispatch: vi.fn(),
 }));
 
 vi.mock("@/config/env", async (importOriginal) => {
@@ -48,6 +49,11 @@ vi.mock("@/lib/cuso-email/redis", () => ({
 vi.mock("@/services/cuso-email-inbound.service", () => ({
   handleCusoInboundEmail: m.handle,
 }));
+vi.mock("@/services/mailbox-inbound.service", () => ({
+  dispatchMailboxInboundEmail: m.dispatch,
+}));
+
+const MAILBOX_INBOX_ID = "7c1e2f3a-4b5c-4d6e-8f90-a1b2c3d4e5f6";
 
 function signedRequest(
   body: unknown,
@@ -94,6 +100,7 @@ beforeEach(() => {
   m.deliveries.clear();
   m.redisDown = false;
   m.handle.mockReset().mockResolvedValue("done");
+  m.dispatch.mockReset();
 });
 
 describe("POST /v1/webhooks/resend/inbound", () => {
@@ -242,14 +249,11 @@ describe("POST /v1/webhooks/resend/inbound", () => {
 
     expect(response.status).toBe(401);
     expect(m.handle).not.toHaveBeenCalled();
+    expect(m.dispatch).not.toHaveBeenCalled();
   });
 
-  it.each([
-    "RESEND_INBOUND_WEBHOOK_SECRET",
-    "CUSO_EMAIL_FROM",
-    "CUSO_EMAIL_INBOX_ID",
-  ])("acknowledges and reads nothing while %s is unset", async (name) => {
-    m.env[name] = undefined;
+  it("acknowledges and reads nothing while RESEND_INBOUND_WEBHOOK_SECRET is unset", async () => {
+    m.env.RESEND_INBOUND_WEBHOOK_SECRET = undefined;
     const logs = expectCoreLog(
       "warn",
       "Ignored an inbound Cuso email: Cuso email is off",
@@ -266,13 +270,145 @@ describe("POST /v1/webhooks/resend/inbound", () => {
       data: { received: false },
     });
     expect(m.handle).not.toHaveBeenCalled();
+    expect(m.dispatch).not.toHaveBeenCalled();
     expect(JSON.stringify(logs)).not.toContain(RECEIVED_EMAIL_ID);
   });
 
-  it("ignores another inbox, an outbound email and other events", async () => {
+  it("keeps Cuso's inbox from a Mailbox while CUSO_EMAIL_FROM is unset", async () => {
+    m.env.CUSO_EMAIL_FROM = undefined;
+    const logs = expectCoreLog(
+      "warn",
+      "Ignored an inbound Cuso email: Cuso email is off",
+    );
+
+    const response = await app().request(
+      URL,
+      signedRequest(inboxEmailReceivedEvent()),
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      data: { received: false },
+    });
+    expect(m.handle).not.toHaveBeenCalled();
+    expect(m.dispatch).not.toHaveBeenCalled();
+    expect(m.deliveries.size).toBe(0);
+    expect(JSON.stringify(logs)).not.toContain(RECEIVED_EMAIL_ID);
+  });
+
+  it("verifies first while CUSO_EMAIL_FROM is unset", async () => {
+    m.env.CUSO_EMAIL_FROM = undefined;
+
+    const response = await app().request(
+      URL,
+      signedRequest(inboxEmailReceivedEvent(), {
+        secret: "whsec_d3Jvbmctc2VjcmV0",
+      }),
+    );
+
+    expect(response.status).toBe(401);
+  });
+
+  it("hands every inbox to the Mailbox dispatcher while CUSO_EMAIL_INBOX_ID is unset", async () => {
+    m.env.CUSO_EMAIL_INBOX_ID = undefined;
+
+    const response = await app().request(
+      URL,
+      signedRequest(inboxEmailReceivedEvent()),
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      data: { received: true },
+    });
+    expect(m.dispatch).toHaveBeenCalledExactlyOnceWith({
+      inboxId: CUSO_INBOX_ID,
+      threadId: RESEND_THREAD_ID,
+      emailId: RECEIVED_EMAIL_ID,
+    });
+    expect(m.handle).not.toHaveBeenCalled();
+    expect(m.deliveries.size).toBe(0);
+  });
+
+  it("verifies first while CUSO_EMAIL_INBOX_ID is unset", async () => {
+    m.env.CUSO_EMAIL_INBOX_ID = undefined;
+
+    const response = await app().request(
+      URL,
+      signedRequest(inboxEmailReceivedEvent(), {
+        secret: "whsec_d3Jvbmctc2VjcmV0",
+      }),
+    );
+
+    expect(response.status).toBe(401);
+    expect(m.dispatch).not.toHaveBeenCalled();
+    expect(m.handle).not.toHaveBeenCalled();
+  });
+
+  it("hands another inbox to the Mailbox dispatcher and never to Cuso", async () => {
+    const response = await app().request(
+      URL,
+      signedRequest(inboxEmailReceivedEvent({ inbox_id: MAILBOX_INBOX_ID })),
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      data: { received: true },
+    });
+    expect(m.dispatch).toHaveBeenCalledExactlyOnceWith({
+      inboxId: MAILBOX_INBOX_ID,
+      threadId: RESEND_THREAD_ID,
+      emailId: RECEIVED_EMAIL_ID,
+    });
+    expect(m.handle).not.toHaveBeenCalled();
+    expect(m.deliveries.size).toBe(0);
+  });
+
+  it("hands Cuso's inbox to Cuso and never to the Mailbox dispatcher", async () => {
+    await app().request(URL, signedRequest(inboxEmailReceivedEvent()));
+
+    expect(m.handle).toHaveBeenCalledOnce();
+    expect(m.dispatch).not.toHaveBeenCalled();
+  });
+
+  it("routes an email to Cuso and another address by inbox id only", async () => {
+    const email = {
+      id: RECEIVED_EMAIL_ID,
+      direction: "inbound",
+      from: "Ada Lovelace <ada@acme.com>",
+      to: ["cuso@sandbox.cmo.xyz", "team@mail.example.com"],
+      subject: "Next week's posts",
+    };
+
+    await app().request(
+      URL,
+      signedRequest(inboxEmailReceivedEvent({ email }), { id: "msg_cuso" }),
+    );
+    expect(m.handle).toHaveBeenCalledOnce();
+    expect(m.dispatch).not.toHaveBeenCalled();
+
+    // Resend's event for the same email in a Mailbox's inbox.
+    await app().request(
+      URL,
+      signedRequest(
+        inboxEmailReceivedEvent({ inbox_id: MAILBOX_INBOX_ID, email }),
+        { id: "msg_mailbox" },
+      ),
+    );
+    expect(m.dispatch).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ inboxId: MAILBOX_INBOX_ID }),
+    );
+    expect(m.handle).toHaveBeenCalledOnce();
+  });
+
+  it("drops another inbox, an outbound email and other events", async () => {
     for (const [index, body] of [
       inboxEmailReceivedEvent({ inbox_id: "another-inbox" }),
       inboxEmailReceivedEvent({
+        email: { id: RECEIVED_EMAIL_ID, direction: "outbound" },
+      }),
+      inboxEmailReceivedEvent({
+        inbox_id: MAILBOX_INBOX_ID,
         email: { id: RECEIVED_EMAIL_ID, direction: "outbound" },
       }),
       { type: "email.received", created_at: "x", data: {} },
@@ -284,6 +420,9 @@ describe("POST /v1/webhooks/resend/inbound", () => {
       expect(response.status).toBe(200);
     }
     expect(m.handle).not.toHaveBeenCalled();
+    expect(m.dispatch).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ inboxId: "another-inbox" }),
+    );
   });
 
   it("answers 200 and logs an error for an event that does not parse", async () => {
@@ -299,5 +438,30 @@ describe("POST /v1/webhooks/resend/inbound", () => {
 
     expect(response.status).toBe(200);
     expect(m.handle).not.toHaveBeenCalled();
+    expect(m.dispatch).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["a missing", { inbox_id: undefined }],
+    ["an empty", { inbox_id: "" }],
+    ["a numeric", { inbox_id: 42 }],
+  ])(
+    "acknowledges an otherwise valid event with %s inbox id and routes it nowhere",
+    async (_, data) => {
+      expectCoreLog(
+        "error",
+        "Ignored an inbound Cuso email event that does not parse",
+      );
+
+      const response = await app().request(
+        URL,
+        signedRequest(inboxEmailReceivedEvent(data)),
+      );
+
+      expect(response.status).toBe(200);
+      expect(m.handle).not.toHaveBeenCalled();
+      expect(m.dispatch).not.toHaveBeenCalled();
+      expect(m.deliveries.size).toBe(0);
+    },
+  );
 });
