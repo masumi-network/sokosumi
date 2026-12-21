@@ -62,6 +62,8 @@ export interface GridViewProps {
   entries: readonly WorkspaceCalendarEntry[];
   days: readonly string[];
   todayKey: string;
+  /** The day picked in the mini calendar or the URL; marked in the week. */
+  selectedDay?: string;
   timeZone: string;
   viewerId: string | null;
   selectedId: string | null;
@@ -130,6 +132,7 @@ export function CalendarWeek({
   entries,
   days,
   todayKey,
+  selectedDay,
   timeZone,
   viewerId,
   selectedId,
@@ -424,7 +427,13 @@ export function CalendarWeek({
                       today
                         ? "bg-primary text-primary-foreground px-1 font-medium"
                         : "font-medium",
+                      day === selectedDay &&
+                        days.length > 1 &&
+                        "ring-primary ring-offset-background ring-2 ring-offset-1",
                     )}
+                    data-selected={
+                      day === selectedDay && days.length > 1 ? "" : undefined
+                    }
                     disabled={!onOpenDay || days.length === 1}
                     onClick={() => onOpenDay?.(day)}
                     type="button"

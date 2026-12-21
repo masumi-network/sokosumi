@@ -34,6 +34,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  useTransition,
 } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
@@ -258,6 +259,8 @@ function WorkspaceCalendarView({
   const router = useRouter();
   const isMobile = useIsMobile();
   const [state, setState] = useQueryStates(calendarParsers);
+  // True while the server loads the range a click moved to; the grid shows it.
+  const [loadingRange, startRangeTransition] = useTransition();
   const timeZone = useUrlTimezone(renderedTimezone);
   useCalendarMobileAgendaDefault(isMobile, embed !== undefined);
   const { handleOpenWithDefaults } = useCreateTaskModal();
@@ -533,7 +536,10 @@ function WorkspaceCalendarView({
   }
 
   function go(next: Partial<typeof state>) {
-    void setState(next, { shallow: false });
+    void setState(next, {
+      shallow: false,
+      startTransition: startRangeTransition,
+    });
   }
   const span =
     view === "day" ? 1 : view === "team" ? AGENDA_DAYS : isMobile ? 3 : 7;
@@ -1243,6 +1249,7 @@ function WorkspaceCalendarView({
     entries: visible,
     days,
     todayKey,
+    selectedDay: cursor,
     timeZone,
     viewerId: currentUserId,
     selectedId,
@@ -1306,6 +1313,7 @@ function WorkspaceCalendarView({
     );
 
   const gridEmpty =
+    !loadingRange &&
     view !== "agenda" &&
     visible.filter((entry) => !isMarker(entry)).length === 0;
 
@@ -1702,8 +1710,9 @@ function WorkspaceCalendarView({
           <div
             className={cn(
               "calendar-in relative flex min-h-0 flex-1 flex-col",
-              searchResultsClass(searching),
+              searchResultsClass(searching || loadingRange),
             )}
+            aria-busy={loadingRange}
             key={view}
             onWheel={(event) => {
               // A sideways two-finger swipe turns the page; vertical scroll is left alone.
@@ -1735,7 +1744,7 @@ function WorkspaceCalendarView({
                 : null;
             }}
           >
-            <SearchResultsLoadingBar loading={searching} />
+            <SearchResultsLoadingBar loading={searching || loadingRange} />
             {viewNode}
           </div>
           {helpOpen ? <CalendarKeysHelp /> : null}

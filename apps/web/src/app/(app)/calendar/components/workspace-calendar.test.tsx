@@ -824,6 +824,17 @@ describe("WorkspaceCalendar", () => {
     expect(heading()).toBe(expected);
   });
 
+  it("marks the day picked in the mini calendar in the week", async () => {
+    renderCalendar("?view=week&timezone=UTC&date=2026-12-01");
+    const marked = () =>
+      Array.from(document.querySelectorAll("[data-selected]")).map(
+        (node) => node.textContent,
+      );
+    expect(marked()).toEqual(["1"]);
+    fireEvent.click(screen.getAllByRole("button", { name: "3" })[0]!);
+    await waitFor(() => expect(marked()).toEqual(["3"]));
+  });
+
   it("shows both years of a phone's range across New Year", () => {
     isMobileMock.mockReturnValue(true);
     renderCalendar("?view=week&timezone=UTC&date=2026-12-30");
