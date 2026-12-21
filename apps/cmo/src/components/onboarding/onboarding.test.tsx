@@ -1180,7 +1180,7 @@ describe("Launch", () => {
     renderToStaticMarkup(
       <LaunchStep
         overview={value}
-        onManageGoogle={() => {}}
+        managedGoogleAds={async () => ({ state: null, error: null })}
         onConnect={async () => ({ url: null, error: null })}
         onConnectAds={async () => ({ url: null, error: null })}
         onGoToday={() => {}}

@@ -20,6 +20,7 @@ import type { CusoMessage } from "../../lib/chat-messages";
 import { cusoSubscribed } from "../../lib/cuso-subscribed";
 import type { GoogleSource } from "../../lib/google-setup";
 import type { SkippedStep } from "../../lib/skipped-steps";
+import { adBudgetOf, wantsAds } from "../../lib/strategy";
 import { cusoPath } from "../../lib/views";
 import { AccountMenu } from "../account-menu";
 import { preloadCmoApp } from "../app/cmo-app-entry";
@@ -34,7 +35,6 @@ import { CheckoutStep } from "./checkout-step";
 import { LaunchStep } from "./launch-step";
 import { PlanStep } from "./plan-step";
 import { SiteStep } from "./site-step";
-import { SpendingStep } from "./spending-step";
 import { type OnboardingStep, onboardingStep, STEPS, stepIndex } from "./step";
 import { StepMarkers } from "./step-markers";
 
@@ -43,7 +43,6 @@ const noPreload = () => undefined;
 
 /** The steps the founder can open again once past them; Site only leads to Brand. */
 function canRevisit(step: OnboardingStep, overview: CmoOverview): boolean {
-  if (step === "spending") return overview.viewerCanApprove;
   if (step === "brand") return overview.brandBrain !== null;
   return step === "plan" && overview.strategy !== null;
 }
@@ -70,7 +69,7 @@ interface OnboardingFlowProps {
 }
 
 /**
- * CMO's first run: six full-screen steps from Cuso reading the site to
+ * CMO's first run: five full-screen steps from Cuso reading the site to
  * paying for and launching him. The chat becomes home once the founder
  * starts.
  */
@@ -93,7 +92,6 @@ export function OnboardingFlow({
   const [messages, setMessages] = useState(initialMessages);
   const [skipped, setSkipped] = useState(initialSkipped);
   // Back from Polar, until the payment shows or the person says they did not pay.
-  const [adLimit, setAdLimit] = useState<number>();
   const [confirming, setConfirming] = useState(returnedFromCheckout);
   // A finished step opened again from the markers.
   const [viewing, setViewing] = useState<OnboardingStep | null>(null);
@@ -427,33 +425,23 @@ export function OnboardingFlow({
                 return;
               }
               setOverview(next);
-              // Approving opens Subscribe, or Launch with Tester credits.
-              // Offer optional Google Ads setup first, without delaying checkout or Launch.
-              setViewing(
-                actions.managedGoogleAds && next.viewerCanApprove
-                  ? "spending"
-                  : null,
-              );
+              // Approving opens Subscribe, or Launch with Tester credits. Google
+              // Ads, when the strategy has an ad budget, is set up on Launch.
+              setViewing(null);
             }}
             onShare={actions.shareStrategy}
             topUp={topUp}
             subscribe={subscribe}
             skip={skip}
           />
-        ) : step === "spending" ? (
-          <SpendingStep
-            onLimit={setAdLimit}
-            overview={overview}
-            managedGoogleAds={actions.managedGoogleAds}
-            onContinue={() => setViewing(null)}
-            next={derived === "checkout" ? "Subscribe" : "Launch"}
-          />
         ) : step === "checkout" ? (
           <CheckoutStep
             allowAdBudget={Boolean(
-              overview.viewerCanApprove && actions.managedGoogleAds,
+              overview.viewerCanApprove &&
+                actions.managedGoogleAds &&
+                wantsAds(overview),
             )}
-            adLimit={adLimit}
+            adLimit={adBudgetOf(overview)}
             plans={plans}
             phase={position.step === "checkout" ? position.phase : "choosing"}
             strategy={overview.approvedStrategy ?? overview.strategy}
@@ -470,9 +458,9 @@ export function OnboardingFlow({
             overview={overview}
             onConnect={actions.connectChannel}
             onConnectAds={actions.connectAds}
-            onManageGoogle={
-              overview.viewerCanApprove && actions.managedGoogleAds
-                ? () => setViewing("spending")
+            managedGoogleAds={
+              overview.viewerCanApprove && wantsAds(overview)
+                ? actions.managedGoogleAds
                 : undefined
             }
             onConnectMeasurement={(provider) =>
@@ -512,11 +500,7 @@ export function OnboardingFlow({
             reached={reached}
             open={(index) => {
               const target = STEPS[index];
-              if (
-                !target ||
-                (target.id === "spending" && !actions.managedGoogleAds)
-              )
-                return null;
+              if (!target) return null;
               if (index === reached) {
                 return () => {
                   setViewing(null);
