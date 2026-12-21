@@ -74,7 +74,9 @@ cmo-plugin:
 # matches the filter when it matches any of the patterns. See the
 # `predicate-quantifier` note in ci.yml.
 e2e:
-  - "{apps/web/e2e/**}"
+  # One positive pattern without braces: picomatch leaves a single-item brace
+  # list literal, so "{apps/web/e2e/**}" matched nothing.
+  - "apps/web/e2e/**"
 
 local-env:
   - "{scripts/local-env/**,apps/web/.env.example,apps/core/.env.example,package.json,vitest.config.ts}"
