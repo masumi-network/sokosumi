@@ -62,6 +62,42 @@ export const CMO_BRAND_LOGO_FILES = {
   mark: "mark",
 } as const;
 
+/** Where the brand's pictures live, the site's and the owner's. */
+export const CMO_BRAND_PICTURES_FOLDER = `${CMO_BRAND_MEDIA_FOLDER}/Pictures`;
+
+/**
+ * What the owner gave Cuso himself (`owner-…` under Pictures and Logo). A
+ * capture never writes such a name, so reading the site again neither
+ * overwrites nor hides it.
+ */
+export const CMO_OWNER_FILE_PREFIX = "owner-";
+/** The owner's logo files. While there is one, the site's logo files are not used. */
+export const CMO_OWNER_LOGO_FILES = {
+  src: `${CMO_OWNER_FILE_PREFIX}logo-main-`,
+  srcDark: `${CMO_OWNER_FILE_PREFIX}logo-dark-`,
+} as const;
+
+/** The owner's files are no sign that the site was captured. */
+const NOT_OWNER_FILES = [
+  {
+    sourceId: {
+      contains: `/${CMO_BRAND_PICTURES_FOLDER}/${CMO_OWNER_FILE_PREFIX}`,
+    },
+  },
+  {
+    sourceId: {
+      contains: `/${CMO_BRAND_LOGO_FOLDER}/${CMO_OWNER_FILE_PREFIX}`,
+    },
+  },
+];
+
+/** Whether a Drive path is a brand picture or logo the owner gave. */
+export function isCmoOwnerBrandFile(path: string): boolean {
+  return [CMO_BRAND_PICTURES_FOLDER, CMO_BRAND_LOGO_FOLDER].some((folder) =>
+    path.startsWith(`${folder}/${CMO_OWNER_FILE_PREFIX}`),
+  );
+}
+
 /** Screenshot file names (without ".jpg") and how CMO labels them, in order. */
 const PAGE_LABELS: Record<string, string> = {
   home: "Home",
@@ -159,6 +195,8 @@ interface ResearchFile {
   folder: string;
   /** The file name without ".jpg" or ".png"; a video keeps its extension. */
   name: string;
+  /** What Files calls it: for the owner's picture, its description. */
+  displayName: string | null;
 }
 
 /** A section file's page, kind and words, read from its name. */
@@ -197,7 +235,14 @@ async function listResearchFiles(
       },
     },
     select: {
-      resource: { select: { id: true, sourceId: true, contentRevision: true } },
+      resource: {
+        select: {
+          id: true,
+          sourceId: true,
+          contentRevision: true,
+          displayName: true,
+        },
+      },
     },
     orderBy: { resource: { updatedAt: "desc" } },
   });
@@ -224,13 +269,24 @@ async function listResearchFiles(
         contentRevision: resource.contentRevision,
         folder: slash === -1 ? "" : path.slice(0, slash),
         name: path.slice(slash + 1).replace(/\.(jpg|png)$/, ""),
+        displayName: resource.displayName,
       },
     ];
   });
 }
 
+/** A site picture's place in the capture ("01-red-sneaker" is "01"). */
+function pictureSlot(name: string): string {
+  return name.match(/\d+/)?.[0] ?? name;
+}
+
+function isOwnerPicture(file: ResearchFile): boolean {
+  return file.name.startsWith(CMO_OWNER_FILE_PREFIX);
+}
+
 /**
- * The pictures, one per slot ("01-red-sneaker"): a later capture whose
+ * The pictures: every one the owner gave, newest first, then the site's, one
+ * per slot ("01-red-sneaker"): a later capture whose
  * picture had other alt text saved a second file for the same slot.
  * shortcut: the older file stays in the Project; delete it on recapture if
  * stale pictures confuse members.
@@ -238,21 +294,117 @@ async function listResearchFiles(
 function latestPictures(files: ResearchFile[]): ResearchFile[] {
   const slots = new Map<string, ResearchFile>();
   for (const file of files) {
-    if (file.folder !== "Pictures") continue;
-    const slot = file.name.match(/\d+/)?.[0] ?? file.name;
+    if (file.folder !== "Pictures" || isOwnerPicture(file)) continue;
+    const slot = pictureSlot(file.name);
     if (!slots.has(slot)) slots.set(slot, file);
   }
-  return [...slots.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([, file]) => file);
+  return [
+    ...files.filter(
+      (file) => file.folder === "Pictures" && isOwnerPicture(file),
+    ),
+    ...[...slots.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([, file]) => file),
+  ];
 }
 
-/** "01-red-sneaker" reads "red sneaker"; "picture-02" had no alt text. */
-function pictureAlt(name: string): string {
-  return name
+/**
+ * "01-red-sneaker" reads "red sneaker"; "picture-02" had no alt text. The
+ * owner's picture is described by its display name, in any script.
+ */
+function pictureAlt(file: ResearchFile): string {
+  if (isOwnerPicture(file))
+    return (file.displayName ?? "").replace(/\.jpg$/, "").trim();
+  return file.name
     .replace(/^(picture-)?\d+-?/, "")
     .replace(/-/g, " ")
     .trim();
+}
+
+/**
+ * The site's pictures the owner had taken out, as their alt text is written
+ * in a file name: a capture leaves them out. One without alt text cannot be
+ * told from its neighbours and may come back.
+ */
+async function removedPictureWords(projectId: string): Promise<Set<string>> {
+  const links = await prisma.fileProjectLink.findMany({
+    where: {
+      projectId,
+      state: FileMetadataState.REJECTED,
+      resource: {
+        sourceKind: FileSourceKind.DRIVE_UPLOAD,
+        sourceId: { contains: `/${CMO_BRAND_PICTURES_FOLDER}/` },
+      },
+    },
+    select: { resource: { select: { sourceId: true } } },
+  });
+  return new Set(
+    links.flatMap(({ resource }) => {
+      const name = resource.sourceId.split("/").at(-1) ?? "";
+      const words = name.match(/^\d+-(.+)\.jpg$/)?.[1];
+      return words ? [words] : [];
+    }),
+  );
+}
+
+/** A brand picture as the owner's own changes name it. */
+export interface CmoOwnBrandPicture {
+  fileId: string;
+  description: string;
+  fromOwner: boolean;
+}
+
+/** The brand pictures an owner can change (no page or section screenshots) and the logo in use. */
+export async function listCmoChangeablePictures(projectId: string): Promise<{
+  pictures: CmoOwnBrandPicture[];
+  logo: { fileId: string; fromOwner: boolean } | null;
+  /** The version for dark backgrounds, when it stands beside `logo`. */
+  logoOnDark: { fileId: string; fromOwner: boolean } | null;
+}> {
+  const files = await listResearchFiles(projectId);
+  const logos = logoFilesInUse(files);
+  const inUse = (file: typeof logos.src) =>
+    file ? { fileId: file.fileId, fromOwner: isOwnerPicture(file) } : null;
+  return {
+    pictures: latestPictures(files).map((file) => ({
+      fileId: file.fileId,
+      description: pictureAlt(file),
+      fromOwner: isOwnerPicture(file),
+    })),
+    logo: inUse(logos.src ?? logos.srcDark),
+    logoOnDark: logos.src ? inUse(logos.srcDark) : null,
+  };
+}
+
+/**
+ * Every file behind one brand picture: an older capture's file for the same
+ * slot would show again once the newest is gone. Empty when the file is not
+ * one of the Project's brand pictures.
+ */
+export async function cmoBrandPictureFileIds(
+  projectId: string,
+  fileId: string,
+): Promise<string[]> {
+  const pictures = (await listResearchFiles(projectId, "Pictures/")).filter(
+    (file) => file.folder === "Pictures",
+  );
+  const picture = pictures.find((file) => file.fileId === fileId);
+  if (!picture) return [];
+  if (isOwnerPicture(picture)) return [fileId];
+  const slot = pictureSlot(picture.name);
+  return pictures
+    .filter((file) => !isOwnerPicture(file) && pictureSlot(file.name) === slot)
+    .map((file) => file.fileId);
+}
+
+/** The owner's logo files on the Project: all, or one version's (`CMO_OWNER_LOGO_FILES`). */
+export async function cmoOwnerLogoFileIds(
+  projectId: string,
+  prefix: string = CMO_OWNER_FILE_PREFIX,
+): Promise<string[]> {
+  return (await listResearchFiles(projectId, "Logo/"))
+    .filter((file) => file.folder === "Logo" && file.name.startsWith(prefix))
+    .map((file) => file.fileId);
 }
 
 /** Sections Cuso is offered: enough for a month, short enough for his context. */
@@ -292,6 +444,8 @@ export interface CmoBrandPicture {
    * in the site's pages and their notes, not in his list of brand pictures.
    */
   fromSite?: true;
+  /** The owner gave this picture himself. */
+  fromOwner?: true;
 }
 
 const SOFTWARE_BRAND_RE =
@@ -469,8 +623,9 @@ export async function listCmoBrandPictures(
     }));
   const photos = latestPictures(files).map((file) => ({
     fileId: file.fileId,
-    alt: pictureAlt(file.name),
+    alt: pictureAlt(file),
     kind: "photo" as const,
+    ...(isOwnerPicture(file) ? { fromOwner: true as const } : {}),
   }));
   const site = await readCmoResearchJson(
     projectId,
@@ -508,15 +663,20 @@ export async function listCmoBrandPictures(
 
 /**
  * The saved brand pictures a video shows when the website cannot be captured
- * now: real pages, sections and photos from the brand's own site, best first,
- * people's portraits left out. A tall video takes a page's phone shot.
+ * now: what the owner gave first, then real pages, sections and photos from the
+ * brand's own site, best first, people's portraits left out. A tall video takes a page's phone shot.
  */
 export function videoFallbackPictureIds(
   pictures: readonly CmoBrandPicture[],
   options: { tall: boolean; limit: number },
 ): string[] {
-  return pictures
-    .filter((picture) => !isCmoPeopleOrAvatarPicture({ alt: picture.alt }))
+  return [
+    ...pictures.filter((picture) => picture.fromOwner),
+    ...pictures.filter(
+      (picture) =>
+        !picture.fromOwner && !isCmoPeopleOrAvatarPicture({ alt: picture.alt }),
+    ),
+  ]
     .map((picture) =>
       options.tall ? (picture.phoneFileId ?? picture.fileId) : picture.fileId,
     )
@@ -619,6 +779,28 @@ export function cmoBrandVideoStills(
   );
 }
 
+/** The logo file in use for each version: the owner's when he gave one, else the site's. */
+function logoFilesInUse(files: ResearchFile[]): {
+  src?: ResearchFile;
+  srcDark?: ResearchFile;
+  mark?: ResearchFile;
+} {
+  const find = (name: string) =>
+    files.find((file) => file.folder === "Logo" && file.name === name);
+  const owner = (prefix: string) =>
+    files.find(
+      (file) => file.folder === "Logo" && file.name.startsWith(prefix),
+    );
+  const src = owner(CMO_OWNER_LOGO_FILES.src);
+  const srcDark = owner(CMO_OWNER_LOGO_FILES.srcDark);
+  if (src || srcDark) return { src, srcDark };
+  return {
+    src: find(CMO_BRAND_LOGO_FILES.src),
+    srcDark: find(CMO_BRAND_LOGO_FILES.srcDark),
+    mark: find(CMO_BRAND_LOGO_FILES.mark),
+  };
+}
+
 /** Which logo files the Project has, without downloading them. */
 export async function readCmoBrandLogoMetadata(projectId: string): Promise<{
   hasLogo: boolean;
@@ -626,13 +808,9 @@ export async function readCmoBrandLogoMetadata(projectId: string): Promise<{
   fileId: string | null;
   darkFileId: string | null;
 }> {
-  const files = await listResearchFiles(projectId, "Logo/");
-  const find = (name: string) =>
-    files.find(
-      (candidate) => candidate.folder === "Logo" && candidate.name === name,
-    );
-  const srcFile = find(CMO_BRAND_LOGO_FILES.src);
-  const darkFile = find(CMO_BRAND_LOGO_FILES.srcDark);
+  const { src: srcFile, srcDark: darkFile } = logoFilesInUse(
+    await listResearchFiles(projectId, "Logo/"),
+  );
   const darkFileId = darkFile?.fileId ?? null;
   return {
     hasLogo: Boolean(srcFile ?? darkFile),
@@ -654,13 +832,8 @@ export async function readCmoBrandLogo(projectId: string): Promise<{
   /** The dark-background logo's Project file, when research saved one. */
   darkFileId?: string | null;
 }> {
-  const files = await listResearchFiles(projectId);
-  const find = (name: string) =>
-    files.find(
-      (candidate) => candidate.folder === "Logo" && candidate.name === name,
-    );
-  const bytes = async (name: string) => {
-    const file = find(name);
+  const { src, srcDark } = logoFilesInUse(await listResearchFiles(projectId));
+  const bytes = async (file: ResearchFile | undefined) => {
     if (!file) return null;
     try {
       // Our own Blob store: its bot check refuses the SSRF-safe fetch.
@@ -672,17 +845,13 @@ export async function readCmoBrandLogo(projectId: string): Promise<{
       return null;
     }
   };
-  const logo = await bytes(CMO_BRAND_LOGO_FILES.src);
-  const dark = await bytes(CMO_BRAND_LOGO_FILES.srcDark);
-  const darkFileId = dark
-    ? (find(CMO_BRAND_LOGO_FILES.srcDark)?.fileId ?? null)
-    : null;
+  const logo = await bytes(src);
+  const dark = await bytes(srcDark);
+  const darkFileId = dark ? (srcDark?.fileId ?? null) : null;
   return {
     logo,
     dark,
-    fileId: logo
-      ? (find(CMO_BRAND_LOGO_FILES.src)?.fileId ?? null)
-      : darkFileId,
+    fileId: logo ? (src?.fileId ?? null) : darkFileId,
     darkFileId,
   };
 }
@@ -1056,7 +1225,7 @@ export async function cmoBrandMedia(input: {
   });
   const pictures = latestPictures(files).flatMap((file) => {
     const saved = shown(file);
-    return saved ? [{ ...saved, alt: pictureAlt(file.name) }] : [];
+    return saved ? [{ ...saved, alt: pictureAlt(file) }] : [];
   });
   const videos = indexedVideos(index, files).flatMap(
     ({ entry, file, poster }) => {
@@ -1075,12 +1244,9 @@ export async function cmoBrandMedia(input: {
         : [];
     },
   );
-  const logoFile = (name: string) => {
-    const file = files.find(
-      (candidate) => candidate.folder === "Logo" && candidate.name === name,
-    );
-    return (file && shown(file)) ?? null;
-  };
+  const logos = logoFilesInUse(files);
+  const logoFile = (file: ResearchFile | undefined) =>
+    (file && shown(file)) ?? null;
   const siteShot = (name: string) => {
     const file = files.find(
       (candidate) => candidate.folder === "Site" && candidate.name === name,
@@ -1097,9 +1263,9 @@ export async function cmoBrandMedia(input: {
     pictures,
     ...(videos.length > 0 ? { videos } : {}),
     logos: {
-      logo: logoFile(CMO_BRAND_LOGO_FILES.src),
-      dark: logoFile(CMO_BRAND_LOGO_FILES.srcDark),
-      mark: logoFile(CMO_BRAND_LOGO_FILES.mark),
+      logo: logoFile(logos.src),
+      dark: logoFile(logos.srcDark),
+      mark: logoFile(logos.mark),
     },
     ...(siteIndex && siteIndex.pages.length > 0
       ? {
@@ -1245,13 +1411,16 @@ async function inBatches<T, R>(
   return results;
 }
 
+/** The slug of words without a Latin letter or digit. */
+const NO_SLUG = "page";
+
 export function cmoFileSlug(text: string): string {
   return (
     text
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "")
-      .slice(0, 60) || "page"
+      .slice(0, 60) || NO_SLUG
   );
 }
 
@@ -1617,8 +1786,11 @@ export async function scheduleMissingCmoBrandIndex(
           updatedAt: { gte: new Date(now.getTime() - RETRY_INDEX_AFTER_MS) },
           resource: {
             sourceId: { contains: `/${CMO_BRAND_MEDIA_FOLDER}/` },
-            // The site's pages are read on their own rhythm.
-            NOT: { sourceId: { contains: `/${CMO_BRAND_SITE_FOLDER}/` } },
+            NOT: [
+              // The site's pages are read on their own rhythm.
+              { sourceId: { contains: `/${CMO_BRAND_SITE_FOLDER}/` } },
+              ...NOT_OWNER_FILES,
+            ],
           },
         },
       ],
@@ -1696,6 +1868,7 @@ export async function captureCmoBrandMedia(sokoBotId: string): Promise<void> {
           })),
           { sourceId: { contains: `/${CMO_BRAND_LOGO_FOLDER}/` } },
           { sourceId: { contains: `/${CMO_BRAND_SITE_FOLDER}/` } },
+          ...NOT_OWNER_FILES,
         ],
       },
     },
@@ -1712,7 +1885,10 @@ export async function captureCmoBrandMedia(sokoBotId: string): Promise<void> {
   const hasLogo = await prisma.fileProjectLink.findFirst({
     where: {
       projectId: cuso.projectId,
-      resource: { sourceId: { contains: `/${CMO_BRAND_LOGO_FOLDER}/` } },
+      resource: {
+        sourceId: { contains: `/${CMO_BRAND_LOGO_FOLDER}/` },
+        NOT: NOT_OWNER_FILES,
+      },
     },
     select: { id: true },
   });
@@ -1900,7 +2076,17 @@ export async function captureCmoBrandMedia(sokoBotId: string): Promise<void> {
       { signal: crawlSignal(deadline) },
     );
     step = "save pictures";
+    const removed = await removedPictureWords(cuso.projectId);
+    const slugs = media.pictures.map(({ image }) =>
+      image.alt.trim() ? cmoFileSlug(image.alt) : NO_SLUG,
+    );
+    // Words several pictures share, or that did not survive as a slug, cannot
+    // tell which one the owner had taken out: such a picture may come back.
+    const namesOne = (slug: string) =>
+      slug !== NO_SLUG && slugs.indexOf(slug) === slugs.lastIndexOf(slug);
     for (const [index, { image, body }] of media.pictures.entries()) {
+      const words = slugs[index] ?? NO_SLUG;
+      if (removed.has(words) && namesOne(words)) continue;
       const slot = String(index + 1).padStart(2, "0");
       // The alt text names the picture, so Cuso finds a product's photo.
       const filename = image.alt.trim()
@@ -1908,7 +2094,7 @@ export async function captureCmoBrandMedia(sokoBotId: string): Promise<void> {
         : `picture-${slot}.jpg`;
       await saveCmoResearchFile(
         drive,
-        { folder: `${CMO_BRAND_MEDIA_FOLDER}/Pictures`, filename },
+        { folder: CMO_BRAND_PICTURES_FOLDER, filename },
         body,
         "image/jpeg",
         failures,

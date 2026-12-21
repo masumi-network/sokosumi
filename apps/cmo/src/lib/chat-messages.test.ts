@@ -8,7 +8,53 @@ import {
   withoutIdMentions,
 } from "./chat-messages";
 
+const PICTURE =
+  "https://store1.public.blob.vercel-storage.com/users/u1/chats/01a0f500-0000-7000-8000-000000000001/01a0f500-0000-7000-8000-000000000002.png";
+
+const fromOwner = {
+  type: "user",
+  user: {
+    id: "u1",
+    name: "Ada",
+    email: "ada@acme.io",
+    image: null,
+    presence: "online",
+  },
+} as const;
+
 describe("toCusoMessages", () => {
+  it("takes the pictures out of the owner's words, and shows a message of pictures alone", () => {
+    expect(
+      toCusoMessages([
+        cmoChatMessage({
+          id: "m1",
+          sender: fromOwner,
+          content: `Use this one.\n\n![team.png](${PICTURE})`,
+        }),
+        cmoChatMessage({
+          id: "m2",
+          sender: fromOwner,
+          content: `![team.png](${PICTURE})`,
+        }),
+      ]),
+    ).toMatchObject([
+      {
+        content: "Use this one.",
+        pictures: [{ name: "team.png", url: PICTURE }],
+      },
+      { content: "", pictures: [{ name: "team.png", url: PICTURE }] },
+    ]);
+  });
+
+  it("never loads a picture from an address that is not ours", () => {
+    const content = "![x](https://elsewhere.example/pixel.png)";
+    const [message] = toCusoMessages([
+      cmoChatMessage({ sender: fromOwner, content }),
+    ]);
+    expect(message?.content).toBe(content);
+    expect(message?.pictures).toBeUndefined();
+  });
+
   it("says a cancelled reply stopped", () => {
     expect(
       toCusoMessages([

@@ -150,6 +150,7 @@ export const overview: CmoOverview = cmoOverview({
   websiteUrl: "https://acme.io",
   projectLogo: PICTURE,
   presenterSet: false,
+  chatPictures: true,
   upgrade: null,
   brandBrain: {
     ...richBrain,

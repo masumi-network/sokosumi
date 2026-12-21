@@ -137,6 +137,7 @@ import {
   updateNewsletterIssue,
   updatePieceText,
   updateVideoSettings,
+  uploadChatPicture,
   verifyNewsletterDomain,
 } from "./cmo-actions";
 import { saveName } from "./name-actions";
@@ -490,6 +491,7 @@ export async function Home({ searchParams, view }: HomeProps) {
         loadApp: loadApp.bind(null, projectId),
         loadPlans,
         markChatRead: markChatRead.bind(null, room),
+        uploadChatPicture: uploadChatPicture.bind(null, projectId),
         loadComments: loadComments.bind(null, projectId),
         loadChatWorkText: loadChatWorkText.bind(null, projectId),
         loadChatWorkTable: loadChatWorkTable.bind(null, projectId),

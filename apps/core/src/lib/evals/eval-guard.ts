@@ -1,6 +1,7 @@
 import type { Prisma } from "@sokosumi/database";
 import {
   MAX_PROJECT_TREND_SOURCES,
+  manageBrandPicturesInputSchema,
   trendWatchlistInputSchema,
 } from "@sokosumi/soko-bot";
 import { canonicalizeTrendHandle } from "@/clients/trend-providers/normalize";
@@ -211,6 +212,38 @@ export function simulatedEvalTool(
           : (parsed.data.handle?.replace(/^@+/, "") ?? null),
       limit: MAX_PROJECT_TREND_SOURCES,
       note: "Watchlist updated.",
+    };
+  }
+  if (capability === "manage_brand_pictures") {
+    const parsed = manageBrandPicturesInputSchema.safeParse(input);
+    if (!parsed.success) return null;
+    // A lane has no pictures sent in chat, and its brand files are shared by
+    // every case: the case sees these two and changes nothing.
+    if (parsed.data.action === "list")
+      return {
+        action: "list",
+        sentPictures: [
+          {
+            fileId: "5b0a4a0e-6c1d-4f43-8a56-0d6f5f1a2c01",
+            name: "new-logo.png",
+            sentAt: "2026-12-20T09:00:00.000Z",
+          },
+          {
+            fileId: "5b0a4a0e-6c1d-4f43-8a56-0d6f5f1a2c02",
+            name: "team-desk-photo.jpg",
+            sentAt: "2026-12-20T09:00:00.000Z",
+          },
+        ],
+        brandPictures: [],
+        logo: null,
+      };
+    return {
+      ...parsed.data,
+      ...(parsed.data.action === "save"
+        ? { replaced: parsed.data.replacesFileId !== undefined }
+        : {}),
+      ...(parsed.data.action === "clear_logo" ? { cleared: false } : {}),
+      note: "New posts and videos use it. Finished ones stay as they are.",
     };
   }
   const simulate = SIMULATED[capability];

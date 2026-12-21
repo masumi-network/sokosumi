@@ -79,6 +79,7 @@ function mapShellFields(
     brandVisual: overview.brandVisual,
     projectLogo: overview.projectLogo,
     presenterSet: overview.presenterSet,
+    chatPictures: overview.chatPictures,
     videoSettings: overview.videoSettings,
     channelReviews: overview.channelReviews,
     seoReview: overview.seoReview,

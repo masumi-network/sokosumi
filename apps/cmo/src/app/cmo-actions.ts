@@ -137,6 +137,7 @@ import {
   updateCmoCalendarEntryTextForProject,
   updateCmoCompetitorForProject,
   updateCmoNewsletterIssueForProject,
+  uploadCmoChatPictureForProject,
   verifyCmoNewsletterSendingDomainForProject,
 } from "@sokosumi/core-client";
 import {
@@ -162,6 +163,7 @@ import {
   emailThreadRoots,
   toCusoMessages,
 } from "../lib/chat-messages";
+import type { ChatPicture } from "../lib/chat-pictures";
 import type { ChatTable, ChatWork } from "../lib/chat-work";
 import {
   type CmoCommercial,
@@ -1208,6 +1210,32 @@ export async function sendMessage(
   });
   if (error) throw new Error("Could not send the message");
   return data ? (toCusoMessages([data.data])[0] ?? null) : null;
+}
+
+/**
+ * Keeps a picture the owner is about to send Cuso, base64. The browser scales
+ * a large one down first; a refusal comes back as text.
+ */
+export async function uploadChatPicture(
+  projectId: string,
+  filename: string,
+  picture: string,
+): Promise<{ picture: ChatPicture | null; error: string | null }> {
+  const core = await requireCore();
+  const { data, error } = await uploadCmoChatPictureForProject({
+    ...core,
+    path: { projectId },
+    body: { filename: filename.slice(0, 255), picture },
+  });
+  return data
+    ? {
+        picture: { name: data.data.name, url: data.data.url },
+        error: null,
+      }
+    : {
+        picture: null,
+        error: errorText(error, "The picture could not be sent. Try again."),
+      };
 }
 
 function errorText(error: unknown, fallback: string): string {

@@ -4,6 +4,13 @@ import type {
   LoadCommentsOptions,
   LoadCommentsResult,
 } from "../../app/cmo-actions";
+import {
+  AddPicturesButton,
+  MessagePictures,
+  PickedPictures,
+  type UploadChatPicture,
+  useComposerPictures,
+} from "./composer-pictures";
 import { PublishingStatus } from "./publishing-status";
 import type { SeoActions } from "./seo-page";
 import "../onboarding/onboarding.css";
@@ -30,6 +37,7 @@ import { AGENT_NAME } from "../../lib/agent";
 import { isSocialProvider } from "../../lib/calendar";
 import { changeIdeas } from "../../lib/change-ideas";
 import type { CusoMessage } from "../../lib/chat-messages";
+import { MAX_CHAT_PICTURES, pictureMarkdown } from "../../lib/chat-pictures";
 import {
   CHAT_WORK_NOUN,
   type ChatTable,
@@ -157,6 +165,8 @@ export interface CmoAppActions extends AdActions, SeoActions {
     content: string,
     page?: PageContext | null,
   ) => Promise<CusoMessage | null>;
+  /** Keeps a picture the owner is about to send with a message. */
+  uploadChatPicture?: UploadChatPicture;
   /** The words of a piece kept in the owner's Files. */
   loadPieceText: (entryId: string) => Promise<string | null>;
   /** Saves the owner's edits to a non-social piece kept in Files. */
@@ -760,6 +770,10 @@ export function CmoApp({
   const [sendFailed, setSendFailed] = useState(false);
   const [unsent, setUnsent] = useState<string[]>([]);
   const [suggested, setSuggested] = useState<string | null>(null);
+  const composerPictures = useComposerPictures(actions.uploadChatPicture);
+  const picked = composerPictures.picked;
+  const takesPictures =
+    overview.chatPictures === true && actions.uploadChatPicture !== undefined;
   const input = useRef<HTMLTextAreaElement>(null);
   const suggestRow = useRef<HTMLDivElement>(null);
   // A weekly report opened from Results: the chips ask about that report,
@@ -977,7 +991,9 @@ export function CmoApp({
     event.preventDefault();
     const content = draft.trim();
     // Enter waits for the last message like the disabled Send button does.
-    if (!content || sendingNow.current) return;
+    if ((!content && picked.length === 0) || sendingNow.current) return;
+    if (composerPictures.tooMany) return;
+    const pictures = composerPictures.take();
     setChatTarget(null);
     setDraft("");
     setSuggested(null);
@@ -989,6 +1005,14 @@ export function CmoApp({
       fromCuso: false,
       author: name || email,
       content,
+      ...(pictures.length > 0
+        ? {
+            pictures: pictures.map(({ name, preview }) => ({
+              name,
+              url: preview,
+            })),
+          }
+        : {}),
       createdAt: sentAt,
       sending: true,
     });
@@ -997,8 +1021,12 @@ export function CmoApp({
     startSending(async () => {
       // A message that did not send comes back to the box, not lost.
       try {
+        const uploaded =
+          pictures.length > 0 ? await composerPictures.uploadAll(pictures) : [];
         const stored = await actions.sendMessage(
-          content,
+          [content, ...uploaded.map(pictureMarkdown)]
+            .filter(Boolean)
+            .join("\n\n"),
           // On /chat the page beneath is not what the owner is looking at.
           pageContext(chatFull ? "chat" : view),
         );
@@ -1010,9 +1038,12 @@ export function CmoApp({
           );
         }
         setAwaitingReply(stored?.createdAt ?? sentAt);
-      } catch {
+        for (const { preview } of pictures) URL.revokeObjectURL(preview);
+      } catch (error) {
+        composerPictures.putBack(pictures, error);
         if (input.current?.value) {
-          setUnsent((previous) => [...previous, content]);
+          if (content) setUnsent((previous) => [...previous, content]);
+          else setSendFailed(true);
         } else {
           setDraft((current) => current || content);
           setSendFailed(true);
@@ -1653,12 +1684,37 @@ export function CmoApp({
                   </button>
                 </div>
               ) : null}
-              {sendFailed ? (
+              {sendFailed && !composerPictures.error ? (
                 <p className="note" role="alert">
                   Your message didn't send. Try again.
                 </p>
               ) : null}
+              {composerPictures.error ? (
+                <p className="note" role="alert">
+                  {composerPictures.error}
+                </p>
+              ) : null}
+              {composerPictures.tooMany ? (
+                <p className="note" role="alert">
+                  {`You can send up to ${MAX_CHAT_PICTURES} pictures at once. Remove some to send.`}
+                </p>
+              ) : null}
               <form className="composer" onSubmit={send}>
+                <PickedPictures
+                  pictures={picked}
+                  onRemove={(id) => {
+                    composerPictures.remove(id);
+                    input.current?.focus();
+                  }}
+                />
+                {takesPictures ? (
+                  <AddPicturesButton
+                    onAdd={(files) => {
+                      composerPictures.add(files);
+                      input.current?.focus();
+                    }}
+                  />
+                ) : null}
                 <textarea
                   ref={input}
                   rows={1}
@@ -1666,6 +1722,12 @@ export function CmoApp({
                   aria-label={`Message ${AGENT_NAME}`}
                   placeholder={`Ask ${AGENT_NAME} anything, or tell him what to change`}
                   onChange={(event) => setDraft(event.target.value)}
+                  onPaste={(event) => {
+                    const files = [...event.clipboardData.files];
+                    if (!takesPictures || files.length === 0) return;
+                    event.preventDefault();
+                    composerPictures.add(files);
+                  }}
                   onKeyDown={(event) => {
                     if (
                       event.key === "Enter" &&
@@ -1681,7 +1743,11 @@ export function CmoApp({
                     type="submit"
                     className="send"
                     aria-label="Send"
-                    disabled={sending || !draft.trim()}
+                    disabled={
+                      sending ||
+                      composerPictures.tooMany ||
+                      (!draft.trim() && picked.length === 0)
+                    }
                   >
                     <ArrowUp size={16} aria-hidden="true" />
                   </button>
@@ -2122,7 +2188,8 @@ function ChatMessage({
             at={at}
             byEmail={message.byEmail}
           />
-          <p className="txt">{message.content}</p>
+          {message.content ? <p className="txt">{message.content}</p> : null}
+          <MessagePictures pictures={message.pictures} />
           {message.sending ? (
             <p className="note msg-sending" role="status">
               Sending…

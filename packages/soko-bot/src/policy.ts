@@ -185,6 +185,7 @@ export const SOKO_BOT_CAPABILITIES = [
   "read_trend_breakouts",
   "read_trend_post",
   "manage_trend_watchlist",
+  "manage_brand_pictures",
   "list_social_comments",
   "handle_social_comment",
   "read_seo",
@@ -274,6 +275,21 @@ export function isSokoBotCmoTrendWatchlistCapability(
 ): value is (typeof SOKO_BOT_CMO_TREND_WATCHLIST_CAPABILITIES)[number] {
   return (
     SOKO_BOT_CMO_TREND_WATCHLIST_CAPABILITIES as readonly string[]
+  ).includes(value);
+}
+
+/**
+ * Opt-in CMO tool that changes the Project's brand pictures and logo from
+ * chat. Offered only on CMO versions with the `cmo-brand-pictures` skill
+ * (cmo-v43 on).
+ */
+export const SOKO_BOT_CMO_BRAND_PICTURE_CAPABILITIES = [
+  "manage_brand_pictures",
+] as const satisfies readonly SokoBotCapability[];
+
+export function isSokoBotCmoBrandPictureCapability(value: string): boolean {
+  return (
+    SOKO_BOT_CMO_BRAND_PICTURE_CAPABILITIES as readonly string[]
   ).includes(value);
 }
 

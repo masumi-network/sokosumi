@@ -55,6 +55,7 @@ import { findUnpaidCusoHiredBy } from "@/services/cmo-billing.service";
 import {
   CMO_BRAND_MEDIA_FOLDER,
   captureCmoHomepage,
+  isCmoOwnerBrandFile,
 } from "@/services/cmo-brand-media.service";
 import { learnCmoBrandVisual } from "@/services/cmo-brand-visual.service";
 import { CMO_COMMERCIAL_PREFIX } from "@/services/cmo-commercial";
@@ -747,7 +748,7 @@ async function clearCusoRoom(
  * pictures, videos, logo files, index.json and Site/pages.json), so nothing
  * of it shows as research and neither the capture nor the site reading finds
  * a fresh one to skip. The files stay in Files; a new capture saves over them
- * and confirms them again. Only Cuso's top-level folder: one of that name
+ * and confirms them again. Pictures and a logo the owner gave stay. Only Cuso's top-level folder: one of that name
  * deeper down is the owner's.
  */
 async function unlinkCmoSiteCapture(
@@ -770,11 +771,13 @@ async function unlinkCmoSiteCapture(
     select: { id: true, resource: { select: { sourceId: true } } },
   });
   const stale = links
-    .filter(({ resource }) =>
-      driveOwnerOf(resource.sourceId)?.path.startsWith(
-        `${CMO_BRAND_MEDIA_FOLDER}/`,
-      ),
-    )
+    .filter(({ resource }) => {
+      const path = driveOwnerOf(resource.sourceId)?.path;
+      return (
+        path?.startsWith(`${CMO_BRAND_MEDIA_FOLDER}/`) &&
+        !isCmoOwnerBrandFile(path)
+      );
+    })
     .map(({ id }) => id);
   if (stale.length === 0) return;
   await tx.fileProjectLink.deleteMany({ where: { id: { in: stale } } });
