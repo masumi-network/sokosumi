@@ -423,6 +423,12 @@ test("resolves and claims VIP skip-the-waitlist invitations via /api/invite", as
         col_invav: "/assets/patrick-tobler.webp",
       },
     },
+    ...["waitlist", "registered", "vip_invited", "archived"].map((status, index) => ({
+      id: `row-${index}`,
+      version: 1,
+      createdAt: `2026-01-0${index + 2}T00:00:00.000Z`,
+      values: { col_email: `person${index}@startup.io`, col_status: status },
+    })),
   ];
 
   globalThis.fetch = async (url, init = {}) => {
@@ -446,6 +452,8 @@ test("resolves and claims VIP skip-the-waitlist invitations via /api/invite", as
   assert.equal(getRes.body.name, "Alex");
   assert.equal(getRes.body.invitedBy, "Patrick Tobler");
   assert.equal(getRes.body.inviterAvatar, "/assets/patrick-tobler.webp");
+  // Everyone who joined, not only those still waiting.
+  assert.equal(getRes.body.totalWaitlist, 4);
 
   const claimRes = mockRes();
   await inviteHandler({ method: "POST", body: { token: "vip-alex-99" } }, claimRes);

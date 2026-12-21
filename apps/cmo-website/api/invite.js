@@ -11,7 +11,6 @@ const {
   parseJsonBody,
   parseRow,
   queryAllRows,
-  rankWaitlistEntries,
   resetColumnCache,
   soko,
 } = require("./_waitlist-lib");
@@ -61,7 +60,8 @@ module.exports = async function handler(req, res) {
     const cols = await getColumnIds(apiKey, { ensureExtended: true });
     const rawRows = await queryAllRows(apiKey);
     const parsed = rawRows.map((row) => parseRow(row, cols));
-    const { totalWaitlist } = rankWaitlistEntries(parsed);
+    // Everyone who ever joined, not only those still waiting: the invite skips them all.
+    const totalWaitlist = parsed.filter((row) => row.status !== "archived").length;
 
     const invite = parsed.find(
       (row) => row.vipToken && row.vipToken.toLowerCase() === token.toLowerCase(),
