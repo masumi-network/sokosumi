@@ -116,6 +116,12 @@ const NO_TOOL_CALL_FEEDBACK =
 const MAX_COPY_DRAFTS = 4;
 const MAX_PHOTO_TRIES = 2;
 const MAX_RENDERS = 3;
+/**
+ * With no render left, a picture with open p0 craft notes still ships from
+ * this score up. Below it the piece fails and the slot gets its picture the
+ * ordinary way: a headline on an empty page scored 2 and shipped (2026-12-21).
+ */
+const MIN_SHIPPED_CRAFT_SCORE = 5;
 const MIN_STILL_RENDERS_BEFORE_FINALIZE = 2;
 const MAX_CAROUSEL_SLIDES = 10;
 const MAX_STUDIO_POSTERS = 2;
@@ -313,6 +319,8 @@ interface PieceRender {
   mobilePreview: Buffer;
   inspected: boolean;
   claudeReview?: ClaudeCreativeReviewResult | null;
+  /** Its latest score, kept when new words clear the review. */
+  craftScore?: number;
 }
 
 const safePngSchema = z.string().regex(CREATIVE_SAFE_ASSET_NAME);
@@ -557,6 +565,8 @@ async function runWithRenderer(
   let refusal = "";
   const outcome: {
     final: { render: PieceRender; rationale: string; review: string } | null;
+    /** No render is left, and the best one is too weak to publish. */
+    tooWeak?: boolean;
   } = { final: null };
 
   const latest = () => renders.at(-1) ?? null;
@@ -566,8 +576,15 @@ async function runWithRenderer(
   let renderBudgetSpent = false;
   const blockingOf = (render: PieceRender) =>
     blockingFindings(render.frames.flatMap((frame) => frame.findings));
+  const claudeReviewFn =
+    input.reviewCreative === false
+      ? null
+      : (input.reviewCreative ??
+        (!input.renderer ? reviewStillOrCarouselWithClaude : null));
   const claudeP0Of = (render: PieceRender) =>
     (render.claudeReview?.findings ?? []).filter((f) => f.severity === "p0");
+  const tooWeakToShip = (render: PieceRender) =>
+    (render.craftScore ?? MIN_SHIPPED_CRAFT_SCORE) < MIN_SHIPPED_CRAFT_SCORE;
   /** Whether a render can still be finalized, as it is or after new words. */
   const salvageable = (render: PieceRender) => {
     const blocking = blockingOf(render);
@@ -1318,11 +1335,6 @@ async function runWithRenderer(
           );
         }
         last.inspected = true;
-        const claudeReviewFn =
-          input.reviewCreative === false
-            ? null
-            : (input.reviewCreative ??
-              (!input.renderer ? reviewStillOrCarouselWithClaude : null));
         const CLAUDE_REVIEW_HOLD_USD = 0.025;
         if (
           claudeReviewFn &&
@@ -1367,6 +1379,7 @@ async function runWithRenderer(
               Math.round(performance.now() - started),
             );
             last.claudeReview = claudeVerdict;
+            last.craftScore = claudeVerdict.craftScore;
           } catch {
             ledger.settle(
               claudeHold,
@@ -1465,6 +1478,21 @@ async function runWithRenderer(
           return fail(
             `Claude Creative Director flagged p0 craft issues on ${chosen.name} (score ${chosen.claudeReview?.craftScore ?? "?"}/10). Elevate the design on your next render before finalizing: ${notes}`,
           );
+        }
+        if (tooWeakToShip(chosen)) {
+          const better = renders.find(
+            (render) =>
+              render.inspected &&
+              blockingOf(render).length === 0 &&
+              !tooWeakToShip(render),
+          );
+          if (better) {
+            return fail(
+              `${chosen.name} is too weak to publish. Finalize ${better.name}.`,
+            );
+          }
+          outcome.tooWeak = true;
+          return fail("Every render is too weak to publish.");
         }
         outcome.final = { render: chosen, rationale, review };
         lastFeedback = JSON.stringify({ chosen: name });
@@ -1791,7 +1819,7 @@ async function runWithRenderer(
         : modelRequest.providerOptions,
     stopWhen: [
       isStepCount(MAX_AGENT_STEPS),
-      () => Boolean(outcome.final),
+      () => Boolean(outcome.final) || outcome.tooWeak === true,
       () => copyExhausted() && copyBlocked(),
       deadEnd,
     ],
@@ -1843,7 +1871,9 @@ async function runWithRenderer(
     },
     onStepEnd: (stepResult) => {
       const invalid = stepResult.toolCalls.find((call) => call.invalid);
-      if (invalid) fail(`${invalid.toolName}: ${String(invalid.error)}`);
+      // The error quotes the whole answer first and says what is wrong last.
+      if (invalid)
+        fail(`${invalid.toolName}: ${String(invalid.error).slice(-300)}`);
       timeline.push(
         `${stepResult.toolCalls.map((call) => call.toolName).join("+") || "text"} ${Math.round((performance.now() - stepStartedAt) / 1000)}s${refusal ? `: ${refusal.slice(0, 160)}` : ""}`,
       );
@@ -1884,23 +1914,31 @@ async function runWithRenderer(
     };
   };
 
-  const pickSalvageRender = (): PieceRender | null => {
-    const candidates = renders.filter(
-      (render) =>
-        render.inspected &&
-        blockingOf(render).length === 0 &&
-        claudeP0Of(render).length === 0 &&
-        !(render.claudeReview && !render.claudeReview.pass),
+  /**
+   * The best render nobody has to look at again: audited with the current
+   * words and, when there is a reviewer, reviewed with them too.
+   */
+  const pickSalvageRender = async (): Promise<PieceRender | null> => {
+    if (!copy || copyBlocked()) return null;
+    const clean: PieceRender[] = [];
+    for (const render of renders) {
+      if (
+        !render.inspected ||
+        (claudeReviewFn && !render.claudeReview) ||
+        claudeP0Of(render).length > 0 ||
+        tooWeakToShip(render)
+      )
+        continue;
+      const findings = await auditFrames(render.frames);
+      render.frames.forEach((frame, index) => {
+        frame.findings = findings[index]!;
+      });
+      if (blockingOf(render).length === 0) clean.push(render);
+    }
+    const passed = clean.filter(
+      (render) => !render.claudeReview || render.claudeReview.pass,
     );
-    const pool =
-      candidates.length > 0
-        ? candidates
-        : renders.filter(
-            (render) =>
-              render.inspected &&
-              blockingOf(render).length === 0 &&
-              claudeP0Of(render).length === 0,
-          );
+    const pool = passed.length > 0 ? passed : clean;
     if (pool.length === 0) return null;
     return pool.reduce((best, candidate) =>
       (candidate.claudeReview?.craftScore ?? 7) >=
@@ -1941,10 +1979,12 @@ async function runWithRenderer(
         lastFeedback = NO_TOOL_CALL_FEEDBACK;
       }
     }
+    if (!outcome.final && !outcome.tooWeak)
+      throw new Error("Piece harness stopped without a finalized piece.");
   } catch (error) {
     settleOpenHold();
     // Out of time, out of budget or cut off: a clean picture is still a picture.
-    const salvaged = copy && !copyBlocked() ? pickSalvageRender() : null;
+    const salvaged = await pickSalvageRender();
     if (salvaged) {
       outcome.final = {
         render: salvaged,
@@ -1971,7 +2011,9 @@ async function runWithRenderer(
   const final = outcome.final;
   if (!final || !copy) {
     throw new CreativeHarnessRunError(
-      "Piece harness stopped without a finalized piece.",
+      outcome.tooWeak
+        ? "Every render was too weak to publish."
+        : "Piece harness stopped without a finalized piece.",
       ledger.settledUsd(),
       { diagnostics: runDiagnostics() },
     );

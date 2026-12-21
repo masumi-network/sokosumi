@@ -8006,6 +8006,57 @@ describe("a cmo-v11 picture", () => {
         envSpy.mockRestore();
       }
     });
+
+    it.each([
+      [430_000, 1],
+      [450_000, 0],
+    ])("starts a picture %i ms into a 740 s sync: %i", async (age, started) => {
+      const envMod = await import("@/config/env");
+      const envSpy = vi.spyOn(envMod, "getEnv").mockReturnValue({
+        ...envMod.getEnv(),
+        CMO_CREATIVE_HARNESS_ENABLED: true,
+        CMO_CREATIVE_HARNESS_MAX_PER_MONTH: 12,
+        CMO_CREATIVE_RENDER_SNAPSHOT_ID: "snap_creative_v1",
+      });
+      try {
+        const nextHarness: CmoMediaPiece = {
+          id: "h-aged-1",
+          channel: "x",
+          format: "image",
+          status: "draft",
+          title: "Aged flagship",
+          visual: "Clean diagram",
+          socialPostId: "post-aged-1",
+          date: "2026-12-14",
+          media: [],
+        };
+        jobCount.mockResolvedValue(0);
+        jobFindMany.mockResolvedValueOnce([]);
+
+        await advanceCmoMedia(
+          {
+            cuso: {
+              sokoBotId: "bot-1",
+              projectId: "project-1",
+              workspaceId: "ws-1",
+              businessName: "Acme",
+            },
+            versionId: "v-aged",
+            connected: new Set(["x"]),
+            picksPictures: true,
+            harnessChain: {
+              startedAtMs: Date.now() - age,
+              lambdaBudgetMs: 740_000,
+            },
+          },
+          [nextHarness],
+        );
+
+        expect(createCreativeHarnessJob).toHaveBeenCalledTimes(started);
+      } finally {
+        envSpy.mockRestore();
+      }
+    });
   });
 
   describe("isCmoMediaJobLive for SUBMISSION_UNCERTAIN", () => {

@@ -1381,6 +1381,128 @@ describe("cmo-piece-harness.service", () => {
     ).rejects.toThrow("stopped without a finalized piece");
   });
 
+  it.each([
+    ["fails when every render is too weak", [2, 3, 2], null],
+    ["ships the better render instead of a weak one", [2, 6, 2], "b.png"],
+  ])("%s to publish", async (_name, scores, shipped) => {
+    const frame = await makeFrame("#0b0f19");
+    const reviewCreative = vi.fn();
+    for (const craftScore of scores) {
+      reviewCreative.mockResolvedValueOnce({
+        pass: false,
+        craftScore,
+        summary: "Mostly empty page.",
+        findings: [
+          {
+            severity: "p0" as const,
+            category: "composition",
+            detail: "The page is empty below the headline.",
+            fix: "Show the product.",
+          },
+        ],
+        costUsd: 0.005,
+        modelId: "anthropic/claude-sonnet-5",
+      });
+    }
+    const finalize = (render: string) =>
+      toolCall("finalize_piece", {
+        render,
+        rationale: "Strongest option",
+        review: "Good enough",
+      });
+    script([
+      toolCall("draft_copy", {
+        caption: "Creators sold 130,000 NFTs.",
+        headline: "130,000 NFTs",
+      }),
+      ...["a.png", "b.png", "c.png"].flatMap((name) => [
+        toolCall("render_html", {
+          name,
+          archetype: "metric_data_poster",
+          html: `<div>${name}</div>`,
+          review: name,
+        }),
+        toolCall("inspect_visual", { render: name }),
+      ]),
+      finalize("c.png"),
+      finalize("b.png"),
+    ]);
+    const run = runPieceHarness({
+      mode: "still",
+      brief: "NFT sales",
+      channel: "x",
+      width: WIDTH,
+      height: HEIGHT,
+      verifiedFacts: FACTS,
+      allowPhoto: false,
+      renderer: renderer({
+        render: vi.fn().mockResolvedValue(rendered(frame, "130,000 NFTs")),
+      }),
+      reviewCreative,
+    });
+    if (shipped === null) {
+      await expect(run).rejects.toThrow("too weak to publish");
+    } else {
+      expect((await run).frames[0]?.html).toContain(shipped);
+    }
+  });
+
+  it("never delivers a refused picture when new words cleared its review", async () => {
+    const frame = await makeFrame("#0b0f19");
+    const verdict = (name: string) => ({
+      pass: false,
+      craftScore: 6,
+      summary: name,
+      findings: [
+        {
+          severity: "p0" as const,
+          category: "composition",
+          detail: "Invented product screen.",
+          fix: "Show the real one.",
+        },
+      ],
+      costUsd: 0.005,
+      modelId: "anthropic/claude-sonnet-5",
+    });
+    script([
+      toolCall("draft_copy", {
+        caption: "Creators sold 130,000 NFTs.",
+        headline: "130,000 NFTs",
+      }),
+      ...["a.png", "b.png"].flatMap((name) => [
+        toolCall("render_html", {
+          name,
+          archetype: "metric_data_poster",
+          html: `<div>${name}</div>`,
+          review: name,
+        }),
+        toolCall("inspect_visual", { render: name }),
+      ]),
+      toolCall("draft_copy", {
+        caption: "Creators sold 130,000 NFTs without code.",
+        headline: "130,000 NFTs",
+      }),
+    ]);
+    await expect(
+      runPieceHarness({
+        mode: "still",
+        brief: "NFT sales",
+        channel: "x",
+        width: WIDTH,
+        height: HEIGHT,
+        verifiedFacts: FACTS,
+        allowPhoto: false,
+        renderer: renderer({
+          render: vi.fn().mockResolvedValue(rendered(frame, "130,000 NFTs")),
+        }),
+        reviewCreative: vi
+          .fn()
+          .mockResolvedValueOnce(verdict("a"))
+          .mockResolvedValueOnce(verdict("b")),
+      }),
+    ).rejects.toThrow();
+  });
+
   it("treats seedCopy as optionalRoughSeedNotes and re-requires inspect_visual after copy changes", async () => {
     const frame = await makeFrame("#0b0f19");
     const render = vi.fn().mockResolvedValue(rendered(frame, "130,000 NFTs"));
