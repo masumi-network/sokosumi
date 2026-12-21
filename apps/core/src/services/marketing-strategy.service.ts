@@ -54,7 +54,7 @@ import {
 } from "@/helpers/error";
 import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
 import { jsonInput } from "@/helpers/prisma-json";
-import { answerNote, changesAfterPlanAnswer } from "@/helpers/question-answers";
+import { changesAfterPlanAnswer } from "@/helpers/question-answers";
 import { parseSocialPostMedia } from "@/helpers/social-post-media";
 import { organizationRoleInWorkspace } from "@/helpers/soko-bot-management";
 import {
@@ -2719,7 +2719,7 @@ export async function answerMarketingStrategyQuestion(input: {
     if (!previous) {
       throw notFound("That question is not in the strategy");
     }
-    const note = answerNote(input.answer, input.note);
+    const note = input.note?.trim() || undefined;
     return tx.marketingStrategy.update({
       where: { id: version.id },
       data: {

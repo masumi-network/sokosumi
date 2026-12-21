@@ -21,7 +21,7 @@ import {
 } from "@sokosumi/soko-bot";
 import { conflict, notFound, unprocessableEntity } from "@/helpers/error";
 import { jsonInput } from "@/helpers/prisma-json";
-import { keepAskedQuestions } from "@/helpers/question-answers";
+import { changesPlan, keepAskedQuestions } from "@/helpers/question-answers";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
 import type { SaveStudioBrandCopy } from "@/schemas/studio-brand-kit.schema";
@@ -353,8 +353,8 @@ function rewrittenSections(
 }
 
 /**
- * A no waits for its section to be rewritten (by Cuso or a member); Core
- * alone keeps the flag, so whatever a save sends for it is ignored.
+ * A no or a note waits for its section to be rewritten (by Cuso or a member);
+ * Core alone keeps the flag, so whatever a save sends for it is ignored.
  */
 function withCorrections(
   questions: CmoBrandQuestion[],
@@ -362,7 +362,7 @@ function withCorrections(
   rewritten: ReadonlySet<CmoBrandSectionKey>,
 ): CmoBrandQuestion[] {
   return questions.map(({ corrected: _sent, ...question }) => {
-    if (question.answer !== "no") return question;
+    if (!changesPlan(question)) return question;
     const waiting =
       stored.find((candidate) => candidate.id === question.id)?.corrected ===
       false;
@@ -382,11 +382,13 @@ const BRAND_FIX_NOTE_MAX = 2_000;
 /**
  * The owner says one section is wrong: the fix waits on that section until
  * Cuso (or a member) rewrites its answer. A second fix before then adds to
- * the first. The other sections are not touched.
+ * the first. The other sections are not touched. A fix that comes from an
+ * answer (`onQuestion`) never refuses it for room: the question itself still
+ * carries the words, so only the time moves.
  */
 export async function requestBrandBrainFix(
   projectId: string,
-  input: { section: CmoBrandSectionKey; note: string },
+  input: { section: CmoBrandSectionKey; note: string; onQuestion?: boolean },
   db?: Prisma.TransactionClient,
 ): Promise<BrandBrain> {
   const write = async (tx: Prisma.TransactionClient) => {
@@ -402,7 +404,11 @@ export async function requestBrandBrainFix(
       openQuestions: [],
     };
     const open = section.fix && !section.fix.fixed ? section.fix.note : null;
-    const note = open ? `${open} ${input.note}` : input.note;
+    const joined = open ? `${open} ${input.note}` : input.note;
+    const note =
+      open && input.onQuestion && joined.length > BRAND_FIX_NOTE_MAX
+        ? open
+        : joined;
     // Cut to fit, the newest correction would be lost while the owner reads
     // that it was taken.
     if (note.length > BRAND_FIX_NOTE_MAX)
@@ -480,10 +486,10 @@ export function brandBrainOpenFixes(
   });
 }
 
-/** The answers whose sections still say what the owner said is not true. */
+/** The nos and notes whose sections do not say them yet. */
 export function brandBrainCorrections(brain: BrandBrain): CmoBrandQuestion[] {
   return brain.questions.filter(
-    (question) => question.answer === "no" && question.corrected === false,
+    (question) => changesPlan(question) && question.corrected === false,
   );
 }
 
@@ -555,15 +561,22 @@ export async function answerBrandBrainQuestion(
     if (!brain || !question) {
       throw notFound("That question is not in the Brand Brain");
     }
-    const { corrected: _earlier, note: _previousNote, ...asked } = question;
+    const { corrected: earlierFlag, note: _previousNote, ...asked } = question;
     const note = input.note?.trim();
     const answered: CmoBrandQuestion = {
       ...asked,
       answer: input.answer,
       // Any answer may carry the owner's details, not only a no.
       ...(note ? { note } : {}),
-      // A no stays open until its section says what is true instead.
-      ...(input.answer === "no" ? { corrected: false } : {}),
+      // A no or a note stays open until its section says it.
+      ...(changesPlan({ answer: input.answer, note })
+        ? {
+            corrected:
+              earlierFlag === true &&
+              question.answer === input.answer &&
+              question.note === (note || undefined),
+          }
+        : {}),
     };
     const earlier = [
       question.statement,

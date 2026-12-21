@@ -237,19 +237,19 @@ export const cmoBrandQuestionSchema = z.object({
   section: z.enum(CMO_BRAND_SECTION_KEYS),
   answer: z.enum(CMO_BRAND_ANSWERS).optional(),
   /**
-   * The owner's own words: after a no, what is true instead; on a Brand Brain
-   * question, details to any answer.
+   * The owner's own words: after a no, what is true instead; otherwise what
+   * they added to their answer.
    */
   note: shortText.optional(),
   /**
-   * Set by Core on a no: false until the section is rewritten to match it,
-   * then true. Anything a save sends here is ignored.
+   * Set by Core on a no or a note: false until the section is rewritten to
+   * match it, then true. Anything a save sends here is ignored.
    */
   corrected: z.boolean().optional(),
 });
 export type CmoBrandQuestion = z.infer<typeof cmoBrandQuestionSchema>;
 
-/** A yes/no check of one plan assumption, answered after the plan; a no changes it. */
+/** A yes/no check of one plan assumption, answered after the plan; a no or a note changes it. */
 export const cmoPlanQuestionSchema = cmoBrandQuestionSchema.omit({
   section: true,
   corrected: true,

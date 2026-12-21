@@ -75,18 +75,19 @@ export function keepAskedQuestions<
   return [...answered, ...fresh].slice(0, Math.max(max, answered.length));
 }
 
-/** Only a no carries a note: what is true instead. */
-export function answerNote(
-  answer: CmoBrandAnswer,
-  note: string | undefined,
-): string | undefined {
-  return answer === "no" ? note?.trim() || undefined : undefined;
+/** An answer Cuso has to act on: a no, or any answer the owner added to. */
+export function changesPlan(
+  question: Pick<AnswerableQuestion, "answer" | "note">,
+): boolean {
+  return Boolean(
+    question.answer && (question.answer === "no" || question.note),
+  );
 }
 
 /**
- * A new or changed no means Cuso has not fitted this answer yet. Clear the
- * revision notes so the plan UI asks for Update plan again: `planUnfitted`
- * treats a non-empty changes list as already fitted.
+ * A new or changed no or note means Cuso has not fitted this answer yet.
+ * Clear the revision notes so the plan UI asks for Update plan again:
+ * `planUnfitted` treats a non-empty changes list as already fitted.
  */
 export function changesAfterPlanAnswer(input: {
   changes: readonly string[] | undefined;
@@ -96,7 +97,8 @@ export function changesAfterPlanAnswer(input: {
 }): string[] {
   const changes = [...(input.changes ?? [])];
   const reopensFit =
-    input.answer === "no" &&
-    (input.previous?.answer !== "no" || input.previous?.note !== input.note);
+    changesPlan(input) &&
+    (input.previous?.answer !== input.answer ||
+      input.previous?.note !== input.note);
   return reopensFit ? [] : changes;
 }
