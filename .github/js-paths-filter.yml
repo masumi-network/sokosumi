@@ -73,6 +73,9 @@ cmo-plugin:
 # These are positive lists, so `every` needs one pattern each — a file
 # matches the filter when it matches any of the patterns. See the
 # `predicate-quantifier` note in ci.yml.
+e2e:
+  - "{apps/web/e2e/**}"
+
 local-env:
   - "{scripts/local-env/**,apps/web/.env.example,apps/core/.env.example,package.json,vitest.config.ts}"
 

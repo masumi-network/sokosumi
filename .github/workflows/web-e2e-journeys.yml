@@ -1,0 +1,146 @@
+name: Web journeys
+
+# The Playwright stack, shared by the nightly (web-e2e.yml, every journey in
+# four shards) and CI (ci.yml, only the journeys a pull request changed).
+# It reads no secrets, so it is safe on fork pull requests.
+on:
+  workflow_call:
+    inputs:
+      shards:
+        description: JSON list of shard numbers
+        type: string
+        default: "[1]"
+      changed-only:
+        description: Run only journeys changed since the merge commit's base parent
+        type: boolean
+        default: false
+      advisory:
+        description: Keep the calling workflow green when a journey fails
+        type: boolean
+        default: false
+      timeout-minutes:
+        type: number
+        default: 30
+
+permissions:
+  contents: read
+
+jobs:
+  playwright:
+    name: Web journeys (advisory) ${{ matrix.shard }}/${{ strategy.job-total }}
+    runs-on: ubuntu-latest
+    container: mcr.microsoft.com/playwright:v1.66.1-noble
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    continue-on-error: ${{ inputs.advisory }}
+    # One worker per job: journeys share a stack. Shards give each its own.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(inputs.shards) }}
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: user
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: soko_e2e
+        options: >-
+          --health-cmd "pg_isready -U user -d soko_e2e"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+      redis:
+        image: redis:7-alpine
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DATABASE_URL: postgresql://user:password@postgres:5432/soko_e2e
+      DATABASE_URL_UNPOOLED: postgresql://user:password@postgres:5432/soko_e2e
+      DATABASE_SCHEMA_SHARED: shared
+      DATABASE_SCHEMA_MAINNET: mainnet
+      DATABASE_SCHEMA_PREPROD: preprod
+      REDIS_URL: redis://redis:6379
+      WEB_APP_BASE_URL: http://localhost:3000
+      E2E_BASE_URL: http://localhost:3000
+      CORE_APP_BASE_URL: http://localhost:8787
+      NEXT_PUBLIC_CORE_APP_BASE_URL: http://localhost:8787
+      BETTER_AUTH_URL: http://localhost:8787
+      # Local on-disk Vercel Blob stand-in shared between Core and Playwright.
+      # No real Blob token or remote store is used.
+      # A fixed path: GitHub rejects the `runner` context in job-level env.
+      EVAL_LOCAL_BLOB_DIR: /tmp/soko-e2e-blob
+      BLOB_READ_WRITE_TOKEN: vercel_blob_rw_local-evals-stand-in_e2e_placeholder
+      # Keeps the PR run inside its 10-minute cap: setup and builds take ~4.
+      CHANGED_JOURNEYS_CAP: 5
+      # Sign-up journeys meet a Soko Bot that answers without a model.
+      SOKO_BOT_ENABLED: "true"
+      SOKO_BOT_RUNTIME_ADAPTER: in-memory
+      # Turns on setup's connect step. Nothing is connected, so nothing calls Composio.
+      COMPOSIO_API_KEY: ak_e2e_placeholder
+    steps:
+      - name: Start timer
+        run: echo "START=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v7
+        with:
+          # A pull request checks out a synthetic merge. Its first parent is the base.
+          fetch-depth: ${{ inputs.changed-only && 2 || 1 }}
+      - uses: ./.github/actions/setup
+      # Playwright's --only-changed takes spec files changed since the base
+      # and specs importing a changed helper. Over the cap (a fixtures.ts
+      # change reaches nearly all of them) only changed spec files run;
+      # still over it, nothing runs and the nightly covers them.
+      - name: Select changed journeys
+        id: select
+        if: inputs.changed-only
+        working-directory: apps/web
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          base=$(git rev-parse HEAD^1)
+          files=$(pnpm exec playwright test --list --reporter=json --only-changed="$base" |
+            node -e 'const r = JSON.parse(require("fs").readFileSync(0, "utf8")); console.log([...new Set(r.suites.map((s) => "e2e/" + s.file))].join("\n"))')
+          count=$(printf '%s' "$files" | grep -c . || true)
+          if [ "$count" -gt "$CHANGED_JOURNEYS_CAP" ]; then
+            echo "$count journeys import changed files; running only changed spec files." >> "$GITHUB_STEP_SUMMARY"
+            files=$(git diff --name-only --diff-filter=AMR "$base" -- e2e/ | grep '\.spec\.ts$' | sed 's|^apps/web/||' || true)
+            count=$(printf '%s' "$files" | grep -c . || true)
+          fi
+          if [ "$count" -gt "$CHANGED_JOURNEYS_CAP" ]; then
+            echo "$count changed spec files exceed the cap of $CHANGED_JOURNEYS_CAP; the nightly runs them." >> "$GITHUB_STEP_SUMMARY"
+            files=
+          fi
+          printf 'Changed journeys:\n%s\n' "${files:-none}" >> "$GITHUB_STEP_SUMMARY"
+          echo "files=$(printf '%s' "$files" | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
+      - name: Prepare disposable stack
+        if: ${{ !inputs.changed-only || steps.select.outputs.files != '' }}
+        run: |
+          grep -v '^#' .github/ci-build.env >> "$GITHUB_ENV"
+          pnpm exec turbo run prisma:generate --filter=@sokosumi/database
+          pnpm --filter @sokosumi/database prisma:apply-baselines "$DATABASE_URL"
+      - name: Build Web and Core
+        if: ${{ !inputs.changed-only || steps.select.outputs.files != '' }}
+        run: pnpm exec turbo run build --filter=web --filter=@sokosumi/core --env-mode=loose
+      - name: Build Image Studio for next start
+        if: ${{ !inputs.changed-only || steps.select.outputs.files != '' }}
+        working-directory: apps/web/agents/image-studio
+        run: node ../../node_modules/eve/bin/eve.js build --skip-sandbox-prewarm
+      - name: Run Playwright Test
+        id: playwright
+        if: ${{ !inputs.changed-only || steps.select.outputs.files != '' }}
+        run: |
+          mkdir -p "$EVAL_LOCAL_BLOB_DIR"
+          NODE_OPTIONS="--import=$GITHUB_WORKSPACE/apps/core/scripts/e2e-local-blob.mjs" \
+            PORT=8787 pnpm --filter @sokosumi/core start &
+          NODE_OPTIONS="--import=$GITHUB_WORKSPACE/apps/core/scripts/e2e-local-blob.mjs" \
+            pnpm --filter web start &
+          curl -fsS --retry 30 --retry-connrefused --retry-delay 1 "$CORE_APP_BASE_URL/auth/get-session" >/dev/null
+          curl -fsS --retry 30 --retry-connrefused --retry-delay 1 "$E2E_BASE_URL/signin" >/dev/null
+          pnpm --filter web exec playwright test --shard=${{ matrix.shard }}/${{ strategy.job-total }} ${{ steps.select.outputs.files }}
+      - name: Upload Playwright report and traces
+        if: ${{ !cancelled() && (failure() || steps.playwright.outputs.unstable == 'true') }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: web-e2e-report-${{ matrix.shard }}
+          path: apps/web/e2e/results/
+          retention-days: 7
+      - name: Report elapsed time
+        if: always()
+        run: echo "Web journeys ${{ matrix.shard }} — ${{ job.status }} in $(($(date +%s) - START))s from first step" >> "$GITHUB_STEP_SUMMARY"
