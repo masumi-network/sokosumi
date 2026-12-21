@@ -352,18 +352,24 @@ describe("CheckoutStep", () => {
 
   it("includes the /pricing feature bullets inside each plan card", async () => {
     await render();
-    expect(cards()[0]).toContain("Google Search Ads setup and weekly tuning");
-    expect(cards()[0]).toContain(
-      "Weekly SEO, GEO & AEO audits and Monday check-ins",
-    );
+    expect(cards()[0]).toContain("1 commercial video / week");
+    expect(cards()[0]).toContain("10 short videos / week");
     expect(cards()[1]).toContain("Everything in Starter");
-    expect(cards()[1]).toContain(
-      "Full approval control: edit, pause, or undo any post",
-    );
+    expect(cards()[1]).toContain("2 commercial videos / week");
     expect(cards()[2]).toContain("Everything in Growth");
     expect(cards()[2]).toContain(
       "Direct onboarding call with the founding team",
     );
+  });
+
+  it("shows Alexa-In-The-Loop on every plan, as the pricing page does", async () => {
+    await render();
+    for (const card of cards()) {
+      expect(card).toContain("Alexa-In-The-Loop");
+      expect(card).toContain(
+        "Our CMO reviews every post before it goes live. Free for now.",
+      );
+    }
   });
 
   it("omits the per-piece credits breakdown footnote", async () => {

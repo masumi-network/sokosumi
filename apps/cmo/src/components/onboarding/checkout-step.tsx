@@ -56,37 +56,59 @@ const PLAN_FRAMES: Record<string, string> = {
   scale: "Everything included",
 };
 
-/** Short tier summaries and feature lists aligned with www.cmo.xyz/pricing. */
+/**
+ * Tier summaries and feature lists, word for word from www.cmo.xyz/pricing
+ * (apps/cmo-website/public/pricing/index.html): change both together.
+ */
 const PLAN_DESCRIPTIONS: Record<string, string> = {
-  starter: "Consistent daily marketing across social, search ads, and SEO.",
-  growth: "Higher cadence with 2.5x AI credits for short videos and ad tests.",
+  starter: "Full CMO stack included, sized for steady weekly volume.",
+  growth:
+    "Higher posting cadence with 2.5x monthly AI credits and more videos.",
   scale:
     "Maximum monthly output for teams pushing video, social, and search daily.",
 };
 
 const PLAN_FEATURES: Record<string, readonly string[]> = {
   starter: [
-    "X, LinkedIn, Instagram, Facebook, TikTok & YouTube Shorts",
-    "Google Search Ads setup and weekly tuning",
-    "Meta Ad competitor tracking",
-    "Weekly SEO, GEO & AEO audits and Monday check-ins",
-    "Connect your own agent via MCP",
+    "1 commercial video / week",
+    "10 short videos / week",
+    "All 6 social networks, Google & Meta Ads, weekly SEO/GEO/AEO audits",
+    "Brand Brain, Competitor & Trend Radar, weekly reviews, comment replies",
+    "Edit, pause, or undo any post, any time + MCP agent access",
   ],
   growth: [
     "Everything in Starter",
-    "25,000 AI credits for images, carousels, and short videos",
-    "More weekly ad creative variants across Google and Meta",
-    "Faster creative iteration from weekly performance",
-    "Full approval control: edit, pause, or undo any post",
+    "2.5x monthly AI credits (25,000 / mo)",
+    "2 commercial videos / week",
+    "16 short videos / week",
+    "More credit headroom for daily reactions, videos & on-demand creative studio",
   ],
   scale: [
     "Everything in Growth",
-    "Full 528 posts/mo volume across all 6 networks",
-    "50,000 AI credits for talking videos, reels, and campaigns",
-    "Continuous competitor creative & search benchmarking",
+    "5x monthly AI credits (50,000 / mo)",
+    "3 commercial videos / week",
+    "28 short videos / week",
     "Direct onboarding call with the founding team",
   ],
 };
+
+/** The pricing page's bonus on every plan: Alexa reviews each post. */
+function AlexaBonus() {
+  return (
+    <span className="ob-plan-bonus">
+      <img src="/images/alexa.jpg" alt="" width={36} height={36} />
+      <span>
+        <span className="ob-plan-bonus-name">
+          <strong>Alexa-In-The-Loop</strong>
+          <span className="ob-plan-bonus-tag">Bonus</span>
+        </span>
+        <span className="ob-plan-bonus-text">
+          Our CMO reviews every post before it goes live. Free for now.
+        </span>
+      </span>
+    </span>
+  );
+}
 
 /** A plan's monthly credits, in plain words. */
 function creditsLine(credits: number): string {
@@ -459,9 +481,7 @@ export function CheckoutStep({
             {yearly && !(vipFreeMonth && interval === "year") ? (
               <span className="ob-yearly-note">
                 <Gift size={14} aria-hidden="true" />
-                <span>
-                  <span className="ob-save">{yearly}</span> with yearly billing
-                </span>
+                <span className="ob-save">{yearly}</span> with yearly billing
               </span>
             ) : null}
           </div>
@@ -628,6 +648,7 @@ export function CheckoutStep({
                       </span>
                     ) : null}
                   </span>
+                  <AlexaBonus />
                 </button>
               );
             })}

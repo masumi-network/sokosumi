@@ -2067,15 +2067,71 @@ label.ob-google-row {
 
 /* The yearly saving as a count pill: ink with inverted text.
    Replaced by a plain caption so the billing buttons stay equal in size. */
+/* One line of text with the gift inline, so a wrap keeps the gift beside its words. */
 .ob-yearly-note {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 6px;
+  display: block;
   grid-column: 1 / -1;
+  justify-self: center;
+  width: max-content;
+  max-width: calc(100vw - 32px);
   color: var(--muted);
   font-size: 0.8125rem;
   text-align: center;
+  text-wrap: balance;
+}
+
+.ob-yearly-note > svg {
+  display: inline-block;
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+
+/* Alexa-In-The-Loop, the pricing page's bonus, at the foot of every plan. */
+.ob-checkout .ob-plan-option {
+  display: flex;
+  flex-direction: column;
+}
+
+.ob-plan-bonus {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  font-size: 0.8125rem;
+}
+
+.ob-plan-bonus img {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.ob-plan-bonus-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ob-plan-bonus-tag {
+  padding: 2px 5px;
+  border-radius: var(--radius-mark);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.ob-plan-bonus-text {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  line-height: 1.35;
 }
 
 /* Lightweight VIP/referral offer note above the billing toggle (no outer capsule). */
@@ -2646,24 +2702,26 @@ label.ob-google-row {
   position: relative;
   flex: none;
   appearance: none;
-  width: 32px;
-  height: 18px;
+  width: 40px;
+  height: 22px;
   margin: 0;
   border: 1px solid var(--field-line);
   border-radius: var(--radius);
-  background: var(--card);
+  background: var(--border);
   cursor: pointer;
 }
 
+/* A round knob that slides: the shape everyone reads as a switch. */
 .auto-switch input::after {
   content: "";
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 12px;
-  height: 12px;
-  border-radius: var(--radius-mark);
-  background: var(--muted);
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--background);
+  box-shadow: inset 0 0 0 1px var(--field-line);
 }
 
 .auto-switch input:checked {
@@ -2672,8 +2730,7 @@ label.ob-google-row {
 }
 
 .auto-switch input:checked::after {
-  background: var(--background);
-  translate: 14px 0;
+  translate: 18px 0;
 }
 
 .auto-switch input:hover:not(:disabled) {

@@ -25,11 +25,14 @@ export function WeekStrip({
   entries,
   today,
   openEntry,
+  isMade = () => true,
   generatingStage = null,
 }: {
   entries: Entry[];
   today: string;
   openEntry: (entryId: string) => void;
+  /** Whether a post is made and can open; one still being made cannot. */
+  isMade?: (entry: Entry) => boolean;
   generatingStage?: LiveMonthStage | null;
 }) {
   // Today stands open from the start; its date or the close button folds it.
@@ -112,6 +115,7 @@ export function WeekStrip({
                         key={entry.id}
                         entry={entry}
                         openEntry={openEntry}
+                        made={isMade(entry)}
                         // A short window shows two a day; the third gives way.
                         extra={index === SHORT_SHOWS}
                       />
@@ -187,7 +191,11 @@ export function WeekStrip({
           <ul className="week-panel-posts">
             {shownPosts.map((entry) => (
               <li key={entry.id}>
-                <WeekPost entry={entry} openEntry={openEntry} />
+                <WeekPost
+                  entry={entry}
+                  openEntry={openEntry}
+                  made={isMade(entry)}
+                />
               </li>
             ))}
           </ul>
@@ -197,22 +205,29 @@ export function WeekStrip({
   );
 }
 
-/** One post of the week: its network mark, its time, its title. Opens it. */
+/**
+ * One post of the week: its network mark, its time, its title. Opens it once
+ * it is made; until then it is shown but cannot be opened, as on the Calendar.
+ */
 function WeekPost({
   entry,
   openEntry,
+  made,
   extra = false,
 }: {
   entry: Entry;
   openEntry: (entryId: string) => void;
+  made: boolean;
   extra?: boolean;
 }) {
   return (
     <button
       type="button"
       className={`week-post net-${channelTone(entry.channel)}${extra ? " week-post-extra" : ""}`}
+      disabled={!made}
+      title={made ? undefined : "Being made"}
       onClick={() => openEntry(entry.id)}
-      aria-label={`${channelLabel(entry.channel)} ${formatName(entry.channel, entry.format)}${entry.time ? ` at ${entry.time}` : ""}${entry.status === "published" ? ", out" : ""}: ${entry.title}`}
+      aria-label={`${channelLabel(entry.channel)} ${formatName(entry.channel, entry.format)}${entry.time ? ` at ${entry.time}` : ""}${entry.status === "published" ? ", out" : ""}${made ? "" : ", being made"}: ${entry.title}`}
     >
       <ChannelIcon channel={entry.channel} size={12} />
       {entry.time ? <span className="num">{entry.time}</span> : null}

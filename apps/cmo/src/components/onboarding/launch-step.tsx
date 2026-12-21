@@ -373,7 +373,7 @@ export function LaunchStep({
         term: "Parked for later",
         value:
           parkedCount > 0
-            ? `${parkedCount} ${parkedCount === 1 ? "post" : "posts"} (no credits spent until connected)`
+            ? `${parkedCount} ${parkedCount === 1 ? "post" : "posts"}`
             : "",
       },
       {
@@ -557,35 +557,33 @@ export function LaunchStep({
                               ? `At least ${plannedCount} posts a month · generates right away`
                               : `${plannedCount} ${plannedCount === 1 ? "post" : "posts"} · generates right away`
                           : plannedCount === 0
-                            ? "Paused until connected (no credits spent)"
+                            ? "Paused until connected"
                             : floor
-                              ? `At least ${plannedCount} posts paused until connected (no credits spent)`
-                              : `${plannedCount} ${plannedCount === 1 ? "post" : "posts"} paused until connected (no credits spent)`}
+                              ? `At least ${plannedCount} posts paused until connected`
+                              : `${plannedCount} ${plannedCount === 1 ? "post" : "posts"} paused until connected`}
                     </p>
                   </div>
                   {isSocialProvider(key) && setChannelMode ? (
                     <AutoPublishSwitch
                       provider={key}
                       overview={overview}
-                      busy={pending !== null || openingToday}
-                      save={(mode) => {
-                        setPending("review");
+                      busy={openingToday}
+                      save={async (mode) => {
                         setError(null);
-                        startTransition(async () => {
-                          try {
-                            const result = await setChannelMode(key, mode);
-                            if (result.overview) onChange?.(result.overview);
-                            else
-                              setError(
-                                result.error ??
-                                  "Could not save your choice. Try again.",
-                              );
-                          } catch {
-                            setError("Could not save your choice. Try again.");
-                          } finally {
-                            setPending(null);
+                        try {
+                          const result = await setChannelMode(key, mode);
+                          if (result.overview) {
+                            onChange?.(result.overview);
+                            return true;
                           }
-                        });
+                          setError(
+                            result.error ??
+                              "Could not save your choice. Try again.",
+                          );
+                        } catch {
+                          setError("Could not save your choice. Try again.");
+                        }
+                        return false;
                       }}
                     />
                   ) : null}
