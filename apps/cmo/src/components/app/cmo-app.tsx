@@ -1306,6 +1306,17 @@ export function CmoApp({
                             : undefined
                         }
                         initialPostId={initialPostId}
+                        onResumeByHand={
+                          actions.setPostingMode
+                            ? async () => {
+                                const result =
+                                  await actions.setPostingMode?.("self");
+                                if (result?.overview)
+                                  setOverview(result.overview);
+                                return result?.error ?? null;
+                              }
+                            : undefined
+                        }
                         onMarkPosted={
                           actions.markPosted
                             ? async (postId, posted, url) => {

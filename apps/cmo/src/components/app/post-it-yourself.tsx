@@ -448,7 +448,39 @@ export function ToPostToday({
 }
 
 /** The top line while the owner posts by hand, with the way back to Cuso posting. */
-export function ByHandStatus({ onConnect }: { onConnect: () => void }) {
+export function ByHandStatus({
+  onConnect,
+  paused = false,
+  onResume,
+}: {
+  onConnect: () => void;
+  /** No post marked in a week: new posts wait until Resume. */
+  paused?: boolean;
+  onResume?: () => Promise<string | null>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (paused && onResume) {
+    return (
+      <div className="byhand-status">
+        <span>
+          {error ?? "Paused making new posts. You haven't posted in a week."}
+        </span>
+        <button
+          type="button"
+          className="button button-secondary button-small"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            setError(await onResume());
+            setBusy(false);
+          }}
+        >
+          {busy ? "Resuming…" : "Resume"}
+        </button>
+      </div>
+    );
+  }
   return (
     <div className="byhand-status">
       <span>

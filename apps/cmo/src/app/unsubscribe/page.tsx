@@ -15,7 +15,12 @@ export const metadata: Metadata = {
 type Param = string | string[] | undefined;
 
 interface UnsubscribePageProps {
-  searchParams: Promise<{ token?: Param; off?: Param; failed?: Param }>;
+  searchParams: Promise<{
+    token?: Param;
+    off?: Param;
+    failed?: Param;
+    about?: Param;
+  }>;
 }
 
 const first = (value: Param) => (Array.isArray(value) ? value[0] : value);
@@ -25,7 +30,8 @@ const first = (value: Param) => (Array.isArray(value) ? value[0] : value);
  * (docs/features/cmo-recovery-emails.md), signed in or not. Opening it
  * changes nothing, since mail scanners open links: one button turns them off,
  * then Undo turns them back on. The mail app's own unsubscribe goes to
- * Core's one-click POST instead.
+ * Core's one-click POST instead. `about=posts` comes from the morning list of
+ * posts to share, which the same choice turns off.
  */
 export default async function UnsubscribePage({
   searchParams,
@@ -34,6 +40,7 @@ export default async function UnsubscribePage({
   const token = first(params.token);
   const off = first(params.off) === "1";
   const failed = first(params.failed) === "1";
+  const about = first(params.about) === "posts" ? "posts" : undefined;
 
   let body: React.ReactNode;
   if (!token) {
@@ -55,9 +62,11 @@ export default async function UnsubscribePage({
         <p className="lead">
           {failed
             ? "Turning them back on did not work. Try again, or turn them on in Settings under Notifications."
-            : `${AGENT_NAME} stops reminding you about unfinished steps. You can turn them back on in Settings under Notifications.`}
+            : about
+              ? `${AGENT_NAME} stops emailing you reminders, the morning list included. You can turn them back on in Settings under Notifications.`
+              : `${AGENT_NAME} stops reminding you about unfinished steps. You can turn them back on in Settings under Notifications.`}
         </p>
-        <form action={undoUnsubscribe.bind(null, token)}>
+        <form action={undoUnsubscribe.bind(null, token, about)}>
           <SubmitButton className="button">Undo</SubmitButton>
         </form>
       </>
@@ -65,15 +74,21 @@ export default async function UnsubscribePage({
   } else {
     body = (
       <>
-        <h1>Stop reminders about unfinished steps?</h1>
+        <h1>
+          {about
+            ? "Stop the morning list of posts?"
+            : "Stop reminders about unfinished steps?"}
+        </h1>
         <p className="lead">
           {failed
             ? "That did not work. Try again, or turn them off in Settings under Notifications."
-            : `${AGENT_NAME} emails you when a step of hiring him waits, at most once a day.`}
+            : about
+              ? `${AGENT_NAME} emails you each morning the posts to share that day. This also stops his reminders about unfinished steps.`
+              : `${AGENT_NAME} emails you when a step of hiring him waits, at most once a day.`}
         </p>
-        <form action={turnRemindersOff.bind(null, token)}>
+        <form action={turnRemindersOff.bind(null, token, about)}>
           <SubmitButton className="button">
-            Turn these reminders off
+            {about ? "Stop these emails" : "Turn these reminders off"}
           </SubmitButton>
         </form>
       </>

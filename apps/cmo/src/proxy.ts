@@ -9,6 +9,12 @@ import { getAuth, hasSessionCookie, renewSession } from "./lib/auth";
 import { asSignedInPersonInPage } from "./lib/core";
 import { LAST_CUSO_COOKIE, lastCusoCookie } from "./lib/last-cuso";
 import { isLinkPreviewBot, linkPreviewPage } from "./lib/link-preview";
+import {
+  OPEN_POST_COOKIE,
+  openPostCookie,
+  openPostPath,
+  openPostValue,
+} from "./lib/open-post";
 import { CMO_SIGN_IN_ERROR } from "./lib/sign-in-errors";
 import { SIGNED_OUT_COOKIE } from "./lib/signed-out";
 import { viewFromPath } from "./lib/views";
@@ -142,6 +148,27 @@ export async function proxy(request: NextRequest) {
       for (const cookie of response.cookies.getAll())
         toHire.cookies.set(cookie);
       return toHire;
+    }
+    // A post link opened signed out opens its post after sign in, which
+    // starts over at `/`.
+    if (pathname === "/") {
+      const keep = signedIn ? null : openPostValue(searchParams);
+      if (keep) response.cookies.set(...openPostCookie(keep));
+      if (signedIn && request.cookies.has(OPEN_POST_COOKIE)) {
+        response.cookies.delete(OPEN_POST_COOKIE);
+        const kept = searchParams.has("post")
+          ? null
+          : openPostPath(request.cookies.get(OPEN_POST_COOKIE)?.value);
+        if (kept) {
+          const target = new URL(kept, request.nextUrl);
+          if (searchParams.has("signed_in"))
+            target.searchParams.set("signed_in", "1");
+          const toPost = NextResponse.redirect(target, { headers });
+          for (const cookie of response.cookies.getAll())
+            toPost.cookies.set(cookie);
+          return toPost;
+        }
+      }
     }
     if (
       signedIn &&

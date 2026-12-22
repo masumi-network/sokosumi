@@ -151,6 +151,8 @@ interface TodayPageProps {
     mode: "manual" | "dismissed" | "parked",
   ) => Promise<string | null>;
   /** Marks a post the owner put up himself as posted, or takes it back. */
+  /** Starts making posts by hand again after a quiet week. */
+  onResumeByHand?: () => Promise<string | null>;
   onMarkPosted?: MarkPosted;
   /** A post to open first, from the link on the owner's phone. */
   initialPostId?: string | null;
@@ -175,6 +177,7 @@ export function TodayPage({
   onConnectChannel,
   onSetChannelMode,
   onMarkPosted,
+  onResumeByHand,
   initialPostId = null,
   now = new Date(),
 }: TodayPageProps) {
@@ -243,7 +246,13 @@ export function TodayPage({
         </h1>
         <p className="today-says">{todayLine(overview, count, now)}</p>
       </header>
-      {byHand ? <ByHandStatus onConnect={() => open("channels")} /> : null}
+      {byHand ? (
+        <ByHandStatus
+          onConnect={() => open("channels")}
+          paused={overview.postsByHandPaused}
+          onResume={onResumeByHand}
+        />
+      ) : null}
       {sent ? <FirstCommentAlert entry={sent} overview={overview} /> : null}
       {missing.map((entry) => (
         <FirstCommentAlert

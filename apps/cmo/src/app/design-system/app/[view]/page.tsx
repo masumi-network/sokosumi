@@ -42,7 +42,8 @@ export default async function AppViewPage({
           state === "upgraded" ||
           state === "noted" ||
           state === "planning" ||
-          state === "by-hand"
+          state === "by-hand" ||
+          state === "by-hand-paused"
             ? state
             : PROPOSAL_STATES.find((known) => known === state)
         }

@@ -584,7 +584,12 @@ export function DraftPost({
           >
             Decline
           </button>
-          {tikTok ? (
+          {draft.askedIfPosted ? (
+            <span className="note">
+              Did you already post this? Decline it if you did. Approve and{" "}
+              {AGENT_NAME} posts it.
+            </span>
+          ) : tikTok ? (
             compact && <TikTokTiming planned={tikTokDay} />
           ) : (
             <span className="note">

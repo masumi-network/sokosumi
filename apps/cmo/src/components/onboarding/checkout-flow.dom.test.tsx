@@ -484,89 +484,26 @@ it("goes back to the plans for a person who has not paid", async () => {
   expect(text()).toContain("Start Growth");
 });
 
-it("lets a founder skip connecting accounts on Launch and open Today directly", async () => {
+it("lets a founder launch without connecting by posting the first week himself", async () => {
   const overview = paid();
-  const finishAccounts = vi.fn(() => new Promise<never>(() => {}));
+  const setPostingMode = vi.fn(async () => ({
+    overview: { ...overview, postingMode: "self" as const },
+    error: null,
+  }));
   await act(async () =>
     root.render(
       <OnboardingFlow
         overview={overview}
         messages={[]}
-        actions={actionsFor(overview, { finishAccounts })}
+        actions={actionsFor(overview, { setPostingMode })}
       />,
     ),
   );
   expect(currentStep()).toContain("Launch");
-  await press("Skip for now, I'll connect inside");
-  expect(finishAccounts).toHaveBeenCalledTimes(1);
-});
-
-it("clears prior connection errors on Launch skip, surfaces skip failures, and mutually disables Connect and Skip", async () => {
-  const overview = paid();
-  let resolveConnect: (v: {
-    url: string | null;
-    error: string | null;
-  }) => void = () => {};
-  const connectChannel = vi
-    .fn<() => Promise<{ url: string | null; error: string | null }>>()
-    .mockResolvedValueOnce({ url: null, error: "OAuth connection failed." })
-    .mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveConnect = resolve;
-        }),
-    );
-  let rejectSkip: (err: Error) => void = () => {};
-  const finishAccounts = vi.fn(
-    () =>
-      new Promise<never>((_, reject) => {
-        rejectSkip = reject;
-      }),
-  );
-
-  await act(async () =>
-    root.render(
-      <OnboardingFlow
-        overview={overview}
-        messages={[]}
-        actions={actionsFor(overview, { connectChannel, finishAccounts })}
-      />,
-    ),
-  );
-
-  // Trigger a connection failure first so shownError is populated.
-  const connectButtons = () =>
-    [...container.querySelectorAll<HTMLButtonElement>("button")].filter(
-      (b) => b.textContent?.trim() === "Connect",
-    );
-  const skipButton = () =>
-    [...container.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
-      b.textContent?.includes("Skip for now"),
-    );
-
-  await act(async () => connectButtons()[0]?.click());
-  expect(container.querySelector('[role="alert"]')?.textContent).toBe(
-    "OAuth connection failed.",
-  );
-
-  // Clicking Skip clears the stale connection error and disables Connect buttons while pending.
-  await act(async () => skipButton()?.click());
-  expect(finishAccounts).toHaveBeenCalledTimes(1);
-  expect(container.querySelector('[role="alert"]')).toBeNull();
-  expect(connectButtons().every((b) => b.disabled)).toBe(true);
-
-  // If finishAccounts rejects, openTodayError is shown instead of the old connection error.
-  await act(async () => rejectSkip(new Error("Network error")));
-  expect(container.querySelector('[role="alert"]')?.textContent).toBe(
-    "Could not open Today. Try again.",
-  );
-  expect(connectButtons().every((b) => !b.disabled)).toBe(true);
-
-  // While a Connect attempt is in flight, Skip is disabled.
-  await act(async () => connectButtons()[0]?.click());
-  expect(skipButton()?.disabled).toBe(true);
-  await act(async () => resolveConnect({ url: null, error: null }));
-  expect(skipButton()?.disabled).toBe(false);
+  expect(text()).not.toContain("Skip for now");
+  await press("Post them yourself");
+  await press("Launch");
+  expect(setPostingMode).toHaveBeenCalledWith("self");
 });
 
 it("skips checkout and opens Today straight away when approving strategy on an already-subscribed, already-connected restarted project", async () => {
