@@ -149,6 +149,15 @@ const TIKTOK_DRAFT: CmoOverview["drafts"][number] = {
   heldForReview: false,
 };
 
+/** A TikTok video no review passed: Alexa checks it before anyone can post it. */
+const HELD_DRAFT: CmoOverview["drafts"][number] = {
+  ...TIKTOK_DRAFT,
+  id: "d3",
+  text: "What a full burn sounds like from two metres away.",
+  media: [{ kind: "image", url: PICTURE, name: "full-burn.jpg" }],
+  heldForReview: true,
+};
+
 export const overview: CmoOverview = cmoOverview({
   ...cmoStrategyVersion(new Date("2026-11-01T09:10:00Z")),
   businessName: "Acme",
@@ -463,7 +472,7 @@ export const overview: CmoOverview = cmoOverview({
       media: [],
     },
   ],
-  drafts: [WAITING_DRAFT, TIKTOK_DRAFT],
+  drafts: [WAITING_DRAFT, TIKTOK_DRAFT, HELD_DRAFT],
   tiktokEnabled: true,
   measurement: [
     {

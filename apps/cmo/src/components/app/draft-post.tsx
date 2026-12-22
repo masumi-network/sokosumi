@@ -94,7 +94,7 @@ const SENT = new Set(["PUBLISHING", "PUBLISHED", "CANCELED", "FAILED"]);
 /** Alexa checks a video no review passed: nothing to press until she has. */
 function HeldForAlexa() {
   return (
-    <p className="cf note alexa-loop-note" role="status">
+    <p className="cf note alexa-held-note" role="status">
       <span className="alexa-badge-face" aria-hidden="true">
         <img src="/images/alexa.jpg" alt="" loading="lazy" />
       </span>
