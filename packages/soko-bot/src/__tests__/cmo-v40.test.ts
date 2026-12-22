@@ -16,7 +16,7 @@ describe("cmo-v40", () => {
 
   it("preserves the recovery emails added in cmo-v40 after cmo-v42 becomes default", () => {
     expect(CMO_SOKO_BOT_VERSION_IDS).toContain("cmo-v40");
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v42");
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v45");
     expect(cmoV40.profile).toBe("cmo");
     expect(cmoV40.skills).toEqual([
       ...cmoV39.skills,

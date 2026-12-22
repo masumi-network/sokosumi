@@ -20,7 +20,7 @@ describe("cmo-v31", () => {
 
   it("keeps cmo-v31 intact and frozen after cmo-v38 becomes the live CMO hire default", () => {
     expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v42");
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v42");
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v45");
     expect(CMO_SOKO_BOT_VERSION_IDS).toContain("cmo-v31");
     expect(cmoV31.id).toBe("cmo-v31");
     expect(cmoV31.profile).toBe("cmo");

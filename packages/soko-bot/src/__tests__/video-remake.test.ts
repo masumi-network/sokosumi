@@ -24,7 +24,7 @@ describe("Cuso's opt-in video editor", () => {
     expect(
       applyVersionCapabilities(candidate, SOKO_BOT_CAPABILITIES),
     ).toContain("pause_production");
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v42");
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v45");
   });
 
   it("routes remakes through the launch skill while preserving older versions", () => {

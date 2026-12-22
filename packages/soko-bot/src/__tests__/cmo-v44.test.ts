@@ -17,13 +17,13 @@ describe("cmo-v44", () => {
   const cmoV43 = getSokoBotVersion("cmo-v43");
   const cmoV44 = getSokoBotVersion("cmo-v44");
 
-  it("is cmo-v43 plus the pause skill, and no new hire starts on it yet", () => {
+  it("is cmo-v43 plus the pause skill", () => {
     expect(cmoV44.skills).toEqual([
       ...cmoV43.skills,
       CMO_PRODUCTION_PAUSE_SKILL,
     ]);
     expect(cmoV44.systemPrompt).toBe(cmoV43.systemPrompt);
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v42");
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v45");
   });
 
   it("introduces pause_production in cmo-v44", () => {
