@@ -17,6 +17,10 @@ import type {
 import { downloadSocialPostMedia } from "@/helpers/social-post-media";
 
 const YOUTUBE_UPLOAD_TOOL_SLUG = "YOUTUBE_UPLOAD_VIDEO";
+/** Lists the channel's uploads playlist: 1 quota unit a page. */
+const YOUTUBE_LIST_UPLOADS_TOOL_SLUG = "YOUTUBE_LIST_CHANNEL_VIDEOS";
+/** Slack for clock skew between our attempt start and YouTube's upload time. */
+const UPLOAD_MATCH_SLACK_MS = 2 * 60_000;
 /** People & Blogs; YouTube requires a category id. */
 const YOUTUBE_DEFAULT_CATEGORY_ID = "22";
 
@@ -26,6 +30,81 @@ function videoIdOf(data: Record<string, unknown> | null): string | null {
     if (typeof candidate === "string" && candidate) return candidate;
   }
   return null;
+}
+
+function uploadMetadata(text: string): { title: string; description: string } {
+  const { title, description } = splitYouTubePostText(text);
+  return { title: title || "Untitled", description };
+}
+
+/**
+ * Finds the video an unconfirmed upload of this post made, in the channel's
+ * uploads since `since`, by its exact title. Null when none is there. Read
+ * errors throw, so the caller never uploads again on a failed check.
+ */
+export async function findYouTubeUpload(
+  context: SocialPostPublishContext,
+  since: Date,
+): Promise<SocialPostPublishResult | null> {
+  const sessionId = await createComposioToolSession({
+    toolkitSlug: "youtube",
+    connectedAccountId: context.connectedAccountId,
+    executorUserId: context.executorUserId,
+    toolSlugs: [YOUTUBE_LIST_UPLOADS_TOOL_SLUG],
+    context: "create Project YouTube upload check session",
+    signal: context.signal,
+  });
+  try {
+    const listed = await executeComposioTool({
+      sessionId,
+      toolSlug: YOUTUBE_LIST_UPLOADS_TOOL_SLUG,
+      arguments: {
+        channelId: context.externalAccountId,
+        part: "snippet,contentDetails",
+        maxResults: 50,
+      },
+      context: "list YouTube uploads",
+      refused: "YouTube refused the uploads list",
+      signal: context.signal,
+    });
+    if (!Array.isArray(listed?.items))
+      throw new ComposioToolError({
+        message: "YouTube returned no uploads list",
+      });
+    const { title } = uploadMetadata(context.text);
+    const after = since.getTime() - UPLOAD_MATCH_SLACK_MS;
+    for (const item of listed.items as unknown[]) {
+      const snippet = (item as { snippet?: Record<string, unknown> } | null)
+        ?.snippet;
+      const resource = snippet?.resourceId as { videoId?: unknown } | undefined;
+      const videoId =
+        typeof resource?.videoId === "string" ? resource.videoId : null;
+      const addedAt =
+        typeof snippet?.publishedAt === "string"
+          ? Date.parse(snippet.publishedAt)
+          : Number.NaN;
+      const sameTitle =
+        typeof snippet?.title === "string" &&
+        snippet.title.trim() === title.trim();
+      if (!videoId || !sameTitle || !(addedAt >= after)) continue;
+      return {
+        externalId: videoId,
+        publishedUrl: socialPostPublishedUrl(
+          "youtube",
+          context.externalHandle,
+          videoId,
+        ),
+        providerOutcome: "public, found after an unconfirmed upload",
+        toolSlug: YOUTUBE_LIST_UPLOADS_TOOL_SLUG,
+      };
+    }
+    return null;
+  } finally {
+    await deleteComposioToolSession(
+      sessionId,
+      "delete Project YouTube upload check session",
+    );
+  }
 }
 
 /**
@@ -60,13 +139,13 @@ export async function publishYouTubeVideo(
       file: video,
       signal: context.signal,
     });
-    const { title, description } = splitYouTubePostText(context.text);
+    const { title, description } = uploadMetadata(context.text);
     const uploaded = await guardSocialCreateOutcome(label, () =>
       executeComposioTool({
         sessionId,
         toolSlug: YOUTUBE_UPLOAD_TOOL_SLUG,
         arguments: {
-          title: title || "Untitled",
+          title,
           description,
           tags: [],
           categoryId: YOUTUBE_DEFAULT_CATEGORY_ID,

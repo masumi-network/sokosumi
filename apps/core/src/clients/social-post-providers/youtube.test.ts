@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ComposioToolError } from "@/clients/social-post-providers/tools";
-import { publishYouTubeVideo } from "@/clients/social-post-providers/youtube";
+import {
+  findYouTubeUpload,
+  publishYouTubeVideo,
+} from "@/clients/social-post-providers/youtube";
 
 const {
   getEnvMock,
@@ -181,5 +184,69 @@ describe("publishYouTubeVideo", () => {
       providerMessage: "quotaExceeded",
       providerStatus: 403,
     });
+  });
+});
+
+describe("findYouTubeUpload", () => {
+  const since = new Date("2026-12-22T08:47:42.000Z");
+  const upload = (title: string, publishedAt: string, videoId = "yt_new") => ({
+    snippet: { title, publishedAt, resourceId: { videoId } },
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getEnvMock.mockReturnValue({
+      COMPOSIO_API_BASE_URL: "https://backend.composio.dev",
+      COMPOSIO_API_KEY: "test-composio-key",
+    });
+  });
+
+  it("finds the video with the post's title uploaded since the attempt", async () => {
+    const fetchMock = stubSession(() =>
+      toolResponse({
+        items: [
+          upload("Launching today", "2026-12-22T08:47:50Z"),
+          upload("Launching today", "2026-12-20T10:00:00Z", "yt_old"),
+        ],
+      }),
+    );
+
+    await expect(findYouTubeUpload(context, since)).resolves.toEqual({
+      externalId: "yt_new",
+      publishedUrl: "https://www.youtube.com/watch?v=yt_new",
+      providerOutcome: "public, found after an unconfirmed upload",
+      toolSlug: "YOUTUBE_LIST_CHANNEL_VIDEOS",
+    });
+    expect(executeCalls(fetchMock)).toEqual([
+      {
+        tool_slug: "YOUTUBE_LIST_CHANNEL_VIDEOS",
+        arguments: {
+          channelId: "UC_123",
+          part: "snippet,contentDetails",
+          maxResults: 50,
+        },
+      },
+    ]);
+  });
+
+  it("finds nothing when only older videos or other titles are there", async () => {
+    stubSession(() =>
+      toolResponse({
+        items: [
+          upload("Launching today", "2026-12-20T10:00:00Z", "yt_old"),
+          upload("Something else", "2026-12-22T08:48:00Z"),
+        ],
+      }),
+    );
+
+    await expect(findYouTubeUpload(context, since)).resolves.toBeNull();
+  });
+
+  it("throws instead of answering when the list is missing", async () => {
+    stubSession(() => toolResponse({}));
+
+    await expect(findYouTubeUpload(context, since)).rejects.toBeInstanceOf(
+      ComposioToolError,
+    );
   });
 });

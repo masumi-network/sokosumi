@@ -118,6 +118,11 @@ vi.mock("@/clients/social-post-providers", async (importOriginal) => ({
   publishSocialPostToProvider: publishXPostMock,
 }));
 
+const findYouTubeUploadMock = vi.hoisted(() => vi.fn());
+vi.mock("@/clients/social-post-providers/youtube", () => ({
+  findYouTubeUpload: findYouTubeUploadMock,
+}));
+
 vi.mock("@/clients/social-post-providers/first-comment", () => ({
   publishSocialPostFirstComment: publishFirstCommentMock,
 }));
@@ -268,6 +273,7 @@ describe("social post publisher service", () => {
       toolSlug: "TWITTER_CREATION_OF_A_POST",
     });
     publishFirstCommentMock.mockResolvedValue("sent");
+    findYouTubeUploadMock.mockResolvedValue(null);
     getSocialPostMock.mockResolvedValue({ id: POST_ID, status: "PUBLISHED" });
     ssrfSafeFetchMock.mockImplementation(async () =>
       mediaResponse(new Uint8Array([1, 2, 3]), "image/png"),
@@ -1694,7 +1700,11 @@ describe("social post publisher service", () => {
               },
               NOT: {
                 socialConnection: {
-                  is: { status: "reauthorization_required" },
+                  is: {
+                    status: {
+                      in: ["reauthorization_required", "disconnected"],
+                    },
+                  },
                 },
               },
               scheduledAt: { lte: NOW },
@@ -2501,7 +2511,11 @@ describe("social post publisher service", () => {
                 },
                 NOT: {
                   socialConnection: {
-                    is: { status: "reauthorization_required" },
+                    is: {
+                      status: {
+                        in: ["reauthorization_required", "disconnected"],
+                      },
+                    },
                   },
                 },
                 scheduledAt: { lte: NOW },
@@ -2828,10 +2842,33 @@ describe("social post publisher service", () => {
     );
   });
 
-  it.each([
-    ["missing", null],
-    ["not active", { ...activeConnection, status: "reauthorization_required" }],
-  ])(
+  it.each(["reauthorization_required", "disconnected"])(
+    "keeps a claimed post scheduled for a reconnect when its connection is %s",
+    async (status) => {
+      socialPostFindFirstMock
+        .mockReset()
+        .mockResolvedValueOnce({
+          ...duePost,
+          socialConnection: { ...activeConnection, status },
+        })
+        .mockResolvedValue(null);
+      const { publishDueSocialPosts } = await loadService();
+
+      expect(await publishDueSocialPosts(syncContext)).toMatchObject({
+        retried: 1,
+        failed: 0,
+      });
+      expect(publishXPostMock).not.toHaveBeenCalled();
+      expect(attemptCreateMock).not.toHaveBeenCalled();
+      expect(settleCall().data).toMatchObject({
+        status: "SCHEDULED",
+        attemptCount: 0,
+        lastError: "Social connection needs reconnecting",
+      });
+    },
+  );
+
+  it.each([["missing", null]])(
     "fails a post whose connection is %s without calling X",
     async (_name, socialConnection) => {
       socialPostFindFirstMock.mockReset();
@@ -3009,27 +3046,50 @@ describe("social post publisher service", () => {
     });
   });
 
-  // A later post on the flagged connection is covered by "fails a post whose connection is not active without calling X".
-  it("flags the connection for reconnect when the provider refuses the login", async () => {
-    expectCoreLog("warn", "A Social post publish attempt failed");
-    publishXPostMock.mockRejectedValue(
-      new ComposioToolError({
-        message: "X refused the post",
-        providerMessage: "Unauthorized: token expired",
-        providerStatus: 401,
-      }),
-    );
-    const { publishDueSocialPosts } = await loadService();
+  // A later post on the flagged connection is covered by "keeps a claimed post scheduled for a reconnect".
+  it.each([
+    ["X", "x", "Unauthorized: token expired"],
+    ["YouTube", "youtube", "invalid_grant: Token has been expired or revoked."],
+  ])(
+    "keeps the post for a reconnect when %s refuses the login",
+    async (label, provider, providerMessage) => {
+      expectCoreLog("warn", "A Social post publish attempt failed");
+      socialPostFindFirstMock
+        .mockReset()
+        .mockResolvedValueOnce({
+          ...duePost,
+          provider,
+          ...(provider === "youtube" && { media: [CLIP_REF] }),
+          socialConnection: { ...activeConnection, provider },
+        })
+        .mockResolvedValue(null);
+      ssrfSafeFetchMock.mockImplementation(async () =>
+        mediaResponse(new Uint8Array([1, 2, 3]), "video/mp4"),
+      );
+      publishXPostMock.mockRejectedValue(
+        new ComposioToolError({
+          message: `${label} refused the post`,
+          providerMessage,
+          providerStatus: 401,
+        }),
+      );
+      const { publishDueSocialPosts } = await loadService();
 
-    const result = await publishDueSocialPosts(syncContext);
-
-    expect(result).toMatchObject({ retried: 0, failed: 1 });
-    expect(settleCall().data.status).toBe("FAILED");
-    expect(connectionUpdateManyMock).toHaveBeenCalledWith({
-      where: { id: SOCIAL_CONNECTION_ID, status: "active" },
-      data: { status: "reauthorization_required" },
-    });
-  });
+      expect(await publishDueSocialPosts(syncContext)).toMatchObject({
+        retried: 1,
+        failed: 0,
+      });
+      expect(settleCall().data).toMatchObject({
+        status: "SCHEDULED",
+        attemptCount: 0,
+        lastError: `${label} needs reconnecting in Channels. This post goes out after you reconnect.`,
+      });
+      expect(connectionUpdateManyMock).toHaveBeenCalledWith({
+        where: { id: SOCIAL_CONNECTION_ID, status: "active" },
+        data: { status: "reauthorization_required" },
+      });
+    },
+  );
 
   const connectionGone = () =>
     new ComposioApiError(
@@ -3195,6 +3255,133 @@ describe("social post publisher service", () => {
     });
   });
 
+  describe("an unconfirmed YouTube upload", () => {
+    const youtubePost = {
+      ...duePost,
+      provider: "youtube",
+      media: [CLIP_REF],
+      socialConnection: { ...activeConnection, provider: "youtube" },
+    };
+    const UPLOAD_STARTED_AT = new Date(NOW.getTime() - 11 * 60_000);
+    const unconfirmedBefore = (startedAt: Date | null) =>
+      attemptFindFirstMock.mockImplementation(async ({ where }) =>
+        where.errorKind === "upload_unconfirmed" && startedAt
+          ? { startedAt }
+          : null,
+      );
+
+    beforeEach(() => {
+      socialPostFindFirstMock
+        .mockReset()
+        .mockResolvedValueOnce(youtubePost)
+        .mockResolvedValue(null);
+      ssrfSafeFetchMock.mockImplementation(async () =>
+        mediaResponse(new Uint8Array([1, 2, 3]), "video/mp4"),
+      );
+    });
+
+    it("looks the video up ten minutes later instead of failing", async () => {
+      expectCoreLog("warn", "A Social post publish attempt failed");
+      unconfirmedBefore(null);
+      publishXPostMock.mockRejectedValue(
+        new ComposioPublishOutcomeUnknownError("YouTube"),
+      );
+      const { publishDueSocialPosts, UPLOAD_CHECK_DELAY_MS } =
+        await loadService();
+
+      expect(await publishDueSocialPosts(syncContext)).toMatchObject({
+        retried: 1,
+        failed: 0,
+      });
+      expect(findYouTubeUploadMock).not.toHaveBeenCalled();
+      expect(settleCall().data).toMatchObject({
+        status: "SCHEDULED",
+        scheduledAt: new Date(NOW.getTime() + UPLOAD_CHECK_DELAY_MS),
+        nextAttemptAt: null,
+        attemptCount: 0,
+        lastError: "Checking YouTube for this upload before trying again.",
+      });
+      expect(attemptUpdateMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            outcome: "failed_transient",
+            errorKind: "upload_unconfirmed",
+          }),
+        }),
+      );
+    });
+
+    it("marks the post published when the channel has the video", async () => {
+      unconfirmedBefore(UPLOAD_STARTED_AT);
+      findYouTubeUploadMock.mockResolvedValue({
+        externalId: "yt_123",
+        publishedUrl: "https://www.youtube.com/watch?v=yt_123",
+        providerOutcome: "public, found after an unconfirmed upload",
+        toolSlug: "YOUTUBE_LIST_CHANNEL_VIDEOS",
+      });
+      const { publishDueSocialPosts } = await loadService();
+
+      expect(await publishDueSocialPosts(syncContext)).toMatchObject({
+        published: 1,
+      });
+      expect(findYouTubeUploadMock).toHaveBeenCalledWith(
+        expect.objectContaining({ externalAccountId: "x_account" }),
+        UPLOAD_STARTED_AT,
+      );
+      expect(publishXPostMock).not.toHaveBeenCalled();
+      expect(settleCall().data).toMatchObject({
+        status: "PUBLISHED",
+        publishedExternalId: "yt_123",
+      });
+    });
+
+    it("uploads once more when the channel does not have it", async () => {
+      unconfirmedBefore(UPLOAD_STARTED_AT);
+      const { publishDueSocialPosts } = await loadService();
+
+      expect(await publishDueSocialPosts(syncContext)).toMatchObject({
+        published: 1,
+      });
+      expect(findYouTubeUploadMock).toHaveBeenCalledOnce();
+      expect(publishXPostMock).toHaveBeenCalledOnce();
+    });
+
+    it("fails a second unconfirmed upload for the owner to check", async () => {
+      expectCoreLog("warn", "A Social post publish attempt failed");
+      unconfirmedBefore(UPLOAD_STARTED_AT);
+      publishXPostMock.mockRejectedValue(
+        new ComposioPublishOutcomeUnknownError("YouTube"),
+      );
+      const { publishDueSocialPosts } = await loadService();
+
+      expect(await publishDueSocialPosts(syncContext)).toMatchObject({
+        failed: 1,
+        retried: 0,
+      });
+      expect(settleCall().data.lastError).toContain(
+        "Check YouTube before retrying",
+      );
+    });
+
+    it("never uploads again when the lookup fails", async () => {
+      expectCoreLog("warn", "A Social post publish attempt failed");
+      unconfirmedBefore(UPLOAD_STARTED_AT);
+      findYouTubeUploadMock.mockRejectedValue(
+        new ComposioToolError({
+          message: "YouTube refused the uploads list",
+          providerMessage: "Bad request",
+          providerStatus: 400,
+        }),
+      );
+      const { publishDueSocialPosts } = await loadService();
+
+      expect(await publishDueSocialPosts(syncContext)).toMatchObject({
+        failed: 1,
+      });
+      expect(publishXPostMock).not.toHaveBeenCalled();
+    });
+  });
+
   describe("held posts' reasons", () => {
     const PAUSED_PROJECT_ID = "99999999-9999-4999-8999-999999999999";
 
@@ -3223,7 +3410,11 @@ describe("social post publisher service", () => {
         where: {
           ...due,
           projectId: { notIn: [PAUSED_PROJECT_ID] },
-          socialConnection: { is: { status: "reauthorization_required" } },
+          socialConnection: {
+            is: {
+              status: { in: ["reauthorization_required", "disconnected"] },
+            },
+          },
           OR: [
             { lastError: null },
             { lastError: { not: { contains: "reconnect" } } },
