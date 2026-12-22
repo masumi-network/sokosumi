@@ -310,7 +310,7 @@
       metamuse: {
         name: "Meta Muse",
         pose: "idea",
-        ask: '"Turn our winning Meta ads into this week\'s Reels and posts."',
+        ask: '"Turn our winning search ads into this week\'s Reels and posts."',
         reply: '"Built 3 Reel scripts and 4 social drafts queued for your OK."',
       },
       codex: {

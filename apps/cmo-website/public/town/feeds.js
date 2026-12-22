@@ -291,35 +291,6 @@ export function createFeeds({ feeds, modal, find, tabs, smooth, reducedMotion })
       "</div>";
     return panel;
   }
-  function metaPanel(item) {
-    const panel = document.createElement("section");
-    panel.className = "ad-preview";
-    panel.innerHTML = panelHeading("meta", "Meta Ads", "Sponsored posts for the Facebook feed.");
-    for (const ad of item.meta) {
-      const card = document.createElement("article");
-      card.innerHTML =
-        '<div class="identity"><div class="avatar">' +
-        icon(marks[item.id]) +
-        '</div><div class="author"><b>' +
-        item.brand +
-        "</b><small>Sponsored · " +
-        icon(glyphs.globe) +
-        '</small></div></div><p class="caption">' +
-        escapeText(ad.caption) +
-        "</p>" +
-        picture(ad.tile) +
-        '<div class="destination"><div><small>' +
-        item.handle +
-        ".example</small><b>" +
-        escapeText(ad.headline) +
-        "</b></div><span>" +
-        ad.cta +
-        "</span></div>";
-      card.querySelector(".picture").setAttribute("aria-label", item.alt[ad.tile]);
-      panel.append(card);
-    }
-    return panel;
-  }
 
   const playPath = '<path d="M7 4v16l13-8Z" fill="currentColor"/>';
   const pausePath = '<path d="M8 5v14M16 5v14" stroke-width="4"/>';
@@ -445,7 +416,6 @@ export function createFeeds({ feeds, modal, find, tabs, smooth, reducedMotion })
     post,
     searchPanel,
     seoPanel,
-    metaPanel,
     reelPosts,
     stopReels,
     startReels,
