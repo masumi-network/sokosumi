@@ -99,6 +99,7 @@ import { useCalendarMobileAgendaDefault } from "@/hooks/effects/use-calendar-mob
 import { useEventListener } from "@/hooks/effects/use-event-listener";
 import { activeSearchField } from "@/hooks/effects/use-page-search-shortcut";
 import { useUrlTimezone } from "@/hooks/effects/use-url-timezone";
+import { useCalendarRefresh } from "@/hooks/use-calendar-refresh";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { CalendarRealtimeBridge } from "@/lib/ably/calendar-realtime-bridge";
 import { createProjectSocialPost } from "@/lib/actions/project/action";
@@ -264,6 +265,7 @@ function WorkspaceCalendarView({
   const t = useTranslations("App.Calendar");
   const format = useFormatter();
   const router = useRouter();
+  const refreshCalendar = useCalendarRefresh();
   const isMobile = useIsMobile();
   const [state, setState] = useQueryStates(calendarParsers);
   // True while the server loads the range a click moved to; the grid shows it.
@@ -780,7 +782,7 @@ function WorkspaceCalendarView({
         t("visibility.saved", { visibility: t(`visibility.${visibility}`) }),
       );
       // No Server Action ran, and the rail and the panel read the new setting from the page.
-      router.refresh();
+      refreshCalendar();
     } catch {
       toast.error(t("visibility.failed"));
     }
@@ -835,7 +837,7 @@ function WorkspaceCalendarView({
             },
           ]);
         toast.success(t("form.created", { provider }));
-        router.refresh();
+        refreshCalendar();
       } catch (error) {
         toast.error(errorMessage(error) ?? t("quickAdd.failed"));
       }
@@ -873,7 +875,7 @@ function WorkspaceCalendarView({
           ? undefined
           : { label: t("form.undo"), onClick: undoMove },
       });
-      router.refresh();
+      refreshCalendar();
     } catch (error) {
       setMovedMeetings((current) => {
         const { [item.id]: _undone, ...rest } = current;
@@ -917,7 +919,7 @@ function WorkspaceCalendarView({
         body: { eventId: item.eventId },
       });
       toast.success(t("detail.hidden"));
-      router.refresh();
+      refreshCalendar();
     } catch {
       toast.error(t("visibility.failed"));
     }
@@ -942,7 +944,7 @@ function WorkspaceCalendarView({
       );
       setDeleting(null);
       setPanel(null);
-      router.refresh();
+      refreshCalendar();
     } catch (error) {
       toast.error(errorMessage(error) ?? t("quickAdd.failed"));
     } finally {
@@ -1047,7 +1049,7 @@ function WorkspaceCalendarView({
           toast.success(
             t("quickAdd.added", { destination: t("quickAdd.dest.social") }),
           );
-          router.refresh();
+          refreshCalendar();
           return true;
         }
         case "contacts": {
@@ -1072,7 +1074,7 @@ function WorkspaceCalendarView({
           toast.success(
             t("quickAdd.added", { destination: t("quickAdd.dest.contacts") }),
           );
-          router.refresh();
+          refreshCalendar();
           return true;
         }
         case "leave": {
@@ -1089,7 +1091,7 @@ function WorkspaceCalendarView({
           toast.success(
             t("quickAdd.added", { destination: t("quickAdd.dest.leave") }),
           );
-          router.refresh();
+          refreshCalendar();
           return true;
         }
         case "meetings":
@@ -1214,7 +1216,7 @@ function WorkspaceCalendarView({
       }
       setPanel(null);
       go({ date: values.date, ...(view === "agenda" ? {} : {}) });
-      router.refresh();
+      refreshCalendar();
     } finally {
       setFormBusy(false);
     }

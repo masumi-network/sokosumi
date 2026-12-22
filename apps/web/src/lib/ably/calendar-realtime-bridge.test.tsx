@@ -732,7 +732,8 @@ describe("CalendarRealtimeBridge", () => {
 
     expect(ablyState.authorize).toHaveBeenCalledTimes(2);
     expect(onAccessRevoked).not.toHaveBeenCalled();
-    expect(replaceMock).not.toHaveBeenCalled();
+    // The refresh navigates to the address shown; it never leaves it.
+    expect(replaceMock).not.toHaveBeenCalledWith("/");
     expect(refreshMock).toHaveBeenCalledOnce();
   });
 

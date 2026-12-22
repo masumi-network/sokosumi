@@ -55,7 +55,11 @@ vi.mock("next-intl", async () => {
   };
 });
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), refresh: refreshMock }),
+  useRouter: () => ({
+    push: vi.fn(),
+    replace: vi.fn(),
+    refresh: refreshMock,
+  }),
 }));
 vi.mock("@/hooks/use-mobile", () => ({
   useIsMobile: () => isMobileMock(),

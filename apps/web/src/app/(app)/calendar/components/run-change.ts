@@ -2,9 +2,9 @@ import type {
   WorkspaceCalendarEntry,
   WorkspaceCalendarItem,
 } from "@sokosumi/core-client";
-import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
+import { useCalendarRefresh } from "@/hooks/use-calendar-refresh";
 import {
   changeTaskScheduleRun,
   type TaskScheduleActionError,
@@ -73,10 +73,10 @@ export function runChangeErrorKey(kind: TaskScheduleActionError["kind"]) {
  */
 export function useReportRunChangeFailure() {
   const t = useTranslations("App.Calendar");
-  const router = useRouter();
+  const refreshCalendar = useCalendarRefresh();
   return (kind: TaskScheduleActionError["kind"]) => {
     if (kind === "stale") {
-      router.refresh();
+      refreshCalendar();
     }
     toast.error(t(runChangeErrorKey(kind)), { duration: Infinity });
   };

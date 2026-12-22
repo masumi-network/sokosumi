@@ -3,9 +3,9 @@ import type {
   WorkspaceCalendarEntry,
 } from "@sokosumi/core-client";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
-import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
+import { useCalendarRefresh } from "@/hooks/use-calendar-refresh";
 import type { ActionError } from "@/lib/actions/errors/action-error";
 import { scheduleProjectSocialPost } from "@/lib/actions/project/action";
 
@@ -37,10 +37,10 @@ export function rescheduleSocialPost(
 /** Conflict reloads the calendar; every failure also needs a toast. */
 export function useReportSocialRescheduleFailure() {
   const t = useTranslations("App.Projects.SocialPosts.toasts");
-  const router = useRouter();
+  const refreshCalendar = useCalendarRefresh();
   return (error?: ActionError) => {
     if (error?.kind === CORE_API_ERROR_KINDS.SOCIAL_POST_REVISION_CONFLICT) {
-      router.refresh();
+      refreshCalendar();
       toast.error(t("conflict"), { duration: Infinity, closeButton: true });
       return;
     }
