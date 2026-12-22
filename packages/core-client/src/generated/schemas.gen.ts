@@ -84982,7 +84982,7 @@ export const CmoDraftSchema = {
         },
         askedIfPosted: {
             type: 'boolean',
-            description: 'The owner posted by hand and connected an account before marking this post of today or earlier: it waits for him instead of going out, asking whether he already posted it. Approve sends it; decline keeps it off.'
+            description: 'The owner posted by hand and connected an account before marking this post of today: it waits for him instead of going out, asking whether he already posted it. Approve sends it; decline keeps it off.'
         }
     },
     required: [
