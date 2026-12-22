@@ -3867,7 +3867,6 @@
             "crosspostedViews": "Crossposted views"
           },
           "periods": {
-            "lifetime": "Lifetime",
             "day": "Daily",
             "week": "Weekly",
             "days_28": "Last 28 days",
@@ -18443,8 +18442,6 @@
         "postureFocus": "This is a current priority in your plan.",
         "postureHold": "Start with the higher-priority fixes. This can wait.",
         "postureDismissed": "Dismissed from your active strategy plan.",
-        "stepNew": "Newly added since the previous audit plan.",
-        "stepCarriedOver": "Carried over from the previous audit plan because it is still open.",
         "actionsTabBadge": "{count, plural, one {# open action} other {# open actions}}",
         "actionKindFix": "Fixes a concrete technical or on-page SEO issue found by checks.",
         "actionKindOpportunity": "Growth opportunity to capture more search demand.",

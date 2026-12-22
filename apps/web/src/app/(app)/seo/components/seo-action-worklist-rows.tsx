@@ -168,7 +168,7 @@ export function SeoWorklistRow({
               // One priority label per row: the plan's own rating of the step where it gave one, else the severity
               // of the issue the check found, else the kind of action.
               priority ? (
-                <SeoPriority priority={priority} labelled nested />
+                <SeoPriority priority={priority} nested />
               ) : severity ? (
                 <SeoSeverity severity={severity} labelled nested />
               ) : (

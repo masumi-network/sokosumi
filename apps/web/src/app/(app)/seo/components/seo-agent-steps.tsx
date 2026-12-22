@@ -293,9 +293,7 @@ export function SeoActionStepRow({
               {severity ? (
                 <SeoSeverity severity={severity} labelled nested />
               ) : null}
-              {priority ? (
-                <SeoPriority priority={priority} labelled nested />
-              ) : null}
+              {priority ? <SeoPriority priority={priority} nested /> : null}
             </span>
           </span>
           {/* A fix from an earlier check says where it stands now, as the test results of the last check count it. */}

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, X } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
@@ -15,8 +15,6 @@ interface AgentActionButtonsProps {
   agent: CoreAgentDto;
   showBackButton?: boolean | undefined;
   showShareButton?: boolean | undefined;
-  showCloseButton?: boolean | undefined;
-  onClose?: (() => void) | undefined;
   trailingActions?: ReactNode;
   className?: string | undefined;
   /** Agent page would 404 (deleted or no access): Back goes to the catalog. */
@@ -27,8 +25,6 @@ function AgentActionButtons({
   agent,
   showBackButton = true,
   showShareButton = true,
-  showCloseButton = false,
-  onClose,
   trailingActions,
   className,
   agentUnavailable = false,
@@ -73,17 +69,6 @@ function AgentActionButtons({
             aria-label={t("back")}
           >
             <ArrowLeft className="size-4" />
-          </Button>
-        )}
-        {showCloseButton && !!onClose && (
-          <Button
-            size="icon"
-            variant="secondary"
-            className="size-10 md:size-8"
-            onClick={onClose}
-            aria-label={t("close")}
-          >
-            <X className="size-4" />
           </Button>
         )}
       </div>
