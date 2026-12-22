@@ -51,6 +51,16 @@ export function heldReviewFindings(planning: unknown): string[] | null {
     : null;
 }
 
+/**
+ * The review that holds a post for Alexa, to keep through a replan; null
+ * when nothing holds it.
+ */
+export function heldHumanReview(planning: unknown) {
+  return heldForHumanReview(planning)
+    ? (humanReviewOf(planning) ?? null)
+    : null;
+}
+
 /** Refuses to schedule, approve or publish a post that waits for Alexa. */
 export function requireNotHeldForReview(post: { planning: unknown }): void {
   if (heldForHumanReview(post.planning))
