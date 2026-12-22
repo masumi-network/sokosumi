@@ -1474,20 +1474,9 @@ export function cmoMonthPositions(input: {
     start,
     existing: live,
   });
-  // A piece on several networks has the fewest free hours: it picks first.
-  const times = new Map<UntimedPosition, string>();
-  for (const position of untimed)
-    times.set(
-      position,
-      pickUniqueTime(
-        cmoSlotNetworks(position),
-        position.date,
-        position.preferred,
-      ),
-    );
-  return untimed.map(({ preferred: _, ...position }, index) => ({
+  return untimed.map(({ preferred, ...position }) => ({
     ...position,
-    time: times.get(untimed[index]!)!,
+    time: pickUniqueTime(cmoSlotNetworks(position), position.date, preferred),
   }));
 }
 

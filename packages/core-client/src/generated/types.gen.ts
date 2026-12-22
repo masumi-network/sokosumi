@@ -9712,7 +9712,8 @@ export const ProjectEventKind = {
     BATCH_FAILED: 'BATCH_FAILED',
     RETRY_REQUESTED: 'RETRY_REQUESTED',
     SERIES_RESOLVED: 'SERIES_RESOLVED',
-    CLOSE_FINALIZED: 'CLOSE_FINALIZED'
+    CLOSE_FINALIZED: 'CLOSE_FINALIZED',
+    POST_RESCHEDULED: 'POST_RESCHEDULED'
 } as const;
 
 export type ProjectEventKind = typeof ProjectEventKind[keyof typeof ProjectEventKind];

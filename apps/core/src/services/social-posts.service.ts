@@ -2832,6 +2832,41 @@ export async function scheduleSocialPost(
   };
 }
 
+/**
+ * Moves a waiting or scheduled post to another time and changes nothing
+ * else: its status, approval, scheduler and words stay, so an approved post
+ * is not sent back for review the way scheduling it again would. Posts that
+ * quote it move with it. Runs inside the caller's transaction.
+ */
+export async function moveSocialPostTime(
+  input: GetSocialPostInput & { revision: number; scheduledAt: Date },
+  tx: Prisma.TransactionClient,
+): Promise<SocialPostSummary> {
+  const project = await requireLockedOpenProject(tx, input, {
+    closedMessage: PROJECT_CLOSED_MESSAGE,
+  });
+  const post = await requireScopedPost(input, tx);
+  if (post.status !== "SCHEDULED" && post.status !== "NEEDS_APPROVAL")
+    throw conflict("Only a scheduled or waiting post can be moved");
+  if (hasStartedThread(post) || post.publishingThreadPartPosition != null)
+    throw conflict("A thread cannot be moved after publishing has started");
+  requireRevision(post, input.revision);
+  requireFutureScheduledAt(input.scheduledAt, project);
+  await moveSocialPostQuotes(
+    post,
+    { provider: post.provider, scheduledAt: input.scheduledAt },
+    tx,
+  );
+  return mapSocialPost(
+    await writeWithRevision(
+      input,
+      input.revision,
+      { scheduledAt: input.scheduledAt },
+      tx,
+    ),
+  );
+}
+
 export async function resumeSocialPostThread(
   input: ResumeSocialPostThreadInput,
   tx: Prisma.TransactionClient = prisma,

@@ -741,7 +741,7 @@ function addLocalDays(date: string, days: number): string {
 /**
  * When a finished commercial goes out: inside the month's calendar, mixed in
  * among the brand's other posts. Never sooner than two days after it is made
- * nor before its Mon/Wed/Fri slot, never ahead of the brand's first post, and
+ * nor before its Mon/Wed/Fri slot, never ahead of the brand's next upcoming post, and
  * at a time that keeps the spacing rule (`cmo-post-spacing`) on the networks
  * it goes to; the first day with room wins, else the closest fit on the first
  * day. A commercial already out on another network joins that time, so the
@@ -753,7 +753,7 @@ export function commercialAutoScheduledAt(input: {
   now: Date;
   timeZone?: string;
   networks: readonly string[];
-  /** The brand's posts around then, every network, this commercial's left out. */
+  /** The brand's upcoming posts, every network, this commercial's left out. */
   posts: readonly { provider: string; scheduledAt: Date }[];
   /** When this commercial is already scheduled on another network. */
   crossPostAt?: Date | null;
@@ -803,13 +803,11 @@ export function commercialAutoScheduledAt(input: {
   );
 }
 
-/** Statuses whose posts hold a time on the brand's calendar. */
-const CALENDAR_POST_STATUSES = [
+/** Upcoming posts that hold a time on the brand's calendar. */
+const UPCOMING_POST_STATUSES = [
   "DRAFT",
   "SCHEDULED",
   "NEEDS_APPROVAL",
-  "PUBLISHING",
-  "PUBLISHED",
 ] as const;
 
 async function commercialSlot(input: {
@@ -832,9 +830,9 @@ async function commercialSlot(input: {
     prisma.socialPost.findMany({
       where: {
         projectId: input.projectId,
-        status: { in: [...CALENDAR_POST_STATUSES] },
+        status: { in: [...UPCOMING_POST_STATUSES] },
         scheduledAt: {
-          gte: new Date(input.now.getTime() - DAY_MS),
+          gt: input.now,
           lte: new Date(
             input.now.getTime() +
               (COMMERCIAL_MIN_DAYS_AHEAD + COMMERCIAL_SEARCH_DAYS + 31) *
@@ -856,10 +854,7 @@ async function commercialSlot(input: {
     linkedToCommercial(commercialLink(post), input.jobId, input.pathname);
   const crossPostAt =
     posts.find(
-      (post) =>
-        own(post) &&
-        ACTIVE_LINKED_POST_STATUSES.has(post.status) &&
-        post.status !== "PUBLISHED",
+      (post) => own(post) && ACTIVE_LINKED_POST_STATUSES.has(post.status),
     )?.scheduledAt ?? null;
   return commercialAutoScheduledAt({
     scheduledDate: input.scheduledDate,

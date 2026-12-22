@@ -35166,7 +35166,8 @@ export const ProjectEventKindSchema = {
         'BATCH_FAILED',
         'RETRY_REQUESTED',
         'SERIES_RESOLVED',
-        'CLOSE_FINALIZED'
+        'CLOSE_FINALIZED',
+        'POST_RESCHEDULED'
     ]
 } as const;
 

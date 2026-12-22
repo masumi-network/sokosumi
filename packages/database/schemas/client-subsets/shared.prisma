@@ -6186,6 +6186,8 @@ enum ProjectEventKind {
   RETRY_REQUESTED
   SERIES_RESOLVED
   CLOSE_FINALIZED
+  /// An admin moved a post's time (`cmo-review respace`); payload has the post and both times.
+  POST_RESCHEDULED
 }
 
 

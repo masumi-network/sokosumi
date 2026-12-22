@@ -264,7 +264,7 @@ export const regenerateAdminCmoReviewPost = <ThrowOnError extends boolean = fals
 });
 
 /**
- * Plan, and with apply move, the upcoming CMO posts that crowd their brand's day: two posts on one network under 3 hours apart, or two pieces under an hour apart. Cross-posted copies move together; posts a person wrote, published posts and posts within 30 minutes of going out never move. Each post keeps its status (admin only).
+ * Plan, and with apply move, the upcoming CMO posts that crowd their brand's day: two posts on one network under 3 hours apart, or two pieces under an hour apart. Cross-posted copies move together; posts a person wrote, posts held for review, published posts and posts within 30 minutes of going out never move. A move changes the time only (status and approval stay) and is kept as a POST_RESCHEDULED Project event with the admin and the reason (admin only).
  */
 export const respaceAdminCmoReviewPosts = <ThrowOnError extends boolean = false>(options?: Options<RespaceAdminCmoReviewPostsData, ThrowOnError>): RequestResult<RespaceAdminCmoReviewPostsResponses, RespaceAdminCmoReviewPostsErrors, ThrowOnError> => (options?.client ?? client).post<RespaceAdminCmoReviewPostsResponses, RespaceAdminCmoReviewPostsErrors, ThrowOnError>({
     responseTransformer: respaceAdminCmoReviewPostsResponseTransformer,

@@ -1211,6 +1211,15 @@ describe("autoScheduleCmoCommercial", () => {
     });
 
     expect(result.channels).toEqual(["linkedin"]);
+    // Only upcoming posts bound the commercial: nothing published or past.
+    expect(socialPostFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          status: { in: ["DRAFT", "SCHEDULED", "NEEDS_APPROVAL"] },
+          scheduledAt: expect.objectContaining({ gt: now }),
+        }),
+      }),
+    );
     expect(createSocialPost).toHaveBeenCalledTimes(1);
     expect(createSocialPost).toHaveBeenCalledWith(
       expect.objectContaining({

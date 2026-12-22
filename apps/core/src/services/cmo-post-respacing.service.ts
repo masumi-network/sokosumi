@@ -1,7 +1,10 @@
 import type { SocialPostStatus } from "@sokosumi/database";
 import { HTTPException } from "hono/http-exception";
 
+import { heldForHumanReview } from "@/helpers/cmo-post-plan";
+import { jsonInput } from "@/helpers/prisma-json";
 import prisma from "@/lib/db/prisma";
+import { serializableTransaction } from "@/lib/db/transaction";
 import { LIVE_CUSO_WHERE } from "@/services/cmo-cuso.service";
 import {
   type CmoRespaceMove,
@@ -9,10 +12,7 @@ import {
   cmoRespacePlan,
 } from "@/services/cmo-post-spacing";
 import { planTimeZones } from "@/services/marketing-strategy.service";
-import {
-  scheduleSocialPost,
-  updateSocialPost,
-} from "@/services/social-posts.service";
+import { moveSocialPostTime } from "@/services/social-posts.service";
 
 /** Posts that move when they crowd the calendar. */
 const MOVABLE: readonly SocialPostStatus[] = ["SCHEDULED", "NEEDS_APPROVAL"];
@@ -32,13 +32,16 @@ export interface CmoRespaceResult extends CmoRespaceMove {
 
 /**
  * Respaces every live Cuso's upcoming posts (or one Project's) to the
- * spacing rule, and with `apply` moves them through Social's own schedule
- * and edit paths as the person who scheduled them, so a post keeps its
- * status. A post written by a person (no Cuso planning) never moves.
+ * spacing rule. With `apply` each post moves its time only (status, approval
+ * and scheduler stay) and the move is kept as a `POST_RESCHEDULED` Project
+ * event with the admin who ran it and why. A post written by a person (no
+ * Cuso planning) or held for Alexa's review never moves.
  */
 export async function respaceCmoUpcomingPosts(input: {
   projectId?: string;
   apply: boolean;
+  /** The admin running it, kept on each move's event. */
+  actorUserId: string;
   now?: Date;
 }): Promise<{ checked: number; moves: CmoRespaceResult[] }> {
   const now = input.now ?? new Date();
@@ -63,14 +66,7 @@ export async function respaceCmoUpcomingPosts(input: {
       timezone: true,
       revision: true,
       planning: true,
-      scheduledByUserId: true,
-      creatorUserId: true,
-      project: {
-        select: {
-          name: true,
-          workspace: { select: { userId: true, organizationId: true } },
-        },
-      },
+      project: { select: { name: true } },
     },
   });
   const byProject = Map.groupBy(posts, (post) => post.projectId);
@@ -95,6 +91,7 @@ export async function respaceCmoUpcomingPosts(input: {
                 movable:
                   MOVABLE.includes(post.status) &&
                   post.planning !== null &&
+                  !heldForHumanReview(post.planning) &&
                   post.scheduledAt.getTime() > now.getTime() + IN_FLIGHT_MS,
               },
             ]
@@ -111,25 +108,35 @@ export async function respaceCmoUpcomingPosts(input: {
         applied: false,
         error: null,
       };
-      const userId =
-        post.scheduledByUserId ??
-        post.creatorUserId ??
-        post.project.workspace.userId;
-      if (input.apply && !userId) result.error = "No person to move it as";
-      else if (input.apply && userId) {
-        const scope = {
-          projectId,
-          workspaceId: post.workspaceId,
-          organizationId: post.project.workspace.organizationId,
-          userId,
-          postId: post.id,
-          revision: post.revision,
-          scheduledAt: move.to,
-        };
+      if (input.apply) {
         try {
-          await (post.status === "SCHEDULED"
-            ? scheduleSocialPost(scope)
-            : updateSocialPost(scope));
+          await serializableTransaction(async (tx) => {
+            await moveSocialPostTime(
+              {
+                projectId,
+                workspaceId: post.workspaceId,
+                postId: post.id,
+                revision: post.revision,
+                scheduledAt: move.to,
+              },
+              tx,
+            );
+            await tx.projectEvent.create({
+              data: {
+                projectId,
+                eventKey: `post-rescheduled:${post.id}:${post.revision}`,
+                kind: "POST_RESCHEDULED",
+                actorUserId: input.actorUserId,
+                reason: move.reason,
+                payload: jsonInput({
+                  postId: post.id,
+                  provider: post.provider,
+                  from: move.from.toISOString(),
+                  to: move.to.toISOString(),
+                }),
+              },
+            });
+          }, "Social post changed while respacing");
           result.applied = true;
         } catch (error) {
           if (!(error instanceof HTTPException)) throw error;

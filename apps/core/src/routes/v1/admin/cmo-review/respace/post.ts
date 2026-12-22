@@ -15,7 +15,7 @@ const route = createRoute({
   path: "/respace",
   operationId: "respaceAdminCmoReviewPosts",
   description:
-    "Plan, and with apply move, the upcoming CMO posts that crowd their brand's day: two posts on one network under 3 hours apart, or two pieces under an hour apart. Cross-posted copies move together; posts a person wrote, published posts and posts within 30 minutes of going out never move. Each post keeps its status (admin only).",
+    "Plan, and with apply move, the upcoming CMO posts that crowd their brand's day: two posts on one network under 3 hours apart, or two pieces under an hour apart. Cross-posted copies move together; posts a person wrote, posts held for review, published posts and posts within 30 minutes of going out never move. A move changes the time only (status and approval stay) and is kept as a POST_RESCHEDULED Project event with the admin and the reason (admin only).",
   tags: ["Admin"],
   request: {
     body: {
@@ -37,9 +37,13 @@ const route = createRoute({
 
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
-    requireAdminAuthContext(c.var.authContext);
+    const admin = requireAdminAuthContext(c.var.authContext);
     const { projectId, apply } = c.req.valid("json");
-    const data = await respaceCmoUpcomingPosts({ projectId, apply });
+    const data = await respaceCmoUpcomingPosts({
+      projectId,
+      apply,
+      actorUserId: admin.userId,
+    });
     return ok(c, adminCmoReviewRespaceResponseSchema.parse(data));
   });
 }
