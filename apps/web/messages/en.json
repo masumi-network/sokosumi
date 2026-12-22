@@ -18756,6 +18756,16 @@
       "sentBy": "Sent by {name}",
       "replyUnlisted": "The reply {name} sent on {time} is out. Resend doesn't show it in this thread yet.",
       "replyUnconfirmed": "{name} sent a reply on {time}, but it wasn't confirmed. It may or may not be out.",
+      "attachments": "Attachments",
+      "attachmentsLeftOut": "Not available to download:",
+      "Formatted": {
+        "show": "Show formatted",
+        "hide": "Show plain text",
+        "title": "Formatted email",
+        "imagesBlocked": "Images from the internet are not loaded, so the sender can't see that you opened this email.",
+        "truncated": "This email is too long to show in full.",
+        "failed": "Failed to load the formatted email. Try again."
+      },
       "Reply": {
         "open": "Reply",
         "to": "To",

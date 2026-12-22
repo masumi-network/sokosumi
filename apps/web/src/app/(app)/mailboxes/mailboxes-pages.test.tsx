@@ -42,6 +42,11 @@ vi.mock("./[id]/members/mailbox-sharing.client", () => ({
 vi.mock("./[id]/threads/[threadId]/mailbox-reply.client", () => ({
   MailboxReply: ({ emailId }: { emailId: string }) => <p>reply {emailId}</p>,
 }));
+vi.mock("./[id]/threads/[threadId]/mailbox-email-body.client", () => ({
+  MailboxEmailBody: ({ children }: { children: ReactNode }) => (
+    <div data-testid="formattable">{children}</div>
+  ),
+}));
 vi.mock("next/server", () => ({ connection: async () => {} }));
 vi.mock("next-intl/server", () => ({
   getTranslations: async () => (key: string) => key,
@@ -266,6 +271,67 @@ describe("Mailbox pages", () => {
     expect(screen.queryByText(/senderCheck|verified/i)).toBeNull();
     expect(screen.getByText("truncated")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "newerEmails" })).toBeNull();
+  });
+
+  it("offers the formatted version only where there is one, and lists the files", async () => {
+    const email = {
+      direction: "inbound",
+      from: "a@example.com",
+      replyTo: [],
+      to: [],
+      cc: [],
+      subject: "Hello",
+      receivedAt: "2026-12-21T10:00:00.000Z",
+      guard: null,
+      sentByName: null,
+      truncated: false,
+    };
+    service.thread.mockResolvedValue({
+      emails: [
+        {
+          ...email,
+          id: "e1",
+          text: "with html",
+          hasHtml: true,
+          attachments: [
+            {
+              id: "a1",
+              filename: `${RLO}offer.pdf`,
+              size: 2048,
+              contentType: "application/pdf",
+            },
+          ],
+          attachmentsLeftOut: ["setup.exe", "setup.exe"],
+        },
+        {
+          ...email,
+          id: "e2",
+          text: "text only",
+          hasHtml: false,
+          attachments: [],
+          attachmentsLeftOut: [],
+        },
+      ],
+      nextCursor: null,
+    });
+    render(await MailboxThreadPage(threadProps()));
+    expect(screen.getAllByTestId("formattable")).toHaveLength(1);
+    expect(screen.getByTestId("formattable")).toHaveTextContent("with html");
+    expect(screen.getByText("text only")).toBeInTheDocument();
+    const file = screen.getByRole("link", { name: /offer\.pdf/ });
+    expect(file).toHaveAttribute(
+      "href",
+      "/api/mailboxes/mb-1/threads/th-1/emails/e1/attachments/a1",
+    );
+    expect(file).toHaveAttribute("download");
+    expect(screen.getByText(`${RLO}offer.pdf`).tagName).toBe("BDI");
+    expect(screen.getAllByRole("list", { name: "attachments" })).toHaveLength(
+      1,
+    );
+    expect(screen.getByText("2.0 KB")).toBeInTheDocument();
+    for (const name of screen.getAllByText("setup.exe"))
+      expect(name.tagName).toBe("BDI");
+    expect(screen.queryByRole("link", { name: /setup/ })).toBeNull();
   });
 
   it("offers a reply per received email, only to who may reply, and names who sent ours", async () => {

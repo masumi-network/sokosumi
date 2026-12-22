@@ -1,6 +1,7 @@
 import "server-only";
 
 import type {
+  MailboxEmailHtml,
   MailboxList,
   MailboxMember,
   MailboxReplyTarget,
@@ -93,6 +94,15 @@ export const mailboxService = {
     cursor?: string,
   ): Promise<MailboxThread | null> {
     return unlessGone(coreClient.getMailboxThread(id, threadId, cursor));
+  },
+
+  /** As the sender wrote it: only for `formattedMailDocument`. */
+  async emailHtml(
+    id: string,
+    threadId: string,
+    emailId: string,
+  ): Promise<MailboxEmailHtml> {
+    return (await coreClient.getMailboxEmailHtml(id, threadId, emailId)).data;
   },
 
   async replyTarget(

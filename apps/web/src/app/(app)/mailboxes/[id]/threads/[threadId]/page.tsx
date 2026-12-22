@@ -9,6 +9,8 @@ import {
 } from "@/components/ui/holder-surface";
 import { mailboxService } from "@/lib/services/mailbox.service";
 import { cn } from "@/lib/utils";
+import { formatBytes } from "@/lib/utils/format-bytes";
+import { MailboxEmailBody } from "./mailbox-email-body.client";
 import { MailboxReply } from "./mailbox-reply.client";
 
 // Wait for the gate and the roster before rendering (ADR 0098).
@@ -24,7 +26,7 @@ interface MailboxThreadPageProps {
   searchParams: Promise<{ cursor?: string | string[] }>;
 }
 
-/** One page of a thread, oldest first, as plain text only (ticket 02; formatted is 03). */
+/** One page of a thread, oldest first, as plain text; the formatted version is one click away. */
 export default async function MailboxThreadPage({
   params,
   searchParams,
@@ -74,6 +76,16 @@ export default async function MailboxThreadPage({
           const replyTo = email.replyTo.filter(
             (address) => address !== email.from,
           );
+          const plainText = email.text ? (
+            <p
+              dir="auto"
+              className="min-w-0 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]"
+            >
+              {email.text}
+            </p>
+          ) : (
+            <p className="text-muted-foreground text-sm">{t("noText")}</p>
+          );
           return (
             <li
               key={email.id}
@@ -113,19 +125,54 @@ export default async function MailboxThreadPage({
                   </dd>
                 ) : null}
               </dl>
-              {email.text ? (
-                <p
-                  dir="auto"
-                  className="min-w-0 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]"
+              {email.hasHtml ? (
+                <MailboxEmailBody
+                  mailboxId={id}
+                  threadId={threadId}
+                  emailId={email.id}
                 >
-                  {email.text}
-                </p>
+                  {plainText}
+                </MailboxEmailBody>
               ) : (
-                <p className="text-muted-foreground text-sm">{t("noText")}</p>
+                plainText
               )}
               {email.truncated ? (
                 <p className="text-muted-foreground text-sm">
                   {t("truncated")}
+                </p>
+              ) : null}
+              {/* A Core deployed before this page sends no attachments. */}
+              {email.attachments?.length ? (
+                <ul
+                  aria-label={t("attachments")}
+                  className="flex flex-col gap-1 text-sm"
+                >
+                  {email.attachments.map((file) => (
+                    <li key={file.id} className="min-w-0 break-all">
+                      <a
+                        href={`/api/mailboxes/${id}/threads/${encodeURIComponent(threadId)}/emails/${encodeURIComponent(email.id)}/attachments/${encodeURIComponent(file.id)}`}
+                        download
+                        className="underline underline-offset-4"
+                      >
+                        <bdi>{file.filename}</bdi>
+                      </a>{" "}
+                      <span className="text-muted-foreground">
+                        {formatBytes(file.size)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {email.attachmentsLeftOut?.length ? (
+                <p className="text-muted-foreground text-sm break-all">
+                  {t("attachmentsLeftOut")}{" "}
+                  {email.attachmentsLeftOut.map((name, index) => (
+                    // Two files may share a name, and the list never reorders.
+                    <span key={`${index}-${name}`}>
+                      {index > 0 ? ", " : null}
+                      <bdi>{name}</bdi>
+                    </span>
+                  ))}
                 </p>
               ) : null}
               {canReply && email.direction === "inbound" && !email.guard ? (
