@@ -251,7 +251,7 @@ export const rewriteAdminCmoReviewPost = <ThrowOnError extends boolean = false>(
 });
 
 /**
- * Send an upcoming CMO social post back for copy and/or visual regeneration with an optional direction note (admin only).
+ * Send an upcoming CMO social post back for copy and/or visual regeneration with an optional direction note (admin only). The platform pays for the remake, and it is not scheduled until an admin approves it.
  */
 export const regenerateAdminCmoReviewPost = <ThrowOnError extends boolean = false>(options: Options<RegenerateAdminCmoReviewPostData, ThrowOnError>): RequestResult<RegenerateAdminCmoReviewPostResponses, RegenerateAdminCmoReviewPostErrors, ThrowOnError> => (options.client ?? client).post<RegenerateAdminCmoReviewPostResponses, RegenerateAdminCmoReviewPostErrors, ThrowOnError>({
     responseTransformer: regenerateAdminCmoReviewPostResponseTransformer,

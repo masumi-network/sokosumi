@@ -355,6 +355,20 @@ describe("videoHumanReview", () => {
     expect(heldForHumanReview(null)).toBe(false);
   });
 
+  it("keeps a remake Alexa asked for waiting for her even when the new video passed", () => {
+    const asked = {
+      status: "regenerating" as const,
+      reviewerName: "Alexa",
+      reviewedAt: now.toISOString(),
+      requestedTarget: "visual" as const,
+    };
+    expect(heldForHumanReview({ humanReview: asked })).toBe(true);
+    expect(videoHumanReview({}, asked, now)).toEqual(asked);
+    expect(
+      videoHumanReview({}, { ...asked, findings: ["Frozen"] }, now),
+    ).toEqual(asked);
+  });
+
   it("keeps a video held while only its words are made again, and refuses to send it", () => {
     const regenerating = {
       humanReview: {
@@ -6328,6 +6342,57 @@ describe("a cmo-v11 picture", () => {
             voice: "Lily",
           }),
         }),
+      );
+    });
+
+    it("makes a remake Alexa asked for at the platform's cost, and only that one", async () => {
+      const reel = piece({
+        id: "post-1",
+        socialPostId: "post-1",
+        channel: "instagram",
+        format: "reel",
+        shortFormat: "voiceover",
+        script: "Your morning in colour.",
+      });
+      const run = (humanReview: unknown) => {
+        jobCount.mockResolvedValue(0);
+        jobFindMany.mockResolvedValueOnce([]);
+        postFindMany.mockResolvedValue([
+          {
+            id: "post-1",
+            provider: "instagram",
+            text: "",
+            planning: { humanReview },
+          },
+        ]);
+        return withHarnessMode("all", () =>
+          advanceCmoMedia(
+            {
+              ...context,
+              connected: new Set(["instagram"]),
+              harnessChain: {
+                startedAtMs: Date.now(),
+                lambdaBudgetMs: 680_000,
+              },
+            },
+            [reel],
+          ),
+        );
+      };
+      await run({
+        status: "regenerating",
+        reviewerName: "Alexa",
+        reviewedAt: "2026-12-22T00:00:00.000Z",
+        requestedTarget: "visual",
+      });
+      expect(createShortVideoJob).toHaveBeenLastCalledWith(
+        expect.objectContaining({ platformPaid: true }),
+      );
+      createShortVideoJob.mockClear();
+      await run(null);
+      expect(createShortVideoJob).toHaveBeenCalledOnce();
+      expect(createShortVideoJob.mock.calls[0]![0]).not.toHaveProperty(
+        "platformPaid",
       );
     });
 
