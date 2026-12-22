@@ -5,7 +5,7 @@ import { empty } from "@/helpers/response";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { mailboxMemberParamsSchema } from "@/schemas/mailbox.schema";
 import { removeMailboxMember } from "@/services/mailbox-roster.service";
-import { requireMailboxManager } from "../../../context";
+import { requireMailboxCaller } from "../../../context";
 
 const route = createRoute({
   method: "delete",
@@ -25,7 +25,7 @@ const route = createRoute({
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const { id, userId } = c.req.valid("param");
-    const caller = await requireMailboxManager(c, id);
+    const caller = await requireMailboxCaller(c);
     await removeMailboxMember(caller, id, userId);
     return empty(c);
   });

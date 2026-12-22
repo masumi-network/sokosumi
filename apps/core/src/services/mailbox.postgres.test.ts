@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { Prisma } from "@sokosumi/database";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { applyOrganizationExitChatRevocation } from "@/helpers/chat-room-organization-exit";
@@ -10,9 +11,19 @@ import {
   registerMailbox,
 } from "./mailbox-register.service";
 import {
+  listMailboxMembers,
   removeMailboxMember,
   setMailboxMember,
 } from "./mailbox-roster.service";
+
+const gate = vi.hoisted(() => ({
+  MAILBOX_ALLOWLIST: ["@managers.test"],
+  MAILBOX_DOMAIN: "cmo.test",
+}));
+vi.mock("@/config/env", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/config/env")>();
+  return { ...actual, getEnv: () => ({ ...actual.getEnv(), ...gate }) };
+});
 
 const provider = vi.hoisted(() => ({ inbox: { id: "", email_address: "" } }));
 
@@ -82,7 +93,7 @@ async function managedFixture() {
   const admin = await prisma.user.create({
     data: {
       name: "Mailbox admin",
-      email: `mailbox-admin-${randomUUID()}@example.test`,
+      email: `mailbox-admin-${randomUUID()}@managers.test`,
       emailVerified: true,
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -106,6 +117,7 @@ async function managedFixture() {
   });
   return {
     ...fixture,
+    admin,
     manager: caller(admin.id, true),
     reader: caller(fixture.user.id, false),
   };
@@ -204,6 +216,124 @@ describe.skipIf(!enabled)("Mailboxes against PostgreSQL", () => {
     await setMailboxMember(manager, mailbox.id, user.id, "read");
     expect(await findReadableMailbox(reader, mailbox.id)).not.toBeNull();
     expect(await findReadableMailbox(manager, mailbox.id)).toBeNull();
+  });
+
+  /** Everything that ends a person's right to manage, each on its own. */
+  const revocations: [
+    string,
+    (
+      tx: Prisma.TransactionClient,
+      ids: { userId: string; organizationId: string; mailboxId: string },
+    ) => Promise<unknown>,
+  ][] = [
+    [
+      "email is no longer verified",
+      (tx, { userId }) =>
+        tx.user.update({
+          where: { id: userId },
+          data: { emailVerified: false },
+        }),
+    ],
+    [
+      "email left the allowlist",
+      (tx, { userId }) =>
+        tx.user.update({
+          where: { id: userId },
+          data: { email: `moved-${randomUUID()}@example.test` },
+        }),
+    ],
+    [
+      "role is member again",
+      (tx, { userId, organizationId }) =>
+        tx.member.updateMany({
+          where: { userId, organizationId },
+          data: { role: "member" },
+        }),
+    ],
+    [
+      "membership ended",
+      (tx, { userId, organizationId }) =>
+        tx.member.deleteMany({ where: { userId, organizationId } }),
+    ],
+    [
+      "Mailbox is closing",
+      (tx, { mailboxId }) =>
+        tx.mailbox.update({
+          where: { id: mailboxId },
+          data: { state: "CLOSING" },
+        }),
+    ],
+  ];
+
+  /** Each manage action, with a value that would show in the database. */
+  const manageActions: [
+    string,
+    (
+      caller: MailboxCaller,
+      mailboxId: string,
+      userId: string,
+    ) => Promise<unknown>,
+  ][] = [
+    ["list the roster", listMailboxMembers],
+    [
+      "set a level",
+      (caller, mailboxId, userId) =>
+        setMailboxMember(caller, mailboxId, userId, "reply"),
+    ],
+    ["remove a member", removeMailboxMember],
+  ];
+
+  describe.each(manageActions)("a manager about to %s", (_action, act) => {
+    async function expectUnchanged(mailboxId: string) {
+      expect(
+        await prisma.mailboxMember.findMany({
+          where: { mailboxId },
+          select: { access: true },
+        }),
+      ).toEqual([{ access: "read" }]);
+    }
+
+    it.each(revocations)(
+      "gets 404 when their %s while the request waits",
+      async (_case, revoke) => {
+        const { user, admin, organization, mailbox, manager } =
+          await managedFixture();
+        let action: Promise<unknown> = Promise.resolve();
+        await prisma.$transaction(
+          async (tx) => {
+            await revoke(tx, {
+              userId: admin.id,
+              organizationId: organization.id,
+              mailboxId: mailbox.id,
+            });
+            action = act(manager, mailbox.id, user.id).then(
+              () => "allowed",
+              (error: unknown) => error,
+            );
+            await new Promise((resolve) => setTimeout(resolve, 200));
+          },
+          { timeout: 10_000 },
+        );
+        expect(await action).toMatchObject({ status: 404 });
+        await expectUnchanged(mailbox.id);
+      },
+    );
+
+    it.each([
+      ["allowlist was emptied", { MAILBOX_ALLOWLIST: [] }],
+      ["domain was unset", { MAILBOX_DOMAIN: "" }],
+    ])("gets 404 once the %s", async (_case, closed) => {
+      const { user, mailbox, manager } = await managedFixture();
+      const open = { ...gate };
+      onTestFinished(() => {
+        Object.assign(gate, open);
+      });
+      Object.assign(gate, closed);
+      await expect(act(manager, mailbox.id, user.id)).rejects.toMatchObject({
+        status: 404,
+      });
+      await expectUnchanged(mailbox.id);
+    });
   });
 
   it("a grant that waits for an Organization exit leaves no row", async () => {

@@ -16,6 +16,25 @@ export interface MailboxCaller {
 }
 
 /**
+ * The whole manage rule for one person's current rows: the gate, a verified
+ * email on the allowlist, and an owner or admin role. The guard asks it for
+ * the page, and every roster read or change asks it again under its locks.
+ */
+export function mayManageMailboxes(person: {
+  email: string;
+  emailVerified: boolean;
+  role: string;
+}): boolean {
+  const gate = mailboxGate(getEnv());
+  return (
+    gate !== null &&
+    person.emailVerified &&
+    emailMatchesAllowlist(person.email, gate.allowlist) &&
+    isOrganizationOwnerOrAdmin(person.role)
+  );
+}
+
+/**
  * The one guard of every Mailbox route (spec T1, T12): a browser session
  * that impersonates nobody, the gate, a verified email on the allowlist, an
  * Organization workspace and a live `Member` row. Null when any fails, which
@@ -53,7 +72,7 @@ export async function resolveMailboxCaller(
     userId: authContext.userId,
     workspaceId: workspaceContext.workspaceId,
     organizationId,
-    canManage: isOrganizationOwnerOrAdmin(member.role),
+    canManage: mayManageMailboxes({ ...user, role: member.role }),
   };
 }
 
@@ -70,24 +89,5 @@ export function findReadableMailbox(caller: MailboxCaller, mailboxId: string) {
       members: { some: { userId: caller.userId } },
     },
     select: { id: true, address: true, displayName: true, resendInboxId: true },
-  });
-}
-
-/**
- * The live Mailbox `mailboxId` names in the caller's active Workspace, when
- * the caller manages its roster; null otherwise. It never grants reading.
- */
-export async function findManageableMailbox(
-  caller: MailboxCaller,
-  mailboxId: string,
-) {
-  if (!caller.canManage) return null;
-  return prisma.mailbox.findFirst({
-    where: {
-      id: mailboxId,
-      ...LIVE_MAILBOX_WHERE,
-      workspaceId: caller.workspaceId,
-    },
-    select: { id: true },
   });
 }

@@ -19,7 +19,6 @@ vi.mock("@/middleware/auth", async (importOriginal) => {
 const mocks = vi.hoisted(() => ({
   env: { MAILBOX_ALLOWLIST: ["admin@example.com"], MAILBOX_DOMAIN: "cmo.test" },
   userFindUnique: vi.fn(),
-  mailboxFindFirst: vi.fn(),
   memberFindMany: vi.fn(),
   memberUpsert: vi.fn(),
   memberFindUnique: vi.fn(),
@@ -42,7 +41,6 @@ vi.mock("@/lib/db/prisma", () => {
   return {
     default: {
       user: { findUnique: mocks.userFindUnique },
-      mailbox: { findFirst: mocks.mailboxFindFirst },
       mailboxMember,
       $transaction: (run: (tx: unknown) => unknown) =>
         run({ mailboxMember, $queryRaw: mocks.queryRaw }),
@@ -82,9 +80,9 @@ function createApp(authContext: AuthenticationContext = session) {
 
 function requests(app: ReturnType<typeof createApp>) {
   return [
-    app.request(`/${MAILBOX_ID}/members`),
-    put(app, { access: "read" }),
-    app.request(`/${MAILBOX_ID}/members/ben`, { method: "DELETE" }),
+    () => app.request(`/${MAILBOX_ID}/members`),
+    () => put(app, { access: "read" }),
+    () => app.request(`/${MAILBOX_ID}/members/ben`, { method: "DELETE" }),
   ];
 }
 
@@ -113,8 +111,8 @@ function locked({
 } = {}) {
   mocks.queryRaw
     .mockResolvedValueOnce([
-      { id: "admin", emailVerified: true },
-      { id: "ben", emailVerified: verified },
+      { id: "admin", email: "admin@example.com", emailVerified: true },
+      { id: "ben", email: "ben@example.com", emailVerified: verified },
     ])
     .mockResolvedValueOnce([
       { userId: "admin", role: callerRole },
@@ -134,7 +132,6 @@ function row(access: string, email = "ben@example.com") {
 beforeEach(() => {
   vi.resetAllMocks();
   caller("admin");
-  mocks.mailboxFindFirst.mockResolvedValue({ id: MAILBOX_ID });
   mocks.memberFindMany.mockResolvedValue([]);
   mocks.memberUpsert.mockImplementation(async ({ create }) => {
     mocks.memberFindUnique.mockResolvedValue(row(create.access));
@@ -161,7 +158,7 @@ describe("Mailbox roster routes: who manages", () => {
     [
       "a manager of another Workspace's Mailbox",
       () => {
-        mocks.mailboxFindFirst.mockResolvedValue(null);
+        for (let request = 0; request < 3; request++) locked({ live: false });
         return session;
       },
     ],
@@ -190,19 +187,21 @@ describe("Mailbox roster routes: who manages", () => {
 
   it.each(refused)("refuses %s on every route", async (_who, arrange) => {
     const app = createApp(arrange());
-    for (const response of await Promise.all(requests(app)))
-      expect(response.status).toBe(404);
+    for (const request of requests(app))
+      expect((await request()).status).toBe(404);
+    expect(mocks.memberFindMany).not.toHaveBeenCalled();
     expect(mocks.memberUpsert).not.toHaveBeenCalled();
     expect(mocks.memberDeleteMany).not.toHaveBeenCalled();
   });
 
   it("scopes the Mailbox to the active Workspace and to live ones", async () => {
+    locked();
     await createApp().request(`/${MAILBOX_ID}/members`);
-    expect(mocks.mailboxFindFirst.mock.calls[0]?.[0].where).toMatchObject({
-      id: MAILBOX_ID,
-      state: "ACTIVE",
-      workspaceId: WORKSPACE_ID,
-    });
+    expect(mocks.queryRaw.mock.calls[2]?.slice(2)).toEqual([
+      MAILBOX_ID,
+      WORKSPACE_ID,
+      "ACTIVE",
+    ]);
   });
 
   it.each([
@@ -217,6 +216,7 @@ describe("Mailbox roster routes: who manages", () => {
 
 describe("Mailbox roster routes: changes", () => {
   it("lists levels and who the gate covers, never the allowlist", async () => {
+    locked();
     mocks.memberFindMany.mockResolvedValue([
       { ...row("reply", "admin@example.com"), userId: "admin" },
       row("read"),

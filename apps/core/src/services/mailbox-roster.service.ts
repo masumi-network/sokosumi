@@ -4,11 +4,9 @@ import { sharedTable } from "@sokosumi/database/sql-tables";
 import { getEnv } from "@/config/env";
 import { emailMatchesAllowlist } from "@/helpers/email-allowlist";
 import { notFound, unprocessableEntity } from "@/helpers/error";
-import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
-import prisma from "@/lib/db/prisma";
 import { retriedTransaction } from "@/lib/db/transaction";
 import { createCoreLogger } from "@/lib/evlog";
-import type { MailboxCaller } from "@/lib/mailbox/access";
+import { type MailboxCaller, mayManageMailboxes } from "@/lib/mailbox/access";
 import {
   MAILBOX_STATE,
   type MailboxAccess,
@@ -42,30 +40,27 @@ function toMember({
   };
 }
 
-export async function listMailboxMembers(mailboxId: string) {
-  const rows = await prisma.mailboxMember.findMany({
-    where: { mailboxId },
-    select: memberSelect,
-    orderBy: [{ user: { name: "asc" } }, { id: "asc" }],
-  });
-  return rows.map(toMember);
-}
-
 /**
- * Locks what a roster change rests on until commit (spec T7): the caller and
- * the person as verified users with a `Member` row, then the live Mailbox. An
- * Organization exit then waits and its trigger removes the new grant. Users
- * come first, in account deletion's order, or the two could deadlock.
+ * Locks what a roster read or change rests on until commit (spec T7), and
+ * answers 404 unless the caller still manages this live Mailbox: the caller
+ * and the person as users, their `Member` rows, then the Mailbox. Whatever
+ * would end either one's right then waits, and an Organization exit's trigger
+ * removes the new grant. Users come first, in account deletion's order, or
+ * the two could deadlock.
  */
-async function lockRosterChange(
+async function lockRoster(
   tx: Prisma.TransactionClient,
   caller: MailboxCaller,
   mailboxId: string,
-  userId: string,
+  userId = caller.userId,
 ): Promise<{ isVerifiedMember: boolean }> {
+  // Spares everyone else the locks; the check that counts comes after them.
+  if (!caller.canManage) throw notFound("Not Found");
   const userIds = [...new Set([caller.userId, userId])];
-  const users = await tx.$queryRaw<{ id: string; emailVerified: boolean }[]>`
-    SELECT "id", "emailVerified" FROM ${sharedTable("user")}
+  const users = await tx.$queryRaw<
+    { id: string; email: string; emailVerified: boolean }[]
+  >`
+    SELECT "id", "email", "emailVerified" FROM ${sharedTable("user")}
     WHERE "id" = ANY(${userIds}::text[])
     ORDER BY "id"
     FOR SHARE
@@ -84,10 +79,12 @@ async function lockRosterChange(
       AND "state" = ${MAILBOX_STATE.ACTIVE}
     FOR SHARE
   `;
-  const callerRole = members.find((m) => m.userId === caller.userId)?.role;
+  const manager = users.find((u) => u.id === caller.userId);
+  const role = members.find((m) => m.userId === caller.userId)?.role;
   if (
-    !callerRole ||
-    !isOrganizationOwnerOrAdmin(callerRole) ||
+    !manager ||
+    !role ||
+    !mayManageMailboxes({ ...manager, role }) ||
     mailboxes.length === 0
   )
     throw notFound("Not Found");
@@ -96,6 +93,22 @@ async function lockRosterChange(
       members.some((m) => m.userId === userId) &&
       users.some((u) => u.id === userId && u.emailVerified),
   };
+}
+
+/** The roster, read under the same locks: nobody demoted meanwhile sees it. */
+export async function listMailboxMembers(
+  caller: MailboxCaller,
+  mailboxId: string,
+) {
+  const rows = await retriedTransaction(async (tx) => {
+    await lockRoster(tx, caller, mailboxId);
+    return tx.mailboxMember.findMany({
+      where: { mailboxId },
+      select: memberSelect,
+      orderBy: [{ user: { name: "asc" } }, { id: "asc" }],
+    });
+  }, CONFLICT);
+  return rows.map(toMember);
 }
 
 /** Ids only (spec T16). */
@@ -123,7 +136,7 @@ export async function setMailboxMember(
   access: MailboxAccess,
 ) {
   const row = await retriedTransaction(async (tx) => {
-    const { isVerifiedMember } = await lockRosterChange(
+    const { isVerifiedMember } = await lockRoster(
       tx,
       caller,
       mailboxId,
@@ -155,7 +168,7 @@ export async function removeMailboxMember(
   userId: string,
 ): Promise<void> {
   const { count } = await retriedTransaction(async (tx) => {
-    await lockRosterChange(tx, caller, mailboxId, userId);
+    await lockRoster(tx, caller, mailboxId, userId);
     return tx.mailboxMember.deleteMany({ where: { mailboxId, userId } });
   }, CONFLICT);
   if (count > 0) logRosterChange(caller, mailboxId, userId, null);

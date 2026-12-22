@@ -3819,7 +3819,7 @@ export const getMailboxesByIdThreadsByThreadId = <ThrowOnError extends boolean =
 });
 
 /**
- * The Mailbox's roster with each person's level. Organization owners and admins only; anyone else gets 404. Managing does not grant reading. gateOpen tells whether the person sees the Mailbox yet. Database-only.
+ * The Mailbox's roster with each person's level. Organization owners and admins only; anyone else gets 404. Managing does not grant reading. gateOpen tells whether the person sees the Mailbox yet. Read under the same locks as a change. Database-only.
  */
 export const getMailboxesByIdMembers = <ThrowOnError extends boolean = false>(options: Options<GetMailboxesByIdMembersData, ThrowOnError>): RequestResult<GetMailboxesByIdMembersResponses, GetMailboxesByIdMembersErrors, ThrowOnError> => (options.client ?? client).get<GetMailboxesByIdMembersResponses, GetMailboxesByIdMembersErrors, ThrowOnError>({
     responseTransformer: getMailboxesByIdMembersResponseTransformer,
