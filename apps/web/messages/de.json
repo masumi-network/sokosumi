@@ -3867,7 +3867,6 @@
             "crosspostedViews": "Aufrufe durch Crossposting"
           },
           "periods": {
-            "lifetime": "Gesamter Zeitraum",
             "day": "Täglich",
             "week": "Wöchentlich",
             "days_28": "Letzte 28 Tage",

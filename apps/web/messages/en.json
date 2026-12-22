@@ -3867,7 +3867,6 @@
             "crosspostedViews": "Crossposted views"
           },
           "periods": {
-            "lifetime": "Lifetime",
             "day": "Daily",
             "week": "Weekly",
             "days_28": "Last 28 days",

@@ -3867,7 +3867,6 @@
             "crosspostedViews": "Visualizaciones de publicaciones cruzadas"
           },
           "periods": {
-            "lifetime": "Acumulado",
             "day": "Diario",
             "week": "Semanal",
             "days_28": "Últimos 28 días",
