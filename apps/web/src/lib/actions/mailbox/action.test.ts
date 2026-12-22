@@ -6,6 +6,7 @@ import { CoreApiRequestError } from "@/lib/clients/core.request";
 const service = vi.hoisted(() => ({
   setMember: vi.fn(),
   removeMember: vi.fn(),
+  setSharedWithEveryone: vi.fn(),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/services/mailbox.service", () => ({ mailboxService: service }));
@@ -17,7 +18,11 @@ vi.mock("@/middleware/auth-middleware", () => ({
   withSession: (handler: (params: unknown) => Promise<unknown>) => handler,
 }));
 
-import { removeMailboxMemberAction, setMailboxMembersAction } from "./action";
+import {
+  removeMailboxMemberAction,
+  setMailboxMembersAction,
+  setMailboxSharedWithEveryoneAction,
+} from "./action";
 
 const mailboxId = "0193a5b0-0000-7000-8000-0000000000a1";
 
@@ -65,5 +70,20 @@ describe("Mailbox roster actions", () => {
     );
     const result = await removeMailboxMemberAction({ mailboxId, userId: "u1" });
     expect(result).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+  });
+
+  it("switches sharing, and returns Core's refusal", async () => {
+    const request = { mailboxId, sharedWithEveryone: true };
+    await expect(
+      setMailboxSharedWithEveryoneAction(request),
+    ).resolves.toMatchObject({ ok: true });
+    expect(service.setSharedWithEveryone).toHaveBeenCalledWith(mailboxId, true);
+    expect(revalidatePath).toHaveBeenCalledWith("/mailboxes", "layout");
+    service.setSharedWithEveryone.mockRejectedValue(
+      new CoreApiRequestError("gone", { status: 404 }),
+    );
+    await expect(
+      setMailboxSharedWithEveryoneAction(request),
+    ).resolves.toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
   });
 });

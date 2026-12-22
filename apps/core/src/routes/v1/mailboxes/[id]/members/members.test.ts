@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { errorHandler } from "@/helpers/error-handler";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import type { AuthenticationContext } from "@/middleware/auth";
-
+import mountPatch from "../patch";
 import mountDelete from "./[userId]/delete";
 import mountPut from "./[userId]/put";
 import mountGet from "./get";
@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   env: { MAILBOX_ALLOWLIST: ["admin@example.com"], MAILBOX_DOMAIN: "cmo.test" },
   userFindUnique: vi.fn(),
   mailboxFindFirst: vi.fn(),
+  mailboxUpdateMany: vi.fn(),
   memberFindMany: vi.fn(),
   memberUpsert: vi.fn(),
   memberFindUnique: vi.fn(),
@@ -45,7 +46,11 @@ vi.mock("@/lib/db/prisma", () => {
       mailbox: { findFirst: mocks.mailboxFindFirst },
       mailboxMember,
       $transaction: (run: (tx: unknown) => unknown) =>
-        run({ mailboxMember, $queryRaw: mocks.queryRaw }),
+        run({
+          mailbox: { updateMany: mocks.mailboxUpdateMany },
+          mailboxMember,
+          $queryRaw: mocks.queryRaw,
+        }),
     },
   };
 });
@@ -77,6 +82,7 @@ function createApp(authContext: AuthenticationContext = session) {
   mountGet(app);
   mountPut(app);
   mountDelete(app);
+  mountPatch(app);
   return app;
 }
 
@@ -85,7 +91,16 @@ function requests(app: ReturnType<typeof createApp>) {
     app.request(`/${MAILBOX_ID}/members`),
     put(app, { access: "read" }),
     app.request(`/${MAILBOX_ID}/members/ben`, { method: "DELETE" }),
+    share(app, { sharedWithEveryone: true }),
   ];
+}
+
+function share(app: ReturnType<typeof createApp>, body: unknown) {
+  return app.request(`/${MAILBOX_ID}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
 }
 
 function put(app: ReturnType<typeof createApp>, body: unknown) {
@@ -140,6 +155,7 @@ beforeEach(() => {
     mocks.memberFindUnique.mockResolvedValue(row(create.access));
   });
   mocks.memberDeleteMany.mockResolvedValue({ count: 1 });
+  mocks.mailboxUpdateMany.mockResolvedValue({ count: 1 });
 });
 
 describe("Mailbox roster routes: who manages", () => {
@@ -162,6 +178,17 @@ describe("Mailbox roster routes: who manages", () => {
       "a manager of another Workspace's Mailbox",
       () => {
         mocks.mailboxFindFirst.mockResolvedValue(null);
+        return session;
+      },
+    ],
+    [
+      "an owner off the allowlist who reads a shared Mailbox",
+      () => {
+        caller("owner", "else@example.com");
+        mocks.mailboxFindFirst.mockResolvedValue({
+          id: MAILBOX_ID,
+          sharedWithEveryone: true,
+        });
         return session;
       },
     ],
@@ -194,6 +221,7 @@ describe("Mailbox roster routes: who manages", () => {
       expect(response.status).toBe(404);
     expect(mocks.memberUpsert).not.toHaveBeenCalled();
     expect(mocks.memberDeleteMany).not.toHaveBeenCalled();
+    expect(mocks.mailboxUpdateMany).not.toHaveBeenCalled();
   });
 
   it("scopes the Mailbox to the active Workspace and to live ones", async () => {
@@ -293,5 +321,44 @@ describe("Mailbox roster routes: changes", () => {
       actorUserId: "admin",
       access: "removed",
     });
+  });
+});
+
+describe("Mailbox sharing with everyone", () => {
+  it("switches it for the live Mailbox of the Workspace and logs ids only", async () => {
+    locked();
+    const response = await share(createApp(), { sharedWithEveryone: true });
+    expect(response.status).toBe(204);
+    expect(mocks.mailboxUpdateMany).toHaveBeenCalledExactlyOnceWith({
+      where: { id: MAILBOX_ID, state: "ACTIVE", workspaceId: WORKSPACE_ID },
+      data: { sharedWithEveryone: true },
+    });
+    expect(mocks.log).toHaveBeenCalledExactlyOnceWith({
+      operation: "mailbox_roster",
+      mailboxId: MAILBOX_ID,
+      workspaceId: WORKSPACE_ID,
+      actorUserId: "admin",
+      sharedWithEveryone: true,
+    });
+  });
+
+  it("changes nothing for a caller demoted meanwhile, or a closed Mailbox", async () => {
+    locked({ callerRole: "member" });
+    const app = createApp();
+    expect((await share(app, { sharedWithEveryone: true })).status).toBe(404);
+    expect(mocks.mailboxUpdateMany).not.toHaveBeenCalled();
+    mocks.queryRaw.mockReset();
+    locked();
+    mocks.mailboxUpdateMany.mockResolvedValue({ count: 0 });
+    expect((await share(app, { sharedWithEveryone: true })).status).toBe(404);
+    expect(mocks.log).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {},
+    { sharedWithEveryone: "yes" },
+    { sharedWithEveryone: true, state: "CLOSED" },
+  ])("refuses %j", async (body) => {
+    expect((await share(createApp(), body)).status).toBe(422);
   });
 });

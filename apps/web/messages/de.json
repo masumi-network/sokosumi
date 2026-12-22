@@ -18674,6 +18674,11 @@
       "newerEmails": "Neuere E-Mails",
       "manageMembers": "Mitglieder",
       "manageMembersOf": "Mitglieder von {name}",
+      "Sharing": {
+        "label": "Mit allen in der Organisation teilen",
+        "on": "Alle in der Organisation mit bestätigter E-Mail-Adresse können lesen und antworten, auch frühere E-Mails. Neue Mitglieder erhalten den Zugriff beim Beitritt und verlieren ihn beim Austritt. Die Mitgliederliste bleibt erhalten und gilt wieder, sobald du dies ausschaltest.",
+        "off": "Schalte dies ein, damit alle in der Organisation mit bestätigter E-Mail-Adresse lesen und antworten können, auch frühere E-Mails, ohne sie einzeln hinzuzufügen."
+      },
       "Roster": {
         "title": "Mitglieder",
         "description": "Nur Personen auf dieser Liste können die E-Mails lesen. Inhaber und Admins verwalten die Liste und lesen nur mit, wenn sie sich selbst hinzufügen.",

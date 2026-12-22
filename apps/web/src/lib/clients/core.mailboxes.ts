@@ -5,6 +5,7 @@ import {
   getMailboxesByIdMembers as coreGetMailboxesByIdMembers,
   getMailboxesByIdThreads as coreGetMailboxesByIdThreads,
   getMailboxesByIdThreadsByThreadId as coreGetMailboxesByIdThreadsByThreadId,
+  patchMailboxesById as corePatchMailboxesById,
   putMailboxesByIdMembersByUserId as corePutMailboxesByIdMembersByUserId,
   type MailboxMember,
 } from "@sokosumi/core-client";
@@ -51,6 +52,19 @@ export function createMailboxesClient(getClient: GetCoreClient) {
             cache: "no-store",
           }),
         "Failed to load Mailbox thread",
+      );
+    },
+    patchMailbox(id: string, sharedWithEveryone: boolean) {
+      return executeCoreOperation(
+        getClient,
+        (client) =>
+          corePatchMailboxesById({
+            client,
+            path: { id },
+            body: { sharedWithEveryone },
+            cache: "no-store",
+          }),
+        "Failed to change Mailbox sharing",
       );
     },
     getMailboxMembers(id: string) {

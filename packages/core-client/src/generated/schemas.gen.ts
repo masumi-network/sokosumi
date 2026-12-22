@@ -30726,13 +30726,18 @@ export const MailboxSchema = {
                 null
             ],
             description: 'The caller\'s level; null for a manager not on the roster, who cannot read it.'
+        },
+        sharedWithEveryone: {
+            type: 'boolean',
+            description: 'Every organization member with a verified email reads and replies, on the roster or not.'
         }
     },
     required: [
         'id',
         'address',
         'displayName',
-        'access'
+        'access',
+        'sharedWithEveryone'
     ]
 } as const;
 
@@ -30881,6 +30886,19 @@ export const MailboxThreadEmailSchema = {
         'guard',
         'truncated'
     ]
+} as const;
+
+export const PatchMailboxSchema = {
+    type: 'object',
+    properties: {
+        sharedWithEveryone: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'sharedWithEveryone'
+    ],
+    additionalProperties: false
 } as const;
 
 export const MailboxMemberSchema = {

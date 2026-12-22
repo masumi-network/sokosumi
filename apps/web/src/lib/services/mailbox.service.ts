@@ -69,4 +69,8 @@ export const mailboxService = {
   async removeMember(id: string, userId: string): Promise<void> {
     await coreClient.deleteMailboxMember(id, userId);
   },
+
+  async setSharedWithEveryone(id: string, shared: boolean): Promise<void> {
+    await coreClient.patchMailbox(id, shared);
+  },
 };

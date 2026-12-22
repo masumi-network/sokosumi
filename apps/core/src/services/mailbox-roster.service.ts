@@ -10,6 +10,7 @@ import { retriedTransaction } from "@/lib/db/transaction";
 import { createCoreLogger } from "@/lib/evlog";
 import type { MailboxCaller } from "@/lib/mailbox/access";
 import {
+  LIVE_MAILBOX_WHERE,
   MAILBOX_STATE,
   type MailboxAccess,
   mailboxGate,
@@ -52,15 +53,13 @@ export async function listMailboxMembers(mailboxId: string) {
 }
 
 /**
- * Locks what a roster change rests on until commit (spec T7): the caller and
- * the person as verified users with a `Member` row, then the live Mailbox. An
- * Organization exit then waits and its trigger removes the new grant. Users
- * come first, in account deletion's order, or the two could deadlock.
+ * Locks the caller and the person as users, then their `Member` rows, until
+ * commit, and refuses a caller who no longer manages. Users come first, in
+ * account deletion's order, or the two could deadlock.
  */
-async function lockRosterChange(
+async function lockPeople(
   tx: Prisma.TransactionClient,
   caller: MailboxCaller,
-  mailboxId: string,
   userId: string,
 ): Promise<{ isVerifiedMember: boolean }> {
   const userIds = [...new Set([caller.userId, userId])];
@@ -77,6 +76,28 @@ async function lockRosterChange(
     ORDER BY "id"
     FOR SHARE
   `;
+  const callerRole = members.find((m) => m.userId === caller.userId)?.role;
+  if (!callerRole || !isOrganizationOwnerOrAdmin(callerRole))
+    throw notFound("Not Found");
+  return {
+    isVerifiedMember:
+      members.some((m) => m.userId === userId) &&
+      users.some((u) => u.id === userId && u.emailVerified),
+  };
+}
+
+/**
+ * Locks what a roster change rests on until commit (spec T7): the people,
+ * then the live Mailbox. An Organization exit then waits and its trigger
+ * removes the new grant.
+ */
+async function lockRosterChange(
+  tx: Prisma.TransactionClient,
+  caller: MailboxCaller,
+  mailboxId: string,
+  userId: string,
+): Promise<{ isVerifiedMember: boolean }> {
+  const people = await lockPeople(tx, caller, userId);
   const mailboxes = await tx.$queryRaw<{ id: string }[]>`
     SELECT "id" FROM ${sharedTable("mailbox")}
     WHERE "id" = ${mailboxId}::uuid
@@ -84,18 +105,8 @@ async function lockRosterChange(
       AND "state" = ${MAILBOX_STATE.ACTIVE}
     FOR SHARE
   `;
-  const callerRole = members.find((m) => m.userId === caller.userId)?.role;
-  if (
-    !callerRole ||
-    !isOrganizationOwnerOrAdmin(callerRole) ||
-    mailboxes.length === 0
-  )
-    throw notFound("Not Found");
-  return {
-    isVerifiedMember:
-      members.some((m) => m.userId === userId) &&
-      users.some((u) => u.id === userId && u.emailVerified),
-  };
+  if (mailboxes.length === 0) throw notFound("Not Found");
+  return people;
 }
 
 /** Ids only (spec T16). */
@@ -159,4 +170,31 @@ export async function removeMailboxMember(
     return tx.mailboxMember.deleteMany({ where: { mailboxId, userId } });
   }, CONFLICT);
   if (count > 0) logRosterChange(caller, mailboxId, userId, null);
+}
+
+/** Opens the Mailbox to every verified Organization member, or closes it to the roster again. */
+export async function setMailboxSharedWithEveryone(
+  caller: MailboxCaller,
+  mailboxId: string,
+  sharedWithEveryone: boolean,
+): Promise<void> {
+  await retriedTransaction(async (tx) => {
+    await lockPeople(tx, caller, caller.userId);
+    const { count } = await tx.mailbox.updateMany({
+      where: {
+        id: mailboxId,
+        ...LIVE_MAILBOX_WHERE,
+        workspaceId: caller.workspaceId,
+      },
+      data: { sharedWithEveryone },
+    });
+    if (count === 0) throw notFound("Not Found");
+  }, CONFLICT);
+  createCoreLogger({
+    operation: "mailbox_roster",
+    mailboxId,
+    workspaceId: caller.workspaceId,
+    actorUserId: caller.userId,
+    sharedWithEveryone,
+  }).emit();
 }

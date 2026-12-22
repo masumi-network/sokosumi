@@ -8,7 +8,11 @@ import {
 import { serviceUnavailable, tooManyRequests } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning, runAsBackgroundWork } from "@/lib/evlog";
-import type { MailboxCaller } from "@/lib/mailbox/access";
+import {
+  type MailboxCaller,
+  mailboxAccess,
+  mailboxAccessSelect,
+} from "@/lib/mailbox/access";
 import {
   MAILBOX_THREAD_FRESH_MS,
   MAILBOX_THREAD_LIST_FRESH_MS,
@@ -32,12 +36,13 @@ export interface MailboxListItem {
   id: string;
   address: string;
   displayName: string;
-  /** The caller's level, or null for a manager who is not on the roster. */
+  /** The caller's level, or null for a manager who cannot read it. */
   access: MailboxAccess | null;
+  sharedWithEveryone: boolean;
 }
 
 /**
- * The live Mailboxes of the caller's Workspace that the caller is on;
+ * The live Mailboxes of the caller's Workspace that the caller reads;
  * managers also see the others (without read), the cap and the count.
  */
 export async function listMailboxes(caller: MailboxCaller) {
@@ -51,12 +56,12 @@ export async function listMailboxes(caller: MailboxCaller) {
       address: true,
       displayName: true,
       state: true,
-      members: { where: { userId: caller.userId }, select: { access: true } },
+      ...mailboxAccessSelect(caller),
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
   const mailboxes: MailboxListItem[] = rows.flatMap((row) => {
-    const access = (row.members[0]?.access ?? null) as MailboxAccess | null;
+    const access = mailboxAccess(caller, row);
     const live = row.state === LIVE_MAILBOX_WHERE.state;
     if (!live || (!access && !caller.canManage)) return [];
     return [
@@ -65,6 +70,7 @@ export async function listMailboxes(caller: MailboxCaller) {
         address: row.address,
         displayName: row.displayName,
         access,
+        sharedWithEveryone: row.sharedWithEveryone,
       },
     ];
   });

@@ -1,8 +1,14 @@
+import type { Prisma } from "@sokosumi/database";
+
 import { getEnv } from "@/config/env";
 import { emailMatchesAllowlist } from "@/helpers/email-allowlist";
 import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
 import prisma from "@/lib/db/prisma";
-import { LIVE_MAILBOX_WHERE, mailboxGate } from "@/lib/mailbox/config";
+import {
+  LIVE_MAILBOX_WHERE,
+  type MailboxAccess,
+  mailboxGate,
+} from "@/lib/mailbox/config";
 import { type AuthenticationContext, isPersonSession } from "@/middleware/auth";
 import type { WorkspaceContext } from "@/middleware/workspace";
 
@@ -11,15 +17,18 @@ export interface MailboxCaller {
   userId: string;
   workspaceId: string;
   organizationId: string;
-  /** Organization owner or admin: manages the roster, never reads by it. */
+  /** False: only Mailboxes shared with everyone exist for them. */
+  onAllowlist: boolean;
+  /** Allowlisted owner or admin: manages who reads, never reads by it. */
   canManage: boolean;
 }
 
 /**
  * The one guard of every Mailbox route (spec T1, T12): a browser session
- * that impersonates nobody, the gate, a verified email on the allowlist, an
- * Organization workspace and a live `Member` row. Null when any fails, which
- * every route answers as if Mailboxes did not exist. Nothing is cached.
+ * that impersonates nobody, the gate, a verified email, an Organization
+ * workspace, a live `Member` row, and either the allowlist or a Mailbox there
+ * that is shared with everyone. Null when any fails, which every route
+ * answers as if Mailboxes did not exist. Nothing is cached.
  */
 export async function resolveMailboxCaller(
   authContext: AuthenticationContext,
@@ -42,35 +51,71 @@ export async function resolveMailboxCaller(
       },
     },
   });
-  if (
-    !user?.emailVerified ||
-    !emailMatchesAllowlist(user.email, gate.allowlist)
-  )
-    return null;
-  const member = user.members[0];
-  if (!member) return null;
+  const member = user?.members[0];
+  if (!user?.emailVerified || !member) return null;
+  const { workspaceId } = workspaceContext;
+  const onAllowlist = emailMatchesAllowlist(user.email, gate.allowlist);
+  if (!onAllowlist) {
+    const shared = await prisma.mailbox.findFirst({
+      where: { ...LIVE_MAILBOX_WHERE, workspaceId, sharedWithEveryone: true },
+      select: { id: true },
+    });
+    if (!shared) return null;
+  }
   return {
     userId: authContext.userId,
-    workspaceId: workspaceContext.workspaceId,
+    workspaceId,
     organizationId,
-    canManage: isOrganizationOwnerOrAdmin(member.role),
+    onAllowlist,
+    canManage: onAllowlist && isOrganizationOwnerOrAdmin(member.role),
   };
+}
+
+/** What `mailboxAccess` decides on; select it with the caller's id. */
+export function mailboxAccessSelect(caller: MailboxCaller) {
+  return {
+    sharedWithEveryone: true,
+    members: { where: { userId: caller.userId }, select: { access: true } },
+  } satisfies Prisma.MailboxSelect;
+}
+
+/**
+ * The one read rule for a live Mailbox of the caller's Workspace: shared with
+ * everyone means read and reply, otherwise the caller's roster row counts,
+ * and only on the allowlist. Null is no read, admins included.
+ */
+export function mailboxAccess(
+  caller: MailboxCaller,
+  mailbox: { sharedWithEveryone: boolean; members: { access: string }[] },
+): MailboxAccess | null {
+  if (mailbox.sharedWithEveryone) return "reply";
+  if (!caller.onAllowlist) return null;
+  return (mailbox.members[0]?.access ?? null) as MailboxAccess | null;
 }
 
 /**
  * The live Mailbox `mailboxId` names in the caller's active Workspace, when
- * the caller is on its roster; null otherwise. Admins get no implicit read.
+ * `mailboxAccess` lets the caller read it; null otherwise.
  */
-export function findReadableMailbox(caller: MailboxCaller, mailboxId: string) {
-  return prisma.mailbox.findFirst({
+export async function findReadableMailbox(
+  caller: MailboxCaller,
+  mailboxId: string,
+) {
+  const mailbox = await prisma.mailbox.findFirst({
     where: {
       id: mailboxId,
       ...LIVE_MAILBOX_WHERE,
       workspaceId: caller.workspaceId,
-      members: { some: { userId: caller.userId } },
     },
-    select: { id: true, address: true, displayName: true, resendInboxId: true },
+    select: {
+      id: true,
+      address: true,
+      displayName: true,
+      resendInboxId: true,
+      ...mailboxAccessSelect(caller),
+    },
   });
+  return mailbox && mailboxAccess(caller, mailbox) ? mailbox : null;
 }
 
 /**

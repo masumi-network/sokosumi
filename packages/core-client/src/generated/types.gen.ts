@@ -8232,6 +8232,10 @@ export type Mailbox = {
      * The caller's level; null for a manager not on the roster, who cannot read it.
      */
     access: 'read' | 'reply' | null;
+    /**
+     * Every organization member with a verified email reads and replies, on the roster or not.
+     */
+    sharedWithEveryone: boolean;
 };
 
 export type MailboxThreadPage = {
@@ -8274,6 +8278,10 @@ export type MailboxThreadEmail = {
      * Some field of the email was too long and is cut.
      */
     truncated: boolean;
+};
+
+export type PatchMailbox = {
+    sharedWithEveryone: boolean;
 };
 
 export type MailboxMember = {
@@ -65389,6 +65397,89 @@ export type GetMailboxesByIdThreadsByThreadIdResponses = {
 };
 
 export type GetMailboxesByIdThreadsByThreadIdResponse = GetMailboxesByIdThreadsByThreadIdResponses[keyof GetMailboxesByIdThreadsByThreadIdResponses];
+
+export type PatchMailboxesByIdData = {
+    body: PatchMailbox;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/mailboxes/{id}';
+};
+
+export type PatchMailboxesByIdErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PatchMailboxesByIdError = PatchMailboxesByIdErrors[keyof PatchMailboxesByIdErrors];
+
+export type PatchMailboxesByIdResponses = {
+    /**
+     * Saved
+     */
+    204: void;
+};
+
+export type PatchMailboxesByIdResponse = PatchMailboxesByIdResponses[keyof PatchMailboxesByIdResponses];
 
 export type GetMailboxesByIdMembersData = {
     body?: never;

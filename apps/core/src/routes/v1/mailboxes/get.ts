@@ -12,7 +12,7 @@ const route = createRoute({
   path: "/",
   tags: ["Mailboxes"],
   description:
-    "The live Mailboxes of the active Workspace the caller is on, with their level. Owners and admins also see the others with access null (no read), the cap and the count. 404 when Mailboxes are off for the caller. Database-only.",
+    "The live Mailboxes of the active Workspace the caller reads, with their level. Owners and admins also see the others with access null (no read), the cap and the count. 404 when Mailboxes are off for the caller. Database-only.",
   responses: {
     200: jsonSuccessResponse(mailboxListSchema, "Mailboxes"),
     401: jsonErrorResponse("Unauthorized"),

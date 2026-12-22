@@ -3,7 +3,11 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { applyOrganizationExitChatRevocation } from "@/helpers/chat-room-organization-exit";
 import prisma from "@/lib/db/prisma";
-import { findReadableMailbox, type MailboxCaller } from "@/lib/mailbox/access";
+import {
+  findReadableMailbox,
+  type MailboxCaller,
+  resolveMailboxCaller,
+} from "@/lib/mailbox/access";
 import { recordMailboxEmail } from "./mailbox-inbound.service";
 import {
   MailboxRegistrationRefused,
@@ -12,7 +16,21 @@ import {
 import {
   removeMailboxMember,
   setMailboxMember,
+  setMailboxSharedWithEveryone,
 } from "./mailbox-roster.service";
+
+// The gate is open, and nobody in these fixtures is on the allowlist.
+vi.mock("@/config/env", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/config/env")>();
+  return {
+    ...actual,
+    getEnv: () => ({
+      ...actual.getEnv(),
+      MAILBOX_ALLOWLIST: ["someone@example.test"],
+      MAILBOX_DOMAIN: "cmo.test",
+    }),
+  };
+});
 
 const provider = vi.hoisted(() => ({ inbox: { id: "", email_address: "" } }));
 
@@ -102,6 +120,7 @@ async function managedFixture() {
     userId,
     workspaceId: fixture.workspace.id,
     organizationId: fixture.organization.id,
+    onAllowlist: true,
     canManage,
   });
   return {
@@ -262,6 +281,44 @@ describe.skipIf(!enabled)("Mailboxes against PostgreSQL", () => {
       setMailboxMember(manager, mailbox.id, user.id, "reply"),
     ]);
     expect(await rosterRows(mailbox.id)).toBe(1);
+  });
+
+  it("sharing with everyone follows live membership without roster rows", async () => {
+    const { user, organization, workspace, mailbox, manager } =
+      await managedFixture();
+    await removeMailboxMember(manager, mailbox.id, user.id);
+    const reads = async () => {
+      const caller = await resolveMailboxCaller(
+        {
+          actor: "user",
+          userId: user.id,
+          organizationId: organization.id,
+          role: "user",
+          authenticationMethod: "session",
+        },
+        {
+          workspaceId: workspace.id,
+          userId: null,
+          organizationId: organization.id,
+        },
+      );
+      return (
+        caller !== null &&
+        (await findReadableMailbox(caller, mailbox.id)) !== null
+      );
+    };
+    const membership = { userId: user.id, organizationId: organization.id };
+
+    expect(await reads()).toBe(false);
+    await setMailboxSharedWithEveryone(manager, mailbox.id, true);
+    expect(await reads()).toBe(true);
+    await prisma.member.deleteMany({ where: membership });
+    expect(await reads()).toBe(false);
+    await prisma.member.create({ data: { ...membership, role: "member" } });
+    expect(await reads()).toBe(true);
+    expect(await rosterRows(mailbox.id)).toBe(0);
+    await setMailboxSharedWithEveryone(manager, mailbox.id, false);
+    expect(await reads()).toBe(false);
   });
 
   it("concurrent duplicate deliveries write one row and keep the checked verdict", async () => {

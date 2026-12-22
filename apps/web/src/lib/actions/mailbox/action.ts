@@ -26,6 +26,10 @@ const setSchema = z.object({
   userIds: z.array(userId).min(1).max(500),
   access: z.enum(["read", "reply"]),
 });
+const shareSchema = z.object({
+  mailboxId: z.uuid(),
+  sharedWithEveryone: z.boolean(),
+});
 const removeSchema = z.object({ mailboxId: z.uuid(), userId });
 
 interface SetMailboxMembersRequest extends AuthenticatedRequest {
@@ -81,4 +85,29 @@ export const removeMailboxMemberAction = withSession<
   }
   revalidatePath("/mailboxes", "layout");
   return toActionResult(ok({ removed: true }));
+});
+
+interface ShareMailboxRequest extends AuthenticatedRequest {
+  mailboxId: string;
+  sharedWithEveryone: boolean;
+}
+
+/** Lets every verified organization member read and reply, or only the roster again. */
+export const setMailboxSharedWithEveryoneAction = withSession<
+  ShareMailboxRequest,
+  ActionResultDto<{ saved: true }, ActionError>
+>(async (params) => {
+  const parsed = shareSchema.safeParse(params);
+  if (!parsed.success)
+    return toActionResult(err({ code: CommonErrorCode.BAD_INPUT }));
+  try {
+    await mailboxService.setSharedWithEveryone(
+      parsed.data.mailboxId,
+      parsed.data.sharedWithEveryone,
+    );
+  } catch (error) {
+    return toActionResult(err(toCoreApiActionError(error)));
+  }
+  revalidatePath("/mailboxes", "layout");
+  return toActionResult(ok({ saved: true }));
 });
