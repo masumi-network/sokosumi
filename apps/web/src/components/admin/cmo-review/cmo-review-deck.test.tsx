@@ -37,6 +37,8 @@ const POST_1 = {
   title: "Why daily shipping compounds",
   pillar: "Founder lessons",
   text: "Small daily releases beat big quarterly launches.",
+  textLength: 49,
+  textLimit: 3000,
   firstComment: null,
   scheduledAt: new Date("2026-12-16T10:00:00.000Z"),
   status: "SCHEDULED" as const,
@@ -52,6 +54,8 @@ const POST_2 = {
   title: "Second post",
   pillar: "Product",
   text: "Here is the second post waiting for Alexa.",
+  textLength: 42,
+  textLimit: 280,
   firstComment: null,
   scheduledAt: null,
   status: "DRAFT" as const,
@@ -282,6 +286,16 @@ describe("CmoReviewDeck", () => {
     expect(
       screen.getByText("All caught up. Every upcoming post is Alexa-Approved!"),
     ).toBeInTheDocument();
+  });
+
+  it("counts a rewrite as X does, with a bare domain as a 23-character link", () => {
+    renderDeck([POST_2]);
+    fireEvent.click(screen.getByRole("button", { name: /Rewrite/i }));
+    fireEvent.change(
+      screen.getByRole("textbox", { name: /Rewrite post text/i }),
+      { target: { value: "Join the waitlist at cmo.xyz" } },
+    );
+    expect(screen.getByText("44 characters")).toBeInTheDocument();
   });
 
   it("supports regenerate with target and optional note", async () => {

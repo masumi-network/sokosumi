@@ -257,6 +257,13 @@ export interface SokoBotVersion {
    * detection and daily ad-spend / CPC spike alerts in `cmo-daily-run`.
    */
   dailySignals?: true;
+  /**
+   * CMO only (`cmo-v45+`): Core checks each written post for the faults a
+   * human reviewer found on live posts (a misspelled brand name, an opening
+   * the network cuts, leaked internal plans, unsourced claims, unexplained
+   * internal names, words that contradict the visual) and has Cuso fix them.
+   */
+  postFaultChecks?: true;
   /** Tool allowlist on top of the route ceiling; omit for all. */
   capabilities?: readonly SokoBotCapability[];
   /** AI Gateway regional inference pin; omit for global routing. */

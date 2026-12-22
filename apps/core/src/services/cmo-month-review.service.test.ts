@@ -46,6 +46,9 @@ vi.mock("@/helpers/cuso-low-credit-notification", () => ({
 import {
   advanceCmoMonthReview,
   CMO_FACTUAL_GROUNDING_RULE,
+  CMO_FAULT_NAMES_RULE,
+  CMO_FAULT_NO_LEAK_RULE,
+  CMO_FAULT_VISUAL_MATCH_RULE,
   CMO_GUARDRAIL_CLEAN_COPY_RULE,
   CMO_GUARDRAIL_VOICE_POV_RULE,
   CMO_HUMAN_NON_SLOP_RULE,
@@ -58,6 +61,7 @@ import {
   cmoPiecesToRewrite,
   cmoPillarShares,
   cmoPillarsOff,
+  cmoPostFaultProblems,
   cmoRewriteChunks,
   cmoRewriteMessage,
   readCmoMonth,
@@ -722,6 +726,145 @@ describe("readCmoMonth", () => {
     expect(evaluateWithJev).toHaveBeenCalledTimes(2);
     expect(checked.writing.a?.followsSkill).not.toBe(true);
     expect(checked.incomplete).toEqual(["a"]);
+  });
+});
+
+describe("cmo-v45 fault checks", () => {
+  const questionsOf = (call: number) =>
+    Object.values(
+      (evaluateWithJev.mock.calls[call]?.[0] as {
+        questions: Record<string, { instructions: string }>;
+      })!.questions,
+    ).map((question) => question.instructions);
+
+  it("asks the fault rules only when the version opts in, the visual one only where a visual has words", async () => {
+    evaluateWithJev.mockClear();
+    jevReads({ skill: 0.9 }, { skill: 0.9 });
+    await readCmoMonth({
+      pillars: [],
+      voice: null,
+      guardrailOnly: true,
+      pieces: [made("a"), made("b")],
+    });
+    expect(questionsOf(0).join("\n")).not.toContain(CMO_FAULT_NO_LEAK_RULE);
+
+    evaluateWithJev.mockClear();
+    jevReads({ skill: 0.9 }, { skill: 0.9 });
+    await readCmoMonth({
+      pillars: [],
+      voice: null,
+      guardrailOnly: true,
+      faultChecks: true,
+      pieces: [made("a"), { ...made("b"), slideHeadlines: ["Step one"] }],
+    });
+    const asked = questionsOf(0);
+    expect(
+      asked.filter((q) => q.includes(CMO_FAULT_NO_LEAK_RULE)),
+    ).toHaveLength(2);
+    expect(asked.filter((q) => q.includes(CMO_FAULT_NAMES_RULE))).toHaveLength(
+      2,
+    );
+    expect(
+      asked.filter((q) => q.includes(CMO_FAULT_VISUAL_MATCH_RULE)),
+    ).toHaveLength(1);
+  });
+
+  it("holds claims about people in general to a source when facts are attached", async () => {
+    evaluateWithJev.mockClear();
+    jevReads({ skill: 0.9, facts: 0.9 });
+    await readCmoMonth({
+      pillars: [],
+      voice: null,
+      facts: cmoBrandFacts(
+        { summary: "Acme routes leads." } as BrandBrain,
+        undefined,
+      ),
+      faultChecks: true,
+      pieces: [made("a")],
+    });
+    expect(questionsOf(0).find((q) => q.startsWith("Is "))).toContain(
+      "'most sales teams…'",
+    );
+  });
+
+  it("sends a piece that leaks a plan back for a rewrite naming the rule", async () => {
+    evaluateWithJev.mockClear();
+    evaluateWithJev.mockImplementation(
+      async ({
+        questions,
+      }: {
+        questions: Record<string, { instructions: string }>;
+      }) => ({
+        answers: new Map(
+          Object.entries(questions).map(([key, question]) => [
+            key,
+            {
+              type: "boolean",
+              probability: question.instructions.includes(
+                CMO_FAULT_NO_LEAK_RULE,
+              )
+                ? 0.1
+                : 0.9,
+            },
+          ]),
+        ),
+        costUsd: 0.001,
+      }),
+    );
+    const read = await readCmoMonth({
+      pillars: [],
+      voice: null,
+      guardrailOnly: true,
+      faultChecks: true,
+      pieces: [made("a")],
+    });
+    expect(read.writing.a).toMatchObject({
+      followsSkill: false,
+      missed: [CMO_FAULT_NO_LEAK_RULE],
+    });
+  });
+});
+
+describe("cmoPostFaultProblems", () => {
+  it("finds a misspelled brand name, an X post over 280 as X counts it and a cut Instagram opening", () => {
+    expect(
+      cmoPostFaultProblems(
+        { channel: "x", format: "post" },
+        "Brail Markets allows one open call per direction on each token.",
+        "Brail Market",
+      ),
+    ).toEqual([
+      'it writes the brand\'s name as "Brail Markets"; write it "Brail Market", exactly as the brand does',
+    ]);
+    // A reviewer counted 269; X counts cmo.xyz as a 23-character link.
+    const rewrite =
+      "Your old price called. It’s in the AI draft.\n\nBefore you pay for an AI marketing tool, ask who checks the facts. If the answer is always you, you’ve hired a proofreader, not a marketer.\n\nJoin Cuso’s waitlist at cmo.xyz for a free strategy and sample posts once invited.";
+    expect(rewrite.length).toBeLessThan(280);
+    expect(
+      cmoPostFaultProblems({ channel: "x", format: "post" }, rewrite, "CMO"),
+    ).toEqual([
+      "it is 285 characters as X counts them (each link counts 23); keep it within 280",
+    ]);
+    expect(
+      cmoPostFaultProblems({ channel: "x", format: "thread" }, rewrite, "CMO"),
+    ).toEqual([]);
+    expect(
+      cmoPostFaultProblems(
+        { channel: "instagram", format: "image" },
+        `${"A live sales coaching pilot can look like a win ".repeat(3)}just because it was busy.\n\nMore.`,
+        "Odrivyn",
+      )[0],
+    ).toContain("Instagram cuts the caption at about 125");
+  });
+
+  it("leaves a clean post in the founder's own length alone", () => {
+    expect(
+      cmoPostFaultProblems(
+        { channel: "x", format: "post" },
+        "An exact tie on a Brail Market call means the price finished where it started.",
+        "Brail Market",
+      ),
+    ).toEqual([]);
   });
 });
 

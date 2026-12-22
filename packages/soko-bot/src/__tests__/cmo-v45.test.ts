@@ -1,0 +1,36 @@
+import { describe, expect, it } from "vitest";
+import { cmoChecksPostFaults } from "../versions/cmo-v45.js";
+import {
+  CMO_SOKO_BOT_VERSION_ID,
+  getSokoBotVersion,
+  SOKO_BOT_PRODUCT_VERSIONS,
+} from "../versions/index.js";
+
+describe("cmo-v45", () => {
+  const cmoV43 = getSokoBotVersion("cmo-v43");
+  const cmoV45 = getSokoBotVersion("cmo-v45");
+
+  it("is cmo-v43 with Core's post fault checks, and no new hire starts on it yet", () => {
+    expect(cmoV45.skills).toEqual(cmoV43.skills);
+    expect(cmoV45.systemPrompt).toBe(cmoV43.systemPrompt);
+    expect(cmoV45.postFaultChecks).toBe(true);
+    expect(CMO_SOKO_BOT_VERSION_ID).not.toBe("cmo-v45");
+  });
+
+  it("checks post faults on cmo-v45 only", () => {
+    expect(cmoChecksPostFaults(cmoV45)).toBe(true);
+    for (const version of SOKO_BOT_PRODUCT_VERSIONS.filter(
+      (candidate) => candidate.id !== "cmo-v45",
+    ))
+      expect(cmoChecksPostFaults(version), version.id).toBe(false);
+  });
+
+  it("tells the owner what changed in CMO's words", () => {
+    const owner = [
+      cmoV45.summary,
+      cmoV45.releaseNote,
+      ...(cmoV45.whatsNew ?? []),
+    ].join("\n");
+    expect(owner).not.toMatch(/sokosumi|—/i);
+  });
+});

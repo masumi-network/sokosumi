@@ -9,6 +9,7 @@ import {
   CMO_PRODUCTION_TURN_PREFIX,
   type CmoCalendarEntry,
   type CmoVideoSettings,
+  cmoChecksPostFaults,
   cmoCompactProduction,
   cmoWritesMonthAtOnce,
   getSokoBotVersion,
@@ -1034,12 +1035,14 @@ async function cmoBotVersionFlags(sokoBotId: string) {
     select: { versionId: true },
   });
   const versionId = bot?.versionId ?? null;
-  const { skills } = getSokoBotVersion(versionId);
+  const botVersion = getSokoBotVersion(versionId);
+  const { skills } = botVersion;
   return {
     versionId,
     coreWrites: cmoWritesMonthAtOnce(skills),
     skillsById: cmoCompactProduction(skills),
     picksPictures: cmoPicksPictures(versionId),
+    checksPostFaults: cmoChecksPostFaults(botVersion),
   };
 }
 
@@ -1904,6 +1907,7 @@ export async function advanceCmoProduction(
         ),
         schedulesEveryPost: flags.coreWrites,
         picksPictures: flags.picksPictures,
+        checksPostFaults: flags.checksPostFaults,
         ...(scopeIds ? { allPieces: pieces } : {}),
         ...(options.harnessChain ? { harnessChain: options.harnessChain } : {}),
       },

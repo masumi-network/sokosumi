@@ -2591,6 +2591,8 @@ interface MediaContext {
    * (cmo-v11). `versionId` above is the approved strategy's, not the bot's.
    */
   picksPictures?: boolean;
+  /** The Cuso's version checks posts for reviewer-found faults (cmo-v45). */
+  checksPostFaults?: boolean;
   /**
    * Full month pieces used to compute deterministic flagship harness selection
    * when `advanceCmoMedia` is invoked with a scoped `onlyForEntryIds` slice.
@@ -4943,6 +4945,7 @@ async function coAuthoredUpdate(
           copy.caption,
           hookLine,
           script,
+          { wholeSentenceTitle: context.checksPostFaults === true },
         )
       : copy.caption;
   const video = isVideoHarnessJob(job);

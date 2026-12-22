@@ -9,6 +9,7 @@ import {
   CMO_VARIED_PIECE_WRITING_GUIDE,
   type CmoCalendarEntry,
   cmoCalendarEntrySchema,
+  cmoChecksPostFaults,
   cmoGtmChannelTierGuidance,
   cmoGtmChannelTiers,
   cmoRevisedWritingSkills,
@@ -61,6 +62,8 @@ import {
 } from "@/lib/safe-error-fields";
 import {
   bareBulletOpenerProblem,
+  brandNameProblem,
+  cutOpeningProblem,
   offPlanPitchProblem,
   socialPostFormattingError,
   stackedCaveatsProblem,
@@ -583,6 +586,8 @@ function cmoWriterDraftPreflightProblems(input: {
   offerDestinations?: ReturnType<typeof cmoEditorialContext>["destinations"];
   brandWebsiteUrl?: string | null;
   angle?: string | null;
+  /** cmo-v45: the brand's own name, checked for misspellings, and the cut-opening check. */
+  faultChecks?: { brandName: string | null };
 }): string[] {
   const texts = [input.draft, input.firstComment, ...(input.threadTexts ?? [])];
   const normalizedProvider = input.provider.toLowerCase();
@@ -684,6 +689,16 @@ function cmoWriterDraftPreflightProblems(input: {
     angle: input.angle,
   });
   if (thirdPartyOur) problems.push(`Rewrite the post: it ${thirdPartyOur}.`);
+  if (input.faultChecks) {
+    const misspelled = texts
+      .map((text) => brandNameProblem(text ?? "", input.faultChecks!.brandName))
+      .find(Boolean);
+    if (misspelled) problems.push(`Rewrite the post: it ${misspelled}.`);
+    const cut = isSocialPostProvider(normalizedProvider)
+      ? cutOpeningProblem(normalizedProvider, input.draft, input.format)
+      : null;
+    if (cut) problems.push(`Rewrite the post: ${cut}.`);
+  }
   return problems;
 }
 
@@ -3246,6 +3261,9 @@ export async function writeCmoMonthPieces(
                   : undefined,
                 brandWebsiteUrl: cuso.websiteUrl ?? null,
                 angle: piece.angle ?? null,
+                ...(cmoChecksPostFaults(botVersion)
+                  ? { faultChecks: { brandName: brand.businessName } }
+                  : {}),
               });
               const repeated = weeklyCopyProblem(
                 { ...piece, draft },

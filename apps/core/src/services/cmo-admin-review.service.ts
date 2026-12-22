@@ -143,6 +143,23 @@ async function resolveQueueStartIndex(
   return nextIndex >= 0 ? nextIndex : pendingKeys.length;
 }
 
+/**
+ * The length and limit Core enforces on a rewrite, so a reviewer reads the
+ * same count instead of counting raw characters (X counts each link as 23).
+ */
+function textCount(
+  provider: string,
+  text: string,
+  subscriptionType?: string | null,
+): { textLength: number; textLimit: number | null } {
+  if (!isSocialPostProvider(provider))
+    return { textLength: text.length, textLimit: null };
+  return {
+    textLength: socialPostTextLength(provider, text),
+    textLimit: socialPostTextLimit(provider, subscriptionType),
+  };
+}
+
 function assertTextFieldWithinProviderLimit(input: {
   value: string;
   provider: string;
@@ -169,9 +186,10 @@ function assertTextFieldWithinProviderLimit(input: {
       `${label} does not support ${input.fieldLabel.toLowerCase()}s`,
     );
   }
-  if (socialPostTextLength(input.provider, input.value) > limit) {
+  const length = socialPostTextLength(input.provider, input.value);
+  if (length > limit) {
     throw badRequest(
-      `${input.fieldLabel} must be at most ${limit.toLocaleString("en-US")} characters for ${label}`,
+      `${input.fieldLabel} must be at most ${limit.toLocaleString("en-US")} characters for ${label}; it is ${length.toLocaleString("en-US")}${input.provider === "x" ? " as X counts them (each link counts 23, most emoji and CJK characters 2)" : ""}`,
     );
   }
 }
@@ -214,6 +232,7 @@ export async function listAdminCmoReviewQueue(
           websiteUrl: true,
         },
       },
+      socialConnection: { select: { subscriptionType: true } },
     },
   });
 
@@ -281,6 +300,11 @@ export async function listAdminCmoReviewQueue(
       title: planning?.title ?? row.text.trim().slice(0, 80),
       pillar: planning?.pillar ?? null,
       text: row.text,
+      ...textCount(
+        row.provider,
+        row.text,
+        row.socialConnection?.subscriptionType,
+      ),
       firstComment: row.firstComment ?? null,
       scheduledAt: row.scheduledAt,
       status: row.status,

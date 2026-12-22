@@ -2,7 +2,7 @@
 
 **Cuso does**
 
-- Keeps a single post within 255 weighted characters, including tags. If a draft runs long, he cuts setup before cutting the fact. He checks the length again after editing.
+- Keeps a single post within 255 weighted characters, including tags. If a draft runs long, he cuts setup before cutting the fact. He checks the length again after editing. Every place counts as X does (each link, a bare domain too, is 23): the writer, publisher and the human review queue, which shows the count and the limit. From cmo-v45 Jev's read sends back a single post over 280.
 - Checks the post, reply and thread against the brand’s prohibited phrases before saving, even when editing fails. For offers, the first reply keeps the exact approved destination. A text harness draft needs a passing review when review is enabled.
 - Makes editorial photos and cards square for the X feed. If a photo fails review, the square card keeps the post's supporting detail.
 

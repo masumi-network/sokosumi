@@ -6,6 +6,11 @@ import type {
   SocialPost,
 } from "@sokosumi/core-client";
 import {
+  SOCIAL_POST_TEXT_LIMITS,
+  type SocialPostProvider,
+  socialPostTextLength,
+} from "@sokosumi/utils";
+import {
   ArrowLeft,
   ArrowRight,
   Calendar,
@@ -55,6 +60,13 @@ type SlideDirection = "right" | "left" | null;
 
 function isKnownProvider(value: string): value is SocialPost["provider"] {
   return (PROVIDERS as readonly string[]).includes(value);
+}
+
+/** The count Core enforces on a rewrite: on X each link is 23, not its raw length. */
+function reviewTextLength(provider: string, text: string): number {
+  return Object.hasOwn(SOCIAL_POST_TEXT_LIMITS, provider)
+    ? socialPostTextLength(provider as SocialPostProvider, text.trim())
+    : text.length;
 }
 
 interface CmoReviewDeckProps {
@@ -635,7 +647,9 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-muted-foreground text-xs tabular-nums">
                           {t("charCount", {
-                            count: formatter.number(rewriteText.length),
+                            count: formatter.number(
+                              reviewTextLength(current.provider, rewriteText),
+                            ),
                           })}
                         </span>
                         <div className="flex items-center gap-2">

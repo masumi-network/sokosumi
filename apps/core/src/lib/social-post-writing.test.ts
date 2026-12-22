@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest";
 import {
   bannedCopyProblems,
   bareBulletOpenerProblem,
+  brandNameProblem,
+  cutOpeningProblem,
   inflatedCopyProblems,
   offPlanPitchProblem,
   SOCIAL_POST_WRITING_GUIDES,
@@ -55,6 +57,34 @@ describe("short video captions", () => {
       ),
     ).toBe("Lies mit uns. #a #b #c");
   });
+  it("titles a Short with one whole sentence on cmo-v45, never the hook glued to the script", () => {
+    const glued = shortVideoCaption(
+      "youtube",
+      "short",
+      "Try one change to your search.",
+      "Remote Isn’t a Job",
+      "Ever scroll remote jobs and want none of them? Put a job title in the search box first.",
+    );
+    expect(glued).toMatch(/^Remote Isn’t a Job Ever scroll/);
+    const whole = shortVideoCaption(
+      "youtube",
+      "short",
+      "Try one change to your search.",
+      "Remote Isn’t a Job",
+      "Ever scroll remote jobs and want none of them? Put a job title in the search box first.",
+      { wholeSentenceTitle: true },
+    );
+    expect(whole).toBe(
+      "Ever scroll remote jobs and want none of them?\nTry one change to your search.",
+    );
+    expect(youtubeTitleProblem(whole)).toBeNull();
+    // No whole line fits: the caption stays as written for its checks to refuse.
+    expect(
+      shortVideoCaption("youtube", "short", "Short.", "Hi", "Yes. No.", {
+        wholeSentenceTitle: true,
+      }),
+    ).toBe("Short.");
+  });
   it("drops a link with the words that led into it", () => {
     expect(
       shortVideoCaption(
@@ -65,6 +95,66 @@ describe("short video captions", () => {
         script,
       ),
     ).toBe("Accounts are free.\n\nSee Studio pricing.\nBudget for minting.");
+  });
+});
+
+describe("brandNameProblem", () => {
+  it.each([
+    ["View Brail Markets in the reply.", "Brail Market", "Brail Markets"],
+    ["Preview a call on Brail market.", "Brail Market", "Brail market"],
+    ["Mint it on Nmkr today.", "NMKR", "Nmkr"],
+    ["Try Odrivin on your next call.", "Odrivyn", "Odrivin"],
+  ])("flags %j for %s", (text, name, written) => {
+    expect(brandNameProblem(text, name)).toBe(
+      `writes the brand's name as "${written}"; write it "${name}", exactly as the brand does`,
+    );
+  });
+
+  it.each([
+    ["In Brail Market's Arena, compare your call.", "Brail Market"],
+    ["Your accuracy on Brail starts with a call.", "Brail Market"],
+    ["Browse brailmarket.com or @brailmarket.", "Brail Market"],
+    ["Mint on nmkr.io with NMKR Studio.", "NMKR"],
+    ["Every entry counts.", "Entry"],
+    ["Notion and the nation.", "Notion"],
+    ["Plain text.", null],
+  ])("leaves %j alone for %s", (text, name) => {
+    expect(brandNameProblem(text, name)).toBeNull();
+  });
+});
+
+describe("cutOpeningProblem", () => {
+  it("flags a YouTube title YouTube cuts and an Instagram opening cut behind more", () => {
+    expect(
+      cutOpeningProblem(
+        "youtube",
+        `${"Long title ".repeat(10)}\nBody`,
+        "video",
+      ),
+    ).toContain("YouTube cuts at 100 characters");
+    expect(
+      cutOpeningProblem(
+        "instagram",
+        `${"word ".repeat(30)}end.\n\nMore below.`,
+        "image",
+      ),
+    ).toContain('cuts the caption at about 125 behind "more"');
+  });
+
+  it("leaves short openings and other networks alone", () => {
+    expect(
+      cutOpeningProblem(
+        "instagram",
+        `Stir while it’s hot, then taste before sugar. ${"More words. ".repeat(20)}`,
+        "image",
+      ),
+    ).toBeNull();
+    expect(
+      cutOpeningProblem("linkedin", "word ".repeat(80), "post"),
+    ).toBeNull();
+    expect(
+      cutOpeningProblem("youtube", "A short title\nBody", "video"),
+    ).toBeNull();
   });
 });
 
