@@ -3068,6 +3068,165 @@ describe("social post publisher service", () => {
     });
   });
 
+  it("waits for a reconnect, without posting, when X's tier lookup finds the account gone", async () => {
+    expectCoreLog("warn", "A Social post publish attempt failed");
+    resolveXSubscriptionTypeMock.mockRejectedValue(connectionGone());
+    const { publishDueSocialPosts } = await loadService();
+
+    expect(await publishDueSocialPosts(syncContext)).toMatchObject({
+      retried: 1,
+      failed: 0,
+    });
+    expect(resolveXSubscriptionTypeMock).toHaveBeenCalledWith(
+      expect.objectContaining({ id: SOCIAL_CONNECTION_ID }),
+      expect.objectContaining({ throwIfGone: true }),
+    );
+    expect(publishXPostMock).not.toHaveBeenCalled();
+    expect(settleCall().data).toMatchObject({
+      status: "SCHEDULED",
+      attemptCount: 0,
+      lastError:
+        "X needs reconnecting in Channels. This post goes out after you reconnect.",
+    });
+  });
+
+  describe("YouTube's daily upload quota", () => {
+    const quotaExceeded = () =>
+      new ComposioToolError({
+        message: "YouTube rejected the post",
+        providerMessage:
+          "Quota exceeded for quota metric 'Video Uploads' and limit 'Video Uploads per day'",
+        providerStatus: 429,
+      });
+    const youtubePost = {
+      ...duePost,
+      provider: "youtube",
+      media: [CLIP_REF],
+      // Its earlier tries spent the usual attempts.
+      attemptCount: 2,
+      socialConnection: { ...activeConnection, provider: "youtube" },
+    };
+    // 03:00 in Los Angeles (PDT): the quota resets at 07:00 UTC next day.
+    const RESET_AT = new Date("2026-09-16T07:00:00.000Z");
+
+    beforeEach(() => {
+      socialPostFindFirstMock
+        .mockReset()
+        .mockResolvedValueOnce(youtubePost)
+        .mockResolvedValue(null);
+      publishXPostMock.mockRejectedValue(quotaExceeded());
+      ssrfSafeFetchMock.mockImplementation(async () =>
+        mediaResponse(new Uint8Array([1, 2, 3]), "video/mp4"),
+      );
+    });
+
+    it("moves the post to just after the reset with fresh tries, in the owner's words", async () => {
+      const warnings = expectCoreLog(
+        "warn",
+        "A Social post publish attempt failed",
+      );
+      attemptFindFirstMock.mockResolvedValue({
+        startedAt: new Date(NOW.getTime() - 10 * 60_000),
+      });
+      const { publishDueSocialPosts, DAILY_QUOTA_JITTER_MS } =
+        await loadService();
+
+      expect(await publishDueSocialPosts(syncContext)).toMatchObject({
+        retried: 1,
+        failed: 0,
+      });
+      const data = settleCall().data;
+      expect(data).toMatchObject({
+        status: "SCHEDULED",
+        attemptCount: 0,
+        nextAttemptAt: null,
+        lastError:
+          "YouTube's daily upload limit is reached; this goes out after it resets.",
+      });
+      const delay = data.scheduledAt.getTime() - RESET_AT.getTime();
+      expect(delay).toBeGreaterThanOrEqual(0);
+      expect(delay).toBeLessThan(DAILY_QUOTA_JITTER_MS);
+      expect(attemptUpdateMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            outcome: "failed_transient",
+            errorKind: "daily_quota",
+          }),
+        }),
+      );
+      expect(warnings[0]?.event).toMatchObject({
+        publishFailure: { kind: "daily_quota" },
+      });
+    });
+
+    it("misses a post the quota held for more than a day", async () => {
+      expectCoreLog("warn", "A Social post publish attempt failed");
+      attemptFindFirstMock.mockResolvedValue({
+        startedAt: new Date(NOW.getTime() - 20 * 60 * 60_000),
+      });
+      const { publishDueSocialPosts } = await loadService();
+
+      expect(await publishDueSocialPosts(syncContext)).toMatchObject({
+        missed: 1,
+      });
+      expect(settleCall().data).toMatchObject({
+        status: "MISSED",
+        lastError:
+          "Missed: YouTube's daily upload limit held it for more than a day",
+      });
+    });
+  });
+
+  describe("held posts' reasons", () => {
+    const PAUSED_PROJECT_ID = "99999999-9999-4999-8999-999999999999";
+
+    it("tells the owner a due post waits for the paid plan or a reconnect", async () => {
+      projectFindManyMock.mockResolvedValue([{ id: PAUSED_PROJECT_ID }]);
+      isCmoSubscribedMock.mockResolvedValue(false);
+      socialPostUpdateManyMock
+        .mockResolvedValueOnce({ count: 2 })
+        .mockResolvedValueOnce({ count: 1 });
+      const { markHeldSocialPosts } = await loadService();
+
+      expect(await markHeldSocialPosts(NOW)).toBe(3);
+      const due = { status: "SCHEDULED", scheduledAt: { lte: NOW } };
+      expect(socialPostUpdateManyMock).toHaveBeenNthCalledWith(1, {
+        where: {
+          ...due,
+          projectId: { in: [PAUSED_PROJECT_ID] },
+          OR: [
+            { lastError: null },
+            { lastError: { not: "Paused until your CMO plan is paid." } },
+          ],
+        },
+        data: { lastError: "Paused until your CMO plan is paid." },
+      });
+      expect(socialPostUpdateManyMock).toHaveBeenNthCalledWith(2, {
+        where: {
+          ...due,
+          projectId: { notIn: [PAUSED_PROJECT_ID] },
+          socialConnection: { is: { status: "reauthorization_required" } },
+          OR: [
+            { lastError: null },
+            { lastError: { not: { contains: "reconnect" } } },
+          ],
+        },
+        data: { lastError: "Social connection needs reconnecting" },
+      });
+    });
+
+    it("only marks reconnects when no plan is paused", async () => {
+      socialPostUpdateManyMock.mockResolvedValue({ count: 0 });
+      const { markHeldSocialPosts } = await loadService();
+
+      expect(await markHeldSocialPosts(NOW)).toBe(0);
+      expect(socialPostUpdateManyMock).toHaveBeenCalledOnce();
+      expect(
+        socialPostUpdateManyMock.mock.calls[0]?.[0].where,
+      ).not.toHaveProperty("projectId");
+    });
+  });
+
   it("fails the post when the account is gone and flagging the connection fails", async () => {
     expectCoreLog("warn", "Could not flag a Social connection for reconnect");
     expectCoreLog("warn", "A Social post publish attempt failed");

@@ -7,10 +7,12 @@ import mountSyncSocialPostsPublish, {
 } from "./get";
 
 const publish = vi.hoisted(() => vi.fn());
+const markHeld = vi.hoisted(() => vi.fn());
 const seen = vi.hoisted(() => ({ lockKey: "" }));
 
 vi.mock("@/services/social-post-publisher.service", () => ({
   publishDueSocialPosts: publish,
+  markHeldSocialPosts: markHeld,
 }));
 
 vi.mock("../handler.js", () => ({
@@ -46,6 +48,7 @@ describe("GET /sync/social-posts-publish", () => {
     vi.clearAllMocks();
     seen.lockKey = "";
     publish.mockResolvedValue({ published: 2, failed: 1, skipped: 0 });
+    markHeld.mockResolvedValue(3);
   });
 
   it("publishes due posts under the publish sync lock", async () => {
@@ -57,10 +60,11 @@ describe("GET /sync/social-posts-publish", () => {
     expect(seen.lockKey).toBe(SOCIAL_POSTS_PUBLISH_SYNC_LOCK_KEY);
     expect(seen.lockKey).toBe("social-posts-publish-sync");
     expect(publish).toHaveBeenCalledOnce();
+    expect(markHeld).toHaveBeenCalledOnce();
     expect(coreLogEvents()).toEqual([
       expect.objectContaining({
         operation: "cron_sync",
-        result: { published: 2, failed: 1, skipped: 0 },
+        result: { published: 2, failed: 1, skipped: 0, held: 3 },
       }),
     ]);
   });

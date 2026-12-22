@@ -66,6 +66,28 @@ export function PieceState({
       </span>
     );
   }
+  if (notSent && status === "scheduled" && /CMO plan/i.test(notSent)) {
+    // Core holds every post while the plan is unpaid.
+    return (
+      <span className="state">
+        <StatusDisc status="warn" decorative />
+        {why ? notSent : "Paused until your plan is paid"}
+      </span>
+    );
+  }
+  if (
+    notSent &&
+    status === "scheduled" &&
+    /daily upload limit/i.test(notSent)
+  ) {
+    // Core moved the post to just after YouTube's daily reset.
+    return (
+      <span className="state">
+        <Clock size={13} aria-hidden="true" />
+        {why ? notSent : "Waiting for YouTube's daily reset"}
+      </span>
+    );
+  }
   if (notSent && status === "scheduled") {
     // A network paused our posting; Core moved the post on and retries it.
     return (

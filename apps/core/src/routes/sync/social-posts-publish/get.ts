@@ -1,6 +1,9 @@
 import type { Hono } from "hono";
 
-import { publishDueSocialPosts } from "@/services/social-post-publisher.service";
+import {
+  markHeldSocialPosts,
+  publishDueSocialPosts,
+} from "@/services/social-post-publisher.service";
 
 import { handleSyncRequest } from "../handler.js";
 
@@ -17,8 +20,9 @@ export default function mount(app: Hono) {
           deadlineMs: context.deadlineMs,
           shouldContinue: context.shouldContinue,
         });
+        const held = await markHeldSocialPosts();
 
-        context.log.set({ result });
+        context.log.set({ result: { ...result, held } });
       },
       { errorDetail: "safe-fields" },
     );

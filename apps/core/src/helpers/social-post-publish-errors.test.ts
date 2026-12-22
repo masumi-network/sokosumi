@@ -5,8 +5,10 @@ import { ComposioToolError } from "@/clients/social-post-providers/tools";
 
 import {
   classifyPublishError,
+  DAILY_QUOTA_KIND,
   isConnectionGone,
   shouldRequestReauthorization,
+  YOUTUBE_DAILY_LIMIT_SUMMARY,
 } from "./social-post-publish-errors";
 
 describe("classifyPublishError", () => {
@@ -275,12 +277,48 @@ describe("classifyPublishError", () => {
       classifyPublishError(
         new ComposioToolError({
           message: "YouTube refused the upload",
-          providerMessage: "quotaExceeded",
+          providerMessage: "invalidVideoMetadata",
           providerStatus: 403,
         }),
         "youtube",
       ),
     ).toMatchObject({ kind: "rejected", transient: false });
+  });
+
+  it("waits out YouTube's daily upload quota instead of failing", () => {
+    for (const [providerStatus, providerMessage] of [
+      [
+        429,
+        `YouTube API did not provide upload URL. Status: 429. Response: { "error": { "code": 429, "message": "Quota exceeded for quota metric 'Video Uploads' and limit 'Video Uploads per day'" } }`,
+      ],
+      [403, "quotaExceeded"],
+    ] as const) {
+      expect(
+        classifyPublishError(
+          new ComposioToolError({
+            message: "YouTube refused the upload",
+            providerMessage,
+            providerStatus,
+          }),
+          "youtube",
+        ),
+      ).toEqual({
+        kind: DAILY_QUOTA_KIND,
+        transient: true,
+        summary: YOUTUBE_DAILY_LIMIT_SUMMARY,
+      });
+    }
+    // Another network's rate limit keeps its usual retries.
+    expect(
+      classifyPublishError(
+        new ComposioToolError({
+          message: "X refused the post",
+          providerMessage: "Quota exceeded",
+          providerStatus: 429,
+        }),
+        "x",
+      ),
+    ).toMatchObject({ kind: "rate_limited" });
   });
 
   it("recognizes missing publishing permission without a status", () => {
