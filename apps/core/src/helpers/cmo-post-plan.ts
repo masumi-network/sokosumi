@@ -20,28 +20,48 @@ import { conflict } from "@/helpers/error";
 export const CMO_MEDIA_HOLD_PREFIX = "Waiting for media. ";
 
 export const HELD_FOR_REVIEW_MESSAGE =
-  "Alexa is checking this video before it goes out.";
+  "Alexa is checking this post before it goes out.";
+
+function humanReviewOf(planning: unknown) {
+  return socialPostHumanReviewSchema.safeParse(
+    (planning as { humanReview?: unknown } | null)?.humanReview,
+  ).data;
+}
 
 /**
- * A video no cut of which passed Studio's review waits for a person: its
- * findings stay on `humanReview` until Alexa approves it or a new video is
- * made, and until then nothing schedules, approves or publishes it.
+ * A post waits for a person until Alexa approves it: one she sent back to be
+ * remade, and a video no cut of which passed Studio's review (its findings
+ * stay on `humanReview` until she approves it or a new video is made). Until
+ * then nothing schedules, approves or publishes it.
  */
 export function heldForHumanReview(planning: unknown): boolean {
-  return heldReviewFindings(planning) !== null;
+  return alexaAskedForRemake(planning) || heldReviewFindings(planning) !== null;
+}
+
+/** Alexa sent the post back: its remake is free and waits for her. */
+export function alexaAskedForRemake(planning: unknown): boolean {
+  return humanReviewOf(planning)?.status === "regenerating";
 }
 
 /** What Studio's review still found in a held video; null when not held. */
 export function heldReviewFindings(planning: unknown): string[] | null {
-  const review = socialPostHumanReviewSchema.safeParse(
-    (planning as { humanReview?: unknown } | null)?.humanReview,
-  ).data;
+  const review = humanReviewOf(planning);
   return review?.findings?.length && review.status !== "approved"
     ? review.findings
     : null;
 }
 
-/** Refuses to schedule, approve or publish a held video. */
+/**
+ * The review that holds a post for Alexa, to keep through a replan; null
+ * when nothing holds it.
+ */
+export function heldHumanReview(planning: unknown) {
+  return heldForHumanReview(planning)
+    ? (humanReviewOf(planning) ?? null)
+    : null;
+}
+
+/** Refuses to schedule, approve or publish a post that waits for Alexa. */
 export function requireNotHeldForReview(post: { planning: unknown }): void {
   if (heldForHumanReview(post.planning))
     throw conflict(HELD_FOR_REVIEW_MESSAGE);

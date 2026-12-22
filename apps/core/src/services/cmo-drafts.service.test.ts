@@ -497,7 +497,7 @@ describe("approveCmoDraft", () => {
     mocks.posts.mockResolvedValue([held]);
 
     await expect(approveCmoDraft(target)).rejects.toThrow(
-      "Alexa is checking this video",
+      "Alexa is checking this post",
     );
     expect(mocks.publishNow).not.toHaveBeenCalled();
     expect(mocks.scheduleSocialPost).not.toHaveBeenCalled();

@@ -1311,6 +1311,28 @@ describe("image studio job submission", () => {
       expect(prisma.projectImageAsset.create).toHaveBeenCalled();
     });
 
+    it("makes a remake Alexa asked for at the platform's cost: nothing quoted, nothing taken", async () => {
+      jobCreateMock.mockImplementation(({ data }) => jobRow(data));
+      runShortVideoHarnessMock.mockResolvedValueOnce({
+        script: { caption: "New book.", hook: "New", voiceover: "Read it." },
+        visibleText: [],
+        mp4: Buffer.from("mp4"),
+        posterPng: Buffer.from("poster"),
+        contactSheetPng: Buffer.from("sheet"),
+        manifest: { width: 1080, height: 1920 },
+        totalUsd: 1.4,
+        settledUsd: 1.4,
+        durationSeconds: 14,
+      });
+      await createShortVideoHarnessJob({ ...videoInput, platformPaid: true });
+      await Promise.all(waitUntilMock.mock.calls.map(([work]) => work));
+      expect(jobCreateMock).toHaveBeenCalledWith({
+        data: expect.objectContaining({ chargedCents: 0n }),
+      });
+      expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
+      expect(prisma.projectImageAsset.create).toHaveBeenCalled();
+    });
+
     it("fails a video with unresolved review defects without charging Studio credits", async () => {
       jobCreateMock.mockImplementation(({ data }) => jobRow(data));
       runShortVideoHarnessMock.mockRejectedValueOnce(

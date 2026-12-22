@@ -91,7 +91,7 @@ function DraftTime({
 
 const SENT = new Set(["PUBLISHING", "PUBLISHED", "CANCELED", "FAILED"]);
 
-/** Alexa checks a video no review passed: nothing to press until she has. */
+/** Alexa checks a post she sent back or a video no review passed: nothing to press until she has. */
 function HeldForAlexa() {
   return (
     <p className="cf note alexa-held-note" role="status">
@@ -99,7 +99,7 @@ function HeldForAlexa() {
         <img src="/images/alexa.jpg" alt="" loading="lazy" />
       </span>
       <span>
-        Alexa, our human CMO, is checking this video before it goes out.
+        Alexa, our human CMO, is checking this post before it goes out.
       </span>
     </p>
   );

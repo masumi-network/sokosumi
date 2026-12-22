@@ -84301,7 +84301,7 @@ export const CmoDraftSchema = {
         },
         heldForReview: {
             type: 'boolean',
-            description: 'Its video waits for a human reviewer (Alexa). It cannot be approved or posted until she approves it or a new video is made.'
+            description: 'The post waits for a human reviewer (Alexa): she sent it back to be remade, or no cut of its video passed review. It cannot be approved or posted until she approves it.'
         }
     },
     required: [
