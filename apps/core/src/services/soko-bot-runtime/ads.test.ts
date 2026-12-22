@@ -54,6 +54,12 @@ import {
 } from "../soko-bot-runtime.service";
 import { adSettingsPageLabel, executeAdsTool } from "./ads";
 
+// Meta ads are off (META_ADS_OFFERED); these cover the flow for when it is on.
+vi.mock("@sokosumi/utils", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sokosumi/utils")>()),
+  META_ADS_OFFERED: true,
+}));
+
 const PROJECT_ID = "01960001-0001-7001-8001-000000000010";
 const META_ACCOUNT_ID = "01960001-0001-7001-8001-000000000020";
 

@@ -29,6 +29,7 @@ import {
 import {
   CMO_STANDARD_PILLARS,
   cmoNonStandardPillarProblems,
+  META_ADS_OFFERED,
 } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
 import {
@@ -253,10 +254,10 @@ const CMO_PATCH_STEP_SYSTEM = [
   "When Core sends back problems, answer once more with only what changes: fix every problem named without breaking another rule or mutating unrelated fields or entries. Core adds this toOwner and these changes[] to the ones in your earlier answer: name only what this answer changes in the strategy, and say so when it replaces something you named before. Never repeat the earlier sentence or mention a fix.",
   "Schema & review contract for any field or entry you touch:\n" +
     "- summary: one plain sentence <= 20 words; goals: 1-3 concrete goals <= 10 words each; audience: <= 12 words; positioning: <= 15 words; anchor summary and positioning in the business's own product mechanic, market wedge, pricing truth, or category differentiation, never around a single customer or case study; mix and pillars shares must each sum to 100 if changed; every pillar name uses one of the plain standard names (Education, Product, Social Proof, Behind the Scenes, Inspiration, Entertainment, Community, Promotional) in contentLanguage rather than invented cryptic column titles, and every why explains the brand-specific angle in <= 12 plain words with zero marketing jargon.\n" +
-    "- channels: use only valid channel keys (linkedin, x, instagram, facebook, youtube, tiktok, meta_ads, google_ads, newsletter, seo), never generic 'social' or 'email'.\n" +
+    `- channels: use only valid channel keys (linkedin, x, instagram, facebook, youtube, tiktok, ${META_ADS_OFFERED ? "meta_ads, " : ""}google_ads, newsletter, seo), never generic 'social' or 'email'.\n` +
     "- channel & funnel rules: prefix an unconnected network's channels[].why with \"New: \" (never on existingAccounts); if you change channels or cadences, keep funnel plays synced to each active channel's cadence (plus weekly seo).\n" +
     "- formats (social): linkedin (talking_video, post, image, images, video); x (post, reply, image); facebook (talking_video, image, link, reel); instagram (talking_video, image, quote_card, carousel, reel); youtube (talking_video, short); tiktok (talking_video, video).\n" +
-    "- formats (ads/owned): meta_ads (image_ad, carousel_ad); google_ads (search_ad, display_ad); newsletter (issue); seo (page_fix, article).\n" +
+    `- formats (ads/owned): ${META_ADS_OFFERED ? "meta_ads (image_ad, carousel_ad); " : ""}google_ads (search_ad, display_ad); newsletter (issue); seo (page_fix, article).\n` +
     "- calendar entries: send date (YYYY-MM-DD), time (HH:MM), channel, format, status (idea/draft/scheduled/published/skipped), title (<= 8 words in contentLanguage), and any changed fields under the listed id; Core preserves omitted brief/draft/visual/script fields when keeping an existing id. For short videos or shorts (tiktok, reel, short), keep alsoOn cross-posted video-shape compatibility intact. Do not invent or expand a full searchAd payload (finalUrl, keywords, headlines, descriptions) on an existing search_ad entry unless asked to write or update ad copy.\n" +
     "- Language separation: keep calendar entry titles, briefs, hooks, headlines, scripts, claims, stories, pillar names, and offer.action in contentLanguage; keep explanatory fields (summary, goals, why, changes, toOwner, etc.) in the owner's language.",
   "Grounding, offer/claim preservation, quiet-day moves, and verbatim routing fidelity:\n" +
@@ -264,6 +265,13 @@ const CMO_PATCH_STEP_SYSTEM = [
     "- Preserve branching, routing, escalation, handoff, tier, fallback, schedule, and timing distinctions verbatim from owner messages or source transcripts/notes (for example which condition maps to which route, tier, cutoff time, or team); never conflate distinct branches, thresholds, or cadences.\n" +
     "- Quiet-day / no-publishing-day rule: when the owner sets or enforces a quiet day or no-publishing weekday, scan EVERY active upcoming calendar entry falling on that weekday across the entire calendar (including both social posts AND planned non-social entries such as search_ad, article, newsletter issue, page_fix) and move every affected entry to an allowed day while preserving its exact id, status, channel, format, title, and untouched brief/copy.",
 ].join("\n\n");
+
+// The skills and playbooks still name meta_ads; this overrides them.
+const META_ADS_OFF_LINES = META_ADS_OFFERED
+  ? []
+  : [
+      "Meta ads are not available: plan nothing new on meta_ads, whatever a skill says. Paid reach is google_ads. Keep saved meta_ads entries.",
+    ];
 
 const CMO_PATCH_VIDEO_SHAPES_LINE =
   "Video shapes (alsoOn): talking_video or short entries may list cross-post shapes in alsoOn (x, instagram_feed, facebook_feed, youtube_video, linkedin_wide) alongside active talking_video networks (never its own channel or duplicates).";
@@ -296,6 +304,7 @@ export function cmoStrategyStepSystem(
       ...(includeGtmWeighting
         ? [renderWritingSkill(GTM_CHANNEL_FIT_WRITING_SKILL)]
         : []),
+      ...META_ADS_OFF_LINES,
     ].join("\n\n");
   }
   return [
@@ -316,6 +325,7 @@ export function cmoStrategyStepSystem(
     ...(includeGtmWeighting
       ? [renderWritingSkill(GTM_CHANNEL_FIT_WRITING_SKILL)]
       : []),
+    ...META_ADS_OFF_LINES,
   ].join("\n\n");
 }
 

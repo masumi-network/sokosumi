@@ -1,6 +1,7 @@
 "use client";
 
 import type { CmoOverview } from "@sokosumi/core-client";
+import { META_ADS_OFFERED } from "@sokosumi/utils";
 import { Loader2 } from "lucide-react";
 import { useRef, useState, useTransition } from "react";
 import { AGENT_NAME } from "../../lib/agent";
@@ -450,28 +451,30 @@ export function ChannelsPage({
         Switching to auto-publish leaves waiting drafts for you to approve.
       </p>
       <ManagedGoogle overview={overview} managedGoogleAds={managedGoogleAds} />
-      <section className="card">
-        <h3>Meta ads</h3>
-        <p className="muted">
-          {AGENT_NAME} writes the ads. You launch each one and pay Meta
-          directly.
-        </p>
-        <div className="crow">
-          <ChannelIcon channel="meta_ads" size={20} />
-          <span className="grow">
-            <b>Facebook and Instagram</b>
-          </span>
-          {overview.adProviders.includes("meta_ads") ? (
-            <StatusText>Connected</StatusText>
-          ) : (
-            <ConnectAdsButton
-              provider="meta_ads"
-              from="app"
-              connectAds={connectAds}
-            />
-          )}
-        </div>
-      </section>
+      {META_ADS_OFFERED || overview.adProviders.includes("meta_ads") ? (
+        <section className="card">
+          <h3>Meta ads</h3>
+          <p className="muted">
+            {AGENT_NAME} writes the ads. You launch each one and pay Meta
+            directly.
+          </p>
+          <div className="crow">
+            <ChannelIcon channel="meta_ads" size={20} />
+            <span className="grow">
+              <b>Facebook and Instagram</b>
+            </span>
+            {overview.adProviders.includes("meta_ads") ? (
+              <StatusText>Connected</StatusText>
+            ) : (
+              <ConnectAdsButton
+                provider="meta_ads"
+                from="app"
+                connectAds={connectAds}
+              />
+            )}
+          </div>
+        </section>
+      ) : null}
       <section className="card">
         <h3>Newsletter</h3>
         <MailingList

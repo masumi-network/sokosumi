@@ -1,6 +1,7 @@
 import { Prisma } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { getSokoBotIntegrationProvider } from "@sokosumi/soko-bot";
+import { META_ADS_OFFERED } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
 import { createError } from "evlog";
 import { getComposio } from "@/clients/composio.client";
@@ -105,6 +106,9 @@ export async function connectSokoBotIntegration(input: {
   }
   const adProvider = adProviderForToolkit(provider.id);
   if (adProvider) {
+    if (adProvider.toolkitSlug === "metaads" && !META_ADS_OFFERED) {
+      throw new SokoBotIntegrationError("Meta ads are not available yet");
+    }
     throw new SokoBotIntegrationError(
       `${adProvider.name} is connected on the Project's Ads page; your Soko Bot uses that account`,
     );

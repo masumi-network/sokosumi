@@ -5614,6 +5614,7 @@
       "campaigns": {
         "emptyTitle": "Conecta una cuenta publicitaria para ver las campañas",
         "emptyBody": "Las campañas de Google Ads y Meta Ads aparecerán aquí cuando conectes una cuenta.",
+        "emptyBodyGoogle": "Las campañas de Google Ads aparecerán aquí cuando conectes una cuenta.",
         "emptyAction": "Ir a cuentas",
         "noCampaignsTitle": "Aún no hay campañas en esta cuenta",
         "noCampaignsBody": "Crea una con «Nueva campaña». Empieza en pausa.",
@@ -6134,6 +6135,7 @@
       "accounts": {
         "emptyTitle": "Aún no hay cuentas publicitarias conectadas",
         "emptyBody": "Conecta Google Ads o Meta Ads para gestionar las campañas de este proyecto.",
+        "emptyBodyGoogle": "Conecta Google Ads para gestionar las campañas de este proyecto.",
         "connect": "Conectar {provider}",
         "comingSoon": "Próximamente",
         "unavailable": "{provider} aún no está disponible",

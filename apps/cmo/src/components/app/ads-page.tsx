@@ -1,6 +1,7 @@
 "use client";
 
 import type { CmoOverview } from "@sokosumi/core-client";
+import { META_ADS_OFFERED } from "@sokosumi/utils";
 import { generatedAds, managedBudget } from "../../lib/ads";
 import { AGENT_NAME } from "../../lib/agent";
 import type { View } from "../../lib/views";
@@ -81,7 +82,7 @@ export function AdsPage({
               <ViewLink view="chat" open={openView}>
                 Chat
               </ViewLink>{" "}
-              for a Google Search or Meta ad.
+              for a Google Search{META_ADS_OFFERED ? " or Meta" : ""} ad.
             </p>
           )}
         </section>
@@ -117,8 +118,10 @@ export function AdsPage({
         </div>
         <WeeklySearch overview={overview} actions={actions} />
         <p className="note">
-          Your balance for fully managed ads is separate from your CMO plan. You
-          pay Meta directly.
+          Your balance for fully managed ads is separate from your CMO plan.
+          {META_ADS_OFFERED || overview.adProviders.includes("meta_ads")
+            ? " You pay Meta directly."
+            : ""}
         </p>
       </div>
     </>

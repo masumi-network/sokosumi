@@ -1,5 +1,6 @@
 "use client";
 
+import { META_ADS_OFFERED } from "@sokosumi/utils";
 import { managedBudget } from "../lib/ads";
 import { AGENT_NAME } from "../lib/agent";
 import "./strategy-core.css";
@@ -315,7 +316,10 @@ export function AdsChoice({
       <p id={questionId} className="sc-budget-question">
         Do you want ads?
       </p>
-      {suggested && !on && wants !== false ? (
+      {suggested &&
+      (META_ADS_OFFERED || suggested.channel !== "meta_ads") &&
+      !on &&
+      wants !== false ? (
         <p>
           {AGENT_NAME} suggests {money(suggested.monthly, "USD")} a month on{" "}
           {channelLabel(suggested.channel)}. {ads.expect}
@@ -327,7 +331,7 @@ export function AdsChoice({
       ) : null}
       <p className="note">
         Ads cost extra. You can add a marketing budget for Google Ads in CMO.
-        You pay Meta directly.
+        {META_ADS_OFFERED ? " You pay Meta directly." : ""}
       </p>
       {/* Ad blockers hide anything labelled "Ads" (Brave hid these buttons, 2026-11-24). */}
       <div className="ob-tabs" role="group" aria-labelledby={questionId}>

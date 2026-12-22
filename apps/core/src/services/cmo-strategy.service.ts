@@ -25,6 +25,7 @@ import {
   isCmoOwnerConfirmedChannel,
   isCmoShortVideoFormat,
   isCmoTalkingFormat,
+  META_ADS_OFFERED,
   stripCmoInternalIds,
 } from "@sokosumi/utils";
 import { isProjectSocialProvider } from "@/config/social-providers";
@@ -528,6 +529,54 @@ export function withoutUnaskedAds<T extends MarketingStrategyPlan>(
       { channels: plan.channels, calendar: plan.calendar, funnel: plan.funnel },
       isAd,
     ),
+  };
+}
+
+function metaAdEntryIds(
+  plan: Pick<MarketingStrategyPlan, "calendar"> | null | undefined,
+): Set<string> {
+  return new Set(
+    plan?.calendar
+      .filter((entry) => entry.channel === "meta_ads")
+      .map((entry) => entry.id),
+  );
+}
+
+/**
+ * While Meta ads are not offered, a save adds none. What was already planned
+ * stays as it is.
+ */
+function withoutNewMetaAds<T extends MarketingStrategyPlan>(
+  plan: T,
+  before: MarketingStrategyPlan | null | undefined,
+): T {
+  const known = metaAdEntryIds(before);
+  const calendar = plan.calendar.filter(
+    (entry) => entry.channel !== "meta_ads" || known.has(entry.id),
+  );
+  // A proposal is an offer whenever it was made.
+  const offered = {
+    ...plan,
+    calendar,
+    proposals: plan.proposals?.filter((item) => item.channel !== "meta_ads"),
+  };
+  if (before?.channels.some((channel) => channel.channel === "meta_ads"))
+    return offered;
+  const { suggest, ...ads } = plan.ads ?? {};
+  return {
+    ...offered,
+    beforeAfter: plan.beforeAfter?.filter((row) => row.channel !== "meta_ads"),
+    campaigns: plan.campaigns?.map((campaign) => ({
+      ...campaign,
+      channels: campaign.channels.filter((channel) => channel !== "meta_ads"),
+    })),
+    channels: plan.channels.filter((channel) => channel.channel !== "meta_ads"),
+    funnel: plan.funnel.map((stage) => ({
+      ...stage,
+      channels: stage.channels.filter((channel) => channel !== "meta_ads"),
+      plays: stage.plays.filter((play) => play.channel !== "meta_ads"),
+    })),
+    ...(suggest?.channel === "meta_ads" ? { ads: ads as T["ads"] } : {}),
   };
 }
 
@@ -2523,6 +2572,30 @@ export async function saveCmoStrategy(
       stored,
       options.part === "patch" ? (preTurnPlan ?? before) : before,
     );
+  if (!META_ADS_OFFERED) {
+    const planned = preTurnPlan ?? before;
+    const known = metaAdEntryIds(planned);
+    // A chat save is told, so Cuso does not report a piece Core dropped. His
+    // own strategy turn drops it quietly instead of failing the whole plan.
+    const addsMetaAd = strategy.calendar?.some(
+      (entry) =>
+        entry.channel === "meta_ads" &&
+        entry.status !== "skipped" &&
+        !known.has(entry.id ?? ""),
+    );
+    if (options.turnId && addsMetaAd) {
+      const turn = await db.sokoBotTurn.findUnique({
+        where: { id: options.turnId },
+        select: { clientTurnId: true },
+      });
+      if (!turn?.clientTurnId?.startsWith(STRATEGY_TURN_PREFIX)) {
+        throw unprocessableEntity(
+          "save_strategy saved nothing: Meta ads are not available yet. Leave out new meta_ads pieces, tell the owner, and save again.",
+        );
+      }
+    }
+    stored = withoutNewMetaAds(stored, planned);
+  }
   // A talking video shows a generated presenter, and a short a generated
   // voice: its script speaks for the brand, never as a customer of it.
   const testimonial = options.turnId

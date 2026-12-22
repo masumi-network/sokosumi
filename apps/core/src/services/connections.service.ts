@@ -1,4 +1,5 @@
 import { connectionUsage } from "@sokosumi/soko-bot";
+import { META_ADS_OFFERED } from "@sokosumi/utils";
 
 import { getComposio } from "@/clients/composio.client";
 import { PROJECT_AD_PROVIDERS } from "@/config/ads-providers";
@@ -551,6 +552,8 @@ export async function listConnections(
   // Ads: a connection holds ad accounts, each tied to a project.
   for (const [id, p] of Object.entries(PROJECT_AD_PROVIDERS)) {
     const list = ads.filter((a) => a.provider === id);
+    // A stored connection stays listed so it can still be removed.
+    if (id === "meta_ads" && !META_ADS_OFFERED && !list.length) continue;
     const owners = grouped(list, (a) => a.connectorUserId);
     for (const byOwner of owners.length ? owners : [[] as typeof list]) {
       const isMine = !byOwner[0] || byOwner[0].connectorUserId === me;

@@ -5,6 +5,7 @@ import {
   cmoMonthAtLevel,
   cmoMonthFloor,
   cmoVolumeLevelForTier,
+  META_ADS_OFFERED,
 } from "@sokosumi/utils";
 import { ArrowRight, Check, Gift, Loader2 } from "lucide-react";
 import { useState, useTransition } from "react";
@@ -70,7 +71,7 @@ const PLAN_FEATURES: Record<string, readonly string[]> = {
   starter: [
     "1 commercial video / week",
     "10 short videos / week",
-    "All 6 social networks, Google & Meta Ads, weekly SEO/GEO/AEO audits",
+    `All 6 social networks, ${META_ADS_OFFERED ? "Google & Meta" : "Google"} Ads, weekly SEO/GEO/AEO audits`,
     "Brand Brain, Competitor & Trend Radar, weekly reviews, comment replies",
     "Edit, pause, or undo any post, any time + MCP agent access",
   ],

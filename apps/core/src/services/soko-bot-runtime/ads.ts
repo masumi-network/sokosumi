@@ -2,6 +2,7 @@ import {
   getSokoBotVersion,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
 } from "@sokosumi/soko-bot";
+import { META_ADS_OFFERED } from "@sokosumi/utils";
 import prisma from "@/lib/db/prisma";
 import { sokoBotProjectRefusal } from "@/lib/soko-bot/write-scope";
 import {
@@ -144,7 +145,9 @@ export async function executeAdsTool(
           accounts,
           ...(accounts.length === 0
             ? {
-                note: "The owner can set up managed Google Ads in CMO or connect Meta Ads on the Channels page.",
+                note: META_ADS_OFFERED
+                  ? "The owner can set up managed Google Ads in CMO or connect Meta Ads on the Channels page."
+                  : "The owner can set up managed Google Ads in CMO.",
               }
             : {}),
         };
@@ -164,7 +167,7 @@ export async function executeAdsTool(
         ),
         ...(accounts.length === 0
           ? {
-              note: `No ad account is connected to this Project. A person connects one on the ${adSettingsPageLabel(versionId)}; you never connect Google Ads or Meta Ads yourself.`,
+              note: `No ad account is connected to this Project. A person connects one on the ${adSettingsPageLabel(versionId)}; you never connect ${META_ADS_OFFERED ? "Google Ads or Meta Ads" : "Google Ads"} yourself.`,
             }
           : {}),
       };

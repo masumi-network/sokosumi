@@ -87,6 +87,15 @@ const questionsOn = (answers: ("yes" | "no" | undefined)[]) => {
   };
 };
 
+// Meta ads are off (META_ADS_OFFERED); tests turn it off where that matters.
+const meta = vi.hoisted(() => ({ offered: true }));
+vi.mock("@sokosumi/utils", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sokosumi/utils")>()),
+  get META_ADS_OFFERED() {
+    return meta.offered;
+  },
+}));
+
 describe("pre-hire Site", () => {
   it("asks for the website with one primary button, and marks step 1", () => {
     const html = renderToStaticMarkup(
@@ -1226,6 +1235,14 @@ describe("Launch", () => {
     for (const name of ["Facebook", "YouTube"])
       expect(html).toMatch(new RegExp(`button-small[^>]*>${name}[,<]`));
     expect(html).not.toContain("TikTok");
+  });
+
+  it("does not offer the Meta ad account while Meta ads are off", () => {
+    meta.offered = false;
+    const keys = optionalChannels(approved()).map((channel) => channel.key);
+    meta.offered = true;
+    expect(keys).not.toContain("meta_ads");
+    expect(keys).toContain("facebook");
   });
 
   it("offers TikTok where Core lets this Project connect it", () => {

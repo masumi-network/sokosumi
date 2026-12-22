@@ -1,7 +1,11 @@
 "use client";
 
 import type { CmoNewsletterState, CmoOverview } from "@sokosumi/core-client";
-import { stripCmoInternalIds, withoutSokosumiLinks } from "@sokosumi/utils";
+import {
+  META_ADS_OFFERED,
+  stripCmoInternalIds,
+  withoutSokosumiLinks,
+} from "@sokosumi/utils";
 import {
   FileText,
   type LucideIcon,
@@ -96,7 +100,9 @@ function searchItems(
       : "",
     newsletter: news?.newsletter?.name,
     pictures: "Pictures, images and ads",
-    ads: "Google Search, Meta, campaigns and performance",
+    ads: META_ADS_OFFERED
+      ? "Google Search, Meta, campaigns and performance"
+      : "Google Search, campaigns and performance",
     budget: "Monthly advertising spend",
   };
   for (const [view, title, icon] of VIEWS) {
