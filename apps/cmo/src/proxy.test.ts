@@ -100,6 +100,34 @@ it("forgets the sign out once someone is signed in", async () => {
   expect(signedIn.cookies.get("cmo-signed-out")?.value).toBe("");
 });
 
+it("opens a post link after the sign in it needed", async () => {
+  vi.mocked(renewSession).mockResolvedValue(
+    new Response(null, { status: 204 }),
+  );
+
+  const signedOut = await proxy(
+    new NextRequest("https://app.cmo.xyz/?project=p-1&post=entry-7"),
+  );
+  const kept = signedOut.cookies.get("cmo-open-post")?.value;
+  expect(kept).toBe("p-1:entry-7");
+
+  vi.mocked(hasSessionCookie).mockReturnValueOnce(true);
+  const back = await proxy(
+    new NextRequest("https://app.cmo.xyz/?signed_in=1", {
+      headers: { cookie: `cmo-open-post=${kept}` },
+    }),
+  );
+  expect(back.headers.get("location")).toBe(
+    "https://app.cmo.xyz/?project=p-1&post=entry-7&signed_in=1",
+  );
+  expect(back.cookies.get("cmo-open-post")?.value).toBe("");
+
+  const odd = await proxy(
+    new NextRequest("https://app.cmo.xyz/?project=p-1&post=%2F%2Fevil.com"),
+  );
+  expect(odd.cookies.has("cmo-open-post")).toBe(false);
+});
+
 it("remembers on this device the Cuso an address opens", async () => {
   vi.mocked(hasSessionCookie).mockReturnValue(true);
   vi.mocked(renewSession).mockResolvedValue(

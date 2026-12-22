@@ -3,6 +3,7 @@
 import type { CmoOverview, CmoResults } from "@sokosumi/core-client";
 import { AGENT_NAME } from "../../lib/agent";
 import type { BrandBrain } from "../../lib/brand-sections";
+import { postingByHand } from "../../lib/by-hand";
 import { connectedNetworks, formatDay } from "../../lib/calendar";
 import type { CusoMessage } from "../../lib/chat-messages";
 import { nextWeeklyReview } from "../../lib/page-lead";
@@ -71,7 +72,10 @@ export function ResultsPage({
   const networks = connectedNetworks(overview.channels);
   const connected = networks.length > 0;
   const month = monthEntries(overview);
-  const waitsLine = waitingLine(overview);
+  // Posts the owner put up himself come in without numbers.
+  const waitsLine = postingByHand(overview)
+    ? "Posted by you, no numbers until you connect."
+    : waitingLine(overview);
   const review = nextWeeklyReview(overview);
   const spend = monthSpendSummary(overview.billing.usage);
   const askWorked = (
@@ -87,7 +91,10 @@ export function ResultsPage({
     <div className="page-body">
       {waitsLine ? (
         <p className="cal-waits">
-          <StatusDisc status="warn" decorative />
+          <StatusDisc
+            status={postingByHand(overview) ? "ok" : "warn"}
+            decorative
+          />
           <span className="grow">{waitsLine}</span>
           <button
             type="button"

@@ -14,6 +14,7 @@ import {
 import { competitors, noCompetitors } from "./competitors-fixture";
 import {
   busyOverview,
+  byHandOverview,
   chat,
   messages,
   overview,
@@ -449,9 +450,14 @@ interface FixtureAppProps {
    * quiet: no posts yet, nothing that needs the owner, a long business name.
    * upgraded: Cuso was just moved onto a newer version.
    * noted: the CMO.xyz team left the members a note.
+   * by-hand: the owner posts the day himself, nothing connected.
+   * by-hand-paused: the same, after a week with nothing marked posted.
    * proposal…: the chat's strategy card in each of its states.
    */
   state?:
+    | "by-hand"
+    | "by-hand-paused"
+    | "by-hand"
     | "empty"
     | "loading"
     | "blocked"
@@ -469,6 +475,29 @@ interface FixtureAppProps {
 }
 
 const loadCompetitorsForever = () => new Promise<null>(() => {});
+
+/** Ticks a fixture post Posted, or takes it back, as Core does. */
+function markFixturePosted(
+  base: CmoOverview,
+  postId: string,
+  posted: boolean,
+  url?: string | null,
+): CmoOverview {
+  const strategy = base.approvedStrategy;
+  if (!strategy) return base;
+  const calendar = strategy.calendar.map((item) =>
+    item.socialPostId === postId
+      ? {
+          ...item,
+          status: posted ? ("published" as const) : ("draft" as const),
+          postedBy: posted ? ("owner" as const) : undefined,
+          publishedUrl: posted ? (url ?? item.publishedUrl) : undefined,
+        }
+      : item,
+  );
+  const next = { ...strategy, calendar };
+  return { ...base, strategy: next, approvedStrategy: next };
+}
 
 /**
  * The plan moved into this month with one more post: ten count, nine made,
@@ -507,6 +536,10 @@ function almostMade(
 const loadNoCompetitors = async () => noCompetitors;
 
 export function FixtureApp({ view, state }: FixtureAppProps) {
+  const [handOverview, setHandOverview] = useState(() => ({
+    ...byHandOverview(),
+    postsByHandPaused: state === "by-hand-paused",
+  }));
   const [audit, setAudit] = useState<CmoAuditAccess>(
     state === "empty" ? "public" : "both",
   );
@@ -522,19 +555,21 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
   const proposal = PROPOSAL_STATES.find((known) => known === state);
   const shown = proposal
     ? { overview: proposalOverview(proposal), messages }
-    : state === "quiet"
-      ? { overview: quietOverview, messages }
-      : view === "chat"
-        ? chat
-        : {
-            overview:
-              state === "busy"
-                ? busyOverview
-                : showAds
-                  ? advertising
-                  : overview,
-            messages,
-          };
+    : state === "by-hand" || state === "by-hand-paused"
+      ? { overview: handOverview, messages }
+      : state === "quiet"
+        ? { overview: quietOverview, messages }
+        : view === "chat"
+          ? chat
+          : {
+              overview:
+                state === "busy"
+                  ? busyOverview
+                  : showAds
+                    ? advertising
+                    : overview,
+              messages,
+            };
   const data =
     state === "blocked"
       ? {
@@ -703,6 +738,20 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
         mayHire
         actions={{
           ...fixtureActions,
+          markPosted: async (postId, posted, url) => {
+            const next = markFixturePosted(handOverview, postId, posted, url);
+            setHandOverview(next);
+            return { overview: next, error: null };
+          },
+          setPostingMode: async (mode) => {
+            const next = {
+              ...handOverview,
+              postingMode: mode,
+              postsByHandPaused: false,
+            };
+            setHandOverview(next);
+            return { overview: next, error: null };
+          },
           managedGoogleAds,
           setAdBudget: async (monthly) => {
             const { strategy, strategyVersion } = shownOverview;
