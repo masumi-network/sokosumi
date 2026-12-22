@@ -19,6 +19,7 @@ const {
   urlUpdates,
   urlOptions,
   refreshMock,
+  pushMock,
   pendingPathnameMock,
   patchConnectionMock,
   postEventMock,
@@ -31,6 +32,7 @@ const {
   urlUpdates: [] as URLSearchParams[],
   urlOptions: [] as { shallow?: boolean }[],
   refreshMock: vi.fn(),
+  pushMock: vi.fn(),
   pendingPathnameMock: vi.fn((): string | null => null),
   patchConnectionMock: vi.fn(),
   postEventMock: vi.fn(),
@@ -57,7 +59,7 @@ vi.mock("next-intl", async () => {
   };
 });
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), refresh: refreshMock }),
+  useRouter: () => ({ push: pushMock, refresh: refreshMock }),
 }));
 vi.mock("@/components/navigation-progress.client", () => ({
   usePendingPathname: pendingPathnameMock,
@@ -1088,7 +1090,7 @@ describe("WorkspaceCalendar", () => {
   });
 
   it("opens the event form on C, fills it from a sentence and writes the event", async () => {
-    postEventMock.mockResolvedValue({
+    postEventMock.mockReset().mockResolvedValue({
       data: { data: { eventId: "e9", link: null } },
     });
     renderCalendar("?view=week&timezone=UTC");
@@ -1125,11 +1127,10 @@ describe("WorkspaceCalendar", () => {
     expect(urlUpdates).toHaveLength(0);
   });
 
-  it.each([
-    ["opens another day the event was saved on, then refreshes", null],
-    ["refreshes and opens no day when the reader is leaving", "/tasks"],
-  ])("%s", async (_name, leavingFor) => {
+  /** Saves an event on Thursday Dec 3 from Tuesday Dec 1. */
+  function saveOnThursday() {
     refreshMock.mockClear();
+    pushMock.mockReset();
     postEventMock.mockResolvedValue({
       data: { data: { eventId: "e9", link: null } },
     });
@@ -1139,17 +1140,46 @@ describe("WorkspaceCalendar", () => {
       target: { value: "Call with Albina Thu 10:00" },
     });
     expect(screen.getByLabelText("form.date")).toHaveValue("2026-12-03");
-    pendingPathnameMock.mockReturnValue(leavingFor);
     fireEvent.click(screen.getByRole("button", { name: "form.create" }));
-    // The day already asked for when the refresh is.
-    let opened: (string | null)[] = [];
-    refreshMock.mockImplementationOnce(() => {
-      opened = urlUpdates.map((update) => update.get("date"));
+  }
+
+  it("opens another day the event was saved on, then refreshes, with no delayed write", async () => {
+    saveOnThursday();
+    await waitFor(() => expect(refreshMock).toHaveBeenCalledTimes(1));
+    expect(pushMock).toHaveBeenCalledTimes(1);
+    expect(pushMock.mock.calls[0]?.[0]).toContain("date=2026-12-03");
+    expect(pushMock.mock.invocationCallOrder[0]).toBeLessThan(
+      refreshMock.mock.invocationCallOrder[0]!,
+    );
+    expect(urlUpdates).toHaveLength(0);
+  });
+
+  it("refreshes and opens no day when the reader leaves before the save lands", async () => {
+    pendingPathnameMock.mockReturnValue("/tasks");
+    saveOnThursday();
+    await waitFor(() => expect(refreshMock).toHaveBeenCalledTimes(1));
+    pendingPathnameMock.mockReturnValue(null);
+    expect(pushMock).not.toHaveBeenCalled();
+    expect(urlUpdates).toHaveLength(0);
+  });
+
+  it("refreshes once when opening the saved day fails", async () => {
+    const failed = vi.fn((event: ErrorEvent) => event.preventDefault());
+    window.addEventListener("error", failed);
+    const error = new Error("no router");
+    saveOnThursday();
+    pushMock.mockImplementation(() => {
+      throw error;
     });
     await waitFor(() => expect(refreshMock).toHaveBeenCalledTimes(1));
-    expect(opened).toEqual(leavingFor ? [] : ["2026-12-03"]);
-    expect(urlUpdates).toHaveLength(opened.length);
-    pendingPathnameMock.mockReturnValue(null);
+    window.removeEventListener("error", failed);
+
+    expect(pushMock).toHaveBeenCalledTimes(1);
+    expect(failed).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ error }),
+    );
+    // The event is saved, so it is not written again.
+    expect(postEventMock).toHaveBeenCalledTimes(1);
   });
 
   it("says to reconnect the calendar when the write is refused for scope", async () => {

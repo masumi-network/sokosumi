@@ -17,13 +17,40 @@ import {
 import { usePendingPathname } from "@/components/navigation-progress.client";
 import { useLatestRef } from "@/hooks/effects/use-latest-ref";
 
-const CalendarUrlContext = createContext<AdapterInterface | null>(null);
+const CalendarUrlContext = createContext<{
+  adapter: AdapterInterface;
+  showSearchParams: (search: URLSearchParams) => void;
+} | null>(null);
 
 const CalendarNuqsProvider = createAdapterProvider(() => {
-  const adapter = use(CalendarUrlContext);
-  if (!adapter) throw new Error("Calendar URL state needs CalendarUrlAdapter");
-  return adapter;
+  const url = use(CalendarUrlContext);
+  if (!url) throw new Error("Calendar URL state needs CalendarUrlAdapter");
+  return url.adapter;
 });
+
+/**
+ * Opens a day the reader did not click, such as the one an event was saved on.
+ * A nuqs write reaches the router up to 50 ms (Safari: 320 ms) later and would
+ * replace a navigation the reader starts in between. This one starts at once,
+ * so the reader's next navigation wins. Later nuqs writes build on it.
+ */
+export function useOpenCalendarDay(): (date: string) => void {
+  const router = useRouter();
+  // Null on `/social`, which embeds the calendar without the adapter.
+  const url = use(CalendarUrlContext);
+  return (date) => {
+    const { pathname, search, hash } = window.location;
+    const next =
+      url?.adapter.getSearchParamsSnapshot?.() ?? new URLSearchParams(search);
+    next.set("date", date);
+    startTransition(() => {
+      url?.showSearchParams(next);
+      router.push(`${pathname}${renderQueryString(next)}${hash}`, {
+        scroll: false,
+      });
+    });
+  };
+}
 
 /**
  * Writes the Calendar's URL state by navigating, and never through `history`.
@@ -72,7 +99,10 @@ export function CalendarUrlAdapter({ children }: { children: ReactNode }) {
 
   return (
     <CalendarUrlContext
-      value={{ searchParams, updateUrl, getSearchParamsSnapshot }}
+      value={{
+        adapter: { searchParams, updateUrl, getSearchParamsSnapshot },
+        showSearchParams,
+      }}
     >
       <CalendarNuqsProvider>{children}</CalendarNuqsProvider>
     </CalendarUrlContext>

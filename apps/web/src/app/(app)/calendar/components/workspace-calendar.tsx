@@ -77,6 +77,7 @@ import {
   DEFAULT_FOLD,
   type FoldableType,
 } from "@/app/calendar/calendar-types";
+import { useOpenCalendarDay } from "@/app/calendar/components/calendar-url-adapter";
 import { followUpTask } from "@/app/calendar/follow-up-task";
 import type { QuickAddParse } from "@/app/calendar/quick-add-parser";
 import { repeatCron } from "@/app/calendar/quick-add-parser";
@@ -279,6 +280,7 @@ function WorkspaceCalendarView({
   const view: CalendarView =
     state.view ?? defaultView ?? (isMobile ? "agenda" : "week");
   const cursor = state.date ?? initialDate;
+  const openDay = useOpenCalendarDay();
   const availableTypes = availableCalendarTypes(newsletterEnabled, {
     projectId: lockedProjectId ?? state.projectId,
   });
@@ -545,20 +547,22 @@ function WorkspaceCalendarView({
     });
   }
 
-  /** Resolves once the router has the navigation. */
+  /** Whether the day is inside the range already loaded. */
+  function isLoaded(day: string) {
+    // A phone's 3-day week starts at the picked day and can run past the loaded week.
+    return isMobile && view === "week"
+      ? day === cursor
+      : sameLoadedRange(view, cursor, day);
+  }
   function go(next: Partial<typeof state>) {
     // A day inside the range already loaded needs no server round trip: only
     // the picked day (and the URL) changes, so the grid neither dims nor reloads.
     const sameRange =
       (next.date === undefined ||
-        (next.date !== null &&
-          // A phone's 3-day week starts at the picked day and can run past the loaded week.
-          (isMobile && view === "week"
-            ? next.date === cursor
-            : sameLoadedRange(view, cursor, next.date)))) &&
+        (next.date !== null && isLoaded(next.date))) &&
       (next.view === undefined || next.view === view) &&
       Object.keys(next).every((key) => key === "date" || key === "view");
-    return setState(
+    void setState(
       next,
       sameRange
         ? { shallow: true }
@@ -1103,7 +1107,7 @@ function WorkspaceCalendarView({
     parse: QuickAddParse | null,
   ) {
     if (panel?.type !== "form") return;
-    const { pathname } = window.location;
+    const { href } = window.location;
     setFormBusy(true);
     try {
       if (parse && parse.kind !== "meetings" && !panel.editing) {
@@ -1144,6 +1148,23 @@ function WorkspaceCalendarView({
             path: { id: panel.editing.eventId },
             body,
           });
+          // The copy shown since it was created would stay on the old day.
+          const { id } = panel.editing;
+          setCreatedMeetings((current) =>
+            current.map((created) =>
+              created.id === id
+                ? {
+                    ...created,
+                    title,
+                    scheduledAt: startsAt,
+                    endsAt,
+                    location: body.location,
+                    guests: body.guests,
+                    description: body.description,
+                  }
+                : created,
+            ),
+          );
           toast.success(t("form.saved", { provider: providerName }));
         } else {
           const created = await postWorkspacesCalendarEvents({
@@ -1210,15 +1231,22 @@ function WorkspaceCalendarView({
         return;
       }
       setPanel(null);
-      // A reader who left meanwhile keeps the page they went to.
-      const heading = pendingPathname.current ?? window.location.pathname;
-      if (values.date !== cursor && heading === pathname) {
-        await go({ date: values.date });
+      // A reader who went to another page or day meanwhile stays there. The
+      // address tells, because Back to another week unmounts this calendar.
+      const stayed =
+        pendingPathname.current === null && window.location.href === href;
+      try {
+        if (stayed && values.date !== cursor) {
+          if (isLoaded(values.date)) openDay(values.date);
+          // The grid dims while another range loads.
+          else startRangeTransition(() => openDay(values.date));
+        }
+      } finally {
+        // Back and Forward show the router's copies however old they are, and
+        // only a refresh drops them. The router runs it after the navigation
+        // above, so it asks for the saved day.
+        router.refresh();
       }
-      // Back and Forward show the router's copies however old they are, and
-      // only a refresh drops them. The router runs it after the navigation
-      // above, so it asks for the saved day.
-      router.refresh();
     } finally {
       setFormBusy(false);
     }

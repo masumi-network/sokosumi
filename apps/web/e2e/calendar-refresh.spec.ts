@@ -247,20 +247,12 @@ test("Back and Forward after a save onto another day show the saved event", asyn
   signedInPage: page,
 }) => {
   const [before, day] = pastDays();
-  const [beforeNext, nextDay] = pastDays(0);
-  const open = async (date: string) => {
-    await push(page, `/calendar?view=week&date=${date}`);
-    await expect(page).toHaveURL(new RegExp(`date=${date}`));
-  };
-  // History: the meeting's day, the day before it, and next week without it.
+  const [, nextDay] = pastDays(0);
+  // History: the meeting's day, then the day before it, which shows it too.
   const watched = await openCalendar(page, day);
   await createMeeting(page, day);
   await watched.expectNoReload();
-  await open(before);
-  await expect(meeting(page)).toBeVisible();
-  await open(beforeNext);
-  await expect(meeting(page)).toHaveCount(0);
-  await page.goBack();
+  await push(page, `/calendar?view=week&date=${before}`);
   await expect(page).toHaveURL(new RegExp(`date=${before}`));
   await expect(meeting(page)).toBeVisible();
   await watched.expectNoReload();
@@ -270,15 +262,17 @@ test("Back and Forward after a save onto another day show the saved event", asyn
   await expect(meeting(page)).toBeVisible();
   await watched.expectNoReload();
 
-  await page.goBack();
-  await expect(page).toHaveURL(new RegExp(`date=${day}`));
-  await expect(meeting(page), "Back shows the old week").toHaveCount(0);
+  for (const old of [before, day]) {
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`date=${old}`));
+    await expect(meeting(page), `Back shows the old ${old}`).toHaveCount(0);
+  }
+  await page.goForward();
+  await expect(page).toHaveURL(new RegExp(`date=${before}`));
+  await expect(meeting(page)).toHaveCount(0);
   await page.goForward();
   await expect(page).toHaveURL(new RegExp(`date=${nextDay}`));
   await expect(meeting(page)).toBeVisible();
-  await page.goForward();
-  await expect(page).toHaveURL(new RegExp(`date=${beforeNext}`));
-  await expect(meeting(page), "Forward shows the old week").toBeVisible();
   await watched.expectNoReload();
 });
 
@@ -319,13 +313,127 @@ test("a save that lands after Back already opened its day refreshes there", asyn
   await saved;
 
   // The refresh belongs to this save and does not wait for the next navigation.
-  await expect.poll(() => watched.asked).toEqual([day, day]);
+  await expect.poll(() => watched.asked).toEqual([day]);
   await expect(meeting(page)).toHaveAttribute("aria-label", /Thursday/);
   await watched.expectNoReload();
   await open(nextWeek);
   await expect(meeting(page)).toHaveCount(0);
   await watched.expectNoReload();
-  expect(watched.asked).toEqual([day, day, nextWeek]);
+  expect(watched.asked).toEqual([day, nextWeek]);
+});
+
+test("Back to another week before a save lands stays on that week", async ({
+  signedInPage: page,
+}) => {
+  const [earlier] = pastDays(14);
+  const [before, day] = pastDays();
+  const watched = await openCalendar(page, earlier);
+  await push(page, `/calendar?view=week&date=${before}`);
+  await expect(page).toHaveURL(new RegExp(`date=${before}`));
+  await watched.expectNoReload();
+  await page.getByRole("button", { name: "New event" }).click();
+  const form = page.getByTestId("calendar-event-form");
+  await form.getByRole("textbox", { name: "Title" }).fill(MEETING);
+  await form.locator('input[type="date"]').fill(day);
+
+  const write = Promise.withResolvers<void>();
+  const held = Promise.withResolvers<void>();
+  await page.route("**/v1/workspaces/calendar/events", async (route) => {
+    if (route.request().method() === "POST") {
+      held.resolve();
+      await write.promise;
+    }
+    await route.continue();
+  });
+  await form.getByRole("button", { name: "Create" }).click();
+  await held.promise;
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`date=${earlier}`));
+  await watched.expectNoReload();
+  watched.asked.length = 0;
+  write.resolve();
+
+  // Only the refresh, for the week the reader went to.
+  await expect.poll(() => watched.asked).toEqual([earlier]);
+  await watched.expectNoReload();
+  expect(watched.asked).toEqual([earlier]);
+  await expect(page).toHaveURL(new RegExp(`date=${earlier}`));
+  await page.goForward();
+  await expect(meeting(page)).toBeVisible();
+});
+
+test("leaving before a save onto another week lands keeps the page left for", async ({
+  signedInPage: page,
+}) => {
+  const [, day] = pastDays();
+  const [, nextDay] = pastDays(0);
+  await openCalendar(page, day);
+  await createMeeting(page, day);
+
+  const write = Promise.withResolvers<void>();
+  const held = Promise.withResolvers<void>();
+  await page.route("**/v1/workspaces/calendar/events/*", async (route) => {
+    if (route.request().method() === "PATCH") {
+      held.resolve();
+      await write.promise;
+    }
+    await route.continue();
+  });
+  const answer = Promise.withResolvers<void>();
+  const leaving = Promise.withResolvers<void>();
+  await page.route(/\/history\b/, async (route) => {
+    leaving.resolve();
+    await answer.promise;
+    await route.continue();
+  });
+  const saved = editMeetingDay(page, nextDay);
+  await held.promise;
+  await push(page, "/history");
+  await leaving.promise;
+  write.resolve();
+  await saved;
+  answer.resolve();
+
+  await expect(page).toHaveURL(/\/history/);
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`date=${day}`));
+  await expect(meeting(page), "Back shows the old week").toHaveCount(0);
+});
+
+test("leaving right after a save onto another week keeps the page left for", async ({
+  signedInPage: page,
+}) => {
+  const [, day] = pastDays();
+  const [, nextDay] = pastDays(0);
+  await page.clock.install();
+  const watched = await openCalendar(page, day);
+  await createMeeting(page, day);
+  await watched.expectNoReload();
+
+  const answer = Promise.withResolvers<void>();
+  const leaving = Promise.withResolvers<void>();
+  await page.route(/\/history\b/, async (route) => {
+    leaving.resolve();
+    await answer.promise;
+    await route.continue();
+  });
+  // The toast leaves on a timer too, and covers Save while the clock is stopped.
+  // It stays as long as the pointer rests on it.
+  await page.mouse.move(0, 0);
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, {
+    timeout: 15_000,
+  });
+  // With the clock stopped, a write waiting on a timer runs only after the
+  // reader has left, and before the page they left for has loaded.
+  await page.clock.pauseAt(new Date(Date.now() + 1_000));
+  await editMeetingDay(page, nextDay);
+  await push(page, "/history");
+  await leaving.promise;
+  await page.clock.runFor(1_000);
+  answer.resolve();
+  await page.clock.resume();
+
+  await expect(page).toHaveURL(/\/history$/);
 });
 
 test("a day picked while a refresh is running stays picked, without a reload", async ({

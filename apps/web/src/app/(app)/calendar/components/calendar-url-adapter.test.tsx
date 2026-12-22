@@ -2,14 +2,17 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import { useQueryState } from "nuqs";
 import { startTransition } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CalendarUrlAdapter } from "./calendar-url-adapter";
+import { CalendarUrlAdapter, useOpenCalendarDay } from "./calendar-url-adapter";
 
-const { replaceMock, pendingPathnameMock, searchParams } = vi.hoisted(() => ({
-  replaceMock: vi.fn(),
-  pendingPathnameMock: vi.fn<() => string | null>(),
-  searchParams: new URLSearchParams("view=week&date=2026-12-01"),
-}));
-const router = { replace: replaceMock };
+const { pushMock, replaceMock, pendingPathnameMock, searchParams } = vi.hoisted(
+  () => ({
+    pushMock: vi.fn(),
+    replaceMock: vi.fn(),
+    pendingPathnameMock: vi.fn<() => string | null>(),
+    searchParams: new URLSearchParams("view=week&date=2026-12-01"),
+  }),
+);
+const router = { push: pushMock, replace: replaceMock };
 vi.mock("next/navigation", () => ({
   useRouter: () => router,
   useSearchParams: () => searchParams,
@@ -19,9 +22,11 @@ vi.mock("@/components/navigation-progress.client", () => ({
 }));
 
 let setDate: (date: string, options?: { shallow: boolean }) => void;
+let openDay: (date: string) => void;
 let setEntry: (entry: string) => void;
 function DateProbe() {
   const [date, set] = useQueryState("date");
+  openDay = useOpenCalendarDay();
   setDate = (next, options) => void set(next, options);
   return <output>{date}</output>;
 }
@@ -49,9 +54,11 @@ describe("CalendarUrlAdapter", () => {
     pendingPathnameMock.mockReturnValue(null);
     const answered = Promise.withResolvers<void>();
     answer = answered.resolve;
-    replaceMock.mockReset().mockImplementation(() => {
-      startTransition(() => answered.promise);
-    });
+    for (const navigate of [pushMock, replaceMock]) {
+      navigate.mockReset().mockImplementation(() => {
+        startTransition(() => answered.promise);
+      });
+    }
   });
   afterEach(() => act(async () => answer()));
 
@@ -80,6 +87,27 @@ describe("CalendarUrlAdapter", () => {
     await waitFor(() =>
       expect(replaceMock).toHaveBeenLastCalledWith(
         "/calendar?view=week&date=2026-12-03&entry=run-1",
+        { scroll: false },
+      ),
+    );
+  });
+
+  it("opens a day at once, and a write already queued keeps it", async () => {
+    renderProbes();
+    act(() => {
+      setEntry("run-1");
+      openDay("2026-12-09");
+      // Not after a timer: a navigation the reader starts next must win.
+      expect(pushMock).toHaveBeenCalledExactlyOnceWith(
+        "/calendar?view=week&date=2026-12-09",
+        { scroll: false },
+      );
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("2026-12-09");
+
+    await waitFor(() =>
+      expect(replaceMock).toHaveBeenCalledExactlyOnceWith(
+        "/calendar?view=week&date=2026-12-09&entry=run-1",
         { scroll: false },
       ),
     );
