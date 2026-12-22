@@ -82,7 +82,6 @@ export {
   SOKO_BOT_UNSEEN_RULE_REVIEWS,
   SOKO_BOT_UNSEEN_RULES_HEADING,
   sokoBotCheckedDreamPrompt,
-  sokoBotDreamChecksRules,
 } from "./dream.js";
 export {
   getSokoBotIntegrationProvider,
