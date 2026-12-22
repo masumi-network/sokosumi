@@ -21,6 +21,9 @@ model Mailbox {
   /// Set only by an operator registration (`mailbox-register.service.ts`): why
   /// the inbox was registered, and any authorization of its earlier mail.
   registrationReason String?
+  /// Every verified member of the Organization reads and replies, with or
+  /// without a roster row. Managers switch it; membership is checked live.
+  sharedWithEveryone Boolean   @default(false)
   createdAt          DateTime  @default(now())
   closedAt           DateTime?
 

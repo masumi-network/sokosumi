@@ -57,7 +57,7 @@ Buckets use `referenceType: SIGNUP_BONUS` and `referenceId: user:{userId}`. Gran
 
 **Mailboxes** ([ADR 0098](../adr/0098-mailboxes-are-resend-inboxes-with-a-core-roster.md)). Closed by default: either one unset means every `/v1/mailboxes` route answers as if the feature did not exist, Web shows nothing, and `/v1/admin/mailboxes` answers 404, so `/admin/mailboxes` cannot connect an inbox. `apps/core/scripts/mailbox-register.mts` refuses to run without `MAILBOX_DOMAIN`.
 
-- `MAILBOX_ALLOWLIST` — who may use Mailboxes: full emails and `@domain` entries, comma-separated, the form of `CMO_HIRE_ALLOWLIST`. Only a verified email counts. Only the owner edits it; clearing it is the rollback.
+- `MAILBOX_ALLOWLIST` — who may use Mailboxes: full emails and `@domain` entries, comma-separated, the form of `CMO_HIRE_ALLOWLIST`. Only a verified email counts. A Mailbox its managers share with everyone needs no entry: every verified member of its Organization reads and replies while the list is not empty. Managing always needs an entry. Only the owner edits it; clearing it is the rollback.
 - `MAILBOX_DOMAIN` — the domain Mailbox addresses live on, `cmo.xyz` in production. Leave it unset on preview and preprod, which share the Resend team.
 
 ## App-Specific Commands

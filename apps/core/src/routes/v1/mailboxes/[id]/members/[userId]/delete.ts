@@ -12,7 +12,7 @@ const route = createRoute({
   path: "/{id}/members/{userId}",
   tags: ["Mailboxes"],
   description:
-    "Take a person off the Mailbox's roster; their next request no longer reads it. Idempotent. Organization owners and admins only; anyone else gets 404.",
+    "Take a person off the Mailbox's roster. From their next request they no longer read it, unless it is shared with everyone. Idempotent. Organization owners and admins only; anyone else gets 404.",
   request: { params: mailboxMemberParamsSchema },
   responses: {
     204: { description: "Removed" },
