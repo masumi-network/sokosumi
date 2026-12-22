@@ -3,7 +3,6 @@ import {
   SOKO_BOT_GOAL_OWNERS,
   SOKO_BOT_GOAL_OWNERS_SHARED,
 } from "./proactive.js";
-import type { SokoBotVersion } from "./versions/types.js";
 
 /**
  * How many nightly reviews may pass over an unconfirmed rule before the dream
@@ -66,11 +65,4 @@ export function sokoBotCheckedDreamPrompt(input: {
   ].join("\n");
   if (input.cmo) return prompt;
   return `${prompt} ${input.shared ? SOKO_BOT_GOAL_OWNERS_SHARED : SOKO_BOT_GOAL_OWNERS}`;
-}
-
-/** Whether this version's dreams check saved rules against what happened. */
-export function sokoBotDreamChecksRules(
-  version: Pick<SokoBotVersion, "dreamChecks">,
-): boolean {
-  return version.dreamChecks !== undefined;
 }

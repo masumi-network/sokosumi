@@ -635,17 +635,6 @@ const ADVISORS_BY_ID = new Map<
   MarketingCouncilAdvisor
 >(MARKETING_COUNCIL_ADVISORS.map((advisor) => [advisor.id, advisor]));
 
-/** Looks up one built-in Marketing Council advisor dossier by id. */
-export function getMarketingCouncilAdvisor(
-  id: MarketingCouncilAdvisorId,
-): MarketingCouncilAdvisor {
-  const advisor = ADVISORS_BY_ID.get(id);
-  if (!advisor) {
-    throw new Error(`Unknown Marketing Council advisor: ${id}`);
-  }
-  return advisor;
-}
-
 /**
  * Formats the requested advisor dossiers in caller seating order, deduplicating
  * repeated ids so a single skill read loads only the seated bench.
