@@ -992,9 +992,44 @@ export function buildOverlayHtml(input: {
 </html>`;
 }
 
+/** The tallest a capture is drawn on a site capture card, in pixels. */
+const SITE_CARD_SHOT_MAX_HEIGHT = 560;
+/** Side margin of a capture too wide to read inside the safe zone. */
+const SITE_CARD_BLEED_MARGIN = 40;
+/** Below this scale inside the safe zone a capture's words are too small. */
+const SITE_CARD_MIN_SAFE_SCALE = 0.6;
+
+/**
+ * The capture's size on the card: always its own aspect ratio, so nothing is
+ * cropped and no box is left empty. A wide desktop capture whose words would
+ * be too small inside the safe zone spans the card instead.
+ */
+export function siteCardShotSize(capture: { width: number; height: number }): {
+  width: number;
+  height: number;
+} {
+  const safe = VIDEO_LAYOUTS["9:16"].safe;
+  const safeWidth = safe.right - safe.left;
+  const maxWidth =
+    safeWidth / capture.width < SITE_CARD_MIN_SAFE_SCALE
+      ? SHORT_VIDEO_WIDTH - 2 * SITE_CARD_BLEED_MARGIN
+      : safeWidth;
+  const width = Math.min(
+    maxWidth,
+    capture.width,
+    (SITE_CARD_SHOT_MAX_HEIGHT * capture.width) / capture.height,
+  );
+  return {
+    width: Math.round(width),
+    height: Math.round((width * capture.height) / capture.width),
+  };
+}
+
 /** Builds a clean 1080x1920 product-UI spotlight card for a `site_capture` beat. */
-function buildSiteCaptureBeatHtml(input: {
+export function buildSiteCaptureBeatHtml(input: {
   siteAsset: string;
+  /** The capture's natural size, so it is drawn whole. */
+  capture: { width: number; height: number };
   kicker?: string | null;
   headline?: string | null;
   subline?: string | null;
@@ -1002,6 +1037,7 @@ function buildSiteCaptureBeatHtml(input: {
   logoAsset: "logo-light.png" | "logo-dark.png" | "logo.png" | null;
 }): string {
   const safe = VIDEO_LAYOUTS["9:16"].safe;
+  const shot = siteCardShotSize(input.capture);
   const accentInk = pickTextOnColor(input.accent);
   const needsLightPill =
     input.logoAsset === "logo-dark.png" || input.logoAsset === "logo.png";
@@ -1032,19 +1068,23 @@ function buildSiteCaptureBeatHtml(input: {
   .safe-stack {
     position: absolute;
     top: ${safe.top}px;
-    left: ${safe.left}px;
-    width: ${safe.right - safe.left}px;
+    left: 0;
+    width: ${SHORT_VIDEO_WIDTH}px;
     height: ${safe.bottom - safe.top}px;
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
-    gap: 24px;
+    justify-content: center;
+    gap: 40px;
+  }
+  .header, .subline {
+    margin-left: ${safe.left}px;
+    width: ${safe.right - safe.left}px;
+    flex-shrink: 0;
   }
   .header {
     display: flex;
     flex-direction: column;
     gap: 16px;
-    flex-shrink: 0;
   }
   .logo-pill {
     display: inline-flex;
@@ -1087,29 +1127,24 @@ function buildSiteCaptureBeatHtml(input: {
     line-height: 1.04;
     letter-spacing: -0.025em;
   }
-  .bezel {
-    flex: 1 1 auto;
-    min-height: 440px;
-    max-height: 760px;
-    border-radius: 28px;
-    overflow: hidden;
+  .shot {
+    display: block;
+    align-self: ${shot.width > safe.right - safe.left ? "center" : "flex-start"};
+    margin-left: ${shot.width > safe.right - safe.left ? 0 : safe.left}px;
+    width: ${shot.width}px;
+    height: ${shot.height}px;
+    flex-shrink: 0;
+    border-radius: 20px;
     border: 2px solid rgba(255, 255, 255, 0.16);
     box-shadow: 0 32px 80px rgba(0, 0, 0, 0.65);
-    background: #141822;
-  }
-  .bezel img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    object-position: top center;
   }
   .subline {
-    margin: 0;
+    margin-top: 0;
+    margin-bottom: 0;
     font-size: 32px;
     font-weight: 700;
     line-height: 1.25;
     color: rgba(255, 255, 255, 0.88);
-    flex-shrink: 0;
   }
 </style>
 </head>
@@ -1121,9 +1156,7 @@ function buildSiteCaptureBeatHtml(input: {
         ${input.kicker?.trim() ? `<div class="kicker">${escapeHtml(input.kicker.trim())}</div>` : ""}
         ${input.headline?.trim() ? `<h1 class="headline">${escapeHtml(input.headline.trim())}</h1>` : ""}
       </div>
-      <div class="bezel">
-        <img src="asset:${escapeHtml(input.siteAsset)}" alt="" />
-      </div>
+      <img class="shot" src="asset:${escapeHtml(input.siteAsset)}" alt="" />
       ${input.subline?.trim() ? `<p class="subline">${escapeHtml(input.subline.trim())}</p>` : ""}
     </div>
   </div>
@@ -1801,8 +1834,12 @@ export async function renderShortVideoBeats(
             });
           }
         } else {
+          if (!siteMeta?.width || !siteMeta.height) {
+            throw new Error(`Site capture asset "${siteName}" is unreadable.`);
+          }
           const cardHtml = buildSiteCaptureBeatHtml({
             siteAsset: siteName,
+            capture: { width: siteMeta.width, height: siteMeta.height },
             kicker: beat.kicker,
             headline: beat.onScreenText,
             subline: beat.subline,

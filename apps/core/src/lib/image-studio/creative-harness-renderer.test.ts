@@ -1,4 +1,6 @@
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
@@ -369,6 +371,18 @@ describe("creative-harness-renderer", () => {
       ) as { prefix: string };
       expect(spec.prefix).toContain(`content="${CREATIVE_CSP}"`);
       expect(spec.prefix).toContain('font-family:"Inter",sans-serif');
+      // The script is a string the sandbox runs: it must still parse, with
+      // the capture measure inside it.
+      const script = String(
+        files.find((file) => file.path === "/tmp/render.mjs")?.content,
+      );
+      expect(script).toContain("function captureViews()");
+      const scriptPath = path.join(tmpdir(), `render-${randomUUID()}.mjs`);
+      await writeFile(scriptPath, script);
+      const check = spawnSync(process.execPath, ["--check", scriptPath]);
+      await rm(scriptPath, { force: true });
+      expect(check.stderr.toString()).toBe("");
+      expect(check.status).toBe(0);
       expect(runCommandMock).toHaveBeenCalledWith(
         expect.objectContaining({ cmd: "node", args: ["/tmp/render.mjs"] }),
       );

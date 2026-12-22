@@ -1,11 +1,14 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import {
+  type AuditCaptureView,
   type AuditDomFacts,
   auditPieceCopy,
   auditRenderedFrame,
   blockingFindings,
   bottomBandUniformShare,
+  captureCutProblem,
+  captureFrameBand,
   claimedNumbers,
   logoContrastRatio,
   memeCaptionOverlap,
@@ -260,6 +263,57 @@ describe("creative mechanical audit", () => {
     ).toBe(true);
     expect(findings.find((f) => f.code === "missing_logo")?.severity).toBe(
       "warn",
+    );
+  });
+});
+
+describe("site capture checks", () => {
+  const view = (facts: Partial<AuditCaptureView> = {}): AuditCaptureView => ({
+    name: "site-1.png",
+    naturalWidth: 1440,
+    naturalHeight: 640,
+    shownWidth: 1,
+    shownHeight: 1,
+    cutTop: 0,
+    visible: { x: 20, y: 100, width: 360, height: 160 },
+    frame: null,
+    ...facts,
+  });
+
+  it("flags a capture cut at the sides or the bottom", () => {
+    expect(captureCutProblem(view())).toBeNull();
+    expect(captureCutProblem(view({ shownWidth: 0.51 }))).toContain(
+      "51% of its width",
+    );
+    expect(captureCutProblem(view({ shownHeight: 0.6 }))).toContain(
+      "60% of its height",
+    );
+  });
+
+  it("lets a long page show from its top, never from its middle", () => {
+    const long = { naturalWidth: 1440, naturalHeight: 4000, shownHeight: 0.3 };
+    expect(captureCutProblem(view(long))).toBeNull();
+    expect(captureCutProblem(view({ ...long, cutTop: 0.2 }))).toContain(
+      "30% of its height",
+    );
+  });
+
+  it("measures the empty band between a capture and the bottom of its box", async () => {
+    const png = await frame("#ffffff", [
+      { x: 0, y: 100, w: 400, h: 340, fill: "#151a22" },
+      { x: 20, y: 100, w: 360, h: 160, fill: "#3b82f6" },
+    ]);
+    const boxed = view({ frame: { x: 0, y: 100, width: 400, height: 340 } });
+    expect(await captureFrameBand(png, boxed)).toBe(180);
+    expect(await captureFrameBand(png, view())).toBe(0);
+    const findings = await auditRenderedFrame({
+      png,
+      dom: dom({ captures: [boxed] }),
+      copy: null,
+      verifiedFacts: [],
+    });
+    expect(blockingFindings(findings).map((finding) => finding.code)).toContain(
+      "capture_frame_band",
     );
   });
 });
