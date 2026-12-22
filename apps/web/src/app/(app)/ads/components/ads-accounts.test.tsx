@@ -170,6 +170,9 @@ describe("AdsAccounts", () => {
       ).toBeEnabled();
       const meta = screen.getByRole("button", { name: "Connect Meta Ads" });
       expect(meta).toBeDisabled();
+      expect(
+        screen.getByText(/Google Ads or Meta Ads to manage/),
+      ).toBeVisible();
       expect(meta).toHaveAccessibleDescription("Coming soon");
       expect(meta).toHaveTextContent("Connect Meta AdsComing soon");
     });
@@ -187,6 +190,7 @@ describe("AdsAccounts", () => {
       expect(
         screen.queryByRole("button", { name: /Meta Ads/ }),
       ).not.toBeInTheDocument();
+      expect(document.body).not.toHaveTextContent("Meta");
     });
   });
 

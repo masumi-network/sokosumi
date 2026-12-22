@@ -3,7 +3,11 @@
 import "./phone-feeds.css";
 
 import type { CmoOverview } from "@sokosumi/core-client";
-import { cmoOfferedFormats, cmoShapedVideoTarget } from "@sokosumi/utils";
+import {
+  cmoOfferedFormats,
+  cmoShapedVideoTarget,
+  META_ADS_OFFERED,
+} from "@sokosumi/utils";
 import { ImageIcon, Play } from "lucide-react";
 import { useState } from "react";
 
@@ -203,6 +207,8 @@ export function proposalScreens(
     ]),
   );
   return (strategy.proposals ?? []).flatMap((proposal) => {
+    if (channelKey(proposal.channel) === "meta_ads" && !META_ADS_OFFERED)
+      return [];
     // A copy-only format (a video in another shape) is no piece of its own.
     const key = channelKey(proposal.channel);
     const screenId = screenKey({ channel: proposal.channel } as Entry);
@@ -314,9 +320,9 @@ export function PhoneFeeds({
                   {screenKinds(screen).join(" · ")}
                   {screen.ads && !overview.adProviders.includes(screen.ads) ? (
                     <small>
-                      Planned.{" "}
-                      {screen.ads === "google_ads" ? "Set up" : "Connect"}{" "}
-                      {screen.name} in Channels to launch them.
+                      {screen.ads === "meta_ads" && !META_ADS_OFFERED
+                        ? "Planned. Meta ads are not available yet."
+                        : `Planned. ${screen.ads === "google_ads" ? "Set up" : "Connect"} ${screen.name} in Channels to launch them.`}
                     </small>
                   ) : null}
                 </>

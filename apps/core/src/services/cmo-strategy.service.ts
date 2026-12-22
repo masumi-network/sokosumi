@@ -554,12 +554,22 @@ function withoutNewMetaAds<T extends MarketingStrategyPlan>(
   const calendar = plan.calendar.filter(
     (entry) => entry.channel !== "meta_ads" || known.has(entry.id),
   );
-  if (before?.channels.some((channel) => channel.channel === "meta_ads"))
-    return { ...plan, calendar };
-  const { suggest, ...ads } = plan.ads ?? {};
-  return {
+  // A proposal is an offer whenever it was made.
+  const offered = {
     ...plan,
     calendar,
+    proposals: plan.proposals?.filter((item) => item.channel !== "meta_ads"),
+  };
+  if (before?.channels.some((channel) => channel.channel === "meta_ads"))
+    return offered;
+  const { suggest, ...ads } = plan.ads ?? {};
+  return {
+    ...offered,
+    beforeAfter: plan.beforeAfter?.filter((row) => row.channel !== "meta_ads"),
+    campaigns: plan.campaigns?.map((campaign) => ({
+      ...campaign,
+      channels: campaign.channels.filter((channel) => channel !== "meta_ads"),
+    })),
     channels: plan.channels.filter((channel) => channel.channel !== "meta_ads"),
     funnel: plan.funnel.map((stage) => ({
       ...stage,
@@ -2565,20 +2575,24 @@ export async function saveCmoStrategy(
   if (!META_ADS_OFFERED) {
     const planned = preTurnPlan ?? before;
     const known = metaAdEntryIds(planned);
-    // A chat change is told, so Cuso does not report a piece Core dropped.
-    if (
-      options.turnId &&
-      options.part === "patch" &&
-      strategy.calendar?.some(
-        (entry) =>
-          entry.channel === "meta_ads" &&
-          entry.status !== "skipped" &&
-          !known.has(entry.id ?? ""),
-      )
-    ) {
-      throw unprocessableEntity(
-        "save_strategy saved nothing: Meta ads are not available yet. Leave out new meta_ads pieces, tell the owner, and save again.",
-      );
+    // A chat save is told, so Cuso does not report a piece Core dropped. His
+    // own strategy turn drops it quietly instead of failing the whole plan.
+    const addsMetaAd = strategy.calendar?.some(
+      (entry) =>
+        entry.channel === "meta_ads" &&
+        entry.status !== "skipped" &&
+        !known.has(entry.id ?? ""),
+    );
+    if (options.turnId && addsMetaAd) {
+      const turn = await db.sokoBotTurn.findUnique({
+        where: { id: options.turnId },
+        select: { clientTurnId: true },
+      });
+      if (!turn?.clientTurnId?.startsWith(STRATEGY_TURN_PREFIX)) {
+        throw unprocessableEntity(
+          "save_strategy saved nothing: Meta ads are not available yet. Leave out new meta_ads pieces, tell the owner, and save again.",
+        );
+      }
     }
     stored = withoutNewMetaAds(stored, planned);
   }

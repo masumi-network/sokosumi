@@ -51,7 +51,12 @@ const PAGES: Record<Exclude<View, "chat">, [string, string]> = {
       : "social channels and managed Google ads.",
   ],
   settings: ["Settings", "the account, the plan, credits and preferences."],
-  ads: ["Ads", "Google Search and Meta drafts, campaigns and their results."],
+  ads: [
+    "Ads",
+    META_ADS_OFFERED
+      ? "Google Search and Meta drafts, campaigns and their results."
+      : "Google Search drafts, campaigns and their results.",
+  ],
   budget: [
     "Ad budget",
     "the monthly ad budget and changes awaiting strategy approval.",

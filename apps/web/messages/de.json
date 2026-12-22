@@ -5613,7 +5613,8 @@
       },
       "campaigns": {
         "emptyTitle": "Verbinde ein Werbekonto, um Kampagnen zu sehen",
-        "emptyBody": "Kampagnen aus Google Ads erscheinen hier, sobald ein Konto verbunden ist.",
+        "emptyBody": "Kampagnen aus Google Ads und Meta Ads erscheinen hier, sobald ein Konto verbunden ist.",
+        "emptyBodyGoogle": "Kampagnen aus Google Ads erscheinen hier, sobald ein Konto verbunden ist.",
         "emptyAction": "Zu den Konten",
         "noCampaignsTitle": "Noch keine Kampagnen in diesem Konto",
         "noCampaignsBody": "Erstelle eine mit „Neue Kampagne“. Sie startet pausiert.",
@@ -6133,7 +6134,8 @@
       },
       "accounts": {
         "emptyTitle": "Noch keine Werbekonten verbunden",
-        "emptyBody": "Verbinde Google Ads, um die Kampagnen dieses Projekts zu verwalten.",
+        "emptyBody": "Verbinde Google Ads oder Meta Ads, um die Kampagnen dieses Projekts zu verwalten.",
+        "emptyBodyGoogle": "Verbinde Google Ads, um die Kampagnen dieses Projekts zu verwalten.",
         "connect": "{provider} verbinden",
         "comingSoon": "Demnächst verfügbar",
         "unavailable": "{provider} ist noch nicht verfügbar",

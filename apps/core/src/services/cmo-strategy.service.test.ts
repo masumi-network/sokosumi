@@ -828,6 +828,53 @@ describe("while Meta ads are off", () => {
     expect(newest().calendar.map((e) => e.id)).toContain("m-old");
   });
 
+  it("saves no new Meta ads proposal, campaign channel or before and after", async () => {
+    seedStrategy(strategy);
+    await saveCmoStrategy({ sokoBotId: "bot-1" }, {
+      proposals: [
+        { channel: "meta_ads", what: "Feed ads", why: "Reach", perMonth: 4 },
+      ],
+      beforeAfter: [{ channel: "meta_ads", before: "None", after: "Weekly" }],
+      campaigns: [
+        {
+          id: "launch",
+          name: "Launch",
+          message: "Try it",
+          channels: ["linkedin", "meta_ads"],
+          start: "2026-11-01",
+          end: "2026-11-30",
+          metric: "Signups",
+        },
+      ],
+    } as never);
+    expect(JSON.stringify(newest())).not.toContain("meta_ads");
+  });
+
+  it("tells a chat calendar save too", async () => {
+    seedStrategy(strategy);
+    await expect(
+      saveCmoStrategy(
+        { sokoBotId: "bot-1" },
+        { calendar: [ad("m-new", "meta_ads")] } as never,
+        { turnId: "turn-1", part: "calendar" },
+      ),
+    ).rejects.toThrow("Meta ads are not available yet");
+  });
+
+  it("drops them quietly on Core's own strategy turn", async () => {
+    seedStrategy(strategy);
+    turnFindUnique.mockResolvedValue({
+      clientTurnId: "cmo:strategy:bot-1:1",
+    } as never);
+    await saveCmoStrategy(
+      { sokoBotId: "bot-1" },
+      { calendar: [...strategy.calendar, ad("m-new", "meta_ads")] } as never,
+      { turnId: "turn-1", part: "all" },
+    );
+    expect(newest().calendar.map((e) => e.id)).not.toContain("m-new");
+    turnFindUnique.mockReset();
+  });
+
   it("tells Cuso when a chat change adds a Meta ad", async () => {
     seedStrategy(strategy);
     await expect(

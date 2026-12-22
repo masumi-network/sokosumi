@@ -903,10 +903,14 @@ export async function startEvalCase(
   lane: EvalLaneRecord,
   context: CaseContext,
 ): Promise<CaseStart> {
-  if (evalCase.requires === "mailbox")
+  if (evalCase.requires)
     return {
       kind: "done",
-      outcome: skipped("Needs a connected mailbox and calendar"),
+      outcome: skipped(
+        evalCase.requires === "mailbox"
+          ? "Needs a connected mailbox and calendar"
+          : "Meta ads are not offered",
+      ),
     };
   if (evalCase.kind === "scenario")
     return startScenario(

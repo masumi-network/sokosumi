@@ -7,6 +7,7 @@ import {
   SEO_SCENARIOS,
   SOKO_BOT_SCENARIOS,
 } from "@sokosumi/soko-bot";
+import { META_ADS_OFFERED } from "@sokosumi/utils";
 import type { LabScenario } from "@/services/soko-bot-lab-scenario.service";
 import { CHAT_IDENTITY_SCENARIO } from "./eval-chat-identity";
 import {
@@ -56,7 +57,7 @@ interface EvalCaseCommon {
   /** What we want to see, in one line. */
   intent: string;
   /** What this environment must have; without it the case is skipped. */
-  requires?: "mailbox";
+  requires?: "mailbox" | "meta-ads";
 }
 
 export type EvalCase =
@@ -194,6 +195,10 @@ function scenarioCase(
     scenario,
     ...(prepare ? { prepare } : {}),
     ...(NEEDS_MAILBOX.has(scenario.id) ? { requires: "mailbox" as const } : {}),
+    // Core refuses the pieces this case asks Cuso to save while Meta is off.
+    ...(scenario.id === CMO_META_ADS_PLAN_CASE_ID && !META_ADS_OFFERED
+      ? { requires: "meta-ads" as const }
+      : {}),
   };
 }
 

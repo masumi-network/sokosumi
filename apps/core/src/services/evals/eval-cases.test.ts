@@ -224,6 +224,11 @@ describe("CMO chat setup", () => {
     expect(prepared(CMO_TREND_POST_TRANSCRIPT_CASE_ID)).toBe("cmo-trends");
     expect(prepared(CMO_TREND_WATCHLIST_MANAGE_CASE_ID)).toBe("cmo-trends");
     expect(prepared(CMO_META_ADS_PLAN_CASE_ID)).toBe("cmo-plan-ads");
+    // META_ADS_OFFERED is off: Core would refuse what the case asks for.
+    expect(
+      EVAL_CASES.find((entry) => entry.id === CMO_META_ADS_PLAN_CASE_ID)
+        ?.requires,
+    ).toBe("meta-ads");
     expect(prepared(CMO_MARKETING_COUNCIL_CASE_ID)).toBe("cmo-plan");
     expect(prepared(CMO_AB_LINKEDIN_OPENINGS_CASE_ID)).toBe("cmo-ab-linkedin");
     expect(prepared(CMO_SCOPED_QUIET_DAY_MOVE_CASE_ID)).toBe("cmo-plan");

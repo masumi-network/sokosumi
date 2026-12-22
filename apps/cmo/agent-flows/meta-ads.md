@@ -1,5 +1,7 @@
 # Meta Ads
 
+Meta ads are off (`META_ADS_OFFERED` in `packages/utils/src/ads.ts`). No surface offers to connect them, Core refuses a new connection, and a save adds no new `meta_ads` channel, piece or proposal: a chat save that tries is told to leave them out. Stored connections and pieces stay. The flow below applies when the flag is on.
+
 ## What Cuso does
 
 New hires use `cmo-v38` by default. It inherits Meta ad planning from `cmo-v31`.

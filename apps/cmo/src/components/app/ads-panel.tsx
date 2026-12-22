@@ -279,7 +279,9 @@ export function AdsPanel({
             </>
           ) : (
             <p className="note">
-              Ask {AGENT_NAME} for a Meta ad in Calendar to review it here.
+              {META_ADS_OFFERED
+                ? `Ask ${AGENT_NAME} for a Meta ad in Calendar to review it here.`
+                : "New Meta ads are not available yet."}
             </p>
           )}
         </div>
