@@ -3153,6 +3153,14 @@ export const AdminCmoReviewHumanReviewSchema = {
                 'both'
             ]
         },
+        previousStatus: {
+            type: 'string',
+            enum: [
+                'DRAFT',
+                'SCHEDULED',
+                'NEEDS_APPROVAL'
+            ]
+        },
         findings: {
             type: 'array',
             items: {
@@ -8772,6 +8780,166 @@ export const SetAdminPreprodAccessBodySchema = {
     required: [
         'enabled',
         'reason'
+    ]
+} as const;
+
+export const AdminMailboxInboxListSchema = {
+    type: 'array',
+    items: {
+        type: 'object',
+        properties: {
+            id: {
+                type: 'string'
+            },
+            address: {
+                type: 'string'
+            },
+            name: {
+                type: 'string'
+            }
+        },
+        required: [
+            'id',
+            'address',
+            'name'
+        ]
+    }
+} as const;
+
+export const AdminMailboxCheckSchema = {
+    type: 'object',
+    properties: {
+        address: {
+            type: 'string'
+        },
+        displayName: {
+            type: 'string'
+        },
+        organizationName: {
+            type: 'string'
+        },
+        organizationSlug: {
+            type: 'string'
+        },
+        memberName: {
+            type: 'string'
+        },
+        memberEmail: {
+            type: 'string'
+        },
+        hasHistory: {
+            type: 'boolean',
+            description: 'The inbox already holds mail, which the Mailbox will show.'
+        },
+        isReserved: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'address',
+        'displayName',
+        'organizationName',
+        'organizationSlug',
+        'memberName',
+        'memberEmail',
+        'hasHistory',
+        'isReserved'
+    ]
+} as const;
+
+export const AdminMailboxCheckBodySchema = {
+    type: 'object',
+    properties: {
+        inboxId: {
+            type: 'string',
+            pattern: '^[A-Za-z0-9_-]{1,200}$'
+        },
+        organizationId: {
+            type: 'string',
+            minLength: 1
+        },
+        memberUserId: {
+            type: 'string',
+            minLength: 1
+        },
+        memberAccess: {
+            type: 'string',
+            enum: [
+                'read',
+                'reply'
+            ]
+        },
+        reason: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500,
+            description: 'Why the inbox is connected.'
+        },
+        allowReserved: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500,
+            description: 'Why a reserved address may be used, if it is one.'
+        },
+        historyAuthorized: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500,
+            description: 'Why this team may see the inbox\'s earlier mail, if any.'
+        }
+    },
+    required: [
+        'inboxId',
+        'organizationId',
+        'memberUserId',
+        'memberAccess',
+        'reason'
+    ]
+} as const;
+
+export const AdminMailboxConnectedSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        }
+    },
+    required: [
+        'id'
+    ]
+} as const;
+
+export const AdminMailboxConnectBodySchema = {
+    allOf: [
+        {
+            $ref: '#/components/schemas/AdminMailboxCheckBody'
+        },
+        {
+            type: 'object',
+            properties: {
+                confirmed: {
+                    type: 'object',
+                    properties: {
+                        address: {
+                            type: 'string',
+                            minLength: 1
+                        },
+                        hasHistory: {
+                            type: 'boolean'
+                        }
+                    },
+                    required: [
+                        'address',
+                        'hasHistory'
+                    ],
+                    description: 'What the admin confirmed, as the check answered it.'
+                }
+            },
+            required: [
+                'confirmed'
+            ]
+        }
     ]
 } as const;
 
@@ -54898,6 +55066,14 @@ export const SocialPostSchema = {
                                 'copy',
                                 'visual',
                                 'both'
+                            ]
+                        },
+                        previousStatus: {
+                            type: 'string',
+                            enum: [
+                                'DRAFT',
+                                'SCHEDULED',
+                                'NEEDS_APPROVAL'
                             ]
                         },
                         findings: {

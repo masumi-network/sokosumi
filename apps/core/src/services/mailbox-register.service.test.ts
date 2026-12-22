@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  listConnectableInboxes,
   type MailboxRegistrationInput,
   parseRegistrationArgs,
   planMailboxRegistration,
@@ -11,8 +12,10 @@ import {
 const mocks = vi.hoisted(() => ({
   getInbox: vi.fn(),
   getInboxAgent: vi.fn(),
+  listInboxes: vi.fn(),
   listInboxThreads: vi.fn(),
   mailboxFindFirst: vi.fn(),
+  mailboxFindMany: vi.fn(),
   workspaceFindUnique: vi.fn(),
   userFindUnique: vi.fn(),
   slot: vi.fn(),
@@ -27,11 +30,15 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/clients/email.client", () => ({
   getInbox: mocks.getInbox,
   getInboxAgent: mocks.getInboxAgent,
+  listInboxes: mocks.listInboxes,
   listInboxThreads: mocks.listInboxThreads,
 }));
 vi.mock("@/lib/db/prisma", () => ({
   default: {
-    mailbox: { findFirst: mocks.mailboxFindFirst },
+    mailbox: {
+      findFirst: mocks.mailboxFindFirst,
+      findMany: mocks.mailboxFindMany,
+    },
     workspace: { findUnique: mocks.workspaceFindUnique },
     user: { findUnique: mocks.userFindUnique },
     $transaction: async (run: (tx: unknown) => unknown) => run(mocks.tx),
@@ -109,6 +116,43 @@ beforeEach(() => {
   mocks.tx.mailbox.count.mockResolvedValue(0);
   mocks.tx.$queryRaw.mockResolvedValue([{ id: "m-1" }]);
   mocks.tx.mailbox.create.mockResolvedValue({ id: "mailbox-1" });
+});
+
+describe("listConnectableInboxes", () => {
+  it("reads every page and leaves out Cuso's, other domains and mapped inboxes", async () => {
+    const inbox = (id: string, email_address: string) => ({
+      ...NORMAL_INBOX,
+      id,
+      email_address,
+    });
+    mocks.listInboxes
+      .mockResolvedValueOnce({
+        data: [
+          inbox("cuso-inbox", "agent@cmo.test"),
+          inbox("i-1", "c.uso@cmo.test"),
+          inbox("i-2", "sales@other.test"),
+          inbox("i-3", "mapped-id@cmo.test"),
+          inbox("i-4", "Sales@cmo.test"),
+        ],
+        has_more: true,
+      })
+      .mockResolvedValueOnce({
+        data: [inbox("i-5", "closed@cmo.test"), inbox("i-6", "info@cmo.test")],
+        has_more: false,
+      });
+    mocks.mailboxFindMany.mockResolvedValue([
+      { resendInboxId: "i-3", address: "old@cmo.test" },
+      { resendInboxId: null, address: "closed@cmo.test" },
+    ]);
+    expect(await listConnectableInboxes(ENV)).toEqual([
+      { id: "i-6", address: "info@cmo.test", name: "Acme Sales" },
+      { id: "i-4", address: "sales@cmo.test", name: "Acme Sales" },
+    ]);
+    expect(mocks.listInboxes).toHaveBeenLastCalledWith({
+      limit: 100,
+      after: "i-4",
+    });
+  });
 });
 
 describe("planMailboxRegistration", () => {
@@ -390,6 +434,14 @@ describe("planMailboxRegistration", () => {
 });
 
 describe("registerMailbox", () => {
+  it("refuses when another operator mapped the inbox since the plan", async () => {
+    const plan = await planMailboxRegistration(input, ENV);
+    mocks.tx.mailbox.create.mockRejectedValue(
+      Object.assign(new Error("unique"), { code: "P2002" }),
+    );
+    await expect(registerMailbox(plan, ENV)).rejects.toThrow(/already mapped/);
+  });
+
   it("writes the ACTIVE Mailbox with its reason and first roster member", async () => {
     mocks.listInboxThreads.mockResolvedValue({
       data: [{ id: "t" }],

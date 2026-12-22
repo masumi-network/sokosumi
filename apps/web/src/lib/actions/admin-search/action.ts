@@ -41,13 +41,20 @@ interface SearchParameters extends AuthenticatedRequest {
   query: string;
 }
 
+interface SearchUsersParameters extends SearchParameters {
+  /** Only members of this organization. */
+  organizationId?: string;
+}
+
 export const searchUsersAction = withSession<
-  SearchParameters,
+  SearchUsersParameters,
   ActionResultDto<AdminUserOption[], ActionError>
->(async ({ session, query }) => {
+>(async ({ session, query, organizationId }) => {
   try {
     assertAdminSession(session);
-    return toActionResult(ok(await adminUserService.searchUsers(query)));
+    return toActionResult(
+      ok(await adminUserService.searchUsers(query, organizationId)),
+    );
   } catch (error) {
     return toActionResult(err(mapError(error)));
   }

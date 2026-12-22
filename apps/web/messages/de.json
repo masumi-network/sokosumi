@@ -6922,6 +6922,10 @@
           "cmoVideoFormats": {
             "title": "Videoformate",
             "description": "Kurze Referenzvideos, deren Format Cuso übernehmen kann. Gespeichert werden nur die Formatkarten."
+          },
+          "mailboxes": {
+            "title": "Postfächer",
+            "description": "Ein Resend-Postfach als gemeinsames Postfach mit einer Organisation verbinden."
           }
         }
       },
@@ -9427,6 +9431,48 @@
           "description": "Die Karten werden endgültig entfernt. Du kannst den Link später erneut hinzufügen.",
           "cancel": "Abbrechen",
           "confirm": "Löschen"
+        }
+      },
+      "Mailboxes": {
+        "title": "Postfach verbinden",
+        "description": "Ein bestehendes Resend-Postfach zum gemeinsamen Postfach einer Organisation machen.",
+        "backToAdmin": "Zurück zur Administration",
+        "off": "Postfächer sind ausgeschaltet, daher kann keines verbunden werden.",
+        "unavailable": "Die Postfächer konnten nicht geladen werden. Lade die Seite neu, um es erneut zu versuchen.",
+        "empty": "Alle Postfächer der Postfach-Domain sind bereits verbunden.",
+        "Form": {
+          "inbox": "Postfach",
+          "inboxPlaceholder": "Postfach auswählen",
+          "organization": "Organisation",
+          "member": "Erstes Mitglied",
+          "memberHint": "Diese Person kann das Postfach öffnen. Sie muss ein verifiziertes Mitglied der Organisation sein.",
+          "memberPlaceholder": "Mitglied auswählen",
+          "memberNeedsOrganization": "Zuerst eine Organisation auswählen",
+          "access": "Zugriff",
+          "accessRead": "Lesen",
+          "accessReply": "Lesen und antworten",
+          "reason": "Grund",
+          "reasonHint": "Warum dieses Postfach verbunden wird. Wird mit dem Postfach und deiner Benutzer-ID gespeichert.",
+          "reservedReason": "Grund für die reservierte Adresse",
+          "reservedReasonHint": "Diese Adresse ist reserviert. Gib an, warum diese Organisation sie nutzen darf.",
+          "historyReason": "Grund für das Anzeigen früherer E-Mails",
+          "historyReasonHint": "Dieses Postfach enthält bereits E-Mails. Gib an, warum diese Organisation sie sehen darf.",
+          "check": "Postfach prüfen",
+          "checkError": "Das Postfach konnte nicht geprüft werden. Versuche es erneut."
+        },
+        "Confirm": {
+          "title": "Dieses Postfach verbinden?",
+          "description": "Prüfe die Angaben. Das Mitglied erhält sofort Zugriff auf diese E-Mails.",
+          "address": "Adresse",
+          "organization": "Organisation",
+          "member": "Erstes Mitglied",
+          "access": "Zugriff",
+          "historyWarning": "Das Postfach zeigt auch E-Mails, die es bereits enthält.",
+          "reservedWarning": "Dies ist eine reservierte Adresse.",
+          "cancel": "Abbrechen",
+          "submit": "Postfach verbinden",
+          "success": "{address} ist verbunden.",
+          "error": "Das Postfach konnte nicht verbunden werden. Lade die Seite neu, um zu sehen, ob es noch aufgeführt ist."
         }
       }
     },

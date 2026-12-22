@@ -18,8 +18,8 @@ model Mailbox {
   resendInboxId      String?   @unique
   state              String
   createdByUserId    String?
-  /// Set only by `apps/core/scripts/mailbox-register.mts`: why the inbox was
-  /// registered or reconciled, and any authorization of its earlier mail.
+  /// Set only by an operator registration (`mailbox-register.service.ts`): why
+  /// the inbox was registered, and any authorization of its earlier mail.
   registrationReason String?
   createdAt          DateTime  @default(now())
   closedAt           DateTime?

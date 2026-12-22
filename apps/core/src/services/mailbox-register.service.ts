@@ -1,12 +1,15 @@
 import { parseArgs } from "node:util";
 
 import { sharedTable } from "@sokosumi/database/sql-tables";
+import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import {
   getInbox,
   getInboxAgent,
+  listInboxes,
   listInboxThreads,
 } from "@/clients/email.client";
 import type { EnvConfig } from "@/config/env";
+import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import prisma from "@/lib/db/prisma";
 
 import { createCoreLogger } from "@/lib/evlog";
@@ -39,6 +42,8 @@ export interface MailboxRegistrationPlan {
   displayName: string;
   organizationName: string;
   organizationSlug: string;
+  memberName: string;
+  memberEmail: string;
   hasHistory: boolean;
   isReserved: boolean;
 }
@@ -46,10 +51,18 @@ export interface MailboxRegistrationPlan {
 /** A refusal the operator reads; it names no address. */
 export class MailboxRegistrationRefused extends Error {
   override name = "MailboxRegistrationRefused";
+
+  constructor(
+    message: string,
+    /** Set when a stated reason would lift the refusal. */
+    readonly kind?: string,
+  ) {
+    super(message);
+  }
 }
 
-function refuse(message: string): never {
-  throw new MailboxRegistrationRefused(message);
+function refuse(message: string, kind?: string): never {
+  throw new MailboxRegistrationRefused(message, kind);
 }
 
 type RegistrationEnv = Pick<
@@ -110,6 +123,61 @@ function bareLocalPart(address: string): string {
     .replace(/[^a-z0-9]/g, "");
 }
 
+function isCusoAddress(address: string, env: RegistrationEnv): boolean {
+  const bare = bareLocalPart(address);
+  return bare === "cuso" || bare === bareLocalPart(env.CUSO_EMAIL_FROM ?? "");
+}
+
+function requireRegistrationEnv(env: RegistrationEnv) {
+  const { MAILBOX_DOMAIN, CUSO_EMAIL_INBOX_ID, CUSO_EMAIL_FROM } = env;
+  if (!MAILBOX_DOMAIN || !CUSO_EMAIL_INBOX_ID || !CUSO_EMAIL_FROM)
+    refuse(
+      "MAILBOX_DOMAIN, CUSO_EMAIL_INBOX_ID and CUSO_EMAIL_FROM must all be set",
+    );
+  return { domain: MAILBOX_DOMAIN, cusoInboxId: CUSO_EMAIL_INBOX_ID };
+}
+
+/**
+ * The inboxes an operator may pick: on MAILBOX_DOMAIN, not Cuso's and not
+ * mapped. Only a picker; `planMailboxRegistration` checks the pick.
+ */
+export async function listConnectableInboxes(env: RegistrationEnv) {
+  const { domain, cusoInboxId } = requireRegistrationEnv(env);
+  const inboxes: { id: string; address: string; name: string }[] = [];
+  let after: string | undefined;
+  do {
+    const page = await throughWindow(() => listInboxes({ limit: 100, after }));
+    for (const inbox of page.data) {
+      const address = inbox.email_address.trim().toLowerCase();
+      if (
+        address.endsWith(`@${domain}`) &&
+        inbox.id.toLowerCase() !== cusoInboxId.toLowerCase() &&
+        !isCusoAddress(address, env)
+      )
+        inboxes.push({
+          id: inbox.id,
+          address,
+          name: inbox.from_name?.trim() || inbox.name || "",
+        });
+    }
+    after = page.has_more ? page.data.at(-1)?.id : undefined;
+  } while (after);
+
+  const mapped = await prisma.mailbox.findMany({
+    where: {
+      OR: [
+        { resendInboxId: { in: inboxes.map(({ id }) => id) } },
+        { address: { in: inboxes.map(({ address }) => address) } },
+      ],
+    },
+    select: { resendInboxId: true, address: true },
+  });
+  const taken = new Set(mapped.flatMap((m) => [m.resendInboxId, m.address]));
+  return inboxes
+    .filter(({ id, address }) => !taken.has(id) && !taken.has(address))
+    .toSorted((a, b) => a.address.localeCompare(b.address));
+}
+
 /**
  * Resend's own answer for the inbox, checked: address, forwarding, agent
  * settings and whether it already holds mail.
@@ -128,13 +196,12 @@ async function inspectInbox(
   // Unicode look-alikes of a refused name cannot be listed, so none pass.
   if (!/^[\x21-\x7e]+$/.test(local))
     refuse("The inbox's address is not plain ASCII");
-  const bare = bareLocalPart(address);
-  if (bare === "cuso" || bare === bareLocalPart(env.CUSO_EMAIL_FROM ?? ""))
-    refuse("That is Cuso's address");
+  if (isCusoAddress(address, env)) refuse("That is Cuso's address");
   const isReserved = RESERVED_MAILBOX_LOCAL_PARTS.has(local);
   if (isReserved && !input.allowReserved?.trim())
     refuse(
       'The inbox\'s address is reserved; pass --allow-reserved "<reason>" to register it anyway',
+      CORE_API_ERROR_KINDS.MAILBOX_RESERVED_REASON_REQUIRED,
     );
   // resend@6.40.1 types neither field. Live reads: a normal inbox answers
   // `receiving_address: null` and no `forwarding`; a forwarding inbox has a
@@ -160,6 +227,7 @@ async function inspectInbox(
   if (hasHistory && !input.historyAuthorized?.trim())
     refuse(
       'The inbox already holds mail; pass --history-authorized "<reason>" to show it to this team',
+      CORE_API_ERROR_KINDS.MAILBOX_HISTORY_REASON_REQUIRED,
     );
   return {
     address,
@@ -177,14 +245,11 @@ export async function planMailboxRegistration(
   input: MailboxRegistrationInput,
   env: RegistrationEnv,
 ): Promise<MailboxRegistrationPlan> {
-  if (!env.MAILBOX_DOMAIN || !env.CUSO_EMAIL_INBOX_ID || !env.CUSO_EMAIL_FROM)
-    refuse(
-      "MAILBOX_DOMAIN, CUSO_EMAIL_INBOX_ID and CUSO_EMAIL_FROM must all be set",
-    );
+  const { cusoInboxId } = requireRegistrationEnv(env);
   if (!input.reason.trim()) refuse("--reason is required");
   if (!MAILBOX_ACCESS.includes(input.memberAccess))
     refuse("--access must be read or reply");
-  if (input.inboxId.toLowerCase() === env.CUSO_EMAIL_INBOX_ID.toLowerCase())
+  if (input.inboxId.toLowerCase() === cusoInboxId.toLowerCase())
     refuse("That is Cuso's inbox");
 
   const { address, displayName, hasHistory, isReserved } = await inspectInbox(
@@ -220,6 +285,8 @@ export async function planMailboxRegistration(
   const member = await prisma.user.findUnique({
     where: { id: input.memberUserId },
     select: {
+      name: true,
+      email: true,
       emailVerified: true,
       members: {
         where: { organizationId: workspace.organizationId },
@@ -238,6 +305,8 @@ export async function planMailboxRegistration(
     displayName,
     organizationName: workspace.organization.name,
     organizationSlug: workspace.organization.slug ?? "",
+    memberName: member.name,
+    memberEmail: member.email,
     hasHistory,
     isReserved,
   };
@@ -269,9 +338,9 @@ export async function registerMailbox(
   const { input } = plan;
   const now = await inspectInbox(input, env);
   if (now.address !== plan.address)
-    refuse("The inbox's address changed in Resend; run the script again");
+    refuse("The inbox's address changed in Resend; check it again");
   if (now.hasHistory !== plan.hasHistory)
-    refuse("The inbox received mail since the check; run the script again");
+    refuse("The inbox received mail since the check; check it again");
   const registrationReason = [
     input.reason.trim(),
     plan.hasHistory && input.historyAuthorized
@@ -283,7 +352,7 @@ export async function registerMailbox(
   ]
     .filter(Boolean)
     .join("\n");
-  const mailboxId = await prisma.$transaction(async (tx) => {
+  const write = prisma.$transaction(async (tx) => {
     // Locks the Workspace row against a second registration.
     await tx.$executeRaw`SELECT id FROM ${sharedTable("workspace")} WHERE id = ${input.workspaceId}::uuid FOR UPDATE`;
     const workspace = await tx.workspace.findUniqueOrThrow({
@@ -332,6 +401,12 @@ export async function registerMailbox(
       select: { id: true },
     });
     return mailbox.id;
+  });
+  const mailboxId = await write.catch((error: unknown) => {
+    // Another operator connected the inbox or address since the plan.
+    if (isPrismaUniqueViolation(error))
+      refuse("The inbox or address is already mapped");
+    throw error;
   });
   // Ids only (spec T16).
   createCoreLogger({

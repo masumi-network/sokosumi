@@ -7134,6 +7134,10 @@
           "cmoVideoFormats": {
             "title": "Video formats",
             "description": "Reference short videos whose format Cuso can reuse. Only the format cards are kept."
+          },
+          "mailboxes": {
+            "title": "Mailboxes",
+            "description": "Connect a Resend inbox to an organization as a shared mailbox."
           }
         }
       },
@@ -9496,6 +9500,48 @@
           "description": "Its cards are removed for good. You can add the link again later.",
           "cancel": "Cancel",
           "confirm": "Delete"
+        }
+      },
+      "Mailboxes": {
+        "title": "Connect inbox",
+        "description": "Turn an existing Resend inbox into a shared mailbox for one organization.",
+        "backToAdmin": "Back to admin",
+        "off": "Mailboxes are turned off, so no inbox can be connected.",
+        "unavailable": "The inboxes could not be loaded. Reload the page to try again.",
+        "empty": "Every inbox on the mailbox domain is already connected.",
+        "Form": {
+          "inbox": "Inbox",
+          "inboxPlaceholder": "Select an inbox",
+          "organization": "Organization",
+          "member": "First member",
+          "memberHint": "This person can open the mailbox. They must be a verified member of the organization.",
+          "memberPlaceholder": "Select a member",
+          "memberNeedsOrganization": "Select an organization first",
+          "access": "Access",
+          "accessRead": "Read",
+          "accessReply": "Read and reply",
+          "reason": "Reason",
+          "reasonHint": "Why this inbox is connected. Kept with the mailbox and your user ID.",
+          "reservedReason": "Reason to use a reserved address",
+          "reservedReasonHint": "This address is reserved. Say why this organization may use it.",
+          "historyReason": "Reason to show earlier mail",
+          "historyReasonHint": "This inbox already holds mail. Say why this organization may see it.",
+          "check": "Check inbox",
+          "checkError": "The inbox could not be checked. Try again."
+        },
+        "Confirm": {
+          "title": "Connect this inbox?",
+          "description": "Check the details. Connecting gives the member access to this mail right away.",
+          "address": "Address",
+          "organization": "Organization",
+          "member": "First member",
+          "access": "Access",
+          "historyWarning": "The mailbox will show mail the inbox already holds.",
+          "reservedWarning": "This is a reserved address.",
+          "cancel": "Cancel",
+          "submit": "Connect inbox",
+          "success": "{address} is connected.",
+          "error": "The inbox could not be connected. Reload the page to see whether it is still listed."
         }
       }
     },

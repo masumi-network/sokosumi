@@ -126,6 +126,8 @@ describe.skipIf(!enabled)("Mailboxes against PostgreSQL", () => {
       displayName: "Sales",
       organizationName: organization.name,
       organizationSlug: organization.slug ?? "",
+      memberName: user.name,
+      memberEmail: user.email,
       hasHistory: false,
       isReserved: false,
     };

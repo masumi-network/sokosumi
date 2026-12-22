@@ -6922,6 +6922,10 @@
           "cmoVideoFormats": {
             "title": "Formatos de vídeo",
             "description": "Vídeos cortos de referencia cuyo formato Cuso puede reutilizar. Solo se guardan las fichas de formato."
+          },
+          "mailboxes": {
+            "title": "Buzones",
+            "description": "Conecta un buzón de Resend a una organización como buzón compartido."
           }
         }
       },
@@ -9427,6 +9431,48 @@
           "description": "Sus fichas se eliminan para siempre. Puedes volver a añadir el enlace más tarde.",
           "cancel": "Cancelar",
           "confirm": "Eliminar"
+        }
+      },
+      "Mailboxes": {
+        "title": "Conectar buzón",
+        "description": "Convierte un buzón de Resend existente en el buzón compartido de una organización.",
+        "backToAdmin": "Volver al administrador",
+        "off": "Los buzones están desactivados, así que no se puede conectar ninguno.",
+        "unavailable": "No se pudieron cargar los buzones. Recarga la página para intentarlo de nuevo.",
+        "empty": "Todos los buzones del dominio ya están conectados.",
+        "Form": {
+          "inbox": "Buzón",
+          "inboxPlaceholder": "Selecciona un buzón",
+          "organization": "Organización",
+          "member": "Primer miembro",
+          "memberHint": "Esta persona podrá abrir el buzón. Debe ser un miembro verificado de la organización.",
+          "memberPlaceholder": "Selecciona un miembro",
+          "memberNeedsOrganization": "Selecciona primero una organización",
+          "access": "Acceso",
+          "accessRead": "Lectura",
+          "accessReply": "Lectura y respuesta",
+          "reason": "Motivo",
+          "reasonHint": "Por qué se conecta este buzón. Se guarda con el buzón y tu ID de usuario.",
+          "reservedReason": "Motivo para usar una dirección reservada",
+          "reservedReasonHint": "Esta dirección está reservada. Indica por qué esta organización puede usarla.",
+          "historyReason": "Motivo para mostrar el correo anterior",
+          "historyReasonHint": "Este buzón ya contiene correo. Indica por qué esta organización puede verlo.",
+          "check": "Comprobar buzón",
+          "checkError": "No se pudo comprobar el buzón. Inténtalo de nuevo."
+        },
+        "Confirm": {
+          "title": "¿Conectar este buzón?",
+          "description": "Revisa los datos. El miembro tendrá acceso a este correo de inmediato.",
+          "address": "Dirección",
+          "organization": "Organización",
+          "member": "Primer miembro",
+          "access": "Acceso",
+          "historyWarning": "El buzón mostrará el correo que ya contiene.",
+          "reservedWarning": "Esta es una dirección reservada.",
+          "cancel": "Cancelar",
+          "submit": "Conectar buzón",
+          "success": "{address} está conectado.",
+          "error": "No se pudo conectar el buzón. Recarga la página para ver si sigue en la lista."
         }
       }
     },

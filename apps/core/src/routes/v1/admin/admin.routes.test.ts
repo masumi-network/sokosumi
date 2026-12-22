@@ -118,6 +118,14 @@ describe("admin search routes", () => {
   });
 
   describe("GET /admin/search/users", () => {
+    it("searches only an organization's members when asked", async () => {
+      const app = createApp(mountSearchAdminUsers);
+      await app.request("http://localhost/users?query=ada&organizationId=o1");
+      expect(searchUsersMock.mock.calls[0]?.[0].where).toMatchObject({
+        members: { some: { organizationId: "o1" } },
+      });
+    });
+
     it("returns mapped user options for an admin", async () => {
       searchUsersMock.mockResolvedValue([
         { id: "user_1", name: "Ada", email: "ada@example.com", role: "user" },
