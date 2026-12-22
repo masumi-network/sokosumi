@@ -142,5 +142,7 @@ export async function resolveMailboxCaller(
 
 /** The Mailbox `mailboxId` names, when the caller reads it. */
 export function findReadableMailbox(caller: MailboxCaller, mailboxId: string) {
-  return caller.mailboxes.find(({ id, access }) => id === mailboxId && access);
+  // PostgreSQL returns UUIDs in lower case; a request may use either.
+  const wanted = mailboxId.toLowerCase();
+  return caller.mailboxes.find(({ id, access }) => id === wanted && access);
 }

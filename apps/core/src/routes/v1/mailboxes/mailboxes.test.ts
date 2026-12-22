@@ -863,6 +863,14 @@ describe("Mailbox routes: reviewer gap cases", () => {
     });
   });
 
+  it("finds a Mailbox by its id in any letter case, as PostgreSQL does", async () => {
+    const app = createApp(session);
+    for (const path of ["threads", "threads/thread-1"])
+      expect(
+        (await app.request(`/${MAILBOX_ID.toUpperCase()}/${path}`)).status,
+      ).toBe(200);
+  });
+
   it("decides every route in one statement", async () => {
     const app = createApp(session);
     for (const path of ROUTES) {
