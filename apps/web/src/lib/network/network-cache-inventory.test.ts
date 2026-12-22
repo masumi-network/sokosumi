@@ -1283,7 +1283,6 @@ src/app/(app)/agents/agents-page-data.ts#readPrivateCachedBotDirectory|use cache
 src/app/(app)/agents/agents-page-data.ts#readPrivateCachedBotManagement|use cache: private|use cache: private|1
 src/app/(app)/agents/agents-page-data.ts#readPrivateCachedCatalog|use cache: private|use cache: private|1
 src/app/(app)/agents/agents-page-data.ts#readPrivateCachedCoworkers|use cache: private|use cache: private|1
-src/app/(app)/calendar/load-calendar-page.ts#readPrivateCachedWorkspaceCalendarPage|use cache: private|use cache: private|1
 src/app/(app)/components/private-sidebar-cache.ts#<module>|request-cache|cache|1
 src/app/(app)/components/private-sidebar-cache.ts#getPrivateCachedChatListArchivedAndMembers|use cache: private|use cache: private|1
 src/app/(app)/components/private-sidebar-cache.ts#getPrivateCachedElsewherePins|use cache: private|use cache: private|1

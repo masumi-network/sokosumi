@@ -1,4 +1,3 @@
-import { ok, type Result } from "neverthrow";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { listTaskAssigneeOptions } from "@/app/tasks/utils/task-assignee-options";
 
@@ -12,10 +11,6 @@ const getProjectCalendarMock = vi.fn();
 const getProjectFilterOptionsMock = vi.fn();
 const getSessionMock = vi.fn();
 const captureExceptionMock = vi.fn();
-const getSessionResultMock = vi.fn(
-  async (): Promise<Result<unknown, { reason: string }>> =>
-    ok(await getSessionMock()),
-);
 const connectionMock = vi.fn(async () => undefined);
 const isNewsletterEnabledMock = vi.fn();
 const getTimeZoneMock = vi.fn();
@@ -33,11 +28,9 @@ vi.mock("next/navigation", async (importOriginal) => ({
   },
 }));
 vi.mock("next/server", () => ({ connection: () => connectionMock() }));
-vi.mock("next/cache", () => ({ cacheLife: () => undefined }));
 vi.mock("next-intl/server", () => ({ getTimeZone: () => getTimeZoneMock() }));
 vi.mock("@/lib/auth/auth.server", () => ({
   getSession: () => getSessionMock(),
-  getSessionResult: () => getSessionResultMock(),
 }));
 vi.mock("@/lib/services/task.service", () => ({
   taskService: {
@@ -278,7 +271,7 @@ describe("loadWorkspaceCalendarPage", () => {
     expect((await page).items).toHaveLength(1);
   });
 
-  it("passes on a failed Core range read after retrying outside the private cache", async () => {
+  it("passes on a failed Core range read without a second read", async () => {
     getWorkspaceCalendarMock.mockRejectedValue(
       new CoreApiRequestError("Key: to - to must be after from", {
         status: 422,
@@ -289,8 +282,7 @@ describe("loadWorkspaceCalendarPage", () => {
         searchParams: Promise.resolve({ view: "week", date: "2026-12-02" }),
       }),
     ).rejects.toThrow("to must be after from");
-    expect(connectionMock).toHaveBeenCalledOnce();
-    expect(getWorkspaceCalendarMock).toHaveBeenCalledTimes(2);
+    expect(getWorkspaceCalendarMock).toHaveBeenCalledTimes(1);
   });
 
   it("opens a month with one entries request and reuses its people and today's leave in the Task picker", async () => {

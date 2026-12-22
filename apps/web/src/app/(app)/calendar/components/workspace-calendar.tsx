@@ -100,10 +100,6 @@ import { useCalendarMobileAgendaDefault } from "@/hooks/effects/use-calendar-mob
 import { useEventListener } from "@/hooks/effects/use-event-listener";
 import { useLatestRef } from "@/hooks/effects/use-latest-ref";
 import { activeSearchField } from "@/hooks/effects/use-page-search-shortcut";
-import {
-  markPagesOlderThanSave,
-  useRefreshAfterSave,
-} from "@/hooks/effects/use-refresh-after-save";
 import { useUrlTimezone } from "@/hooks/effects/use-url-timezone";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { CalendarRealtimeBridge } from "@/lib/ably/calendar-realtime-bridge";
@@ -171,8 +167,6 @@ export interface WorkspaceCalendarProps {
   /** The view an embed opens on. */
   defaultView?: CalendarView;
   calendarKey?: string;
-  /** The server's clock when it read the page (see `useRefreshAfterSave`). */
-  loadedAt?: number;
 }
 
 /** The views the toolbar switches between; Agenda is a switch in Show. */
@@ -218,10 +212,8 @@ const clock = (hour: number) =>
 
 export function WorkspaceCalendar({
   calendarKey,
-  loadedAt,
   ...props
 }: WorkspaceCalendarProps) {
-  useRefreshAfterSave(loadedAt);
   return <WorkspaceCalendarView key={calendarKey} {...props} />;
 }
 
@@ -590,14 +582,6 @@ function WorkspaceCalendarView({
   function step(direction: -1 | 1) {
     const next = stepTarget(direction);
     if (next) go({ date: next });
-  }
-  /** Hovering an arrow warms the neighbouring range, so the click lands fast. */
-  function prefetchStep(direction: -1 | 1) {
-    const next = stepTarget(direction);
-    if (!next) return;
-    const params = new URLSearchParams(window.location.search);
-    params.set("date", next);
-    router.prefetch(`${window.location.pathname}?${params}`);
   }
   const canForward =
     view !== "agenda" &&
@@ -1231,7 +1215,6 @@ function WorkspaceCalendarView({
       if (values.date === cursor || heading !== pathname) {
         router.refresh();
       } else {
-        markPagesOlderThanSave();
         go({ date: values.date });
       }
     } finally {
@@ -1507,7 +1490,6 @@ function WorkspaceCalendarView({
               <Button
                 aria-label={t("previous")}
                 onClick={() => step(-1)}
-                onPointerEnter={() => prefetchStep(-1)}
                 size="icon"
                 variant="ghost"
               >
@@ -1546,7 +1528,6 @@ function WorkspaceCalendarView({
                 aria-label={t("next")}
                 disabled={!canForward}
                 onClick={() => step(1)}
-                onPointerEnter={() => prefetchStep(1)}
                 size="icon"
                 variant="ghost"
               >

@@ -128,6 +128,19 @@ async function moveMeeting(page: Page) {
   await (await saved).finished();
 }
 
+/** Moves the meeting to another day through its form. */
+async function editMeetingDay(page: Page, day: string) {
+  await meeting(page).click();
+  await page
+    .getByTestId("calendar-detail")
+    .getByRole("button", { name: "Edit" })
+    .click();
+  const form = page.getByTestId("calendar-event-form");
+  await form.locator('input[type="date"]').fill(day);
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form).toBeHidden();
+}
+
 async function expectMeetingOpens(page: Page) {
   await meeting(page).click();
   await expect(
@@ -192,15 +205,38 @@ test("an event moved to a week the browser still has shows there", async ({
   await watched.expectNoReload();
   watched.asked.length = 0;
 
-  await meeting(page).click();
-  await page
-    .getByTestId("calendar-detail")
-    .getByRole("button", { name: "Edit" })
-    .click();
-  const form = page.getByTestId("calendar-event-form");
-  await form.locator('input[type="date"]').fill(nextWeek);
-  await form.getByRole("button", { name: "Save" }).click();
+  await editMeetingDay(page, nextWeek);
+  await expect(page).toHaveURL(new RegExp(`date=${nextWeek}`));
+  await expect(meeting(page)).toBeVisible();
+  await watched.expectNoReload();
+  expect(watched.asked).toEqual([nextWeek]);
+});
 
+test("an event moved to a week that was only prefetched shows there", async ({
+  signedInPage: page,
+}) => {
+  const [, day] = pastDays();
+  const [nextWeek] = pastDays(0);
+  const watched = await openCalendar(page, day);
+  await createMeeting(page, day);
+  await watched.expectNoReload();
+
+  // What a resting sidebar hover asks for: the page with its content.
+  const prefetched = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === "/calendar" && dateOf(url.href) === nextWeek;
+  });
+  await page.evaluate((href) => {
+    (
+      window as unknown as {
+        next: { router: { prefetch(href: string, o: object): void } };
+      }
+    ).next.router.prefetch(href, { kind: "full" });
+  }, `/calendar?view=week&date=${nextWeek}`);
+  await (await prefetched).finished();
+  watched.asked.length = 0;
+
+  await editMeetingDay(page, nextWeek);
   await expect(page).toHaveURL(new RegExp(`date=${nextWeek}`));
   await expect(meeting(page)).toBeVisible();
   await watched.expectNoReload();
