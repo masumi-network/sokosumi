@@ -76,11 +76,15 @@ describe("executeCmoProductionPauseTool", () => {
       pausedAt: "2026-12-21T20:00:00.000Z",
       alreadyPaused: false,
       stoppedRuns: 1,
+      stoppedMedia: 2,
     });
     const result = await run("pause");
     expect(mocks.pause).toHaveBeenCalledWith(cuso);
     expect(result).toMatchObject({ action: "pause", paused: true });
     expect(result.note).toContain("The run making pieces was stopped.");
+    expect(result.note).toContain(
+      "2 pictures or videos being made were asked to stop. One the provider already finished is kept; a stopped one costs nothing.",
+    );
     expect(result.note).toContain("Posts already scheduled still go out");
   });
 
@@ -90,10 +94,12 @@ describe("executeCmoProductionPauseTool", () => {
       pausedAt: "2026-12-21T20:00:00.000Z",
       alreadyPaused: true,
       stoppedRuns: 0,
+      stoppedMedia: 0,
     });
     const { note } = await run("pause");
     expect(note).toContain("The month was already paused.");
     expect(note).toContain("No run was making pieces.");
+    expect(note).not.toContain("asked to stop");
   });
 
   it("resumes, and says plainly when the month was not paused", async () => {
@@ -128,10 +134,20 @@ describe("executeCmoProductionPauseTool", () => {
     });
   });
 
-  it("is not offered on a version without the pause", async () => {
+  it("pauses only on a version with the pause, but resumes on any", async () => {
     mocks.version.mockResolvedValue(getSokoBotVersion("cmo-v43"));
     await expect(run("pause")).rejects.toBeInstanceOf(
       SokoBotRuntimeAuthorizationError,
     );
+    mocks.resume.mockResolvedValue({
+      paused: false,
+      pausedAt: null,
+      wasPaused: true,
+    });
+    expect(await run("resume", { versionId: "cmo-v43" })).toMatchObject({
+      action: "resume",
+      wasPaused: true,
+    });
+    expect(mocks.resume).toHaveBeenCalledWith(cuso);
   });
 });

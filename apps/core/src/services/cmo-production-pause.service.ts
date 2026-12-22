@@ -33,7 +33,11 @@ export async function readCmoProductionPause(
 export async function pauseCmoProduction(
   cuso: Pick<Cuso, "sokoBotId" | "projectId">,
 ): Promise<
-  CmoProductionPause & { alreadyPaused: boolean; stoppedRuns: number }
+  CmoProductionPause & {
+    alreadyPaused: boolean;
+    stoppedRuns: number;
+    stoppedMedia: number;
+  }
 > {
   const { pausedAt, alreadyPaused } = await prisma.$transaction(
     async (tx) => {
@@ -60,14 +64,19 @@ export async function pauseCmoProduction(
   const { sokoBotControlPlane } = await import(
     "@/services/soko-bot-control-plane.service"
   );
-  const stoppedRuns = await sokoBotControlPlane.cancelCmoProductionTurns(
-    cuso.sokoBotId,
+  const { cancelCmoMonthJobs } = await import(
+    "@/services/image-studio-jobs.service"
   );
+  const [stoppedRuns, stoppedMedia] = await Promise.all([
+    sokoBotControlPlane.cancelCmoProductionTurns(cuso.sokoBotId),
+    cancelCmoMonthJobs(cuso.projectId),
+  ]);
   return {
     paused: true,
     pausedAt: pausedAt.toISOString(),
     alreadyPaused,
     stoppedRuns,
+    stoppedMedia,
   };
 }
 

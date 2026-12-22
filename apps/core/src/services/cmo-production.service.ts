@@ -10,6 +10,7 @@ import {
   type CmoCalendarEntry,
   type CmoVideoSettings,
   cmoCompactProduction,
+  cmoPausesProduction,
   cmoWritesMonthAtOnce,
   getSokoBotVersion,
   type MarketingStrategyPlan,
@@ -1845,10 +1846,15 @@ export async function readCmoProduction(
  * Safe to call any time and from anywhere; it is a no-op while a run works.
  */
 export async function advanceCmoProduction(
-  cuso: Cuso,
+  loaded: Cuso,
   now: Date = new Date(),
   options: AdvanceCmoProductionOptions = {},
 ): Promise<CmoProductionStatus> {
+  // The sync loads every Cuso once; an owner can pause while it works through them.
+  const cuso: Cuso = {
+    ...loaded,
+    productionPausedAt: await currentCmoProductionPause(loaded),
+  };
   const connected = await cmoConnectedChannels(cuso.projectId);
   const {
     status: current,
@@ -2326,6 +2332,32 @@ export function cmoProductionLockKey(sokoBotId: string): string {
   return `cmo-production:${sokoBotId}`;
 }
 
+/**
+ * The owner's pause as the database holds it now. A Cuso moved to a version
+ * that cannot resume would stay paused for good, so his pause is lifted.
+ */
+export async function currentCmoProductionPause(
+  cuso: Pick<Cuso, "sokoBotId" | "projectId">,
+): Promise<Date | null> {
+  const project = await prisma.project.findUnique({
+    where: { id: cuso.projectId },
+    select: { cmoProductionPausedAt: true },
+  });
+  const pausedAt = project?.cmoProductionPausedAt ?? null;
+  if (!pausedAt) return null;
+  const bot = await prisma.sokoBot.findUnique({
+    where: { id: cuso.sokoBotId },
+    select: { versionId: true },
+  });
+  if (cmoPausesProduction(getSokoBotVersion(bot?.versionId ?? null)))
+    return pausedAt;
+  await prisma.project.updateMany({
+    where: { id: cuso.projectId, cmoProductionPausedAt: pausedAt },
+    data: { cmoProductionPausedAt: null },
+  });
+  return null;
+}
+
 function startOnlyOnce(
   { sokoBotId, projectId }: Pick<Cuso, "sokoBotId" | "projectId">,
   attemptPrefix: string,
@@ -2683,7 +2715,7 @@ const COMMERCIAL_ANGLES = [
 ];
 
 async function keepCmoCommercials(cuso: Cuso, now: Date): Promise<void> {
-  if (!cuso.websiteUrl || cuso.productionPausedAt) return;
+  if (!cuso.websiteUrl || (await currentCmoProductionPause(cuso))) return;
   const slot = await nextCmoCommercial(prisma, cuso.projectId, now);
   if (!slot) return;
   const [strategy, userId] = await Promise.all([

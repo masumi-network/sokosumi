@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   pausedAt: null as Date | null,
   updateMany: vi.fn(),
   cancel: vi.fn(),
+  cancelMedia: vi.fn(),
   kick: vi.fn(),
 }));
 
@@ -42,6 +43,9 @@ vi.mock("@/lib/db/prisma", () => ({
 vi.mock("@/services/soko-bot-control-plane.service", () => ({
   sokoBotControlPlane: { cancelCmoProductionTurns: mocks.cancel },
 }));
+vi.mock("@/services/image-studio-jobs.service", () => ({
+  cancelCmoMonthJobs: mocks.cancelMedia,
+}));
 vi.mock("@/services/cmo-production.service", () => ({
   cmoProductionLockKey: (id: string) => `cmo-production:${id}`,
   kickCmoProduction: mocks.kick,
@@ -61,21 +65,25 @@ beforeEach(() => {
 });
 
 describe("pauseCmoProduction", () => {
-  it("sets the pause under the run-start lock, then stops the runs making pieces", async () => {
+  it("sets the pause under the run-start lock, then stops the runs and the media making pieces", async () => {
     mocks.cancel.mockResolvedValue(1);
+    mocks.cancelMedia.mockResolvedValue(2);
     const result = await pauseCmoProduction(cuso);
     expect(mocks.steps).toEqual(["lock", "read", "update"]);
     expect(mocks.cancel).toHaveBeenCalledWith("bot-1");
+    expect(mocks.cancelMedia).toHaveBeenCalledWith("project-1");
     expect(result).toMatchObject({
       paused: true,
       alreadyPaused: false,
       stoppedRuns: 1,
+      stoppedMedia: 2,
     });
   });
 
   it("keeps the first pause's time and still stops a run left going", async () => {
     mocks.pausedAt = new Date("2026-12-21T19:00:00.000Z");
     mocks.cancel.mockResolvedValue(0);
+    mocks.cancelMedia.mockResolvedValue(0);
     const result = await pauseCmoProduction(cuso);
     expect(mocks.steps).toEqual(["lock", "read"]);
     expect(mocks.cancel).toHaveBeenCalledWith("bot-1");

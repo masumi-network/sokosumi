@@ -261,7 +261,7 @@ export function simulatedEvalTool(
           pausedAt: "2026-12-21T09:00:00.000Z",
           alreadyPaused: false,
           stoppedRuns: 0,
-          note: "The month is paused. No run was making pieces. No new pieces are written until the owner says to go on. Pictures and videos already being made can still finish. Posts already scheduled still go out, and the owner can still approve or change them.",
+          note: "The month is paused. No run was making pieces. No new pieces are written until the owner says to go on. Posts already scheduled still go out, and the owner can still approve or change them.",
         }
       : action === "resume"
         ? {

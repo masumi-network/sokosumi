@@ -277,6 +277,7 @@ vi.mock("@/services/soko-bot-availability.service", () => ({
 vi.mock("@/lib/db/database-now", () => ({
   databaseNow: async () => new Date(),
 }));
+const watchUpdateManyMock = vi.hoisted(() => vi.fn(async () => ({ count: 0 })));
 vi.mock("@/lib/db/prisma", () => ({
   networkPrisma: () => ({
     agent: { findMany: agentFindManyMock },
@@ -288,6 +289,7 @@ vi.mock("@/lib/db/prisma", () => ({
     // bots the tests set up with botFindManyMock.
     $queryRaw: fleetSelectionMock,
     sokoBotModelCall: { create: async () => ({}) },
+    sokoBotWatch: { updateMany: watchUpdateManyMock },
     sokoBotIntent: { findMany: intentFindManyMock },
     chatRoomMention: {
       findUnique: async () => ({ message: { roomId: "room-1" } }),
@@ -6031,11 +6033,23 @@ describe("SokoBotControlPlane lifecycle", () => {
       expect.objectContaining({
         where: expect.objectContaining({
           sokoBotId: BOT_ID,
-          clientTurnId: { startsWith: `cmo:production:${BOT_ID}:` },
+          OR: [
+            { clientTurnId: { startsWith: `cmo:production:${BOT_ID}:` } },
+            { clientTurnId: { startsWith: "watch:" }, source: { not: "CHAT" } },
+          ],
           status: { in: ["STARTING", "RUNNING"] },
         }),
       }),
     );
+    // The runs' waiting follow-ups never fire; the owner's own chat ones do.
+    expect(watchUpdateManyMock).toHaveBeenCalledWith({
+      where: {
+        sokoBotId: BOT_ID,
+        status: "WAITING",
+        turn: { source: { not: "CHAT" } },
+      },
+      data: { status: "EXPIRED", outcome: "the owner paused the month" },
+    });
     expect(cancelTurn).toHaveBeenCalledTimes(1);
     expect(cancelTurn).toHaveBeenCalledWith({
       sessionId: "session_1",

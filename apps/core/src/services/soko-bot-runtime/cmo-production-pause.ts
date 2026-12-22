@@ -43,7 +43,11 @@ export async function executeCmoProductionPauseTool(
     input.input,
   );
   const { turn } = authorized;
-  if (!cmoPausesProduction(await resolveSokoBotVersion(turn.versionId)))
+  // Resume and status work on every version, so a Cuso moved back is never stuck.
+  if (
+    action === "pause" &&
+    !cmoPausesProduction(await resolveSokoBotVersion(turn.versionId))
+  )
     throw new SokoBotRuntimeAuthorizationError(
       "The month cannot be paused on this version.",
     );
@@ -88,9 +92,13 @@ export async function executeCmoProductionPauseTool(
           pause.stoppedRuns > 0
             ? "The run making pieces was stopped."
             : "No run was making pieces.",
-          "No new pieces are written until the owner says to go on. Pictures and videos already being made can still finish.",
+          pause.stoppedMedia > 0 &&
+            `${pause.stoppedMedia === 1 ? "1 picture or video being made was" : `${pause.stoppedMedia} pictures or videos being made were`} asked to stop. One the provider already finished is kept; a stopped one costs nothing.`,
+          "No new pieces are written until the owner says to go on.",
           STILL_HAPPENS,
-        ].join(" "),
+        ]
+          .filter(Boolean)
+          .join(" "),
       };
     }
     case "resume": {

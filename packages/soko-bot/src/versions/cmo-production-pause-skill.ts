@@ -13,7 +13,7 @@ export const CMO_PRODUCTION_PAUSE_SKILL_DEFINITION: SokoBotSkill = {
 
 When the owner asks you to stop or pause making posts ("stop generating", "hold off until the voice is right", "don't make more for now"), pause it in that same turn: \`pause_production\`, action pause. Saying you will hold is not enough: without the call, the month keeps being made.
 
-- \`pause\` stops the run making pieces now and starts no new one. Pictures and videos already being rendered can still finish.
+- \`pause\` stops the run making pieces now and starts no new one. Pictures and videos being made are asked to stop; one the provider already finished is kept, and a stopped one costs nothing. Follow-ups the run left waiting (wait_for) are dropped.
 - Posts already scheduled still go out. Ask whether the owner wants those held too; if yes, cancel or change them with the social post tools.
 - \`resume\` when the owner says to go on. \`status\` when you are unsure whether the month is paused.
 - Tell the owner what the result says, in one or two sentences: what stopped and what still happens. Never promise a hold the result does not confirm.

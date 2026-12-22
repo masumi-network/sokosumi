@@ -963,6 +963,18 @@ describe("cmoRoutineSkipReason", () => {
     }
   });
 
+  it("runs no daily run or weekly review while the owner has paused the month", () => {
+    const paused = state({ strategyApproved: true, productionPaused: true });
+    expect(cmoRoutineSkipReason("cmo-daily-run", paused)).toBe(
+      "the owner paused the month",
+    );
+    expect(cmoRoutineSkipReason("cmo-weekly-review", paused)).toBe(
+      "the owner paused the month",
+    );
+    expect(cmoRoutineSkipReason("cmo-monthly-strategy", paused)).toBeNull();
+    expect(cmoRoutineSkipReason("cmo-brand-refresh", paused)).toBeNull();
+  });
+
   it("refreshes the Brand Brain only once there is one", () => {
     expect(cmoRoutineSkipReason("cmo-brand-refresh", state({}))).toBeNull();
     expect(
