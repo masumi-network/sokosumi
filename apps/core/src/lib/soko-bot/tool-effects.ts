@@ -83,6 +83,17 @@ export function isBrandPictureWrite(rawInput: unknown): boolean {
   );
 }
 
+/**
+ * Input-aware write check for `pause_production`: `pause` and `resume`, and
+ * invalid input, change whether the month is made.
+ */
+export function isProductionPauseWrite(rawInput: unknown): boolean {
+  return (
+    SOKO_BOT_TOOL_INPUT_SCHEMAS.pause_production.safeParse(rawInput).data
+      ?.action !== "status"
+  );
+}
+
 export const ACTION_CAPABILITIES = new Set([
   ...SOKO_BOT_SEO_WRITE_CAPABILITIES,
   "newsletter_draft_issue",
@@ -222,6 +233,8 @@ export function isRetrySafeReadToolCall(
   }
   if (capability === "manage_brand_pictures")
     return !isBrandPictureWrite(rawInput);
+  if (capability === "pause_production")
+    return !isProductionPauseWrite(rawInput);
   return false;
 }
 

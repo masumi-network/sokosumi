@@ -157,11 +157,25 @@ export function monthStatus(
 
 function pausedMonth(overview: CmoOverview, now: Date): PausedMonth | null {
   const { production } = overview;
-  if (production.state !== "stuck" && production.state !== "blocked") {
+  if (
+    production.state !== "stuck" &&
+    production.state !== "blocked" &&
+    production.state !== "paused"
+  ) {
     return null;
   }
   if (!monthUnderWay(overview)) return null;
   const percent = productionShare(production);
+  if (production.state === "paused") {
+    return {
+      stage: "paused",
+      title: "Month paused",
+      countLabel: "until you say go on",
+      detail:
+        "You asked him to pause. He makes no new posts until you tell him to go on. Scheduled posts still go out.",
+      percent,
+    };
+  }
   if (production.state === "blocked") {
     const started = production.ready > 0 || production.written > 0;
     return {
@@ -264,7 +278,8 @@ export function liveMonthGeneration(
   if (
     production.state === "ready" ||
     production.state === "stuck" ||
-    production.state === "blocked"
+    production.state === "blocked" ||
+    production.state === "paused"
   ) {
     return null;
   }

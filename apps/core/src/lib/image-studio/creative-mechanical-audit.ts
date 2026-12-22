@@ -12,6 +12,17 @@ export const MOBILE_BODY_FLOOR_PX = 13;
 export const MOBILE_LABEL_FLOOR_PX = 11;
 export const MEME_CAPTION_MAX_OVERLAP = 0.55;
 
+/** A capture showing less than this share of its width or height is cut. */
+export const CAPTURE_MIN_SHOWN = 0.98;
+/** A capture this much taller than wide is a long page, fine to show from its top. */
+const LONG_CAPTURE_RATIO = 1.25;
+/** A flat band this tall beside a capture inside its frame is empty space. */
+export const CAPTURE_FRAME_BAND_MIN_PX = 120;
+/** ...or this share of the capture's visible height, whichever is larger. */
+const CAPTURE_FRAME_BAND_SHARE = 0.25;
+const FLAT_ROW_RANGE = 10;
+const FRAME_EDGE_INSET = 8;
+
 /** Text of at least this many characters is read as body copy, not a label. */
 const BODY_TEXT_MIN_CHARS = 28;
 /** Bare integers up to this are step, slide or list numbers, never a claim. */
@@ -31,12 +42,20 @@ export const MECHANICAL_FINDING_CODES = [
   "copy_incomplete",
   "missing_logo",
   "studio_poster_audit",
+  "capture_cut",
+  "capture_frame_band",
 ] as const;
 export type MechanicalFindingCode = (typeof MECHANICAL_FINDING_CODES)[number];
 
 /** Blocking findings only a new render clears; new words never do. */
 export const VISUAL_ONLY_FINDING_CODES: ReadonlySet<MechanicalFindingCode> =
-  new Set(["broken_image", "logo_contrast", "studio_poster_audit"]);
+  new Set([
+    "broken_image",
+    "logo_contrast",
+    "studio_poster_audit",
+    "capture_cut",
+    "capture_frame_band",
+  ]);
 
 export interface MechanicalFinding {
   code: MechanicalFindingCode;
@@ -67,6 +86,23 @@ export interface AuditDomFacts {
   logoRects: readonly AuditRect[];
   textSizes: readonly AuditTextSize[];
   visibleText: string;
+  captures?: readonly AuditCaptureView[];
+}
+
+/** A placed site capture as the renderer measured it. */
+export interface AuditCaptureView {
+  name: string;
+  naturalWidth: number;
+  naturalHeight: number;
+  shownWidth: number;
+  shownHeight: number;
+  cutTop: number;
+  /** False when its object-position could not be placed (calc() and the like). */
+  exact?: boolean;
+  /** A close-up the layout marked with `data-crop="detail"`. */
+  detail?: boolean;
+  visible: AuditRect;
+  frame: AuditRect | null;
 }
 
 export interface PieceCopy {
@@ -183,6 +219,84 @@ export async function bottomBandUniformShare(png: Uint8Array): Promise<number> {
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   return Math.max(...counts.values()) / pixels;
+}
+
+/**
+ * Why a placed capture is cut, or null when all of it shows, it is a marked
+ * close-up, or its position could not be measured. A long page shown from
+ * below its top only warns: a phone screen anchors it with object-position:top.
+ */
+export function captureCutProblem(
+  view: AuditCaptureView,
+): { message: string; blocking: boolean } | null {
+  if (view.detail || view.exact === false) return null;
+  const long = view.naturalHeight > view.naturalWidth * LONG_CAPTURE_RATIO;
+  const sides = view.shownWidth < CAPTURE_MIN_SHOWN;
+  const top = view.cutTop > 1 - CAPTURE_MIN_SHOWN;
+  const height = top || (!long && view.shownHeight < CAPTURE_MIN_SHOWN);
+  if (!sides && !height) return null;
+  const cut = [
+    sides ? `${Math.round(view.shownWidth * 100)}% of its width` : null,
+    height ? `${Math.round(view.shownHeight * 100)}% of its height` : null,
+  ].filter(Boolean);
+  const fix =
+    long && !sides
+      ? "Anchor the phone page at its top with object-position:top."
+      : 'Show the whole capture at its own aspect ratio (width:100%; height:auto; no object-fit:cover, zoom or negative margins), or mark a deliberate close-up with data-crop="detail". If its words are too small to read at the frame\'s full width, choose a layout without it.';
+  return {
+    message: `asset:${view.name} is cut off: only ${cut.join(" and ")} shows. ${fix}`,
+    blocking: sides || !long,
+  };
+}
+
+/**
+ * The tallest run of flat rows between a capture and the edge of the box it
+ * sits in, above or below it: a frame sized for a taller picture.
+ */
+export async function captureFrameBand(
+  png: Uint8Array,
+  view: AuditCaptureView,
+): Promise<number> {
+  const frame = view.frame;
+  if (!frame) return 0;
+  const meta = await sharp(png).metadata();
+  // Inset past the frame's own border and rounded corners.
+  const left = Math.max(0, Math.round(frame.x) + FRAME_EDGE_INSET);
+  const right = Math.min(
+    meta.width ?? 0,
+    Math.round(frame.x + frame.width) - FRAME_EDGE_INSET,
+  );
+  const flatRun = async (top: number, bottom: number, upward: boolean) => {
+    const from = Math.max(0, Math.round(top));
+    const to = Math.min(meta.height ?? 0, Math.round(bottom));
+    if (right - left < 8 || to - from < 1) return 0;
+    const { data, info } = await sharp(png)
+      .extract({ left, top: from, width: right - left, height: to - from })
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    let run = 0;
+    for (let step = 0; step < info.height; step += 1) {
+      const y = upward ? info.height - 1 - step : step;
+      const low = [255, 255, 255];
+      const high = [0, 0, 0];
+      for (let x = 0; x < info.width; x += 2) {
+        const at = (y * info.width + x) * info.channels;
+        for (let c = 0; c < 3; c += 1) {
+          low[c] = Math.min(low[c]!, data[at + c]!);
+          high[c] = Math.max(high[c]!, data[at + c]!);
+        }
+      }
+      if (high.some((value, c) => value - low[c]! > FLAT_ROW_RANGE)) break;
+      run += 1;
+    }
+    return run;
+  };
+  const { visible } = view;
+  return Math.max(
+    await flatRun(visible.y + visible.height, frame.y + frame.height, false),
+    await flatRun(frame.y, visible.y, true),
+  );
 }
 
 function parseNumber(raw: string, suffix: string): number | null {
@@ -436,6 +550,46 @@ export function auditPieceCopy(input: {
   return findings;
 }
 
+/**
+ * The capture checks for one placed capture. They fail open: a measure that
+ * throws gives no finding, and a cut capture only warns on the last render,
+ * so a measuring mistake never costs the piece.
+ */
+async function captureFindings(
+  png: Uint8Array,
+  view: AuditCaptureView,
+  lastRender: boolean,
+): Promise<MechanicalFinding[]> {
+  try {
+    const findings: MechanicalFinding[] = [];
+    const cut = captureCutProblem(view);
+    if (cut) {
+      findings.push({
+        code: "capture_cut",
+        severity: cut.blocking && !lastRender ? "p0" : "warn",
+        message: cut.message,
+      });
+    }
+    const band = await captureFrameBand(png, view);
+    if (
+      band >=
+      Math.max(
+        CAPTURE_FRAME_BAND_MIN_PX,
+        view.visible.height * CAPTURE_FRAME_BAND_SHARE,
+      )
+    ) {
+      findings.push({
+        code: "capture_frame_band",
+        severity: "warn",
+        message: `asset:${view.name} sits in a box with a ${band}px empty band beside it. Size the box to the capture (height:auto) or give the space to the headline.`,
+      });
+    }
+    return findings;
+  } catch {
+    return [];
+  }
+}
+
 /** Pixel and DOM checks on one rendered frame, read against its copy. */
 export async function auditRenderedFrame(input: {
   png: Uint8Array;
@@ -443,6 +597,8 @@ export async function auditRenderedFrame(input: {
   copy: PieceCopy | null;
   verifiedFacts: readonly string[];
   requireLogo?: boolean;
+  /** No render is left after this one: a cut capture only warns. */
+  lastRender?: boolean;
   slide?: number;
 }): Promise<MechanicalFinding[]> {
   const { dom, copy } = input;
@@ -483,6 +639,14 @@ export async function auditRenderedFrame(input: {
         message: `The logo at ${Math.round(rect.x)},${Math.round(rect.y)} has a contrast of ${ratio.toFixed(1)} to 1 against what is behind it (minimum ${LOGO_MIN_CONTRAST} to 1). Switch between asset:logo-light.png and asset:logo-dark.png, or set the logo on a clean pill.`,
       });
     }
+  }
+  for (const view of dom.captures ?? []) {
+    const found = await captureFindings(
+      input.png,
+      view,
+      input.lastRender === true,
+    );
+    findings.push(...found.map((finding) => ({ ...at, ...finding })));
   }
   const scale = MOBILE_PREVIEW_WIDTH / dom.width;
   const small = dom.textSizes.filter(({ text, px }) => {

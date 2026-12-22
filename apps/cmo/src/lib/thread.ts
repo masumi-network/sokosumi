@@ -302,6 +302,7 @@ export function cusoState(overview: CmoOverview): CusoState {
   if (!overview.strategy) return "planning";
   if (!strategyApproved(overview)) return "waiting-approval";
   if (overview.channels.length === 0) return "waiting-channel";
+  if (overview.production.state === "paused") return "paused";
   if (overview.production.state === "blocked") return "blocked";
   if (overview.production.state === "stuck") return "stuck";
   return "running";

@@ -277,6 +277,7 @@ vi.mock("@/services/soko-bot-availability.service", () => ({
 vi.mock("@/lib/db/database-now", () => ({
   databaseNow: async () => new Date(),
 }));
+const watchUpdateManyMock = vi.hoisted(() => vi.fn(async () => ({ count: 0 })));
 vi.mock("@/lib/db/prisma", () => ({
   networkPrisma: () => ({
     agent: { findMany: agentFindManyMock },
@@ -288,6 +289,7 @@ vi.mock("@/lib/db/prisma", () => ({
     // bots the tests set up with botFindManyMock.
     $queryRaw: fleetSelectionMock,
     sokoBotModelCall: { create: async () => ({}) },
+    sokoBotWatch: { updateMany: watchUpdateManyMock },
     sokoBotIntent: { findMany: intentFindManyMock },
     chatRoomMention: {
       findUnique: async () => ({ message: { roomId: "room-1" } }),
@@ -6005,6 +6007,54 @@ describe("SokoBotControlPlane lifecycle", () => {
       }),
     );
     expect(turnUpdateManyMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops a paused month's production runs, cancelling only those whose claim lands", async () => {
+    const run = (id: string) => ({
+      id,
+      requestedByUserId: "user_1",
+      sokoBotId: BOT_ID,
+      workspaceId: "workspace_1",
+      eveSessionId: "session_1",
+      eveTurnId: `eve_${id}`,
+    });
+    turnFindManyMock.mockResolvedValue([run("run_1"), run("run_2")]);
+    // Another pass already claimed run_2.
+    turnUpdateManyMock
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 });
+    const runtime = runtimeWithReset(vi.fn());
+    const cancelTurn = vi.fn<SokoBotRuntime["cancelTurn"]>();
+    runtime.cancelTurn = cancelTurn;
+    const plane = new SokoBotControlPlane(runtime);
+
+    expect(await plane.cancelCmoProductionTurns(BOT_ID)).toBe(1);
+    expect(turnFindManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          sokoBotId: BOT_ID,
+          OR: [
+            { clientTurnId: { startsWith: `cmo:production:${BOT_ID}:` } },
+            { clientTurnId: { startsWith: "watch:" }, source: { not: "CHAT" } },
+          ],
+          status: { in: ["STARTING", "RUNNING"] },
+        }),
+      }),
+    );
+    // The runs' waiting follow-ups never fire; the owner's own chat ones do.
+    expect(watchUpdateManyMock).toHaveBeenCalledWith({
+      where: {
+        sokoBotId: BOT_ID,
+        status: "WAITING",
+        turn: { source: { not: "CHAT" } },
+      },
+      data: { status: "EXPIRED", outcome: "the owner paused the month" },
+    });
+    expect(cancelTurn).toHaveBeenCalledTimes(1);
+    expect(cancelTurn).toHaveBeenCalledWith({
+      sessionId: "session_1",
+      eveTurnId: "eve_run_1",
+    });
   });
 
   it("never sends a session-wide cancellation before Eve turn binding", async () => {

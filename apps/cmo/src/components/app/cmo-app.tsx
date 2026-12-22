@@ -2065,15 +2065,17 @@ function ProductionCard({
               : "Your latest drafts"
             : planning
               ? `${AGENT_NAME} is planning your month`
-              : production.state === "stuck"
-                ? "Making your month stopped"
-                : production.state === "blocked"
-                  ? hasProgress
-                    ? `${AGENT_NAME} couldn't resume your month`
-                    : `${AGENT_NAME} couldn't start your month`
-                  : notStarted
-                    ? `${AGENT_NAME} is about to make your month`
-                    : `${AGENT_NAME} is making your month`}
+              : production.state === "paused"
+                ? "Your month is paused"
+                : production.state === "stuck"
+                  ? "Making your month stopped"
+                  : production.state === "blocked"
+                    ? hasProgress
+                      ? `${AGENT_NAME} couldn't resume your month`
+                      : `${AGENT_NAME} couldn't start your month`
+                    : notStarted
+                      ? `${AGENT_NAME} is about to make your month`
+                      : `${AGENT_NAME} is making your month`}
         </b>
         {planning || publishing ? null : (
           <span className="note num">
@@ -2106,17 +2108,19 @@ function ProductionCard({
             ? (noPicture ?? "Check Calendar for the status of each post.")
             : planning
               ? "He plans every post your plan makes, topic by topic, then makes them. This takes a few minutes."
-              : production.state === "stuck"
-                ? stoppedNote(production, month.total, timeZone)
-                : production.state === "blocked"
-                  ? hasProgress
-                    ? "Something on our side keeps him from resuming. He tries again every ten minutes."
-                    : "Something on our side keeps him from starting. He tries again every ten minutes."
-                  : notStarted
-                    ? "He starts shortly: first every post's words, then the pictures."
-                    : production.state === "starting"
-                      ? `${productionSteps(production, month.total)}. He makes the rest shortly.`
-                      : `${productionSteps(production, month.total)}. First the words, then the pictures.`}
+              : production.state === "paused"
+                ? `You asked ${AGENT_NAME} to pause. He makes no new posts until you tell him to go on. Scheduled posts still go out.`
+                : production.state === "stuck"
+                  ? stoppedNote(production, month.total, timeZone)
+                  : production.state === "blocked"
+                    ? hasProgress
+                      ? "Something on our side keeps him from resuming. He tries again every ten minutes."
+                      : "Something on our side keeps him from starting. He tries again every ten minutes."
+                    : notStarted
+                      ? "He starts shortly: first every post's words, then the pictures."
+                      : production.state === "starting"
+                        ? `${productionSteps(production, month.total)}. He makes the rest shortly.`
+                        : `${productionSteps(production, month.total)}. First the words, then the pictures.`}
         </p>
       )}
       {spend ? (

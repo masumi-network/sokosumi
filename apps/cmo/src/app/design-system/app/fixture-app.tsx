@@ -441,6 +441,7 @@ interface FixtureAppProps {
   /**
    * Competitors: the page with nobody watched yet, or still loading.
    * blocked: the month could not start, and a message does not send.
+   * paused: the owner asked Cuso in chat to stop making posts.
    * stuck: the day's runs ended with the month half made.
    * stopped: Core's writer used every try and does not try again.
    * almost: stopped with all but one post made, in this month.
@@ -454,6 +455,7 @@ interface FixtureAppProps {
     | "empty"
     | "loading"
     | "blocked"
+    | "paused"
     | "stuck"
     | "stopped"
     | "almost"
@@ -548,83 +550,94 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
             },
           },
         }
-      : state === "stuck" || state === "stopped" || state === "almost"
+      : state === "paused"
         ? {
             ...shown,
             overview: {
               ...shown.overview,
-              // Nothing else needs the owner, so the stopped month leads.
-              drafts: [],
-              ...(state === "almost" ? almostMade(shown.overview) : {}),
-              channels: [
-                ...shown.overview.channels,
-                ...shown.overview.channels.slice(0, 1).map((channel) => ({
-                  ...channel,
-                  id: "facebook",
-                  provider: "facebook" as const,
-                })),
-              ],
               production: {
                 ...shown.overview.production,
-                state: "stuck" as const,
-                ...(state === "stopped"
-                  ? { writerFailed: true, retryAt: null }
-                  : {
-                      retryAt: new Date(
-                        Date.now() + 3 * 60 * 60 * 1_000,
-                      ).toISOString(),
-                    }),
+                state: "paused" as const,
               },
             },
           }
-        : state === "planning"
+        : state === "stuck" || state === "stopped" || state === "almost"
           ? {
               ...shown,
               overview: {
                 ...shown.overview,
-                // cmo-v22 right after payment: Core plans the month.
+                // Nothing else needs the owner, so the stopped month leads.
+                drafts: [],
+                ...(state === "almost" ? almostMade(shown.overview) : {}),
+                channels: [
+                  ...shown.overview.channels,
+                  ...shown.overview.channels.slice(0, 1).map((channel) => ({
+                    ...channel,
+                    id: "facebook",
+                    provider: "facebook" as const,
+                  })),
+                ],
                 production: {
                   ...shown.overview.production,
-                  state: "planning" as const,
-                  ready: 0,
-                  written: 0,
-                  pictured: 0,
-                  floor: { promised: 216, made: 0 },
+                  state: "stuck" as const,
+                  ...(state === "stopped"
+                    ? { writerFailed: true, retryAt: null }
+                    : {
+                        retryAt: new Date(
+                          Date.now() + 3 * 60 * 60 * 1_000,
+                        ).toISOString(),
+                      }),
                 },
               },
             }
-          : state === "upgraded"
+          : state === "planning"
             ? {
                 ...shown,
                 overview: {
                   ...shown.overview,
-                  upgrade: {
-                    versionId: "cmo-v15",
-                    lines: [
-                      "Your strategy and Cuso's messages now use plain words, without marketing jargon.",
-                      "More posts on the networks that suit your business, at the pace each one likes.",
-                      "Short videos, each made once and shared on TikTok, Instagram Reels and YouTube Shorts.",
-                    ],
+                  // cmo-v22 right after payment: Core plans the month.
+                  production: {
+                    ...shown.overview.production,
+                    state: "planning" as const,
+                    ready: 0,
+                    written: 0,
+                    pictured: 0,
+                    floor: { promised: 216, made: 0 },
                   },
                 },
               }
-            : state === "noted"
+            : state === "upgraded"
               ? {
                   ...shown,
                   overview: {
                     ...shown.overview,
                     upgrade: {
-                      versionId: "note:1",
-                      title: "We updated your plan",
+                      versionId: "cmo-v15",
                       lines: [
-                        "Your notes are in it now: the rebrand, your 10 years and all the ways to buy.",
-                        "We approved it for you, so Cuso is already making your posts.",
-                        "Nothing goes out until you connect an account.",
+                        "Your strategy and Cuso's messages now use plain words, without marketing jargon.",
+                        "More posts on the networks that suit your business, at the pace each one likes.",
+                        "Short videos, each made once and shared on TikTok, Instagram Reels and YouTube Shorts.",
                       ],
                     },
                   },
                 }
-              : shown;
+              : state === "noted"
+                ? {
+                    ...shown,
+                    overview: {
+                      ...shown.overview,
+                      upgrade: {
+                        versionId: "note:1",
+                        title: "We updated your plan",
+                        lines: [
+                          "Your notes are in it now: the rebrand, your 10 years and all the ways to buy.",
+                          "We approved it for you, so Cuso is already making your posts.",
+                          "Nothing goes out until you connect an account.",
+                        ],
+                      },
+                    },
+                  }
+                : shown;
   const shownOverview = previewGoogle
     ? {
         ...data.overview,

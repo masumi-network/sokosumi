@@ -16,6 +16,7 @@ import {
   presenterCutsInsidePhrases,
   type RenderShortVideoBeatsInput,
   renderShortVideoBeats,
+  siteCardShotSize,
   solidBandHeight,
   speechEndSec,
   timeShortVideoBeats,
@@ -26,6 +27,36 @@ vi.mock("@/lib/ffmpeg", async (original) => ({
   runFfmpeg: vi.fn(),
   captionFontsDir: vi.fn(),
 }));
+
+describe("site capture card", () => {
+  it("draws every capture at its own aspect ratio", () => {
+    for (const capture of [
+      { width: 1440, height: 640 },
+      { width: 1440, height: 900 },
+      { width: 1440, height: 1300 },
+      { width: 600, height: 300 },
+    ]) {
+      const shot = siteCardShotSize(capture);
+      expect(shot.width / shot.height).toBeCloseTo(
+        capture.width / capture.height,
+        1,
+      );
+      expect(shot.width).toBeLessThanOrEqual(capture.width);
+      expect(shot.height).toBeLessThanOrEqual(560);
+    }
+  });
+
+  it("spans a wide desktop capture across the card so its words stay readable", () => {
+    expect(siteCardShotSize({ width: 1440, height: 640 })).toEqual({
+      width: 1000,
+      height: 444,
+    });
+    expect(siteCardShotSize({ width: 600, height: 300 })).toEqual({
+      width: 600,
+      height: 300,
+    });
+  });
+});
 
 describe("short-video-harness-renderer talking beats", () => {
   it("rejects talking beats without a lip-sync clip instead of downgrading to a still presenter portrait", async () => {

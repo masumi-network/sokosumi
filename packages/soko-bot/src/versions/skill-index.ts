@@ -159,6 +159,11 @@ export const SKILL_INDEX: Readonly<Record<string, SkillIndexEntry>> = {
       "the owner sends a picture, or asks to save, replace or remove a brand picture or change the logo.",
     requiresTools: ["manage_brand_pictures"],
   },
+  "cmo-production-pause": {
+    useWhen:
+      "the owner asks to stop, pause, hold or resume making posts, pictures or videos.",
+    requiresTools: ["pause_production"],
+  },
   "cmo-launch-video": {
     useWhen:
       "making a launch, feature or walkthrough video of the product (screens, voice-over, Remotion).",

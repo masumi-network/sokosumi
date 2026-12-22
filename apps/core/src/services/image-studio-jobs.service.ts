@@ -10140,6 +10140,58 @@ export async function requestCancel(options: {
   return { accepted: outcome === "accepted" };
 }
 
+/**
+ * Asks the provider to stop a paused month's pictures and films, commercials
+ * included, as requestCancel does for one. Each step after the current one
+ * checks the request and ends the job CANCELED, which charges nothing. A
+ * request the provider already finished is kept, as requestCancel keeps it.
+ */
+export async function cancelCmoMonthJobs(projectId: string): Promise<number> {
+  const jobs = await prisma.projectImageJob.findMany({
+    where: {
+      projectId,
+      OR: [
+        { idempotencyKey: { startsWith: `${CMO_MONTH_JOB_KEY_PREFIX}:` } },
+        { idempotencyKey: { startsWith: CMO_COMMERCIAL_PREFIX } },
+      ],
+      status: {
+        in: [ProjectImageJobStatus.QUEUED, ProjectImageJobStatus.RUNNING],
+      },
+      falRequestId: { not: null },
+      cancelRequestedAt: null,
+    },
+    select: {
+      id: true,
+      model: true,
+      pendingMediaUrl: true,
+      settings: true,
+      falRequestId: true,
+    },
+  });
+  let asked = 0;
+  for (const job of jobs) {
+    if (!job.falRequestId) continue;
+    const marked = await prisma.projectImageJob.updateMany({
+      where: {
+        id: job.id,
+        status: {
+          in: [ProjectImageJobStatus.QUEUED, ProjectImageJobStatus.RUNNING],
+        },
+        cancelRequestedAt: null,
+      },
+      data: { cancelRequestedAt: new Date() },
+    });
+    if (marked.count === 0) continue;
+    asked += 1;
+    // The mark alone stops the next step; the provider call only saves time.
+    await cancelQueued({
+      model: queueModel(job),
+      requestId: job.falRequestId,
+    }).catch(() => {});
+  }
+  return asked;
+}
+
 function requestedCancellations(limit: number) {
   return prisma.projectImageJob.findMany({
     where: {

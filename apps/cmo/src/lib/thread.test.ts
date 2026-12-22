@@ -54,6 +54,16 @@ it("says it couldn't start when the month is blocked, not on schedule", () => {
   ).toBe("Couldn't start");
 });
 
+it("says paused when the owner paused the month, not on schedule", () => {
+  const hired = cmoOverview({ ...approved, channels: [channel] });
+  expect(
+    cusoStatus({
+      ...hired,
+      production: { ...hired.production, state: "paused" },
+    }),
+  ).toBe("Paused");
+});
+
 it("says the month stopped when it stopped half made, not on schedule", () => {
   const hired = cmoOverview({ ...approved, channels: [channel] });
   expect(
