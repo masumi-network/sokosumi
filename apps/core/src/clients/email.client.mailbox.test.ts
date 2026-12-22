@@ -115,6 +115,46 @@ describe("Mailbox Resend helpers", () => {
     expectNoCanary(error);
   });
 
+  it("create an inbox with forwarding off, and tell a refusal from a lost answer", async () => {
+    const { signal } = new AbortController();
+    const create = async () => {
+      const { createInbox } = await import("./email.client");
+      return createInbox(
+        {
+          emailAddress: ADDRESS,
+          name: "Sales",
+          fromName: "Sales",
+          forwarding: false,
+        },
+        signal,
+      );
+    };
+    answer(201, { object: "inbox", id: "inbox-1" });
+    await expect(create()).resolves.toEqual({ id: "inbox-1" });
+    const [, request] = vi.mocked(fetch).mock.calls[0] ?? [];
+    expect(JSON.parse(String(request?.body))).toEqual({
+      email_address: ADDRESS,
+      name: "Sales",
+      from_name: "Sales",
+      forwarding: false,
+    });
+    expect(request?.signal).toBe(signal);
+
+    answer(409, {
+      name: "validation_error",
+      message: `provider says ${ADDRESS} is taken`,
+      statusCode: 409,
+    });
+    const refused = await thrown(create);
+    expect(refused).toMatchObject({ statusCode: 409 });
+    expectNoCanary(refused);
+
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error(ADDRESS)));
+    const lost = await thrown(create);
+    expect(lost).toMatchObject({ statusCode: null });
+    expectNoCanary(lost);
+  });
+
   it("send a reply that names no recipient, sender or HTML", async () => {
     const { signal } = new AbortController();
     answer(200, { id: "sent-1" });

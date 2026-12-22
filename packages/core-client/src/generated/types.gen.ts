@@ -2119,6 +2119,33 @@ export type AdminMailboxConnectBody = AdminMailboxCheckBody & {
     confirmation: string;
 };
 
+export type AdminMailboxCreated = {
+    id: string;
+    address: string;
+};
+
+export type AdminMailboxCreateBody = {
+    /**
+     * The address before the @; Core adds MAILBOX_DOMAIN.
+     */
+    localPart: string;
+    /**
+     * The sender name of replies.
+     */
+    displayName: string;
+    organizationId: string;
+    memberUserId: string;
+    memberAccess: 'read' | 'reply';
+    /**
+     * Why the Mailbox is created.
+     */
+    reason: string;
+    /**
+     * Why a reserved address may be used, if it is one.
+     */
+    allowReserved?: string;
+};
+
 export type AdminMailboxList = Array<{
     id: string;
     address: string;
@@ -30411,6 +30438,109 @@ export type ConnectAdminMailboxResponses = {
 };
 
 export type ConnectAdminMailboxResponse = ConnectAdminMailboxResponses[keyof ConnectAdminMailboxResponses];
+
+export type CreateAdminMailboxData = {
+    body: AdminMailboxCreateBody;
+    path?: never;
+    query?: never;
+    url: '/admin/mailboxes/create';
+};
+
+export type CreateAdminMailboxErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - invalid or refused
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type CreateAdminMailboxError = CreateAdminMailboxErrors[keyof CreateAdminMailboxErrors];
+
+export type CreateAdminMailboxResponses = {
+    /**
+     * The new Mailbox
+     */
+    201: {
+        data: AdminMailboxCreated;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type CreateAdminMailboxResponse = CreateAdminMailboxResponses[keyof CreateAdminMailboxResponses];
 
 export type DisconnectAdminMailboxData = {
     body: AdminMailboxDisconnectBody;

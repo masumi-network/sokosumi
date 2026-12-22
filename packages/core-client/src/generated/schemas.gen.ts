@@ -9025,6 +9025,78 @@ export const AdminMailboxConnectBodySchema = {
     ]
 } as const;
 
+export const AdminMailboxCreatedSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        address: {
+            type: 'string'
+        }
+    },
+    required: [
+        'id',
+        'address'
+    ]
+} as const;
+
+export const AdminMailboxCreateBodySchema = {
+    type: 'object',
+    properties: {
+        localPart: {
+            type: 'string',
+            maxLength: 64,
+            pattern: '^[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*$',
+            description: 'The address before the @; Core adds MAILBOX_DOMAIN.'
+        },
+        displayName: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 64,
+            pattern: '^[^\\p{C}:<>@]+$/u',
+            description: 'The sender name of replies.'
+        },
+        organizationId: {
+            type: 'string',
+            minLength: 1
+        },
+        memberUserId: {
+            type: 'string',
+            minLength: 1
+        },
+        memberAccess: {
+            type: 'string',
+            enum: [
+                'read',
+                'reply'
+            ]
+        },
+        reason: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500,
+            description: 'Why the Mailbox is created.'
+        },
+        allowReserved: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500,
+            description: 'Why a reserved address may be used, if it is one.'
+        }
+    },
+    required: [
+        'localPart',
+        'displayName',
+        'organizationId',
+        'memberUserId',
+        'memberAccess',
+        'reason'
+    ],
+    additionalProperties: false
+} as const;
+
 export const AdminMailboxListSchema = {
     type: 'array',
     items: {

@@ -4,6 +4,8 @@ import type {
   AdminMailboxCheck,
   AdminMailboxCheckBody,
   AdminMailboxConnectBody,
+  AdminMailboxCreateBody,
+  AdminMailboxCreated,
 } from "@sokosumi/core-client";
 import { err, ok } from "neverthrow";
 import { refresh } from "next/cache";
@@ -54,6 +56,21 @@ export const connectAdminMailboxAction = withSession<
     // The page reads the inboxes again, without the connected one.
     refresh();
     return toActionResult(ok(null));
+  } catch (error) {
+    return toActionResult(err(toActionError(error)));
+  }
+});
+
+export const createAdminMailboxAction = withSession<
+  AuthenticatedRequest & { body: AdminMailboxCreateBody },
+  ActionResultDto<AdminMailboxCreated, ActionError>
+>(async ({ session, body }) => {
+  try {
+    assertAdminSession(session);
+    const mailbox = await adminMailboxService.create(body);
+    // The page lists the new Mailbox.
+    refresh();
+    return toActionResult(ok(mailbox));
   } catch (error) {
     return toActionResult(err(toActionError(error)));
   }
