@@ -44,8 +44,16 @@ export const PLATFORM_PAUSED = "platform_paused";
 /**
  * YouTube's daily upload quota of our shared Google project: it resets at
  * midnight Pacific time, so a post waits for the reset instead of failing.
+ * Only the Data API's `quotaExceeded` reason or a per-day / Video Uploads
+ * metric counts; Google's per-minute 429s keep the short retries.
  */
-const YOUTUBE_DAILY_QUOTA = /quota.?exceeded|exceeded.{0,40}quota/i;
+function isYouTubeDailyQuota(text: string): boolean {
+  if (/per.?minute/i.test(text)) return false;
+  return (
+    /\bquotaExceeded\b/.test(text) ||
+    (/quota exceeded/i.test(text) && /per day|video uploads/i.test(text))
+  );
+}
 
 export const DAILY_QUOTA_KIND = "daily_quota";
 export const YOUTUBE_QUOTA_TIME_ZONE = "America/Los_Angeles";
@@ -61,7 +69,7 @@ function dailyQuota(
   provider: SocialPostProvider,
   text: string,
 ): PublishErrorClassification | null {
-  if (provider !== "youtube" || !YOUTUBE_DAILY_QUOTA.test(text)) return null;
+  if (provider !== "youtube" || !isYouTubeDailyQuota(text)) return null;
   return {
     kind: DAILY_QUOTA_KIND,
     transient: true,

@@ -110,6 +110,8 @@ export const PAUSED_RETRY_MS = 60 * 60_000;
 export const PAUSED_HOLD_MS = 24 * 60 * 60_000;
 /** Posts held for YouTube's daily quota spread over this much after the reset. */
 export const DAILY_QUOTA_JITTER_MS = 10 * 60_000;
+/** A post first tried longer than this before the next reset is missed. */
+export const DAILY_QUOTA_HOLD_MS = 26 * 60 * 60_000;
 
 /** Leave time for session cleanup and durable settlement before runtime/lease expiry. */
 const PUBLISH_BUDGET_MS = 240_000;
@@ -146,6 +148,8 @@ export interface PublishDueSocialPostsResult {
   missed: number;
   /** Claim races lost to another worker plus leases lost mid-publish. */
   skipped: number;
+  /** Projects whose posts this run held for an unpaid CMO plan. */
+  pausedProjectIds?: string[];
 }
 
 export interface PublishSocialPostNowInput {
@@ -1455,7 +1459,9 @@ async function holdForDailyQuota(
   const retryAt = new Date(
     resetAt.getTime() + Math.floor(Math.random() * DAILY_QUOTA_JITTER_MS),
   );
-  if (retryAt.getTime() - since.getTime() > PAUSED_HOLD_MS) {
+  // Measured to the reset, not the jittered retry, with slack for tries that
+  // straddled midnight: every held post gets one try after a reset.
+  if (resetAt.getTime() - since.getTime() > DAILY_QUOTA_HOLD_MS) {
     const settled = await settle(post, {
       status: "MISSED",
       lastError:
@@ -1475,11 +1481,13 @@ async function holdForDailyQuota(
  * Due posts the publisher holds get the owner's reason in `lastError`, once:
  * a paused CMO plan, or an account that needs a new sign-in. The post's own
  * publish or miss replaces the reason later. The publish sync runs this
- * after publishing.
+ * after publishing, with the paused Projects that run found.
  */
-export async function markHeldSocialPosts(now = new Date()): Promise<number> {
+export async function markHeldSocialPosts(
+  held: string[],
+  now = new Date(),
+): Promise<number> {
   const due = { status: "SCHEDULED" as const, scheduledAt: { lte: now } };
-  const held = await pausedCusoProjectIds({ socialPosts: { some: due } });
   const paused =
     held.length > 0
       ? await prisma.socialPost.updateMany({
@@ -1683,7 +1691,7 @@ export async function publishDueSocialPosts(
     });
     result[outcome] += 1;
   }
-  return result;
+  return { ...result, pausedProjectIds: held };
 }
 
 /**

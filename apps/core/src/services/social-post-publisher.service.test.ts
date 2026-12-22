@@ -4,7 +4,7 @@ import {
   SOCIAL_PUBLIC_PROVIDERS,
   type SocialPostProvider,
 } from "@sokosumi/utils";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { ComposioApiError } from "@/clients/composio.client";
 import {
   ComposioPublishOutcomeUnknownError,
@@ -1672,6 +1672,7 @@ describe("social post publisher service", () => {
       failed: 0,
       missed: 0,
       skipped: 0,
+      pausedProjectIds: [],
     });
     expect(socialPostFindFirstMock).toHaveBeenNthCalledWith(
       1,
@@ -3175,20 +3176,37 @@ describe("social post publisher service", () => {
           "Missed: YouTube's daily upload limit held it for more than a day",
       });
     });
+
+    it("still gives one try after the reset to tries that straddled midnight, whatever the jitter", async () => {
+      expectCoreLog("warn", "A Social post publish attempt failed");
+      const random = vi.spyOn(Math, "random").mockReturnValue(0.999);
+      onTestFinished(() => random.mockRestore());
+      // First tried 23:50 the day before in Los Angeles: just over a day
+      // before the reset.
+      attemptFindFirstMock.mockResolvedValue({
+        startedAt: new Date(NOW.getTime() - (3 * 60 + 10) * 60_000),
+      });
+      const { publishDueSocialPosts } = await loadService();
+
+      expect(await publishDueSocialPosts(syncContext)).toMatchObject({
+        retried: 1,
+      });
+      expect(settleCall().data).toMatchObject({ status: "SCHEDULED" });
+    });
   });
 
   describe("held posts' reasons", () => {
     const PAUSED_PROJECT_ID = "99999999-9999-4999-8999-999999999999";
 
     it("tells the owner a due post waits for the paid plan or a reconnect", async () => {
-      projectFindManyMock.mockResolvedValue([{ id: PAUSED_PROJECT_ID }]);
-      isCmoSubscribedMock.mockResolvedValue(false);
       socialPostUpdateManyMock
         .mockResolvedValueOnce({ count: 2 })
         .mockResolvedValueOnce({ count: 1 });
       const { markHeldSocialPosts } = await loadService();
 
-      expect(await markHeldSocialPosts(NOW)).toBe(3);
+      expect(await markHeldSocialPosts([PAUSED_PROJECT_ID], NOW)).toBe(3);
+      // The publish run already found the paused Projects.
+      expect(projectFindManyMock).not.toHaveBeenCalled();
       const due = { status: "SCHEDULED", scheduledAt: { lte: NOW } };
       expect(socialPostUpdateManyMock).toHaveBeenNthCalledWith(1, {
         where: {
@@ -3219,7 +3237,7 @@ describe("social post publisher service", () => {
       socialPostUpdateManyMock.mockResolvedValue({ count: 0 });
       const { markHeldSocialPosts } = await loadService();
 
-      expect(await markHeldSocialPosts(NOW)).toBe(0);
+      expect(await markHeldSocialPosts([], NOW)).toBe(0);
       expect(socialPostUpdateManyMock).toHaveBeenCalledOnce();
       expect(
         socialPostUpdateManyMock.mock.calls[0]?.[0].where,
@@ -3582,6 +3600,7 @@ describe("social post publisher service", () => {
       failed: 0,
       missed: 0,
       skipped: 1,
+      pausedProjectIds: [],
     });
     expect(publishXPostMock).not.toHaveBeenCalled();
     expect(attemptCreateMock).not.toHaveBeenCalled();
@@ -3626,6 +3645,7 @@ describe("social post publisher service", () => {
       failed: 0,
       missed: 0,
       skipped: 0,
+      pausedProjectIds: [],
     });
     expect(socialPostFindFirstMock).not.toHaveBeenCalled();
   });

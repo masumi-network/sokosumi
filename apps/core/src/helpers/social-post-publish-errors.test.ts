@@ -308,6 +308,18 @@ describe("classifyPublishError", () => {
         summary: YOUTUBE_DAILY_LIMIT_SUMMARY,
       });
     }
+    // Google's per-minute limit keeps the short retries.
+    expect(
+      classifyPublishError(
+        new ComposioToolError({
+          message: "YouTube rejected the post",
+          providerMessage:
+            "Quota exceeded for quota metric 'Queries' and limit 'Queries per minute' of service 'youtube.googleapis.com'",
+          providerStatus: 429,
+        }),
+        "youtube",
+      ),
+    ).toMatchObject({ kind: "rate_limited", transient: true });
     // Another network's rate limit keeps its usual retries.
     expect(
       classifyPublishError(

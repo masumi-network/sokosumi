@@ -15,12 +15,13 @@ export default function mount(app: Hono) {
       c,
       SOCIAL_POSTS_PUBLISH_SYNC_LOCK_KEY,
       async (context) => {
-        const result = await publishDueSocialPosts({
-          abortSignal: context.abortSignal,
-          deadlineMs: context.deadlineMs,
-          shouldContinue: context.shouldContinue,
-        });
-        const held = await markHeldSocialPosts();
+        const { pausedProjectIds = [], ...result } =
+          await publishDueSocialPosts({
+            abortSignal: context.abortSignal,
+            deadlineMs: context.deadlineMs,
+            shouldContinue: context.shouldContinue,
+          });
+        const held = await markHeldSocialPosts(pausedProjectIds);
 
         context.log.set({ result: { ...result, held } });
       },
