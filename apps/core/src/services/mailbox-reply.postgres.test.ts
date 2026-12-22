@@ -7,6 +7,7 @@ import { resolveMailboxCaller } from "@/lib/mailbox/access";
 import type { AuthenticationContext } from "@/middleware/auth";
 import { expectCoreLog } from "@/test/core-log";
 
+import { closeMailbox } from "./mailbox-close.service";
 import { disconnectMailbox } from "./mailbox-disconnect.service";
 import { readMailboxThread } from "./mailbox-read.service";
 import { sendMailboxReply } from "./mailbox-reply.service";
@@ -28,6 +29,7 @@ vi.mock("@/config/env", async (importOriginal) => {
   };
 });
 vi.mock("@/clients/email.client", () => ({
+  deleteInbox: async () => {},
   replyFromMailbox: mocks.replyFromMailbox,
   listInboxThreadMessages: mocks.list,
 }));
@@ -37,7 +39,11 @@ vi.mock("@/lib/mailbox/limits", async (importOriginal) => ({
   waitForMailboxResendSlot: mocks.slot,
   takeMailboxResendSlot: async () => true,
 }));
-/** Redis is not under test here: no other reply runs. */
+/** Redis is not under test here: nothing is cached and no other reply runs. */
+vi.mock("@/lib/mailbox/cache", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/mailbox/cache")>()),
+  deleteMailboxCaches: async () => {},
+}));
 vi.mock("@/lib/mailbox/reply-draft", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/mailbox/reply-draft")>()),
   withReplyLock: async (_draft: unknown, run: () => Promise<unknown>) => ({
@@ -224,6 +230,63 @@ describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
       },
       { resendEmailId: expect.stringMatching(/^draft:sent:\w+:sent-1$/) },
     ]);
+  });
+
+  /** The send's transaction rolls back after Resend took the reply; `then` runs before the fallback. */
+  function rollBackSend(then: () => Promise<unknown>) {
+    const transaction = prisma.$transaction.bind(prisma) as (
+      run: (tx: Prisma.TransactionClient) => Promise<unknown>,
+      options?: object,
+    ) => Promise<unknown>;
+    const spy = vi.spyOn(prisma, "$transaction");
+    onTestFinished(() => spy.mockRestore());
+    spy.mockImplementationOnce((async (
+      run: (tx: Prisma.TransactionClient) => Promise<unknown>,
+      options?: object,
+    ) => {
+      const rolledBack = transaction(async (tx) => {
+        await run(tx);
+        throw new Error("commit failed");
+      }, options);
+      await rolledBack.catch(() => {});
+      await then();
+      return rolledBack;
+    }) as never);
+  }
+
+  it("records a reply whose transaction rolled back while the Mailbox is live", async () => {
+    const { mailbox, send } = await replyFixture();
+    rollBackSend(async () => {});
+    expect(await send()).toEqual({ emailId: "sent-1" });
+    expect(
+      await prisma.mailboxEmail.count({
+        where: { mailboxId: mailbox.id, resendEmailId: "sent-1" },
+      }),
+    ).toBe(1);
+  });
+
+  it("brings no row back when a close purged the Mailbox after the rollback", async () => {
+    const { user, mailbox, send } = await replyFixture();
+    rollBackSend(() =>
+      closeMailbox(
+        { mailboxId: mailbox.id, reason: "test", operatorUserId: user.id },
+        {
+          MAILBOX_DOMAIN: "cmo.test",
+          CUSO_EMAIL_INBOX_ID: "cuso-inbox",
+          CUSO_EMAIL_FROM: "cuso@cmo.test",
+        },
+        async () => {},
+      ),
+    );
+    // Resend sent it, so the person is told so.
+    expect(await send()).toEqual({ emailId: "sent-1" });
+    expect(mocks.replyFromMailbox).toHaveBeenCalledTimes(1);
+    expect(
+      await prisma.mailbox.findUnique({ where: { id: mailbox.id } }),
+    ).toMatchObject({ state: "CLOSED" });
+    expect(
+      await prisma.mailboxEmail.count({ where: { mailboxId: mailbox.id } }),
+    ).toBe(0);
   });
 
   it.each(ENDS)(

@@ -42,8 +42,9 @@ function isInboxGone(error: unknown): boolean {
  * `recheckOperator` throws when the admin may no longer close. It runs in that
  * transaction, with the admin's User row locked, and just before Resend is
  * asked. Accepted windows: a right lost after that second check does not stop
- * the delete; a reply or read already past its own access check may still write
- * its row (ids only) or a cached copy (ten minutes at most).
+ * the delete; a read already past its own access check may still write a cached
+ * copy (ten minutes at most), and a reply its draft row (ids only), which it
+ * removes when it finds the Mailbox closed.
  */
 export async function closeMailbox(
   input: { mailboxId: string; reason: string; operatorUserId: string },
@@ -107,8 +108,7 @@ export async function closeMailbox(
         });
       });
     await prisma.mailboxEmail.deleteMany({ where: { mailboxId } });
-    // Without Redis they expire within ten minutes; no request reads them.
-    await deleteMailboxCaches(mailboxId).catch(() => {});
+    await deleteMailboxCaches(mailboxId);
     // Last, so CLOSED means done. A CLOSED row that keeps its inbox id is an
     // unreconciled create (`mailbox-create.service.ts`).
     await prisma.mailbox.updateMany({
@@ -121,7 +121,7 @@ export async function closeMailbox(
       { operation: "mailbox_close", mailboxId, workspaceId, operatorUserId },
       {
         message: "A Mailbox close did not finish",
-        why: "Resend or the database did not confirm it, or the admin's right ended",
+        why: "Resend, Redis or the database did not confirm it, or the admin's right ended",
         fix: "Nobody can open the Mailbox. Finish closing it at /admin/mailboxes.",
       },
       { failure: messageSafeErrorFields(error) },

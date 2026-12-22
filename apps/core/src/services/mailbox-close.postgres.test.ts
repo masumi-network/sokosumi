@@ -40,6 +40,12 @@ vi.mock("@/clients/email.client", () => ({
   createInbox: resend.createInbox,
   getInbox: resend.getInbox,
 }));
+const redis = vi.hoisted(() => ({
+  status: "ready",
+  zrange: vi.fn(),
+  del: vi.fn(),
+}));
+vi.mock("@/lib/redis", () => ({ getRedisRateLimitClient: () => redis }));
 vi.mock("@/lib/mailbox/limits", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/mailbox/limits")>()),
   waitForMailboxResendSlot: resend.slot,
@@ -132,6 +138,9 @@ describe.skipIf(!enabled)("closing a Mailbox", () => {
     resetMailboxRouteCache();
     resend.deleteInbox.mockResolvedValue(undefined);
     resend.slot.mockResolvedValue(true);
+    redis.status = "ready";
+    redis.zrange.mockResolvedValue(["thread"]);
+    redis.del.mockResolvedValue(1);
   });
 
   it("deletes the inbox after access has ended, then the copies, and keeps the address taken", async () => {
@@ -250,6 +259,41 @@ describe.skipIf(!enabled)("closing a Mailbox", () => {
         closedAt: half.closedAt,
         emails: [],
       });
+    },
+  );
+
+  it.each([
+    ["is gone", () => (redis.status = "end")],
+    ["drops the purge", () => redis.del.mockRejectedValue(new Error("closed"))],
+    [
+      "drops the index read",
+      () => redis.zrange.mockRejectedValue(new Error("closed")),
+    ],
+  ])(
+    "stays CLOSING when Redis %s after Resend deleted the inbox, until the purge is confirmed",
+    async (_case, drop) => {
+      const mailbox = await fixture();
+      resend.deleteInbox.mockImplementationOnce(async () => {
+        drop();
+      });
+      expect(await mailbox.close()).toEqual({ closed: false });
+      expectCoreLog("warn", UNFINISHED);
+      expect(await mailbox.row()).toMatchObject({
+        state: "CLOSING",
+        resendInboxId: mailbox.inboxId,
+      });
+
+      redis.status = "ready";
+      redis.zrange.mockResolvedValue(["thread"]);
+      redis.del.mockReset().mockResolvedValue(1);
+      resend.deleteInbox.mockRejectedValue(failure(404));
+      expect(await mailbox.close()).toEqual({ closed: true });
+      expect(redis.del).toHaveBeenCalledExactlyOnceWith(
+        `mailbox-threads:${mailbox.id}`,
+        `mailbox-thread-index:v3:${mailbox.id}`,
+        `mailbox-thread:v3:${mailbox.id}:thread`,
+      );
+      expect(await mailbox.row()).toMatchObject({ state: "CLOSED" });
     },
   );
 
