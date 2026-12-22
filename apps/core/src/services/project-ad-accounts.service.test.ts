@@ -954,6 +954,23 @@ describe("project ad accounts service", () => {
     );
 
     it.each([
+      ["TWD", 12.5],
+      ["BHD", 12.345],
+    ])(
+      "rejects a Meta %s budget of %d with more decimals than Meta takes",
+      async (currency, dailyBudget) => {
+        m.accountFindFirst.mockResolvedValue(
+          accountRow("meta_ads", "act_9", "active", currency),
+        );
+        await expect(update({ dailyBudget })).rejects.toMatchObject({
+          status: 422,
+          message: expect.stringContaining(currency),
+        });
+        expect(m.metaUpdate).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
       ["JPY", 12],
       ["USD", 12.34],
       ["EUR", 12],

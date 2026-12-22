@@ -668,6 +668,13 @@ form.ads-actions :is(.ads-form-field input, .button) {
   .paid-panel .crow > .grow {
     flex-basis: 100%;
   }
+
+  /* The heading's link is a touch target too. */
+  .paid-panel > .ads-actions > a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
 }
 
 .ads-form {

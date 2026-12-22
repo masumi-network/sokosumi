@@ -22,6 +22,7 @@ export {
   GOOGLE_KEYWORD_MATCH_TYPES,
   type GoogleDisplayImageRole,
   type GoogleKeywordMatchType,
+  metaFractionDigits,
 } from "./ads.js";
 export {
   AUTH_CAPTCHA_ACTION,

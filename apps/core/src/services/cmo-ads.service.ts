@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import * as Sentry from "@sentry/node";
+import { metaFractionDigits } from "@sokosumi/utils";
 import { isFirstPartyAppUrl } from "@/config/cors-allow-origin";
 import { type AdCampaign, type AdRange } from "@/lib/ads/campaigns";
 import type { AvailableAdAccount } from "@/lib/ads/composio-tools";
@@ -9,7 +10,6 @@ import {
   launchMetaPackage,
   type MetaPackage,
   metaAudience,
-  metaFractionDigits,
   metaPackageSchema,
 } from "@/lib/ads/meta-ads";
 import prisma from "@/lib/db/prisma";

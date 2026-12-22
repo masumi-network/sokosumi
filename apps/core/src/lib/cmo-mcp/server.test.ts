@@ -1044,7 +1044,7 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
       method: "tools/call",
       params: {
         name: "cuso_ads_budget",
-        arguments: { projectId: PROJECT_ID, monthly: 1000, currency: "eur" },
+        arguments: { projectId: PROJECT_ID, monthly: 1000, currency: "usd" },
       },
     });
     expect(adsRes.data.result?.isError).toBeFalsy();
@@ -1053,6 +1053,20 @@ describe("CMO.xyz MCP server registry completeness and in-memory dispatch smoke"
       projectId: PROJECT_ID,
       monthly: 1000,
     });
+
+    // The amount is US dollars: another currency is refused, never relabelled.
+    h.setCmoAdBudget.mockClear();
+    const eurRes = await rpcCall<ToolCallRpcResponse>(firstPartyCliCaller, {
+      method: "tools/call",
+      params: {
+        name: "cuso_ads_budget",
+        arguments: { projectId: PROJECT_ID, monthly: 1000, currency: "eur" },
+      },
+    });
+    expect(
+      eurRes.data.result?.isError ?? Boolean(eurRes.data.error),
+    ).toBeTruthy();
+    expect(h.setCmoAdBudget).not.toHaveBeenCalled();
 
     const modeRes = await rpcCall<ToolCallRpcResponse>(firstPartyCliCaller, {
       method: "tools/call",
