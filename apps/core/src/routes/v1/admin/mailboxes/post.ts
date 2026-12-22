@@ -23,7 +23,7 @@ const route = createRoute({
   operationId: "connectAdminMailbox",
   tags: ["Admin"],
   description:
-    "Connects a Resend inbox to an Organization workspace as a Mailbox with its first member, after the same checks as `/check`. Refuses with 422 when anything differs from the check that issued `confirmation`. Records the reasons and the acting admin. Requires an interactive admin session that is not impersonating, read live; 404 while the Mailbox gate is closed or does not cover the admin. Waits on Resend.",
+    "Connects a Resend inbox to an Organization workspace as a Mailbox with its first member, after the same checks as `/check`. Refuses with 422 when anything differs from the check that issued `confirmation`. Records the reasons and the acting admin. Requires an interactive admin session that is not impersonating, read live; 404 while MAILBOX_DOMAIN is unset or the admin's email is unverified. Waits on Resend.",
   request: {
     body: {
       required: true,

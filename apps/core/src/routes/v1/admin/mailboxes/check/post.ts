@@ -16,7 +16,7 @@ const route = createRoute({
   operationId: "checkAdminMailbox",
   tags: ["Admin"],
   description:
-    "Runs every check of connecting a Resend inbox to an Organization workspace and answers what would be connected; writes nothing. A refusal is 422; `mailbox_reserved_reason_required` and `mailbox_history_reason_required` name the reason that is missing. Requires an interactive admin session that is not impersonating, read live; 404 while the Mailbox gate is closed or does not cover the admin. Waits on Resend.",
+    "Runs every check of connecting a Resend inbox to an Organization workspace and answers what would be connected; writes nothing. A refusal is 422; `mailbox_reserved_reason_required` and `mailbox_history_reason_required` name the reason that is missing. Requires an interactive admin session that is not impersonating, read live; 404 while MAILBOX_DOMAIN is unset or the admin's email is unverified. Waits on Resend.",
   request: {
     body: {
       required: true,

@@ -9441,7 +9441,7 @@
         "connectTitle": "Conectar buzón",
         "description": "Conecta buzones de Resend a organizaciones como buzones compartidos, o desconéctalos.",
         "backToAdmin": "Volver al administrador",
-        "off": "Los buzones están desactivados o no están activados para tu cuenta, así que no se puede conectar ninguno.",
+        "off": "Los buzones están desactivados o tu correo no está verificado, así que no se puede conectar ninguno.",
         "unavailable": "No se pudieron cargar los buzones. Recarga la página para intentarlo de nuevo.",
         "empty": "Todos los buzones del dominio ya están conectados.",
         "Form": {
@@ -9472,7 +9472,6 @@
           "member": "Primer miembro",
           "access": "Acceso",
           "historyWarning": "El buzón mostrará el correo que ya contiene.",
-          "memberWarning": "Los buzones no están activados para el primer miembro, así que todavía no puede abrirlo.",
           "reservedWarning": "Esta es una dirección reservada.",
           "cancel": "Cancelar",
           "submit": "Conectar buzón",
@@ -18719,7 +18718,6 @@
     },
     "Mailboxes": {
       "title": "Buzones",
-      "empty": "No estás en la lista de ningún buzón de este espacio de trabajo.",
       "noAccess": "No estás en la lista",
       "access": {
         "read": "Lectura",
@@ -18767,7 +18765,6 @@
         "submit": "{count, plural, =0 {Añadir} one {Añadir a # persona} other {Añadir a # personas}}",
         "added": "{count, plural, one {Se añadió a # persona.} other {Se añadió a # personas.}}",
         "addFailed": "No se añadió a: {names}. Comprueba que hayan verificado su correo e inténtalo de nuevo.",
-        "gateClosed": "Aún no ve este buzón: los buzones no están activados para esta persona. Pide a Sokosumi que los active.",
         "remove": "Quitar a {name}",
         "removed": "{name} ya no puede leer este buzón.",
         "error": "No ha funcionado. Inténtalo de nuevo."

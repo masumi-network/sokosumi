@@ -6,7 +6,9 @@ export const mailboxAvailabilitySchema = z
   .object({
     enabled: z
       .boolean()
-      .describe("The caller may use Mailboxes in the active Workspace."),
+      .describe(
+        "The caller reads or manages a Mailbox in the active Workspace.",
+      ),
     canManage: z
       .boolean()
       .describe(
@@ -113,11 +115,6 @@ export const mailboxMemberSchema = z
     email: z.string(),
     image: z.string().nullable(),
     access: z.enum(MAILBOX_ACCESS),
-    gateOpen: z
-      .boolean()
-      .describe(
-        "This person's roster entry counts. While false they read the Mailbox only while it is shared with everyone.",
-      ),
   })
   .openapi("MailboxMember");
 
@@ -195,9 +192,6 @@ export const adminMailboxCheckSchema = z
       .boolean()
       .describe("The inbox already holds mail, which the Mailbox will show."),
     isReserved: z.boolean(),
-    memberCanOpen: z
-      .boolean()
-      .describe("False while Mailboxes are not switched on for the member."),
     confirmation: z
       .string()
       .describe("Connects exactly what this check found."),

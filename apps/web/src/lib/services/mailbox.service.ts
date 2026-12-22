@@ -73,7 +73,7 @@ export const mailboxService = {
         .filter(({ access }) => access !== null)
         .map(({ id, displayName }) => ({ id, displayName })),
       // Core sends the cap to managers only.
-      manages: list?.cap !== undefined && mailboxes.length > 0,
+      manages: list?.cap !== undefined,
     };
   },
 

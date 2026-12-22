@@ -14,7 +14,7 @@ const route = createRoute({
   operationId: "listAdminMailboxInboxes",
   tags: ["Admin"],
   description:
-    "Resend inboxes on the Mailbox domain that no Mailbox uses yet, without Cuso's. Requires an interactive admin session that is not impersonating, read live; 404 while the Mailbox gate is closed or does not cover the admin. Waits on Resend.",
+    "Resend inboxes on the Mailbox domain that no Mailbox uses yet, without Cuso's. Requires an interactive admin session that is not impersonating, read live; 404 while MAILBOX_DOMAIN is unset or the admin's email is unverified. Waits on Resend.",
   responses: {
     200: jsonSuccessResponse(adminMailboxInboxListSchema, "Inboxes"),
     401: jsonErrorResponse("Unauthorized"),

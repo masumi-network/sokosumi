@@ -23,4 +23,4 @@ Revert the application, not the schema. Code without Mailboxes never reads the t
 
 ## `sharedWithEveryone`
 
-`20261222105732_mailbox_shared_with_everyone` adds one column with a constant default under a 5-second lock timeout. It is a single statement: after `55P03` nothing is applied, so mark it rolled back and deploy again. Code from before the column ignores it, so an application rollback closes a shared Mailbox to its roster and the allowlist. Deploying the feature again reopens it to everyone.
+`20261222105732_mailbox_shared_with_everyone` adds one column with a constant default under a 5-second lock timeout. It is a single statement: after `55P03` nothing is applied, so mark it rolled back and deploy again. Code from before the column ignores it, so an application rollback closes a shared Mailbox to its roster. Deploying the feature again reopens it to everyone.

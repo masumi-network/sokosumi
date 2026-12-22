@@ -20,10 +20,7 @@ vi.mock("@/middleware/auth", async (importOriginal) => {
 });
 
 const mocks = vi.hoisted(() => ({
-  env: {
-    MAILBOX_ALLOWLIST: ["reader@example.com", "admin@example.com"],
-    MAILBOX_DOMAIN: "cmo.test",
-  } as { MAILBOX_ALLOWLIST: string[]; MAILBOX_DOMAIN: string | undefined },
+  env: { MAILBOX_DOMAIN: "cmo.test" } as { MAILBOX_DOMAIN?: string },
   person: vi.fn(),
   mailboxes: [] as Record<string, unknown>[],
   queryRaw: vi.fn(),
@@ -145,7 +142,6 @@ function createApp(
 
 function person(role = "member", overrides: Record<string, unknown> = {}) {
   return {
-    email: "reader@example.com",
     emailVerified: true,
     members: [{ role }],
     ...overrides,
@@ -202,7 +198,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.cache.clear();
   mocks.zsets.clear();
-  mocks.env.MAILBOX_ALLOWLIST = ["reader@example.com", "admin@example.com"];
   mocks.env.MAILBOX_DOMAIN = "cmo.test";
   mocks.person.mockResolvedValue(person());
   rosterLookup(USER_ID);
@@ -302,17 +297,17 @@ describe("Mailbox routes: who gets in", () => {
   });
 
   it.each([
+    ["the domain is unset", () => (mocks.env.MAILBOX_DOMAIN = undefined)],
     [
-      "the gate is closed (no domain)",
-      () => (mocks.env.MAILBOX_DOMAIN = undefined),
+      "the member is on no roster and nothing is shared",
+      () => rosterLookup("someone-else"),
     ],
-    ["the allowlist is empty", () => (mocks.env.MAILBOX_ALLOWLIST = [])],
     [
-      "the email is not on the list",
-      () =>
-        mocks.person.mockResolvedValue(
-          person("member", { email: "else@example.com" }),
-        ),
+      "an owner's Workspace has no Mailbox",
+      () => {
+        mocks.person.mockResolvedValue(person("owner"));
+        mocks.mailboxes = [];
+      },
     ],
     [
       "the email is unverified",
@@ -361,12 +356,6 @@ describe("Mailbox routes: the roster is the only read grant", () => {
       404,
     );
     expect(mocks.listInboxThreads).not.toHaveBeenCalled();
-  });
-
-  it("gives a member without a roster row a 404", async () => {
-    rosterLookup("someone-else");
-    const app = createApp(session);
-    expect((await app.request(`/${MAILBOX_ID}/threads`)).status).toBe(404);
   });
 
   it("answers 404 for another Workspace's Mailbox", async () => {
@@ -825,13 +814,10 @@ describe("Mailbox routes: reviewer gap cases", () => {
 
   describe("shared with everyone", () => {
     beforeEach(() => {
-      rosterLookup(USER_ID, [OTHER_MAILBOX_ID], [MAILBOX_ID]);
-      mocks.person.mockResolvedValue(
-        person("member", { email: "else@example.com" }),
-      );
+      rosterLookup("someone-else", [], [MAILBOX_ID]);
     });
 
-    it("opens that Mailbox, and no other, to a member who is not on the allowlist", async () => {
+    it("opens that Mailbox, and no other, to a member on no roster", async () => {
       const app = createApp(session);
       for (const path of ROUTES)
         expect((await app.request(path)).status).toBe(200);
@@ -849,19 +835,6 @@ describe("Mailbox routes: reviewer gap cases", () => {
         );
     });
 
-    it("gives an owner who is not on the allowlist reading, not managing", async () => {
-      mocks.person.mockResolvedValue(
-        person("owner", { email: "else@example.com" }),
-      );
-      const app = createApp(session);
-      expect(await (await app.request("/availability")).json()).toMatchObject({
-        data: { enabled: true, canManage: false },
-      });
-      const { data } = await (await app.request("/")).json();
-      expect(data.mailboxes).toHaveLength(1);
-      expect(data).not.toHaveProperty("cap");
-    });
-
     it.each(refused)("still refuses a %s", async (_kind, auth) => {
       const app = createApp(auth);
       expect(await (await app.request("/availability")).json()).toMatchObject({
@@ -873,7 +846,6 @@ describe("Mailbox routes: reviewer gap cases", () => {
 
     it.each([
       ["the domain is unset", () => (mocks.env.MAILBOX_DOMAIN = undefined)],
-      ["the allowlist is empty", () => (mocks.env.MAILBOX_ALLOWLIST = [])],
       [
         "the email is unverified",
         () =>
@@ -885,10 +857,7 @@ describe("Mailbox routes: reviewer gap cases", () => {
         "the person left the Organization",
         () => mocks.person.mockResolvedValue(person("member", { members: [] })),
       ],
-      [
-        "sharing was switched off",
-        () => rosterLookup(USER_ID, [OTHER_MAILBOX_ID]),
-      ],
+      ["sharing was switched off", () => rosterLookup("someone-else")],
     ])("closes at once when %s", async (_case, arrange) => {
       const app = createApp(session);
       expect((await app.request(`/${MAILBOX_ID}/threads`)).status).toBe(200);
@@ -928,9 +897,7 @@ describe("Mailbox routes: reviewer gap cases", () => {
         mocks.mailboxes = mocks.mailboxes.map((row) => ({ ...row, state }));
         const app = createApp(session);
         expect((await app.request(`/${MAILBOX_ID}/threads`)).status).toBe(404);
-        expect((await (await app.request("/")).json()).data.mailboxes).toEqual(
-          [],
-        );
+        expect((await app.request("/")).status).toBe(404);
       }
     },
   );

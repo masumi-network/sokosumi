@@ -4,7 +4,6 @@ import { sharedTable } from "@sokosumi/database/sql-tables";
 import { createMiddleware } from "hono/factory";
 
 import { getEnv } from "@/config/env";
-import { emailMatchesAllowlist } from "@/helpers/email-allowlist";
 import {
   forbidden,
   notFound,
@@ -14,7 +13,6 @@ import {
 import { openCmoShareToken, signCmoShareToken } from "@/lib/cmo-share-token";
 import prisma from "@/lib/db/prisma";
 import type { EnvVariables } from "@/lib/hono";
-import { mailboxGate } from "@/lib/mailbox/config";
 import {
   hasAdminRole,
   requireInteractiveAdminAuthContext,
@@ -31,8 +29,8 @@ import {
 /**
  * The admin's session and account as the database holds them now. The auth
  * context may come from a session cache up to five minutes old (ADR 0069).
- * An operator needs a verified email on MAILBOX_ALLOWLIST like everyone else:
- * spec T12 asks it of every Mailbox route and makes no exception for admins.
+ * An operator needs a verified email like everyone else: spec T12 asks it of
+ * every Mailbox route and makes no exception for admins.
  */
 async function requireLiveOperator(
   db: Pick<Prisma.TransactionClient, "session">,
@@ -50,7 +48,6 @@ async function requireLiveOperator(
           user: {
             select: {
               role: true,
-              email: true,
               emailVerified: true,
               banned: true,
               banExpires: true,
@@ -61,17 +58,15 @@ async function requireLiveOperator(
     : null;
   if (!isActiveUser(session?.user))
     throw unauthorized("Invalid, expired or missing session");
-  const { role, email, emailVerified } = session.user;
+  const { role, emailVerified } = session.user;
   if (!hasAdminRole(role)) throw forbidden("Admin access required");
-  const gate = mailboxGate(getEnv());
-  if (!gate || !emailVerified || !emailMatchesAllowlist(email, gate.allowlist))
-    throw notFound("Not Found");
+  if (!emailVerified) throw notFound("Not Found");
 }
 
 /**
  * Who may connect or disconnect an inbox: a platform admin at the keyboard, as themselves,
- * for whom Mailboxes are switched on; 404 otherwise. A middleware, so it
- * answers before the body is validated.
+ * with a verified email, while MAILBOX_DOMAIN is set; 404 otherwise. A
+ * middleware, so it answers before the body is validated.
  */
 export const requireMailboxOperator = createMiddleware<EnvVariables>(
   async (c, next) => {
@@ -81,7 +76,7 @@ export const requireMailboxOperator = createMiddleware<EnvVariables>(
       throw forbidden(
         "Mailboxes cannot be connected or disconnected while impersonating",
       );
-    if (!mailboxGate(getEnv())) throw notFound("Not Found");
+    if (!getEnv().MAILBOX_DOMAIN) throw notFound("Not Found");
     await requireLiveOperator(prisma, admin);
     await next();
   },
@@ -119,7 +114,7 @@ export async function planForOperator(
     select: { id: true },
   });
   if (!workspace) throw new MailboxRegistrationRefused("No such Workspace");
-  const plan = await planMailboxRegistration(
+  return planMailboxRegistration(
     {
       inboxId: body.inboxId,
       workspaceId: workspace.id,
@@ -132,14 +127,6 @@ export async function planForOperator(
     },
     getEnv(),
   );
-  return {
-    ...plan,
-    /** The plan refuses an unverified member, so only the allowlist is left. */
-    memberCanOpen: emailMatchesAllowlist(
-      plan.memberEmail,
-      mailboxGate(getEnv())?.allowlist ?? [],
-    ),
-  };
 }
 
 type OperatorPlan = Awaited<ReturnType<typeof planForOperator>>;

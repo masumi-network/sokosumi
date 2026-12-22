@@ -17,7 +17,7 @@ const route = createRoute({
   operationId: "disconnectAdminMailbox",
   tags: ["Admin"],
   description:
-    "Disconnects a Mailbox from its Resend inbox: nobody reads it from the next request on, its roster is deleted, and the inbox may be connected again as a new Mailbox. Resend keeps the inbox and its mail. Records the reason and the acting admin. Requires an interactive admin session that is not impersonating, read live; 404 while the Mailbox gate is closed or does not cover the admin.",
+    "Disconnects a Mailbox from its Resend inbox: nobody reads it from the next request on, its roster is deleted, and the inbox may be connected again as a new Mailbox. Resend keeps the inbox and its mail. Records the reason and the acting admin. Requires an interactive admin session that is not impersonating, read live; 404 while MAILBOX_DOMAIN is unset or the admin's email is unverified.",
   request: {
     params: mailboxIdParamsSchema,
     body: {
