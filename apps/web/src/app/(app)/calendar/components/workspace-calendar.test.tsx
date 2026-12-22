@@ -19,25 +19,30 @@ const {
   urlUpdates,
   urlOptions,
   refreshMock,
+  routerMock,
   pendingPathnameMock,
   patchConnectionMock,
   postEventMock,
   deleteEventMock,
   patchEventMock,
   openTaskMock,
-} = vi.hoisted(() => ({
-  isMobileMock: vi.fn(() => false),
-  localeMock: vi.fn(() => "en-US"),
-  urlUpdates: [] as URLSearchParams[],
-  urlOptions: [] as { shallow?: boolean }[],
-  refreshMock: vi.fn(),
-  pendingPathnameMock: vi.fn((): string | null => null),
-  patchConnectionMock: vi.fn(),
-  postEventMock: vi.fn(),
-  deleteEventMock: vi.fn(),
-  patchEventMock: vi.fn(),
-  openTaskMock: vi.fn(),
-}));
+} = vi.hoisted(() => {
+  const refreshMock = vi.fn();
+  return {
+    isMobileMock: vi.fn(() => false),
+    localeMock: vi.fn(() => "en-US"),
+    urlUpdates: [] as URLSearchParams[],
+    urlOptions: [] as { shallow?: boolean }[],
+    refreshMock,
+    routerMock: { push: vi.fn(), refresh: refreshMock },
+    pendingPathnameMock: vi.fn((): string | null => null),
+    patchConnectionMock: vi.fn(),
+    postEventMock: vi.fn(),
+    deleteEventMock: vi.fn(),
+    patchEventMock: vi.fn(),
+    openTaskMock: vi.fn(),
+  };
+});
 
 vi.mock("next-intl", async () => {
   const { createTestFormatter } = await import("@/test/intl-formatter");
@@ -57,7 +62,8 @@ vi.mock("next-intl", async () => {
   };
 });
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), refresh: refreshMock }),
+  useRouter: () => routerMock,
+  useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("@/components/navigation-progress.client", () => ({
   usePendingPathname: pendingPathnameMock,
@@ -1127,7 +1133,7 @@ describe("WorkspaceCalendar", () => {
 
   it.each([
     [
-      "opens another day the event was saved on, with no refresh beside it",
+      "opens another day the event was saved on, with no refresh before it shows",
       null,
     ],
     ["refreshes and opens no day when the reader is leaving", "/tasks"],

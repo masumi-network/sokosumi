@@ -100,6 +100,7 @@ import { useCalendarMobileAgendaDefault } from "@/hooks/effects/use-calendar-mob
 import { useEventListener } from "@/hooks/effects/use-event-listener";
 import { useLatestRef } from "@/hooks/effects/use-latest-ref";
 import { activeSearchField } from "@/hooks/effects/use-page-search-shortcut";
+import { useRefreshOnArrival } from "@/hooks/effects/use-refresh-on-arrival";
 import { useUrlTimezone } from "@/hooks/effects/use-url-timezone";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { CalendarRealtimeBridge } from "@/lib/ably/calendar-realtime-bridge";
@@ -266,6 +267,7 @@ function WorkspaceCalendarView({
   const t = useTranslations("App.Calendar");
   const format = useFormatter();
   const router = useRouter();
+  const refreshOnArrival = useRefreshOnArrival();
   const pendingPathname = useLatestRef(usePendingPathname());
   const isMobile = useIsMobile();
   const [state, setState] = useQueryStates(calendarParsers);
@@ -1209,12 +1211,14 @@ function WorkspaceCalendarView({
         return;
       }
       setPanel(null);
-      // One server update. Another day is opened, which also loads what was
-      // saved. A reader who left meanwhile keeps the page they went to.
+      // Another day is opened first and refreshed once it shows, so Back and
+      // Forward find no copy from before the save. A reader who left meanwhile
+      // keeps the page they went to.
       const heading = pendingPathname.current ?? window.location.pathname;
       if (values.date === cursor || heading !== pathname) {
         router.refresh();
       } else {
+        refreshOnArrival();
         go({ date: values.date });
       }
     } finally {

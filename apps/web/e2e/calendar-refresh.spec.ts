@@ -168,8 +168,8 @@ test("creating on another day of the week keeps the page and opens the meeting",
   await expect(page).toHaveURL(new RegExp(`date=${day}`));
   await expectMeetingOpens(page);
   await watched.expectNoReload();
-  // One server update, and never one for the day the reader was on.
-  expect(watched.asked).toEqual([day]);
+  // The day opens, then refreshes. The day the reader was on is never asked for.
+  expect(watched.asked).toEqual([day, day]);
   await expect(page.getByTestId("calendar-detail")).toBeVisible();
   expect(withoutAblyAuthErrors(errors)).toEqual([]);
 });
@@ -209,7 +209,7 @@ test("an event moved to a week the browser still has shows there", async ({
   await expect(page).toHaveURL(new RegExp(`date=${nextWeek}`));
   await expect(meeting(page)).toBeVisible();
   await watched.expectNoReload();
-  expect(watched.asked).toEqual([nextWeek]);
+  expect(watched.asked).toEqual([nextWeek, nextWeek]);
 });
 
 test("an event moved to a week that was only prefetched shows there", async ({
@@ -240,7 +240,46 @@ test("an event moved to a week that was only prefetched shows there", async ({
   await expect(page).toHaveURL(new RegExp(`date=${nextWeek}`));
   await expect(meeting(page)).toBeVisible();
   await watched.expectNoReload();
-  expect(watched.asked).toEqual([nextWeek]);
+  expect(watched.asked).toEqual([nextWeek, nextWeek]);
+});
+
+test("Back and Forward after a save onto another day show the saved event", async ({
+  signedInPage: page,
+}) => {
+  const [before, day] = pastDays();
+  const [beforeNext, nextDay] = pastDays(0);
+  const open = async (date: string) => {
+    await push(page, `/calendar?view=week&date=${date}`);
+    await expect(page).toHaveURL(new RegExp(`date=${date}`));
+  };
+  // History: the meeting's day, the day before it, and next week without it.
+  const watched = await openCalendar(page, day);
+  await createMeeting(page, day);
+  await watched.expectNoReload();
+  await open(before);
+  await expect(meeting(page)).toBeVisible();
+  await open(beforeNext);
+  await expect(meeting(page)).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`date=${before}`));
+  await expect(meeting(page)).toBeVisible();
+  await watched.expectNoReload();
+
+  await editMeetingDay(page, nextDay);
+  await expect(page).toHaveURL(new RegExp(`date=${nextDay}`));
+  await expect(meeting(page)).toBeVisible();
+  await watched.expectNoReload();
+
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`date=${day}`));
+  await expect(meeting(page), "Back shows the old week").toHaveCount(0);
+  await page.goForward();
+  await expect(page).toHaveURL(new RegExp(`date=${nextDay}`));
+  await expect(meeting(page)).toBeVisible();
+  await page.goForward();
+  await expect(page).toHaveURL(new RegExp(`date=${beforeNext}`));
+  await expect(meeting(page), "Forward shows the old week").toBeVisible();
+  await watched.expectNoReload();
 });
 
 test("a day picked while a refresh is running stays picked, without a reload", async ({
