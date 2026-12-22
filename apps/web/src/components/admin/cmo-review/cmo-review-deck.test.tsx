@@ -37,6 +37,8 @@ const POST_1 = {
   title: "Why daily shipping compounds",
   pillar: "Founder lessons",
   text: "Small daily releases beat big quarterly launches.",
+  textLength: 49,
+  textLimit: 3000,
   firstComment: null,
   scheduledAt: new Date("2026-12-16T10:00:00.000Z"),
   status: "SCHEDULED" as const,
@@ -53,6 +55,8 @@ const POST_2 = {
   title: "Second post",
   pillar: "Product",
   text: "Here is the second post waiting for Alexa.",
+  textLength: 42,
+  textLimit: 280,
   firstComment: null,
   scheduledAt: null,
   status: "DRAFT" as const,
@@ -298,6 +302,19 @@ describe("CmoReviewDeck", () => {
 
     expect(
       screen.getByText("All caught up. Every upcoming post is Alexa-Approved!"),
+    ).toBeInTheDocument();
+  });
+
+  it("shows Core's own count and limit, never a count of its own", () => {
+    renderDeck([{ ...POST_2, textLength: 285 }]);
+    expect(
+      screen.getByText("285 of 280 characters, as the network counts them"),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Rewrite/i }));
+    expect(
+      screen.getByText(
+        "At most 280 characters, as the network counts them. Each link on X counts 23.",
+      ),
     ).toBeInTheDocument();
   });
 

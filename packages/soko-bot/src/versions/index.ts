@@ -94,6 +94,7 @@ import { cmoV41 } from "./cmo-v41.js";
 import { cmoV42 } from "./cmo-v42.js";
 import { cmoV43 } from "./cmo-v43.js";
 import { cmoV44 } from "./cmo-v44.js";
+import { cmoV45 } from "./cmo-v45.js";
 import { readsContextOnDemand } from "./context-on-demand-skills.js";
 import {
   BUILD_ON_RESULT_RULE,
@@ -257,9 +258,10 @@ export const SOKO_BOT_PRODUCT_VERSIONS: readonly SokoBotVersion[] = [
   cmoV42,
   cmoV43,
   cmoV44,
+  cmoV45,
   ...CMO_MODEL_TRIALS,
 ];
-/** The Cuso version a new hire starts on; cmo-v43 waits for its rollout. */
+/** The Cuso version a new hire starts on; cmo-v43 to cmo-v45 wait for their rollout. */
 export const CMO_SOKO_BOT_VERSION_ID = cmoV42.id;
 /**
  * Every Cuso version. A Cuso stays on the version he was hired on until he is

@@ -4583,6 +4583,24 @@ describe("cmoWriterModelConfig (opt-in strongPostWriter)", () => {
     ).toBe("openai/gpt-6-luna");
   });
 
+  it.each(["primary", "volume", "syndicated", null])(
+    "writes cmo-v45's %s posts on GPT-6.2 Sol at low effort, and cmo-v43's on DeepSeek",
+    async (role) => {
+      const { getSokoBotVersion } =
+        await vi.importActual<typeof import("@sokosumi/soko-bot")>(
+          "@sokosumi/soko-bot",
+        );
+      expect(cmoWriterModelConfig(getSokoBotVersion("cmo-v45"), role)).toEqual({
+        modelId: "openai/gpt-6.2-sol",
+        reasoningEffort: "low",
+        chunkTimeoutMs: 85_000,
+      });
+      expect(
+        cmoWriterModelConfig(getSokoBotVersion("cmo-v43"), role).modelId,
+      ).toBe("deepseek/deepseek-v4.1-flash");
+    },
+  );
+
   it("runs writeCmoMonthPieces chunks on strongModel at medium reasoningEffort when strongPostWriter is enabled", async () => {
     const sokoBot = await import("@sokosumi/soko-bot");
     const baseVersion = sokoBot.getSokoBotVersion("cmo-v25");

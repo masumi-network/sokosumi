@@ -1,5 +1,6 @@
 import {
   CMO_PRODUCTION_TURN_PREFIX,
+  cmoChecksPostFaults,
   cmoWritesMonthAtOnce,
   getSokoBotVersion,
   type MarketingStrategyPlan,
@@ -37,7 +38,10 @@ import {
   feedTreatment,
   storedCardName,
 } from "@/services/cmo-media-maker.service";
-import { parseCmoMonthReview } from "@/services/cmo-month-review.service";
+import {
+  cmoPostFaultProblems,
+  parseCmoMonthReview,
+} from "@/services/cmo-month-review.service";
 import {
   cmoPromiseGaps,
   cmoStrategyRules,
@@ -1391,9 +1395,21 @@ async function pollMonth(
     where: { id: lane.cusoBotId },
     select: { versionId: true },
   });
-  const coreWrites = cmoWritesMonthAtOnce(
-    getSokoBotVersion(bot?.versionId).skills,
-  );
+  const botVersion = getSokoBotVersion(bot?.versionId);
+  const coreWrites = cmoWritesMonthAtOnce(botVersion.skills);
+  const faulty = cmoChecksPostFaults(botVersion)
+    ? written.flatMap((post) => {
+        const problems = cmoPostFaultProblems(
+          {
+            channel: post.provider,
+            format: parseSocialPostPlanning(post.planning)?.format ?? "post",
+          },
+          post.text,
+          evalCase.brand.name,
+        );
+        return problems.length ? [`${post.id}: ${problems.join(", ")}`] : [];
+      })
+    : null;
   const reads = Object.entries(review?.writing ?? {});
   const flagged = reads.filter(
     ([, read]) =>
@@ -1422,7 +1438,10 @@ async function pollMonth(
     // The pictures, variety and openings months are scored on what they
     // test: their few posts are too few for a share of flagged ones to mean
     // anything, and the other month cases measure the writing.
-    ...(evalCase.pictures || evalCase.variety || evalCase.openings
+    ...(evalCase.pictures ||
+    evalCase.variety ||
+    evalCase.openings ||
+    evalCase.xPosts
       ? []
       : [
           {
@@ -1445,6 +1464,18 @@ async function pollMonth(
               : "none flagged",
           },
         ]),
+    ...(faulty
+      ? [
+          {
+            label:
+              "No post keeps a fault Core checks for (brand name, cut opening, X length)",
+            pass: faulty.length === 0,
+            actual: faulty.length
+              ? faulty.join(" · ").slice(0, 600)
+              : "none found",
+          },
+        ]
+      : []),
     ...(await monthPictureChecks(lane, strategyId, evalCase.pictures ?? false)),
     ...(evalCase.variety
       ? await pictureVarietyChecks(strategyId, lane.cusoProjectId)

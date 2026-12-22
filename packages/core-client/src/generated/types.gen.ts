@@ -594,6 +594,14 @@ export type AdminCmoReviewQueueItem = {
     title: string;
     pillar: string | null;
     text: string;
+    /**
+     * Length of text as the network counts it: on X weighted characters with each link counted as 23, the count Core enforces on rewrite. Use this instead of counting yourself.
+     */
+    textLength: number;
+    /**
+     * Most characters the post's account allows (X: 280, or 25,000 with Premium); null for an unknown network.
+     */
+    textLimit: number | null;
     firstComment: string | null;
     scheduledAt: Date | null;
     status: SocialPostStatus;

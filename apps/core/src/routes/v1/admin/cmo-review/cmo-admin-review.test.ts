@@ -659,6 +659,57 @@ describe("Admin CMO Review routes (Alexa-In-The-Loop)", () => {
     expect(socialPostUpdateManyMock).not.toHaveBeenCalled();
   });
 
+  it("gives the reviewer Core's own X count, where a bare domain is a 23-character link", async () => {
+    // 269 raw characters; X counts cmo.xyz as a link, so 285.
+    const text =
+      "Your old price called. It’s in the AI draft.\n\nBefore you pay for an AI marketing tool, ask who checks the facts. If the answer is always you, you’ve hired a proofreader, not a marketer.\n\nJoin Cuso’s waitlist at cmo.xyz for a free strategy and sample posts once invited.";
+    socialPostFindManyMock.mockResolvedValue([
+      {
+        id: POST_1_ID,
+        projectId: PROJECT_1_ID,
+        provider: "x",
+        text,
+        firstComment: null,
+        scheduledAt: new Date("2026-12-15T10:00:00.000Z"),
+        createdAt: new Date("2026-12-14T09:00:00.000Z"),
+        status: "SCHEDULED",
+        revision: 1,
+        updatedAt: new Date("2026-12-14T10:00:00.000Z"),
+        media: [],
+        planning: { id: "entry-1", title: "First", format: "post" },
+        project: { name: "CMO", websiteUrl: "https://cmo.xyz" },
+        socialConnection: { subscriptionType: null },
+      },
+    ]);
+    const app = buildApp();
+    const queue = (await (await app.request("/queue")).json()) as {
+      data: { items: { textLength: number; textLimit: number | null }[] };
+    };
+    expect(queue.data.items[0]).toMatchObject({
+      textLength: 285,
+      textLimit: 280,
+    });
+
+    socialPostFindUniqueMock.mockResolvedValueOnce({
+      id: POST_1_ID,
+      provider: "x",
+      status: "SCHEDULED",
+      revision: 1,
+      planning: null,
+      marketingStrategyId: null,
+      socialConnection: { subscriptionType: null },
+    });
+    const rewrite = await app.request(`/${POST_1_ID}/rewrite`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    });
+    expect(rewrite.status).toBe(400);
+    expect(JSON.stringify(await rewrite.json())).toContain(
+      "it is 285 as X counts them (each link counts 23",
+    );
+  });
+
   it("paginates pending queue items with cursor/nextCursor and exposes firstComment", async () => {
     const post1CreatedAt = new Date("2026-12-14T09:00:00.000Z");
     const post1ScheduledAt = new Date("2026-12-15T10:00:00.000Z");

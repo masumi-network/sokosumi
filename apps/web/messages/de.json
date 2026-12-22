@@ -9234,6 +9234,8 @@
         "mediaAlt": "Medienvorschau {index}",
         "rewriteLabel": "Beitragstext umschreiben",
         "charCount": "{count} Zeichen",
+        "textCount": "{count} von {limit} Zeichen, so wie das Netzwerk zählt",
+        "textLimit": "Höchstens {limit} Zeichen, so wie das Netzwerk zählt. Auf X zählt jeder Link 23.",
         "cancel": "Abbrechen",
         "saveAndApprove": "Speichern & freigeben",
         "regeneratePrompt": "Was soll Cuso neu erstellen?",

@@ -2967,6 +2967,19 @@ export const AdminCmoReviewQueueItemSchema = {
         text: {
             type: 'string'
         },
+        textLength: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Length of text as the network counts it: on X weighted characters with each link counted as 23, the count Core enforces on rewrite. Use this instead of counting yourself.'
+        },
+        textLimit: {
+            type: [
+                'integer',
+                'null'
+            ],
+            exclusiveMinimum: 0,
+            description: 'Most characters the post\'s account allows (X: 280, or 25,000 with Premium); null for an unknown network.'
+        },
         firstComment: {
             type: [
                 'string',
@@ -3010,6 +3023,8 @@ export const AdminCmoReviewQueueItemSchema = {
         'title',
         'pillar',
         'text',
+        'textLength',
+        'textLimit',
         'firstComment',
         'scheduledAt',
         'status',

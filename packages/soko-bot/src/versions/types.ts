@@ -74,7 +74,7 @@ export interface SokoBotVersion {
    * and chunk copywriting across all channels, for example
    * `deepseek/deepseek-v4.1-flash`), keeping owner chat, strategy, and
    * month-review rewrite turns on `strongModel`. Takes precedence over
-   * `strongPostWriter` inside `write_month_pieces` when set.
+   * `strongPostWriter` inside `write_month_pieces` when set. The polish pass after those chunks runs on it too.
    */
   postWriterModel?: string;
   /** Use strongModel once for eligible X and LinkedIn drafts, Instagram carousels and original vertical shorts. */
@@ -257,6 +257,13 @@ export interface SokoBotVersion {
    * detection and daily ad-spend / CPC spike alerts in `cmo-daily-run`.
    */
   dailySignals?: true;
+  /**
+   * CMO only (`cmo-v45+`): Core checks each written post for the faults a
+   * human reviewer found on live posts (a misspelled brand name, an opening
+   * the network cuts, leaked internal plans, unsourced claims, unexplained
+   * internal names, words that contradict the visual) and has Cuso fix them.
+   */
+  postFaultChecks?: true;
   /** Tool allowlist on top of the route ceiling; omit for all. */
   capabilities?: readonly SokoBotCapability[];
   /** AI Gateway regional inference pin; omit for global routing. */

@@ -645,9 +645,11 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
                       />
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-muted-foreground text-xs tabular-nums">
-                          {t("charCount", {
-                            count: formatter.number(rewriteText.length),
-                          })}
+                          {current.textLimit === null
+                            ? null
+                            : t("textLimit", {
+                                limit: formatter.number(current.textLimit),
+                              })}
                         </span>
                         <div className="flex items-center gap-2">
                           <Button
@@ -676,8 +678,20 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
                       </div>
                     </div>
                   ) : (
-                    <div className="bg-muted rounded-lg p-4 text-sm leading-relaxed whitespace-pre-wrap">
-                      {current.text}
+                    <div className="space-y-1.5">
+                      <div className="bg-muted rounded-lg p-4 text-sm leading-relaxed whitespace-pre-wrap">
+                        {current.text}
+                      </div>
+                      <p className="text-muted-foreground text-xs tabular-nums">
+                        {current.textLimit === null
+                          ? t("charCount", {
+                              count: formatter.number(current.textLength),
+                            })
+                          : t("textCount", {
+                              count: formatter.number(current.textLength),
+                              limit: formatter.number(current.textLimit),
+                            })}
+                      </p>
                     </div>
                   )}
 

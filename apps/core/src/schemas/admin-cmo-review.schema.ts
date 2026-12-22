@@ -70,6 +70,15 @@ export const adminCmoReviewQueueItemSchema = z
     title: z.string(),
     pillar: z.string().nullable(),
     text: z.string(),
+    /** Core's own count, as the network counts (X: weighted, each link 23). */
+    textLength: z.number().int().min(0).openapi({
+      description:
+        "Length of text as the network counts it: on X weighted characters with each link counted as 23, the count Core enforces on rewrite. Use this instead of counting yourself.",
+    }),
+    textLimit: z.number().int().positive().nullable().openapi({
+      description:
+        "Most characters the post's account allows (X: 280, or 25,000 with Premium); null for an unknown network.",
+    }),
     firstComment: z.string().nullable(),
     scheduledAt: dateTimeSchema.nullable(),
     status: socialPostStatusSchema,

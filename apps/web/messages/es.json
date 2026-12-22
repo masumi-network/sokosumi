@@ -9234,6 +9234,8 @@
         "mediaAlt": "Vista previa multimedia {index}",
         "rewriteLabel": "Reescribir texto de la publicación",
         "charCount": "{count} caracteres",
+        "textCount": "{count} de {limit} caracteres, como los cuenta la red",
+        "textLimit": "Como máximo {limit} caracteres, como los cuenta la red. En X cada enlace cuenta 23.",
         "cancel": "Cancelar",
         "saveAndApprove": "Guardar y aprobar",
         "regeneratePrompt": "¿Qué debe rehacer Cuso?",

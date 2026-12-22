@@ -9,6 +9,7 @@ import {
   CMO_VARIED_PIECE_WRITING_GUIDE,
   type CmoCalendarEntry,
   cmoCalendarEntrySchema,
+  cmoChecksPostFaults,
   cmoGtmChannelTierGuidance,
   cmoGtmChannelTiers,
   cmoRevisedWritingSkills,
@@ -61,9 +62,12 @@ import {
 } from "@/lib/safe-error-fields";
 import {
   bareBulletOpenerProblem,
+  brandNameProblem,
+  cutOpeningProblem,
   offPlanPitchProblem,
   socialPostFormattingError,
   stackedCaveatsProblem,
+  templateLabelProblem,
   thirdPartyFirstPersonProblem,
   unlinkedCtaProblem,
 } from "@/lib/social-post-writing";
@@ -149,6 +153,7 @@ import {
   assignCmoPostFormats,
   type CmoHookOpener,
   type CmoPostFormatBlueprint,
+  cmoPlainLabelBlueprint,
   formatBlueprintDirective,
   memeLines,
   shortOpeningProblem,
@@ -224,6 +229,7 @@ import {
   CMO_POST_HUMANIZER_MODEL,
   humanizeCmoWrittenPieces,
 } from "./cmo-post-humanizer";
+import { selfCheckCmoWrittenPieces } from "./cmo-post-self-check";
 import { type RuntimeOperations } from "./operations";
 
 /**
@@ -583,6 +589,8 @@ function cmoWriterDraftPreflightProblems(input: {
   offerDestinations?: ReturnType<typeof cmoEditorialContext>["destinations"];
   brandWebsiteUrl?: string | null;
   angle?: string | null;
+  /** cmo-v45: the brand's own name, checked for misspellings, and the cut-opening check. */
+  faultChecks?: { brandName: string | null };
 }): string[] {
   const texts = [input.draft, input.firstComment, ...(input.threadTexts ?? [])];
   const normalizedProvider = input.provider.toLowerCase();
@@ -684,6 +692,20 @@ function cmoWriterDraftPreflightProblems(input: {
     angle: input.angle,
   });
   if (thirdPartyOur) problems.push(`Rewrite the post: it ${thirdPartyOur}.`);
+  if (input.faultChecks) {
+    const misspelled = texts
+      .map((text) => brandNameProblem(text ?? "", input.faultChecks!.brandName))
+      .find(Boolean);
+    if (misspelled) problems.push(`Rewrite the post: it ${misspelled}.`);
+    const cut = isSocialPostProvider(normalizedProvider)
+      ? cutOpeningProblem(normalizedProvider, input.draft, input.format)
+      : null;
+    if (cut) problems.push(`Rewrite the post: ${cut}.`);
+    const label = texts
+      .map((text) => templateLabelProblem(text ?? ""))
+      .find(Boolean);
+    if (label) problems.push(`Rewrite the post: it ${label}.`);
+  }
   return problems;
 }
 
@@ -1973,6 +1995,8 @@ export async function writeCmoMonthPieces(
     const botVersion = getSokoBotVersion(authorized.turn.versionId);
     const writerConfig = cmoWriterModelConfig(botVersion);
     const { modelId, reasoningEffort, chunkTimeoutMs } = writerConfig;
+    // The polish pass runs on the version's post writer (cmo-v45: GPT-6.2 Sol).
+    const polishModel = botVersion.postWriterModel ?? CMO_POST_HUMANIZER_MODEL;
     const turnPurpose = sokoBotTurnPurpose({
       clientTurnId: turn.clientTurnId,
       versionId: authorized.turn.versionId,
@@ -2159,10 +2183,15 @@ export async function writeCmoMonthPieces(
         : new Map();
     const formatForPiece = (
       piece: CmoPiece,
-    ): CmoPostFormatBlueprint | undefined =>
-      formatByEntryId.get(
-        readResult.pieceEntryIds?.get(piece.id) ?? piece.id,
-      ) ?? formatByEntryId.get(piece.id);
+    ): CmoPostFormatBlueprint | undefined => {
+      const blueprint =
+        formatByEntryId.get(
+          readResult.pieceEntryIds?.get(piece.id) ?? piece.id,
+        ) ?? formatByEntryId.get(piece.id);
+      return blueprint && cmoChecksPostFaults(botVersion)
+        ? cmoPlainLabelBlueprint(blueprint)
+        : blueprint;
+    };
     const hookOpenerForPiece = (piece: CmoPiece): CmoHookOpener | undefined =>
       editorialSocialV38
         ? undefined
@@ -3246,6 +3275,9 @@ export async function writeCmoMonthPieces(
                   : undefined,
                 brandWebsiteUrl: cuso.websiteUrl ?? null,
                 angle: piece.angle ?? null,
+                ...(cmoChecksPostFaults(botVersion)
+                  ? { faultChecks: { brandName: brand.businessName } }
+                  : {}),
               });
               const repeated = weeklyCopyProblem(
                 { ...piece, draft },
@@ -3416,6 +3448,34 @@ export async function writeCmoMonthPieces(
         harnessVideoIds.add(piece.id);
       }
     }
+    const selfChecks = cmoChecksPostFaults(botVersion);
+    const selfCheckChunk = async (
+      chunk: readonly CmoPiece[],
+      results: readonly WrittenPiece[],
+    ): Promise<WrittenPiece[]> => {
+      if (!selfChecks || results.length === 0) return [...results];
+      const checked = await selfCheckCmoWrittenPieces({
+        pieces: results,
+        contexts: chunk.map((piece) => ({
+          id: piece.id,
+          channel: piece.channel,
+          format: piece.format,
+          title: piece.title,
+          brief: piece.brief,
+          claim: piece.claim,
+          visual: results.find((result) => result.id === piece.id)?.visual,
+        })),
+        sources: system,
+        chunkSources: brandBrainContextOf(chunk),
+        model: polishModel,
+        request: modelRequestFor(polishModel),
+        deadline,
+        turnId: input.turnId,
+        onCall: (call) =>
+          chargeWriterCall(input, polishModel, call as never, "low"),
+      });
+      return checked.pieces;
+    };
     const humanizeChunk = async (
       chunk: readonly CmoPiece[],
       results: readonly WrittenPiece[],
@@ -3504,16 +3564,12 @@ export async function writeCmoMonthPieces(
         businessName: cuso.businessName,
         voice: brain?.voice?.tone,
         ...(editorialSocialV38 ? { editorialSocialV38: true } : {}),
-        request: modelRequestFor(CMO_POST_HUMANIZER_MODEL),
+        model: polishModel,
+        request: modelRequestFor(polishModel),
         deadline,
         turnId: input.turnId,
         onCall: (call) =>
-          chargeWriterCall(
-            input,
-            CMO_POST_HUMANIZER_MODEL,
-            call as never,
-            "low",
-          ),
+          chargeWriterCall(input, polishModel, call as never, "low"),
       });
       return humanized.pieces;
     };
@@ -3577,6 +3633,7 @@ export async function writeCmoMonthPieces(
           .then((results) =>
             singlePass ? groundChunk(results) : humanizeChunk(chunk, results),
           )
+          .then((results) => selfCheckChunk(chunk, results))
           .catch(chunkFailed(input.turnId, recordChunkFailure))
           .then((results) => saveInTurn(results, chunkIds));
       }),
@@ -3642,6 +3699,7 @@ export async function writeCmoMonthPieces(
             },
           )
             .then((results) => humanizeChunk(chunk, results))
+            .then((results) => selfCheckChunk(chunk, results))
             .catch(chunkFailed(input.turnId, recordChunkFailure))
             .then((results) => saveInTurn(results, chunkIds));
         }),
