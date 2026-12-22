@@ -97,6 +97,10 @@ export interface AuditCaptureView {
   shownWidth: number;
   shownHeight: number;
   cutTop: number;
+  /** False when its object-position could not be placed (calc() and the like). */
+  exact?: boolean;
+  /** A close-up the layout marked with `data-crop="detail"`. */
+  detail?: boolean;
   visible: AuditRect;
   frame: AuditRect | null;
 }
@@ -217,20 +221,32 @@ export async function bottomBandUniformShare(png: Uint8Array): Promise<number> {
   return Math.max(...counts.values()) / pixels;
 }
 
-/** Why a placed capture is cut, or null when all of it shows. */
-export function captureCutProblem(view: AuditCaptureView): string | null {
+/**
+ * Why a placed capture is cut, or null when all of it shows, it is a marked
+ * close-up, or its position could not be measured. A long page shown from
+ * below its top only warns: a phone screen anchors it with object-position:top.
+ */
+export function captureCutProblem(
+  view: AuditCaptureView,
+): { message: string; blocking: boolean } | null {
+  if (view.detail || view.exact === false) return null;
   const long = view.naturalHeight > view.naturalWidth * LONG_CAPTURE_RATIO;
+  const sides = view.shownWidth < CAPTURE_MIN_SHOWN;
+  const top = view.cutTop > 1 - CAPTURE_MIN_SHOWN;
+  const height = top || (!long && view.shownHeight < CAPTURE_MIN_SHOWN);
+  if (!sides && !height) return null;
   const cut = [
-    view.shownWidth < CAPTURE_MIN_SHOWN
-      ? `${Math.round(view.shownWidth * 100)}% of its width`
-      : null,
-    view.cutTop > 1 - CAPTURE_MIN_SHOWN ||
-    (!long && view.shownHeight < CAPTURE_MIN_SHOWN)
-      ? `${Math.round(view.shownHeight * 100)}% of its height`
-      : null,
+    sides ? `${Math.round(view.shownWidth * 100)}% of its width` : null,
+    height ? `${Math.round(view.shownHeight * 100)}% of its height` : null,
   ].filter(Boolean);
-  if (cut.length === 0) return null;
-  return `asset:${view.name} is cut off: only ${cut.join(" and ")} shows. Show the whole capture at its own aspect ratio (width:100%; height:auto; no object-fit:cover, zoom or negative margins). If its words are too small to read at the frame's full width, choose a layout without it.`;
+  const fix =
+    long && !sides
+      ? "Anchor the phone page at its top with object-position:top."
+      : 'Show the whole capture at its own aspect ratio (width:100%; height:auto; no object-fit:cover, zoom or negative margins), or mark a deliberate close-up with data-crop="detail". If its words are too small to read at the frame\'s full width, choose a layout without it.';
+  return {
+    message: `asset:${view.name} is cut off: only ${cut.join(" and ")} shows. ${fix}`,
+    blocking: sides || !long,
+  };
 }
 
 /**
@@ -534,6 +550,46 @@ export function auditPieceCopy(input: {
   return findings;
 }
 
+/**
+ * The capture checks for one placed capture. They fail open: a measure that
+ * throws gives no finding, and a cut capture only warns on the last render,
+ * so a measuring mistake never costs the piece.
+ */
+async function captureFindings(
+  png: Uint8Array,
+  view: AuditCaptureView,
+  lastRender: boolean,
+): Promise<MechanicalFinding[]> {
+  try {
+    const findings: MechanicalFinding[] = [];
+    const cut = captureCutProblem(view);
+    if (cut) {
+      findings.push({
+        code: "capture_cut",
+        severity: cut.blocking && !lastRender ? "p0" : "warn",
+        message: cut.message,
+      });
+    }
+    const band = await captureFrameBand(png, view);
+    if (
+      band >=
+      Math.max(
+        CAPTURE_FRAME_BAND_MIN_PX,
+        view.visible.height * CAPTURE_FRAME_BAND_SHARE,
+      )
+    ) {
+      findings.push({
+        code: "capture_frame_band",
+        severity: "warn",
+        message: `asset:${view.name} sits in a box with a ${band}px empty band beside it. Size the box to the capture (height:auto) or give the space to the headline.`,
+      });
+    }
+    return findings;
+  } catch {
+    return [];
+  }
+}
+
 /** Pixel and DOM checks on one rendered frame, read against its copy. */
 export async function auditRenderedFrame(input: {
   png: Uint8Array;
@@ -541,6 +597,8 @@ export async function auditRenderedFrame(input: {
   copy: PieceCopy | null;
   verifiedFacts: readonly string[];
   requireLogo?: boolean;
+  /** No render is left after this one: a cut capture only warns. */
+  lastRender?: boolean;
   slide?: number;
 }): Promise<MechanicalFinding[]> {
   const { dom, copy } = input;
@@ -583,30 +641,12 @@ export async function auditRenderedFrame(input: {
     }
   }
   for (const view of dom.captures ?? []) {
-    const cut = captureCutProblem(view);
-    if (cut) {
-      findings.push({
-        ...at,
-        code: "capture_cut",
-        severity: "p0",
-        message: cut,
-      });
-    }
-    const band = await captureFrameBand(input.png, view);
-    if (
-      band >=
-      Math.max(
-        CAPTURE_FRAME_BAND_MIN_PX,
-        view.visible.height * CAPTURE_FRAME_BAND_SHARE,
-      )
-    ) {
-      findings.push({
-        ...at,
-        code: "capture_frame_band",
-        severity: "p0",
-        message: `asset:${view.name} sits in a box with a ${band}px empty band beside it. Size the box to the capture (height:auto) or give the space to the headline.`,
-      });
-    }
+    const found = await captureFindings(
+      input.png,
+      view,
+      input.lastRender === true,
+    );
+    findings.push(...found.map((finding) => ({ ...at, ...finding })));
   }
   const scale = MOBILE_PREVIEW_WIDTH / dom.width;
   const small = dom.textSizes.filter(({ text, px }) => {

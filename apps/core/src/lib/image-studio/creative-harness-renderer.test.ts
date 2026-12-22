@@ -377,6 +377,8 @@ describe("creative-harness-renderer", () => {
         files.find((file) => file.path === "/tmp/render.mjs")?.content,
       );
       expect(script).toContain("function captureViews()");
+      // A capture measure that throws leaves the captures unchecked.
+      expect(script).toMatch(/captureViews[\s\S]*\.catch\(\(\) => \[\]\)/);
       const scriptPath = path.join(tmpdir(), `render-${randomUUID()}.mjs`);
       await writeFile(scriptPath, script);
       const check = spawnSync(process.execPath, ["--check", scriptPath]);

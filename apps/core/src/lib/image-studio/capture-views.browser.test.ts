@@ -6,10 +6,7 @@ import {
   CAPTURE_VIEWS_FN,
   type CreativeCaptureView,
 } from "./creative-harness-renderer";
-import {
-  auditRenderedFrame,
-  type MechanicalFinding,
-} from "./creative-mechanical-audit";
+import { auditRenderedFrame } from "./creative-mechanical-audit";
 import { buildSiteCaptureBeatHtml } from "./short-video-harness-renderer";
 
 /** A Chrome on this machine: GitHub's Ubuntu runners have one. */
@@ -24,20 +21,32 @@ const CAPTURE = { width: 1440, height: 640 };
 
 let browser: Browser | undefined;
 let captureUri = "";
+let phoneUri = "";
+
+async function pngUri(width: number, height: number): Promise<string> {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="#ffffff"/><rect x="${width * 0.1}" y="${height * 0.3}" width="${width * 0.36}" height="${height * 0.09}" fill="#111827"/><rect x="${width * 0.6}" y="${height * 0.12}" width="${width * 0.26}" height="${height * 0.75}" fill="#c9c4bc"/></svg>`;
+  const png = await sharp(Buffer.from(svg)).png().toBuffer();
+  return `data:image/png;base64,${png.toString("base64")}`;
+}
 
 async function draw(
   html: string,
   width: number,
   height: number,
-): Promise<{ views: CreativeCaptureView[]; findings: MechanicalFinding[] }> {
+): Promise<{ views: CreativeCaptureView[]; findings: string[] }> {
   const page = await browser!.newPage();
   try {
     await page.setViewport({ width, height, deviceScaleFactor: 1 });
     await page.setContent(
-      `<!DOCTYPE html><style>*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden}</style>${html.replaceAll(
-        'src="asset:site-1.png"',
-        `data-creative-asset="site-1.png" src="${captureUri}"`,
-      )}`,
+      `<!DOCTYPE html><style>*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden}</style>${html
+        .replaceAll(
+          'src="asset:site-1.png"',
+          `data-creative-asset="site-1.png" src="${captureUri}"`,
+        )
+        .replaceAll(
+          'src="asset:mobile-site-1.png"',
+          `data-creative-asset="mobile-site-1.png" src="${phoneUri}"`,
+        )}`,
       { waitUntil: "load" },
     );
     const views = (await page.evaluate(
@@ -60,9 +69,9 @@ async function draw(
     });
     return {
       views,
-      findings: findings.filter((finding) =>
-        finding.code.startsWith("capture_"),
-      ),
+      findings: findings
+        .filter((finding) => finding.code.startsWith("capture_"))
+        .map((finding) => `${finding.code}:${finding.severity}`),
     };
   } finally {
     await page.close();
@@ -76,9 +85,8 @@ describe.runIf(Boolean(CHROME))("site captures drawn by Chromium", () => {
       headless: true,
       timeout: 60_000,
     });
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${CAPTURE.width}" height="${CAPTURE.height}"><rect width="100%" height="100%" fill="#ffffff"/><rect x="140" y="200" width="520" height="60" fill="#111827"/><rect x="860" y="80" width="380" height="480" fill="#c9c4bc"/></svg>`;
-    const png = await sharp(Buffer.from(svg)).png().toBuffer();
-    captureUri = `data:image/png;base64,${png.toString("base64")}`;
+    captureUri = await pngUri(CAPTURE.width, CAPTURE.height);
+    phoneUri = await pngUri(390, 1600);
   }, 120_000);
 
   afterAll(async () => {
@@ -107,7 +115,7 @@ describe.runIf(Boolean(CHROME))("site captures drawn by Chromium", () => {
 
   // Odrivyn's still, Dec 2026: the capture zoomed in a short window, cut on
   // the left, above an empty dark band in a box sized for a taller picture.
-  it("flags a zoomed, cut capture above an empty band", async () => {
+  it("blocks a zoomed capture cut on the left", async () => {
     const { findings } = await draw(
       `<div style="width:1080px;height:1350px;background:#fff;padding-top:477px">
         <div style="height:673px;background:#151A22;position:relative">
@@ -118,19 +126,26 @@ describe.runIf(Boolean(CHROME))("site captures drawn by Chromium", () => {
       1080,
       1350,
     );
-    expect(findings.map((finding) => finding.code)).toEqual([
-      "capture_cut",
-      "capture_frame_band",
-    ]);
+    expect(findings).toEqual(["capture_cut:p0"]);
   });
 
-  it("flags object-fit cover in a box of another shape", async () => {
+  // The reel card before this fix: object-fit cover in a 780x740 box.
+  it("blocks object-fit cover in a box of another shape", async () => {
     const { findings } = await draw(
       `<div style="padding:200px 120px"><img src="asset:site-1.png" style="display:block;width:780px;height:740px;object-fit:cover;object-position:top center" alt=""></div>`,
       1080,
       1920,
     );
-    expect(findings.map((finding) => finding.code)).toEqual(["capture_cut"]);
+    expect(findings).toEqual(["capture_cut:p0"]);
+  });
+
+  it("warns on an edged bezel sized for a taller picture", async () => {
+    const { findings } = await draw(
+      `<div style="padding:200px 120px"><div style="height:900px;background:#141822;border:2px solid #3a3f4b"><img src="asset:site-1.png" style="display:block;width:100%;height:auto" alt=""></div></div>`,
+      1080,
+      1920,
+    );
+    expect(findings).toEqual(["capture_frame_band:warn"]);
   });
 
   it("passes a whole capture in a bezel that hugs it", async () => {
@@ -140,5 +155,44 @@ describe.runIf(Boolean(CHROME))("site captures drawn by Chromium", () => {
       1350,
     );
     expect(findings).toEqual([]);
+  });
+
+  it("passes a tinted split panel and a coloured section with a distant footer", async () => {
+    const split = await draw(
+      `<div style="display:flex;height:1350px"><div style="width:540px;padding:80px 50px;background:#1e1b4b;color:#fff;font-size:60px">Check the source before you reply</div><div style="width:540px;background:#fde68a;padding:420px 30px 0"><img src="asset:site-1.png" style="display:block;width:100%;height:auto" alt=""></div></div>`,
+      1080,
+      1350,
+    );
+    const section = await draw(
+      `<div style="height:1350px;padding-top:200px"><div style="height:1100px;background:#eef2ff;padding:40px"><img src="asset:site-1.png" style="display:block;width:100%;height:auto" alt=""></div></div>`,
+      1080,
+      1350,
+    );
+    expect(split.findings).toEqual([]);
+    expect(section.findings).toEqual([]);
+  });
+
+  it("passes a phone page anchored at the top of a phone screen, and only warns when centred", async () => {
+    const screen = (position: string) =>
+      `<div style="padding:200px 340px"><div style="width:400px;height:820px;border-radius:48px;overflow:hidden;border:10px solid #111"><img src="asset:mobile-site-1.png" style="display:block;width:100%;height:100%;object-fit:cover;object-position:${position}" alt=""></div></div>`;
+    expect((await draw(screen("top"), 1080, 1350)).findings).toEqual([]);
+    expect((await draw(screen("center"), 1080, 1350)).findings).toEqual([
+      "capture_cut:warn",
+    ]);
+  });
+
+  it("does not judge a calc() position or a marked close-up", async () => {
+    const calc = await draw(
+      `<img src="asset:site-1.png" style="display:block;width:780px;height:740px;object-fit:cover;object-position:calc(50% + 20px) 0%" alt="">`,
+      1080,
+      1350,
+    );
+    const detail = await draw(
+      `<div style="width:600px;height:400px;overflow:hidden"><img src="asset:site-1.png" data-crop="detail" style="display:block;width:2000px" alt=""></div>`,
+      1080,
+      1350,
+    );
+    expect(calc.findings).toEqual([]);
+    expect(detail.findings).toEqual([]);
   });
 });
