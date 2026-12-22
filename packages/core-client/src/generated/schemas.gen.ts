@@ -8834,10 +8834,6 @@ export const AdminMailboxCheckSchema = {
         isReserved: {
             type: 'boolean'
         },
-        memberCanOpen: {
-            type: 'boolean',
-            description: 'False while Mailboxes are not switched on for the member.'
-        },
         confirmation: {
             type: 'string',
             description: 'Connects exactly what this check found.'
@@ -8852,7 +8848,6 @@ export const AdminMailboxCheckSchema = {
         'memberEmail',
         'hasHistory',
         'isReserved',
-        'memberCanOpen',
         'confirmation'
     ]
 } as const;
@@ -30880,7 +30875,7 @@ export const MailboxAvailabilitySchema = {
     properties: {
         enabled: {
             type: 'boolean',
-            description: 'The caller may use Mailboxes in the active Workspace.'
+            description: 'The caller reads or manages a Mailbox in the active Workspace.'
         },
         canManage: {
             type: 'boolean',
@@ -31139,10 +31134,6 @@ export const MailboxMemberSchema = {
                 'read',
                 'reply'
             ]
-        },
-        gateOpen: {
-            type: 'boolean',
-            description: 'This person\'s roster entry counts. While false they read the Mailbox only while it is shared with everyone.'
         }
     },
     required: [
@@ -31150,8 +31141,7 @@ export const MailboxMemberSchema = {
         'name',
         'email',
         'image',
-        'access',
-        'gateOpen'
+        'access'
     ]
 } as const;
 

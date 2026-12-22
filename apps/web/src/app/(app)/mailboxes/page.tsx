@@ -35,63 +35,57 @@ export default async function MailboxesPage() {
   return (
     <>
       <h1 className="text-2xl font-light tracking-tight">{t("title")}</h1>
-      {list.mailboxes.length === 0 ? (
-        <p className="text-muted-foreground text-sm">{t("empty")}</p>
-      ) : (
-        <ul className={cn(HOLDER_CLASS, "flex flex-col gap-2")}>
-          {list.mailboxes.map((mailbox) => {
-            const body = (
-              <>
-                <span className="min-w-0 truncate font-medium">
-                  {mailbox.displayName}
-                </span>
-                <span className="text-muted-foreground min-w-0 truncate text-sm">
-                  {mailbox.address}
-                </span>
-                <span className="text-muted-foreground text-xs">
-                  {mailbox.access
-                    ? t(`access.${mailbox.access}`)
-                    : t("noAccess")}
-                </span>
-              </>
-            );
-            return (
-              <li
-                key={mailbox.id}
-                className={cn(HOLDER_ITEM_CLASS, "flex items-center")}
-              >
-                {mailbox.access ? (
+      <ul className={cn(HOLDER_CLASS, "flex flex-col gap-2")}>
+        {list.mailboxes.map((mailbox) => {
+          const body = (
+            <>
+              <span className="min-w-0 truncate font-medium">
+                {mailbox.displayName}
+              </span>
+              <span className="text-muted-foreground min-w-0 truncate text-sm">
+                {mailbox.address}
+              </span>
+              <span className="text-muted-foreground text-xs">
+                {mailbox.access ? t(`access.${mailbox.access}`) : t("noAccess")}
+              </span>
+            </>
+          );
+          return (
+            <li
+              key={mailbox.id}
+              className={cn(HOLDER_ITEM_CLASS, "flex items-center")}
+            >
+              {mailbox.access ? (
+                <Link
+                  href={`/mailboxes/${mailbox.id}`}
+                  className={cn(
+                    HOLDER_ITEM_HOVER_CLASS,
+                    "flex min-w-0 flex-1 flex-col gap-0.5 rounded-lg p-4",
+                  )}
+                >
+                  {body}
+                </Link>
+              ) : (
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5 p-4">
+                  {body}
+                </div>
+              )}
+              {canManage ? (
+                <Button asChild variant="ghost" size="sm" className="mx-2">
                   <Link
-                    href={`/mailboxes/${mailbox.id}`}
-                    className={cn(
-                      HOLDER_ITEM_HOVER_CLASS,
-                      "flex min-w-0 flex-1 flex-col gap-0.5 rounded-lg p-4",
-                    )}
+                    href={`/mailboxes/${mailbox.id}/members`}
+                    aria-label={t("manageMembersOf", {
+                      name: mailbox.displayName,
+                    })}
                   >
-                    {body}
+                    {t("manageMembers")}
                   </Link>
-                ) : (
-                  <div className="flex min-w-0 flex-1 flex-col gap-0.5 p-4">
-                    {body}
-                  </div>
-                )}
-                {canManage ? (
-                  <Button asChild variant="ghost" size="sm" className="mx-2">
-                    <Link
-                      href={`/mailboxes/${mailbox.id}/members`}
-                      aria-label={t("manageMembersOf", {
-                        name: mailbox.displayName,
-                      })}
-                    >
-                      {t("manageMembers")}
-                    </Link>
-                  </Button>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
-      )}
+                </Button>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
     </>
   );
 }

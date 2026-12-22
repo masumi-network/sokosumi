@@ -12,7 +12,7 @@ const route = createRoute({
   path: "/availability",
   tags: ["Mailboxes"],
   description:
-    "Whether the caller may use shared Mailboxes in the active Workspace (ADR 0098). Only a browser session that impersonates nobody, with a verified email, in an Organization workspace it is a member of, gets enabled: true, and only when the email is on MAILBOX_ALLOWLIST or a Mailbox there is shared with everyone; everything else, other credentials included, gets enabled: false. Database-only.",
+    "Whether the caller reads or manages a shared Mailbox in the active Workspace (ADR 0098). Only a browser session that impersonates nobody, with a verified email, in an Organization workspace it is a member of, gets enabled: true, and only when they are on the roster of a Mailbox there, one is shared with everyone, or they are an owner or admin and there is one to manage; everything else, other credentials included, gets enabled: false. Database-only.",
   responses: {
     200: jsonSuccessResponse(mailboxAvailabilitySchema, "Availability"),
     401: jsonErrorResponse("Unauthorized"),

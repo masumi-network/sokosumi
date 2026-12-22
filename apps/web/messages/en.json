@@ -9510,7 +9510,7 @@
         "connectTitle": "Connect inbox",
         "description": "Connect Resend inboxes to organizations as shared mailboxes, or disconnect them.",
         "backToAdmin": "Back to admin",
-        "off": "Mailboxes are turned off, or not switched on for your account, so no inbox can be connected.",
+        "off": "Mailboxes are turned off, or your email is not verified, so no inbox can be connected.",
         "unavailable": "The inboxes could not be loaded. Reload the page to try again.",
         "empty": "Every inbox on the mailbox domain is already connected.",
         "Form": {
@@ -9541,7 +9541,6 @@
           "member": "First member",
           "access": "Access",
           "historyWarning": "The mailbox will show mail the inbox already holds.",
-          "memberWarning": "Mailboxes are not switched on for the first member, so they cannot open it yet.",
           "reservedWarning": "This is a reserved address.",
           "cancel": "Cancel",
           "submit": "Connect inbox",
@@ -18719,7 +18718,6 @@
     },
     "Mailboxes": {
       "title": "Mailboxes",
-      "empty": "You are not on any Mailbox roster in this workspace.",
       "noAccess": "Not on the roster",
       "access": {
         "read": "Read",
@@ -18767,7 +18765,6 @@
         "submit": "{count, plural, =0 {Add} one {Add # person} other {Add # people}}",
         "added": "{count, plural, one {Added # person.} other {Added # people.}}",
         "addFailed": "Not added: {names}. Check that they have verified their email, then try again.",
-        "gateClosed": "Can't see this Mailbox yet: Mailboxes aren't switched on for this person. Ask Sokosumi to switch them on.",
         "remove": "Remove {name}",
         "removed": "{name} can no longer read this Mailbox.",
         "error": "That didn't work. Try again."

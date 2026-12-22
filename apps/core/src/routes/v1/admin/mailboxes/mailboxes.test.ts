@@ -10,7 +10,6 @@ import mailboxesRouter from "./index";
 const mocks = vi.hoisted(() => ({
   env: {} as {
     BETTER_AUTH_SECRET: string;
-    MAILBOX_ALLOWLIST: string[];
     MAILBOX_DOMAIN?: string;
   },
   auth: {} as unknown,
@@ -67,7 +66,6 @@ const ADMIN = {
 /** The admin's row, as the database holds it now. */
 const LIVE_ADMIN = {
   role: "admin",
-  email: "staff@example.com",
   emailVerified: true,
   banned: false,
   banExpires: null,
@@ -96,7 +94,6 @@ app.route("/", mailboxesRouter);
 
 const ENV = {
   BETTER_AUTH_SECRET: "test-secret",
-  MAILBOX_ALLOWLIST: ["@example.com"],
   MAILBOX_DOMAIN: "cmo.test",
 };
 
@@ -172,11 +169,8 @@ describe("admin Mailbox routes", () => {
     expectNothingRan();
   });
 
-  it.each([
-    ["no domain", { MAILBOX_DOMAIN: undefined }],
-    ["an empty allowlist", { MAILBOX_ALLOWLIST: [] }],
-  ])("answer 404 with %s, whatever the body", async (_case, fields) => {
-    mocks.env = { ...ENV, ...fields };
+  it("answer 404 without a domain, whatever the body", async () => {
+    mocks.env = { ...ENV, MAILBOX_DOMAIN: undefined };
     expect(await statuses()).toEqual(everyRoute(404));
     expectNothingRan();
   });
@@ -186,7 +180,6 @@ describe("admin Mailbox routes", () => {
     ["the admin is banned", { banned: true }, 401],
     ["the admin role is gone", { role: "user" }, 403],
     ["the email is unverified", { emailVerified: false }, 404],
-    ["the email left the allowlist", { email: "staff@other.test" }, 404],
   ])("refuse a cached admin session once %s", async (_case, fields, status) => {
     mocks.sessionFindFirst.mockResolvedValue(
       fields && { user: { ...LIVE_ADMIN, ...fields } },
@@ -217,7 +210,6 @@ describe("admin Mailbox routes", () => {
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(((await response.json()) as { data: unknown }).data).toEqual({
       ...PLAN,
-      memberCanOpen: true,
       confirmation: expect.any(String),
     });
     expect(mocks.plan.mock.calls[0]?.[0]).toEqual({
@@ -231,16 +223,6 @@ describe("admin Mailbox routes", () => {
       operatorUserId: "admin-1",
     });
     expect(mocks.register).not.toHaveBeenCalled();
-  });
-
-  it("says when the first member is not covered, without the allowlist", async () => {
-    mocks.plan.mockImplementation(async (input) => ({
-      ...planFor(input),
-      memberEmail: "ada@other.test",
-    }));
-    const text = await (await post("/check", BODY)).text();
-    expect(JSON.parse(text).data.memberCanOpen).toBe(false);
-    expect(text).not.toContain("@example.com");
   });
 
   it("answers a refusal as 422 with its message and kind", async () => {

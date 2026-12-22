@@ -23,10 +23,7 @@ import {
   setMailboxSharedWithEveryone,
 } from "./mailbox-roster.service";
 
-const gate = vi.hoisted(() => ({
-  MAILBOX_ALLOWLIST: ["@managers.test", "@listed.test"],
-  MAILBOX_DOMAIN: "cmo.test",
-}));
+const gate = vi.hoisted(() => ({ MAILBOX_DOMAIN: "cmo.test" }));
 vi.mock("@/config/env", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/config/env")>();
   return { ...actual, getEnv: () => ({ ...actual.getEnv(), ...gate }) };
@@ -59,7 +56,7 @@ async function rosterFixture() {
   const user = await prisma.user.create({
     data: {
       name: "Mailbox reader",
-      email: `mailbox-${suffix}@listed.test`,
+      email: `mailbox-${suffix}@example.test`,
       emailVerified: true,
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -127,15 +124,11 @@ async function reads(
   );
 }
 
-/** Off the allowlist and off every roster: only sharing could let them read. */
+/** A member off every roster: only sharing could let them read. */
 async function outsiderFixture() {
   const fixture = await managedFixture();
   await prisma.mailboxMember.deleteMany({
     where: { mailboxId: fixture.mailbox.id },
-  });
-  await prisma.user.update({
-    where: { id: fixture.user.id },
-    data: { email: `outsider-${randomUUID()}@example.test` },
   });
   return fixture;
 }
@@ -146,7 +139,7 @@ async function managedFixture() {
   const admin = await prisma.user.create({
     data: {
       name: "Mailbox admin",
-      email: `mailbox-admin-${randomUUID()}@managers.test`,
+      email: `mailbox-admin-${randomUUID()}@example.test`,
       emailVerified: true,
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -348,14 +341,6 @@ describe.skipIf(!enabled)("Mailboxes against PostgreSQL", () => {
         }),
     ],
     [
-      "email left the allowlist",
-      (tx, { userId }) =>
-        tx.user.update({
-          where: { id: userId },
-          data: { email: `moved-${randomUUID()}@example.test` },
-        }),
-    ],
-    [
       "role is member again",
       (tx, { userId, organizationId }) =>
         tx.member.updateMany({
@@ -442,16 +427,12 @@ describe.skipIf(!enabled)("Mailboxes against PostgreSQL", () => {
       },
     );
 
-    it.each([
-      ["allowlist was emptied", { MAILBOX_ALLOWLIST: [] }],
-      ["domain was unset", { MAILBOX_DOMAIN: "" }],
-    ])("gets 404 once the %s", async (_case, closed) => {
+    it("gets 404 once the domain was unset", async () => {
       const { user, mailbox, manager } = await managedFixture();
-      const open = { ...gate };
       onTestFinished(() => {
-        Object.assign(gate, open);
+        gate.MAILBOX_DOMAIN = "cmo.test";
       });
-      Object.assign(gate, closed);
+      gate.MAILBOX_DOMAIN = "";
       await expect(act(manager, mailbox.id, user.id)).rejects.toMatchObject({
         status: 404,
       });
@@ -543,11 +524,21 @@ describe.skipIf(!enabled)("Mailboxes against PostgreSQL", () => {
     expect(await reads(user.id, fixture)).toBe(false);
   });
 
-  it("a roster row does not stand in for the allowlist", async () => {
+  it("nobody without a Mailbox to read or manage is a caller at all", async () => {
     const fixture = await outsiderFixture();
-    const { user, mailbox, manager } = fixture;
-    await setMailboxMember(manager, mailbox.id, user.id, "reply");
-    expect(await reads(user.id, fixture)).toBe(false);
+    const { user, admin, mailbox } = fixture;
+    const stranger = await rosterFixture();
+    expect(await callerOf(user.id, fixture)).toBeNull();
+    expect(await callerOf(stranger.user.id, fixture)).toBeNull();
+    expect(await callerOf(admin.id, fixture)).toMatchObject({
+      canManage: true,
+      mailboxes: [{ id: mailbox.id, access: null }],
+    });
+    await prisma.mailbox.update({
+      where: { id: mailbox.id },
+      data: { state: "CLOSING" },
+    });
+    expect(await callerOf(admin.id, fixture)).toBeNull();
   });
 
   it("membership of another Organization opens nothing, shared or on the roster", async () => {
@@ -592,14 +583,19 @@ describe.skipIf(!enabled)("Mailboxes against PostgreSQL", () => {
     const fixture = await managedFixture();
     const { user, organization, mailbox, manager } = fixture;
     await removeMailboxMember(manager, mailbox.id, user.id);
+    // An owner is a caller without reading.
+    await prisma.member.updateMany({
+      where: { userId: user.id, organizationId: organization.id },
+      data: { role: "owner" },
+    });
     const caller = await callerOf(user.id, fixture);
-    if (!caller) throw new Error("The member is on the allowlist");
+    if (!caller) throw new Error("The owner manages Mailboxes");
     await prisma.member.deleteMany({
       where: { userId: user.id, organizationId: organization.id },
     });
     await setMailboxSharedWithEveryone(manager, mailbox.id, true);
     expect(findReadableMailbox(caller, mailbox.id)).toBeUndefined();
-    expect(listMailboxes(caller).mailboxes).toEqual([]);
+    expect(listMailboxes(caller).mailboxes).toMatchObject([{ access: null }]);
   });
 
   it("concurrent duplicate deliveries write one row and keep the checked verdict", async () => {

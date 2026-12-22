@@ -9441,7 +9441,7 @@
         "connectTitle": "Postfach verbinden",
         "description": "Resend-Postfächer als gemeinsame Postfächer mit Organisationen verbinden oder trennen.",
         "backToAdmin": "Zurück zur Administration",
-        "off": "Postfächer sind ausgeschaltet oder für dein Konto nicht freigeschaltet, daher kann keines verbunden werden.",
+        "off": "Postfächer sind ausgeschaltet oder deine E-Mail-Adresse ist nicht bestätigt, daher kann keines verbunden werden.",
         "unavailable": "Die Postfächer konnten nicht geladen werden. Lade die Seite neu, um es erneut zu versuchen.",
         "empty": "Alle Postfächer der Postfach-Domain sind bereits verbunden.",
         "Form": {
@@ -9472,7 +9472,6 @@
           "member": "Erstes Mitglied",
           "access": "Zugriff",
           "historyWarning": "Das Postfach zeigt auch E-Mails, die es bereits enthält.",
-          "memberWarning": "Postfächer sind für das erste Mitglied nicht freigeschaltet. Es kann das Postfach noch nicht öffnen.",
           "reservedWarning": "Dies ist eine reservierte Adresse.",
           "cancel": "Abbrechen",
           "submit": "Postfach verbinden",
@@ -18719,7 +18718,6 @@
     },
     "Mailboxes": {
       "title": "Postfächer",
-      "empty": "Du stehst in diesem Workspace auf keiner Postfach-Liste.",
       "noAccess": "Nicht auf der Liste",
       "access": {
         "read": "Lesen",
@@ -18767,7 +18765,6 @@
         "submit": "{count, plural, =0 {Hinzufügen} one {# Person hinzufügen} other {# Personen hinzufügen}}",
         "added": "{count, plural, one {# Person hinzugefügt.} other {# Personen hinzugefügt.}}",
         "addFailed": "Nicht hinzugefügt: {names}. Prüfe, ob sie ihre E-Mail-Adresse bestätigt haben, und versuche es noch einmal.",
-        "gateClosed": "Sieht dieses Postfach noch nicht: Postfächer sind für diese Person nicht freigeschaltet. Bitte Sokosumi um die Freischaltung.",
         "remove": "{name} entfernen",
         "removed": "{name} kann dieses Postfach nicht mehr lesen.",
         "error": "Das hat nicht geklappt. Versuche es noch einmal."

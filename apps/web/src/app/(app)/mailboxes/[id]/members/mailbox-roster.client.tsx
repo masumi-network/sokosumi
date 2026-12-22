@@ -261,9 +261,6 @@ function RosterRow({
           </Button>
         </div>
       </div>
-      {member.gateOpen ? null : (
-        <p className="text-muted-foreground text-xs">{t("gateClosed")}</p>
-      )}
     </li>
   );
 }

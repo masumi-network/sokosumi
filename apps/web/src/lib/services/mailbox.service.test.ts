@@ -35,8 +35,6 @@ describe("mailboxService", () => {
   });
 
   it.each([
-    ["a member with none", [], undefined, [], false],
-    ["a manager with none", [], 3, [], false],
     ["a manager who can open none", [listed("a", null)], 3, [], true],
     ["a member with one", [listed("a", "read")], undefined, ["a"], false],
     [

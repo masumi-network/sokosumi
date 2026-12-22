@@ -70,7 +70,6 @@ const PLAN = {
   memberEmail: "ada@example.com",
   hasHistory: true,
   isReserved: true,
-  memberCanOpen: true,
   confirmation: "signed",
 };
 const BODY = {
@@ -134,7 +133,6 @@ describe("ConnectInboxForm", () => {
       "The mailbox will show mail the inbox already holds.",
     ])
       expect(dialog).toHaveTextContent(text);
-    expect(dialog).not.toHaveTextContent("not switched on");
     expect(mocks.connect).not.toHaveBeenCalled();
 
     await user.click(
@@ -152,18 +150,6 @@ describe("ConnectInboxForm", () => {
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(),
     );
     expect(screen.getByLabelText("Reason")).toHaveValue("");
-  });
-
-  it("warns when Mailboxes are not switched on for the first member", async () => {
-    mocks.check.mockResolvedValue({
-      ok: true,
-      value: { ...PLAN, memberCanOpen: false },
-    });
-    const user = await fill();
-    await user.click(screen.getByRole("button", { name: "Check inbox" }));
-    expect(await screen.findByRole("alertdialog")).toHaveTextContent(
-      "Mailboxes are not switched on for the first member, so they cannot open it yet.",
-    );
   });
 
   it("connects nothing when the admin cancels", async () => {

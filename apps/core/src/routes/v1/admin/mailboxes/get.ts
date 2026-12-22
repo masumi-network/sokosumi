@@ -12,7 +12,7 @@ const route = createRoute({
   operationId: "listAdminMailboxes",
   tags: ["Admin"],
   description:
-    "Connected Mailboxes of every Organization, by address. Requires an interactive admin session that is not impersonating, read live; 404 while the Mailbox gate is closed or does not cover the admin.",
+    "Connected Mailboxes of every Organization, by address. Requires an interactive admin session that is not impersonating, read live; 404 while MAILBOX_DOMAIN is unset or the admin's email is unverified.",
   responses: {
     200: jsonSuccessResponse(adminMailboxListSchema, "Connected Mailboxes"),
     401: jsonErrorResponse("Unauthorized"),

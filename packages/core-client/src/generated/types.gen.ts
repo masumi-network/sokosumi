@@ -2057,10 +2057,6 @@ export type AdminMailboxCheck = {
     hasHistory: boolean;
     isReserved: boolean;
     /**
-     * False while Mailboxes are not switched on for the member.
-     */
-    memberCanOpen: boolean;
-    /**
      * Connects exactly what this check found.
      */
     confirmation: string;
@@ -8279,7 +8275,7 @@ export type ImageStudioRecentProjects = {
 
 export type MailboxAvailability = {
     /**
-     * The caller may use Mailboxes in the active Workspace.
+     * The caller reads or manages a Mailbox in the active Workspace.
      */
     enabled: boolean;
     /**
@@ -8366,10 +8362,6 @@ export type MailboxMember = {
     email: string;
     image: string | null;
     access: 'read' | 'reply';
-    /**
-     * This person's roster entry counts. While false they read the Mailbox only while it is shared with everyone.
-     */
-    gateOpen: boolean;
 };
 
 export type PutMailboxMember = {

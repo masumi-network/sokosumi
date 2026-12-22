@@ -1,26 +1,18 @@
 import type { Prisma } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 
-import { getEnv } from "@/config/env";
-import { emailMatchesAllowlist } from "@/helpers/email-allowlist";
 import { notFound, unprocessableEntity } from "@/helpers/error";
 import { retriedTransaction } from "@/lib/db/transaction";
 import { createCoreLogger } from "@/lib/evlog";
 import { type MailboxCaller, mayManageMailboxes } from "@/lib/mailbox/access";
-import {
-  MAILBOX_STATE,
-  type MailboxAccess,
-  mailboxGate,
-} from "@/lib/mailbox/config";
+import { MAILBOX_STATE, type MailboxAccess } from "@/lib/mailbox/config";
 
 const CONFLICT = "The Mailbox roster changed at the same time. Try again.";
 
 const memberSelect = {
   userId: true,
   access: true,
-  user: {
-    select: { name: true, email: true, emailVerified: true, image: true },
-  },
+  user: { select: { name: true, email: true, image: true } },
 } satisfies Prisma.MailboxMemberSelect;
 
 function toMember({
@@ -34,9 +26,6 @@ function toMember({
     email: user.email,
     image: user.image,
     access: access as MailboxAccess,
-    gateOpen:
-      user.emailVerified &&
-      emailMatchesAllowlist(user.email, mailboxGate(getEnv())?.allowlist ?? []),
   };
 }
 
@@ -58,10 +47,8 @@ async function lockRoster(
   // Spares everyone else the locks; the check that counts comes after them.
   if (!caller.canManage) throw notFound("Not Found");
   const userIds = [...new Set([caller.userId, userId])];
-  const users = await tx.$queryRaw<
-    { id: string; email: string; emailVerified: boolean }[]
-  >`
-    SELECT "id", "email", "emailVerified" FROM ${sharedTable("user")}
+  const users = await tx.$queryRaw<{ id: string; emailVerified: boolean }[]>`
+    SELECT "id", "emailVerified" FROM ${sharedTable("user")}
     WHERE "id" = ANY(${userIds}::text[])
     ORDER BY "id"
     FOR SHARE

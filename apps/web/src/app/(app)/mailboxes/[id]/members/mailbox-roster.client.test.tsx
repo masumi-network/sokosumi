@@ -28,7 +28,6 @@ const person = (userId: string, name: string) => ({
 const ANN: MailboxMember = {
   ...person("ann", "Ann"),
   access: "read",
-  gateOpen: true,
 };
 const PEOPLE = [
   person("ann", "Ann"),
@@ -95,16 +94,6 @@ describe("MailboxRoster", () => {
       ),
     );
     expect(mocks.toast.success).not.toHaveBeenCalled();
-  });
-
-  it("says who does not see the Mailbox yet, and only for them", () => {
-    renderRoster([
-      ANN,
-      { ...person("ben", "Ben"), access: "reply", gateOpen: false },
-    ]);
-    const [ann, ben] = screen.getAllByRole("listitem");
-    expect(ann).not.toHaveTextContent("Can't see this Mailbox yet");
-    expect(ben).toHaveTextContent("Can't see this Mailbox yet");
   });
 
   it("removes a person and keeps focus on the page", async () => {

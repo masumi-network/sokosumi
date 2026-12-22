@@ -581,7 +581,7 @@ export const setAdminUserPreprodAccess = <ThrowOnError extends boolean = false>(
 });
 
 /**
- * Resend inboxes on the Mailbox domain that no Mailbox uses yet, without Cuso's. Requires an interactive admin session that is not impersonating, read live; 404 while the Mailbox gate is closed or does not cover the admin. Waits on Resend.
+ * Resend inboxes on the Mailbox domain that no Mailbox uses yet, without Cuso's. Requires an interactive admin session that is not impersonating, read live; 404 while MAILBOX_DOMAIN is unset or the admin's email is unverified. Waits on Resend.
  */
 export const listAdminMailboxInboxes = <ThrowOnError extends boolean = false>(options?: Options<ListAdminMailboxInboxesData, ThrowOnError>): RequestResult<ListAdminMailboxInboxesResponses, ListAdminMailboxInboxesErrors, ThrowOnError> => (options?.client ?? client).get<ListAdminMailboxInboxesResponses, ListAdminMailboxInboxesErrors, ThrowOnError>({
     responseTransformer: listAdminMailboxInboxesResponseTransformer,
@@ -590,7 +590,7 @@ export const listAdminMailboxInboxes = <ThrowOnError extends boolean = false>(op
 });
 
 /**
- * Runs every check of connecting a Resend inbox to an Organization workspace and answers what would be connected; writes nothing. A refusal is 422; `mailbox_reserved_reason_required` and `mailbox_history_reason_required` name the reason that is missing. Requires an interactive admin session that is not impersonating, read live; 404 while the Mailbox gate is closed or does not cover the admin. Waits on Resend.
+ * Runs every check of connecting a Resend inbox to an Organization workspace and answers what would be connected; writes nothing. A refusal is 422; `mailbox_reserved_reason_required` and `mailbox_history_reason_required` name the reason that is missing. Requires an interactive admin session that is not impersonating, read live; 404 while MAILBOX_DOMAIN is unset or the admin's email is unverified. Waits on Resend.
  */
 export const checkAdminMailbox = <ThrowOnError extends boolean = false>(options: Options<CheckAdminMailboxData, ThrowOnError>): RequestResult<CheckAdminMailboxResponses, CheckAdminMailboxErrors, ThrowOnError> => (options.client ?? client).post<CheckAdminMailboxResponses, CheckAdminMailboxErrors, ThrowOnError>({
     responseTransformer: checkAdminMailboxResponseTransformer,
@@ -603,7 +603,7 @@ export const checkAdminMailbox = <ThrowOnError extends boolean = false>(options:
 });
 
 /**
- * Connected Mailboxes of every Organization, by address. Requires an interactive admin session that is not impersonating, read live; 404 while the Mailbox gate is closed or does not cover the admin.
+ * Connected Mailboxes of every Organization, by address. Requires an interactive admin session that is not impersonating, read live; 404 while MAILBOX_DOMAIN is unset or the admin's email is unverified.
  */
 export const listAdminMailboxes = <ThrowOnError extends boolean = false>(options?: Options<ListAdminMailboxesData, ThrowOnError>): RequestResult<ListAdminMailboxesResponses, ListAdminMailboxesErrors, ThrowOnError> => (options?.client ?? client).get<ListAdminMailboxesResponses, ListAdminMailboxesErrors, ThrowOnError>({
     responseTransformer: listAdminMailboxesResponseTransformer,
@@ -612,7 +612,7 @@ export const listAdminMailboxes = <ThrowOnError extends boolean = false>(options
 });
 
 /**
- * Connects a Resend inbox to an Organization workspace as a Mailbox with its first member, after the same checks as `/check`. Refuses with 422 when anything differs from the check that issued `confirmation`. Records the reasons and the acting admin. Requires an interactive admin session that is not impersonating, read live; 404 while the Mailbox gate is closed or does not cover the admin. Waits on Resend.
+ * Connects a Resend inbox to an Organization workspace as a Mailbox with its first member, after the same checks as `/check`. Refuses with 422 when anything differs from the check that issued `confirmation`. Records the reasons and the acting admin. Requires an interactive admin session that is not impersonating, read live; 404 while MAILBOX_DOMAIN is unset or the admin's email is unverified. Waits on Resend.
  */
 export const connectAdminMailbox = <ThrowOnError extends boolean = false>(options: Options<ConnectAdminMailboxData, ThrowOnError>): RequestResult<ConnectAdminMailboxResponses, ConnectAdminMailboxErrors, ThrowOnError> => (options.client ?? client).post<ConnectAdminMailboxResponses, ConnectAdminMailboxErrors, ThrowOnError>({
     responseTransformer: connectAdminMailboxResponseTransformer,
@@ -625,7 +625,7 @@ export const connectAdminMailbox = <ThrowOnError extends boolean = false>(option
 });
 
 /**
- * Disconnects a Mailbox from its Resend inbox: nobody reads it from the next request on, its roster is deleted, and the inbox may be connected again as a new Mailbox. Resend keeps the inbox and its mail. Records the reason and the acting admin. Requires an interactive admin session that is not impersonating, read live; 404 while the Mailbox gate is closed or does not cover the admin.
+ * Disconnects a Mailbox from its Resend inbox: nobody reads it from the next request on, its roster is deleted, and the inbox may be connected again as a new Mailbox. Resend keeps the inbox and its mail. Records the reason and the acting admin. Requires an interactive admin session that is not impersonating, read live; 404 while MAILBOX_DOMAIN is unset or the admin's email is unverified.
  */
 export const disconnectAdminMailbox = <ThrowOnError extends boolean = false>(options: Options<DisconnectAdminMailboxData, ThrowOnError>): RequestResult<DisconnectAdminMailboxResponses, DisconnectAdminMailboxErrors, ThrowOnError> => (options.client ?? client).post<DisconnectAdminMailboxResponses, DisconnectAdminMailboxErrors, ThrowOnError>({
     url: '/admin/mailboxes/{id}/disconnect',
@@ -3839,7 +3839,7 @@ export const getImageStudioRecentProjects = <ThrowOnError extends boolean = fals
 });
 
 /**
- * Whether the caller may use shared Mailboxes in the active Workspace (ADR 0098). Only a browser session that impersonates nobody, with a verified email, in an Organization workspace it is a member of, gets enabled: true, and only when the email is on MAILBOX_ALLOWLIST or a Mailbox there is shared with everyone; everything else, other credentials included, gets enabled: false. Database-only.
+ * Whether the caller reads or manages a shared Mailbox in the active Workspace (ADR 0098). Only a browser session that impersonates nobody, with a verified email, in an Organization workspace it is a member of, gets enabled: true, and only when they are on the roster of a Mailbox there, one is shared with everyone, or they are an owner or admin and there is one to manage; everything else, other credentials included, gets enabled: false. Database-only.
  */
 export const getMailboxesAvailability = <ThrowOnError extends boolean = false>(options?: Options<GetMailboxesAvailabilityData, ThrowOnError>): RequestResult<GetMailboxesAvailabilityResponses, GetMailboxesAvailabilityErrors, ThrowOnError> => (options?.client ?? client).get<GetMailboxesAvailabilityResponses, GetMailboxesAvailabilityErrors, ThrowOnError>({
     responseTransformer: getMailboxesAvailabilityResponseTransformer,
@@ -3848,7 +3848,7 @@ export const getMailboxesAvailability = <ThrowOnError extends boolean = false>(o
 });
 
 /**
- * The live Mailboxes of the active Workspace the caller reads, with their level. Owners and admins also see the others with access null (no read), the cap and the count. 404 when Mailboxes are off for the caller. Database-only.
+ * The live Mailboxes of the active Workspace the caller reads, with their level. Owners and admins also see the others with access null (no read), the cap and the count. 404 when there is none the caller reads or manages. Database-only.
  */
 export const getMailboxes = <ThrowOnError extends boolean = false>(options?: Options<GetMailboxesData, ThrowOnError>): RequestResult<GetMailboxesResponses, GetMailboxesErrors, ThrowOnError> => (options?.client ?? client).get<GetMailboxesResponses, GetMailboxesErrors, ThrowOnError>({
     responseTransformer: getMailboxesResponseTransformer,
@@ -3887,7 +3887,7 @@ export const patchMailboxesById = <ThrowOnError extends boolean = false>(options
 });
 
 /**
- * The Mailbox's roster with each person's level. Organization owners and admins only; anyone else gets 404. Managing does not grant reading. gateOpen tells whether the roster entry counts yet; sharing with everyone does not depend on it. Read under the same locks as a change. Database-only.
+ * The Mailbox's roster with each person's level. Organization owners and admins only; anyone else gets 404. Managing does not grant reading. Read under the same locks as a change. Database-only.
  */
 export const getMailboxesByIdMembers = <ThrowOnError extends boolean = false>(options: Options<GetMailboxesByIdMembersData, ThrowOnError>): RequestResult<GetMailboxesByIdMembersResponses, GetMailboxesByIdMembersErrors, ThrowOnError> => (options.client ?? client).get<GetMailboxesByIdMembersResponses, GetMailboxesByIdMembersErrors, ThrowOnError>({
     responseTransformer: getMailboxesByIdMembersResponseTransformer,

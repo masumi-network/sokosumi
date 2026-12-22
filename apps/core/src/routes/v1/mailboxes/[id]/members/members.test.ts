@@ -17,7 +17,7 @@ vi.mock("@/middleware/auth", async (importOriginal) => {
 });
 
 const mocks = vi.hoisted(() => ({
-  env: { MAILBOX_ALLOWLIST: ["admin@example.com"], MAILBOX_DOMAIN: "cmo.test" },
+  env: { MAILBOX_DOMAIN: "cmo.test" },
   callerRows: vi.fn(),
   mailboxUpdate: vi.fn(),
   memberFindMany: vi.fn(),
@@ -109,11 +109,10 @@ function put(app: ReturnType<typeof createApp>, body: unknown) {
   });
 }
 
-function caller(role: string, email = "admin@example.com") {
+function caller(role: string, emailVerified = true) {
   mocks.callerRows.mockResolvedValue([
     {
-      email,
-      emailVerified: true,
+      emailVerified,
       role,
       id: MAILBOX_ID,
       state: "ACTIVE",
@@ -131,8 +130,8 @@ function locked({
 } = {}) {
   mocks.queryRaw
     .mockResolvedValueOnce([
-      { id: "admin", email: "admin@example.com", emailVerified: true },
-      { id: "ben", email: "ben@example.com", emailVerified: verified },
+      { id: "admin", emailVerified: true },
+      { id: "ben", emailVerified: verified },
     ])
     .mockResolvedValueOnce([
       { userId: "admin", role: callerRole },
@@ -141,11 +140,11 @@ function locked({
     .mockResolvedValueOnce(live ? [{ id: MAILBOX_ID }] : []);
 }
 
-function row(access: string, email = "ben@example.com") {
+function row(access: string) {
   return {
     userId: "ben",
     access,
-    user: { name: "Ben", email, emailVerified: true, image: null },
+    user: { name: "Ben", email: "ben@example.com", image: null },
   };
 }
 
@@ -169,9 +168,9 @@ describe("Mailbox roster routes: who manages", () => {
       },
     ],
     [
-      "a manager the gate does not cover",
+      "an owner without a verified email",
       () => {
-        caller("owner", "else@example.com");
+        caller("owner", false);
         return session;
       },
     ],
@@ -179,13 +178,6 @@ describe("Mailbox roster routes: who manages", () => {
       "a manager of another Workspace's Mailbox",
       () => {
         for (let request = 0; request < 4; request++) locked({ live: false });
-        return session;
-      },
-    ],
-    [
-      "an owner off the allowlist who reads a shared Mailbox",
-      () => {
-        caller("owner", "else@example.com");
         return session;
       },
     ],
@@ -243,26 +235,30 @@ describe("Mailbox roster routes: who manages", () => {
 });
 
 describe("Mailbox roster routes: changes", () => {
-  it("lists levels and who the gate covers, never the allowlist", async () => {
+  it("lists each person with their level", async () => {
     locked();
     mocks.memberFindMany.mockResolvedValue([
-      { ...row("reply", "admin@example.com"), userId: "admin" },
+      { ...row("reply"), userId: "admin" },
       row("read"),
     ]);
     const response = await createApp().request(`/${MAILBOX_ID}/members`);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     const { data } = await response.json();
     expect(data).toEqual([
-      expect.objectContaining({
+      {
         userId: "admin",
+        name: "Ben",
+        email: "ben@example.com",
+        image: null,
         access: "reply",
-        gateOpen: true,
-      }),
-      expect.objectContaining({
+      },
+      {
         userId: "ben",
+        name: "Ben",
+        email: "ben@example.com",
+        image: null,
         access: "read",
-        gateOpen: false,
-      }),
+      },
     ]);
   });
 
@@ -273,7 +269,6 @@ describe("Mailbox roster routes: changes", () => {
     expect((await response.json()).data).toMatchObject({
       userId: "ben",
       access: "reply",
-      gateOpen: false,
     });
     expect(mocks.memberUpsert.mock.calls[0]?.[0]).toMatchObject({
       where: { mailboxId_userId: { mailboxId: MAILBOX_ID, userId: "ben" } },

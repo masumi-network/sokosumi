@@ -323,9 +323,7 @@ export function ConnectInboxForm({ inboxes }: ConnectInboxFormProps) {
               <dt className="text-muted-foreground">{t("Confirm.access")}</dt>
               <dd>{accessLabel[checked.body.memberAccess]}</dd>
             </dl>
-            {checked.plan.isReserved ||
-            checked.plan.hasHistory ||
-            !checked.plan.memberCanOpen ? (
+            {checked.plan.isReserved || checked.plan.hasHistory ? (
               <ul className="text-destructive list-disc space-y-1 pl-5 text-sm">
                 {checked.plan.isReserved ? (
                   <li>{t("Confirm.reservedWarning")}</li>
@@ -333,9 +331,6 @@ export function ConnectInboxForm({ inboxes }: ConnectInboxFormProps) {
                 {checked.plan.hasHistory ? (
                   <li>{t("Confirm.historyWarning")}</li>
                 ) : null}
-                {checked.plan.memberCanOpen ? null : (
-                  <li>{t("Confirm.memberWarning")}</li>
-                )}
               </ul>
             ) : null}
             <AlertDialogFooter>

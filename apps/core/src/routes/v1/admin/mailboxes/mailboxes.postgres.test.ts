@@ -47,7 +47,6 @@ vi.mock("@/config/env", async (importOriginal) => {
     ...actual,
     getEnv: () => ({
       ...actual.getEnv(),
-      MAILBOX_ALLOWLIST: ["@example.test"],
       MAILBOX_DOMAIN: "cmo.test",
       CUSO_EMAIL_INBOX_ID: "cuso-inbox",
       CUSO_EMAIL_FROM: "cuso@cmo.test",
@@ -233,15 +232,6 @@ describe.skipIf(!enabled)("connecting an inbox", () => {
         (id) =>
           prisma.user.update({ where: { id }, data: { emailVerified: false } }),
       ],
-      [
-        "the email left the allowlist",
-        404,
-        (id) =>
-          prisma.user.update({
-            where: { id },
-            data: { email: `${id}@other.test` },
-          }),
-      ],
     ];
 
   it.each(revocations)(
@@ -295,42 +285,36 @@ describe.skipIf(!enabled)("connecting an inbox", () => {
     });
   }
 
-  it.each([
-    ["on the allowlist", "example.test"],
-    ["off the allowlist", "other.test"],
-  ])(
-    "writes nothing when the first member's verified email changes to one %s during the final inspection",
-    async (_case, domain) => {
-      const { cookie } = await cachedAdmin();
-      const member = await createPasswordUser("First member");
-      onTestFinished(async () => {
-        await prisma.user.deleteMany({ where: { id: member.id } });
-      });
-      await prisma.member.create({
-        data: { userId: member.id, organizationId, role: "member" },
-      });
-      const fields = { memberUserId: member.id };
-      const check = await post({ cookie }, "/check", fields);
-      const { data } = (await check.json()) as {
-        data: { confirmation: string };
-      };
-      duringFinalInspection(() =>
-        prisma.user.update({
-          where: { id: member.id },
-          data: {
-            email: `changed-${member.id}@${domain}`,
-            emailVerified: true,
-          },
-        }),
-      );
-      const response = await post({ cookie }, "", {
-        ...fields,
-        confirmation: data.confirmation,
-      });
-      expect(response.status).toBe(422);
-      expect(await rows()).toBe(0);
-    },
-  );
+  it("writes nothing when the first member's verified email changes during the final inspection", async () => {
+    const { cookie } = await cachedAdmin();
+    const member = await createPasswordUser("First member");
+    onTestFinished(async () => {
+      await prisma.user.deleteMany({ where: { id: member.id } });
+    });
+    await prisma.member.create({
+      data: { userId: member.id, organizationId, role: "member" },
+    });
+    const fields = { memberUserId: member.id };
+    const check = await post({ cookie }, "/check", fields);
+    const { data } = (await check.json()) as {
+      data: { confirmation: string };
+    };
+    duringFinalInspection(() =>
+      prisma.user.update({
+        where: { id: member.id },
+        data: {
+          email: `changed-${member.id}@example.test`,
+          emailVerified: true,
+        },
+      }),
+    );
+    const response = await post({ cookie }, "", {
+      ...fields,
+      confirmation: data.confirmation,
+    });
+    expect(response.status).toBe(422);
+    expect(await rows()).toBe(0);
+  });
 
   it("writes nothing when the confirmation expires during the final inspection", async () => {
     const { cookie } = await cachedAdmin();
@@ -591,7 +575,6 @@ describe.skipIf(!enabled)("connecting an inbox", () => {
         hasHistory: true,
         isReserved: false,
         memberName: "Plain user",
-        memberCanOpen: true,
       },
     });
     const confirmation = await confirm(admin);
