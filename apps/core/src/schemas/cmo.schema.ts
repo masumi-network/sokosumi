@@ -392,7 +392,7 @@ export const cmoSubscriptionPlanSchema = z
       .positive()
       .optional()
       .describe(
-        "Maximum optional monthly Google Ads budget in USD cents. Choose whole dollars.",
+        "Maximum optional monthly Google Ads budget in USD cents. Choose $0 or whole dollars starting at $5.",
       ),
     tier: z
       .string()

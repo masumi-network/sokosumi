@@ -46,7 +46,9 @@ export async function startCmoCheckout(
     trialIntervalCount?: number | undefined;
   },
   kind: "plan" | "top-up",
-  productsFor: (cuso: Cuso) => Promise<string[]>,
+  productsFor: (
+    cuso: Cuso,
+  ) => Promise<string[] | { productId: string; units: number }>,
 ): Promise<{ url: string }> {
   if (
     !isFirstPartyAppUrl(input.returnUrl) ||
@@ -56,17 +58,20 @@ export async function startCmoCheckout(
   }
   const cuso = await requireCuso(input);
   const { organizationId } = await cmoPayer(cuso);
-  const productIds = await productsFor(cuso);
+  const products = await productsFor(cuso);
+  const productIds = Array.isArray(products) ? products : [products.productId];
   const { customerId, customerEmail } = await polarCustomerFor(
     organizationId,
     input.userId,
   );
   const metadata: CmoCheckoutMetadata & {
     kind: typeof kind;
+    marketingRefill?: string;
     ga_client_id?: string;
     ga_session_id?: string;
   } = {
     kind,
+    ...(!Array.isArray(products) && { marketingRefill: "true" }),
     projectId: cuso.projectId,
     organizationId,
     userId: input.userId,
@@ -90,7 +95,7 @@ export async function startCmoCheckout(
     // A top-up grants its pack in full whatever was paid: codes for plans only
     // (FREEMONTH: first month free on the monthly plans).
     allowDiscountCodes: kind === "plan" && !input.adBudgetCents,
-    ...(input.adBudgetCents && { units: 1 + input.adBudgetCents }),
+    ...(!Array.isArray(products) && { units: products.units }),
     ...(input.discountId ? { discountId: input.discountId } : {}),
     ...(input.trialInterval && input.trialIntervalCount
       ? {
@@ -231,7 +236,10 @@ export async function startCmoPlanCheckout(
           create: { projectId: cuso.projectId },
           update: {},
         });
-        return [plan.productId];
+        return {
+          productId: plan.productId,
+          units: 1 + input.adBudgetCents / plan.refillUnitCents,
+        };
       }
       const plans = (await getCmoCatalog()).plans.filter(
         (plan) => plan.interval === input.interval,

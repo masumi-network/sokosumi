@@ -163,7 +163,7 @@ async function changeClaimedPlan(
     );
   }
   const catalog = await getCmoCatalog();
-  const combined = catalog.adPlans?.some(
+  const combined = catalog.adPlans?.find(
     (p) => p.productId === subscription.polarProductId,
   );
   if (combined) {
@@ -197,9 +197,13 @@ async function changeClaimedPlan(
     }
     await recordPolarSubscriptionChange(result);
   }
-  const plans = (combined ? (catalog.adPlans ?? []) : catalog.plans).filter(
-    (plan) => plan.interval === subscription.interval,
-  );
+  const plans = (
+    combined
+      ? (catalog.adPlans ?? []).filter(
+          (plan) => plan.refillUnitCents === combined.refillUnitCents,
+        )
+      : catalog.plans
+  ).filter((plan) => plan.interval === subscription.interval);
   const current = plans.find(
     (plan) => plan.productId === subscription.polarProductId,
   );
