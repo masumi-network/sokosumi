@@ -181,8 +181,8 @@ export async function listConnectableInboxes(env: RegistrationEnv) {
 }
 
 /**
- * Resend's own answer for the inbox, checked: address, forwarding, agent
- * settings and whether it already holds mail.
+ * Resend's own answer for the inbox, checked: address, that no Mailbox has it,
+ * forwarding, agent settings and whether it already holds mail.
  */
 async function inspectInbox(
   input: MailboxRegistrationInput,
@@ -199,6 +199,13 @@ async function inspectInbox(
   if (!/^[\x21-\x7e]+$/.test(local))
     refuse("The inbox's address is not plain ASCII");
   if (isCusoAddress(address, env)) refuse("That is Cuso's address");
+  // Before anything below: a connected inbox tells an operator nothing of its mail.
+  const taken = await prisma.mailbox.findFirst({
+    where: { OR: [{ resendInboxId: input.inboxId }, { address }] },
+    select: { id: true },
+  });
+  if (taken)
+    refuse(`The inbox or address is already mapped (Mailbox ${taken.id})`);
   const isReserved = RESERVED_MAILBOX_LOCAL_PARTS.has(local);
   if (isReserved && !input.allowReserved?.trim())
     refuse(
@@ -258,13 +265,6 @@ export async function planMailboxRegistration(
     input,
     env,
   );
-
-  const taken = await prisma.mailbox.findFirst({
-    where: { OR: [{ resendInboxId: input.inboxId }, { address }] },
-    select: { id: true },
-  });
-  if (taken)
-    refuse(`The inbox or address is already mapped (Mailbox ${taken.id})`);
 
   const workspace = await prisma.workspace.findUnique({
     where: { id: input.workspaceId },

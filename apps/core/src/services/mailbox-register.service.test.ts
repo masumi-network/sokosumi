@@ -326,6 +326,24 @@ describe("planMailboxRegistration", () => {
     ],
   ];
 
+  it("refuses a mapped inbox before it reads whether the inbox holds mail", async () => {
+    const plan = await planMailboxRegistration(input, ENV);
+    mocks.listInboxThreads.mockClear();
+    mocks.listInboxThreads.mockResolvedValue({
+      data: [{ id: "t" }],
+      has_more: false,
+    });
+    mocks.mailboxFindFirst.mockResolvedValue({ id: "mailbox-0" });
+    // The check, and the connect of a plan made before the inbox was mapped.
+    for (const run of [
+      () => planMailboxRegistration(input, ENV),
+      () => registerMailbox(plan, ENV),
+    ])
+      await expect(run()).rejects.toThrow(/already mapped/);
+    expect(mocks.listInboxThreads).not.toHaveBeenCalled();
+    expect(mocks.tx.mailbox.create).not.toHaveBeenCalled();
+  });
+
   it.each(refusals)("refuses %s", async (_case, arrange, message) => {
     arrange();
     await expect(
