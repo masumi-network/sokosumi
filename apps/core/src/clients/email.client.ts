@@ -539,13 +539,17 @@ export async function listInboxes(
 }
 
 /**
- * resend@6.40.1 takes no idempotency key for an inbox create; whether the API
- * does is part of ticket 01's owner check.
+ * Resend takes no idempotency key for an inbox create, so never repeat one:
+ * a failure without a status, an aborted request included, may have created
+ * the inbox.
  */
 export async function createInbox(
   input: Parameters<Resend["inboxes"]["create"]>[0],
+  signal: AbortSignal,
 ): Promise<{ id: string }> {
-  const { data, error } = await mailboxResend().inboxes.create(input);
+  const { data, error } = await mailboxResend().inboxes.create(input, {
+    signal,
+  });
   if (error) throw mailboxError("inbox create", error);
   if (!data?.id) throw new Error("Resend inbox create returned no id");
   return { id: data.id };

@@ -6928,7 +6928,7 @@
           },
           "mailboxes": {
             "title": "Postfächer",
-            "description": "Ein Resend-Postfach als gemeinsames Postfach mit einer Organisation verbinden oder trennen."
+            "description": "Ein gemeinsames Postfach für eine Organisation erstellen, ein vorhandenes Resend-Postfach verbinden oder trennen."
           }
         }
       },
@@ -9439,11 +9439,22 @@
       "Mailboxes": {
         "title": "Postfächer",
         "connectTitle": "Postfach verbinden",
-        "description": "Resend-Postfächer als gemeinsame Postfächer mit Organisationen verbinden oder trennen.",
+        "description": "Postfächer für Organisationen erstellen, vorhandene Resend-Postfächer verbinden oder trennen.",
         "backToAdmin": "Zurück zur Administration",
         "off": "Postfächer sind ausgeschaltet oder deine E-Mail-Adresse ist nicht bestätigt, daher kann keines verbunden werden.",
         "unavailable": "Die Postfächer konnten nicht geladen werden. Lade die Seite neu, um es erneut zu versuchen.",
         "empty": "Alle Postfächer der Postfach-Domain sind bereits verbunden.",
+        "Create": {
+          "heading": "Postfach erstellen",
+          "localPart": "Adresse",
+          "localPartHint": "Nur der Teil vor dem @, zum Beispiel sales. Buchstaben und Zahlen, dazwischen einzelne Punkte, Binde- oder Unterstriche.",
+          "displayName": "Name",
+          "displayNameHint": "Empfänger sehen diesen Namen bei Antworten. Nicht erlaubt sind :, <, > und @.",
+          "reasonHint": "Warum dieses Postfach erstellt wird. Wird mit dem Postfach und deiner Benutzer-ID gespeichert.",
+          "submit": "Postfach erstellen",
+          "success": "{address} ist erstellt.",
+          "error": "Das Erstellen wurde nicht bestätigt. Lade die Seite neu und prüfe, ob das Postfach aufgeführt ist, bevor du es erneut versuchst."
+        },
         "Form": {
           "inbox": "Postfach",
           "inboxPlaceholder": "Postfach auswählen",

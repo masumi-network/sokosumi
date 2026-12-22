@@ -321,6 +321,38 @@ export const adminMailboxConnectedSchema = z
   .object({ id: z.uuid() })
   .openapi("AdminMailboxConnected");
 
+export const adminMailboxCreateBodySchema = z
+  .strictObject({
+    localPart: z
+      .string()
+      .trim()
+      .max(64)
+      // Before lower-casing, which turns the Kelvin sign into a plain k.
+      .regex(/^[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*$/)
+      .toLowerCase()
+      .describe("The address before the @; Core adds MAILBOX_DOMAIN."),
+    displayName: z
+      .string()
+      .trim()
+      .min(1)
+      .max(64)
+      // Resend's rules for a sender name, and no address in it.
+      .regex(/^[^\p{C}:<>@]+$/u)
+      .describe("The sender name of replies."),
+    organizationId: z.string().min(1),
+    memberUserId: z.string().min(1),
+    memberAccess: z.enum(MAILBOX_ACCESS),
+    reason: operatorReasonSchema.describe("Why the Mailbox is created."),
+    allowReserved: operatorReasonSchema
+      .optional()
+      .describe("Why a reserved address may be used, if it is one."),
+  })
+  .openapi("AdminMailboxCreateBody");
+
+export const adminMailboxCreatedSchema = z
+  .object({ id: z.uuid(), address: z.string() })
+  .openapi("AdminMailboxCreated");
+
 export const adminMailboxListSchema = z
   .array(
     z.object({

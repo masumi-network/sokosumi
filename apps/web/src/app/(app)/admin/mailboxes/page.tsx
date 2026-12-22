@@ -4,13 +4,14 @@ import { getTranslations } from "next-intl/server";
 
 import { ConnectInboxForm } from "@/components/admin/mailboxes/connect-inbox-form";
 import { ConnectedMailboxes } from "@/components/admin/mailboxes/connected-mailboxes";
+import { CreateMailboxForm } from "@/components/admin/mailboxes/create-mailbox-form";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { adminMailboxService } from "@/lib/services/admin-mailbox.service";
 
 export const metadata: Metadata = {
   title: "Mailboxes",
-  description: "Connect and disconnect the mailboxes of organizations",
+  description: "Create, connect and disconnect the mailboxes of organizations",
 };
 
 export default async function AdminMailboxesPage() {
@@ -35,6 +36,17 @@ export default async function AdminMailboxesPage() {
             <Link href="/admin">{t("backToAdmin")}</Link>
           </Button>
         </div>
+
+        {connected.status === "off" ? null : (
+          <Card>
+            <CardHeader>
+              <h2 className="font-semibold">{t("Create.heading")}</h2>
+            </CardHeader>
+            <CardContent>
+              <CreateMailboxForm />
+            </CardContent>
+          </Card>
+        )}
 
         <Card>
           <CardHeader>

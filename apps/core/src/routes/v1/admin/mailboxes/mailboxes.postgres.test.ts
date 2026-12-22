@@ -554,6 +554,17 @@ describe.skipIf(!enabled)("connecting an inbox", () => {
         expect([401, 403], `${holder} ${path}`).toContain(response.status);
       }
     }
+    for (const [holder, credential] of Object.entries(credentials.refused)) {
+      const response = await send(credential, "/create", {
+        localPart: ADDRESS.split("@")[0],
+        displayName: "Sales",
+        organizationId,
+        memberUserId: credentials.userId,
+        memberAccess: "read",
+        reason: "Pilot",
+      });
+      expect([401, 403], `${holder} /create`).toContain(response.status);
+    }
     expect(await rows()).toBe(0);
   });
 

@@ -232,6 +232,23 @@ describe("planMailboxRegistration", () => {
         }),
       /reserved/,
     ],
+    ...["bi.lling@cmo.test", "mailer.daemon@cmo.test"].map(
+      (email_address): [string, () => void, RegExp] => [
+        `the reserved address ${email_address}`,
+        () =>
+          mocks.getInbox.mockResolvedValue({ ...NORMAL_INBOX, email_address }),
+        /reserved/,
+      ],
+    ),
+    [
+      "an address that lower-cases to ASCII",
+      () =>
+        mocks.getInbox.mockResolvedValue({
+          ...NORMAL_INBOX,
+          email_address: "\u212Aites@cmo.test",
+        }),
+      /not plain ASCII/,
+    ],
     [
       "a forwarding inbox (a generated receiving address)",
       () => mocks.getInbox.mockResolvedValue(FORWARDING_INBOX),
@@ -325,6 +342,21 @@ describe("planMailboxRegistration", () => {
       /verified member/,
     ],
   ];
+
+  it.each(["inbox", "archive", "spam", "trash", "sent"])(
+    "asks for a reason when only the %s folder holds mail",
+    async (folder) => {
+      mocks.listInboxThreads.mockImplementation(
+        async ({ folders = ["inbox"] }: { folders?: string[] }) => ({
+          data: folders.includes(folder) ? [{ id: "t" }] : [],
+          has_more: false,
+        }),
+      );
+      await expect(planMailboxRegistration(input, ENV)).rejects.toThrow(
+        /history-authorized/,
+      );
+    },
+  );
 
   it("refuses a mapped inbox before it reads whether the inbox holds mail", async () => {
     const plan = await planMailboxRegistration(input, ENV);

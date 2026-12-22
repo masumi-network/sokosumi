@@ -4,6 +4,8 @@ import type {
   AdminMailboxCheck,
   AdminMailboxCheckBody,
   AdminMailboxConnectBody,
+  AdminMailboxCreateBody,
+  AdminMailboxCreated,
   AdminMailboxInboxList,
   AdminMailboxList,
 } from "@sokosumi/core-client";
@@ -47,6 +49,10 @@ export const adminMailboxService = {
 
   async connect(body: AdminMailboxConnectBody): Promise<void> {
     await coreClient.connectAdminMailbox(body);
+  },
+
+  async create(body: AdminMailboxCreateBody): Promise<AdminMailboxCreated> {
+    return (await coreClient.createAdminMailbox(body)).data;
   },
 
   async disconnect(id: string, reason: string): Promise<void> {
