@@ -64,7 +64,7 @@ export interface CmoDraft {
   media: CmoMediaItem[];
   /** It waits for Alexa: nothing approves or posts it until she does. */
   heldForReview: boolean;
-  /** A connect ended posting by hand before the owner marked it: did he post it already? */
+  /** A connect ended posting by hand on its day before the owner marked it: did he post it already? */
   askedIfPosted?: boolean;
 }
 

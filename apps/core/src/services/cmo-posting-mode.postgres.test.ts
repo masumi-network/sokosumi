@@ -347,7 +347,7 @@ describe.skipIf(!enabled)("posting by hand on Postgres", () => {
     ).rejects.toThrow("An account is connected");
   });
 
-  it("on connect, asks about today's unmarked posts and schedules later days as usual", async () => {
+  it("on connect, asks about today's unmarked posts, misses earlier days, and schedules later days as usual", async () => {
     const { projectId, post } = await seedCusoProject();
     const now = new Date();
     now.setUTCHours(12, 0, 0, 0);
@@ -358,6 +358,7 @@ describe.skipIf(!enabled)("posting by hand on Postgres", () => {
     const earlier = await post("DRAFT", new Date(now.getTime() - 3_600_000));
     const later = await post("DRAFT", new Date(now.getTime() + 3_600_000));
     const tomorrow = await post("DRAFT", new Date(now.getTime() + 86_400_000));
+    const yesterday = await post("DRAFT", new Date(now.getTime() - 86_400_000));
 
     await prisma.$transaction((tx) => endCmoPostsByHand(tx, projectId, now));
 
@@ -373,6 +374,10 @@ describe.skipIf(!enabled)("posting by hand on Postgres", () => {
       });
     expect(of(tomorrow.id)).toMatchObject({
       status: "DRAFT",
+      needsAttentionReason: null,
+    });
+    expect(of(yesterday.id)).toMatchObject({
+      status: "MISSED",
       needsAttentionReason: null,
     });
     const project = await prisma.project.findUniqueOrThrow({

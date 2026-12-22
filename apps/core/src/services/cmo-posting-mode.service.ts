@@ -104,8 +104,9 @@ export async function cmoPostsByHandPaused(
 
 /**
  * A social account was connected: Cuso posts from now on. The owner's
- * unmarked posts of today and earlier wait for his answer instead of going
- * out, since he may have posted them already. Later days schedule as usual.
+ * unmarked posts of today wait for his answer instead of going out, since he
+ * may have posted them already; earlier days' are missed, like any stale
+ * post. Later days schedule as usual.
  */
 export async function endCmoPostsByHand(
   tx: Prisma.TransactionClient,
@@ -127,21 +128,32 @@ export async function endCmoPostsByHand(
     },
     select: { id: true, scheduledAt: true },
   });
-  const ids = unmarked
-    .filter(
-      (post) =>
-        post.scheduledAt && toLocalDateKey(post.scheduledAt, timeZone) <= today,
-    )
-    .map((post) => post.id);
-  if (ids.length === 0) return;
-  await tx.socialPost.updateMany({
-    where: { id: { in: ids }, status: { in: ["DRAFT", "NEEDS_APPROVAL"] } },
-    data: {
-      status: "NEEDS_APPROVAL",
-      needsAttentionReason: CMO_ALREADY_POSTED_QUESTION,
-      revision: { increment: 1 },
-    },
+  const day = (post: { scheduledAt: Date | null }) =>
+    post.scheduledAt ? toLocalDateKey(post.scheduledAt, timeZone) : null;
+  const todays = unmarked.filter((post) => day(post) === today);
+  const earlier = unmarked.filter((post) => {
+    const key = day(post);
+    return key !== null && key < today;
   });
+  const unsent = { in: ["DRAFT", "NEEDS_APPROVAL"] as SocialPostStatus[] };
+  if (todays.length)
+    await tx.socialPost.updateMany({
+      where: { id: { in: todays.map((post) => post.id) }, status: unsent },
+      data: {
+        status: "NEEDS_APPROVAL",
+        needsAttentionReason: CMO_ALREADY_POSTED_QUESTION,
+        revision: { increment: 1 },
+      },
+    });
+  if (earlier.length)
+    await tx.socialPost.updateMany({
+      where: { id: { in: earlier.map((post) => post.id) }, status: unsent },
+      data: {
+        status: "MISSED",
+        lastError: "Missed: its day passed while you posted by hand",
+        revision: { increment: 1 },
+      },
+    });
 }
 
 async function requireManager(input: { userId: string; projectId: string }) {
