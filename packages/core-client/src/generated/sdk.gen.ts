@@ -3801,7 +3801,7 @@ export const getMailboxes = <ThrowOnError extends boolean = false>(options?: Opt
 });
 
 /**
- * One page of a Mailbox's threads, newest first. No sender is ever marked verified; caution flags a thread with a recorded inbound email that failed its sender check. Roster members only; anything else is 404. The first page is cached for a minute and refreshed in the background; 429 with Retry-After when the Mailbox share of Resend is busy, 503 when Resend fails a read nothing cached can answer.
+ * One page of a Mailbox's threads, newest first. No sender is ever marked verified; caution flags a thread with a recorded inbound email that failed its sender check. Only for people who read the Mailbox; anything else is 404. The first page is cached for a minute and refreshed in the background; 429 with Retry-After when the Mailbox share of Resend is busy, 503 when Resend fails a read nothing cached can answer.
  */
 export const getMailboxesByIdThreads = <ThrowOnError extends boolean = false>(options: Options<GetMailboxesByIdThreadsData, ThrowOnError>): RequestResult<GetMailboxesByIdThreadsResponses, GetMailboxesByIdThreadsErrors, ThrowOnError> => (options.client ?? client).get<GetMailboxesByIdThreadsResponses, GetMailboxesByIdThreadsErrors, ThrowOnError>({
     responseTransformer: getMailboxesByIdThreadsResponseTransformer,
@@ -3810,7 +3810,7 @@ export const getMailboxesByIdThreads = <ThrowOnError extends boolean = false>(op
 });
 
 /**
- * One page of a Mailbox thread's emails, oldest first, as plain text; pass nextCursor as cursor for the newer ones. A page holds at most 50 emails and about 1 MB, and an oversized email is cut and marked truncated. It is read through the Mailbox's own inbox: another inbox's thread, or a thread or cursor Resend does not know, is 404. Each email carries its full From and Reply-To as Resend shows them; nothing says a sender is verified. Roster members only. The first page is cached up to ten minutes, at most 20 cached pages per Mailbox; a 404 is not cached. 429 with Retry-After when the Mailbox share of Resend is busy, 503 when Resend fails a read nothing cached can answer.
+ * One page of a Mailbox thread's emails, oldest first, as plain text; pass nextCursor as cursor for the newer ones. A page holds at most 50 emails and about 1 MB, and an oversized email is cut and marked truncated. It is read through the Mailbox's own inbox: another inbox's thread, or a thread or cursor Resend does not know, is 404. Each email carries its full From and Reply-To as Resend shows them; nothing says a sender is verified. Only for people who read the Mailbox. The first page is cached up to ten minutes, at most 20 cached pages per Mailbox; a 404 is not cached. 429 with Retry-After when the Mailbox share of Resend is busy, 503 when Resend fails a read nothing cached can answer.
  */
 export const getMailboxesByIdThreadsByThreadId = <ThrowOnError extends boolean = false>(options: Options<GetMailboxesByIdThreadsByThreadIdData, ThrowOnError>): RequestResult<GetMailboxesByIdThreadsByThreadIdResponses, GetMailboxesByIdThreadsByThreadIdErrors, ThrowOnError> => (options.client ?? client).get<GetMailboxesByIdThreadsByThreadIdResponses, GetMailboxesByIdThreadsByThreadIdErrors, ThrowOnError>({
     responseTransformer: getMailboxesByIdThreadsByThreadIdResponseTransformer,
@@ -3831,7 +3831,7 @@ export const patchMailboxesById = <ThrowOnError extends boolean = false>(options
 });
 
 /**
- * The Mailbox's roster with each person's level. Organization owners and admins only; anyone else gets 404. Managing does not grant reading. gateOpen tells whether the person sees the Mailbox yet. Database-only.
+ * The Mailbox's roster with each person's level. Organization owners and admins only; anyone else gets 404. Managing does not grant reading. gateOpen tells whether the roster entry counts yet; sharing with everyone does not depend on it. Read under the same locks as a change. Database-only.
  */
 export const getMailboxesByIdMembers = <ThrowOnError extends boolean = false>(options: Options<GetMailboxesByIdMembersData, ThrowOnError>): RequestResult<GetMailboxesByIdMembersResponses, GetMailboxesByIdMembersErrors, ThrowOnError> => (options.client ?? client).get<GetMailboxesByIdMembersResponses, GetMailboxesByIdMembersErrors, ThrowOnError>({
     responseTransformer: getMailboxesByIdMembersResponseTransformer,
@@ -3840,7 +3840,7 @@ export const getMailboxesByIdMembers = <ThrowOnError extends boolean = false>(op
 });
 
 /**
- * Take a person off the Mailbox's roster; their next request no longer reads it. Idempotent. Organization owners and admins only; anyone else gets 404.
+ * Take a person off the Mailbox's roster. From their next request they no longer read it, unless it is shared with everyone. Idempotent. Organization owners and admins only; anyone else gets 404.
  */
 export const deleteMailboxesByIdMembersByUserId = <ThrowOnError extends boolean = false>(options: Options<DeleteMailboxesByIdMembersByUserIdData, ThrowOnError>): RequestResult<DeleteMailboxesByIdMembersByUserIdResponses, DeleteMailboxesByIdMembersByUserIdErrors, ThrowOnError> => (options.client ?? client).delete<DeleteMailboxesByIdMembersByUserIdResponses, DeleteMailboxesByIdMembersByUserIdErrors, ThrowOnError>({ url: '/mailboxes/{id}/members/{userId}', ...options });
 

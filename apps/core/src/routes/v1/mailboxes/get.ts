@@ -23,6 +23,6 @@ const route = createRoute({
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const caller = await requireMailboxCaller(c);
-    return ok(c, mailboxListSchema.parse(await listMailboxes(caller)));
+    return ok(c, mailboxListSchema.parse(listMailboxes(caller)));
   });
 }

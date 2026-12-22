@@ -9,7 +9,7 @@ import {
   putMailboxMemberSchema,
 } from "@/schemas/mailbox.schema";
 import { setMailboxMember } from "@/services/mailbox-roster.service";
-import { requireMailboxManager } from "../../../context";
+import { requireMailboxCaller } from "../../../context";
 
 const route = createRoute({
   method: "put",
@@ -37,7 +37,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const { id, userId } = c.req.valid("param");
     const { access } = c.req.valid("json");
-    const caller = await requireMailboxManager(c, id);
+    const caller = await requireMailboxCaller(c);
     return ok(
       c,
       mailboxMemberSchema.parse(

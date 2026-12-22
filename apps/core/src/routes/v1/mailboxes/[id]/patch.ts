@@ -8,7 +8,7 @@ import {
   patchMailboxSchema,
 } from "@/schemas/mailbox.schema";
 import { setMailboxSharedWithEveryone } from "@/services/mailbox-roster.service";
-import { requireMailboxManager } from "../context";
+import { requireMailboxCaller } from "../context";
 
 const route = createRoute({
   method: "patch",
@@ -36,7 +36,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const { id } = c.req.valid("param");
     const { sharedWithEveryone } = c.req.valid("json");
-    const caller = await requireMailboxManager(c, id);
+    const caller = await requireMailboxCaller(c);
     await setMailboxSharedWithEveryone(caller, id, sharedWithEveryone);
     return empty(c);
   });

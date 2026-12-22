@@ -8,11 +8,7 @@ import {
 import { serviceUnavailable, tooManyRequests } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning, runAsBackgroundWork } from "@/lib/evlog";
-import {
-  type MailboxCaller,
-  mailboxAccess,
-  mailboxAccessSelect,
-} from "@/lib/mailbox/access";
+import type { MailboxCaller } from "@/lib/mailbox/access";
 import {
   MAILBOX_THREAD_FRESH_MS,
   MAILBOX_THREAD_LIST_FRESH_MS,
@@ -23,8 +19,6 @@ import {
   writeCachedValue,
 } from "@/lib/mailbox/cache";
 import {
-  LIVE_MAILBOX_WHERE,
-  MAILBOX_STATE,
   MAILBOXES_PER_WORKSPACE,
   type MailboxAccess,
 } from "@/lib/mailbox/config";
@@ -45,39 +39,27 @@ export interface MailboxListItem {
  * The live Mailboxes of the caller's Workspace that the caller reads;
  * managers also see the others (without read), the cap and the count.
  */
-export async function listMailboxes(caller: MailboxCaller) {
-  const rows = await prisma.mailbox.findMany({
-    where: {
-      workspaceId: caller.workspaceId,
-      state: { not: MAILBOX_STATE.CLOSED },
-    },
-    select: {
-      id: true,
-      address: true,
-      displayName: true,
-      state: true,
-      ...mailboxAccessSelect(caller),
-    },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-  });
-  const mailboxes: MailboxListItem[] = rows.flatMap((row) => {
-    const access = mailboxAccess(caller, row);
-    const live = row.state === LIVE_MAILBOX_WHERE.state;
-    if (!live || (!access && !caller.canManage)) return [];
-    return [
-      {
-        id: row.id,
-        address: row.address,
-        displayName: row.displayName,
-        access,
-        sharedWithEveryone: row.sharedWithEveryone,
-      },
-    ];
-  });
+export function listMailboxes({ canManage, mailboxes }: MailboxCaller) {
   return {
-    mailboxes,
-    ...(caller.canManage
-      ? { cap: MAILBOXES_PER_WORKSPACE, count: rows.length }
+    mailboxes: mailboxes
+      .filter(({ live, access }) => live && (access || canManage))
+      .map(
+        ({
+          id,
+          address,
+          displayName,
+          access,
+          sharedWithEveryone,
+        }): MailboxListItem => ({
+          id,
+          address,
+          displayName,
+          access,
+          sharedWithEveryone,
+        }),
+      ),
+    ...(canManage
+      ? { cap: MAILBOXES_PER_WORKSPACE, count: mailboxes.length }
       : {}),
   };
 }

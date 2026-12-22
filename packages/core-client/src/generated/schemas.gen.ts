@@ -30928,7 +30928,7 @@ export const MailboxMemberSchema = {
         },
         gateOpen: {
             type: 'boolean',
-            description: 'Mailboxes are switched on for this person. While false they are on the roster but do not see the Mailbox.'
+            description: 'This person\'s roster entry counts. While false they read the Mailbox only while it is shared with everyone.'
         }
     },
     required: [

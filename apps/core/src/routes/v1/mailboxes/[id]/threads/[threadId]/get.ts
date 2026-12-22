@@ -17,7 +17,7 @@ const route = createRoute({
   path: "/{id}/threads/{threadId}",
   tags: ["Mailboxes"],
   description:
-    "One page of a Mailbox thread's emails, oldest first, as plain text; pass nextCursor as cursor for the newer ones. A page holds at most 50 emails and about 1 MB, and an oversized email is cut and marked truncated. It is read through the Mailbox's own inbox: another inbox's thread, or a thread or cursor Resend does not know, is 404. Each email carries its full From and Reply-To as Resend shows them; nothing says a sender is verified. Roster members only. The first page is cached up to ten minutes, at most 20 cached pages per Mailbox; a 404 is not cached. 429 with Retry-After when the Mailbox share of Resend is busy, 503 when Resend fails a read nothing cached can answer.",
+    "One page of a Mailbox thread's emails, oldest first, as plain text; pass nextCursor as cursor for the newer ones. A page holds at most 50 emails and about 1 MB, and an oversized email is cut and marked truncated. It is read through the Mailbox's own inbox: another inbox's thread, or a thread or cursor Resend does not know, is 404. Each email carries its full From and Reply-To as Resend shows them; nothing says a sender is verified. Only for people who read the Mailbox. The first page is cached up to ten minutes, at most 20 cached pages per Mailbox; a 404 is not cached. 429 with Retry-After when the Mailbox share of Resend is busy, 503 when Resend fails a read nothing cached can answer.",
   request: {
     params: mailboxThreadParamsSchema,
     query: mailboxCursorQuerySchema,
