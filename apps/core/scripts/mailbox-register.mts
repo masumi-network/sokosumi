@@ -9,7 +9,8 @@
  *   pnpm --filter @sokosumi/core exec tsx scripts/mailbox-register.mts \
  *     --inbox <resendInboxId> --workspace <workspaceId> --member <userId> \
  *     --reason "<why>" [--access read|reply] [--operator <userId>] \
- *     [--history-authorized "<why earlier mail may be shown>"]
+ *     [--history-authorized "<why earlier mail may be shown>"] \
+ *     [--allow-reserved "<why a reserved address may be used>"]
  *
  * `--reconcile <mailboxId>` for a stale PROVISIONING row arrives with admin
  * creation (ticket 06).
@@ -25,6 +26,7 @@ import {
   parseRegistrationArgs,
   planMailboxRegistration,
   registerMailbox,
+  registrationSummary,
 } from "../src/services/mailbox-register.service";
 
 try {
@@ -33,12 +35,7 @@ try {
     parseRegistrationArgs(process.argv.slice(2)),
     env,
   );
-  console.log(
-    `Register ${plan.address} ("${plan.displayName}") for ${plan.organizationName} (${plan.organizationSlug})` +
-      ` with ${plan.input.memberUserId} (${plan.input.memberAccess})` +
-      (plan.hasHistory ? ", showing the inbox's earlier mail" : "") +
-      ". Resend reports forwarding off and no agent settings.",
-  );
+  console.log(registrationSummary(plan));
   const readline = createInterface({
     input: process.stdin,
     output: process.stdout,

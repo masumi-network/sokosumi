@@ -119,6 +119,7 @@ describe.skipIf(!enabled)("Mailboxes against PostgreSQL", () => {
         memberAccess: "read" as const,
         reason: "test",
         historyAuthorized: null,
+        allowReserved: null,
         operatorUserId: null,
       },
       address,
@@ -126,6 +127,7 @@ describe.skipIf(!enabled)("Mailboxes against PostgreSQL", () => {
       organizationName: organization.name,
       organizationSlug: organization.slug ?? "",
       hasHistory: false,
+      isReserved: false,
     };
     const env = {
       MAILBOX_DOMAIN: "cmo.test",
