@@ -92,20 +92,6 @@
         "path": "guides/lisbon-packing-list"
       }
     ],
-    "meta": [
-      {
-        "caption": "Can you pack for a weekend with room left for pastries? See what went into one medium Foldaway cube for two nights in Lisbon.",
-        "headline": "Pack a weekend in one cube",
-        "cta": "Shop Now",
-        "tile": 0
-      },
-      {
-        "caption": "Checking in after midnight? Pack pajamas, a toothbrush and fresh socks in our smallest cube. Leave the rest of your bag zipped until morning.",
-        "headline": "Your first night, packed separately",
-        "cta": "Shop Now",
-        "tile": 2
-      }
-    ],
     "seo": {
       "query": "what fits in a medium compression packing cube",
       "title": "What Fits in a Medium Packing Cube? | Foldaway",
@@ -231,20 +217,6 @@
         "title": "Schedule Invoice Follow-Ups | Nudgebox",
         "description": "Write your reminder now. Mark the invoice paid to cancel the emails still in the queue.",
         "path": "features/scheduled-reminders"
-      }
-    ],
-    "meta": [
-      {
-        "caption": "Still staring at “Just checking in”? Borrow a first reminder that names the invoice, gives the due date and asks when to expect payment.",
-        "headline": "An overdue email you can send today",
-        "cta": "Learn More",
-        "tile": 0
-      },
-      {
-        "caption": "Your client just paid. You’ve got a reminder scheduled for this afternoon. Mark the invoice paid in Nudgebox to stop the follow-up.",
-        "headline": "Paid? Cancel the reminders in one tap",
-        "cta": "Sign Up",
-        "tile": 3
       }
     ],
     "seo": {
@@ -374,20 +346,6 @@
         "path": "plan/compare-routes"
       }
     ],
-    "meta": [
-      {
-        "caption": "Would you leave four minutes earlier to ride along the canal? Put your commute into Sidepath and see what the quieter ride costs in minutes.",
-        "headline": "What’s four minutes worth to you?",
-        "cta": "Install Now",
-        "tile": 0
-      },
-      {
-        "caption": "The quickest way to your desk might miss the best bakery in town. Compare two ways to work and see what’s a block off your usual route.",
-        "headline": "Find your breakfast detour",
-        "cta": "Install Now",
-        "tile": 2
-      }
-    ],
     "seo": {
       "query": "how to find a quieter bike route to work",
       "title": "How to Choose a Quieter Bike Commute | Sidepath",
@@ -515,20 +473,6 @@
         "path": "lessons/white-card"
       }
     ],
-    "meta": [
-      {
-        "caption": "One mug, one window, three times of day. Try Lena’s free lesson and pick the light you want for the rest of your shop photos.",
-        "headline": "Find your best hour to shoot",
-        "cta": "Learn More",
-        "tile": 0
-      },
-      {
-        "caption": "Want every color in your shop grid to line up? Mark the phone and product positions with tape. Learn the full setup in Window Light.",
-        "headline": "Build a repeatable phone setup",
-        "cta": "Sign Up",
-        "tile": 3
-      }
-    ],
     "seo": {
       "query": "how to take product photos with a phone and window light",
       "title": "How to Light Product Photos by a Window | Window Light",
@@ -654,20 +598,6 @@
         "title": "Product Page Design for Small Shops | Form Office",
         "description": "Show Kit and Sam the question your customers keep asking. Plan a page that answers it.",
         "path": "services/product-page-design"
-      }
-    ],
-    "meta": [
-      {
-        "caption": "Would you serve cereal or a family salad in this bowl? See how we used hands, lemons and exact measurements to show scale on a phone.",
-        "headline": "Inside a ceramics shop redesign",
-        "cta": "Learn More",
-        "tile": 0
-      },
-      {
-        "caption": "Which question lands in your inbox right before a sale? Send us the question and a link to your shop. Let’s talk about where the answer belongs.",
-        "headline": "Plan your next product page",
-        "cta": "Contact Us",
-        "tile": 3
       }
     ],
     "seo": {

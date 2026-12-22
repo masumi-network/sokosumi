@@ -20,7 +20,7 @@ test("shows identical channel icons across all 3 tiers and updated volume counts
   assert.equal(networkBlocks.length, 3);
   assert.deepEqual(networkBlocks[0], networkBlocks[1]);
   assert.deepEqual(networkBlocks[1], networkBlocks[2]);
-  assert.equal(networkBlocks[0].length, 9);
+  assert.equal(networkBlocks[0].length, 8);
   assert.match(pricingPage, /~210 posts\/mo on 6 networks/);
   assert.match(pricingPage, /~320 posts\/mo on 6 networks/);
   assert.match(pricingPage, /All 528 posts\/mo on 6 networks/);

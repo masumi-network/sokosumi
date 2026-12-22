@@ -194,8 +194,7 @@ svg {
   aspect-ratio: 1;
   transition: transform 0.18s ease;
 }
-.channel-strip button[data-label="YouTube"] svg,
-.channel-strip button[data-label="Meta Ads"] svg {
+.channel-strip button[data-label="YouTube"] svg {
   width: clamp(20px, 1.7cqw, 30px);
 }
 .channel-strip button[data-label="X"] svg {
@@ -245,8 +244,7 @@ svg {
 .phone .channel-strip button[data-label="X"] svg {
   width: 4.85cqw;
 }
-.phone .channel-strip button[data-label="YouTube"] svg,
-.phone .channel-strip button[data-label="Meta Ads"] svg {
+.phone .channel-strip button[data-label="YouTube"] svg {
   width: 6.25cqw;
 }
 .phone .channel-strip button:nth-child(-n + 2)::after {
@@ -1189,32 +1187,31 @@ summary svg {
   scrollbar-color: #bdbdc3 transparent;
   outline-offset: -3px;
 }
-[data-channel="facebook"],
-[data-channel="meta"] {
+[data-channel="facebook"] {
   background: #f0f2f5;
   padding: 12px;
   color: #15171b;
 }
-:is([data-channel="facebook"], [data-channel="meta"]) article {
+[data-channel="facebook"] article {
   padding-top: 14px;
   border-radius: 10px;
   overflow: clip;
   box-shadow: 0 1px 3px #0002;
   margin-bottom: 13px;
 }
-:is([data-channel="facebook"], [data-channel="meta"]) .identity {
+[data-channel="facebook"] .identity {
   padding: 0 15px;
   gap: 10px;
 }
-:is([data-channel="facebook"], [data-channel="meta"]) .avatar {
+[data-channel="facebook"] .avatar {
   width: 40px;
   height: 40px;
 }
-:is([data-channel="facebook"], [data-channel="meta"]) .caption {
+[data-channel="facebook"] .caption {
   font-size: 15px;
   padding: 10px 15px 14px;
 }
-:is([data-channel="facebook"], [data-channel="meta"]) .actions {
+[data-channel="facebook"] .actions {
   padding: 5px 9px;
   gap: 2px;
   color: #525760;
@@ -1230,13 +1227,6 @@ summary svg {
 }
 [data-channel="facebook"] .actions button:hover {
   background: #f2f4f7;
-}
-.ad-preview .section-line,
-.ad-preview .detail {
-  margin-inline: 4px;
-}
-.ad-preview .section-line {
-  padding-top: 5px;
 }
 .destination {
   display: flex;
@@ -1978,21 +1968,15 @@ summary svg {
     width: 18px;
   }
   [data-channel="linkedin"],
-  [data-channel="facebook"],
-  [data-channel="meta"] {
+  [data-channel="facebook"] {
     padding: 7px 0;
     background: #e9e6e4;
   }
   [data-channel="linkedin"] article,
-  [data-channel="facebook"] article,
-  [data-channel="meta"] article {
+  [data-channel="facebook"] article {
     border-radius: 0;
     border: 0;
     margin-bottom: 7px;
-  }
-  .ad-preview .section-line,
-  .ad-preview .detail {
-    margin-inline: 14px;
   }
   .panel {
     padding: 16px 15px;
