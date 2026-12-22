@@ -30,6 +30,7 @@ import {
   brandNameProblem,
   cutOpeningProblem,
   isYoutubeShortFormat,
+  templateLabelProblem,
   youtubeTitleProblem,
 } from "@/lib/social-post-writing";
 import {
@@ -286,6 +287,8 @@ export function cmoPostFaultProblems(
   const problems: string[] = [];
   const misspelled = brandNameProblem(text, brandName);
   if (misspelled) problems.push(`it ${misspelled}`);
+  const label = templateLabelProblem(text);
+  if (label) problems.push(`it ${label}`);
   if (!Object.hasOwn(SOCIAL_POST_TEXT_LIMITS, entry.channel)) return problems;
   const provider = entry.channel as SocialPostProvider;
   const cut = cutOpeningProblem(provider, text, entry.format);

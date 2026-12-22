@@ -1438,7 +1438,10 @@ async function pollMonth(
     // The pictures, variety and openings months are scored on what they
     // test: their few posts are too few for a share of flagged ones to mean
     // anything, and the other month cases measure the writing.
-    ...(evalCase.pictures || evalCase.variety || evalCase.openings
+    ...(evalCase.pictures ||
+    evalCase.variety ||
+    evalCase.openings ||
+    evalCase.xPosts
       ? []
       : [
           {

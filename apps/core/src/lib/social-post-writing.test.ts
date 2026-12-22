@@ -13,6 +13,7 @@ import {
   socialPostFormattingError,
   stackedCaveatsProblem,
   tagOwnLinks,
+  templateLabelProblem,
   thirdPartyFirstPersonProblem,
   unlinkedCtaProblem,
   youtubeTitleProblem,
@@ -95,6 +96,27 @@ describe("short video captions", () => {
         script,
       ),
     ).toBe("Accounts are free.\n\nSee Studio pricing.\nBudget for minting.");
+  });
+});
+
+describe("templateLabelProblem", () => {
+  it("flags a format's label printed as the post", () => {
+    expect(
+      templateLabelProblem(
+        "Launch day is yours.\nYou decide: the price.\nWe handle: the minting.",
+      ),
+    ).toBe(
+      'prints the template label "You decide:"; say what the customer decides and what the business does in plain sentences',
+    );
+    expect(templateLabelProblem("We handle: hosting.")).toContain(
+      '"We handle:"',
+    );
+  });
+
+  it("leaves the same words in a sentence alone", () => {
+    expect(
+      templateLabelProblem("You decide when it ships. We handle the rest."),
+    ).toBeNull();
   });
 });
 

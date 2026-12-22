@@ -67,6 +67,7 @@ import {
   offPlanPitchProblem,
   socialPostFormattingError,
   stackedCaveatsProblem,
+  templateLabelProblem,
   thirdPartyFirstPersonProblem,
   unlinkedCtaProblem,
 } from "@/lib/social-post-writing";
@@ -152,6 +153,7 @@ import {
   assignCmoPostFormats,
   type CmoHookOpener,
   type CmoPostFormatBlueprint,
+  cmoPlainLabelBlueprint,
   formatBlueprintDirective,
   memeLines,
   shortOpeningProblem,
@@ -227,6 +229,7 @@ import {
   CMO_POST_HUMANIZER_MODEL,
   humanizeCmoWrittenPieces,
 } from "./cmo-post-humanizer";
+import { selfCheckCmoWrittenPieces } from "./cmo-post-self-check";
 import { type RuntimeOperations } from "./operations";
 
 /**
@@ -698,6 +701,10 @@ function cmoWriterDraftPreflightProblems(input: {
       ? cutOpeningProblem(normalizedProvider, input.draft, input.format)
       : null;
     if (cut) problems.push(`Rewrite the post: ${cut}.`);
+    const label = texts
+      .map((text) => templateLabelProblem(text ?? ""))
+      .find(Boolean);
+    if (label) problems.push(`Rewrite the post: it ${label}.`);
   }
   return problems;
 }
@@ -2176,10 +2183,15 @@ export async function writeCmoMonthPieces(
         : new Map();
     const formatForPiece = (
       piece: CmoPiece,
-    ): CmoPostFormatBlueprint | undefined =>
-      formatByEntryId.get(
-        readResult.pieceEntryIds?.get(piece.id) ?? piece.id,
-      ) ?? formatByEntryId.get(piece.id);
+    ): CmoPostFormatBlueprint | undefined => {
+      const blueprint =
+        formatByEntryId.get(
+          readResult.pieceEntryIds?.get(piece.id) ?? piece.id,
+        ) ?? formatByEntryId.get(piece.id);
+      return blueprint && cmoChecksPostFaults(botVersion)
+        ? cmoPlainLabelBlueprint(blueprint)
+        : blueprint;
+    };
     const hookOpenerForPiece = (piece: CmoPiece): CmoHookOpener | undefined =>
       editorialSocialV38
         ? undefined
@@ -3436,6 +3448,34 @@ export async function writeCmoMonthPieces(
         harnessVideoIds.add(piece.id);
       }
     }
+    const selfChecks = cmoChecksPostFaults(botVersion);
+    const selfCheckChunk = async (
+      chunk: readonly CmoPiece[],
+      results: readonly WrittenPiece[],
+    ): Promise<WrittenPiece[]> => {
+      if (!selfChecks || results.length === 0) return [...results];
+      const checked = await selfCheckCmoWrittenPieces({
+        pieces: results,
+        contexts: chunk.map((piece) => ({
+          id: piece.id,
+          channel: piece.channel,
+          format: piece.format,
+          title: piece.title,
+          brief: piece.brief,
+          claim: piece.claim,
+          visual: results.find((result) => result.id === piece.id)?.visual,
+        })),
+        sources: system,
+        chunkSources: brandBrainContextOf(chunk),
+        model: polishModel,
+        request: modelRequestFor(polishModel),
+        deadline,
+        turnId: input.turnId,
+        onCall: (call) =>
+          chargeWriterCall(input, polishModel, call as never, "low"),
+      });
+      return checked.pieces;
+    };
     const humanizeChunk = async (
       chunk: readonly CmoPiece[],
       results: readonly WrittenPiece[],
@@ -3593,6 +3633,7 @@ export async function writeCmoMonthPieces(
           .then((results) =>
             singlePass ? groundChunk(results) : humanizeChunk(chunk, results),
           )
+          .then((results) => selfCheckChunk(chunk, results))
           .catch(chunkFailed(input.turnId, recordChunkFailure))
           .then((results) => saveInTurn(results, chunkIds));
       }),
@@ -3658,6 +3699,7 @@ export async function writeCmoMonthPieces(
             },
           )
             .then((results) => humanizeChunk(chunk, results))
+            .then((results) => selfCheckChunk(chunk, results))
             .catch(chunkFailed(input.turnId, recordChunkFailure))
             .then((results) => saveInTurn(results, chunkIds));
         }),

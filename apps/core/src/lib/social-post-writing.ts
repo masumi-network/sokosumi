@@ -547,6 +547,16 @@ export function cutOpeningProblem(
     : null;
 }
 
+const TEMPLATE_LABEL = /(?:^|[\n.!?]\s*)(you decide|we handle)\s*:/i;
+
+/** cmo-v45: a format's label printed as the post ("You decide:", "We handle:"). */
+export function templateLabelProblem(text: string): string | null {
+  const label = TEMPLATE_LABEL.exec(text)?.[1];
+  return label
+    ? `prints the template label "${label}:"; say what the customer decides and what the business does in plain sentences`
+    : null;
+}
+
 const NAME_TOKEN = /[\p{L}\p{N}]+(?:['’][\p{L}]+)*/gu;
 /** A token that is part of a link, handle, hashtag or domain, not prose. */
 const LINK_EDGE_BEFORE = /[@#./\\:]$/;
