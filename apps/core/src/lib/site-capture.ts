@@ -675,7 +675,11 @@ async function missingStyles(page: Page): Promise<boolean> {
     .catch(() => true);
 }
 
-/** Declines a cookie banner, or hides it when it offers no way to decline. */
+/**
+ * Declines a cookie banner, then hides whatever consent banner or overlay is
+ * still there: one with no way to decline, one that animates out slowly, or a
+ * consent platform's wall (NMKR's capture shipped with its banner, Dec 2026).
+ */
 async function declineCookies(page: Page): Promise<void> {
   await page
     .evaluate(() => {
@@ -686,24 +690,32 @@ async function declineCookies(page: Page): Promise<void> {
           "button, a[role=button], [role=button]",
         ),
       ];
-      const button = buttons.find((candidate) =>
-        decline.test((candidate.textContent ?? "").trim()),
-      );
-      if (button) {
-        button.click();
-        return;
-      }
+      buttons
+        .find((candidate) => decline.test((candidate.textContent ?? "").trim()))
+        ?.click();
+    })
+    .catch(() => undefined);
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  await page
+    .evaluate(() => {
+      const platform =
+        /cookie|consent|gdpr|onetrust|cookiebot|usercentrics|didomi|truste|iubenda|termly|osano|klaro|qc-cmp|sp_message|cmpbox|cc-window|cky-/i;
       for (const element of document.querySelectorAll<HTMLElement>("body *")) {
         const style = getComputedStyle(element);
-        if (
-          (style.position === "fixed" || style.position === "sticky") &&
+        if (style.position !== "fixed" && style.position !== "sticky") continue;
+        const named = platform.test(`${element.id} ${element.className}`);
+        const says =
           /cookie|consent|privacy|gdpr/i.test(
-            `${element.id} ${element.className} ${element.textContent?.slice(0, 400)}`,
+            element.textContent?.slice(0, 400) ?? "",
           ) &&
-          element.getBoundingClientRect().height < window.innerHeight * 0.9
-        ) {
-          element.style.display = "none";
-        }
+          element.getBoundingClientRect().height < window.innerHeight * 0.9;
+        if (named || says)
+          element.style.setProperty("display", "none", "important");
+      }
+      // A consent wall locks the page's scroll while it is open.
+      for (const root of [document.documentElement, document.body]) {
+        if (getComputedStyle(root).overflow === "hidden")
+          root.style.setProperty("overflow", "visible", "important");
       }
     })
     .catch(() => undefined);

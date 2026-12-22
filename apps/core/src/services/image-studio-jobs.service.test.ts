@@ -1206,8 +1206,8 @@ describe("image studio job submission", () => {
         totalUsd: 0.04,
         settledUsd: 0.04,
         durationSeconds: 14,
-        // Asked for a card (the mocked pick); a product ending was made.
-        closing: "product",
+        // Asked for a card (the mocked pick); a presenter ending was made.
+        closing: "presenter",
       };
       const format = {
         id: "street-interview",
@@ -1229,7 +1229,7 @@ describe("image studio job submission", () => {
       )![1];
       expect(JSON.parse(record.toString()).video).toEqual({
         presenterId: null,
-        closing: "product",
+        closing: "presenter",
         hookTypes: ["question"],
         exampleSlugs: ["post-1", "post-2"],
       });
@@ -1251,7 +1251,7 @@ describe("image studio job submission", () => {
       jobFindManyMock.mockReset();
       readStoredAssetBytesMock.mockReset();
       expect(vi.mocked(pickShortVideoClosing)).toHaveBeenLastCalledWith(
-        expect.objectContaining({ recent: ["product"] }),
+        expect.objectContaining({ recent: ["presenter"] }),
       );
       expect(resolveFormat).toHaveBeenLastCalledWith(
         expect.objectContaining({

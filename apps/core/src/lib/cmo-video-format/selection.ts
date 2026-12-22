@@ -48,14 +48,13 @@ function words(text: string) {
 function referenceClosing(
   kind: string,
   input: ReferenceBrief,
-): "presenter" | "card" | "product" | "footage" {
+): "presenter" | "card" | "footage" {
   if (/presenter|talking.head|to.camera/i.test(kind)) return "presenter";
   if (/card|title|logo|typograph|slate|end.?screen/i.test(kind)) return "card";
-  if (input.phone && /screen|website|scroll|site.capture/i.test(kind))
-    return "product";
   if (input.video) return "footage";
+  if (/screen|website|scroll|site.capture/i.test(kind)) return "card";
   if (input.presenter) return "presenter";
-  return input.phone ? "product" : "card";
+  return "card";
 }
 
 function scoreReference(row: ReferenceRow, input: ReferenceBrief) {

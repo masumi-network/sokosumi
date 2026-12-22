@@ -1907,72 +1907,72 @@ describe("cmo-short-video-harness.service", () => {
   );
 
   it("rotates how a brand's videos end among the endings it can make", () => {
-    const all = { hasCharacter: true, hasPhonePage: true };
-    expect(pickShortVideoClosing({ ...all, recent: [] })).toBe("card");
-    expect(pickShortVideoClosing({ ...all, recent: ["card"] })).toBe(
-      "presenter",
+    expect(pickShortVideoClosing({ hasCharacter: true, recent: [] })).toBe(
+      "card",
     );
     expect(
-      pickShortVideoClosing({ ...all, recent: ["presenter", "card"] }),
-    ).toBe("product");
-    // All three used: the one used longest ago comes round again.
+      pickShortVideoClosing({ hasCharacter: true, recent: ["card"] }),
+    ).toBe("presenter");
+    // A retired page-screenshot ending in the history counts for nothing.
     expect(
       pickShortVideoClosing({
-        ...all,
+        hasCharacter: true,
         recent: ["product", "presenter", "card"],
       }),
     ).toBe("card");
     expect(
-      pickShortVideoClosing({
-        hasCharacter: false,
-        hasPhonePage: false,
-        recent: ["card", "card"],
-      }),
+      pickShortVideoClosing({ hasCharacter: false, recent: ["card", "card"] }),
     ).toBe("card");
   });
 
-  it("refuses a script that ends on a card when the video closes on the product", async () => {
+  it("follows the owner's remake note and never closes on a website screenshot", async () => {
     const { input, draft } = await shortVideoFixture();
     const portrait = await sharp({
       create: { width: 390, height: 844, channels: 3, background: "#fff" },
     })
       .png()
       .toBuffer();
+    const note =
+      "Do not use cropped website screenshots, and end on a clean end card with the brand name and URL.";
     let prompt = "";
+    let audit: string[] = [];
     agentGenerateMock.mockImplementationOnce(async (cfg) => {
       prompt = cfg.prepareStep({ stepNumber: 0 }).messages[0].content[0].text;
-      const drafted = (await cfg.tools.draft_video_script!.execute(draft)) as {
-        audit: string[];
-      };
-      expect(drafted.audit.join("\n")).toContain(
-        "This Reel closes on the product: make the last beat a site_capture and use no html_card.",
-      );
-      await cfg.tools.draft_video_script!.execute({
-        ...draft,
-        beats: [
-          ...draft.beats.slice(0, -1),
-          {
-            kind: "site_capture",
-            durationSec: 3,
-            siteAsset: "mobile-site-1.png",
-            onScreenText: "acme.io",
-          },
-        ],
-      });
+      audit = (
+        (await cfg.tools.draft_video_script!.execute({
+          ...draft,
+          beats: draft.beats.map(
+            (beat: { kind: string; html?: string | null }) =>
+              beat.kind === "html_card"
+                ? {
+                    ...beat,
+                    html: `${beat.html}<img src="asset:mobile-site-1.png">`,
+                  }
+                : beat,
+          ),
+        })) as { audit: string[] }
+      ).audit;
+      await cfg.tools.draft_video_script!.execute(draft);
       await cfg.tools.render_short_video!.execute({ review: "Clean cut" });
       await cfg.tools.inspect_visual!.execute({ render: "cut-1.mp4" });
       await cfg.tools.finalize_video!.execute({
-        rationale: "Ends on the product.",
+        rationale: "Ends on the card.",
         review: "Clean.",
       });
     });
     const out = await runShortVideoPieceHarness({
       ...input,
-      closing: "product",
+      closing: "presenter",
+      ownerDirection: note,
       assets: { ...input.assets, "mobile-site-1.png": portrait },
     });
-    expect(prompt).toContain("CLOSING: end on the product.");
-    expect(out.script.beats.at(-1)?.kind).toBe("site_capture");
+    expect(prompt).toContain(`OWNER DIRECTION for this remake`);
+    expect(prompt).toContain(note);
+    expect(prompt).toContain("CLOSING: end on one designed html_card");
+    expect(audit.join("\n")).toContain(
+      "Take the website screenshot out of its HTML.",
+    );
+    expect(out.closing).toBe("card");
   });
 
   it("refuses a closing card that types the brand name instead of showing the logo", async () => {
@@ -2326,9 +2326,16 @@ describe("cmo-short-video-harness.service", () => {
 
     it("shows a tall phone page to the writer at three scroll starts", async () => {
       const { input, draft } = await shortVideoFixture();
-      const tall = await sharp({
-        create: { width: 390, height: 2532, channels: 3, background: "#fff" },
-      })
+      // Paragraphs of text lines with room between them, down the whole page.
+      const lines = Array.from({ length: 60 }, (_, i) => {
+        const y = 30 + Math.floor(i / 4) * 160 + (i % 4) * 22;
+        return `<rect x="30" y="${y}" width="320" height="14" fill="#111"/>`;
+      }).join("");
+      const tall = await sharp(
+        Buffer.from(
+          `<svg xmlns="http://www.w3.org/2000/svg" width="390" height="2532"><rect width="100%" height="100%" fill="#fff"/>${lines}</svg>`,
+        ),
+      )
         .png()
         .toBuffer();
       let catalog = "";
