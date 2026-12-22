@@ -89,6 +89,20 @@ export function wordEdit(
   return { kept: common / a.length, added: (b.length - common) / a.length };
 }
 
+/** Hashtags and @mentions, as a post writes them. */
+const TAG = /(?<![\p{L}\p{N}_])[#@][\p{L}\p{N}_]+/gu;
+
+/** Whether the edit lost a link, hashtag or @mention the draft had. */
+export function dropsReference(draft: string, edited: string): boolean {
+  const kept = new Set([
+    ...urlsIn(edited),
+    ...(edited.toLowerCase().match(TAG) ?? []),
+  ]);
+  return [...urlsIn(draft), ...(draft.toLowerCase().match(TAG) ?? [])].some(
+    (reference) => !kept.has(reference),
+  );
+}
+
 /** Whether the check's edit is a fix to keep; otherwise the draft stays. */
 export function keepSelfCheckEdit(
   provider: SocialPostProvider,
@@ -112,6 +126,7 @@ export function keepSelfCheckEdit(
   if (added(CTA) || added(NUMBER)) return false;
   const links = new Set(urlsIn(draft));
   if (urlsIn(next).some((url) => !links.has(url))) return false;
+  if (dropsReference(draft, next)) return false;
   if (next.includes("—") && !draft.includes("—")) return false;
   const edit = wordEdit(draft, next);
   return edit.added <= MAX_ADDED_WORDS && edit.kept >= MIN_KEPT_WORDS;
@@ -161,34 +176,40 @@ export async function selfCheckCmoWrittenPieces<
   onCall?: (call: unknown) => Promise<void> | void;
 }): Promise<{ pieces: T[]; fixed: number; skipped: boolean }> {
   const original = [...options.pieces];
-  const contextById = new Map(options.contexts.map((ctx) => [ctx.id, ctx]));
-  const checkable = original.flatMap((piece) => {
-    const ctx = contextById.get(piece.id);
-    const draft = piece.draft?.trim();
-    if (!ctx || !draft || !Object.hasOwn(SOCIAL_POST_TEXT_LIMITS, ctx.channel))
-      return [];
-    return [{ piece, ctx, draft, provider: ctx.channel as SocialPostProvider }];
-  });
-  const remainingMs = options.deadline - Date.now();
-  if (!checkable.length || remainingMs < CMO_POST_SELF_CHECK_MIN_REMAINING_MS)
-    return { pieces: original, fixed: 0, skipped: true };
-
-  const posts = checkable.map(({ ctx, draft, provider }) =>
-    [
-      `id: ${ctx.id}`,
-      `network: ${ctx.channel} (${ctx.format})`,
-      ctx.title ? `plan: ${ctx.title}` : "",
-      ctx.brief ? `brief: ${ctx.brief}` : "",
-      ctx.claim ? `planned claim: ${ctx.claim}` : "",
-      ctx.visual ? `visual: ${ctx.visual}` : "",
-      lengthLine(provider, draft),
-      `draft:\n${draft}`,
-    ]
-      .filter(Boolean)
-      .join("\n"),
-  );
-  const runGenerate = options.generate ?? generateText;
   try {
+    const contextById = new Map(options.contexts.map((ctx) => [ctx.id, ctx]));
+    const checkable = original.flatMap((piece) => {
+      const ctx = contextById.get(piece.id);
+      const draft = piece.draft?.trim();
+      if (
+        !ctx ||
+        !draft ||
+        !Object.hasOwn(SOCIAL_POST_TEXT_LIMITS, ctx.channel)
+      )
+        return [];
+      return [
+        { piece, ctx, draft, provider: ctx.channel as SocialPostProvider },
+      ];
+    });
+    const remainingMs = options.deadline - Date.now();
+    if (!checkable.length || remainingMs < CMO_POST_SELF_CHECK_MIN_REMAINING_MS)
+      return { pieces: original, fixed: 0, skipped: true };
+
+    const posts = checkable.map(({ ctx, draft, provider }) =>
+      [
+        `id: ${ctx.id}`,
+        `network: ${ctx.channel} (${ctx.format})`,
+        ctx.title ? `plan: ${ctx.title}` : "",
+        ctx.brief ? `brief: ${ctx.brief}` : "",
+        ctx.claim ? `planned claim: ${ctx.claim}` : "",
+        ctx.visual ? `visual: ${ctx.visual}` : "",
+        lengthLine(provider, draft),
+        `draft:\n${draft}`,
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    );
+    const runGenerate = options.generate ?? generateText;
     const call = await runGenerate({
       ...options.request,
       telemetry: { functionId: "cmo-post-self-check" },
