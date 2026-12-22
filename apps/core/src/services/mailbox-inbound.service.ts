@@ -46,8 +46,9 @@ export type MailboxInboundOutcome =
   | "recorded"
   /**
    * Another attempt of the same delivery still runs and settles it; this one
-   * is acknowledged (spec T15). An abandoned attempt's claim lapses after its
-   * lease, so Resend's next retry runs it again.
+   * is acknowledged (spec T15). If that attempt died, nothing recovers the
+   * email's row: Resend does not retry after this 200. The email still shows
+   * in its thread, and only a manual replay after the lease checks it.
    */
   | "running";
 
@@ -104,7 +105,7 @@ function warn(
     {
       message,
       why,
-      fix: "None needed: the email stays in Resend and shows as not checked.",
+      fix: "None needed: the email stays in Resend and shows in its thread.",
     },
     fields,
   );

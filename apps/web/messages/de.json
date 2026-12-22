@@ -18666,13 +18666,11 @@
       "replyTo": "Antworten gehen an",
       "received": "Empfangen",
       "noText": "Diese E-Mail hat keinen Klartext.",
-      "senderCheck": {
-        "verified": "Absender bestätigt",
-        "mismatch": "Von anderer Adresse signiert",
-        "unverified": "Absender nicht bestätigt",
-        "unchecked": "Absender nicht geprüft"
-      },
-      "pagination": "Verlaufsseiten"
+      "truncated": "Diese E-Mail ist zu lang, um sie ganz anzuzeigen.",
+      "pagination": "Verlaufsseiten",
+      "emailPagination": "E-Mail-Seiten",
+      "firstEmails": "Erste E-Mails",
+      "newerEmails": "Neuere E-Mails"
     }
   },
   "Share": {

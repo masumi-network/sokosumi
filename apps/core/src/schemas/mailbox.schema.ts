@@ -1,6 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
-import { MAILBOX_ACCESS, MAILBOX_SENDER_CHECKS } from "@/lib/mailbox/config";
+import { MAILBOX_ACCESS } from "@/lib/mailbox/config";
 
 export const mailboxAvailabilitySchema = z
   .object({
@@ -47,12 +47,6 @@ export const mailboxListSchema = z
   })
   .openapi("MailboxList");
 
-const senderCheckSchema = z
-  .enum(MAILBOX_SENDER_CHECKS)
-  .describe(
-    "verified: aligned DKIM signed exactly this From address. mismatch: DKIM signed another address. unverified: DKIM failed or the From is not one address. unchecked: Core did not check it.",
-  );
-
 export const mailboxThreadSummarySchema = z
   .object({
     id: z.string(),
@@ -63,7 +57,7 @@ export const mailboxThreadSummarySchema = z
     caution: z
       .boolean()
       .describe(
-        "Some recorded inbound email of the thread failed its sender check (mismatch or unverified). The list never marks a sender verified; the thread view marks each email.",
+        "Some recorded inbound email of the thread failed its sender check (mismatch or unverified). No response says a sender is verified.",
       ),
   })
   .openapi("MailboxThreadSummary");
@@ -86,13 +80,21 @@ export const mailboxThreadEmailSchema = z
     subject: z.string(),
     text: z.string(),
     receivedAt: z.string(),
-    senderCheck: senderCheckSchema.nullable(),
     guard: z.string().nullable(),
+    truncated: z
+      .boolean()
+      .describe("Some field of the email was too long and is cut."),
   })
   .openapi("MailboxThreadEmail");
 
 export const mailboxThreadSchema = z
-  .object({ emails: z.array(mailboxThreadEmailSchema) })
+  .object({
+    emails: z.array(mailboxThreadEmailSchema),
+    nextCursor: z
+      .string()
+      .nullable()
+      .describe("Reads the newer emails after this page; null on the last."),
+  })
   .openapi("MailboxThread");
 
 export const mailboxIdParamsSchema = z.object({
@@ -100,13 +102,13 @@ export const mailboxIdParamsSchema = z.object({
 });
 
 export const mailboxThreadParamsSchema = mailboxIdParamsSchema.extend({
+  // Resend's SDK puts it into the request path unencoded: one plain segment.
   threadId: z
     .string()
-    .min(1)
-    .max(200)
+    .regex(/^[A-Za-z0-9_-]{1,200}$/)
     .openapi({ param: { name: "threadId", in: "path" } }),
 });
 
-export const mailboxThreadsQuerySchema = z.object({
+export const mailboxCursorQuerySchema = z.object({
   cursor: z.string().min(1).max(200).optional(),
 });

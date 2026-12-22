@@ -30778,7 +30778,7 @@ export const MailboxThreadSummarySchema = {
         },
         caution: {
             type: 'boolean',
-            description: 'Some recorded inbound email of the thread failed its sender check (mismatch or unverified). The list never marks a sender verified; the thread view marks each email.'
+            description: 'Some recorded inbound email of the thread failed its sender check (mismatch or unverified). No response says a sender is verified.'
         }
     },
     required: [
@@ -30799,10 +30799,18 @@ export const MailboxThreadSchema = {
             items: {
                 $ref: '#/components/schemas/MailboxThreadEmail'
             }
+        },
+        nextCursor: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'Reads the newer emails after this page; null on the last.'
         }
     },
     required: [
-        'emails'
+        'emails',
+        'nextCursor'
     ]
 } as const;
 
@@ -30849,25 +30857,15 @@ export const MailboxThreadEmailSchema = {
         receivedAt: {
             type: 'string'
         },
-        senderCheck: {
-            type: [
-                'string',
-                'null'
-            ],
-            enum: [
-                'verified',
-                'unverified',
-                'mismatch',
-                'unchecked',
-                null
-            ],
-            description: 'verified: aligned DKIM signed exactly this From address. mismatch: DKIM signed another address. unverified: DKIM failed or the From is not one address. unchecked: Core did not check it.'
-        },
         guard: {
             type: [
                 'string',
                 'null'
             ]
+        },
+        truncated: {
+            type: 'boolean',
+            description: 'Some field of the email was too long and is cut.'
         }
     },
     required: [
@@ -30880,8 +30878,8 @@ export const MailboxThreadEmailSchema = {
         'subject',
         'text',
         'receivedAt',
-        'senderCheck',
-        'guard'
+        'guard',
+        'truncated'
     ]
 } as const;
 

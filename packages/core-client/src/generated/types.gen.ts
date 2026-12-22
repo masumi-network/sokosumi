@@ -8246,13 +8246,17 @@ export type MailboxThreadSummary = {
     receivedAt: string;
     emailCount: number;
     /**
-     * Some recorded inbound email of the thread failed its sender check (mismatch or unverified). The list never marks a sender verified; the thread view marks each email.
+     * Some recorded inbound email of the thread failed its sender check (mismatch or unverified). No response says a sender is verified.
      */
     caution: boolean;
 };
 
 export type MailboxThread = {
     emails: Array<MailboxThreadEmail>;
+    /**
+     * Reads the newer emails after this page; null on the last.
+     */
+    nextCursor: string | null;
 };
 
 export type MailboxThreadEmail = {
@@ -8265,11 +8269,11 @@ export type MailboxThreadEmail = {
     subject: string;
     text: string;
     receivedAt: string;
-    /**
-     * verified: aligned DKIM signed exactly this From address. mismatch: DKIM signed another address. unverified: DKIM failed or the From is not one address. unchecked: Core did not check it.
-     */
-    senderCheck: 'verified' | 'unverified' | 'mismatch' | 'unchecked' | null;
     guard: string | null;
+    /**
+     * Some field of the email was too long and is cut.
+     */
+    truncated: boolean;
 };
 
 export type NewsletterAvailability = {
@@ -65283,7 +65287,9 @@ export type GetMailboxesByIdThreadsByThreadIdData = {
         id: string;
         threadId: string;
     };
-    query?: never;
+    query?: {
+        cursor?: string;
+    };
     url: '/mailboxes/{id}/threads/{threadId}';
 };
 

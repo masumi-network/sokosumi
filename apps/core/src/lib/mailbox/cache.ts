@@ -16,8 +16,9 @@ export function threadListCacheKey(mailboxId: string): string {
   return `mailbox-threads:${mailboxId}`;
 }
 
+/** `v2` holds one bounded page. Raise it when the cached shape changes: a deploy meets the old values. */
 export function threadCacheKey(mailboxId: string, threadId: string): string {
-  return `mailbox-thread:${mailboxId}:${threadId}`;
+  return `mailbox-thread:v2:${mailboxId}:${threadId}`;
 }
 
 export interface CachedValue<T> {
@@ -50,7 +51,7 @@ export function writeCachedValue<T>(key: string, value: T): Promise<void> {
 export const MAILBOX_CACHED_PAGES = 20;
 
 function threadIndexKey(mailboxId: string): string {
-  return `mailbox-thread-index:${mailboxId}`;
+  return `mailbox-thread-index:v2:${mailboxId}`;
 }
 
 /**

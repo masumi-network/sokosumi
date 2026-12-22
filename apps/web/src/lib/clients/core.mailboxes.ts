@@ -36,13 +36,14 @@ export function createMailboxesClient(getClient: GetCoreClient) {
         "Failed to load Mailbox threads",
       );
     },
-    getMailboxThread(id: string, threadId: string) {
+    getMailboxThread(id: string, threadId: string, cursor?: string) {
       return executeCoreOperation(
         getClient,
         (client) =>
           coreGetMailboxesByIdThreadsByThreadId({
             client,
             path: { id, threadId },
+            query: cursor ? { cursor } : undefined,
             cache: "no-store",
           }),
         "Failed to load Mailbox thread",
