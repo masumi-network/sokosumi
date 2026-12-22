@@ -2774,7 +2774,7 @@ it.each([
       expect(cut.error).toBeUndefined();
       await inspect_visual.execute({ render: "cut-1.mp4" });
     });
-    const run = runShortVideoPieceHarness({
+    const result = await runShortVideoPieceHarness({
       ...input,
       reference,
       brand: {
@@ -2796,11 +2796,18 @@ it.each([
       reviewFinalVideo,
       maxUsd: 2.2,
     });
-    if (!pass) {
-      await expect(run).rejects.toThrow("Reveal never happens");
-      return;
+    if (pass) {
+      expect(result.reviewFindings).toBeUndefined();
+    } else {
+      expect(result.reviewFindings).toEqual([
+        expect.stringContaining("Reveal never happens"),
+      ]);
+      if (adapted) {
+        expect(result.reviewFindings?.[0]).toContain("reference_mismatch");
+        expect(result.reviewFindings?.[0]).toContain("Show the outcome");
+      }
     }
-    const result = await run;
+    expect(result.manifest.reviewFindings).toEqual(result.reviewFindings);
     expect(result.script.beats.map((b) => b.durationSec)).toEqual([
       3.5, 4.5, 3,
     ]);
