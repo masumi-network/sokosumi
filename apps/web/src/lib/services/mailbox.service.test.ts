@@ -26,6 +26,26 @@ describe("mailboxService", () => {
     await expect(mailboxService.isEnabled()).resolves.toBe(false);
   });
 
+  it.each([
+    ["no Mailbox", [], false],
+    ["only one a manager cannot open", [{ access: null }], false],
+    ["one Mailbox", [{ access: "read" }], true],
+  ])("decides navigation for %s", async (_, mailboxes, shown) => {
+    client.getMailboxesAvailability.mockResolvedValue({
+      data: { enabled: true },
+    });
+    client.getMailboxes.mockResolvedValue({ data: { mailboxes } });
+    await expect(mailboxService.hasOpenable()).resolves.toBe(shown);
+  });
+
+  it("hides navigation when the list read fails", async () => {
+    client.getMailboxesAvailability.mockResolvedValue({
+      data: { enabled: true },
+    });
+    client.getMailboxes.mockRejectedValue(new Error("down"));
+    await expect(mailboxService.hasOpenable()).resolves.toBe(false);
+  });
+
   it.each([403, 404])(
     "answers null on %i so the page drops the Mailbox",
     async (status) => {

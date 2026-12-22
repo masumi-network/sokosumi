@@ -123,7 +123,7 @@ export default async function AuthenticatedAppFrame({
       return activeOrganizationId == null;
     });
   const newsletterEnabledRead = isNewsletterEnabled();
-  const mailboxesEnabledRead = mailboxService.isEnabled();
+  const mailboxesEnabledRead = mailboxService.hasOpenable();
 
   // Workspace gate is the only access decision for product chrome — not
   // `onboardingCompleted`. Fail closed: not-ready or a failed workspaces read → gate

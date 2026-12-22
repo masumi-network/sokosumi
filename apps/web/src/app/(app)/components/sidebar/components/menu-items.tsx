@@ -96,7 +96,7 @@ export default function MenuItems({
   companyManage?: boolean;
   /** Patrick-only Omi voice capture beta visibility. */
   omiBetaEnabled?: boolean;
-  /** Core's Mailbox availability said enabled. */
+  /** The reader can open at least one Mailbox in this workspace. */
   mailboxesEnabled?: boolean;
 } = {}) {
   return (

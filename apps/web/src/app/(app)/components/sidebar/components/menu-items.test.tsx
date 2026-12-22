@@ -434,16 +434,23 @@ describe("MenuItems groups", () => {
   });
 
   // Closed by default (ADR 0098): only Core's availability shows the row.
-  it("shows the Mailboxes row only when Mailboxes are enabled", () => {
-    const { unmount } = renderMenu(true, false);
+  it("gives the Mailboxes section a row on the phone only", () => {
+    pathnameRef.current = "/mailboxes";
+    const { unmount } = renderMenu(true, false, false, false, false, true);
     expect(screen.queryByRole("link", { name: /mailboxes/i })).toBeNull();
     unmount();
 
-    renderMenu(true, false, false, false, false, true);
+    renderMenu(true, true, false, false, false, true);
     expect(screen.getByRole("link", { name: /mailboxes/i })).toHaveAttribute(
       "href",
       "/mailboxes",
     );
+  });
+
+  it("leaves the Mailboxes row out without a Mailbox to open", () => {
+    pathnameRef.current = "/mailboxes";
+    renderMenu(true, true);
+    expect(screen.queryByRole("link", { name: /mailboxes/i })).toBeNull();
   });
 
   // The phone keeps Home on the Sokosumi icon in its top bar.

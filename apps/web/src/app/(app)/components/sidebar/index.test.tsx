@@ -10,6 +10,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ prefetch: vi.fn() }),
 }));
 vi.mock("@/app/components/sidebar/components/global-rail.client", () => ({
+  SidebarSheetClose: () => null,
   GlobalRail: () => null,
 }));
 

@@ -36,6 +36,14 @@ export const mailboxService = {
         .catch(() => false),
   ),
 
+  /** For the navigation: at least one Mailbox to open. A failed read hides it. */
+  async hasOpenable(): Promise<boolean> {
+    if (!(await mailboxService.isEnabled())) return false;
+    const list = await mailboxService.list().catch(() => null);
+    // Managers also get the Mailboxes they cannot open, with access null.
+    return list?.mailboxes.some(({ access }) => access !== null) ?? false;
+  },
+
   list(): Promise<MailboxList | null> {
     return unlessGone(coreClient.getMailboxes());
   },

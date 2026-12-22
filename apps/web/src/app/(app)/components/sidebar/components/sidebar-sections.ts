@@ -11,6 +11,7 @@ import {
   FolderArchive,
   HardDrive,
   ImagePlus,
+  Inbox,
   Landmark,
   LayoutDashboard,
   Link2,
@@ -50,6 +51,7 @@ interface MenuItemConfig {
 export const NAV_GROUPS = [
   { id: "work", Icon: ListTodo },
   { id: "calendar", Icon: CalendarDays },
+  { id: "mailboxes", Icon: Inbox },
   { id: "records", Icon: FolderArchive },
   { id: "company", Icon: Building2 },
   { id: "marketing", Icon: PanelsTopLeft },
@@ -79,7 +81,7 @@ interface NavDestination extends MenuItemConfig {
   requiresCompanyManage?: true;
   /** Patrick-only Omi voice capture beta tab. */
   requiresOmiBeta?: true;
-  /** Shared Mailboxes, behind Core's closed-by-default gate (ADR 0098). */
+  /** Only for a reader with a Mailbox they can open (ADR 0098). */
   requiresMailboxes?: true;
   /** Render a subtle Beta badge beside the label. */
   betaBadge?: true;
@@ -143,15 +145,6 @@ export const NAV_DESTINATIONS = [
     group: "work",
     dividerBefore: true,
   },
-  // Shared team Mailboxes the reader is on (ADR 0098).
-  {
-    key: "mailboxes",
-    href: "/mailboxes",
-    labelKey: "mailboxes",
-    Icon: Mail,
-    group: "work",
-    requiresMailboxes: true,
-  },
   // Private beta voice capture surface gated to the single beta tester.
   {
     key: "omi",
@@ -184,6 +177,17 @@ export const NAV_DESTINATIONS = [
     group: "calendar",
     exact: true,
     mobileOnly: true,
+  },
+  // Shared team Mailboxes (ADR 0098), a section of their own. Like Calendar,
+  // the rail icon opens the page, so the row is the phone sheet's only.
+  {
+    key: "mailboxes",
+    href: "/mailboxes",
+    labelKey: "mailboxes",
+    Icon: Mail,
+    group: "mailboxes",
+    mobileOnly: true,
+    requiresMailboxes: true,
   },
   // Mobile also keeps Files on the You page account surface.
   {
