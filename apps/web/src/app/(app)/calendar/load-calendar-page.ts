@@ -76,6 +76,8 @@ export interface LoadedWorkspaceCalendarPage {
   currentUserId: string | null;
   workspaceId: string;
   calendarKey: string;
+  /** The server's clock when it began to read this page. */
+  loadedAt: number;
   coworkerOptions: CoworkerOption[];
   /** The day the view is on, `yyyy-MM-dd` in `renderedTimezone`. */
   initialDate: string;
@@ -191,6 +193,7 @@ export async function readWorkspaceCalendarPage(
   }: WorkspaceCalendarPageInput,
   session: Session | null,
 ): Promise<LoadedWorkspaceCalendarPage | null> {
+  const loadedAt = Date.now();
   const activeOrganizationId = session?.session?.activeOrganizationId ?? null;
   const calendarTimezone = isValidTimezone(timezone) ? timezone : "UTC";
   const todayKey = Temporal.Now.plainDateISO(calendarTimezone).toString();
@@ -386,6 +389,7 @@ export async function readWorkspaceCalendarPage(
     activeOrganizationId,
     currentUserId: session?.user?.id ?? null,
     calendarKey,
+    loadedAt,
     coworkerOptions,
     initialDate,
     todayKey,

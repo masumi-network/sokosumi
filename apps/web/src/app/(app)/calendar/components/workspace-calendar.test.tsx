@@ -19,6 +19,7 @@ const {
   urlUpdates,
   urlOptions,
   refreshMock,
+  pendingPathnameMock,
   patchConnectionMock,
   postEventMock,
   deleteEventMock,
@@ -30,6 +31,7 @@ const {
   urlUpdates: [] as URLSearchParams[],
   urlOptions: [] as { shallow?: boolean }[],
   refreshMock: vi.fn(),
+  pendingPathnameMock: vi.fn((): string | null => null),
   patchConnectionMock: vi.fn(),
   postEventMock: vi.fn(),
   deleteEventMock: vi.fn(),
@@ -56,6 +58,9 @@ vi.mock("next-intl", async () => {
 });
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: refreshMock }),
+}));
+vi.mock("@/components/navigation-progress.client", () => ({
+  usePendingPathname: pendingPathnameMock,
 }));
 vi.mock("@/hooks/use-mobile", () => ({
   useIsMobile: () => isMobileMock(),
@@ -1115,7 +1120,39 @@ describe("WorkspaceCalendar", () => {
     expect(postEventMock.mock.calls[0]![0].body.startsAt.toISOString()).toBe(
       "2026-12-01T10:00:00.000Z",
     );
-    await waitFor(() => expect(refreshMock).toHaveBeenCalled());
+    // The day shown is the day saved: a refresh, and no navigation beside it.
+    await waitFor(() => expect(refreshMock).toHaveBeenCalledTimes(1));
+    expect(urlUpdates).toHaveLength(0);
+  });
+
+  it.each([
+    [
+      "opens another day the event was saved on, with no refresh beside it",
+      null,
+    ],
+    ["refreshes and opens no day when the reader is leaving", "/tasks"],
+  ])("%s", async (_name, leavingFor) => {
+    refreshMock.mockClear();
+    postEventMock.mockResolvedValue({
+      data: { data: { eventId: "e9", link: null } },
+    });
+    renderCalendar("?view=week&timezone=UTC");
+    fireEvent.keyDown(document, { key: "c" });
+    fireEvent.change(screen.getByTestId("calendar-event-title"), {
+      target: { value: "Call with Albina Thu 10:00" },
+    });
+    expect(screen.getByLabelText("form.date")).toHaveValue("2026-12-03");
+    pendingPathnameMock.mockReturnValue(leavingFor);
+    fireEvent.click(screen.getByRole("button", { name: "form.create" }));
+    if (leavingFor) {
+      await waitFor(() => expect(refreshMock).toHaveBeenCalledTimes(1));
+      expect(urlUpdates).toHaveLength(0);
+    } else {
+      await waitFor(() => expect(urlUpdates).toHaveLength(1));
+      expect(urlUpdates[0]?.get("date")).toBe("2026-12-03");
+      expect(refreshMock).not.toHaveBeenCalled();
+    }
+    pendingPathnameMock.mockReturnValue(null);
   });
 
   it("says to reconnect the calendar when the write is refused for scope", async () => {

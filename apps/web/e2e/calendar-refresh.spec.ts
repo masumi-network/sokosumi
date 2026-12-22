@@ -23,9 +23,9 @@ const PICK_TODAY = ".";
 
 const dayKey = (date: Date) => date.toISOString().slice(0, 10);
 
-/** A Wednesday in a past week, and the Thursday after it. */
-function pastDays(): [string, string] {
-  const date = new Date(Date.now() - 7 * 86_400_000);
+/** The last Wednesday at least `daysAgo` days ago, and the Thursday after it. */
+function pastDays(daysAgo = 7): [string, string] {
+  const date = new Date(Date.now() - daysAgo * 86_400_000);
   date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 4) % 7));
   const day = dayKey(date);
   date.setUTCDate(date.getUTCDate() + 1);
@@ -56,18 +56,24 @@ function asksForCalendar(request: Request) {
 
 const dateOf = (url: string) => new URL(url).searchParams.get("date");
 
-/** Counts the document loads after this call, and the calendar renders still running. */
+/** Records the document loads and calendar renders asked for after this call. */
 function watchPage(page: Page) {
   const running = new Set<Request>();
+  /** The day each calendar render was asked for, oldest first. */
+  const asked: (string | null)[] = [];
   let documents = 0;
   page.on("request", (request) => {
-    if (asksForCalendar(request)) running.add(request);
+    if (asksForCalendar(request)) {
+      running.add(request);
+      asked.push(dateOf(request.url()));
+    }
     if (request.isNavigationRequest() && request.frame() === page.mainFrame())
       documents += 1;
   });
   page.on("requestfinished", (request) => running.delete(request));
   page.on("requestfailed", (request) => running.delete(request));
   return {
+    asked,
     async expectNoReload() {
       await expect.poll(() => running.size).toBe(0);
       await expect(page.locator("html")).toHaveAttribute("data-loaded", "once");
@@ -149,8 +155,56 @@ test("creating on another day of the week keeps the page and opens the meeting",
   await expect(page).toHaveURL(new RegExp(`date=${day}`));
   await expectMeetingOpens(page);
   await watched.expectNoReload();
+  // One server update, and never one for the day the reader was on.
+  expect(watched.asked).toEqual([day]);
   await expect(page.getByTestId("calendar-detail")).toBeVisible();
   expect(withoutAblyAuthErrors(errors)).toEqual([]);
+});
+
+test("creating on the day shown asks the server once", async ({
+  signedInPage: page,
+}) => {
+  const [shown] = pastDays();
+  const watched = await openCalendar(page, shown);
+  await createMeeting(page, shown);
+
+  await expect.poll(() => watched.asked).toEqual([shown]);
+  await expectMeetingOpens(page);
+  await watched.expectNoReload();
+  expect(watched.asked).toEqual([shown]);
+});
+
+test("an event moved to a week the browser still has shows there", async ({
+  signedInPage: page,
+}) => {
+  const [, day] = pastDays();
+  const [nextWeek] = pastDays(0);
+  const watched = await openCalendar(page, nextWeek);
+  await push(page, `/calendar?view=week&date=${day}`);
+  await expect(page).toHaveURL(new RegExp(`date=${day}`));
+  await createMeeting(page, day);
+  await watched.expectNoReload();
+  await push(page, `/calendar?view=week&date=${nextWeek}`);
+  await expect(page).toHaveURL(new RegExp(`date=${nextWeek}`));
+  await expect(meeting(page)).toHaveCount(0);
+  await push(page, `/calendar?view=week&date=${day}`);
+  await expect(meeting(page)).toBeVisible();
+  await watched.expectNoReload();
+  watched.asked.length = 0;
+
+  await meeting(page).click();
+  await page
+    .getByTestId("calendar-detail")
+    .getByRole("button", { name: "Edit" })
+    .click();
+  const form = page.getByTestId("calendar-event-form");
+  await form.locator('input[type="date"]').fill(nextWeek);
+  await form.getByRole("button", { name: "Save" }).click();
+
+  await expect(page).toHaveURL(new RegExp(`date=${nextWeek}`));
+  await expect(meeting(page)).toBeVisible();
+  await watched.expectNoReload();
+  expect(watched.asked).toEqual([nextWeek]);
 });
 
 test("a day picked while a refresh is running stays picked, without a reload", async ({
@@ -178,6 +232,11 @@ test("a day picked while a refresh is running stays picked, without a reload", a
   await moveMeeting(page);
   await asked.promise;
   await page.keyboard.press(PICK_TODAY);
+  // The refresh is answered only once the picked day is on its way, so the
+  // two overlap. Without a navigation this fails here, not on a timeout.
+  await expect
+    .poll(() => watched.asked.at(-1), "the picked day was never asked for")
+    .toBe(today);
   answer.resolve();
 
   await watched.expectNoReload();
