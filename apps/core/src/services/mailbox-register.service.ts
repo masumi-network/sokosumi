@@ -28,6 +28,8 @@ export interface MailboxRegistrationInput {
   reason: string;
   /** Why the inbox's earlier mail may be shown to this team, if it has any. */
   historyAuthorized: string | null;
+  /** Why a reserved address may be registered, if it is one. Never Cuso's. */
+  allowReserved: string | null;
   operatorUserId: string | null;
 }
 
@@ -38,6 +40,7 @@ export interface MailboxRegistrationPlan {
   organizationName: string;
   organizationSlug: string;
   hasHistory: boolean;
+  isReserved: boolean;
 }
 
 /** A refusal the operator reads; it names no address. */
@@ -71,6 +74,7 @@ export function parseRegistrationArgs(
       reason: { type: "string" },
       operator: { type: "string" },
       "history-authorized": { type: "string" },
+      "allow-reserved": { type: "string" },
     },
     strict: true,
   });
@@ -85,6 +89,7 @@ export function parseRegistrationArgs(
     memberAccess: access,
     reason: values.reason,
     historyAuthorized: values["history-authorized"] ?? null,
+    allowReserved: values["allow-reserved"] ?? null,
     operatorUserId: values.operator ?? null,
   };
 }
@@ -111,10 +116,13 @@ async function inspectInbox(
   const local = address.slice(0, at);
   if (at < 1 || address.slice(at + 1) !== env.MAILBOX_DOMAIN)
     refuse("The inbox's address is not on MAILBOX_DOMAIN");
-  if (address === env.CUSO_EMAIL_FROM?.toLowerCase())
+  if (address === env.CUSO_EMAIL_FROM?.toLowerCase() || local === "cuso")
     refuse("That is Cuso's address");
-  if (RESERVED_MAILBOX_LOCAL_PARTS.has(local))
-    refuse("The inbox's address is reserved");
+  const isReserved = RESERVED_MAILBOX_LOCAL_PARTS.has(local);
+  if (isReserved && !input.allowReserved?.trim())
+    refuse(
+      'The inbox\'s address is reserved; pass --allow-reserved "<reason>" to register it anyway',
+    );
   // resend@6.40.1 types neither field. Live reads: a normal inbox answers
   // `receiving_address: null` and no `forwarding`; a forwarding inbox has a
   // generated receiving address. Only that null proves forwarding is off.
@@ -144,6 +152,7 @@ async function inspectInbox(
     address,
     displayName: inbox.from_name?.trim() || inbox.name || local,
     hasHistory,
+    isReserved,
   };
 }
 
@@ -164,7 +173,10 @@ export async function planMailboxRegistration(
     refuse("--access must be read or reply");
   if (input.inboxId === env.CUSO_EMAIL_INBOX_ID) refuse("That is Cuso's inbox");
 
-  const { address, displayName, hasHistory } = await inspectInbox(input, env);
+  const { address, displayName, hasHistory, isReserved } = await inspectInbox(
+    input,
+    env,
+  );
 
   const taken = await prisma.mailbox.findFirst({
     where: { OR: [{ resendInboxId: input.inboxId }, { address }] },
@@ -213,7 +225,21 @@ export async function planMailboxRegistration(
     organizationName: workspace.organization.name,
     organizationSlug: workspace.organization.slug ?? "",
     hasHistory,
+    isReserved,
   };
+}
+
+/** What the operator confirms before anything is written. */
+export function registrationSummary(plan: MailboxRegistrationPlan): string {
+  return (
+    `Register ${plan.address} ("${plan.displayName}") for ${plan.organizationName} (${plan.organizationSlug})` +
+    ` with ${plan.input.memberUserId} (${plan.input.memberAccess})` +
+    (plan.hasHistory ? ", showing the inbox's earlier mail" : "") +
+    ". Resend reports forwarding off and no agent settings." +
+    (plan.isReserved
+      ? `\nRESERVED address, allowed because: ${plan.input.allowReserved?.trim()}`
+      : "")
+  );
 }
 
 /**
@@ -236,6 +262,9 @@ export async function registerMailbox(
     input.reason.trim(),
     plan.hasHistory && input.historyAuthorized
       ? `History authorized: ${input.historyAuthorized.trim()}`
+      : null,
+    plan.isReserved && input.allowReserved
+      ? `Reserved address allowed: ${input.allowReserved.trim()}`
       : null,
   ]
     .filter(Boolean)

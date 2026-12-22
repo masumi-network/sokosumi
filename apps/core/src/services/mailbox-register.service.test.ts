@@ -5,6 +5,7 @@ import {
   parseRegistrationArgs,
   planMailboxRegistration,
   registerMailbox,
+  registrationSummary,
 } from "./mailbox-register.service";
 
 const mocks = vi.hoisted(() => ({
@@ -54,6 +55,7 @@ const input: MailboxRegistrationInput = {
   memberAccess: "reply",
   reason: "Staff pilot for sales",
   historyAuthorized: null,
+  allowReserved: null,
   operatorUserId: "operator-1",
 };
 
@@ -302,6 +304,64 @@ describe("planMailboxRegistration", () => {
     expect(plan.hasHistory).toBe(true);
   });
 
+  it("accepts a reserved address only with a stated reason", async () => {
+    mocks.getInbox.mockResolvedValue({
+      ...NORMAL_INBOX,
+      email_address: "Support@cmo.test",
+    });
+    await expect(
+      planMailboxRegistration({ ...input, allowReserved: " " }, ENV),
+    ).rejects.toThrow(/--allow-reserved/);
+    await expect(
+      planMailboxRegistration(
+        { ...input, allowReserved: "Owner's own inbox" },
+        ENV,
+      ),
+    ).resolves.toMatchObject({ address: "support@cmo.test", isReserved: true });
+  });
+
+  it("still asks for the history authorization of a reserved address", async () => {
+    mocks.getInbox.mockResolvedValue({
+      ...NORMAL_INBOX,
+      email_address: "support@cmo.test",
+    });
+    mocks.listInboxThreads.mockResolvedValue({
+      data: [{ id: "t" }],
+      has_more: false,
+    });
+    await expect(
+      planMailboxRegistration(
+        { ...input, allowReserved: "Owner's own inbox" },
+        ENV,
+      ),
+    ).rejects.toThrow(/history-authorized/);
+  });
+
+  it.each([
+    ["inbox", { inboxId: "cuso-inbox" }, ENV, /Cuso's inbox/],
+    ["configured address", {}, ENV, /Cuso's address/],
+    [
+      "name while another address is configured",
+      {},
+      { ...ENV, CUSO_EMAIL_FROM: "agent@cmo.test" },
+      /Cuso's address/,
+    ],
+  ])(
+    "refuses Cuso's %s even with a reserved address allowed",
+    async (_case, fields, env, message) => {
+      mocks.getInbox.mockResolvedValue({
+        ...NORMAL_INBOX,
+        email_address: "cuso@cmo.test",
+      });
+      await expect(
+        planMailboxRegistration(
+          { ...input, ...fields, allowReserved: "Owner's own inbox" },
+          env,
+        ),
+      ).rejects.toThrow(message);
+    },
+  );
+
   it("refuses without a reason", async () => {
     await expect(
       planMailboxRegistration({ ...input, reason: " " }, ENV),
@@ -337,6 +397,31 @@ describe("registerMailbox", () => {
         },
       },
     });
+  });
+
+  it("shows and records why a reserved address was allowed", async () => {
+    const allowed = { ...input, allowReserved: " Owner's own inbox " };
+    const ordinary = await planMailboxRegistration(allowed, ENV);
+    expect(registrationSummary(ordinary)).not.toContain("RESERVED");
+    await registerMailbox(ordinary, ENV);
+    expect(
+      mocks.tx.mailbox.create.mock.calls[0]?.[0].data.registrationReason,
+    ).toBe("Staff pilot for sales");
+
+    mocks.getInbox.mockResolvedValue({
+      ...NORMAL_INBOX,
+      email_address: "support@cmo.test",
+    });
+    const plan = await planMailboxRegistration(allowed, ENV);
+    expect(registrationSummary(plan)).toContain(
+      "RESERVED address, allowed because: Owner's own inbox",
+    );
+    await registerMailbox(plan, ENV);
+    expect(
+      mocks.tx.mailbox.create.mock.calls[1]?.[0].data.registrationReason,
+    ).toBe(
+      "Staff pilot for sales\nReserved address allowed: Owner's own inbox",
+    );
   });
 
   it("rechecks the cap and the verified Member row under locks", async () => {
@@ -434,6 +519,17 @@ describe("parseRegistrationArgs", () => {
       expect(mocks.getInbox).not.toHaveBeenCalled();
     },
   );
+
+  it("takes --allow-reserved with its reason, and is off without it", () => {
+    expect(parseRegistrationArgs(required).allowReserved).toBeNull();
+    expect(
+      parseRegistrationArgs([...required, "--allow-reserved", "Owner's inbox"])
+        .allowReserved,
+    ).toBe("Owner's inbox");
+    expect(() =>
+      parseRegistrationArgs([...required, "--allow-reserved"]),
+    ).toThrow();
+  });
 
   it("refuses a missing required flag", () => {
     expect(() => parseRegistrationArgs(required.slice(2))).toThrow(

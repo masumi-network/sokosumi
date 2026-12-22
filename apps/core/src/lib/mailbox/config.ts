@@ -22,7 +22,10 @@ export const MAILBOX_SENDER_CHECKS = [
 ] as const;
 export type MailboxSenderCheck = (typeof MAILBOX_SENDER_CHECKS)[number];
 
-/** Addresses no Mailbox may take (spec T5). */
+/**
+ * Addresses no Mailbox may take (spec T5). Only the operator script may pass
+ * one, with `--allow-reserved "<why>"`, and never Cuso's (spec T6a).
+ */
 export const RESERVED_MAILBOX_LOCAL_PARTS: ReadonlySet<string> = new Set([
   "cuso",
   "noreply",
