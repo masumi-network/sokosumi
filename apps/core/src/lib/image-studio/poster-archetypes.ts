@@ -73,8 +73,8 @@ export const POSTER_ARCHETYPES: Readonly<
     name: "Product UI spotlight",
     bestFor: "A post about one concrete product feature or screen.",
     layout:
-      "The real asset:site-*.png capture in a crisp bezel with a hairline border and one soft shadow, taking 55 to 65 percent of the frame, cropped to the part the caption talks about.",
-    grid: "Headline band of about 30 percent, capture band of about 60 percent, footer 10 percent. The capture may bleed off one edge.",
+      "The whole real asset:site-*.png capture at its own aspect ratio (width:100%; height:auto) in a crisp bezel with a hairline border and one soft shadow, as wide as the frame allows.",
+    grid: "Headline on top, the capture right under it, footer last. The bezel hugs the capture: never a box sized for a taller picture, never an empty band beside it.",
     contrast:
       "A calm surface behind the capture so the screen is the brightest or the darkest zone. Callouts in the accent with readable ink.",
     focalAnchor:
@@ -84,7 +84,7 @@ export const POSTER_ARCHETYPES: Readonly<
     maxTextDensity:
       "Headline up to 8 words and at most two callouts of up to 5 words each.",
     avoid:
-      "Drawn or invented interface, fake browser chrome, shrinking the whole page until its text is unreadable, callouts that name a feature the caption does not.",
+      "Drawn or invented interface, fake browser chrome, cropping or zooming the capture (object-fit:cover, negative margins, scale), callouts that name a feature the caption does not. When the capture's words are too small to read at the frame's full width, choose another archetype.",
   },
   split_contrast_poster: {
     id: "split_contrast_poster",

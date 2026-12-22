@@ -233,6 +233,22 @@ export function cusoMood(overview: CmoOverview, now: Date = new Date()): Mood {
     return { ...stoppedMood(overview, now, needs), needs };
   }
 
+  if (production.state === "paused") {
+    return {
+      pose: "needs-you",
+      art: "watching",
+      clip: "watch",
+      line: cusoStatus(overview),
+      needs,
+      busy: false,
+      alarm: false,
+      note: {
+        title: "Your month is paused",
+        body: "You asked me to pause. I make no new posts until you tell me to go on. Scheduled posts still go out.",
+      },
+    };
+  }
+
   if (production.state === "blocked") {
     const started = production.ready > 0 || production.written > 0;
     return {

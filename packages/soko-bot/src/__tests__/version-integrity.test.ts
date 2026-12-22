@@ -150,6 +150,7 @@ describe("version integrity", () => {
       "cmo-v41",
       "cmo-v42",
       "cmo-v43",
+      "cmo-v44",
       "cmo-v45",
     ]);
 
@@ -207,6 +208,7 @@ describe("version integrity", () => {
       "cmo-v41",
       "cmo-v42",
       "cmo-v43",
+      "cmo-v44",
       "cmo-v45",
     ]);
 
@@ -248,6 +250,7 @@ describe("version integrity", () => {
       "cmo-v41",
       "cmo-v42",
       "cmo-v43",
+      "cmo-v44",
       "cmo-v45",
     ]);
 
@@ -286,6 +289,7 @@ describe("version integrity", () => {
       ["cmo-v41", "deepseek/deepseek-v4.1-flash"],
       ["cmo-v42", "deepseek/deepseek-v4.1-flash"],
       ["cmo-v43", "deepseek/deepseek-v4.1-flash"],
+      ["cmo-v44", "deepseek/deepseek-v4.1-flash"],
       ["cmo-v45", "openai/gpt-6.2-sol"],
     ]);
 
@@ -335,6 +339,7 @@ describe("version integrity", () => {
         "cmo-v41",
         "cmo-v42",
         "cmo-v43",
+        "cmo-v44",
         "cmo-v45",
       ]);
     });
@@ -576,6 +581,7 @@ describe("version integrity", () => {
           version.id === "cmo-v41" ||
           version.id === "cmo-v42" ||
           version.id === "cmo-v43" ||
+          version.id === "cmo-v44" ||
           version.id === "cmo-v45"
         )
           continue;

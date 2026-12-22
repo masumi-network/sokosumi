@@ -288,6 +288,7 @@ export {
   CMO_MARKETING_COUNCIL_CASE_ID,
   CMO_META_ADS_PLAN_CASE_ID,
   CMO_POST_WITH_PICTURE_SCENARIO_ID,
+  CMO_PRODUCTION_PAUSE_CASE_ID,
   CMO_SCENARIOS,
   CMO_SCOPED_QUIET_DAY_MOVE_CASE_ID,
   CMO_SEO_BEFORE_AFTER_CASE_ID,
@@ -428,6 +429,7 @@ export {
   cmoUsesWeeklyMetricsAdaptation,
   cmoWritingSkills,
 } from "./versions/cmo-playbooks-skill.js";
+export { cmoPausesProduction } from "./versions/cmo-production-pause-skill.js";
 export {
   CMO_PICKED_PIECE_WRITING_GUIDE,
   CMO_PIECE_WRITING_GUIDE,

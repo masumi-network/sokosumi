@@ -1,9 +1,9 @@
-import { cmoV43 } from "./cmo-v43.js";
+import { cmoV44 } from "./cmo-v44.js";
 import type { SokoBotVersion } from "./types.js";
 
-/** cmo-v43 whose posts pass the faults a human reviewer found on live posts. */
+/** cmo-v44 whose posts pass the faults a human reviewer found on live posts. */
 export const cmoV45: SokoBotVersion = {
-  ...cmoV43,
+  ...cmoV44,
   id: "cmo-v45",
   name: "cmo-v45 · Posts that need no fix",
   createdAt: "2026-12-22",

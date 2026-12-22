@@ -1150,6 +1150,9 @@ export async function loadApp(
           ...(calendar.humanApprovals !== undefined
             ? { humanApprovals: calendar.humanApprovals }
             : {}),
+          ...(calendar.humanReviewRequests !== undefined
+            ? { humanReviewRequests: calendar.humanReviewRequests }
+            : {}),
           production: calendar.production,
           upNext: calendar.upNext,
         }

@@ -17,7 +17,7 @@ import {
 import { postCardMetricsLine } from "../../lib/metrics-format";
 import { isDailyReactiveEntry } from "../../lib/parked";
 import { missingComment } from "../../lib/today";
-import { AlexaApprovedBadge } from "../alexa-approved-badge";
+import { AlexaBadge, alexaReviewOf, alexaVisualOf } from "../alexa-badge";
 import { ChannelIcon } from "../channel-icon";
 import { StatusDisc } from "../status";
 import { SearchAdThumb } from "./search-ad-thumb";
@@ -320,9 +320,7 @@ export function PieceCard({
           overview.postMetrics?.[entry.socialPostId ?? entry.id],
         )
       : null;
-  const humanApproval =
-    overview.humanApprovals?.[entry.socialPostId ?? entry.id] ??
-    overview.humanApprovals?.[entry.id];
+  const review = alexaReviewOf(overview, entry);
   const card = (
     <button
       type="button"
@@ -406,14 +404,10 @@ export function PieceCard({
       </span>
     </button>
   );
-  return humanApproval ? (
+  return review ? (
     <>
       {card}
-      <AlexaApprovedBadge
-        reviewerName={humanApproval.reviewerName}
-        edited={humanApproval.edited}
-        compact
-      />
+      <AlexaBadge review={review} visual={alexaVisualOf(media)} compact />
     </>
   ) : (
     card

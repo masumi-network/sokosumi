@@ -869,6 +869,7 @@ export async function buildCmoBeatPacket(
     strategySavedAt: newest?.updatedAt ?? null,
     strategyApproved: approved !== null,
     now,
+    productionPaused: cuso.productionPausedAt != null,
   });
   if (skipReason) return { packet: "", skip: true };
   // A rhythm carries out the approved version, never a draft.

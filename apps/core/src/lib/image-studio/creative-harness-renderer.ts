@@ -85,7 +85,105 @@ export interface CreativeRenderMetrics {
   minMobileFontPx: number | null;
   /** The page's visible text, capped, for fact and term grounding. */
   visibleText: string;
+  /** How much of each `asset:site-*.png` capture the frame shows. */
+  captures?: CreativeCaptureView[];
 }
+
+/** What a placed site capture shows, as the browser drew it. */
+export interface CreativeCaptureView {
+  name: string;
+  naturalWidth: number;
+  naturalHeight: number;
+  /** The share of the capture's width and height left visible. */
+  shownWidth: number;
+  shownHeight: number;
+  /** The share of the capture's height cut away above what shows. */
+  cutTop: number;
+  /** Whether its object-position could be placed: calc() and the like cannot. */
+  exact: boolean;
+  /** The layout marked a deliberate close-up (`data-crop="detail"`). */
+  detail: boolean;
+  /** The visible part of the capture, in artboard pixels. */
+  visible: CreativeRenderRect;
+  /** The bezel around the capture: an edged box or one close to its size. */
+  frame: CreativeRenderRect | null;
+}
+
+/**
+ * In-page function source that measures every placed site capture: its
+ * object-fit, object-position and each clipping ancestor. Kept as plain source
+ * so the sandbox script and the browser test run the same code.
+ */
+export const CAPTURE_VIEWS_FN = `function captureViews() {
+  const clipped = (cs, axis) => {
+    const value = axis === "x" ? cs.overflowX : cs.overflowY;
+    return value === "hidden" || value === "clip";
+  };
+  const exactToken = (token) => /^-?[0-9.]+(%|px)$/.test(token || "");
+  const offset = (token, free) => {
+    if (!exactToken(token)) return free / 2;
+    if (token.endsWith("%")) return (free * Number.parseFloat(token)) / 100;
+    return Number.parseFloat(token);
+  };
+  const clear = (color) => !color || color === "transparent" || /rgba\\([^)]*,\\s*0\\)$/.test(color);
+  const painted = (cs) => !clear(cs.backgroundColor) || cs.backgroundImage !== "none";
+  const edged = (cs) =>
+    cs.boxShadow !== "none" ||
+    ["Top", "Right", "Bottom", "Left"].some((side) => Number.parseFloat(cs["border" + side + "Width"]) > 0 && !clear(cs["border" + side + "Color"]));
+  const views = [];
+  for (const im of document.querySelectorAll('img[data-creative-asset^="site-"],img[data-creative-asset^="mobile-site-"]')) {
+    const nw = im.naturalWidth;
+    const nh = im.naturalHeight;
+    const box = im.getBoundingClientRect();
+    if (!nw || !nh || box.width < 1 || box.height < 1) continue;
+    const cs = getComputedStyle(im);
+    let w = box.width;
+    let h = box.height;
+    if (cs.objectFit !== "fill") {
+      const fit = cs.objectFit;
+      const k = fit === "none" ? 1 : fit === "cover" ? Math.max(box.width / nw, box.height / nh) : Math.min(box.width / nw, box.height / nh, fit === "scale-down" ? 1 : Infinity);
+      w = nw * k;
+      h = nh * k;
+    }
+    const position = (cs.objectPosition || "50% 50%").split(" ");
+    const [px, py] = position;
+    // calc() or anything else this cannot place: measured as centred, never judged.
+    const exact = cs.objectFit === "fill" || (position.length === 2 && exactToken(px) && exactToken(py));
+    const x = box.left + offset(px, box.width - w);
+    const y = box.top + offset(py, box.height - h);
+    let left = Math.max(x, box.left, 0);
+    let top = Math.max(y, box.top, 0);
+    let right = Math.min(x + w, box.right, innerWidth);
+    let bottom = Math.min(y + h, box.bottom, innerHeight);
+    let box0 = null;
+    for (let cur = im.parentElement; cur && cur !== document.body && cur !== document.documentElement; cur = cur.parentElement) {
+      const ancestor = getComputedStyle(cur);
+      const rect = cur.getBoundingClientRect();
+      if (clipped(ancestor, "x")) { left = Math.max(left, rect.left); right = Math.min(right, rect.right); }
+      if (clipped(ancestor, "y")) { top = Math.max(top, rect.top); bottom = Math.min(bottom, rect.bottom); }
+      const wholeArtboard = rect.width >= innerWidth - 1 && rect.height >= innerHeight - 1;
+      if (!box0 && !wholeArtboard && painted(ancestor)) box0 = { rect, edged: edged(ancestor) };
+    }
+    const shownW = Math.max(0, right - left);
+    const shownH = Math.max(0, bottom - top);
+    // Only a bezel counts as the capture's frame: a box with an edge, or one
+    // close to the capture's size. A tinted panel or section holds more.
+    const bezel = box0 && (box0.edged || (box0.rect.width <= shownW * 1.3 && box0.rect.height <= shownH * 1.3));
+    views.push({
+      name: im.getAttribute("data-creative-asset"),
+      naturalWidth: nw,
+      naturalHeight: nh,
+      shownWidth: shownW / w,
+      shownHeight: shownH / h,
+      cutTop: Math.max(0, top - y) / h,
+      exact,
+      detail: im.getAttribute("data-crop") === "detail",
+      visible: { x: left, y: top, width: shownW, height: shownH },
+      frame: bezel ? { x: box0.rect.left, y: box0.rect.top, width: box0.rect.width, height: box0.rect.height } : null,
+    });
+  }
+  return views;
+}`;
 
 export interface CreativeRenderInput {
   width: number;
@@ -303,6 +401,7 @@ function normalizeMetrics(
       0,
       VISIBLE_TEXT_MAX_CHARS,
     ),
+    captures: raw.captures ?? [],
   };
 }
 
@@ -340,7 +439,7 @@ function documentFor(frame) {
 }
 
 async function collectMetrics(page) {
-  return page.evaluate(async () => {
+  const metrics = await page.evaluate(async () => {
     await document.fonts.ready;
     await Promise.all([...document.images].map((im) => im.decode().catch(() => {})));
     const issues = [];
@@ -391,6 +490,9 @@ async function collectMetrics(page) {
       visibleText: visibleText.slice(0, ${VISIBLE_TEXT_MAX_CHARS}),
     };
   });
+  // A measure that throws costs no render: the captures go unchecked.
+  const captures = await page.evaluate("(" + ${JSON.stringify(CAPTURE_VIEWS_FN)} + ")()").catch(() => []);
+  return { ...metrics, captures };
 }
 
 function missingError(frame, metrics) {

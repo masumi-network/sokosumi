@@ -111,6 +111,7 @@ import type { MainnetScope } from "@/lib/db/network-scope";
 import { coreEvlogMiddleware } from "@/lib/evlog";
 import { imageModel } from "@/lib/image-studio/catalog";
 import {
+  cancelCmoMonthJobs,
   POLL_PROVIDER_READ_AFTER_MS,
   reconcileJob,
   reconcileProjectJobs,
@@ -251,6 +252,40 @@ describe("completion when the requester has lost access", () => {
 });
 
 describe("cancellation", () => {
+  it("asks a paused month's pictures and films to stop, each once, even when the provider call fails", async () => {
+    jobFindManyMock.mockResolvedValue([
+      queuedJob({ id: "picture", falRequestId: "fal-1" }),
+      queuedJob({ id: "film", falRequestId: "fal-2" }),
+    ]);
+    // Another pause already marked the film.
+    jobUpdateManyMock
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 });
+    cancelQueuedMock.mockRejectedValue(new Error("fal down"));
+
+    expect(await cancelCmoMonthJobs("project-1")).toBe(1);
+    expect(jobFindManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          projectId: "project-1",
+          OR: [
+            { idempotencyKey: { startsWith: "cmo-media:" } },
+            { idempotencyKey: { startsWith: "cmo-commercial:" } },
+          ],
+          falRequestId: { not: null },
+          cancelRequestedAt: null,
+        }),
+      }),
+    );
+    const written = jobUpdateManyMock.mock.calls.map((call) => call[0].data);
+    // Only the mark: the job ends CANCELED, uncharged, once fal says it is gone.
+    expect(written.every((data) => !("status" in data))).toBe(true);
+    expect(cancelQueuedMock).toHaveBeenCalledTimes(1);
+    expect(cancelQueuedMock).toHaveBeenCalledWith(
+      expect.objectContaining({ requestId: "fal-1" }),
+    );
+  });
+
   it("records a request without ending the job", async () => {
     requireProjectAccessMock.mockResolvedValue({
       projectId: "project-1",

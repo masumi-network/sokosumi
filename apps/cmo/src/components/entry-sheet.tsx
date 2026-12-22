@@ -45,7 +45,12 @@ import {
   formatRelativeSync,
   safeExternalHttpUrl,
 } from "../lib/metrics-format";
-import { AlexaApprovedBadge } from "./alexa-approved-badge";
+import {
+  AlexaBadge,
+  type AlexaReview,
+  alexaReviewOf,
+  alexaVisualOf,
+} from "./alexa-badge";
 import {
   isVerticalVideoPreview,
   NativePostPreview,
@@ -227,9 +232,7 @@ export function EntrySheet({
   };
   const isLeaving = !isPresent || closing;
   const leaving = isLeaving ? { pointerEvents: "none" as const } : undefined;
-  const humanApproval =
-    overview?.humanApprovals?.[entry.socialPostId ?? entry.id] ??
-    overview?.humanApprovals?.[entry.id];
+  const review = alexaReviewOf(overview, entry);
   useEventListener("window", "keydown", (event) => {
     if (isLeaving) return;
     if (event.key === "Escape") {
@@ -359,7 +362,7 @@ export function EntrySheet({
               text={draft}
               overview={overview}
               state={state}
-              humanApproval={humanApproval}
+              review={review}
               extra={extra}
               onEdit={handleEditSave}
               onApprove={onApprove}
@@ -383,11 +386,8 @@ export function EntrySheet({
               ) : null}
               <h3 className="sheet-title">{entry.title}</h3>
               {state ? <p className="sheet-state">{state}</p> : null}
-              {humanApproval ? (
-                <AlexaApprovedBadge
-                  reviewerName={humanApproval.reviewerName}
-                  edited={humanApproval.edited}
-                />
+              {review ? (
+                <AlexaBadge review={review} visual={alexaVisualOf(media)} />
               ) : null}
               {media?.kind === "video" ? (
                 <video
@@ -513,7 +513,7 @@ function NativeModalWorkspace({
   text,
   overview,
   state,
-  humanApproval,
+  review,
   extra,
   onEdit,
   onApprove,
@@ -524,7 +524,7 @@ function NativeModalWorkspace({
   text: string;
   overview: CmoOverview;
   state?: ReactNode;
-  humanApproval?: { reviewerName: string; edited?: boolean };
+  review: AlexaReview | null;
   extra?: ReactNode;
   onEdit?: (text: string) => Promise<string | null>;
   onApprove?: () => Promise<string | null>;
@@ -600,11 +600,8 @@ function NativeModalWorkspace({
             />
           </div>
         ) : null}
-        {humanApproval ? (
-          <AlexaApprovedBadge
-            reviewerName={humanApproval.reviewerName}
-            edited={humanApproval.edited}
-          />
+        {review ? (
+          <AlexaBadge review={review} visual={alexaVisualOf(media)} />
         ) : null}
         {entry.status === "published" && isSocialProvider(channel) ? (
           <PostPerformanceStrip

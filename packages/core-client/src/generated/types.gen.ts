@@ -19239,6 +19239,18 @@ export type CmoOverview = {
         };
     };
     /**
+     * Posts a human reviewer (Alexa-In-The-Loop) sent back to be made again and has not approved since, keyed by post or calendar entry id.
+     */
+    humanReviewRequests?: {
+        [key: string]: {
+            reviewerName: string;
+            /**
+             * What the reviewer asked to be made again: the words, the picture or video, or both.
+             */
+            target: 'copy' | 'visual' | 'both';
+        };
+    };
+    /**
      * The newest Marketing strategy version, whose plan `strategy` shows: approved, or a draft waiting for an owner or admin.
      */
     strategyVersion: MarketingStrategyVersion | null;
@@ -19673,9 +19685,9 @@ export type CmoMeasurement = {
  */
 export type CmoProduction = {
     /**
-     * planning: paid, and Core is writing the month's calendar (cmo-v22). starting: approved, but no run is working yet; the next sync starts one. stuck: the last run made nothing ready; the next starts at retryAt. blocked: no run could start for half an hour; Core keeps trying.
+     * planning: paid, and Core is writing the month's calendar (cmo-v22). starting: approved, but no run is working yet; the next sync starts one. stuck: the last run made nothing ready; the next starts at retryAt. blocked: no run could start for half an hour; Core keeps trying. paused: the owner paused the month in chat; nothing new is made until he resumes it, and scheduled posts still go out.
      */
-    state: 'waiting' | 'planning' | 'starting' | 'running' | 'ready' | 'stuck' | 'blocked';
+    state: 'waiting' | 'planning' | 'starting' | 'running' | 'ready' | 'stuck' | 'blocked' | 'paused';
     publishing?: CmoPublishing;
     ready: number;
     total: number;
@@ -20403,6 +20415,18 @@ export type CmoCalendar = {
              * The reviewer changed the post's words before approving.
              */
             edited?: true;
+        };
+    };
+    /**
+     * Posts a human reviewer (Alexa-In-The-Loop) sent back to be made again and has not approved since, keyed by post or calendar entry id.
+     */
+    humanReviewRequests?: {
+        [key: string]: {
+            reviewerName: string;
+            /**
+             * What the reviewer asked to be made again: the words, the picture or video, or both.
+             */
+            target: 'copy' | 'visual' | 'both';
         };
     };
     production: CmoProduction;

@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { createMiddleware } from "hono/factory";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -105,6 +107,16 @@ vi.mock("@/middleware/auth", async (importOriginal) => {
   };
 });
 
+/** Serves the queue's reads the way Postgres would: by status, at most `take` rows. */
+function queueRows<Row extends { status: string }>(rows: Row[]) {
+  socialPostFindManyMock.mockImplementation(
+    async (args: { where: { status: { in: string[] } }; take: number }) =>
+      rows
+        .filter((row) => args.where.status.in.includes(row.status))
+        .slice(0, args.take),
+  );
+}
+
 function createAdminContext(role: "admin" | "user" = "admin") {
   return {
     actor: "user",
@@ -145,7 +157,7 @@ describe("Admin CMO Review routes (Alexa-In-The-Loop)", () => {
   });
 
   it("lists pending written CMO posts, excludes approved/placeholder/in-flight regenerating posts, and re-surfaces settled regenerated posts", async () => {
-    socialPostFindManyMock.mockResolvedValue([
+    queueRows([
       {
         id: POST_1_ID,
         projectId: PROJECT_1_ID,
@@ -386,7 +398,7 @@ describe("Admin CMO Review routes (Alexa-In-The-Loop)", () => {
         },
       },
     };
-    socialPostFindManyMock.mockResolvedValueOnce([partial]);
+    queueRows([partial]);
     socialPostFindUniqueMock.mockResolvedValue(partial);
     const app = buildApp();
     const queue = await app.request("/queue");
@@ -732,7 +744,7 @@ describe("Admin CMO Review routes (Alexa-In-The-Loop)", () => {
       project: { name: "Acme Labs", websiteUrl: "https://acme.io" },
     };
 
-    socialPostFindManyMock.mockResolvedValue([post1Row, post3Row]);
+    queueRows([post1Row, post3Row]);
 
     const app = buildApp();
     const page1Res = await app.request("/queue?limit=1");
@@ -788,7 +800,7 @@ describe("Admin CMO Review routes (Alexa-In-The-Loop)", () => {
     };
 
     // Case A: approved cursor post still returned in findMany (resolved via rowKeys, no findUnique).
-    socialPostFindManyMock.mockResolvedValueOnce([
+    queueRows([
       preCursorRow,
       {
         ...post1Row,
@@ -818,9 +830,10 @@ describe("Admin CMO Review routes (Alexa-In-The-Loop)", () => {
     expect(socialPostFindUniqueMock).not.toHaveBeenCalled();
 
     // Case B: cursor post absent from findMany (resolved via findUnique fallback), still skipping pre-cursor row.
-    socialPostFindManyMock.mockResolvedValueOnce([preCursorRow, post3Row]);
+    queueRows([preCursorRow, post3Row]);
     socialPostFindUniqueMock.mockResolvedValueOnce({
       id: POST_1_ID,
+      status: "SCHEDULED",
       scheduledAt: post1ScheduledAt,
       createdAt: post1CreatedAt,
     });
@@ -831,6 +844,69 @@ describe("Admin CMO Review routes (Alexa-In-The-Loop)", () => {
     };
     expect(resumed.data.items.map((item) => item.id)).toEqual([POST_3_ID]);
     expect(resumed.data.nextCursor).toBeNull();
+  });
+
+  it("lists scheduled and waiting posts ahead of more unmade drafts than any scan reads", async () => {
+    const row = (id: string, status: string, scheduledAt: string) => ({
+      id,
+      projectId: PROJECT_1_ID,
+      provider: "linkedin",
+      text: `Written ${id}`,
+      firstComment: null,
+      scheduledAt: new Date(scheduledAt),
+      createdAt: new Date("2026-12-01T09:00:00.000Z"),
+      status,
+      revision: 1,
+      updatedAt: new Date("2026-12-01T09:00:00.000Z"),
+      media: [],
+      planning: { id: `entry-${id}`, title: id, format: "post" },
+      project: { name: "Acme Labs", websiteUrl: null },
+    });
+    const drafts = Array.from({ length: 2100 }, (_, index) => ({
+      ...row(randomUUID(), "DRAFT", "2026-12-23T10:00:00.000Z"),
+      text: `Brief ${index}`,
+      planning: {
+        id: `d-${index}`,
+        title: "Idea",
+        brief: `Brief ${index}`,
+        format: "post",
+      },
+    }));
+    const writtenDraft = row(POST_4_ID, "DRAFT", "2026-12-24T10:00:00.000Z");
+    queueRows([
+      ...drafts,
+      writtenDraft,
+      row(POST_1_ID, "SCHEDULED", "2027-01-10T10:00:00.000Z"),
+      row(POST_2_ID, "NEEDS_APPROVAL", "2027-01-12T10:00:00.000Z"),
+      row(POST_3_ID, "SCHEDULED", "2027-01-17T10:00:00.000Z"),
+    ]);
+
+    const app = buildApp();
+    const ids: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const res = await app.request(
+        `/queue?limit=2${cursor ? `&cursor=${cursor}` : ""}`,
+      );
+      const body = (await res.json()) as {
+        data: { items: Array<{ id: string }>; nextCursor: string | null };
+      };
+      ids.push(...body.data.items.map((item) => item.id));
+      cursor = body.data.nextCursor;
+    } while (cursor);
+
+    expect(ids).toEqual([POST_1_ID, POST_2_ID, POST_3_ID]);
+    expect(socialPostFindManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          status: { in: ["SCHEDULED", "NEEDS_APPROVAL"] },
+          OR: [
+            { scheduledAt: null },
+            { scheduledAt: { gte: expect.any(Date) } },
+          ],
+        }),
+      }),
+    );
   });
 
   it("supports updating or clearing firstComment and enforces provider comment and placeholder guards", async () => {
