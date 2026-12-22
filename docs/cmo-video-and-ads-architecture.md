@@ -2,11 +2,7 @@
 
 A short makes one point quickly. A commercial follows one person through a problem the product can solve. Both finish as private, AI-labelled video assets for review. Making one never buys an ad placement or authorizes publication.
 
-## What needed work
-
-The plain video route sends one prompt or one still to one model. It has no concept of a cut. The presenter path can buy a five-second opening and a cutout. Shorts already have word timings, real pictures, website captures and an end card. The old edit kept a hook up for three seconds, divided long lines evenly, could repeat the same pan, and mixed the score at a fixed gain. A successful encode said little about a viewer's ability to follow it.
-
-Keep the Studio job, project access checks, private store, submission and settlement leases, delivery debit and webhook reconciliation. Keep the model catalog for its verified prices and typed payloads. Use the existing voice, caption, site and brand helpers. The missing parts are a story, a frame timeline independent of the source takes, and a record of each purchase and review. A failed commercial must never fall back to delivering one unedited clip.
+A failed commercial must never fall back to delivering one unedited clip.
 
 ## The short edit
 
@@ -19,7 +15,7 @@ Start with the unfinished job. For example, show a pile of tapes and ask "Can yo
 
 ## The commercial edit
 
-The method comes from the launch-film workflow. The Bell's 44-second cut bought 49 seconds across eight sources. Reusing two parts of one performance preserved identity. A real approval interface and a precisely timed sound made the product's role understandable. Use the method with a different story each time.
+The method comes from the launch-film workflow. Reusing two parts of one performance preserves identity. Use the method with a different story each time.
 
 1. **Decide what changes.** Combine the prompt, product, angle and CTA with Studio's approved copy, Brand Brain, design and memory. The writer chooses a person, unfinished job, obstacle, concrete result and recurring motif. It supplies a short verbatim proof line, shot actions, language, palette direction, score and narration. Validate the structure, testimony rules, proof and numbers before ordering footage. Text matching cannot establish that a claim is true. Check the product and the claim in review.
 2. **Build the cut.** Set 24 fps and the output shape first. Keep source in-points separate from output frames. Render a private silent timing MP4 with action cards and the actual product plates before buying the voice or motion. The same timeline drives the master. Use ElevenLabs and word alignment to check that the read leaves space for the payoff. Stop on missing timing or an overrun. The preview is an internal artifact. It does not introduce a manual approval step.

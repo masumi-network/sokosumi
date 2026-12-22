@@ -31,10 +31,6 @@ User registers, gives their domain, and the agent builds and runs the marketing 
 - Handles website SEO
 - Generates images and graphics
 
-**Out of scope, roadmap:**
-
-- Newsletter (down the road, not launch scope, do not build for Token2049)
-
 ### Primary users
 
 Solo founders, small businesses with no marketing and wanting to put it on autopilot, and builders.
@@ -78,8 +74,6 @@ Example prompt responses, from the current live build:
 
 Colors, layout, elevation, shapes, components and how Cuso is used live in [`design-system.md`](design-system.md). This file keeps the product, voice and naming rules.
 
-Layout and application specs will cover the website, the app, and the print flier for Token2049 (Oct 6 to 8, 2026, hard deadline).
-
 ## Typography
 
 Display headlines and plan numbers use **Dela Gothic One** (`--font-display`, weight 400); body and UI copy use **Inter** (`--font-sans`), matching the CMO.XYZ landing site. Sizes, weights and tracking are the type scale in [`design-system.md`](design-system.md).
@@ -91,4 +85,3 @@ Display headlines and plan numbers use **Dela Gothic One** (`--font-display`, we
 - Do call the agent Cuso on every screen. Don't offer a way to name him.
 - Do keep copy plain and short. Don't write long, rambling sentences or lean on em dashes and hyphens.
 - Do take every color, size, shape and shadow from [`design-system.md`](design-system.md) through the tokens in `src/app/globals.css`.
-- Don't build the newsletter for Token2049. It is roadmap.

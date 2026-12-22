@@ -43,5 +43,3 @@ This does not establish end-to-end media readiness. The X limits and pillar swap
 ## Verdict
 
 Ready for review. Keep the production routing and checks unchanged. A matched production comparison is still needed to measure how often repairs leave thin pillars or reassurance, how often posts miss their pillars and how many X retries they need.
-
-[Cycle 5 findings](../../cmo-outcomes-loop.md)
