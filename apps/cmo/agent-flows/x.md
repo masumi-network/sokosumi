@@ -15,4 +15,6 @@
 
 If X pauses our posting (our X app's monthly spend cap, ours to raise, never the owner's), a due post moves an hour on and tries again until posting works, for a day at most. The owner sees it as "Retrying" with "X paused our posting for now; Cuso will try again."; we get the `x_posting_paused` error event. After a day it fails and says so, again without the cap.
 
+If X's account check before a post finds the sign-in gone, the account is flagged for a reconnect and the post waits instead of failing. Every due post on an account that needs a reconnect shows "Waiting for a reconnect" on the Calendar and goes out after the owner reconnects.
+
 **Missing today:** nothing major.

@@ -42,6 +42,42 @@ export function platformPausedSummary(provider: SocialPostProvider): string {
 export const PLATFORM_PAUSED = "platform_paused";
 
 /**
+ * YouTube's daily upload quota of our shared Google project: it resets at
+ * midnight Pacific time, so a post waits for the reset instead of failing.
+ * Only the Data API's `quotaExceeded` reason or a per-day / Video Uploads
+ * metric counts; Google's per-minute 429s keep the short retries.
+ */
+function isYouTubeDailyQuota(text: string): boolean {
+  if (/per.?minute/i.test(text)) return false;
+  return (
+    /\bquotaExceeded\b/.test(text) ||
+    (/quota exceeded/i.test(text) && /per day|video uploads/i.test(text))
+  );
+}
+
+export const DAILY_QUOTA_KIND = "daily_quota";
+export const YOUTUBE_QUOTA_TIME_ZONE = "America/Los_Angeles";
+
+/** What `lastError` says on a due post held while its CMO plan is unpaid. */
+export const CMO_PLAN_PAUSED_HOLD = "Paused until your CMO plan is paid.";
+
+/** What `lastError` says while a post waits for YouTube's daily reset. */
+export const YOUTUBE_DAILY_LIMIT_SUMMARY =
+  "YouTube's daily upload limit is reached; this goes out after it resets.";
+
+function dailyQuota(
+  provider: SocialPostProvider,
+  text: string,
+): PublishErrorClassification | null {
+  if (provider !== "youtube" || !isYouTubeDailyQuota(text)) return null;
+  return {
+    kind: DAILY_QUOTA_KIND,
+    transient: true,
+    summary: YOUTUBE_DAILY_LIMIT_SUMMARY,
+  };
+}
+
+/**
  * Composio's words for a connected account that no longer exists, expired or
  * was switched off: the account is gone on its side whatever status we store,
  * and only a new sign-in brings it back.
@@ -111,6 +147,8 @@ function classifyApiError(
     };
   }
   if (isConnectionGone(error)) return connectionGone(provider);
+  const quota = dailyQuota(provider, text);
+  if (quota) return quota;
   const summary = summarize(text);
   const status = error.providerStatus ?? error.httpStatus;
   const imageMessage = error.message.startsWith("X could not upload the image")
@@ -155,6 +193,8 @@ function classifyToolError(
     };
   }
   if (isConnectionGone(error)) return connectionGone(provider);
+  const quota = dailyQuota(provider, `${error.message} ${providerMessage}`);
+  if (quota) return quota;
   const label = socialPostProviderLabel(provider);
   const summary = summarize(
     provider === "x" && error.message.startsWith("X could not upload the image")

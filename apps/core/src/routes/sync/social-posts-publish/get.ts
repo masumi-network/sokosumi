@@ -1,6 +1,9 @@
 import type { Hono } from "hono";
 
-import { publishDueSocialPosts } from "@/services/social-post-publisher.service";
+import {
+  markHeldSocialPosts,
+  publishDueSocialPosts,
+} from "@/services/social-post-publisher.service";
 
 import { handleSyncRequest } from "../handler.js";
 
@@ -12,13 +15,15 @@ export default function mount(app: Hono) {
       c,
       SOCIAL_POSTS_PUBLISH_SYNC_LOCK_KEY,
       async (context) => {
-        const result = await publishDueSocialPosts({
-          abortSignal: context.abortSignal,
-          deadlineMs: context.deadlineMs,
-          shouldContinue: context.shouldContinue,
-        });
+        const { pausedProjectIds = [], ...result } =
+          await publishDueSocialPosts({
+            abortSignal: context.abortSignal,
+            deadlineMs: context.deadlineMs,
+            shouldContinue: context.shouldContinue,
+          });
+        const held = await markHeldSocialPosts(pausedProjectIds);
 
-        context.log.set({ result });
+        context.log.set({ result: { ...result, held } });
       },
       { errorDetail: "safe-fields" },
     );

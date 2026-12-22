@@ -10,4 +10,6 @@
 
 **The owner should see:** the Short on the Calendar next to the Reel it came from.
 
+If YouTube's daily upload limit for our Google project is used up, a due Short moves to just after the reset (midnight Pacific, plus a few minutes) and starts its tries afresh. The Calendar shows "Waiting for YouTube's daily reset" with "YouTube's daily upload limit is reached; this goes out after it resets." A Short still held a day after its first try is missed.
+
 **Missing today:** long videos.

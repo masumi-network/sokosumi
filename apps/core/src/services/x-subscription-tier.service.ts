@@ -65,6 +65,7 @@ async function lookupXSubscriptionType(
   connection: XConnection,
   signal: AbortSignal,
   timeout: AbortSignal,
+  throwIfGone: boolean,
 ): Promise<string | null> {
   let sessionId: string | undefined;
   try {
@@ -97,6 +98,7 @@ async function lookupXSubscriptionType(
   } catch (error) {
     if (isConnectionGone(error)) {
       await requestReconnect(connection);
+      if (throwIfGone) throw error;
       return null;
     }
     // Composio's error can quote X's response: only its shape is logged.
@@ -127,10 +129,18 @@ async function lookupXSubscriptionType(
   }
 }
 
-/** Lookup failures preserve the last known tier and never prevent posting. */
+/**
+ * Lookup failures preserve the last known tier and never prevent posting.
+ * With `throwIfGone` (the publisher), an account Composio says is gone throws
+ * its error after the flag, so the post waits for a reconnect instead of
+ * publishing through a dead connection.
+ */
 export async function resolveXSubscriptionType(
   connection: XConnection,
-  { signal }: { signal?: AbortSignal } = {},
+  {
+    signal,
+    throwIfGone = false,
+  }: { signal?: AbortSignal; throwIfGone?: boolean } = {},
 ): Promise<string | null> {
   if (connection.provider !== "x") return connection.subscriptionType;
   const timeout = AbortSignal.timeout(X_SUBSCRIPTION_LOOKUP_TIMEOUT_MS);
@@ -139,6 +149,7 @@ export async function resolveXSubscriptionType(
     connection,
     lookupSignal,
     timeout,
+    throwIfGone,
   );
   if (subscriptionType === null) return connection.subscriptionType;
   if (subscriptionType !== connection.subscriptionType) {

@@ -56,6 +56,10 @@ import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
 import { jsonInput } from "@/helpers/prisma-json";
 import { changesAfterPlanAnswer } from "@/helpers/question-answers";
 import { parseSocialPostMedia } from "@/helpers/social-post-media";
+import {
+  CMO_PLAN_PAUSED_HOLD,
+  YOUTUBE_DAILY_LIMIT_SUMMARY,
+} from "@/helpers/social-post-publish-errors";
 import { organizationRoleInWorkspace } from "@/helpers/soko-bot-management";
 import {
   getLocalTimeParts,
@@ -2364,6 +2368,13 @@ export function socialPostNotSent(post: {
   // Held by the publisher while the account's sign-in is gone at the network.
   if (post.status === "SCHEDULED" && /needs reconnecting/i.test(error)) {
     return `${network} needs reconnecting in Channels. This post goes out after you reconnect.`;
+  }
+  // Held by the publisher until the CMO plan is paid, or YouTube's quota resets.
+  if (
+    post.status === "SCHEDULED" &&
+    (error === CMO_PLAN_PAUSED_HOLD || error === YOUTUBE_DAILY_LIMIT_SUMMARY)
+  ) {
+    return error;
   }
   if (post.status === "MISSED") return "It missed its time.";
   if (post.status !== "FAILED") return null;
