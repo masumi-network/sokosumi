@@ -1215,7 +1215,9 @@ function WorkspaceCalendarView({
         return;
       }
       setPanel(null);
-      go({ date: values.date, ...(view === "agenda" ? {} : {}) });
+      // The refresh renders the address shown, so the new day must be in it
+      // first. It loads that day's range too: no navigation of its own.
+      await setState({ date: values.date }, { shallow: true });
       refreshCalendar();
     } finally {
       setFormBusy(false);

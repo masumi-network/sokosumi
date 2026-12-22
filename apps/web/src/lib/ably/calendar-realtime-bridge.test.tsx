@@ -111,6 +111,10 @@ vi.mock("ably/react", () => ({
 
 // Next's router is one object for the app's life, so a re-render keeps it.
 const router = { refresh: refreshMock, replace: replaceMock };
+vi.mock("@/hooks/use-calendar-refresh", () => ({
+  useCalendarRefresh: () => refreshMock,
+}));
+
 vi.mock("next/navigation", () => ({
   useRouter: () => router,
 }));
@@ -732,8 +736,7 @@ describe("CalendarRealtimeBridge", () => {
 
     expect(ablyState.authorize).toHaveBeenCalledTimes(2);
     expect(onAccessRevoked).not.toHaveBeenCalled();
-    // The refresh navigates to the address shown; it never leaves it.
-    expect(replaceMock).not.toHaveBeenCalledWith("/");
+    expect(replaceMock).not.toHaveBeenCalled();
     expect(refreshMock).toHaveBeenCalledOnce();
   });
 
