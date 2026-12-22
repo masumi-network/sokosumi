@@ -1039,8 +1039,9 @@ async function cmoBotVersionFlags(sokoBotId: string) {
   });
   const versionId = bot?.versionId ?? null;
   const botVersion = getSokoBotVersion(versionId);
-  const { skills } = botVersion;
+  const { skills, referenceShortVideos } = botVersion;
   return {
+    referenceShortVideos,
     versionId,
     coreWrites: cmoWritesMonthAtOnce(skills),
     skillsById: cmoCompactProduction(skills),
@@ -1926,6 +1927,7 @@ export async function advanceCmoProduction(
         schedulesEveryPost: flags.coreWrites,
         picksPictures: flags.picksPictures,
         checksPostFaults: flags.checksPostFaults,
+        referenceShortVideos: flags.referenceShortVideos,
         ...(scopeIds ? { allPieces: pieces } : {}),
         ...(options.harnessChain ? { harnessChain: options.harnessChain } : {}),
       },

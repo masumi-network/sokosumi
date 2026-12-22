@@ -168,6 +168,7 @@ export interface SokoBotVersion {
   dreamChecks?: true;
   /** Use the public search plan and measured outcomes across marketing turns. */
   seoDecisions?: true;
+  referenceShortVideos?: true;
   /**
    * Appends `LEAN_CLOSEOUT_AND_GROUNDING_RULE` to the static system prompt and
    * enables lean draft-approval closeouts, multi-post unconfirmed-account batch

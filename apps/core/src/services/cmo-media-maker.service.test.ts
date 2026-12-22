@@ -3639,6 +3639,18 @@ describe("advanceCmoMedia", () => {
         ).toEqual(["reel"]);
       });
 
+      it("keeps the vertical source on every network for referenceShortVideos", async () => {
+        await advanceCmoMedia({ ...context, referenceShortVideos: true }, [
+          reel,
+          linkedin,
+          x,
+        ]);
+        expect(requestVideoShape).not.toHaveBeenCalled();
+        expect(
+          ensureDriveFile.mock.calls.map(([input]) => input.assetId),
+        ).toEqual(["asset-vertical", "asset-vertical", "asset-vertical"]);
+      });
+
       it("puts each finished shape on its own post", async () => {
         jobs.findUnique.mockImplementation(async ({ where }) => {
           const shape = where.projectId_idempotencyKey.idempotencyKey
@@ -6278,6 +6290,46 @@ describe("a cmo-v11 picture", () => {
         }
       },
     );
+
+    it("passes the approved short format and owner preferences to the reference director", async () => {
+      jobCount.mockResolvedValue(0);
+      jobFindMany.mockResolvedValueOnce([]);
+      postFindMany.mockResolvedValue([]);
+      await withHarnessMode("all", () =>
+        advanceCmoMedia(
+          {
+            ...context,
+            referenceShortVideos: true,
+            connected: new Set(["instagram"]),
+            harnessChain: { startedAtMs: Date.now(), lambdaBudgetMs: 680_000 },
+          },
+          [
+            piece({
+              channel: "instagram",
+              format: "reel",
+              shortFormat: "voiceover",
+              script: "Your morning in colour.",
+              videoSettings: {
+                music: false,
+                broll: false,
+                defaultVoice: "Lily",
+                defaultPresenter: null,
+              },
+            }),
+          ],
+        ),
+      );
+      expect(createShortVideoJob).toHaveBeenCalledWith(
+        expect.objectContaining({
+          direction: expect.objectContaining({
+            talking: false,
+            music: false,
+            broll: false,
+            voice: "Lily",
+          }),
+        }),
+      );
+    });
 
     it("starts a short video only where its whole run fits, soonest post first", async () => {
       const reel = (id: string, date: string, time: string) =>

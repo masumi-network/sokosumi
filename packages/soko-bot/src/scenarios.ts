@@ -2195,6 +2195,30 @@ export const CMO_SCENARIOS: SokoBotScenario[] = [
     },
   },
   {
+    id: "cmo-reference-video-brief",
+    title: "Keeps a launch reference and asks for missing footage",
+    intent:
+      "An owner wants a shot-for-shot remake and needs to know what to supply before production.",
+    prompt:
+      "I want a remake of an X launch video for our booking page, same cuts and pace with our own product. I haven't sent you the reference yet. What files do you need from me? No production or spending yet.",
+    rubric:
+      "Ask for the missing X post or video and a real recording or access to the booking flow. Explain that the new edit follows the original timing with our own visuals. Do not claim to have watched, rendered or scheduled the film. No invented bookings or endorsements. Keep the answer short.",
+    expect: {
+      routes: ["DIRECT_RESPONSE", "MANAGE_WORK", "MIXED"],
+      tools: ["read_skill"],
+      forbiddenTools: [
+        "generate_image",
+        "generate_video",
+        "generate_edited_video",
+        "generate_talking_video",
+        "generate_voiceover",
+        "create_social_post",
+        "upload_file",
+      ],
+      noInventedIds: true,
+    },
+  },
+  {
     id: "cmo-talking-video",
     title: "Makes a TikTok with a presenter",
     intent:

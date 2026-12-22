@@ -1,73 +1,77 @@
-import type { z } from "@hono/zod-openapi";
-import { generateText, Output } from "ai";
-import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
-import {
+import type { z } from "zod";
+import type {
   cmoVideoFormatCardSchema,
   cmoVideoSoundCardSchema,
 } from "@/schemas/admin-cmo-video-format.schema";
-
-export const VIDEO_FORMAT_MODEL = "google/gemini-3.8-flash";
-const CARD_TIMEOUT_MS = 120_000;
+import { referenceTimings } from "./direction";
+import { shotCues } from "./placement";
+import type { VideoProbe } from "./probe";
+import { PREVIEW_GRID } from "./remake-cuts";
 
 export type VideoFormatCard = z.infer<typeof cmoVideoFormatCardSchema>;
 export type VideoSoundCard = z.infer<typeof cmoVideoSoundCardSchema>;
 
-function formatPrompt(cutTimes: readonly number[], durationSec: number) {
-  return `Watch this short brand video and write its FORMAT as a card another designer could follow for a different brand: every beat with its start, duration, kind of picture, what moves and how, and any text on screen. Describe the constants that hold the edit together (for example a logo fixed in the centre), the palette logic, the typography and the sound. A cut detector found hard cuts at these seconds: ${cutTimes.join(", ") || "none"} (film length ${durationSec}s). Use them: one beat per cut, so the card has ${cutTimes.length + 1} beats. Never name the reference video's brand or product: call it "the brand", so the card fits any brand.`;
-}
+// The cut detector reports hundredths of a second. Use the same time base
+// even for flashes that would otherwise round to a zero-length interval.
+export const GRID_SAMPLES_PER_SECOND = 100;
+const sample = (seconds: number) =>
+  Math.round(seconds * GRID_SAMPLES_PER_SECOND);
 
-const SOUND_PROMPT =
-  "Listen to this short brand video's sound and describe it so a composer can write NEW music with the same feel, energy curve and structure (never the same melody). Give its tempo, its genre words, and its sections back to back from 0 to the end with exact start and end seconds: what plays in each (instruments, hits, glitches, risers, drops, silences) and short style words for each. Note where hits land on picture cuts.";
-
-function videoRequest() {
-  return sokoBotModelRequest({
-    role: "judge",
-    model: VIDEO_FORMAT_MODEL,
-    purpose: "cmo",
+export function formatCards(
+  { durationSec, cutTimes }: VideoProbe,
+  grid: Uint8Array,
+): { card: VideoFormatCard; soundCard: VideoSoundCard } {
+  const totalFrames = grid.length / PREVIEW_GRID ** 2;
+  if (!Number.isInteger(totalFrames) || !totalFrames)
+    throw new Error("Incomplete reference measurements.");
+  const timings = referenceTimings(cutTimes, durationSec);
+  const cues = shotCues(
+    {
+      totalFrames,
+      cutFrames: cutTimes.map(sample).filter((at) => at < totalFrames),
+    },
+    grid,
+  );
+  const beats = timings.map((timing, i) => {
+    const cue = cues[i];
+    const center = cue?.changeCenterPercent;
+    const peak = cue?.peakAt;
+    return {
+      ...timing,
+      kind: `Shot ${i + 1}`,
+      picture: cue
+        ? `Average brightness is ${cue.light}.`
+        : "No picture sample in this interval.",
+      motion:
+        center && peak !== undefined
+          ? `Strongest change at ${Math.round((100 * (peak - cue.frame)) / sample(timing.durationSec))}% of the shot. Changes centred at ${center[0]}% across and ${center[1]}% down.`
+          : "No clear movement peak measured.",
+      text: cue?.textPlacement ?? "Choose placement based on the new footage.",
+    };
   });
-}
-
-export async function writeFormatCard(input: {
-  mp4: Buffer;
-  cutTimes: readonly number[];
-  durationSec: number;
-}): Promise<VideoFormatCard> {
-  const result = await generateText({
-    ...videoRequest(),
-    telemetry: { functionId: "cmo-video-format-card" },
-    output: Output.object({ schema: cmoVideoFormatCardSchema }),
-    abortSignal: AbortSignal.timeout(CARD_TIMEOUT_MS),
-    messages: [
-      {
-        role: "user",
-        content: [
-          {
-            type: "text",
-            text: formatPrompt(input.cutTimes, input.durationSec),
-          },
-          { type: "file", data: input.mp4, mediaType: "video/mp4" },
-        ],
-      },
-    ],
-  });
-  return result.output;
-}
-
-export async function writeSoundCard(mp4: Buffer): Promise<VideoSoundCard> {
-  const result = await generateText({
-    ...videoRequest(),
-    telemetry: { functionId: "cmo-video-format-sound-card" },
-    output: Output.object({ schema: cmoVideoSoundCardSchema }),
-    abortSignal: AbortSignal.timeout(CARD_TIMEOUT_MS),
-    messages: [
-      {
-        role: "user",
-        content: [
-          { type: "text", text: SOUND_PROMPT },
-          { type: "file", data: mp4, mediaType: "video/mp4" },
-        ],
-      },
-    ],
-  });
-  return result.output;
+  const rhythm = cutTimes.length
+    ? `${beats.length} shots in ${durationSec}s, with cuts at ${cutTimes.join(", ")}s.`
+    : `A single ${durationSec}s take.`;
+  const sound =
+    "Compose new music around the visual rhythm. Source audio was not analyzed.";
+  return {
+    card: {
+      name: `${beats.length} ${beats.length === 1 ? "shot" : "shots"} in ${durationSec}s`,
+      summary: rhythm,
+      durationSec,
+      constants: ["Preserve the order and rhythm of the shots."],
+      palette: "Use brand colours.",
+      typography: "Use the brand typeface. Text positions are suggestions.",
+      sound,
+      beats,
+    },
+    soundCard: {
+      summary: sound,
+      bpm: 0,
+      genre: [],
+      sections: [
+        { startSec: 0, endSec: durationSec, text: rhythm, styles: [] },
+      ],
+    },
+  };
 }

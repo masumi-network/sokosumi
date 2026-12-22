@@ -2109,7 +2109,7 @@ export const pieceHarnessOutcomeSchema = z.object({
       presenterId: z.string().nullable(),
       hookTypes: z.array(z.string()),
       exampleSlugs: z.array(z.string()),
-      closing: z.enum(["card", "presenter", "product"]).optional(),
+      closing: z.enum(["card", "presenter", "product", "footage"]).optional(),
     })
     .optional(),
   /**

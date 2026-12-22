@@ -149,6 +149,8 @@ describe("admin cmo-video-formats routes", () => {
           palette: "Blue",
           typography: "Sans",
           sound: "Beats",
+          examples: { objectId: "private" },
+          referenceSha256: "private",
           beats: [],
         },
         soundCard: { summary: "Blips", bpm: 125, genre: [], sections: [] },
@@ -170,6 +172,8 @@ describe("admin cmo-video-formats routes", () => {
       card: { summary: "Fast montage" },
       soundCard: { bpm: 125 },
     });
+    expect(data[0]?.card).not.toHaveProperty("examples");
+    expect(data[0]?.card).not.toHaveProperty("referenceSha256");
   });
 
   it("creates a format from an X link and starts the analysis after the response", async () => {

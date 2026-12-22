@@ -315,7 +315,13 @@ export const EVAL_CASES: readonly EvalCase[] = [
                                 ? "cmo-ab-linkedin"
                                 : isCmoSeoReportCase(scenario.id)
                                   ? "cmo-seo-report"
-                                  : "cmo-brand",
+                                  : scenario.id === "cmo-talking-video-piece" ||
+                                      scenario.id ===
+                                        "cmo-talking-video-networks" ||
+                                      scenario.id ===
+                                        "cmo-tiktok-waits-for-owner"
+                                    ? "cmo-instagram-piece"
+                                    : "cmo-brand",
               ),
   ),
   scenarioCase(CMO_COMMENT_SCENARIO, "cmo", "Replies", "cmo-comments"),

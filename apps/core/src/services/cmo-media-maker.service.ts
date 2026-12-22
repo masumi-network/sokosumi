@@ -2595,6 +2595,7 @@ interface MediaContext {
   picksPictures?: boolean;
   /** The Cuso's version checks posts for reviewer-found faults (cmo-v45). */
   checksPostFaults?: boolean;
+  referenceShortVideos?: boolean;
   /**
    * Full month pieces used to compute deterministic flagship harness selection
    * when `advanceCmoMedia` is invoked with a scoped `onlyForEntryIds` slice.
@@ -4494,7 +4495,31 @@ async function start(
           ?.map((entry) => entry.trim())
           .filter(Boolean)
           .join(", ") || null;
+      const talking = action.step === "talking";
+      const presenter =
+        context.referenceShortVideos &&
+        talking &&
+        (piece.presenter ||
+          piece.videoSettings?.defaultPresenter ||
+          (await hasConsentedCmoPresenter(scope.projectId)))
+          ? await talkingVoiceAndPresenter(context, drive, piece)
+          : null;
       await createShortVideoHarnessJob({
+        ...(context.referenceShortVideos
+          ? {
+              direction: {
+                talking,
+                presenter: presenter?.presenter,
+                voice:
+                  presenter?.voice ??
+                  (piece.voice || piece.videoSettings?.defaultVoice
+                    ? pieceVoice(piece)
+                    : undefined),
+                music: piece.videoSettings?.music ?? true,
+                broll: piece.videoSettings?.broll ?? true,
+              },
+            }
+          : {}),
         projectId: scope.projectId,
         workspaceId: scope.workspaceId,
         userId: scope.userId,
@@ -4874,7 +4899,9 @@ async function attach(
     if (!outcome) return false;
     video = { sourceJob: job, outcome };
   }
-  const shaped = await videoInNetworkShape(context.cuso.projectId, piece, job);
+  const shaped = context.referenceShortVideos
+    ? job
+    : await videoInNetworkShape(context.cuso.projectId, piece, job);
   if (!shaped) return false;
   return attachFile(context, drive, piece, shaped, style, onStage, video);
 }
