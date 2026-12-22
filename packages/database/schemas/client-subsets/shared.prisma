@@ -1936,19 +1936,16 @@ model MailboxMember {
 /// (SQL CHECKs). A thread id is shared by every inbox a message reached, so
 /// no query uses `resendThreadId` without `mailboxId`.
 model MailboxEmail {
-  id               String   @id @default(uuid(7)) @db.Uuid
-  mailboxId        String   @db.Uuid
-  resendEmailId    String
-  resendThreadId   String
-  direction        String
-  senderCheck      String
-  /// Which address a `verified` verdict is about, as a hash with the email id
-  /// (`verifiedSenderHash`). Null for every other verdict.
-  verifiedFromHash String?
+  id             String   @id @default(uuid(7)) @db.Uuid
+  mailboxId      String   @db.Uuid
+  resendEmailId  String
+  resendThreadId String
+  direction      String
+  senderCheck    String
   /// The loop-guard reason, or null.
-  guard            String?
-  sentByUserId     String?
-  receivedAt       DateTime
+  guard          String?
+  sentByUserId   String?
+  receivedAt     DateTime
 
   mailbox Mailbox @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
   sentBy  User?   @relation("MailboxEmailSentBy", fields: [sentByUserId], references: [id], onDelete: SetNull)

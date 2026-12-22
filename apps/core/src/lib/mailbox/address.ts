@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { domainToASCII } from "node:url";
 
 /** RFC 5322 dot-atom of atext: no quoted local part, no leading, trailing or doubled dot. */
@@ -54,12 +53,4 @@ export function parseSingleSender(
   const domain = domainToASCII(email.slice(at + 1));
   if (!ASCII_DOMAIN.test(domain)) return null;
   return { address: `${local}@${domain}`, domain };
-}
-
-/**
- * Names the address a `verified` verdict is about without storing it: Core
- * keeps no outside address (ADR 0098). `address` is `parseSingleSender`'s.
- */
-export function verifiedSenderHash(emailId: string, address: string): string {
-  return createHash("sha256").update(`${emailId}:${address}`).digest("hex");
 }

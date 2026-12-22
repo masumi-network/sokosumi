@@ -2,8 +2,6 @@
 
 `packages/database/network-migrations/shared/migrations/20261221130928_add_mailboxes/migration.sql` creates `mailbox`, `mailbox_member` and `mailbox_email` with their indexes, adds the foreign keys under a 5-second lock timeout, and adds the `member`-delete trigger `mailbox_member_leave_on_organization_member_delete`. Its `CREATE` statements carry no `IF NOT EXISTS`, so the file cannot simply run again over a partial result.
 
-`20261222065325_mailbox_verified_from_hash` adds the nullable `mailbox_email.verifiedFromHash` under the same lock timeout, with no backfill: a `verified` row without it shows as not checked. Its one statement adds the column or changes nothing, so after a `55P03` mark it rolled back and deploy again.
-
 ## A failed deploy
 
 A migration file is not one transaction ([migrations.md](../../agents/migrations.md)): statements before the failing one stay applied, and the deploy stops at `P3009`. The likely failure is `55P03` on a foreign key, when `workspace`, `user` or `member` stays locked for 5 seconds.

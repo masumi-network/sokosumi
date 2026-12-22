@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { errorHandler } from "@/helpers/error-handler";
@@ -455,14 +454,13 @@ describe("Mailbox threads", () => {
       expect(call[0].where.mailboxId).toBeDefined();
   });
 
-  it("shows HTML-only mail as text that loads nothing, marked not checked without a row", async () => {
+  it("shows HTML-only mail as text that loads nothing", async () => {
     const body = await (
       await createApp(session).request(`/${MAILBOX_ID}/threads/thread-1`)
     ).json();
     const [email] = body.data.emails;
     expect(email.text).toContain("Hi");
     expect(email.text).not.toContain("<img");
-    expect(email.senderCheck).toBe("unchecked");
   });
 
   it("never marks a sender in the list, whatever Core recorded", async () => {
@@ -497,105 +495,52 @@ describe("Mailbox threads", () => {
     });
   });
 
-  function threadOf(ids: string[], from = "Ann <ann@customer.test>") {
-    mocks.listInboxThreadMessages.mockResolvedValue({
-      object: "list",
-      has_more: false,
-      data: ids.map((id, index) => ({
-        id,
-        direction: "inbound",
-        from,
-        to: ["sales@cmo.test"],
-        cc: [],
-        bcc: [],
-        reply_to: [],
-        subject: "Hello",
-        text: id,
-        html: "",
-        message_id: null,
-        attachments: [],
-        read: false,
-        received_at: `2026-12-20T10:0${index}:00Z`,
-      })),
-    });
-  }
-
-  function hashOf(emailId: string, address: string) {
-    return createHash("sha256").update(`${emailId}:${address}`).digest("hex");
-  }
-
-  /** Rows by email id, answered only for the ids the query asks for. */
-  function rowsById(
-    rows: Record<string, string>,
-    verifiedFrom: string | null = "ann@customer.test",
-  ) {
-    mocks.mailboxEmailFindMany.mockImplementation(
-      async ({ where }: { where: { resendEmailId?: { in: string[] } } }) =>
-        Object.entries(rows)
-          .filter(([id]) => where.resendEmailId?.in.includes(id))
-          .map(([id, senderCheck]) => ({
-            resendEmailId: id,
-            senderCheck,
-            guard: null,
-            verifiedFromHash:
-              senderCheck === "verified" && verifiedFrom
-                ? hashOf(id, verifiedFrom)
-                : null,
-          })),
-    );
-  }
-
-  async function threadMarks() {
-    const body = await (
-      await createApp(session).request(`/${MAILBOX_ID}/threads/thread-1`)
-    ).json();
-    return Object.fromEntries(
-      body.data.emails.map((email: { id: string; senderCheck: string }) => [
-        email.id,
-        email.senderCheck,
-      ]),
-    );
-  }
-
-  it("marks each email in the thread view by its own id and this Mailbox's row", async () => {
-    threadOf(["email-a", "email-b"]);
-    rowsById({ "email-a": "verified", "email-z": "verified" });
-    expect(await threadMarks()).toEqual({
-      "email-a": "verified",
-      "email-b": "unchecked",
-    });
-    const where = mocks.mailboxEmailFindMany.mock.calls.at(-1)?.[0].where;
-    expect(where).toMatchObject({ mailboxId: MAILBOX_ID });
-    expect(where.resendEmailId.in).toEqual(["email-a", "email-b"]);
-  });
+  it.each(["verified", "mismatch", "unverified", "unchecked"])(
+    "says nothing about one email's sender when Core recorded %s",
+    async (senderCheck) => {
+      mocks.mailboxEmailFindMany.mockResolvedValue([
+        { resendEmailId: "email-a", senderCheck, guard: null },
+      ]);
+      const body = await (
+        await createApp(session).request(`/${MAILBOX_ID}/threads/thread-1`)
+      ).json();
+      expect(body.data.emails[0].from).toBe("Ann <ann@customer.test>");
+      expect(body.data.emails[0]).not.toHaveProperty("senderCheck");
+      expect(JSON.stringify(body)).not.toMatch(/verified|mismatch|unchecked/);
+    },
+  );
 
   it.each([
-    ["Boss <boss@customer.test>", "mismatch"],
-    ["ann@customer.test, boss@customer.test", "mismatch"],
-    ["ann@customer.test <boss@customer.test>", "mismatch"],
-    ["", "mismatch"],
-    // The same address written another way is still the verified one.
-    ['"Doe, Ann" <ANN@Customer.TEST>', "verified"],
-  ])("a verdict on ann@customer.test shows %j as %s", async (from, mark) => {
-    threadOf(["email-a"], from);
-    rowsById({ "email-a": "verified" });
-    expect(await threadMarks()).toEqual({ "email-a": mark });
+    "..%2F..%2Femails",
+    "a%2Fb",
+    "..",
+    "a%3Fx",
+    "a%23x",
+    "a.b",
+    "%252e",
+  ])("never sends the thread id %s to Resend", async (threadId) => {
+    const response = await createApp(session).request(
+      `/${MAILBOX_ID}/threads/${threadId}`,
+    );
+    expect(response.status).toBeGreaterThanOrEqual(400);
+    expect(mocks.listInboxThreadMessages).not.toHaveBeenCalled();
   });
 
-  it("a verified row that names no address shows as not checked", async () => {
-    threadOf(["email-a"]);
-    rowsById({ "email-a": "verified" }, null);
-    expect(await threadMarks()).toEqual({ "email-a": "unchecked" });
-  });
-
-  it("a stale cached thread cannot move a mark to another email", async () => {
-    threadOf(["email-a"]);
-    rowsById({});
-    expect(await threadMarks()).toEqual({ "email-a": "unchecked" });
-    // email-b arrives and is verified; the cached thread still lists only email-a.
-    rowsById({ "email-b": "verified" });
-    expect(await threadMarks()).toEqual({ "email-a": "unchecked" });
-    expect(mocks.listInboxThreadMessages).toHaveBeenCalledOnce();
+  it("treats a thread cached by an earlier release as a miss", async () => {
+    mocks.cache.set(
+      `mailbox-thread:${MAILBOX_ID}:thread-1`,
+      JSON.stringify({
+        at: Date.now(),
+        value: { emails: [{ id: "email-old", text: "x".repeat(5_000_000) }] },
+      }),
+    );
+    const response = await createApp(session).request(
+      `/${MAILBOX_ID}/threads/thread-1`,
+    );
+    expect(response.status).toBe(200);
+    expect(
+      (await response.json()).data.emails.map((e: { id: string }) => e.id),
+    ).toEqual(["email-a"]);
   });
 
   it("answers 429 without calling Resend when the window is full and nothing is cached", async () => {
@@ -739,10 +684,10 @@ describe("Mailbox reads: bounds and failures", () => {
       key.includes(MAILBOX_ID),
     );
     expect(cachedPages).toHaveLength(20);
-    expect(mocks.cache.has(`mailbox-thread:${MAILBOX_ID}:thread-24`)).toBe(
+    expect(mocks.cache.has(`mailbox-thread:v2:${MAILBOX_ID}:thread-24`)).toBe(
       true,
     );
-    expect(mocks.cache.has(`mailbox-thread:${MAILBOX_ID}:thread-0`)).toBe(
+    expect(mocks.cache.has(`mailbox-thread:v2:${MAILBOX_ID}:thread-0`)).toBe(
       false,
     );
   });

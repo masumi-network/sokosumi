@@ -13,6 +13,7 @@ export const MAILBOX_STATE = {
 export const MAILBOX_ACCESS = ["read", "reply"] as const;
 export type MailboxAccess = (typeof MAILBOX_ACCESS)[number];
 
+/** Stored verdicts. They only feed the thread caution; no response shows one. */
 export const MAILBOX_SENDER_CHECKS = [
   "verified",
   "unverified",

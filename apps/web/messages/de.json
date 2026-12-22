@@ -18667,12 +18667,6 @@
       "received": "Empfangen",
       "noText": "Diese E-Mail hat keinen Klartext.",
       "truncated": "Diese E-Mail ist zu lang, um sie ganz anzuzeigen.",
-      "senderCheck": {
-        "verified": "Absender bestätigt",
-        "mismatch": "Von anderer Adresse signiert",
-        "unverified": "Absender nicht bestätigt",
-        "unchecked": "Absender nicht geprüft"
-      },
       "pagination": "Verlaufsseiten",
       "emailPagination": "E-Mail-Seiten",
       "firstEmails": "Erste E-Mails",

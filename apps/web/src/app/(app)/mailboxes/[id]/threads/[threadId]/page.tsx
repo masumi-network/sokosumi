@@ -9,7 +9,6 @@ import {
 } from "@/components/ui/holder-surface";
 import { mailboxService } from "@/lib/services/mailbox.service";
 import { cn } from "@/lib/utils";
-import { SenderCheckBadge } from "../../../sender-check-badge";
 
 // Wait for the gate and the roster before rendering (ADR 0098).
 export const instant = false;
@@ -75,14 +74,9 @@ export default async function MailboxThreadPage({
             >
               <dl className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1 text-sm">
                 <dt className="text-muted-foreground">{t("from")}</dt>
-                <dd className="flex min-w-0 items-center gap-2">
-                  <bdi className="min-w-0 break-all">{email.from}</bdi>
-                  {email.senderCheck ? (
-                    <SenderCheckBadge
-                      check={email.senderCheck}
-                      label={t(`senderCheck.${email.senderCheck}`)}
-                    />
-                  ) : null}
+                {/* As the sender wrote it: nothing here vouches for it. */}
+                <dd className="min-w-0 break-all">
+                  <bdi>{email.from}</bdi>
                 </dd>
                 {replyTo.length > 0 ? (
                   <>

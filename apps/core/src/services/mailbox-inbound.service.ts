@@ -12,7 +12,7 @@ import {
 } from "@/lib/cuso-email/redis";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning, tryUseLogger } from "@/lib/evlog";
-import { parseSingleSender, verifiedSenderHash } from "@/lib/mailbox/address";
+import { parseSingleSender } from "@/lib/mailbox/address";
 import { invalidateMailboxThreadCaches } from "@/lib/mailbox/cache";
 import {
   LIVE_MAILBOX_WHERE,
@@ -47,8 +47,8 @@ export type MailboxInboundOutcome =
   /**
    * Another attempt of the same delivery still runs and settles it; this one
    * is acknowledged (spec T15). If that attempt died, nothing recovers the
-   * email: Resend does not retry after this 200. It has no row and shows as
-   * not checked. Only a manual replay after the lease checks it.
+   * email's row: Resend does not retry after this 200. The email still shows
+   * in its thread, and only a manual replay after the lease checks it.
    */
   | "running";
 
@@ -105,7 +105,7 @@ function warn(
     {
       message,
       why,
-      fix: "None needed: the email stays in Resend and shows as not checked.",
+      fix: "None needed: the email stays in Resend and shows in its thread.",
     },
     fields,
   );
@@ -193,16 +193,12 @@ async function handle(
     senderCheck: MailboxSenderCheck,
     guard: string | null,
     reason: string,
-    verifiedFrom?: string,
   ): Promise<MailboxInboundOutcome> => {
     const written = await recordMailboxEmail({
       mailboxId: mailbox.id,
       resendEmailId: event.emailId,
       resendThreadId: event.threadId,
       senderCheck,
-      verifiedFromHash: verifiedFrom
-        ? verifiedSenderHash(event.emailId, verifiedFrom)
-        : null,
       guard,
       receivedAt: event.createdAt,
     });
@@ -296,12 +292,7 @@ async function handle(
     return record("unchecked", guard, "raw_failed");
   }
   if (!verdict) return record("unchecked", guard, "raw_busy");
-  return record(
-    verdict,
-    guard,
-    "checked",
-    verdict === "verified" ? sender.address : undefined,
-  );
+  return record(verdict, guard, "checked");
 }
 
 /**
@@ -315,7 +306,6 @@ export async function recordMailboxEmail(input: {
   resendEmailId: string;
   resendThreadId: string;
   senderCheck: MailboxSenderCheck;
-  verifiedFromHash: string | null;
   guard: string | null;
   receivedAt: Date;
 }): Promise<boolean> {
@@ -337,11 +327,7 @@ export async function recordMailboxEmail(input: {
           resendEmailId: input.resendEmailId,
           senderCheck: "unchecked",
         },
-        data: {
-          senderCheck: input.senderCheck,
-          verifiedFromHash: input.verifiedFromHash,
-          guard: input.guard,
-        },
+        data: { senderCheck: input.senderCheck, guard: input.guard },
       });
     return true;
   });

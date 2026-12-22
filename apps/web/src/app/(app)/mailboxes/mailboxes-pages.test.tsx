@@ -182,7 +182,6 @@ describe("Mailbox pages", () => {
           subject: `${RLO}Hello`,
           text: "<img src=x onerror=alert(1)>\nsecond line",
           receivedAt: "2026-12-21T10:00:00.000Z",
-          senderCheck: "mismatch",
           guard: null,
           truncated: true,
         },
@@ -200,7 +199,7 @@ describe("Mailbox pages", () => {
     ])
       expect(screen.getByText(text).tagName).toBe("BDI");
     expect(screen.getByText(/onerror=alert/)).toHaveAttribute("dir", "auto");
-    expect(screen.getByText("senderCheck.mismatch")).toBeInTheDocument();
+    expect(screen.queryByText(/senderCheck|verified/i)).toBeNull();
     expect(screen.getByText("truncated")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "newerEmails" })).toBeNull();
   });
@@ -218,7 +217,6 @@ describe("Mailbox pages", () => {
           subject: "Hello",
           text: "Hi",
           receivedAt: "2026-12-21T10:00:00.000Z",
-          senderCheck: "verified",
           guard: null,
           truncated: false,
         },

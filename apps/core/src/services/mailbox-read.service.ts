@@ -9,7 +9,6 @@ import { serviceUnavailable, tooManyRequests } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning, runAsBackgroundWork } from "@/lib/evlog";
 import type { MailboxCaller } from "@/lib/mailbox/access";
-import { parseSingleSender, verifiedSenderHash } from "@/lib/mailbox/address";
 import {
   MAILBOX_THREAD_FRESH_MS,
   MAILBOX_THREAD_LIST_FRESH_MS,
@@ -24,7 +23,6 @@ import {
   MAILBOX_STATE,
   MAILBOXES_PER_WORKSPACE,
   type MailboxAccess,
-  type MailboxSenderCheck,
 } from "@/lib/mailbox/config";
 import { takeMailboxResendSlot } from "@/lib/mailbox/limits";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
@@ -87,8 +85,8 @@ export interface MailboxThreadSummary {
   emailCount: number;
   /**
    * Some recorded inbound email of the thread failed its sender check
-   * (mismatch or unverified). The list never marks a sender verified: the
-   * summary names no email id, so only the thread view, per email, can.
+   * (mismatch or unverified). It is the only thing Core says about a sender:
+   * no response calls one verified or names a single email's check.
    */
   caution: boolean;
 }
@@ -277,8 +275,6 @@ export interface MailboxThreadEmail {
   /** Plain text; an HTML-only email is converted to text, loading nothing. */
   text: string;
   receivedAt: string;
-  /** Null for an email the Mailbox sent. */
-  senderCheck: MailboxSenderCheck | null;
   guard: string | null;
   /** Some field was too long and is cut. */
   truncated: boolean;
@@ -291,7 +287,7 @@ export interface MailboxThreadEmailPage {
 }
 
 interface ProviderEmailPage {
-  emails: Omit<MailboxThreadEmail, "senderCheck" | "guard">[];
+  emails: Omit<MailboxThreadEmail, "guard">[];
   nextCursor: string | null;
 }
 
@@ -337,25 +333,6 @@ function boundedEmail(
     receivedAt: email.received_at,
     truncated,
   };
-}
-
-/**
- * The mark of one inbound email. `verified` holds only for the address DKIM
- * verified: Resend's thread read must show that same address (spec T3).
- */
-function shownSenderCheck(
-  email: { id: string; from: string },
-  row: { senderCheck: string; verifiedFromHash: string | null } | undefined,
-): MailboxSenderCheck {
-  if (!row) return "unchecked";
-  if (row.senderCheck !== "verified")
-    return row.senderCheck as MailboxSenderCheck;
-  if (!row.verifiedFromHash) return "unchecked";
-  const shown = parseSingleSender(email.from);
-  return shown &&
-    verifiedSenderHash(email.id, shown.address) === row.verifiedFromHash
-    ? "verified"
-    : "mismatch";
 }
 
 /**
@@ -411,27 +388,12 @@ export async function readMailboxThread(
       mailboxId: mailbox.id,
       resendEmailId: { in: page.emails.map((email) => email.id) },
     },
-    select: {
-      resendEmailId: true,
-      senderCheck: true,
-      verifiedFromHash: true,
-      guard: true,
-    },
+    select: { resendEmailId: true, guard: true },
   });
-  const byId = new Map(rows.map((row) => [row.resendEmailId, row]));
+  const guards = new Map(rows.map((row) => [row.resendEmailId, row.guard]));
   return {
     emails: page.emails
-      .map((email) => {
-        const row = byId.get(email.id);
-        return {
-          ...email,
-          senderCheck:
-            email.direction === "outbound"
-              ? null
-              : shownSenderCheck(email, row),
-          guard: row?.guard ?? null,
-        };
-      })
+      .map((email) => ({ ...email, guard: guards.get(email.id) ?? null }))
       .toSorted(
         (a, b) =>
           a.receivedAt.localeCompare(b.receivedAt) || a.id.localeCompare(b.id),
