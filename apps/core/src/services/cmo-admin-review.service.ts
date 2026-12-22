@@ -1,4 +1,4 @@
-import type { SocialPostStatus } from "@sokosumi/database";
+import { Prisma, type SocialPostStatus } from "@sokosumi/database";
 import {
   type MarketingStrategyPlan,
   type SocialPostHumanReview,
@@ -41,7 +41,18 @@ const REVIEWABLE_STATUSES: readonly SocialPostStatus[] = [
   "DRAFT",
 ];
 
-const MAX_QUEUE_SCAN = 2000;
+/** Posts Cuso finished and dated: they go out unless Alexa stops them, so they lead the queue. */
+const READY_STATUSES: readonly SocialPostStatus[] = [
+  "SCHEDULED",
+  "NEEDS_APPROVAL",
+];
+
+const MAX_READY_SCAN = 2000;
+/**
+ * Most future drafts are not made yet (placeholder copy, no media) and only
+ * code can tell, so the queue reads this many drafts after the ready posts.
+ */
+const MAX_DRAFT_SCAN = 500;
 const REVIEWER_NAME = "Alexa";
 
 function asPlanningRecord(raw: unknown): Record<string, unknown> {
@@ -104,11 +115,18 @@ export interface ListAdminCmoReviewQueueInput {
 
 interface QueueOrderKey {
   id: string;
+  status: SocialPostStatus;
   scheduledAt: Date | null;
   createdAt: Date;
 }
 
+function queueTier(status: SocialPostStatus): number {
+  return READY_STATUSES.includes(status) ? 0 : 1;
+}
+
 function compareQueueOrder(a: QueueOrderKey, b: QueueOrderKey): number {
+  const tierDiff = queueTier(a.status) - queueTier(b.status);
+  if (tierDiff !== 0) return tierDiff;
   if (a.scheduledAt && b.scheduledAt) {
     const diff = a.scheduledAt.getTime() - b.scheduledAt.getTime();
     if (diff !== 0) return diff;
@@ -133,7 +151,7 @@ async function resolveQueueStartIndex(
     rowKeys.find((row) => row.id === cursor) ??
     (await prisma.socialPost.findUnique({
       where: { id: cursor },
-      select: { id: true, scheduledAt: true, createdAt: true },
+      select: { id: true, status: true, scheduledAt: true, createdAt: true },
     }));
   if (!cursorKey) return pendingKeys.length;
 
@@ -176,13 +194,38 @@ function assertTextFieldWithinProviderLimit(input: {
   }
 }
 
-export async function listAdminCmoReviewQueue(
-  input: ListAdminCmoReviewQueueInput,
+function findQueueRows(
+  statuses: readonly SocialPostStatus[],
+  take: number,
+  now: Date,
 ) {
-  const rows = await prisma.socialPost.findMany({
+  return prisma.socialPost.findMany({
     where: {
-      status: { in: [...REVIEWABLE_STATUSES] },
+      status: { in: [...statuses] },
       text: { not: "" },
+      OR: [{ scheduledAt: null }, { scheduledAt: { gte: now } }],
+      // `NOT` alone drops posts without a review: a missing path compares as NULL.
+      AND: [
+        {
+          OR: [
+            { planning: { equals: Prisma.AnyNull } },
+            {
+              planning: {
+                path: ["humanReview", "status"],
+                equals: Prisma.AnyNull,
+              },
+            },
+            {
+              NOT: {
+                planning: {
+                  path: ["humanReview", "status"],
+                  equals: "approved",
+                },
+              },
+            },
+          ],
+        },
+      ],
       project: {
         testCopyOfProjectId: null,
         sokoBots: { some: LIVE_CUSO_WHERE },
@@ -193,7 +236,7 @@ export async function listAdminCmoReviewQueue(
       { createdAt: "asc" },
       { id: "asc" },
     ],
-    take: MAX_QUEUE_SCAN,
+    take,
     select: {
       id: true,
       projectId: true,
@@ -216,6 +259,17 @@ export async function listAdminCmoReviewQueue(
       },
     },
   });
+}
+
+export async function listAdminCmoReviewQueue(
+  input: ListAdminCmoReviewQueueInput,
+  now: Date = new Date(),
+) {
+  const [readyRows, draftRows] = await Promise.all([
+    findQueueRows(READY_STATUSES, MAX_READY_SCAN, now),
+    findQueueRows(["DRAFT"], MAX_DRAFT_SCAN, now),
+  ]);
+  const rows = [...readyRows, ...draftRows];
 
   const projectCounts = new Map<
     string,
@@ -228,6 +282,7 @@ export async function listAdminCmoReviewQueue(
   for (const row of rows) {
     const orderKey: QueueOrderKey = {
       id: row.id,
+      status: row.status,
       scheduledAt: row.scheduledAt,
       createdAt: row.createdAt ?? row.updatedAt,
     };
@@ -267,11 +322,7 @@ export async function listAdminCmoReviewQueue(
     if (input.projectId && row.projectId !== input.projectId) continue;
     if (input.provider && row.provider !== input.provider) continue;
 
-    pendingKeys.push({
-      id: row.id,
-      scheduledAt: row.scheduledAt,
-      createdAt: row.createdAt ?? row.updatedAt,
-    });
+    pendingKeys.push(orderKey);
     pending.push({
       id: row.id,
       projectId: row.projectId,
