@@ -581,6 +581,17 @@ export function CmoReviewDeck({ initialQueue }: CmoReviewDeckProps) {
                     </h2>
                   )}
 
+                  {current.reviewFindings && (
+                    <div className="border-border rounded-lg border p-3 text-sm">
+                      <p className="font-medium">{t("heldFindings")}</p>
+                      <ul className="text-muted-foreground mt-1 list-disc space-y-1 pl-5">
+                        {current.reviewFindings.map((finding) => (
+                          <li key={finding}>{finding}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
                   {/* Media preview */}
                   {current.media.length > 0 && (
                     <div

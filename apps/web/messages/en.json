@@ -9287,6 +9287,7 @@
         "description": "Fast human quality check on upcoming CMO posts across every live workspace.",
         "alexaAlt": "Alexa, CMO",
         "loadFailed": "Could not load the CMO review queue. Try refreshing.",
+        "heldFindings": "Not scheduled. The video review still found:",
         "approveFailed": "Could not approve this post. Please try again.",
         "rewriteFailed": "Could not save your rewrite. Please try again.",
         "rewriteEmptyError": "Write some post text before saving.",

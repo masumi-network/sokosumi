@@ -263,6 +263,58 @@ describe("cmo-short-video-audio.service", () => {
     }
   });
 
+  it("orders a clip whose presenter stands still once more, then leaves the beat without it", async () => {
+    vi.useFakeTimers();
+    try {
+      const input = {
+        portraitPng: Buffer.from("portrait"),
+        voiceoverMp3: Buffer.from("speech"),
+        voiceoverDurationSec: 10,
+        talkingWindows: [{ beatIndex: 0, startSec: 0, durationSec: 3 }],
+        clipCache: new Map<string, HeyGenClip>(),
+      };
+      runFfmpegMock.mockImplementation(async (args: string[]) => {
+        writeFileSync(args.at(-1)!, "slice");
+      });
+      const frozen = [
+        "  Duration: 00:00:03.45, start: 0.000000, bitrate: 99 kb/s",
+        "[freezedetect @ 0x1] lavfi.freezedetect.freeze_start: 0.4",
+        "[freezedetect @ 0x1] lavfi.freezedetect.freeze_duration: 1.6",
+        "[freezedetect @ 0x1] lavfi.freezedetect.freeze_end: 2",
+      ].join("\n");
+      readFfmpegLogMock.mockResolvedValue(frozen);
+      uploadReferenceMock.mockResolvedValue("https://fal.media/ref");
+      submitToQueueMock
+        .mockResolvedValueOnce({ kind: "queued", requestId: "one" })
+        .mockResolvedValue({ kind: "queued", requestId: "two" });
+      fetchQueueStatusMock.mockResolvedValue({ kind: "completed" });
+      fetchQueueResultMock.mockResolvedValue({
+        kind: "media",
+        media: [{ url: "https://fal.media/clip.mp4" }],
+      });
+      downloadMediaMock.mockResolvedValue({ bytes: Buffer.from("still") });
+      const made = generateShortVideoHeyGenClips(input);
+      await vi.advanceTimersByTimeAsync(8_000);
+      expect((await made).clips.size).toBe(0);
+      expect(submitToQueueMock).toHaveBeenCalledTimes(2);
+      expect(emitCoreWarningMock).toHaveBeenCalledWith(
+        expect.objectContaining({ reason: "frozen_once" }),
+        expect.anything(),
+        undefined,
+      );
+      expect(emitCoreWarningMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          reason: "frozen",
+          providerMessage: "picture still for 1.6s",
+        }),
+        expect.anything(),
+        undefined,
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("orders a refused clip once more, never an open job, and reports a clip shorter than its beat", async () => {
     vi.useFakeTimers();
     try {

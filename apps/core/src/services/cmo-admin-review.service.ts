@@ -335,6 +335,9 @@ export async function listAdminCmoReviewQueue(
       firstComment: row.firstComment ?? null,
       scheduledAt: row.scheduledAt,
       status: row.status,
+      // Studio's reviewers still saw these in the video: the post waits for her.
+      reviewFindings:
+        humanReview?.status === "flagged" ? (humanReview.findings ?? []) : null,
       media: mediaRefs.map((ref) => ({
         url: ref.fileUrl,
         mimeType: ref.mimeType,

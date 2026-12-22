@@ -300,6 +300,7 @@ import {
   cmoVisualLookWords,
   cmoWritesSceneVisuals,
   finishCmoChatPicture,
+  heldForHumanReview,
   isCmoCreativeHarnessPiece,
   isCmoMediaJobLive,
   isCmoPieceHarnessEligible,
@@ -312,8 +313,43 @@ import {
   REFERENCE_STYLE_MODELS,
   sanitizeCmoSceneVisual,
   selectCmoCreativeHarnessPieceIds,
+  videoHumanReview,
   withStyleRetryFeedback,
 } from "./cmo-media-maker.service";
+
+describe("videoHumanReview", () => {
+  const now = new Date("2026-12-22T00:00:00.000Z");
+  const approved = {
+    status: "approved" as const,
+    reviewerName: "Alexa",
+    reviewedAt: now.toISOString(),
+  };
+
+  it("holds a video that no cut passed for a person, with the findings", () => {
+    const review = videoHumanReview(
+      { reviewFindings: ["[gemini video p0 @9.4s visual_glitch] Frozen"] },
+      approved,
+      now,
+    );
+    expect(review).toEqual({
+      status: "flagged",
+      reviewerName: "Studio review",
+      reviewedAt: now.toISOString(),
+      findings: ["[gemini video p0 @9.4s visual_glitch] Frozen"],
+    });
+    expect(heldForHumanReview({ title: "Reel", humanReview: review })).toBe(
+      true,
+    );
+  });
+
+  it("clears an older hold once a video passed, and keeps any other review", () => {
+    const held = videoHumanReview({ reviewFindings: ["Frozen"] }, null, now);
+    expect(videoHumanReview({}, held, now)).toBeNull();
+    expect(videoHumanReview({}, approved, now)).toBe(approved);
+    expect(heldForHumanReview({ humanReview: approved })).toBe(false);
+    expect(heldForHumanReview(null)).toBe(false);
+  });
+});
 
 function piece(patch: Partial<CmoMediaPiece> = {}): CmoMediaPiece {
   return {

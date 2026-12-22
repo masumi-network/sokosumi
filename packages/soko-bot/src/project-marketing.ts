@@ -693,7 +693,11 @@ export const cmoCalendarEntrySchema = z.object({
 export type CmoCalendarEntry = z.infer<typeof cmoCalendarEntrySchema>;
 
 export const socialPostHumanReviewSchema = z.object({
-  status: z.enum(["approved", "regenerating"]),
+  /**
+   * `flagged`: Studio's reviewers still saw problems in the made video, so
+   * the post waits for a person instead of being scheduled (`findings`).
+   */
+  status: z.enum(["approved", "regenerating", "flagged"]),
   reviewerName: z.string().trim().min(1).max(80),
   reviewedAt: z.string().max(40),
   note: z.string().trim().max(400).nullable().optional(),
@@ -701,6 +705,7 @@ export const socialPostHumanReviewSchema = z.object({
   edited: z.boolean().optional(),
   requestedRevision: z.number().int().min(0).optional(),
   requestedTarget: z.enum(["copy", "visual", "both"]).optional(),
+  findings: z.array(z.string().max(400)).max(8).optional(),
 });
 export type SocialPostHumanReview = z.infer<typeof socialPostHumanReviewSchema>;
 

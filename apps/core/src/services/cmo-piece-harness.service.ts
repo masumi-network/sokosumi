@@ -2102,6 +2102,11 @@ export const pieceHarnessOutcomeSchema = z.object({
       closing: z.enum(["card", "presenter", "product"]).optional(),
     })
     .optional(),
+  /**
+   * A short video no cut of which passed review: the least flawed one, with
+   * the reviewers' findings. Its post waits for a person (`humanReview`).
+   */
+  reviewFindings: z.array(z.string()).optional(),
 });
 export type PieceHarnessOutcome = z.infer<typeof pieceHarnessOutcomeSchema>;
 

@@ -154,6 +154,7 @@ type MissingClipReason =
   | "aborted"
   | "empty"
   | "failed"
+  | "frozen"
   | "not_found"
   | "rejected"
   | "timed_out"
@@ -310,6 +311,51 @@ export async function pictureSeconds(mp4: Buffer): Promise<number | null> {
   }
 }
 
+/** A clip that holds one picture this long shows the presenter as a still photo. */
+export const FROZEN_CLIP_SEC = 1;
+
+/**
+ * Seconds a clip's picture stands still, from ffmpeg's freezedetect. A clip
+ * HeyGen returned as a held frame played as a frozen photo of the presenter
+ * while the voice went on (2026-12-22). Null when it could not be read.
+ */
+export async function stillSeconds(
+  mp4: Buffer,
+  pictureSec: number | null,
+): Promise<number | null> {
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), "cmo-sv-still-"));
+  try {
+    const clip = path.join(tmpDir, "clip.mp4");
+    writeFileSync(clip, mp4);
+    const log = await readFfmpegLog(
+      [
+        "-i",
+        clip,
+        "-map",
+        "0:v:0",
+        "-vf",
+        `freezedetect=d=${FROZEN_CLIP_SEC}`,
+        "-f",
+        "null",
+        "-",
+      ],
+      { cwd: tmpDir, timeoutMs: 15_000 },
+    );
+    const starts = [...log.matchAll(/freeze_start: (\d+(?:\.\d+)?)/g)];
+    const durations = [...log.matchAll(/freeze_duration: (\d+(?:\.\d+)?)/g)];
+    let total = durations.reduce((sum, [, sec]) => sum + Number(sec), 0);
+    // A freeze that lasts to the last frame has a start and no duration.
+    const open = starts[durations.length]?.[1];
+    if (open !== undefined && pictureSec !== null)
+      total += Math.max(0, pictureSec - Number(open));
+    return Number(total.toFixed(2));
+  } catch {
+    return null;
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
 /**
  * Generates lip-synced HeyGen Avatar 6 Turbo clips for each talking beat in a
  * Short Video Piece Harness run, reusing clips across render passes via
@@ -432,19 +478,26 @@ export async function generateShortVideoHeyGenClips(input: {
               },
             );
           }
+          const still = await stillSeconds(clip.bytes, clip.seconds);
+          if (still !== null && still >= FROZEN_CLIP_SEC) {
+            details.set(primaryBeatIndex, `picture still for ${still}s`);
+            clip.bytes = undefined;
+            return "frozen";
+          }
         }
         return clip.bytes;
       };
       try {
         let clip = await clipOrReason();
-        // "failed" is a finished job without a video, so a new order cannot
-        // pay for a clip that is still being made.
+        // "failed" is a finished job without a video and "frozen" one whose
+        // presenter never moves, so a new order cannot pay for a clip that
+        // is still being made.
         if (
-          clip === "failed" &&
+          (clip === "failed" || clip === "frozen") &&
           !input.clipCache.get(key)?.reordered &&
           !input.signal?.aborted
         ) {
-          warn(primaryBeatIndex, "failed_once");
+          warn(primaryBeatIndex, `${clip}_once`);
           details.delete(primaryBeatIndex);
           clip = await clipOrReason(true);
         }

@@ -9218,6 +9218,7 @@
         "description": "Schnelle menschliche Qualitätsprüfung für anstehende CMO-Beiträge in allen aktiven Workspaces.",
         "alexaAlt": "Alexa, CMO",
         "loadFailed": "Die CMO-Prüfwarteschlange konnte nicht geladen werden. Bitte neu laden.",
+        "heldFindings": "Nicht geplant. Die Videoprüfung hat noch gefunden:",
         "approveFailed": "Dieser Beitrag konnte nicht freigegeben werden. Bitte erneut versuchen.",
         "rewriteFailed": "Die Überarbeitung konnte nicht gespeichert werden. Bitte erneut versuchen.",
         "rewriteEmptyError": "Bitte gib vor dem Speichern einen Beitragstext ein.",

@@ -17,6 +17,7 @@ import {
   type PictureKind,
   REFERENCE_KINDS,
   SOKO_BOT_VOICEOVER_VOICES,
+  type SocialPostHumanReview,
   socialPostPlanningSchema,
 } from "@sokosumi/soko-bot";
 import {
@@ -4982,7 +4983,8 @@ async function coAuthoredUpdate(
       ? { rejected: "the meme repeats the post's caption" }
       : "kept";
   };
-  if (!post || (!video && post.status === "SCHEDULED")) {
+  const held = video && Boolean(outcome.reviewFindings?.length);
+  if (!post || ((!video || held) && post.status === "SCHEDULED")) {
     return video ? "retry" : kept();
   }
   if (!matchesCarousel(context, piece, post)) return "kept";
@@ -5078,6 +5080,9 @@ async function coAuthoredUpdate(
     ...(updateCaption ? words : {}),
     coAuthoredPlanning: (text) => ({
       ...next,
+      ...(video
+        ? { humanReview: videoHumanReview(outcome, next.humanReview) }
+        : {}),
       ...(updateCaption ? { textAuthored: true } : {}),
       coAuthored: {
         ...stamp,
@@ -5085,6 +5090,37 @@ async function coAuthoredUpdate(
       },
     }),
   };
+}
+
+/**
+ * A video no cut of which passed review waits for a person: Alexa's queue
+ * shows the findings, and `schedule` leaves the post a draft until she
+ * approves or regenerates it. A video that passed clears an older hold.
+ */
+export function videoHumanReview(
+  outcome: Pick<PieceHarnessOutcome, "reviewFindings">,
+  current: SocialPostHumanReview | null | undefined,
+  now: Date = new Date(),
+): SocialPostHumanReview | null | undefined {
+  if (outcome.reviewFindings?.length)
+    return {
+      status: "flagged",
+      reviewerName: "Studio review",
+      reviewedAt: now.toISOString(),
+      findings: outcome.reviewFindings
+        .slice(0, 8)
+        .map((finding) => finding.slice(0, 400)),
+    };
+  return current?.status === "flagged" ? null : current;
+}
+
+/** Whether a post's video waits for a person before it may be scheduled. */
+export function heldForHumanReview(planning: unknown): boolean {
+  return (
+    socialPostPlanningSchema.shape.humanReview.safeParse(
+      (planning as { humanReview?: unknown } | null)?.humanReview,
+    ).data?.status === "flagged"
+  );
 }
 
 async function readMediaPost(id: string) {
@@ -6315,7 +6351,12 @@ async function schedule(
 ): Promise<void> {
   const provider = post.provider.toLowerCase();
   const written = postWritten(post, planningMetaOf(post.planning));
-  if (!written || !context.connected.has(provider)) return;
+  if (
+    !written ||
+    !context.connected.has(provider) ||
+    heldForHumanReview(post.planning)
+  )
+    return;
   const activeConnections = await context.activeConnectionsFor();
   const activeIds = activeConnections.idsByProvider.get(provider);
   const hasActiveConnection = Boolean(

@@ -467,6 +467,7 @@ export interface ShortVideoHarnessManifest {
   audioSyncAudit?: ShortVideoAudioSyncAudit;
   videoReview?: ShortVideoVideoReviewResult | null;
   claudeReview?: ClaudeCreativeReviewResult | null;
+  reviewFindings?: string[];
   totalUsd: number;
   settledUsd: number;
   charges: CreativeHarnessCharge[];
@@ -485,17 +486,48 @@ export interface ShortVideoHarnessResult {
   closing: ShortVideoClosing;
   settledUsd: number;
   manifest: ShortVideoHarnessManifest;
+  /** Set when no cut passed review: the least flawed one, held for a person to check. */
+  reviewFindings?: string[];
 }
 
 const line = z.string().trim().min(1);
+
+const NO_PASSING_CUT =
+  "The reviewers scored every cut below the bar to post without a person checking it.";
+
+const BEAT_TEXT_LIMITS = { kicker: 28, onScreenText: 54, subline: 90 } as const;
+
+/** Cuts text to `max` characters at the last whole word. */
+export function clampBeatText(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max + 1);
+  const end = cut.lastIndexOf(" ");
+  return (end > 0 ? cut.slice(0, end) : text.slice(0, max))
+    .replace(/[\s,;:\-–—]+$/, "")
+    .trim();
+}
 
 const baseBeatSchema = z.object({
   kind: z.enum(SHORT_VIDEO_BEAT_KINDS),
   // The range a rendered beat can have, so a repair can send its lengths back.
   durationSec: z.number().min(MIN_PRESENTER_BEAT_SEC).max(MAX_BEAT_SEC),
-  kicker: z.string().trim().max(28).optional(),
-  onScreenText: z.string().trim().max(54).optional(),
-  subline: z.string().trim().max(90).optional(),
+  // A call over a limit was refused whole and cost the run a step; longer
+  // words are cut at a word instead (`normalizeShortVideoBeats`).
+  kicker: z
+    .string()
+    .trim()
+    .optional()
+    .describe(`At most ${BEAT_TEXT_LIMITS.kicker} characters.`),
+  onScreenText: z
+    .string()
+    .trim()
+    .optional()
+    .describe(`At most ${BEAT_TEXT_LIMITS.onScreenText} characters.`),
+  subline: z
+    .string()
+    .trim()
+    .optional()
+    .describe(`At most ${BEAT_TEXT_LIMITS.subline} characters.`),
   captionPosition: z.enum(["top", "bottom"]).optional(),
   showLogo: z.boolean().optional(),
   scenePrompt: z.string().trim().max(1_800).optional(),
@@ -533,6 +565,14 @@ function normalizeShortVideoBeats(
 ): ShortVideoBeatSpec[] {
   return beats.map((beat) => ({
     ...beat,
+    ...Object.fromEntries(
+      Object.entries(BEAT_TEXT_LIMITS).flatMap(([field, max]) => {
+        const text = beat[field as keyof typeof BEAT_TEXT_LIMITS];
+        return typeof text === "string"
+          ? [[field, clampBeatText(text, max)]]
+          : [];
+      }),
+    ),
     ...(beat.siteAsset !== undefined
       ? { siteAsset: normalizeAssetRef(beat.siteAsset) }
       : {}),
@@ -1120,6 +1160,15 @@ async function runShortVideoWithRenderer(
     scriptFindings: MechanicalFinding[];
     craftScore: number;
   } | null = null;
+  /** The reviewed cut with the fewest findings, held for a person when no cut passes. */
+  let heldCut: {
+    cut: ShortVideoCut;
+    script: ShortVideoScript;
+    scriptFindings: MechanicalFinding[];
+    findings: string[];
+    weight: number;
+  } | null = null;
+  let reviewFindings: string[] | null = null;
   const beatCache = new Map<string, RenderedShortBeat>();
   const scriptReviewFn =
     input.reviewScript === false
@@ -1161,6 +1210,18 @@ async function runShortVideoWithRenderer(
       return "";
     closing = portraitSiteAssets.size > 0 ? "product" : "card";
     return `This Reel now closes ${SHORT_VIDEO_CLOSING_NAMES[closing]}: make the last beat a ${SHORT_VIDEO_CLOSING_KINDS[closing]}. `;
+  }
+
+  /**
+   * Said with the repair, so the director does not spend a step on a presenter
+   * beat that render_short_video refuses.
+   */
+  function presenterLostNote(): string {
+    const lost = renderedTalkingWindows.filter(
+      ({ beatIndex }) => (lipSyncRefusals.get(beatIndex) ?? 0) > 1,
+    );
+    if (lost.length === 0 || !script) return "";
+    return ` The reviewer refused the lip sync of ${beatNames(lost)} twice, so the presenter cannot be in ${lost.length > 1 ? "those beats" : "that beat"} again: show ai_video_clip, website_video_clip, site_capture or studio_scene there. ${losePresenter(script, lost)}`.trimEnd();
   }
 
   function narrationReady(candidate: ShortVideoScript): boolean {
@@ -1283,6 +1344,42 @@ async function runShortVideoWithRenderer(
       rationale,
       review: autoFinalizeReason(
         `Shipped the best reviewed cut (craft ${bestCut.craftScore}/10) with open creative notes.`,
+      ),
+    };
+    return true;
+  }
+
+  /** Keeps the reviewed cut with the fewest findings, a viewer-visible fault counting three. */
+  function holdIfLeastFlawed(cut: ShortVideoCut, cutScript: ShortVideoScript) {
+    const { hard, creative } = reviewIssues();
+    const weight = hard.length * 3 + creative.length;
+    if (heldCut && heldCut.weight <= weight) return;
+    heldCut = {
+      cut,
+      script: cutScript,
+      scriptFindings,
+      findings: weight > 0 ? [...hard, ...creative] : [NO_PASSING_CUT],
+      weight,
+    };
+  }
+
+  /**
+   * No cut passed review: the least flawed one is delivered with its findings,
+   * so the post waits for a person instead of losing the paid work.
+   */
+  function shipHeldCut(): boolean {
+    if (!heldCut) return false;
+    lastRender = heldCut.cut;
+    script = heldCut.script;
+    scriptFindings = heldCut.scriptFindings;
+    previousReview = heldCut.cut.reviews;
+    inspected = true;
+    reviewFindings = heldCut.findings;
+    outcome.final = {
+      rationale:
+        "No cut passed review. The cut with the fewest findings waits for a person to check it.",
+      review: autoFinalizeReason(
+        `Held for human review: ${heldCut.findings.length} open findings.`,
       ),
     };
     return true;
@@ -2110,6 +2207,7 @@ async function runShortVideoWithRenderer(
         previousReview = reviews;
         if (!inspected) refuseNamedLipSync(cut);
         inspected = true;
+        holdIfLeastFlawed(cut, script);
         const craftScore = claudeReview?.craftScore ?? null;
         if (
           craftScore !== null &&
@@ -2288,7 +2386,7 @@ async function runShortVideoWithRenderer(
         }
         currentStage = "render";
         activeTools = ["render_short_video"];
-        assignment = `Repair these p0 defects with render_short_video (it edits beats only; unchanged beats and AI clips stay cached). If a desktop site_capture failed readability, switch siteAsset to a portrait mobile-site-*.png or replace that beat with ai_video_clip, studio_scene, or html_card.\n${issues.join("\n")}`;
+        assignment = `Repair these p0 defects with render_short_video (it edits beats only; unchanged beats and AI clips stay cached). If a desktop site_capture failed readability, switch siteAsset to a portrait mobile-site-*.png or replace that beat with ai_video_clip, studio_scene, or html_card.${presenterLostNote()}\n${issues.join("\n")}`;
       } else if (rendersCount >= MAX_VIDEO_RENDERS) {
         currentStage = "finalize";
         activeTools = ["finalize_video"];
@@ -2540,7 +2638,8 @@ async function runShortVideoWithRenderer(
       if (
         !shipBestCut(
           "The run stopped before a clean cut. The best reviewed cut ships with its creative notes.",
-        )
+        ) &&
+        !shipHeldCut()
       ) {
         throw error;
       }
@@ -2554,9 +2653,10 @@ async function runShortVideoWithRenderer(
       };
     } else if (
       !timedOut ||
-      !shipBestCut(
+      (!shipBestCut(
         "The run timed out. The best reviewed cut ships with its creative notes.",
-      )
+      ) &&
+        !shipHeldCut())
     ) {
       throw new CreativeHarnessRunError(
         error instanceof Error
@@ -2576,14 +2676,23 @@ async function runShortVideoWithRenderer(
         "Auto-finalized on step limit after rendered cut passed audio-sync checks.",
       ),
     };
-  } else if (!outcome.final) {
-    shipBestCut(
+  } else if (
+    !outcome.final &&
+    !shipBestCut(
       "The step limit was reached. The best reviewed cut ships with its creative notes.",
-    );
+    )
+  ) {
+    shipHeldCut();
   }
   const finalScript = script as ShortVideoScript | null;
   const finalRender = lastRender as ShortVideoCut | null;
-  if (!outcome.final || !finalScript || !finalRender || !hasApprovedCut()) {
+  const heldFindings = reviewFindings as string[] | null;
+  if (
+    !outcome.final ||
+    !finalScript ||
+    !finalRender ||
+    !(hasApprovedCut() || heldFindings)
+  ) {
     throw new CreativeHarnessRunError(
       [
         "Short video piece harness stopped without a finalized video.",
@@ -2617,6 +2726,7 @@ async function runShortVideoWithRenderer(
     audioSyncAudit: finalRender.audioSyncAudit,
     videoReview: finalRender.reviews.videoReview,
     claudeReview: finalRender.reviews.claudeReview,
+    ...(heldFindings ? { reviewFindings: heldFindings } : {}),
     totalUsd,
     settledUsd,
     charges: ledger.charges(),
@@ -2639,6 +2749,7 @@ async function runShortVideoWithRenderer(
       ) ?? closing,
     settledUsd,
     manifest,
+    ...(heldFindings ? { reviewFindings: heldFindings } : {}),
   };
 }
 
