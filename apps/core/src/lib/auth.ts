@@ -115,6 +115,7 @@ import {
 import { createAuthOrganizationPlugin } from "./auth-organization";
 import { pendingEmailChange } from "./auth-pending-email-change";
 import { createAuthRateLimitStorage } from "./auth-rate-limit";
+import { moveSessionToExistingWorkspace } from "./auth-session-workspace";
 import { recordSignUpContext } from "./auth-sign-up-context";
 import {
   oauthSignUpOptions,
@@ -581,7 +582,12 @@ export const auth = betterAuth({
       }
 
       await captureBetterAuthOAuthErrorURL(ctx.path);
-      return await afterAuthRequest(ctx);
+      const answer = await afterAuthRequest(ctx);
+      if (answer !== undefined) {
+        return answer;
+      }
+      const moved = await moveSessionToExistingWorkspace(ctx);
+      return moved && ctx.json(moved);
     }),
   },
   emailAndPassword: {

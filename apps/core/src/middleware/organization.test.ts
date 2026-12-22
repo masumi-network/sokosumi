@@ -9,11 +9,13 @@ const {
   memberFindUniqueMock,
   setActiveOrganizationMock,
   getSessionMock,
+  resolveFallbackOrganizationIdMock,
 } = vi.hoisted(() => ({
   memberFindFirstMock: vi.fn(),
   memberFindUniqueMock: vi.fn(),
   setActiveOrganizationMock: vi.fn(),
   getSessionMock: vi.fn(),
+  resolveFallbackOrganizationIdMock: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({
@@ -23,6 +25,10 @@ vi.mock("@/lib/auth", () => ({
       getSession: getSessionMock,
     },
   },
+}));
+
+vi.mock("@/services/preferred-workspace.service", () => ({
+  resolveFallbackOrganizationId: resolveFallbackOrganizationIdMock,
 }));
 
 vi.mock("@/lib/external-service-errors", () => ({
@@ -146,6 +152,7 @@ function createCoworkerApp() {
 describe("organizationContextMiddleware", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resolveFallbackOrganizationIdMock.mockResolvedValue(null);
     setActiveOrganizationMock.mockResolvedValue({
       headers: new Headers({ "set-cookie": "better-auth.session_data=fresh" }),
       response: null,
@@ -207,6 +214,26 @@ describe("organizationContextMiddleware", () => {
     expect(response.headers.get("set-cookie")).toBe(
       "better-auth.session_data=fresh",
     );
+  });
+
+  it("switches to another organization when there is no personal workspace", async () => {
+    memberFindUniqueMock.mockResolvedValue(null);
+    resolveFallbackOrganizationIdMock.mockResolvedValue("org_other");
+
+    const app = createUserApp("org_removed");
+    const response = await app.request("http://localhost/");
+
+    expect(await response.json()).toEqual({
+      actor: "user",
+      userId: "user_123",
+      organizationId: "org_other",
+      role: "user",
+    });
+    expect(setActiveOrganizationMock).toHaveBeenCalledWith({
+      body: { organizationId: "org_other" },
+      headers: expect.any(Headers),
+      returnHeaders: true,
+    });
   });
 
   it("leaves a newer organization alone when the session already moved on", async () => {
