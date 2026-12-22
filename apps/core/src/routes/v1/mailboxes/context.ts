@@ -3,6 +3,7 @@ import type { Context } from "hono";
 import { notFound } from "@/helpers/error";
 import type { EnvVariables } from "@/lib/hono";
 import {
+  findManageableMailbox,
   findReadableMailbox,
   type MailboxCaller,
   resolveMailboxCaller,
@@ -38,4 +39,15 @@ export async function requireReadableMailbox(
     caller,
     mailbox: { ...mailbox, resendInboxId: mailbox.resendInboxId },
   };
+}
+
+/** The caller, when they manage the Mailbox; anyone else gets the same 404. */
+export async function requireMailboxManager(
+  c: Context<EnvVariables>,
+  mailboxId: string,
+): Promise<MailboxCaller> {
+  const caller = await requireMailboxCaller(c);
+  if (!(await findManageableMailbox(caller, mailboxId)))
+    throw notFound("Not Found");
+  return caller;
 }

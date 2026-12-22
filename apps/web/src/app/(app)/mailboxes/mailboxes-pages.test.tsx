@@ -1,4 +1,5 @@
 import { act, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { service, notFoundMock, redirectMock, refreshMock } = vi.hoisted(() => ({
@@ -8,6 +9,7 @@ const { service, notFoundMock, redirectMock, refreshMock } = vi.hoisted(() => ({
     list: vi.fn(),
     threads: vi.fn(),
     thread: vi.fn(),
+    members: vi.fn(),
   },
   notFoundMock: vi.fn(() => {
     throw new Error("NEXT_NOT_FOUND");
@@ -22,6 +24,18 @@ vi.mock("next/navigation", () => ({
   redirect: redirectMock,
   useRouter: () => ({ refresh: refreshMock }),
 }));
+vi.mock("@/i18n/client-message-boundary", () => ({
+  ClientMessageBoundary: ({ children }: { children: ReactNode }) => children,
+}));
+vi.mock("@/lib/services/user.service", () => ({
+  userService: {
+    getActiveOrganizationId: async () => "org-1",
+    getOrganizationMembers: async () => [],
+  },
+}));
+vi.mock("./[id]/members/mailbox-roster.client", () => ({
+  MailboxRoster: () => <p>roster</p>,
+}));
 vi.mock("next/server", () => ({ connection: async () => {} }));
 vi.mock("next-intl/server", () => ({
   getTranslations: async () => (key: string) => key,
@@ -29,6 +43,7 @@ vi.mock("next-intl/server", () => ({
 }));
 vi.mock("@/lib/services/mailbox.service", () => ({ mailboxService: service }));
 
+import MailboxMembersPage from "./[id]/members/page";
 import MailboxPage, { generateMetadata as mailboxMetadata } from "./[id]/page";
 import MailboxThreadPage, {
   generateMetadata as threadMetadata,
@@ -98,6 +113,38 @@ describe("Mailbox pages", () => {
     );
     expect(screen.queryByRole("link", { name: /Other/ })).toBeNull();
     expect(screen.getByText("noAccess")).toBeInTheDocument();
+  });
+
+  it("links managers, and only them, to each Mailbox's members", async () => {
+    service.list.mockResolvedValue({
+      mailboxes: [{ ...MAILBOX, access: null }],
+      cap: 3,
+      count: 1,
+    });
+    const { unmount } = render(await MailboxesPage());
+    expect(
+      screen.getByRole("link", { name: "manageMembersOf" }),
+    ).toHaveAttribute("href", "/mailboxes/mb-1/members");
+    unmount();
+
+    service.list.mockResolvedValue({ mailboxes: [MAILBOX] });
+    render(await MailboxesPage());
+    expect(screen.queryByRole("link", { name: "manageMembersOf" })).toBeNull();
+  });
+
+  it("shows the roster to managers and sends anyone else back to the list", async () => {
+    const props = { params: Promise.resolve({ id: "mb-1" }) };
+    service.members.mockResolvedValue([]);
+    const { unmount } = render(await MailboxMembersPage(props));
+    expect(screen.getByText("roster")).toBeInTheDocument();
+    unmount();
+
+    service.members.mockResolvedValue(null);
+    await expect(MailboxMembersPage(props)).rejects.toThrow(
+      "NEXT_REDIRECT /mailboxes",
+    );
+    service.list.mockResolvedValue(null);
+    await expect(MailboxMembersPage(props)).rejects.toThrow("NEXT_NOT_FOUND");
   });
 
   it("drops a Mailbox Core no longer shows (switch, 403 or 404)", async () => {

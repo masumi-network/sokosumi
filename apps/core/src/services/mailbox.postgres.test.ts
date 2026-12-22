@@ -3,11 +3,16 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { applyOrganizationExitChatRevocation } from "@/helpers/chat-room-organization-exit";
 import prisma from "@/lib/db/prisma";
+import { findReadableMailbox, type MailboxCaller } from "@/lib/mailbox/access";
 import { recordMailboxEmail } from "./mailbox-inbound.service";
 import {
   MailboxRegistrationRefused,
   registerMailbox,
 } from "./mailbox-register.service";
+import {
+  removeMailboxMember,
+  setMailboxMember,
+} from "./mailbox-roster.service";
 
 const provider = vi.hoisted(() => ({ inbox: { id: "", email_address: "" } }));
 
@@ -69,6 +74,41 @@ async function rosterFixture() {
     await prisma.user.deleteMany({ where: { id: user.id } });
   });
   return { user, organization, workspace, mailbox };
+}
+
+/** The fixture plus an admin who manages the Mailbox and is not on its roster. */
+async function managedFixture() {
+  const fixture = await rosterFixture();
+  const admin = await prisma.user.create({
+    data: {
+      name: "Mailbox admin",
+      email: `mailbox-admin-${randomUUID()}@example.test`,
+      emailVerified: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    },
+  });
+  onTestFinished(async () => {
+    await prisma.user.deleteMany({ where: { id: admin.id } });
+  });
+  await prisma.member.create({
+    data: {
+      userId: admin.id,
+      organizationId: fixture.organization.id,
+      role: "admin",
+    },
+  });
+  const caller = (userId: string, canManage: boolean): MailboxCaller => ({
+    userId,
+    workspaceId: fixture.workspace.id,
+    organizationId: fixture.organization.id,
+    canManage,
+  });
+  return {
+    ...fixture,
+    manager: caller(admin.id, true),
+    reader: caller(fixture.user.id, false),
+  };
 }
 
 function rosterRows(mailboxId: string) {
@@ -155,6 +195,73 @@ describe.skipIf(!enabled)("Mailboxes against PostgreSQL", () => {
       await prisma.mailboxMember.count({ where: { userId: user.id } }),
     ).toBe(0);
     expect(await prisma.mailbox.count({ where: { address } })).toBe(0);
+  });
+
+  it("a grant opens the Mailbox, managing does not, and a removal closes it", async () => {
+    const { user, mailbox, manager, reader } = await managedFixture();
+    await removeMailboxMember(manager, mailbox.id, user.id);
+    expect(await findReadableMailbox(reader, mailbox.id)).toBeNull();
+    await setMailboxMember(manager, mailbox.id, user.id, "read");
+    expect(await findReadableMailbox(reader, mailbox.id)).not.toBeNull();
+    expect(await findReadableMailbox(manager, mailbox.id)).toBeNull();
+  });
+
+  it("a grant that waits for an Organization exit leaves no row", async () => {
+    const { user, organization, mailbox, manager } = await managedFixture();
+    let grant: Promise<unknown> = Promise.resolve();
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.member.deleteMany({
+          where: { userId: user.id, organizationId: organization.id },
+        });
+        grant = setMailboxMember(manager, mailbox.id, user.id, "read").catch(
+          (error: unknown) => error,
+        );
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      },
+      { timeout: 10_000 },
+    );
+    expect(await grant).toMatchObject({ status: 422 });
+    expect(await rosterRows(mailbox.id)).toBe(0);
+  });
+
+  it("an Organization exit that waits for a grant removes its row", async () => {
+    const { user, organization, mailbox, manager } = await managedFixture();
+    await removeMailboxMember(manager, mailbox.id, user.id);
+    let exit: Promise<unknown> = Promise.resolve();
+    let grant: Promise<unknown> = Promise.resolve();
+    // Holding the Mailbox row parks the grant after its Member lock.
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.mailbox.update({
+          where: { id: mailbox.id },
+          data: { displayName: "Held" },
+        });
+        grant = setMailboxMember(manager, mailbox.id, user.id, "read");
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        exit = prisma.member
+          .deleteMany({
+            where: { userId: user.id, organizationId: organization.id },
+          })
+          .then((result) => result);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      },
+      { timeout: 10_000 },
+    );
+    await expect(grant).resolves.toMatchObject({ access: "read" });
+    await exit;
+    expect(await rosterRows(mailbox.id)).toBe(0);
+  });
+
+  it("concurrent grants at two levels end in one row", async () => {
+    const { user, mailbox, manager } = await managedFixture();
+    await removeMailboxMember(manager, mailbox.id, user.id);
+    await Promise.all([
+      setMailboxMember(manager, mailbox.id, user.id, "reply"),
+      setMailboxMember(manager, mailbox.id, user.id, "read"),
+      setMailboxMember(manager, mailbox.id, user.id, "reply"),
+    ]);
+    expect(await rosterRows(mailbox.id)).toBe(1);
   });
 
   it("concurrent duplicate deliveries write one row and keep the checked verdict", async () => {

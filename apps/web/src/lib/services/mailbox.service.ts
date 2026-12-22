@@ -2,6 +2,7 @@ import "server-only";
 
 import type {
   MailboxList,
+  MailboxMember,
   MailboxThread,
   MailboxThreadPage,
 } from "@sokosumi/core-client";
@@ -50,5 +51,22 @@ export const mailboxService = {
     cursor?: string,
   ): Promise<MailboxThread | null> {
     return unlessGone(coreClient.getMailboxThread(id, threadId, cursor));
+  },
+
+  /** The roster, or null for anyone who does not manage the Mailbox. */
+  members(id: string): Promise<MailboxMember[] | null> {
+    return unlessGone(coreClient.getMailboxMembers(id));
+  },
+
+  async setMember(
+    id: string,
+    userId: string,
+    access: MailboxMember["access"],
+  ): Promise<void> {
+    await coreClient.putMailboxMember(id, userId, access);
+  },
+
+  async removeMember(id: string, userId: string): Promise<void> {
+    await coreClient.deleteMailboxMember(id, userId);
   },
 };

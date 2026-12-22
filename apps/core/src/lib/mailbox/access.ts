@@ -72,3 +72,22 @@ export function findReadableMailbox(caller: MailboxCaller, mailboxId: string) {
     select: { id: true, address: true, displayName: true, resendInboxId: true },
   });
 }
+
+/**
+ * The live Mailbox `mailboxId` names in the caller's active Workspace, when
+ * the caller manages its roster; null otherwise. It never grants reading.
+ */
+export async function findManageableMailbox(
+  caller: MailboxCaller,
+  mailboxId: string,
+) {
+  if (!caller.canManage) return null;
+  return prisma.mailbox.findFirst({
+    where: {
+      id: mailboxId,
+      ...LIVE_MAILBOX_WHERE,
+      workspaceId: caller.workspaceId,
+    },
+    select: { id: true },
+  });
+}

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { getTranslations } from "next-intl/server";
+import { Button } from "@/components/ui/button";
 import {
   HOLDER_CLASS,
   HOLDER_ITEM_CLASS,
@@ -28,6 +29,8 @@ export default async function MailboxesPage() {
     getTranslations("App.Mailboxes"),
   ]);
   if (!enabled || !list) notFound();
+  // Core sends the cap to managers only.
+  const canManage = list.cap !== undefined;
 
   return (
     <>
@@ -53,20 +56,37 @@ export default async function MailboxesPage() {
               </>
             );
             return (
-              <li key={mailbox.id} className={HOLDER_ITEM_CLASS}>
+              <li
+                key={mailbox.id}
+                className={cn(HOLDER_ITEM_CLASS, "flex items-center")}
+              >
                 {mailbox.access ? (
                   <Link
                     href={`/mailboxes/${mailbox.id}`}
                     className={cn(
                       HOLDER_ITEM_HOVER_CLASS,
-                      "flex flex-col gap-0.5 rounded-lg p-4",
+                      "flex min-w-0 flex-1 flex-col gap-0.5 rounded-lg p-4",
                     )}
                   >
                     {body}
                   </Link>
                 ) : (
-                  <div className="flex flex-col gap-0.5 p-4">{body}</div>
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5 p-4">
+                    {body}
+                  </div>
                 )}
+                {canManage ? (
+                  <Button asChild variant="ghost" size="sm" className="mx-2">
+                    <Link
+                      href={`/mailboxes/${mailbox.id}/members`}
+                      aria-label={t("manageMembersOf", {
+                        name: mailbox.displayName,
+                      })}
+                    >
+                      {t("manageMembers")}
+                    </Link>
+                  </Button>
+                ) : null}
               </li>
             );
           })}

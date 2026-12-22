@@ -1,12 +1,16 @@
 import {
+  deleteMailboxesByIdMembersByUserId as coreDeleteMailboxesByIdMembersByUserId,
   getMailboxes as coreGetMailboxes,
   getMailboxesAvailability as coreGetMailboxesAvailability,
+  getMailboxesByIdMembers as coreGetMailboxesByIdMembers,
   getMailboxesByIdThreads as coreGetMailboxesByIdThreads,
   getMailboxesByIdThreadsByThreadId as coreGetMailboxesByIdThreadsByThreadId,
+  putMailboxesByIdMembersByUserId as corePutMailboxesByIdMembersByUserId,
+  type MailboxMember,
 } from "@sokosumi/core-client";
 import { executeCoreOperation, type GetCoreClient } from "./core.request";
 
-/** Shared Mailboxes, read-only (ADR 0098). Every response is `no-store`. */
+/** Shared Mailboxes and their rosters (ADR 0098). Every response is `no-store`. */
 export function createMailboxesClient(getClient: GetCoreClient) {
   return {
     getMailboxesAvailability() {
@@ -47,6 +51,47 @@ export function createMailboxesClient(getClient: GetCoreClient) {
             cache: "no-store",
           }),
         "Failed to load Mailbox thread",
+      );
+    },
+    getMailboxMembers(id: string) {
+      return executeCoreOperation(
+        getClient,
+        (client) =>
+          coreGetMailboxesByIdMembers({
+            client,
+            path: { id },
+            cache: "no-store",
+          }),
+        "Failed to load Mailbox members",
+      );
+    },
+    putMailboxMember(
+      id: string,
+      userId: string,
+      access: MailboxMember["access"],
+    ) {
+      return executeCoreOperation(
+        getClient,
+        (client) =>
+          corePutMailboxesByIdMembersByUserId({
+            client,
+            path: { id, userId },
+            body: { access },
+            cache: "no-store",
+          }),
+        "Failed to save Mailbox member",
+      );
+    },
+    deleteMailboxMember(id: string, userId: string) {
+      return executeCoreOperation(
+        getClient,
+        (client) =>
+          coreDeleteMailboxesByIdMembersByUserId({
+            client,
+            path: { id, userId },
+            cache: "no-store",
+          }),
+        "Failed to remove Mailbox member",
       );
     },
   };
