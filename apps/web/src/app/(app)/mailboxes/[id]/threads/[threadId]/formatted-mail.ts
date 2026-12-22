@@ -23,7 +23,8 @@ function safeStyle(style: string): string {
     .filter(
       (declaration) =>
         !/[\\@]|\/\*/.test(declaration) &&
-        [...declaration.matchAll(/([\w-]*)\(/g)].every(([, name]) =>
+        // Starts only where a name starts: from every letter, a long word freezes the page.
+        [...declaration.matchAll(/(?<![\w-])([\w-]*)\(/g)].every(([, name]) =>
           CSS_FUNCTIONS.has((name ?? "").toLowerCase()),
         ),
     )
@@ -65,8 +66,9 @@ const POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
 
 /**
  * A stranger's HTML as a document for a sandboxed `srcdoc` frame (spec T10).
- * The cleaned markup names nothing to load or run, the policy blocks loads if
- * something slips through, and the frame's sandbox blocks scripts.
+ * The cleaned markup names nothing to load or run. If something slips through,
+ * the policy blocks loads, also by `object` and `embed`, and the frame's sandbox
+ * blocks scripts and `meta refresh`, which no policy stops.
  */
 export function formattedMailDocument(html: string): string {
   const body = purify.sanitize(html, {

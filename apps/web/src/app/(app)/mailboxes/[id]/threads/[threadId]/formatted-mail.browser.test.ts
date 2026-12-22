@@ -13,7 +13,7 @@ const HOSTILE_MAIL: Record<string, string> = {
   "script link": `<a href="javascript:alert(1)">a</a><a href=" java&#10;script:alert(1)">b</a><a href="vbscript:x">c</a>`,
   "data link": `<a href="data:text/html,<script>alert(1)</script>">a</a>`,
   "relative link": `<a href="/api/auth/sign-out">a</a><a href="https:/admin">b</a><a href="//tracker.invalid/x">c</a>`,
-  "remote image": `<img src="${TRACKER}/open.gif" width="1" height="1"><img src="//tracker.invalid/open.gif"><img src="/open.gif">`,
+  "remote image": `<img src="${TRACKER}/open.gif" width="1" height="1"><img src="//tracker.invalid/open.gif"><img src="/tracker.invalid/open.gif">`,
   "lazy image": `<img loading="lazy" lowsrc="${TRACKER}/l.gif" dynsrc="${TRACKER}/d.gif" longdesc="${TRACKER}/t">`,
   srcset: `<img srcset="${TRACKER}/1x.gif 1x, ${TRACKER}/2x.gif 2x"><picture><source srcset="${TRACKER}/p.webp"><img src="${TRACKER}/p.gif"></picture>`,
   "style import": `<style>@import "${TRACKER}/a.css"; @font-face{font-family:x;src:url(${TRACKER}/f.woff)} body{background:url(${TRACKER}/b.gif);font-family:x}</style><p>text</p>`,
@@ -113,6 +113,18 @@ describe("formattedMailDocument", () => {
     }
   });
 
+  it("reads a very long style in linear time", () => {
+    const word = "a".repeat(200_000);
+    const start = performance.now();
+    const body = renderedBody(
+      `<p style="color:red;${word};x:${word}(1)">a</p>`,
+    );
+    expect(performance.now() - start).toBeLessThan(1_000);
+    expect(body.querySelector("p")?.getAttribute("style")).toBe(
+      `color:red;${word}`,
+    );
+  });
+
   it("puts the policy before anything a stranger wrote", () => {
     expect(formattedMailDocument("<p>hi</p>")).toMatch(
       /^<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">/,
@@ -130,6 +142,11 @@ function show(document_: string) {
   document.body.append(frame);
 }
 
+/** Gives an email its own address, since its requests may arrive during a later test. */
+function unprotected(html: string): string {
+  return html.replaceAll("tracker.invalid", "unprotected.invalid");
+}
+
 const requests: string[] = [];
 async function seenRequests(): Promise<string[]> {
   requests.push(...(await commands.takeMailRequests()));
@@ -145,7 +162,12 @@ async function requestsOfFrames(): Promise<string[]> {
   const last = `${TRACKER}/last.gif`;
   show(`<img src="${last}">`);
   await expect.poll(seenRequests).toContain(last);
-  return requests.filter((url) => url !== last && !url.startsWith("blob:"));
+  return requests.filter(
+    (url) =>
+      url !== last &&
+      !url.startsWith("blob:") &&
+      !url.includes("unprotected.invalid"),
+  );
 }
 
 beforeEach(async () => {
@@ -165,14 +187,19 @@ it("requests nothing for any hostile email", async () => {
   expect(document.title).toBe(title);
 });
 
+it("does not count what an unprotected frame of another test requests", async () => {
+  show(unprotected(HOSTILE_MAIL.frames ?? ""));
+  expect(await requestsOfFrames()).toEqual([]);
+});
+
 it("sees the same emails load when nothing protects them", async () => {
-  for (const html of Object.values(HOSTILE_MAIL)) show(html);
+  for (const html of Object.values(HOSTILE_MAIL)) show(unprotected(html));
   await expect
     .poll(seenRequests)
     .toEqual(
       expect.arrayContaining(
-        ["open.gif", "bg.gif", "a.css", "p.jpg", "esc.gif"].map(
-          (path) => `${TRACKER}/${path}`,
+        ["open.gif", "bg.gif", "a.css", "p.jpg", "esc.gif", "o", "e"].map(
+          (path) => unprotected(`${TRACKER}/${path}`),
         ),
       ),
     );
@@ -180,9 +207,8 @@ it("sees the same emails load when nothing protects them", async () => {
 
 it("requests nothing even if the sanitizer let everything through", async () => {
   const policyOnly = formattedMailDocument("SLOT");
-  // No policy stops a refresh; only the sanitizer removes it.
-  for (const [threat, html] of Object.entries(HOSTILE_MAIL))
-    if (threat !== "meta refresh") show(policyOnly.replace("SLOT", () => html));
+  for (const html of Object.values(HOSTILE_MAIL))
+    show(policyOnly.replace("SLOT", () => html));
   // WebKit draws its own media controls from blob: URLs, which are left out.
   expect(await requestsOfFrames()).toEqual([]);
 });
