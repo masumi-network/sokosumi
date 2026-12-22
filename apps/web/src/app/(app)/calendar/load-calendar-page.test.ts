@@ -243,6 +243,19 @@ describe("loadWorkspaceCalendarPage", () => {
     expect(context).toEqual({ extra: { status: 500 } });
   });
 
+  it("does not report a viewer Core refuses the connections read", async () => {
+    getWorkspaceCalendarConnectionsMock.mockRejectedValue(
+      new CoreApiRequestError("Workspace is missing", { status: 403 }),
+    );
+
+    const page = await loadWorkspaceCalendarPage({
+      searchParams: Promise.resolve({ view: "week" }),
+    });
+
+    expect(page.connections).toEqual([]);
+    expect(captureExceptionMock).not.toHaveBeenCalled();
+  });
+
   it("reads the entries beside the sources and the team, not after them", async () => {
     let releaseSources: () => void = () => undefined;
     const sources = await getWorkspaceCalendarSourcesMock();
