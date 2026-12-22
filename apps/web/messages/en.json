@@ -6489,7 +6489,8 @@
           "agentsNav": "Agents",
           "omi": "Omi",
           "beta": "Beta",
-          "mailboxes": "Mailboxes"
+          "mailboxes": "Mailboxes",
+          "allMailboxes": "All mailboxes"
         },
         "SeatRequired": {
           "title": "Assigned seat required",
@@ -18672,7 +18673,32 @@
       "pagination": "Thread pages",
       "emailPagination": "Email pages",
       "firstEmails": "First emails",
-      "newerEmails": "Newer emails"
+      "newerEmails": "Newer emails",
+      "manageMembers": "Members",
+      "manageMembersOf": "Members of {name}",
+      "Roster": {
+        "title": "Members",
+        "description": "Only people on this list can read the mail. Owners and admins manage the list and read only if they add themselves.",
+        "empty": "Nobody is on this list yet.",
+        "add": "Add members",
+        "addTitle": "Add members",
+        "addDescription": "Choose who can read {name}. You can change this at any time.",
+        "search": "Search people",
+        "noResults": "No matches",
+        "everyoneAdded": "Everyone in the organization is already on the list.",
+        "selectAll": "Select all",
+        "clearAll": "Clear selection",
+        "people": "People",
+        "accessLabel": "Access",
+        "accessFor": "Access for {name}",
+        "submit": "{count, plural, =0 {Add} one {Add # person} other {Add # people}}",
+        "added": "{count, plural, one {Added # person.} other {Added # people.}}",
+        "addFailed": "Not added: {names}. Check that they have verified their email, then try again.",
+        "gateClosed": "Can't see this Mailbox yet: Mailboxes aren't switched on for this person. Ask Sokosumi to switch them on.",
+        "remove": "Remove {name}",
+        "removed": "{name} can no longer read this Mailbox.",
+        "error": "That didn't work. Try again."
+      }
     }
   },
   "Share": {

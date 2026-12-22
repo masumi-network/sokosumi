@@ -101,6 +101,35 @@ export const mailboxIdParamsSchema = z.object({
   id: z.uuid().openapi({ param: { name: "id", in: "path" } }),
 });
 
+export const mailboxMemberSchema = z
+  .object({
+    userId: z.string(),
+    name: z.string(),
+    email: z.string(),
+    image: z.string().nullable(),
+    access: z.enum(MAILBOX_ACCESS),
+    gateOpen: z
+      .boolean()
+      .describe(
+        "Mailboxes are switched on for this person. While false they are on the roster but do not see the Mailbox.",
+      ),
+  })
+  .openapi("MailboxMember");
+
+export const mailboxMembersSchema = z.array(mailboxMemberSchema);
+
+export const putMailboxMemberSchema = z
+  .strictObject({ access: z.enum(MAILBOX_ACCESS) })
+  .openapi("PutMailboxMember");
+
+export const mailboxMemberParamsSchema = mailboxIdParamsSchema.extend({
+  userId: z
+    .string()
+    .min(1)
+    .max(200)
+    .openapi({ param: { name: "userId", in: "path" } }),
+});
+
 export const mailboxThreadParamsSchema = mailboxIdParamsSchema.extend({
   // Resend's SDK puts it into the request path unencoded: one plain segment.
   threadId: z

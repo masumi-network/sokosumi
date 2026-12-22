@@ -6489,7 +6489,8 @@
           "agentsNav": "Agentes",
           "omi": "Omi",
           "beta": "Beta",
-          "mailboxes": "Buzones"
+          "mailboxes": "Buzones",
+          "allMailboxes": "Todos los buzones"
         },
         "SeatRequired": {
           "title": "Se requiere un Seat asignado",
@@ -18672,7 +18673,32 @@
       "pagination": "Páginas de hilos",
       "emailPagination": "Páginas de correos",
       "firstEmails": "Primeros correos",
-      "newerEmails": "Correos más recientes"
+      "newerEmails": "Correos más recientes",
+      "manageMembers": "Miembros",
+      "manageMembersOf": "Miembros de {name}",
+      "Roster": {
+        "title": "Miembros",
+        "description": "Solo las personas de esta lista pueden leer el correo. Los propietarios y administradores gestionan la lista y solo leen si se añaden a sí mismos.",
+        "empty": "Todavía no hay nadie en esta lista.",
+        "add": "Añadir miembros",
+        "addTitle": "Añadir miembros",
+        "addDescription": "Elige quién puede leer {name}. Puedes cambiarlo en cualquier momento.",
+        "search": "Buscar personas",
+        "noResults": "Sin resultados",
+        "everyoneAdded": "Todas las personas de la organización ya están en la lista.",
+        "selectAll": "Seleccionar todo",
+        "clearAll": "Borrar selección",
+        "people": "Personas",
+        "accessLabel": "Acceso",
+        "accessFor": "Acceso de {name}",
+        "submit": "{count, plural, =0 {Añadir} one {Añadir a # persona} other {Añadir a # personas}}",
+        "added": "{count, plural, one {Se añadió a # persona.} other {Se añadió a # personas.}}",
+        "addFailed": "No se añadió a: {names}. Comprueba que hayan verificado su correo e inténtalo de nuevo.",
+        "gateClosed": "Aún no ve este buzón: los buzones no están activados para esta persona. Pide a Sokosumi que los active.",
+        "remove": "Quitar a {name}",
+        "removed": "{name} ya no puede leer este buzón.",
+        "error": "No ha funcionado. Inténtalo de nuevo."
+      }
     }
   },
   "Share": {

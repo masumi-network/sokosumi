@@ -2,6 +2,7 @@ import "server-only";
 
 import type {
   MailboxList,
+  MailboxMember,
   MailboxThread,
   MailboxThreadPage,
 } from "@sokosumi/core-client";
@@ -13,6 +14,13 @@ export type NavMailbox = Pick<
   MailboxList["mailboxes"][number],
   "id" | "displayName"
 >;
+
+/** What the reader has under Mailboxes; neither means no navigation entry. */
+export interface MailboxNavigation {
+  openable: NavMailbox[];
+  /** They manage at least one Mailbox here, whether they can open it or not. */
+  manages: boolean;
+}
 
 /**
  * Core answers 404 (or 403) when the Mailbox is gone, belongs to another
@@ -44,10 +52,11 @@ export const mailboxService = {
 
   /**
    * For the navigation: the Mailboxes the reader can open, without their
-   * addresses. A failed read hides them all.
+   * addresses, and whether they manage any. A failed read hides them all.
    */
-  async openable(): Promise<NavMailbox[]> {
-    if (!(await mailboxService.isEnabled())) return [];
+  async navigation(): Promise<MailboxNavigation> {
+    if (!(await mailboxService.isEnabled()))
+      return { openable: [], manages: false };
     const list = await mailboxService.list().catch((error: unknown) => {
       // Class and request id only: an error message could carry an address.
       console.warn("[mailbox.service] navigation list read failed", {
@@ -57,10 +66,15 @@ export const mailboxService = {
       });
       return null;
     });
-    // Managers also get the Mailboxes they cannot open, with access null.
-    return (list?.mailboxes ?? [])
-      .filter(({ access }) => access !== null)
-      .map(({ id, displayName }) => ({ id, displayName }));
+    const mailboxes = list?.mailboxes ?? [];
+    return {
+      // Managers also get the Mailboxes they cannot open, with access null.
+      openable: mailboxes
+        .filter(({ access }) => access !== null)
+        .map(({ id, displayName }) => ({ id, displayName })),
+      // Core sends the cap to managers only.
+      manages: list?.cap !== undefined && mailboxes.length > 0,
+    };
   },
 
   list(): Promise<MailboxList | null> {
@@ -77,5 +91,22 @@ export const mailboxService = {
     cursor?: string,
   ): Promise<MailboxThread | null> {
     return unlessGone(coreClient.getMailboxThread(id, threadId, cursor));
+  },
+
+  /** The roster, or null for anyone who does not manage the Mailbox. */
+  members(id: string): Promise<MailboxMember[] | null> {
+    return unlessGone(coreClient.getMailboxMembers(id));
+  },
+
+  async setMember(
+    id: string,
+    userId: string,
+    access: MailboxMember["access"],
+  ): Promise<void> {
+    await coreClient.putMailboxMember(id, userId, access);
+  },
+
+  async removeMember(id: string, userId: string): Promise<void> {
+    await coreClient.deleteMailboxMember(id, userId);
   },
 };

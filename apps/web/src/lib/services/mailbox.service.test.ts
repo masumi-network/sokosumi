@@ -35,23 +35,27 @@ describe("mailboxService", () => {
   });
 
   it.each([
-    ["no Mailbox", [], []],
-    ["only one a manager cannot open", [listed("a", null)], []],
-    ["one Mailbox", [listed("a", "read")], ["a"]],
+    ["a member with none", [], undefined, [], false],
+    ["a manager with none", [], 3, [], false],
+    ["a manager who can open none", [listed("a", null)], 3, [], true],
+    ["a member with one", [listed("a", "read")], undefined, ["a"], false],
     [
-      "several, one of them closed to the reader",
+      "a manager who can open some",
       [listed("a", "read"), listed("b", null), listed("c", "read")],
+      3,
       ["a", "c"],
+      true,
     ],
-  ])("lists for navigation with %s", async (_, mailboxes, ids) => {
+  ])("navigation for %s", async (_, mailboxes, cap, ids, manages) => {
     client.getMailboxesAvailability.mockResolvedValue({
       data: { enabled: true },
     });
-    client.getMailboxes.mockResolvedValue({ data: { mailboxes } });
+    client.getMailboxes.mockResolvedValue({ data: { mailboxes, cap } });
     // No address leaves the service for the navigation.
-    await expect(mailboxService.openable()).resolves.toStrictEqual(
-      ids.map((id) => ({ id, displayName: id })),
-    );
+    await expect(mailboxService.navigation()).resolves.toStrictEqual({
+      openable: ids.map((id) => ({ id, displayName: id })),
+      manages,
+    });
   });
 
   it("hides navigation when the list read fails", async () => {
@@ -65,7 +69,10 @@ describe("mailboxService", () => {
       }),
     );
     const warnings = expectConsole("warn", /^\[mailbox\.service\]/);
-    await expect(mailboxService.openable()).resolves.toEqual([]);
+    await expect(mailboxService.navigation()).resolves.toEqual({
+      openable: [],
+      manages: false,
+    });
     expect(warnings).toEqual([
       [
         expect.any(String),

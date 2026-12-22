@@ -74,7 +74,8 @@ function renderMenu(
   newsletterEnabled = false,
   companyManage = false,
   omiBetaEnabled = false,
-  mailboxes: { id: string; displayName: string }[] = [],
+  openable: { id: string; displayName: string }[] = [],
+  manages = false,
 ) {
   sidebarIsMobile = isMobile;
   return render(
@@ -84,7 +85,7 @@ function renderMenu(
           newsletterEnabled={newsletterEnabled}
           companyManage={companyManage}
           omiBetaEnabled={omiBetaEnabled}
-          mailboxes={mailboxes}
+          mailboxes={{ openable, manages }}
         />
       </OrganizationSeatContext>
     </TestQueryProvider>,
@@ -455,6 +456,37 @@ describe("MenuItems groups", () => {
       list.map(({ id, displayName }) => [displayName, `/mailboxes/${id}`]),
     );
     expect(nav.querySelector("[aria-current]")).toBeNull();
+  });
+
+  // The phone's rail icon opens no page, so managers get a row to the overview.
+  it.each([
+    ["none", []],
+    ["one", [support]],
+  ])("leads a phone manager who can open %s to the overview", (_, list) => {
+    pathnameRef.current = "/mailboxes";
+    renderMenu(true, true, false, false, false, list, true);
+
+    const links = screen.getAllByRole("link");
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "/mailboxes",
+      ...list.map(({ id }) => `/mailboxes/${id}`),
+    ]);
+    expect(links[0]).toHaveTextContent("allMailboxes");
+    expect(links[0]).toHaveAttribute("aria-current", "page");
+  });
+
+  it("does not mark the overview current on a Mailbox's own pages", () => {
+    pathnameRef.current = "/mailboxes/mb-9/members";
+    renderMenu(true, true, false, false, false, [], true);
+
+    expect(screen.getByRole("link")).not.toHaveAttribute("aria-current");
+  });
+
+  it("lists only openable Mailboxes in a manager's desktop column", () => {
+    pathnameRef.current = "/mailboxes";
+    renderMenu(true, false, false, false, false, [support], true);
+
+    expect(screen.getByRole("link")).toHaveAttribute("href", "/mailboxes/mb-1");
   });
 
   it.each(["/mailboxes/mb-2", "/mailboxes/mb-2/threads/t-1"])(

@@ -234,6 +234,7 @@ export const ROUTE_MESSAGE_PATHS = {
   drive: ["App.Documents", "App.Drive", "App.Tables"],
   fundraising: ["App.Fundraising"],
   history: ["App.TransactionHistory"],
+  mailboxes: ["App.Mailboxes.access", "App.Mailboxes.Roster"],
   newsletter: [
     "App.Projects.Newsletter",
     "App.Projects.SocialPosts.composer.schedulePicker",

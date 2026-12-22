@@ -8276,6 +8276,22 @@ export type MailboxThreadEmail = {
     truncated: boolean;
 };
 
+export type MailboxMember = {
+    userId: string;
+    name: string;
+    email: string;
+    image: string | null;
+    access: 'read' | 'reply';
+    /**
+     * Mailboxes are switched on for this person. While false they are on the roster but do not see the Mailbox.
+     */
+    gateOpen: boolean;
+};
+
+export type PutMailboxMember = {
+    access: 'read' | 'reply';
+};
+
 export type NewsletterAvailability = {
     enabled: boolean;
 };
@@ -65373,6 +65389,241 @@ export type GetMailboxesByIdThreadsByThreadIdResponses = {
 };
 
 export type GetMailboxesByIdThreadsByThreadIdResponse = GetMailboxesByIdThreadsByThreadIdResponses[keyof GetMailboxesByIdThreadsByThreadIdResponses];
+
+export type GetMailboxesByIdMembersData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/mailboxes/{id}/members';
+};
+
+export type GetMailboxesByIdMembersErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetMailboxesByIdMembersError = GetMailboxesByIdMembersErrors[keyof GetMailboxesByIdMembersErrors];
+
+export type GetMailboxesByIdMembersResponses = {
+    /**
+     * Roster
+     */
+    200: {
+        data: Array<MailboxMember>;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetMailboxesByIdMembersResponse = GetMailboxesByIdMembersResponses[keyof GetMailboxesByIdMembersResponses];
+
+export type DeleteMailboxesByIdMembersByUserIdData = {
+    body?: never;
+    path: {
+        id: string;
+        userId: string;
+    };
+    query?: never;
+    url: '/mailboxes/{id}/members/{userId}';
+};
+
+export type DeleteMailboxesByIdMembersByUserIdErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type DeleteMailboxesByIdMembersByUserIdError = DeleteMailboxesByIdMembersByUserIdErrors[keyof DeleteMailboxesByIdMembersByUserIdErrors];
+
+export type DeleteMailboxesByIdMembersByUserIdResponses = {
+    /**
+     * Removed
+     */
+    204: void;
+};
+
+export type DeleteMailboxesByIdMembersByUserIdResponse = DeleteMailboxesByIdMembersByUserIdResponses[keyof DeleteMailboxesByIdMembersByUserIdResponses];
+
+export type PutMailboxesByIdMembersByUserIdData = {
+    body: PutMailboxMember;
+    path: {
+        id: string;
+        userId: string;
+    };
+    query?: never;
+    url: '/mailboxes/{id}/members/{userId}';
+};
+
+export type PutMailboxesByIdMembersByUserIdErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PutMailboxesByIdMembersByUserIdError = PutMailboxesByIdMembersByUserIdErrors[keyof PutMailboxesByIdMembersByUserIdErrors];
+
+export type PutMailboxesByIdMembersByUserIdResponses = {
+    /**
+     * Roster member
+     */
+    200: {
+        data: MailboxMember;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PutMailboxesByIdMembersByUserIdResponse = PutMailboxesByIdMembersByUserIdResponses[keyof PutMailboxesByIdMembersByUserIdResponses];
 
 export type GetNewsletterAvailabilityData = {
     body?: never;
