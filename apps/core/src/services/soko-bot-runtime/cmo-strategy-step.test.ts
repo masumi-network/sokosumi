@@ -3930,7 +3930,7 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     expect(instructions).toContain("150 to 400 characters");
     expect(instructions).toContain("ownerPresenter");
     expect(instructions).toContain("presenter and voice");
-    expect(patch("cmo-v43")).not.toContain("ownerPresenter");
+    expect(patch("cmo-v44")).not.toContain("ownerPresenter");
   });
 
   it("uses a lean mid-month patch system prompt (<15k chars, 15.5k with channel weighting) with quiet-day non-social move and verbatim routing rules while keeping from-scratch unchanged", () => {

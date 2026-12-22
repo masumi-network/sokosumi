@@ -905,10 +905,12 @@ describe("R11-A opt-in CMO routing (cmoRouting)", () => {
     expect(current.writeScope.instructions).not.toContain("FILE");
     expect(video.route.criteria.DELEGATE_TASK).toContain("explicit assignment");
     expect(video.route.criteria.MANAGE_WORK).toContain("on-camera");
+    expect(video.route.criteria.MIXED).toContain("one deliverable");
     expect(video.route.criteria).toEqual({
       ...current.route.criteria,
       DELEGATE_TASK: expect.any(String),
       MANAGE_WORK: expect.any(String),
+      MIXED: expect.any(String),
     });
     expect(video.complexity).toEqual(current.complexity);
     expect(video.confirmsPending).toEqual(current.confirmsPending);
@@ -919,7 +921,7 @@ describe("R11-A opt-in CMO routing (cmoRouting)", () => {
       { ...EMPTY_CONTEXT, cmoRouting: "video" },
     );
     expect(evaluate.mock.calls[0]?.[0].cmoRouting).toBe("video");
-    expect(result.version).toBe("soko-bot-classifier-jev-cmo-video-v2");
+    expect(result.version).toBe("soko-bot-classifier-jev-cmo-video-v3");
     expect(result.classification.route).toBe("CLARIFY");
   });
 

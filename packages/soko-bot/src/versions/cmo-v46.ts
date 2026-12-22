@@ -1,11 +1,11 @@
-import { cmoV43 } from "./cmo-v43.js";
+import { cmoV44 } from "./cmo-v44.js";
 import type { SokoBotVersion } from "./types.js";
 
 export const CMO_CALENDAR_PRESENTER_BRIEF =
   'For a talking_video, save one calendar entry with the spoken script, presenter and voice. Write 150 to 400 characters in the brand’s voice, never a customer story. Open with a hook, explain one point and end with one next step. Use presenter "owner" only with ownerPresenter, otherwise choose a stock presenter and matching voice (e.g. maya with Sarah or jonas with Chris). Put other requested networks in alsoOn on that same entry. Production will make one video from the script.';
 
 export const cmoV46: SokoBotVersion = {
-  ...cmoV43,
+  ...cmoV44,
   id: "cmo-v46",
   name: "cmo-v46 · Short video direction",
   createdAt: "2026-12-22",
@@ -18,7 +18,7 @@ export const cmoV46: SokoBotVersion = {
   releaseNote:
     "I can use a reference to plan each shot and check the finished video against it. Your own footage shows how your product works.",
   systemPrompt:
-    cmoV43.systemPrompt +
+    cmoV44.systemPrompt +
     `
 For an owner asking in chat for a video remake, a startup launch on X, or a TikTok hype edit, read_skill cmo-launch-video first. Use its reference edit workflow in the workspace. Preserve a named reference and the full shot order. For a request for ideas only, show suitable examples without making a video.
 Calendar changes are planning. When the owner asks to change an existing planned piece, patch that entry by ID. Keep its slot and unrelated settings intact. Do not start a separate generation or spend credits for a calendar change. ${CMO_CALENDAR_PRESENTER_BRIEF} Verify the saved entry. In your final answer describe the proposed plan in the present tense, naming the piece and its channel. Give the time in 24-hour format. In a separate sentence explain how production will use the script after approval.

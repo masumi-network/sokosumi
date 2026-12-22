@@ -42,7 +42,7 @@ import {
 export const SOKO_BOT_ROUTE_MODEL = SOKO_BOT_JEV_MODEL;
 const CLASSIFIER_VERSION = "soko-bot-classifier-jev-video-v1";
 export const CMO_CLASSIFIER_VERSION = "soko-bot-classifier-jev-cmo-v2";
-const CMO_VIDEO_CLASSIFIER_VERSION = "soko-bot-classifier-jev-cmo-video-v2";
+const CMO_VIDEO_CLASSIFIER_VERSION = "soko-bot-classifier-jev-cmo-video-v3";
 export const PRESET_VERSION = "soko-bot-system-route-v1";
 /**
  * Jev answers in ~350 ms but an occasional call hangs; two short attempts
@@ -209,6 +209,8 @@ const CMO_VIDEO_ROUTE_CRITERIA = {
   MANAGE_WORK:
     "The CMO makes or adapts media, including on-camera presenters and distribution across channels. A person appearing in the video is part of the creative brief. " +
     CMO_ROUTE_CRITERIA.MANAGE_WORK,
+  MIXED:
+    "Requires independent actions from different routes, such as updating a campaign and hiring a specialist. Treat instructions for one deliverable, its destinations and questions about its delivery as one action under the primary route.",
 };
 
 type CmoRouting = boolean | "video";

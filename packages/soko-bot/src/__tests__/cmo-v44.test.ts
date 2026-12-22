@@ -26,7 +26,7 @@ describe("cmo-v44", () => {
     expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v42");
   });
 
-  it("offers pause_production to cmo-v44 only", () => {
+  it("introduces pause_production in cmo-v44", () => {
     expect(applyVersionCapabilities(cmoV44, SOKO_BOT_CAPABILITIES)).toContain(
       "pause_production",
     );
