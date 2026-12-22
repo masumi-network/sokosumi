@@ -14,6 +14,6 @@ If YouTube's daily upload limit for our Google project is used up, a due Short m
 
 If the YouTube sign-in stops working (Google revoked it, or the owner disconnected YouTube in Channels), due Shorts stay scheduled instead of failing. The Calendar shows "Waiting for a reconnect". After the owner reconnects the same channel, the Shorts from the last three days go out from 15 minutes later, 30 minutes apart, and older ones are missed. The same holds on every network.
 
-If an upload's answer never comes back, the Short is not failed at once. Ten minutes later Core looks for a video with its title on the channel (one quota unit). If the video is there, the Short is marked published. If not, it uploads once more. A second lost answer fails the Short with "Check YouTube before retrying".
+If an upload's answer never comes back, the Short is not failed at once. Ten minutes later Core looks on the channel for a video with the title it was uploaded with, even if the post was edited since (one quota unit). If the video is there, the Short is marked published, however late the check runs. If not, it uploads once more, unless the Short is over an hour late; then it is missed. A second lost answer fails the Short with "Check YouTube before retrying".
 
 **Missing today:** long videos.
