@@ -1435,6 +1435,31 @@ export const RECORDED_SAVES: Record<
     },
     describe: brandPictureChange,
   },
+  // pause_production confirms a change only on pause or resume, never on status.
+  pause_production: {
+    label: "Paused or resumed the month",
+    confirmed: (result) => {
+      if (typeof result !== "object" || result === null) return false;
+      const action = (result as { action?: unknown }).action;
+      return action === "pause" || action === "resume";
+    },
+    describe: (result) => {
+      const { action, stoppedRuns, wasPaused } = result as {
+        action?: unknown;
+        stoppedRuns?: unknown;
+        wasPaused?: unknown;
+      };
+      if (action === "pause")
+        return typeof stoppedRuns === "number" && stoppedRuns > 0
+          ? "Paused the month and stopped the run making pieces; scheduled posts still go out"
+          : "Paused the month; scheduled posts still go out";
+      if (action === "resume")
+        return wasPaused === true
+          ? "Resumed the month"
+          : "The month was not paused";
+      return null;
+    },
+  },
 };
 
 /** Tools whose completed call Core records as a change: receipts and recorded saves. */

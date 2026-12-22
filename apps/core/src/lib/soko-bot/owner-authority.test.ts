@@ -889,6 +889,25 @@ describe("intersectOwnerAuthority", () => {
     }
   });
 
+  it("pauses or resumes the month only in a clean owner turn", () => {
+    for (const webTainted of [false, true]) {
+      const live = intersectOwnerAuthority(root, {
+        ...baseLive,
+        offeredCapabilities: ["pause_production"],
+        webTainted,
+      });
+      expect(
+        isToolCallAllowedByAuthority(live, "pause_production", {
+          action: "status",
+        }),
+      ).toBe(true);
+      for (const action of ["pause", "resume"])
+        expect(
+          isToolCallAllowedByAuthority(live, "pause_production", { action }),
+        ).toBe(!webTainted);
+    }
+  });
+
   it("enforces web taint and carried untrusted content while keeping private room privacy orthogonal", () => {
     // Owner in a 2-human room: workspace writes work, private channels stay blocked!
     const sharedRoom = intersectOwnerAuthority(root, {

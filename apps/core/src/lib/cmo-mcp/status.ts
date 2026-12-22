@@ -902,14 +902,17 @@ async function evaluateWaitTarget(input: {
   if (input.target === "production") {
     const terminal =
       overview.production.state === "ready" ||
-      overview.production.state === "stuck";
+      overview.production.state === "stuck" ||
+      overview.production.state === "paused";
     return {
       reached: terminal,
       stage,
       progressMessage: terminal
         ? overview.production.state === "ready"
           ? "Monthly content production is complete."
-          : "Monthly production stopped; check status for details."
+          : overview.production.state === "paused"
+            ? "The owner paused the month in chat; nothing new is made until they ask Cuso to go on."
+            : "Monthly production stopped; check status for details."
         : `Producing month (${overview.production.written}/${overview.production.total} written, ${overview.production.pictured}/${overview.production.needPictures} visuals)...`,
       detail: {
         production: overview.production,

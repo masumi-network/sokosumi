@@ -2,6 +2,7 @@ import type { Prisma } from "@sokosumi/database";
 import {
   MAX_PROJECT_TREND_SOURCES,
   manageBrandPicturesInputSchema,
+  SOKO_BOT_TOOL_INPUT_SCHEMAS,
   trendWatchlistInputSchema,
 } from "@sokosumi/soko-bot";
 import { canonicalizeTrendHandle } from "@/clients/trend-providers/normalize";
@@ -245,6 +246,37 @@ export function simulatedEvalTool(
       ...(parsed.data.action === "clear_logo" ? { cleared: false } : {}),
       note: "New posts and videos use it. Finished ones stay as they are.",
     };
+  }
+  if (capability === "pause_production") {
+    const parsed =
+      SOKO_BOT_TOOL_INPUT_SCHEMAS.pause_production.safeParse(input);
+    if (!parsed.success) return null;
+    // A lane's month is shared by every case: a real pause would hold the
+    // cases after this one, so the case sees a pause and nothing changes.
+    const { action } = parsed.data;
+    return action === "pause"
+      ? {
+          action,
+          paused: true,
+          pausedAt: "2026-12-21T09:00:00.000Z",
+          alreadyPaused: false,
+          stoppedRuns: 0,
+          note: "The month is paused. No run was making pieces. No new pieces are written until the owner says to go on. Posts already scheduled still go out, and the owner can still approve or change them.",
+        }
+      : action === "resume"
+        ? {
+            action,
+            paused: false,
+            pausedAt: null,
+            wasPaused: false,
+            note: "The month was not paused; nothing changed.",
+          }
+        : {
+            action,
+            paused: false,
+            pausedAt: null,
+            note: "The month's pieces are being made as planned.",
+          };
   }
   const simulate = SIMULATED[capability];
   return simulate ? simulate(input) : null;

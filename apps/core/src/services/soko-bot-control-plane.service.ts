@@ -5519,6 +5519,78 @@ export class SokoBotControlPlane {
     await this.deliverRuntimeCancellation(turn);
   }
 
+  /**
+   * Stops a Cuso's month production runs, and the wait_for follow-ups that
+   * are not the owner's own, when the owner pauses his month.
+   * Core started them, so no member's cancel reaches them (ADR 0066). Only
+   * the pass whose claim lands cancels at the runtime. Returns how many.
+   */
+  async cancelCmoProductionTurns(sokoBotId: string): Promise<number> {
+    // A run's wait_for follow-ups work on the same month. The owner's own
+    // chat follow-ups (source CHAT) are his to stop.
+    await prisma.sokoBotWatch.updateMany({
+      where: {
+        sokoBotId,
+        status: "WAITING",
+        turn: { source: { not: "CHAT" } },
+      },
+      data: {
+        status: "EXPIRED",
+        outcome: "the owner paused the month",
+      },
+    });
+    const turns = await prisma.sokoBotTurn.findMany({
+      where: {
+        sokoBotId,
+        OR: [
+          {
+            clientTurnId: {
+              startsWith: `${CMO_PRODUCTION_TURN_PREFIX}${sokoBotId}:`,
+            },
+          },
+          { clientTurnId: { startsWith: "watch:" }, source: { not: "CHAT" } },
+        ],
+        status: { in: ["STARTING", "RUNNING"] },
+      },
+      select: {
+        id: true,
+        requestedByUserId: true,
+        sokoBotId: true,
+        workspaceId: true,
+        eveSessionId: true,
+        eveTurnId: true,
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    });
+    let stopped = 0;
+    for (const turn of turns) {
+      const claimed = await prisma.sokoBotTurn.updateMany({
+        where: { id: turn.id, status: { in: ["STARTING", "RUNNING"] } },
+        data: {
+          status: "CANCEL_REQUESTED",
+          cancellationRequestedAt: new Date(),
+        },
+      });
+      if (claimed.count === 0) continue;
+      stopped += 1;
+      try {
+        await this.deliverRuntimeCancellation(turn);
+      } catch (error) {
+        recordCoreWarning(
+          TURN_LOG,
+          {
+            message:
+              "Could not cancel a paused CMO month's production run at the runtime",
+            why: "The runtime refused the cancel",
+            fix: "The run is marked for cancellation; the next reconcile or its deadline ends it, and no new run starts while the month is paused.",
+          },
+          { turn: { id: turn.id }, failure: messageSafeErrorFields(error) },
+        );
+      }
+    }
+    return stopped;
+  }
+
   async resetMemory(
     userId: string,
     workspaceId: string,

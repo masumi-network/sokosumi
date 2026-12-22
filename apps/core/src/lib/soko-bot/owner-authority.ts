@@ -50,7 +50,11 @@ import {
   type OwnerRequestTurn,
   ownerAskedIn,
 } from "./owner-request";
-import { isBrandPictureWrite, isTrendWatchlistWrite } from "./tool-effects";
+import {
+  isBrandPictureWrite,
+  isProductionPauseWrite,
+  isTrendWatchlistWrite,
+} from "./tool-effects";
 
 /** Turns Core starts when delegated work changes (`sokoBotEventClientTurnId`). */
 export const DELEGATION_EVENT_TURN_PREFIX = "event:";
@@ -486,6 +490,7 @@ const INPUT_DEPENDENT_EFFECT_CAPABILITIES = new Set<string>([
   "investor_warm_paths",
   "manage_trend_watchlist",
   "manage_brand_pictures",
+  "pause_production",
 ]);
 
 let cachedReadOnlyCapabilities: ReadonlySet<string> | null = null;
@@ -570,6 +575,9 @@ export function isToolCallAllowedByAuthority(
     return effective.authority.scope === "owner_writes" && !effective.tainted;
   }
   if (capability === "manage_brand_pictures" && isBrandPictureWrite(rawInput)) {
+    return effective.authority.scope === "owner_writes" && !effective.tainted;
+  }
+  if (capability === "pause_production" && isProductionPauseWrite(rawInput)) {
     return effective.authority.scope === "owner_writes" && !effective.tainted;
   }
   if (
@@ -1159,6 +1167,9 @@ export function isCapabilityWebTaintSensitive(
   }
   if (capability === "manage_brand_pictures") {
     return isBrandPictureWrite(rawInput);
+  }
+  if (capability === "pause_production") {
+    return isProductionPauseWrite(rawInput);
   }
   return false;
 }

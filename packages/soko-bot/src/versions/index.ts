@@ -15,12 +15,14 @@ import { composeSokoBotPersona, type SokoBotPersona } from "../persona.js";
 import {
   isSokoBotCmoBrandPictureCapability,
   isSokoBotCmoCapability,
+  isSokoBotCmoProductionPauseCapability,
   isSokoBotCmoReadCapability,
   isSokoBotCmoTrendCapability,
   isSokoBotCmoTrendWatchlistCapability,
   isSokoBotCompetitorCapability,
   SOKO_BOT_CMO_BRAND_PICTURE_CAPABILITIES,
   SOKO_BOT_CMO_CAPABILITIES,
+  SOKO_BOT_CMO_PRODUCTION_PAUSE_CAPABILITIES,
   SOKO_BOT_CMO_TREND_CAPABILITIES,
   SOKO_BOT_CMO_TREND_WATCHLIST_CAPABILITIES,
   SOKO_BOT_COMPETITOR_CAPABILITIES,
@@ -43,6 +45,7 @@ import { cmoManagesBrandPictures } from "./cmo-brand-pictures-skill.js";
 import { applyLaunchVideoStorytellingSkill } from "./cmo-launch-video-skill.js";
 import { CMO_MODEL_TRIALS } from "./cmo-model-trials.js";
 import { cmoUsesWeeklyMetricsAdaptation } from "./cmo-playbooks-skill.js";
+import { cmoPausesProduction } from "./cmo-production-pause-skill.js";
 import { cmoWritesMonthAtOnce, outcomeMeasurement } from "./cmo-skills.js";
 import { cmoV1 } from "./cmo-v1.js";
 import { cmoV2 } from "./cmo-v2.js";
@@ -90,6 +93,7 @@ import { cmoV40 } from "./cmo-v40.js";
 import { cmoV41 } from "./cmo-v41.js";
 import { cmoV42 } from "./cmo-v42.js";
 import { cmoV43 } from "./cmo-v43.js";
+import { cmoV44 } from "./cmo-v44.js";
 import { readsContextOnDemand } from "./context-on-demand-skills.js";
 import {
   BUILD_ON_RESULT_RULE,
@@ -252,6 +256,7 @@ export const SOKO_BOT_PRODUCT_VERSIONS: readonly SokoBotVersion[] = [
   cmoV41,
   cmoV42,
   cmoV43,
+  cmoV44,
   ...CMO_MODEL_TRIALS,
 ];
 /** The Cuso version a new hire starts on; cmo-v43 waits for its rollout. */
@@ -682,6 +687,7 @@ export function applyVersionCapabilities(
       !isSokoBotCmoTrendCapability(capability) &&
       !isSokoBotCmoTrendWatchlistCapability(capability) &&
       !isSokoBotCmoBrandPictureCapability(capability) &&
+      !isSokoBotCmoProductionPauseCapability(capability) &&
       !(cmo && isSokoBotCompetitorCapability(capability)) &&
       !messagingTools.includes(capability) &&
       // Only a small packet (v38) has a map for read_context to read from.
@@ -718,6 +724,9 @@ export function applyVersionCapabilities(
           : []),
         ...(cmoManagesBrandPictures(version)
           ? SOKO_BOT_CMO_BRAND_PICTURE_CAPABILITIES
+          : []),
+        ...(cmoPausesProduction(version)
+          ? SOKO_BOT_CMO_PRODUCTION_PAUSE_CAPABILITIES
           : []),
         ...SOKO_BOT_COMPETITOR_CAPABILITIES,
       ]

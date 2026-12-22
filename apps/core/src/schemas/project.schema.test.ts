@@ -42,6 +42,7 @@ function createDatabaseProject(
     cmoChannelReviews: null,
     cmoPendingAdBudget: null,
     cmoSiteBuilder: null,
+    cmoProductionPausedAt: null,
     testCopyOfProjectId: null,
     testCopyTornDownAt: null,
     competitorChecksSince: null,

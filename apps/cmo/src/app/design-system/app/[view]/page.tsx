@@ -32,6 +32,7 @@ export default async function AppViewPage({
           state === "empty" ||
           state === "loading" ||
           state === "blocked" ||
+          state === "paused" ||
           state === "stuck" ||
           state === "stopped" ||
           state === "almost" ||

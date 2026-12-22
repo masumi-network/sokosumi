@@ -652,8 +652,16 @@ export function cmoRoutineSkipReason(
     strategySavedAt: Date | null;
     strategyApproved: boolean;
     now: Date;
+    /** The owner paused the month in chat (cmo-v44). */
+    productionPaused?: boolean;
   },
 ): string | null {
+  if (
+    state.productionPaused &&
+    (key === "cmo-daily-run" || key === "cmo-weekly-review")
+  ) {
+    return "the owner paused the month";
+  }
   if (CMO_EXECUTING_KEYS.has(key)) {
     return state.strategyApproved ? null : "strategy not approved yet";
   }
