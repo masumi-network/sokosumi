@@ -242,6 +242,69 @@ describe.skipIf(!enabled)("connecting an inbox", () => {
     },
   );
 
+  /** Runs once, inside the last inspection of a connect: after its plan. */
+  function duringFinalInspection(change: () => Promise<unknown>) {
+    let inspections = 0;
+    resend.onThreads = async () => {
+      inspections += 1;
+      if (inspections === 2) await change();
+    };
+    onTestFinished(async () => {
+      resend.onThreads = async () => {};
+      await prisma.mailbox.deleteMany({ where: { address: ADDRESS } });
+    });
+  }
+
+  it.each([
+    ["on the allowlist", "example.test"],
+    ["off the allowlist", "other.test"],
+  ])(
+    "writes nothing when the first member's verified email changes to one %s during the final inspection",
+    async (_case, domain) => {
+      const { cookie } = await cachedAdmin();
+      const member = await createPasswordUser("First member");
+      onTestFinished(async () => {
+        await prisma.user.deleteMany({ where: { id: member.id } });
+      });
+      await prisma.member.create({
+        data: { userId: member.id, organizationId, role: "member" },
+      });
+      const fields = { memberUserId: member.id };
+      const check = await post({ cookie }, "/check", fields);
+      const { data } = (await check.json()) as {
+        data: { confirmation: string };
+      };
+      duringFinalInspection(() =>
+        prisma.user.update({
+          where: { id: member.id },
+          data: {
+            email: `changed-${member.id}@${domain}`,
+            emailVerified: true,
+          },
+        }),
+      );
+      const response = await post({ cookie }, "", {
+        ...fields,
+        confirmation: data.confirmation,
+      });
+      expect(response.status).toBe(422);
+      expect(await rows()).toBe(0);
+    },
+  );
+
+  it("writes nothing when the confirmation expires during the final inspection", async () => {
+    const { cookie } = await cachedAdmin();
+    const confirmation = await confirm({ cookie });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    duringFinalInspection(async () => {
+      vi.useFakeTimers({ now: Date.now() + 11 * 60_000, toFake: ["Date"] });
+    });
+    expect((await post({ cookie }, "", { confirmation })).status).toBe(422);
+    expect(await rows()).toBe(0);
+  });
+
   it("holds the admin's session until the write commits", async () => {
     const { id } = await cachedAdmin();
     const session = await prisma.session.findFirstOrThrow({

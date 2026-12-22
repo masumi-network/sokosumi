@@ -107,6 +107,7 @@ beforeEach(() => {
     _count: { mailboxes: 0 },
   });
   mocks.userFindUnique.mockResolvedValue({
+    email: "ada@example.com",
     emailVerified: true,
     members: [{ id: "m-1" }],
   });
@@ -114,7 +115,9 @@ beforeEach(() => {
     organizationId: "org-1",
   });
   mocks.tx.mailbox.count.mockResolvedValue(0);
-  mocks.tx.$queryRaw.mockResolvedValue([{ id: "user-1", emailVerified: true }]);
+  mocks.tx.$queryRaw.mockResolvedValue([
+    { id: "user-1", email: "ada@example.com", emailVerified: true },
+  ]);
   mocks.tx.mailbox.create.mockResolvedValue({ id: "mailbox-1" });
 });
 
@@ -506,7 +509,7 @@ describe("registerMailbox", () => {
       /no longer a verified member/,
     );
     mocks.tx.$queryRaw.mockResolvedValue([
-      { id: "user-1", emailVerified: false },
+      { id: "user-1", email: "ada@example.com", emailVerified: false },
     ]);
     await expect(registerMailbox(plan, ENV)).rejects.toThrow(
       /no longer a verified member/,
@@ -514,7 +517,7 @@ describe("registerMailbox", () => {
     expect(mocks.tx.mailbox.create).not.toHaveBeenCalled();
   });
 
-  it("locks the people first, then asks whether the operator may still write", async () => {
+  it("locks the people first and asks whether it may still write last, before the insert", async () => {
     const plan = await planMailboxRegistration(input, ENV);
     const recheck = vi.fn().mockRejectedValue(new Error("revoked"));
     await expect(registerMailbox(plan, ENV, recheck)).rejects.toThrow(
@@ -524,7 +527,10 @@ describe("registerMailbox", () => {
     const [sql, , ids] = mocks.tx.$queryRaw.mock.calls[0] ?? [];
     expect(sql.join("?")).toMatch(/ORDER BY "id"\s+FOR SHARE/);
     expect(ids).toEqual(["user-1", "operator-1"]);
-    expect(mocks.tx.$queryRaw).toHaveBeenCalledOnce();
+    expect(mocks.tx.$queryRaw).toHaveBeenCalledTimes(2);
+    const asked = recheck.mock.invocationCallOrder[0] ?? 0;
+    for (const read of [mocks.tx.$queryRaw, mocks.tx.mailbox.count])
+      expect(Math.max(...read.mock.invocationCallOrder)).toBeLessThan(asked);
     expect(mocks.tx.mailbox.create).not.toHaveBeenCalled();
   });
 

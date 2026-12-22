@@ -49,7 +49,11 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const { mailboxId } = await refusalAs422(async () => {
       const plan = await planForOperator(body, operator.userId);
       requireConfirmed(plan, confirmation);
-      return registerMailbox(plan, getEnv(), recheckOperator(operator));
+      return registerMailbox(plan, getEnv(), async (tx) => {
+        await recheckOperator(operator)(tx);
+        // Resend and the locks may have outlasted the confirmation.
+        requireConfirmed(plan, confirmation);
+      });
     });
     return created(c, adminMailboxConnectedSchema.parse({ id: mailboxId }));
   });

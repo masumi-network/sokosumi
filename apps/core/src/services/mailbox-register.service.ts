@@ -331,13 +331,15 @@ export function registrationSummary(plan: MailboxRegistrationPlan): string {
  * Writes a checked plan: the ACTIVE Mailbox with its reason and the first
  * roster member. Asks Resend again first, since the inbox may have changed
  * while the operator confirmed, then rechecks the cap and the verified
- * Member row under locks held through the insert. `recheckOperator` runs once
- * the operator's User row is locked, and throws to write nothing.
+ * Member row under locks held through the insert, and that the member still has
+ * the email that was confirmed. `mayStillWrite` runs last before the insert,
+ * after every wait and with the operator's User row locked, and throws to
+ * write nothing.
  */
 export async function registerMailbox(
   plan: MailboxRegistrationPlan,
   env: RegistrationEnv,
-  recheckOperator?: (tx: Prisma.TransactionClient) => Promise<unknown>,
+  mayStillWrite?: (tx: Prisma.TransactionClient) => Promise<unknown>,
 ): Promise<{ mailboxId: string }> {
   const { input } = plan;
   const now = await inspectInbox(input, env);
@@ -360,13 +362,14 @@ export async function registerMailbox(
     // Users first, in account deletion's order, as every roster write does.
     // Held until commit: an account that loses its verified email waits.
     const userIds = [input.memberUserId, input.operatorUserId].filter(Boolean);
-    const users = await tx.$queryRaw<{ id: string; emailVerified: boolean }[]>`
-      SELECT "id", "emailVerified" FROM ${sharedTable("user")}
+    const users = await tx.$queryRaw<
+      { id: string; email: string; emailVerified: boolean }[]
+    >`
+      SELECT "id", "email", "emailVerified" FROM ${sharedTable("user")}
       WHERE "id" = ANY(${userIds}::text[])
       ORDER BY "id"
       FOR SHARE
     `;
-    await recheckOperator?.(tx);
     // Locks the Workspace row against a second registration.
     await tx.$executeRaw`SELECT id FROM ${sharedTable("workspace")} WHERE id = ${input.workspaceId}::uuid FOR UPDATE`;
     const workspace = await tx.workspace.findUniqueOrThrow({
@@ -389,13 +392,14 @@ export async function registerMailbox(
         AND "organizationId" = ${workspace.organizationId ?? ""}
       FOR SHARE
     `;
-    const isVerified = users.some(
-      ({ id, emailVerified }) => id === input.memberUserId && emailVerified,
-    );
-    if (!isVerified || members.length === 0)
+    const member = users.find(({ id }) => id === input.memberUserId);
+    if (!member?.emailVerified || members.length === 0)
       refuse(
         "The first roster member is no longer a verified member of the Organization",
       );
+    if (member.email !== plan.memberEmail)
+      refuse("The first roster member's email changed; check the inbox again");
+    await mayStillWrite?.(tx);
     const mailbox = await tx.mailbox.create({
       data: {
         workspaceId: input.workspaceId,
