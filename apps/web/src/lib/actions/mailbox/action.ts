@@ -1,6 +1,9 @@
 "use server";
 
-import type { MailboxReplyTarget } from "@sokosumi/core-client";
+import type {
+  MailboxEmailHtml,
+  MailboxReplyTarget,
+} from "@sokosumi/core-client";
 import { err, ok } from "neverthrow";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -118,12 +121,12 @@ export const setMailboxSharedWithEveryoneAction = withSession<
 
 // Core checks each id: it is one plain path segment there.
 const resendId = z.string().regex(/^[A-Za-z0-9_-]{1,200}$/);
-const replyTargetSchema = z.object({
+const emailSchema = z.object({
   mailboxId: z.uuid(),
   threadId: resendId,
   emailId: resendId,
 });
-const replySchema = replyTargetSchema.extend({
+const replySchema = emailSchema.extend({
   expectedRecipients: z.array(z.string()).min(1).max(10),
   text: z.string().trim().min(1).max(50_000),
   draftId: z.uuid(),
@@ -134,15 +137,32 @@ const conflictDetails = z.object({
   unresolvedReplyId: z.string().optional(),
 });
 
-type MailboxReplyTargetRequest = AuthenticatedRequest &
-  z.infer<typeof replyTargetSchema>;
+type MailboxEmailRequest = AuthenticatedRequest & z.infer<typeof emailSchema>;
+
+/** The email's untrusted HTML; the caller cleans and sandboxes it. */
+export const getMailboxEmailHtmlAction = withSession<
+  MailboxEmailRequest,
+  ActionResultDto<MailboxEmailHtml, ActionError>
+>(async (params) => {
+  const parsed = emailSchema.safeParse(params);
+  if (!parsed.success)
+    return toActionResult(err({ code: CommonErrorCode.BAD_INPUT }));
+  const { mailboxId, threadId, emailId } = parsed.data;
+  try {
+    return toActionResult(
+      ok(await mailboxService.emailHtml(mailboxId, threadId, emailId)),
+    );
+  } catch (error) {
+    return toActionResult(err(toCoreApiActionError(error)));
+  }
+});
 
 /** Who a reply to this email reaches; no recipients when it takes no reply. */
 export const getMailboxReplyTargetAction = withSession<
-  MailboxReplyTargetRequest,
+  MailboxEmailRequest,
   ActionResultDto<MailboxReplyTarget, ActionError>
 >(async (params) => {
-  const parsed = replyTargetSchema.safeParse(params);
+  const parsed = emailSchema.safeParse(params);
   if (!parsed.success)
     return toActionResult(err({ code: CommonErrorCode.BAD_INPUT }));
   const { mailboxId, threadId, emailId } = parsed.data;

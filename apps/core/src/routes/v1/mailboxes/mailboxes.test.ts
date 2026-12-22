@@ -6,6 +6,8 @@ import type { AuthenticationContext } from "@/middleware/auth";
 import type { WorkspaceContext } from "@/middleware/workspace";
 import { expectCoreLog } from "@/test/core-log";
 
+import mountAttachmentGet from "./[id]/threads/[threadId]/emails/[emailId]/attachments/[attachmentId]/get";
+import mountEmailHtmlGet from "./[id]/threads/[threadId]/emails/[emailId]/html/get";
 import mountThreadGet from "./[id]/threads/[threadId]/get";
 import mountThreadsGet from "./[id]/threads/get";
 import mountAvailability from "./availability/get";
@@ -27,6 +29,8 @@ const mocks = vi.hoisted(() => ({
   mailboxEmailFindMany: vi.fn(),
   listInboxThreads: vi.fn(),
   listInboxThreadMessages: vi.fn(),
+  getInboxThreadMessage: vi.fn(),
+  streamAttachment: vi.fn(),
   takeSlot: vi.fn(),
   cache: new Map<string, string>(),
   zsets: new Map<string, Map<string, number>>(),
@@ -80,9 +84,12 @@ vi.mock("@/lib/db/prisma", () => ({
 vi.mock("@/clients/email.client", () => ({
   listInboxThreads: mocks.listInboxThreads,
   listInboxThreadMessages: mocks.listInboxThreadMessages,
+  getInboxThreadMessage: mocks.getInboxThreadMessage,
+  streamReceivedEmailAttachment: mocks.streamAttachment,
 }));
 vi.mock("@/lib/mailbox/limits", () => ({
   takeMailboxResendSlot: mocks.takeSlot,
+  waitForMailboxResendSlot: mocks.takeSlot,
 }));
 vi.mock("@/lib/redis", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/redis")>()),
@@ -137,6 +144,8 @@ function createApp(
   mountGet(app);
   mountThreadsGet(app);
   mountThreadGet(app);
+  mountEmailHtmlGet(app);
+  mountAttachmentGet(app);
   return app;
 }
 
@@ -187,11 +196,18 @@ async function callerRows(_sql: unknown, ...values: unknown[]) {
     : [{ ...row, id: null }];
 }
 
+/** Read from Resend on a click, never cached. */
+const CLICK_ROUTES = [
+  `/${MAILBOX_ID}/threads/thread-1/emails/email-a/html`,
+  `/${MAILBOX_ID}/threads/thread-1/emails/email-a/attachments/att-pdf`,
+];
+
 const ROUTES = [
   "/availability",
   "/",
   `/${MAILBOX_ID}/threads`,
   `/${MAILBOX_ID}/threads/thread-1`,
+  ...CLICK_ROUTES,
 ];
 
 beforeEach(() => {
@@ -243,6 +259,45 @@ beforeEach(() => {
   );
 });
 
+/** What Resend holds: an email is found only under its own inbox and thread. */
+const inboxEmail = {
+  id: "email-a",
+  direction: "inbound",
+  html: "<p>Hi <img src=https://tracker.test/x.gif></p>",
+  attachments: [] as {
+    id: string;
+    filename: string | null;
+    size: number | null;
+  }[],
+};
+
+beforeEach(() => {
+  inboxEmail.direction = "inbound";
+  inboxEmail.html = "<p>Hi <img src=https://tracker.test/x.gif></p>";
+  inboxEmail.attachments = [
+    { id: "att-pdf", filename: "offer.pdf", size: 1_000 },
+  ];
+  mocks.getInboxThreadMessage.mockImplementation(
+    async (at: { inboxId: string; threadId: string; emailId: string }) => {
+      if (
+        at.inboxId === INBOX_ID &&
+        at.threadId === "thread-1" &&
+        at.emailId === inboxEmail.id
+      )
+        return inboxEmail;
+      throw Object.assign(new Error("Resend inbox thread email get failed"), {
+        statusCode: 404,
+      });
+    },
+  );
+  mocks.streamAttachment.mockImplementation(
+    async () =>
+      new Response("file bytes", {
+        headers: { "x-provider": "https://files.resend.test/signed" },
+      }),
+  );
+});
+
 const refused: [string, AuthenticationContext][] = [
   ["impersonated session", { ...session, impersonatedBy: "admin-1" }],
   ["API key", { ...session, authenticationMethod: "api_key" }],
@@ -285,6 +340,8 @@ describe("Mailbox routes: who gets in", () => {
       expect((await app.request(path)).status).toBe(404);
     expect(mocks.listInboxThreads).not.toHaveBeenCalled();
     expect(mocks.listInboxThreadMessages).not.toHaveBeenCalled();
+    expect(mocks.getInboxThreadMessage).not.toHaveBeenCalled();
+    expect(mocks.streamAttachment).not.toHaveBeenCalled();
   });
 
   it("lets a roster member's session through every route, never stored", async () => {
@@ -438,7 +495,7 @@ describe("Mailbox threads", () => {
     "answers 404 when %s while the read ran, also from the cache",
     async (_case, change) => {
       const app = createApp(session);
-      for (const path of ROUTES.slice(2)) {
+      for (const path of ROUTES.slice(2, 4)) {
         // Cold, then warm: the change lands in the last read before the answer.
         for (let round = 0; round < 2; round += 1) {
           mocks.person.mockResolvedValue(person());
@@ -752,10 +809,10 @@ describe("Mailbox reads: bounds and failures", () => {
       key.includes(MAILBOX_ID),
     );
     expect(cachedPages).toHaveLength(20);
-    expect(mocks.cache.has(`mailbox-thread:v2:${MAILBOX_ID}:thread-24`)).toBe(
+    expect(mocks.cache.has(`mailbox-thread:v3:${MAILBOX_ID}:thread-24`)).toBe(
       true,
     );
-    expect(mocks.cache.has(`mailbox-thread:v2:${MAILBOX_ID}:thread-0`)).toBe(
+    expect(mocks.cache.has(`mailbox-thread:v3:${MAILBOX_ID}:thread-0`)).toBe(
       false,
     );
   });
@@ -939,4 +996,259 @@ describe("Mailbox routes: reviewer gap cases", () => {
       }
     },
   );
+});
+
+describe("Mailbox email: HTML and attachments", () => {
+  const EMAIL = `/${MAILBOX_ID}/threads/thread-1/emails/email-a`;
+  const get = (path: string) => createApp(session).request(path);
+
+  async function listed() {
+    mocks.listInboxThreadMessages.mockResolvedValue({
+      object: "list",
+      has_more: false,
+      data: [
+        {
+          from: "Ann <ann@customer.test>",
+          to: [],
+          cc: [],
+          reply_to: [],
+          subject: "Hello",
+          text: "Hi",
+          received_at: "2026-12-20T10:00:00Z",
+          ...inboxEmail,
+        },
+      ],
+    });
+    const response = await get(`/${MAILBOX_ID}/threads/thread-1`);
+    return (await response.json()).data.emails[0];
+  }
+
+  it("reads the raw HTML through the Mailbox's own inbox, and cuts a huge one", async () => {
+    expect(await (await get(`${EMAIL}/html`)).json()).toMatchObject({
+      data: { html: inboxEmail.html, truncated: false },
+    });
+    expect(mocks.getInboxThreadMessage).toHaveBeenCalledWith({
+      inboxId: INBOX_ID,
+      threadId: "thread-1",
+      emailId: "email-a",
+    });
+    inboxEmail.html = "\u0001".repeat(2_000_000);
+    const body = await (await get(`${EMAIL}/html`)).text();
+    expect(Buffer.byteLength(body)).toBeLessThan(4_500_000);
+    expect(JSON.parse(body).data.truncated).toBe(true);
+  });
+
+  it("streams a listed file as a download that is never stored", async () => {
+    const response = await get(`${EMAIL}/attachments/att-pdf`);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("file bytes");
+    expect(Object.fromEntries(response.headers)).toMatchObject({
+      "content-type": "application/pdf",
+      "content-disposition":
+        "attachment; filename=\"offer.pdf\"; filename*=UTF-8''offer.pdf",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "sandbox; default-src 'none'",
+      "cache-control": "private, no-store",
+    });
+    expect(JSON.stringify([...response.headers])).not.toContain("resend");
+    expect(mocks.streamAttachment).toHaveBeenCalledWith({
+      emailId: "email-a",
+      attachmentId: "att-pdf",
+      maxBytes: 10 * 1024 * 1024,
+      signal: expect.any(AbortSignal),
+    });
+    expect(mocks.cache.size).toBe(0);
+    // Both Resend calls count against the Mailbox window.
+    expect(mocks.takeSlot).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    [
+      "another Mailbox's email",
+      `/${OTHER_MAILBOX_ID}/threads/thread-1/emails/email-a`,
+      "att-pdf",
+    ],
+    [
+      "an email of another thread",
+      `/${MAILBOX_ID}/threads/thread-2/emails/email-a`,
+      "att-pdf",
+    ],
+    [
+      "an email the thread does not have",
+      `/${MAILBOX_ID}/threads/thread-1/emails/email-b`,
+      "att-pdf",
+    ],
+    ["a file the email does not have", EMAIL, "att-other"],
+    ["a file the rules leave out", EMAIL, "att-exe"],
+  ])("answers 404 for %s", async (_case, email, attachmentId) => {
+    inboxEmail.attachments.push({
+      id: "att-exe",
+      filename: "setup.exe",
+      size: 1,
+    });
+    const response = await get(`${email}/attachments/${attachmentId}`);
+    expect(response.status).toBe(404);
+    if (email !== EMAIL) expect((await get(`${email}/html`)).status).toBe(404);
+    expect(mocks.streamAttachment).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the reader left the roster", () => rosterLookup("someone-else")],
+    ["the Mailbox was disconnected", () => (mocks.mailboxes = [])],
+    [
+      "the Mailbox holds another inbox",
+      () =>
+        (mocks.mailboxes = mocks.mailboxes.map((mailbox) => ({
+          ...mailbox,
+          resendInboxId: "inbox-c",
+        }))),
+    ],
+  ])("serves nothing when %s while Resend answered", async (_case, change) => {
+    mocks.getInboxThreadMessage.mockImplementationOnce(async () => {
+      change();
+      return inboxEmail;
+    });
+    const html = await get(`${EMAIL}/html`);
+    expect(html.status).toBe(404);
+    expect(await html.text()).not.toContain("tracker.test");
+
+    rosterLookup(USER_ID);
+    mocks.streamAttachment.mockImplementationOnce(async () => {
+      change();
+      return new Response("file bytes");
+    });
+    const file = await get(`${EMAIL}/attachments/att-pdf`);
+    expect(file.status).toBe(404);
+    expect(await file.text()).not.toContain("file bytes");
+    // The open download is closed, not left running.
+    expect(mocks.streamAttachment.mock.calls[0]?.[0].signal.aborted).toBe(true);
+  });
+
+  it("breaks off a file that grows past the cap", async () => {
+    mocks.streamAttachment.mockResolvedValue(
+      new Response(
+        new ReadableStream({
+          pull(controller) {
+            controller.error(new Error("Response body exceeds the cap"));
+          },
+        }),
+      ),
+    );
+    const response = await get(`${EMAIL}/attachments/att-pdf`);
+    await expect(response.arrayBuffer()).rejects.toThrow("exceeds the cap");
+  });
+
+  it("answers 429 when the window stays full and 503 without mail content when Resend fails", async () => {
+    mocks.takeSlot.mockResolvedValue(false);
+    for (const path of CLICK_ROUTES) expect((await get(path)).status).toBe(429);
+    expect(mocks.getInboxThreadMessage).not.toHaveBeenCalled();
+
+    mocks.takeSlot.mockResolvedValue(true);
+    const canary = "https://files.resend.test/canary-signature";
+    const logged = expectCoreLog("warn", "Could not refresh a Mailbox");
+    mocks.streamAttachment.mockRejectedValue(
+      Object.assign(new Error(canary), { statusCode: 403 }),
+    );
+    const response = await get(`${EMAIL}/attachments/att-pdf`);
+    expect(response.status).toBe(503);
+    expect(await response.text()).not.toContain(canary);
+    expect(JSON.stringify(logged)).not.toContain("canary");
+    expect(mocks.captureException).not.toHaveBeenCalled();
+  });
+
+  it("lists what can be downloaded, inline images included, and names the rest", async () => {
+    inboxEmail.attachments = [
+      { id: "a1", filename: "offer.pdf", size: 1_000 },
+      { id: "a2", filename: "image001.png", size: null },
+      { id: "a3", filename: "page.html", size: 10 },
+      { id: "a4", filename: "setup.exe", size: 10 },
+      { id: "a5", filename: "big.zip", size: 10 * 1024 * 1024 + 1 },
+      { id: "a6", filename: null, size: 10 },
+      { id: "a7", filename: "logo.svg", size: 10 },
+      { id: "a8", filename: "notes.txt", size: 10 },
+      { id: "a9", filename: "sixth.pdf", size: 10 },
+    ];
+    expect(await listed()).toMatchObject({
+      hasHtml: true,
+      attachments: [
+        { id: "a1", filename: "offer.pdf", contentType: "application/pdf" },
+        { id: "a2", filename: "image001.png", size: null },
+        { id: "a3", filename: "page.html.txt", contentType: "text/plain" },
+        { id: "a7", filename: "logo.svg.txt", contentType: "text/plain" },
+        { id: "a8", filename: "notes.txt", contentType: "text/plain" },
+      ],
+      attachmentsLeftOut: [
+        "setup.exe",
+        "big.zip",
+        "a file (application/octet-stream)",
+        "sixth.pdf",
+      ],
+    });
+    const active = await get(`${EMAIL}/attachments/a3`);
+    expect(active.headers.get("content-type")).toMatch(/^text\/plain/);
+    expect(active.headers.get("content-disposition")).toContain(
+      'filename="page.html.txt"',
+    );
+  });
+
+  it("offers no file of an email the Mailbox sent", async () => {
+    inboxEmail.direction = "outbound";
+    expect(await listed()).toMatchObject({
+      attachments: [],
+      attachmentsLeftOut: ["offer.pdf"],
+    });
+    expect((await get(`${EMAIL}/attachments/att-pdf`)).status).toBe(404);
+  });
+
+  it.each([
+    ["../../etc/offer.pdf", "offer.pdf"],
+    ["C:\\Users\\ann\\offer.pdf", "offer.pdf"],
+    ["of\u0000fer\r\nSet-Cookie: a=b.pdf", "offerSet-Cookie_ a=b.pdf"],
+    ["offer\u202Efdp.pdf", "offerfdp.pdf"],
+    [`${"a".repeat(300)}.pdf`, `${"a".repeat(106)}.pdf`],
+  ])("saves %j under a safe name", async (filename, saved) => {
+    inboxEmail.attachments = [{ id: "att-pdf", filename, size: 1 }];
+    const response = await get(`${EMAIL}/attachments/att-pdf`);
+    expect(response.headers.get("content-disposition")).toContain(
+      `attachment; filename="${saved}"; filename*=UTF-8''${encodeURIComponent(saved)}`,
+    );
+  });
+
+  it.each([
+    "setup.exe.",
+    "setup.exe ",
+    "setup.exe\u200B",
+    "report.pdf.exe",
+    "run.bat",
+    "noextension",
+    `${"a".repeat(300)}.exe`,
+  ])("leaves out %j", async (filename) => {
+    inboxEmail.attachments = [{ id: "att-pdf", filename, size: 1 }];
+    expect((await get(`${EMAIL}/attachments/att-pdf`)).status).toBe(404);
+  });
+
+  it("cannot be cut down to an executable's name", async () => {
+    // The header helper cuts at 120 characters and 240 encoded bytes.
+    for (const filename of [
+      `${"a".repeat(116)}.exe.pdf`,
+      `${"語".repeat(26)}aa.exe.pdf`,
+    ]) {
+      inboxEmail.attachments = [{ id: "att-pdf", filename, size: 1 }];
+      const response = await get(`${EMAIL}/attachments/att-pdf`);
+      expect(response.headers.get("content-disposition")).toMatch(
+        /\.pdf"; filename\*=UTF-8''.*\.pdf$/,
+      );
+    }
+  });
+
+  it("bounds an email with thousands of files", async () => {
+    inboxEmail.attachments = Array.from({ length: 5_000 }, (_, index) => ({
+      id: `a${index}`,
+      filename: `${"x".repeat(5_000)}.exe`,
+      size: 1,
+    }));
+    const email = await listed();
+    expect(email.attachmentsLeftOut).toHaveLength(50);
+    expect(email.truncated).toBe(true);
+  });
 });

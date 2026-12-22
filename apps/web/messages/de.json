@@ -18745,6 +18745,16 @@
       "sentBy": "Gesendet von {name}",
       "replyUnlisted": "Die Antwort, die {name} am {time} gesendet hat, ist raus. Resend zeigt sie in diesem Thread noch nicht an.",
       "replyUnconfirmed": "{name} hat am {time} eine Antwort gesendet, sie wurde aber nicht bestätigt. Sie ist vielleicht schon raus, vielleicht nicht.",
+      "attachments": "Anhänge",
+      "attachmentsLeftOut": "Nicht zum Download verfügbar:",
+      "Formatted": {
+        "show": "Formatiert anzeigen",
+        "hide": "Nur Text anzeigen",
+        "title": "Formatierte E-Mail",
+        "imagesBlocked": "Bilder aus dem Internet werden nicht geladen, damit der Absender nicht sieht, dass du diese E-Mail geöffnet hast.",
+        "truncated": "Diese E-Mail ist zu lang, um sie ganz anzuzeigen.",
+        "failed": "Die formatierte E-Mail konnte nicht geladen werden. Versuche es erneut."
+      },
       "Reply": {
         "open": "Antworten",
         "to": "An",

@@ -95,11 +95,38 @@ export const mailboxThreadEmailSchema = z
       .describe(
         "Who sent this reply from the app; null for any other email, or once that person's account is deleted.",
       ),
+    hasHtml: z
+      .boolean()
+      .describe("The email has a formatted version, read on its own."),
+    attachments: z
+      .array(
+        z.object({
+          id: z.string(),
+          filename: z.string().describe("The name it is saved under."),
+          size: z.number().int().nullable(),
+          contentType: z.string(),
+        }),
+      )
+      .describe("Files that can be downloaded, inline images included."),
+    attachmentsLeftOut: z
+      .array(z.string())
+      .describe("Names of the files that cannot be downloaded."),
     truncated: z
       .boolean()
       .describe("Some field of the email was too long and is cut."),
   })
   .openapi("MailboxThreadEmail");
+
+export const mailboxEmailHtmlSchema = z
+  .object({
+    html: z
+      .string()
+      .describe(
+        "As the sender wrote it. Untrusted: clean it and render it only in a sandboxed frame.",
+      ),
+    truncated: z.boolean().describe("The HTML was too long and is cut."),
+  })
+  .openapi("MailboxEmailHtml");
 
 export const mailboxThreadSchema = z
   .object({
@@ -169,6 +196,13 @@ export const mailboxThreadParamsSchema = mailboxIdParamsSchema.extend({
 export const mailboxThreadEmailParamsSchema = mailboxThreadParamsSchema.extend({
   emailId: resendIdSchema.openapi({ param: { name: "emailId", in: "path" } }),
 });
+
+export const mailboxAttachmentParamsSchema =
+  mailboxThreadEmailParamsSchema.extend({
+    attachmentId: resendIdSchema.openapi({
+      param: { name: "attachmentId", in: "path" },
+    }),
+  });
 
 export const mailboxReplyTargetSchema = z
   .object({
