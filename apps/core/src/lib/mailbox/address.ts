@@ -1,7 +1,7 @@
 import { domainToASCII } from "node:url";
 
 /** RFC 5322 dot-atom of atext: no quoted local part, no leading, trailing or doubled dot. */
-const ATEXT = "[a-z0-9!#$%&'*+\\-/=?^_`{|}~]";
+const ATEXT = "[A-Za-z0-9!#$%&'*+\\-/=?^_`{|}~]";
 const LOCAL_PART = new RegExp(`^${ATEXT}+(?:\\.${ATEXT}+)*$`);
 const LOCAL_PART_MAX = 64;
 /** Letter, digit or hyphen labels and at least one dot, checked before IDNA, which would drop a `/` and what follows. */
@@ -12,14 +12,14 @@ const ASCII_DOMAIN =
   /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 /**
- * The one sender address of a `From` value, lower-cased, with its domain in
- * IDNA ASCII; null when the value is absent, unparseable or names several
+ * The one sender address of a `From` value as written, with only its domain
+ * lower-cased, in IDNA ASCII; null when the value is absent, unparseable or names several
  * addresses (spec T4). Never keyed on the display name. Only a quoted display
  * name may hold specials, so group syntax (`group:a@x.test;`), a `mailto:`
  * address, a second address, a local part that is not a dot-atom and a
  * malformed domain are refused rather than repaired.
  */
-export function parseSingleSender(
+export function parseExactSender(
   value: string | null | undefined,
 ): { address: string; domain: string } | null {
   if (!value?.trim()) return null;
@@ -39,7 +39,7 @@ export function parseSingleSender(
   const match =
     /^[^<>:;,\\@]*<([^<>]*)>\s*$/.exec(unquoted) ??
     /^\s*([^<>\s]+)\s*$/.exec(unquoted);
-  const email = match?.[1]?.trim().toLowerCase();
+  const email = match?.[1]?.trim();
   const at = email?.indexOf("@") ?? -1;
   const local = email?.slice(0, at) ?? "";
   if (
@@ -53,4 +53,12 @@ export function parseSingleSender(
   const domain = domainToASCII(email.slice(at + 1));
   if (!ASCII_DOMAIN.test(domain)) return null;
   return { address: `${local}@${domain}`, domain };
+}
+
+/** {@link parseExactSender} lower-cased whole, to compare or count senders by. */
+export function parseSingleSender(
+  value: string | null | undefined,
+): { address: string; domain: string } | null {
+  const sender = parseExactSender(value);
+  return sender && { ...sender, address: sender.address.toLowerCase() };
 }

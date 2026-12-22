@@ -39,6 +39,9 @@ vi.mock("./[id]/members/mailbox-roster.client", () => ({
 vi.mock("./[id]/members/mailbox-sharing.client", () => ({
   MailboxSharing: () => <p>sharing</p>,
 }));
+vi.mock("./[id]/threads/[threadId]/mailbox-reply.client", () => ({
+  MailboxReply: ({ emailId }: { emailId: string }) => <p>reply {emailId}</p>,
+}));
 vi.mock("next/server", () => ({ connection: async () => {} }));
 vi.mock("next-intl/server", () => ({
   getTranslations: async () => (key: string) => key,
@@ -243,6 +246,7 @@ describe("Mailbox pages", () => {
           text: "<img src=x onerror=alert(1)>\nsecond line",
           receivedAt: "2026-12-21T10:00:00.000Z",
           guard: null,
+          sentByName: null,
           truncated: true,
         },
       ],
@@ -264,6 +268,57 @@ describe("Mailbox pages", () => {
     expect(screen.queryByRole("link", { name: "newerEmails" })).toBeNull();
   });
 
+  it("offers a reply per received email, only to who may reply, and names who sent ours", async () => {
+    const email = {
+      direction: "inbound",
+      from: "a@example.com",
+      replyTo: [],
+      to: [],
+      cc: [],
+      subject: "Hello",
+      text: "Hi",
+      receivedAt: "2026-12-21T10:00:00.000Z",
+      guard: null,
+      sentByName: null,
+      truncated: false,
+    };
+    service.thread.mockResolvedValue({
+      emails: [
+        { ...email, id: "e1" },
+        { ...email, id: "e2", guard: "auto_reply" },
+        { ...email, id: "e3", direction: "outbound", sentByName: "Bea" },
+      ],
+      unlisted: [
+        {
+          id: "r1",
+          sentByName: "Bea",
+          sentAt: email.receivedAt,
+          confirmed: true,
+        },
+        {
+          id: "r2",
+          sentByName: "Bea",
+          sentAt: email.receivedAt,
+          confirmed: false,
+        },
+      ],
+      nextCursor: null,
+    });
+    const reader = render(await MailboxThreadPage(threadProps()));
+    expect(screen.queryByText(/^reply /)).toBeNull();
+    expect(screen.getByText("replyUnlisted")).toBeInTheDocument();
+    expect(screen.getByText("replyUnconfirmed")).toBeInTheDocument();
+    expect(screen.getAllByText("sentBy")).toHaveLength(1);
+    reader.unmount();
+
+    service.list.mockResolvedValue({
+      mailboxes: [{ ...MAILBOX, access: "reply" }],
+    });
+    render(await MailboxThreadPage(threadProps()));
+    expect(screen.getAllByText(/^reply /)).toHaveLength(1);
+    expect(screen.getByText("reply e1")).toBeInTheDocument();
+  });
+
   it("pages a thread by cursor, on to newer emails and back to the first", async () => {
     service.thread.mockResolvedValue({
       emails: [
@@ -278,6 +333,7 @@ describe("Mailbox pages", () => {
           text: "Hi",
           receivedAt: "2026-12-21T10:00:00.000Z",
           guard: null,
+          sentByName: null,
           truncated: false,
         },
       ],

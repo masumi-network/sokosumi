@@ -72,6 +72,35 @@ export async function mailboxSenderLimit(input: {
   return { over: null, validSender: sender !== null };
 }
 
+/** Replies per hour (spec T14). A retry of one draft counts once. */
+export const MAILBOX_REPLY_CAPS = { person: 30, mailbox: 60 } as const;
+
+/**
+ * Counts a draft against its sender's and its Mailbox's hourly replies. The
+ * first cap it exceeds, or null. Throws when Redis cannot count; the caller
+ * sends nothing.
+ */
+export async function mailboxReplyCap(input: {
+  mailboxId: string;
+  userId: string;
+  draftId: string;
+}): Promise<keyof typeof MAILBOX_REPLY_CAPS | null> {
+  const caps: [keyof typeof MAILBOX_REPLY_CAPS, string][] = [
+    ["person", `mailbox-reply:person:${input.userId}`],
+    ["mailbox", `mailbox-reply:mailbox:${input.mailboxId}`],
+  ];
+  for (const [name, key] of caps) {
+    const count = await countOnce({
+      key,
+      windowSeconds: HOUR_SECONDS,
+      once: `${input.mailboxId}:${input.userId}:${input.draftId}`,
+      cap: MAILBOX_REPLY_CAPS[name],
+    });
+    if (count > MAILBOX_REPLY_CAPS[name]) return name;
+  }
+  return null;
+}
+
 /** Mailbox calls to Resend per second, across every Core instance (spec "Resend budget"). */
 export const MAILBOX_RESEND_PER_SECOND = 3;
 
@@ -92,8 +121,9 @@ export async function takeMailboxResendSlot(
 }
 
 /**
- * Waits for a slot into the next seconds, for the operator script, which can
- * wait where a request cannot. False after `seconds` full seconds.
+ * Waits for a slot into the next seconds, for the operator script and for a
+ * reply, which needs more calls than one second allows. False after `seconds`
+ * full seconds.
  */
 export async function waitForMailboxResendSlot(seconds = 5): Promise<boolean> {
   for (let attempt = 0; attempt < seconds; attempt += 1) {

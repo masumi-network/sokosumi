@@ -621,6 +621,49 @@ export async function listInboxThreadMessages(
   return data;
 }
 
+/**
+ * One email of a thread read through its inbox, which proves the inbox has it
+ * (spec T2): the inbox, thread and email ids are all in the request path.
+ */
+export async function getInboxThreadMessage(
+  input: Parameters<Resend["inboxes"]["threads"]["emails"]["get"]>[0],
+): Promise<ResendInboxMessagePage["data"][number]> {
+  const { data, error } =
+    await mailboxResend().inboxes.threads.emails.get(input);
+  if (error) throw mailboxError("inbox thread email get", error);
+  if (!data) throw new Error("Resend inbox thread email get returned no email");
+  return data;
+}
+
+/**
+ * A person's plain-text reply from a Mailbox. Resend picks the recipient from
+ * the email it answers and sends from the inbox's address; nothing here can
+ * name one. The idempotency key makes a repeat within a day return the first
+ * reply's id instead of sending again.
+ */
+export async function replyFromMailbox(input: {
+  inboxId: string;
+  threadId: string;
+  emailId: string;
+  text: string;
+  idempotencyKey: string;
+  /** Ends the request itself; Resend may still have taken it. */
+  signal: AbortSignal;
+}): Promise<{ id: string }> {
+  const { idempotencyKey, signal, ...payload } = input;
+  const { data, error } = await mailboxResend().inboxes.threads.emails.reply(
+    {
+      ...payload,
+      // No out-of-office answers a Mailbox. No `Auto-Submitted`: a person wrote this (RFC 3834).
+      headers: { "X-Auto-Response-Suppress": "OOF, AutoReply" },
+    },
+    { idempotencyKey, signal },
+  );
+  if (error) throw mailboxError("inbox reply", error);
+  if (!data?.id) throw new Error("Resend inbox reply returned no id");
+  return { id: data.id };
+}
+
 /** {@link getReceivedEmail} for a Mailbox: its failures carry no content. */
 export async function getMailboxReceivedEmail(
   id: string,

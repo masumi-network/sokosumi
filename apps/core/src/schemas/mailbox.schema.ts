@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
+import { errorResponseWithExtensionsSchema } from "@/helpers/error";
 import { MAILBOX_ACCESS } from "@/lib/mailbox/config";
 
 export const mailboxAvailabilitySchema = z
@@ -88,6 +89,12 @@ export const mailboxThreadEmailSchema = z
     text: z.string(),
     receivedAt: z.string(),
     guard: z.string().nullable(),
+    sentByName: z
+      .string()
+      .nullable()
+      .describe(
+        "Who sent this reply from the app; null for any other email, or once that person's account is deleted.",
+      ),
     truncated: z
       .boolean()
       .describe("Some field of the email was too long and is cut."),
@@ -97,6 +104,20 @@ export const mailboxThreadEmailSchema = z
 export const mailboxThreadSchema = z
   .object({
     emails: z.array(mailboxThreadEmailSchema),
+    unlisted: z
+      .array(
+        z.object({
+          id: z.string(),
+          sentByName: z.string(),
+          sentAt: z.string(),
+          confirmed: z
+            .boolean()
+            .describe("False: the reply may or may not be out."),
+        }),
+      )
+      .describe(
+        "Replies sent from the app that the thread does not list yet; on the last page only.",
+      ),
     nextCursor: z
       .string()
       .nullable()
@@ -136,13 +157,77 @@ export const mailboxMemberParamsSchema = mailboxIdParamsSchema.extend({
     .openapi({ param: { name: "userId", in: "path" } }),
 });
 
+/** Resend's SDK puts it into the request path unencoded: one plain segment. */
+const resendIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,200}$/);
+
 export const mailboxThreadParamsSchema = mailboxIdParamsSchema.extend({
-  // Resend's SDK puts it into the request path unencoded: one plain segment.
-  threadId: z
-    .string()
-    .regex(/^[A-Za-z0-9_-]{1,200}$/)
-    .openapi({ param: { name: "threadId", in: "path" } }),
+  threadId: resendIdSchema.openapi({
+    param: { name: "threadId", in: "path" },
+  }),
 });
+
+export const mailboxThreadEmailParamsSchema = mailboxThreadParamsSchema.extend({
+  emailId: resendIdSchema.openapi({ param: { name: "emailId", in: "path" } }),
+});
+
+export const mailboxReplyTargetSchema = z
+  .object({
+    recipients: z
+      .array(z.string())
+      .describe(
+        "Every address a reply to this email reaches. Empty: it takes no reply.",
+      ),
+    from: z
+      .string()
+      .nullable()
+      .describe(
+        "The From address, to warn when the reply goes to another one. It is not verified.",
+      ),
+  })
+  .openapi("MailboxReplyTarget");
+
+export const postMailboxReplySchema = z
+  .strictObject({
+    inReplyToEmailId: resendIdSchema,
+    expectedRecipients: z
+      .array(z.string().min(1).max(320))
+      .min(1)
+      .max(10)
+      .describe("The recipients the sender saw, from the reply target."),
+    text: z.string().trim().min(1).max(50_000),
+    draftId: z
+      .uuid()
+      .describe("One per draft: repeating the request sends it once."),
+    unresolvedReplyId: z
+      .uuid()
+      .optional()
+      .describe(
+        "From a mailbox_reply_unresolved conflict: the person checked the thread and sends this reply anyway.",
+      ),
+  })
+  .openapi("PostMailboxReply");
+
+export const mailboxReplySentSchema = z
+  .object({ emailId: z.string() })
+  .openapi("MailboxReplySent");
+
+export const mailboxReplyConflictSchema = errorResponseWithExtensionsSchema(
+  {
+    recipients: z
+      .array(z.string())
+      .optional()
+      .describe(
+        "With kind mailbox_recipients_changed: who the reply would reach now.",
+      ),
+    unresolvedReplyId: z
+      .string()
+      .optional()
+      .describe(
+        "With kind mailbox_reply_unresolved: the earlier reply that may be out.",
+      ),
+  },
+  "MailboxReplyConflict",
+);
 
 export const mailboxCursorQuerySchema = z.object({
   cursor: z.string().min(1).max(200).optional(),

@@ -1,5 +1,6 @@
 "use server";
 
+import type { MailboxReplyTarget } from "@sokosumi/core-client";
 import { err, ok } from "neverthrow";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -10,7 +11,10 @@ import {
 } from "@/lib/actions/action-result";
 import type { ActionError } from "@/lib/actions/errors/action-error";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
-import { toCoreApiActionError } from "@/lib/clients/core.client";
+import {
+  CoreApiRequestError,
+  toCoreApiActionError,
+} from "@/lib/clients/core.client";
 import { mailboxService } from "@/lib/services/mailbox.service";
 import {
   type AuthenticatedRequest,
@@ -110,4 +114,83 @@ export const setMailboxSharedWithEveryoneAction = withSession<
   }
   revalidatePath("/mailboxes", "layout");
   return toActionResult(ok({ saved: true }));
+});
+
+// Core checks each id: it is one plain path segment there.
+const resendId = z.string().regex(/^[A-Za-z0-9_-]{1,200}$/);
+const replyTargetSchema = z.object({
+  mailboxId: z.uuid(),
+  threadId: resendId,
+  emailId: resendId,
+});
+const replySchema = replyTargetSchema.extend({
+  expectedRecipients: z.array(z.string()).min(1).max(10),
+  text: z.string().trim().min(1).max(50_000),
+  draftId: z.uuid(),
+  unresolvedReplyId: z.uuid().optional(),
+});
+const conflictDetails = z.object({
+  recipients: z.array(z.string()).optional(),
+  unresolvedReplyId: z.string().optional(),
+});
+
+type MailboxReplyTargetRequest = AuthenticatedRequest &
+  z.infer<typeof replyTargetSchema>;
+
+/** Who a reply to this email reaches; no recipients when it takes no reply. */
+export const getMailboxReplyTargetAction = withSession<
+  MailboxReplyTargetRequest,
+  ActionResultDto<MailboxReplyTarget, ActionError>
+>(async (params) => {
+  const parsed = replyTargetSchema.safeParse(params);
+  if (!parsed.success)
+    return toActionResult(err({ code: CommonErrorCode.BAD_INPUT }));
+  const { mailboxId, threadId, emailId } = parsed.data;
+  try {
+    return toActionResult(
+      ok(await mailboxService.replyTarget(mailboxId, threadId, emailId)),
+    );
+  } catch (error) {
+    return toActionResult(err(toCoreApiActionError(error)));
+  }
+});
+
+type SendMailboxReplyRequest = AuthenticatedRequest &
+  z.infer<typeof replySchema>;
+
+/** Sends one reply. A conflict names the new recipients or the unconfirmed earlier reply. */
+export const sendMailboxReplyAction = withSession<
+  SendMailboxReplyRequest,
+  ActionResultDto<{ sent: true }, ActionError & z.infer<typeof conflictDetails>>
+>(async (params) => {
+  const parsed = replySchema.safeParse(params);
+  if (!parsed.success)
+    return toActionResult(
+      err({ code: CommonErrorCode.BAD_INPUT, status: 422 }),
+    );
+  const { mailboxId, threadId, emailId, ...reply } = parsed.data;
+  try {
+    await mailboxService.reply(mailboxId, threadId, {
+      ...reply,
+      inReplyToEmailId: emailId,
+    });
+  } catch (error) {
+    const isCoreError = error instanceof CoreApiRequestError;
+    const status = isCoreError ? error.status : undefined;
+    // The thread shows what is known of a reply that may be out.
+    if (status === undefined || status === 409 || status >= 500)
+      revalidatePath("/mailboxes", "layout");
+    const details = conflictDetails.safeParse(
+      isCoreError ? error.details : null,
+    );
+    return toActionResult(
+      err({
+        ...toCoreApiActionError(error),
+        ...(status && { status }),
+        ...(details.success && details.data),
+      }),
+    );
+  }
+  revalidatePath("/mailboxes", "layout");
+  return toActionResult(ok({ sent: true }));
 });

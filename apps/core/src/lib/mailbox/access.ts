@@ -75,6 +75,7 @@ interface CallerRow {
 export async function resolveMailboxCaller(
   authContext: AuthenticationContext,
   workspaceContext: WorkspaceContext | null,
+  db: Pick<typeof prisma, "$queryRaw"> = prisma,
 ): Promise<MailboxCaller | null> {
   if (!isPersonSession(authContext) || authContext.impersonatedBy) return null;
   if (!getEnv().MAILBOX_DOMAIN) return null;
@@ -82,7 +83,7 @@ export async function resolveMailboxCaller(
   if (!workspaceContext || !organizationId) return null;
   const { userId } = authContext;
   const { workspaceId } = workspaceContext;
-  const rows = await prisma.$queryRaw<CallerRow[]>`
+  const rows = await db.$queryRaw<CallerRow[]>`
     SELECT u."emailVerified", m."role",
       b."id", b."address", b."displayName", b."resendInboxId", b."state",
       b."sharedWithEveryone", r."access" AS "rosterAccess"

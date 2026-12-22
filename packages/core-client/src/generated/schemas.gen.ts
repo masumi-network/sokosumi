@@ -31103,6 +31103,34 @@ export const MailboxThreadSchema = {
                 $ref: '#/components/schemas/MailboxThreadEmail'
             }
         },
+        unlisted: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    id: {
+                        type: 'string'
+                    },
+                    sentByName: {
+                        type: 'string'
+                    },
+                    sentAt: {
+                        type: 'string'
+                    },
+                    confirmed: {
+                        type: 'boolean',
+                        description: 'False: the reply may or may not be out.'
+                    }
+                },
+                required: [
+                    'id',
+                    'sentByName',
+                    'sentAt',
+                    'confirmed'
+                ]
+            },
+            description: 'Replies sent from the app that the thread does not list yet; on the last page only.'
+        },
         nextCursor: {
             type: [
                 'string',
@@ -31113,6 +31141,7 @@ export const MailboxThreadSchema = {
     },
     required: [
         'emails',
+        'unlisted',
         'nextCursor'
     ]
 } as const;
@@ -31166,6 +31195,13 @@ export const MailboxThreadEmailSchema = {
                 'null'
             ]
         },
+        sentByName: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'Who sent this reply from the app; null for any other email, or once that person\'s account is deleted.'
+        },
         truncated: {
             type: 'boolean',
             description: 'Some field of the email was too long and is cut.'
@@ -31182,8 +31218,155 @@ export const MailboxThreadEmailSchema = {
         'text',
         'receivedAt',
         'guard',
+        'sentByName',
         'truncated'
     ]
+} as const;
+
+export const MailboxReplyTargetSchema = {
+    type: 'object',
+    properties: {
+        recipients: {
+            type: 'array',
+            items: {
+                type: 'string'
+            },
+            description: 'Every address a reply to this email reaches. Empty: it takes no reply.'
+        },
+        from: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'The From address, to warn when the reply goes to another one. It is not verified.'
+        }
+    },
+    required: [
+        'recipients',
+        'from'
+    ]
+} as const;
+
+export const MailboxReplySentSchema = {
+    type: 'object',
+    properties: {
+        emailId: {
+            type: 'string'
+        }
+    },
+    required: [
+        'emailId'
+    ]
+} as const;
+
+export const MailboxReplyConflictSchema = {
+    type: 'object',
+    properties: {
+        error: {
+            type: 'string',
+            example: 'Unauthorized'
+        },
+        message: {
+            type: 'string',
+            example: 'Authentication required'
+        },
+        kind: {
+            type: 'string',
+            example: 'organization_not_found'
+        },
+        retryAfterSeconds: {
+            type: 'integer',
+            minimum: 0,
+            example: 7
+        },
+        recipients: {
+            type: 'array',
+            items: {
+                type: 'string'
+            },
+            description: 'With kind mailbox_recipients_changed: who the reply would reach now.'
+        },
+        unresolvedReplyId: {
+            type: 'string',
+            description: 'With kind mailbox_reply_unresolved: the earlier reply that may be out.'
+        },
+        meta: {
+            type: 'object',
+            properties: {
+                timestamp: {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                requestId: {
+                    type: 'string',
+                    example: '5091b3ea-994f-4417-8e04-2efc05dd8673'
+                },
+                path: {
+                    type: 'string',
+                    example: '/v1/agents'
+                },
+                method: {
+                    type: 'string',
+                    example: 'GET'
+                }
+            },
+            required: [
+                'timestamp',
+                'requestId',
+                'path',
+                'method'
+            ]
+        }
+    },
+    required: [
+        'error',
+        'message',
+        'meta'
+    ]
+} as const;
+
+export const PostMailboxReplySchema = {
+    type: 'object',
+    properties: {
+        inReplyToEmailId: {
+            type: 'string',
+            pattern: '^[A-Za-z0-9_-]{1,200}$'
+        },
+        expectedRecipients: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 320
+            },
+            minItems: 1,
+            maxItems: 10,
+            description: 'The recipients the sender saw, from the reply target.'
+        },
+        text: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 50000
+        },
+        draftId: {
+            type: 'string',
+            format: 'uuid',
+            description: 'One per draft: repeating the request sends it once.'
+        },
+        unresolvedReplyId: {
+            type: 'string',
+            format: 'uuid',
+            description: 'From a mailbox_reply_unresolved conflict: the person checked the thread and sends this reply anyway.'
+        }
+    },
+    required: [
+        'inReplyToEmailId',
+        'expectedRecipients',
+        'text',
+        'draftId'
+    ],
+    additionalProperties: false
 } as const;
 
 export const PatchMailboxSchema = {

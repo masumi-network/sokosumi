@@ -3,8 +3,10 @@ import "server-only";
 import type {
   MailboxList,
   MailboxMember,
+  MailboxReplyTarget,
   MailboxThread,
   MailboxThreadPage,
+  PostMailboxReply,
 } from "@sokosumi/core-client";
 import { cache } from "react";
 import { CoreApiRequestError, coreClient } from "@/lib/clients/core.client";
@@ -91,6 +93,22 @@ export const mailboxService = {
     cursor?: string,
   ): Promise<MailboxThread | null> {
     return unlessGone(coreClient.getMailboxThread(id, threadId, cursor));
+  },
+
+  async replyTarget(
+    id: string,
+    threadId: string,
+    emailId: string,
+  ): Promise<MailboxReplyTarget> {
+    return (await coreClient.getMailboxReplyTarget(id, threadId, emailId)).data;
+  },
+
+  async reply(
+    id: string,
+    threadId: string,
+    reply: PostMailboxReply,
+  ): Promise<void> {
+    await coreClient.postMailboxReply(id, threadId, reply);
   },
 
   /** The roster, or null for anyone who does not manage the Mailbox. */
