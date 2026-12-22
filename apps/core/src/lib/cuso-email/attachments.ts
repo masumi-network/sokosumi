@@ -19,7 +19,8 @@ export interface KeptEmailAttachment extends ReceivedEmailAttachment {
 /**
  * The attachments an email brings into Cuso's room, as chat attachments:
  * types on the user-upload list (no executables), each under the size cap, at
- * most `CUSO_EMAIL_ATTACHMENT_MAX_COUNT`. Inline images (signature logos,
+ * most `CUSO_EMAIL_ATTACHMENT_MAX_COUNT`. The file name decides the type, so a
+ * file without a known extension is left out. Inline images (signature logos,
  * pasted screenshots in the body) are dropped without a word; every other
  * file left out is named, so Cuso can say so.
  */
@@ -33,9 +34,12 @@ export function pickEmailAttachments(
       continue;
     const name =
       attachment.filename?.trim() || `a file (${attachment.contentType})`;
+    // The sender's type is not passed on: it would let "setup.exe" in as a PDF.
+    // SVG is the one type the shared check never infers from a name alone.
+    const filename = attachment.filename ?? "";
     const resolved = resolveUserUploadContentType(
-      attachment.filename ?? "",
-      attachment.contentType,
+      filename,
+      /\.svg\s*$/i.test(filename) ? "image/svg+xml" : "",
     );
     if (
       !resolved ||
