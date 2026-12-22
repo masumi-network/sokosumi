@@ -2056,6 +2056,14 @@ export type AdminMailboxCheck = {
      */
     hasHistory: boolean;
     isReserved: boolean;
+    /**
+     * False while Mailboxes are not switched on for the member.
+     */
+    memberCanOpen: boolean;
+    /**
+     * Connects exactly what this check found.
+     */
+    confirmation: string;
 };
 
 export type AdminMailboxCheckBody = {
@@ -2083,12 +2091,9 @@ export type AdminMailboxConnected = {
 
 export type AdminMailboxConnectBody = AdminMailboxCheckBody & {
     /**
-     * What the admin confirmed, as the check answered it.
+     * From the check of the same fields, at most ten minutes ago.
      */
-    confirmed: {
-        address: string;
-        hasHistory: boolean;
-    };
+    confirmation: string;
 };
 
 export type AdminMatchedChannelOption = {
@@ -30063,6 +30068,21 @@ export type ConnectAdminMailboxErrors = {
      * Not Found
      */
     404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
         error: string;
         message: string;
         kind?: string;

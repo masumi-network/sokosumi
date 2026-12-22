@@ -581,7 +581,7 @@ export const setAdminUserPreprodAccess = <ThrowOnError extends boolean = false>(
 });
 
 /**
- * Resend inboxes on the Mailbox domain that no Mailbox uses yet, without Cuso's. Requires an interactive admin session that is not impersonating; 404 while the Mailbox gate is closed. Waits on Resend.
+ * Resend inboxes on the Mailbox domain that no Mailbox uses yet, without Cuso's. Requires an interactive admin session that is not impersonating, read live; 404 while the Mailbox gate is closed or does not cover the admin. Waits on Resend.
  */
 export const listAdminMailboxInboxes = <ThrowOnError extends boolean = false>(options?: Options<ListAdminMailboxInboxesData, ThrowOnError>): RequestResult<ListAdminMailboxInboxesResponses, ListAdminMailboxInboxesErrors, ThrowOnError> => (options?.client ?? client).get<ListAdminMailboxInboxesResponses, ListAdminMailboxInboxesErrors, ThrowOnError>({
     responseTransformer: listAdminMailboxInboxesResponseTransformer,
@@ -590,7 +590,7 @@ export const listAdminMailboxInboxes = <ThrowOnError extends boolean = false>(op
 });
 
 /**
- * Runs every check of connecting a Resend inbox to an Organization workspace and answers what would be connected; writes nothing. A refusal is 422; `mailbox_reserved_reason_required` and `mailbox_history_reason_required` name the reason that is missing. Requires an interactive admin session that is not impersonating; 404 while the Mailbox gate is closed. Waits on Resend.
+ * Runs every check of connecting a Resend inbox to an Organization workspace and answers what would be connected; writes nothing. A refusal is 422; `mailbox_reserved_reason_required` and `mailbox_history_reason_required` name the reason that is missing. Requires an interactive admin session that is not impersonating, read live; 404 while the Mailbox gate is closed or does not cover the admin. Waits on Resend.
  */
 export const checkAdminMailbox = <ThrowOnError extends boolean = false>(options: Options<CheckAdminMailboxData, ThrowOnError>): RequestResult<CheckAdminMailboxResponses, CheckAdminMailboxErrors, ThrowOnError> => (options.client ?? client).post<CheckAdminMailboxResponses, CheckAdminMailboxErrors, ThrowOnError>({
     responseTransformer: checkAdminMailboxResponseTransformer,
@@ -603,7 +603,7 @@ export const checkAdminMailbox = <ThrowOnError extends boolean = false>(options:
 });
 
 /**
- * Connects a Resend inbox to an Organization workspace as a Mailbox with its first member, after the same checks as `/check`. Refuses with 422 when the address or the presence of earlier mail differs from `confirmed`. Records the reasons and the acting admin. Requires an interactive admin session that is not impersonating; 404 while the Mailbox gate is closed. Waits on Resend.
+ * Connects a Resend inbox to an Organization workspace as a Mailbox with its first member, after the same checks as `/check`. Refuses with 422 when anything differs from the check that issued `confirmation`. Records the reasons and the acting admin. Requires an interactive admin session that is not impersonating, read live; 404 while the Mailbox gate is closed or does not cover the admin. Waits on Resend.
  */
 export const connectAdminMailbox = <ThrowOnError extends boolean = false>(options: Options<ConnectAdminMailboxData, ThrowOnError>): RequestResult<ConnectAdminMailboxResponses, ConnectAdminMailboxErrors, ThrowOnError> => (options.client ?? client).post<ConnectAdminMailboxResponses, ConnectAdminMailboxErrors, ThrowOnError>({
     responseTransformer: connectAdminMailboxResponseTransformer,

@@ -202,61 +202,84 @@ describe.skipIf(!enabled)("Mailboxes against PostgreSQL", () => {
     expect(await rosterRows(mailbox.id)).toBe(0);
   });
 
-  it("a member exit that commits while a registration waits leaves no grant", async () => {
-    const { user, organization, workspace } = await rosterFixture();
-    const suffix = randomUUID();
-    const address = `new-${suffix}@cmo.test`;
-    provider.inbox = { id: `inbox-new-${suffix}`, email_address: address };
-    onTestFinished(async () => {
-      await prisma.mailbox.deleteMany({ where: { address } });
-    });
-    const plan = {
-      input: {
-        inboxId: provider.inbox.id,
-        workspaceId: workspace.id,
-        memberUserId: user.id,
-        memberAccess: "read" as const,
-        reason: "test",
-        historyAuthorized: null,
-        allowReserved: null,
-        operatorUserId: null,
-      },
-      address,
-      displayName: "Sales",
-      organizationName: organization.name,
-      organizationSlug: organization.slug ?? "",
-      memberName: user.name,
-      memberEmail: user.email,
-      hasHistory: false,
-      isReserved: false,
-    };
-    const env = {
-      MAILBOX_DOMAIN: "cmo.test",
-      CUSO_EMAIL_INBOX_ID: "cuso-inbox",
-      CUSO_EMAIL_FROM: "cuso@cmo.test",
-    };
-    let registration: Promise<unknown> = Promise.resolve();
-    // The exit deletes the Member row first and commits while the
-    // registration runs; its trigger cannot see the grant written meanwhile.
-    await prisma.$transaction(
-      async (tx) => {
-        await tx.member.deleteMany({
-          where: { userId: user.id, organizationId: organization.id },
-        });
-        registration = registerMailbox(plan, env).then(
-          () => "registered",
-          (error: unknown) => error,
-        );
-        await new Promise((resolve) => setTimeout(resolve, 1_000));
-      },
-      { timeout: 10_000 },
-    );
-    expect(await registration).toBeInstanceOf(MailboxRegistrationRefused);
-    expect(
-      await prisma.mailboxMember.count({ where: { userId: user.id } }),
-    ).toBe(0);
-    expect(await prisma.mailbox.count({ where: { address } })).toBe(0);
-  });
+  it.each<
+    [
+      string,
+      (
+        tx: Prisma.TransactionClient,
+        userId: string,
+        organizationId: string,
+      ) => Promise<unknown>,
+    ]
+  >([
+    [
+      "a member exit",
+      (tx, userId, organizationId) =>
+        tx.member.deleteMany({ where: { userId, organizationId } }),
+    ],
+    [
+      "a withdrawn verification",
+      (tx, id) =>
+        tx.user.update({ where: { id }, data: { emailVerified: false } }),
+    ],
+  ])(
+    "%s that commits while a registration waits leaves no grant",
+    async (_case, revoke) => {
+      const { user, organization, workspace } = await rosterFixture();
+      const suffix = randomUUID();
+      const address = `new-${suffix}@cmo.test`;
+      provider.inbox = { id: `inbox-new-${suffix}`, email_address: address };
+      onTestFinished(async () => {
+        await prisma.mailbox.deleteMany({ where: { address } });
+      });
+      const plan = {
+        input: {
+          inboxId: provider.inbox.id,
+          workspaceId: workspace.id,
+          memberUserId: user.id,
+          memberAccess: "read" as const,
+          reason: "test",
+          historyAuthorized: null,
+          allowReserved: null,
+          operatorUserId: null,
+        },
+        address,
+        displayName: "Sales",
+        organizationName: organization.name,
+        organizationSlug: organization.slug ?? "",
+        memberName: user.name,
+        memberEmail: user.email,
+        hasHistory: false,
+        isReserved: false,
+      };
+      const env = {
+        MAILBOX_DOMAIN: "cmo.test",
+        CUSO_EMAIL_INBOX_ID: "cuso-inbox",
+        CUSO_EMAIL_FROM: "cuso@cmo.test",
+      };
+      let registration: Promise<unknown> = Promise.resolve();
+      // The change comes first and commits while the registration runs; an
+      // exit's trigger cannot see the grant written meanwhile.
+      await prisma.$transaction(
+        async (tx) => {
+          await revoke(tx, user.id, organization.id);
+          registration = registerMailbox(plan, env).then(
+            () => "registered",
+            (error: unknown) => error,
+          );
+          await new Promise((resolve) => setTimeout(resolve, 1_000));
+        },
+        { timeout: 10_000 },
+      );
+      expect(await registration).toBeInstanceOf(MailboxRegistrationRefused);
+      expect(
+        await prisma.mailboxMember.count({
+          where: { userId: user.id, mailbox: { address } },
+        }),
+      ).toBe(0);
+      expect(await prisma.mailbox.count({ where: { address } })).toBe(0);
+    },
+  );
 
   it("a grant opens the Mailbox, managing does not, and a removal closes it", async () => {
     const fixture = await managedFixture();

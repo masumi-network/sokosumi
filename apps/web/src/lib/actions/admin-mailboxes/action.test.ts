@@ -31,7 +31,7 @@ const body = {
   memberUserId: "user-1",
   memberAccess: "reply" as const,
   reason: "Pilot",
-  confirmed: { address: "sales@cmo.test", hasHistory: false },
+  confirmation: "signed",
 };
 
 describe("admin Mailbox actions", () => {

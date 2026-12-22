@@ -8833,6 +8833,14 @@ export const AdminMailboxCheckSchema = {
         },
         isReserved: {
             type: 'boolean'
+        },
+        memberCanOpen: {
+            type: 'boolean',
+            description: 'False while Mailboxes are not switched on for the member.'
+        },
+        confirmation: {
+            type: 'string',
+            description: 'Connects exactly what this check found.'
         }
     },
     required: [
@@ -8843,7 +8851,9 @@ export const AdminMailboxCheckSchema = {
         'memberName',
         'memberEmail',
         'hasHistory',
-        'isReserved'
+        'isReserved',
+        'memberCanOpen',
+        'confirmation'
     ]
 } as const;
 
@@ -8918,26 +8928,14 @@ export const AdminMailboxConnectBodySchema = {
         {
             type: 'object',
             properties: {
-                confirmed: {
-                    type: 'object',
-                    properties: {
-                        address: {
-                            type: 'string',
-                            minLength: 1
-                        },
-                        hasHistory: {
-                            type: 'boolean'
-                        }
-                    },
-                    required: [
-                        'address',
-                        'hasHistory'
-                    ],
-                    description: 'What the admin confirmed, as the check answered it.'
+                confirmation: {
+                    type: 'string',
+                    minLength: 1,
+                    description: 'From the check of the same fields, at most ten minutes ago.'
                 }
             },
             required: [
-                'confirmed'
+                'confirmation'
             ]
         }
     ]

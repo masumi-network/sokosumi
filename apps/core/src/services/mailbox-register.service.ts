@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
 
+import type { Prisma } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import {
@@ -11,6 +12,7 @@ import {
 import type { EnvConfig } from "@/config/env";
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import prisma from "@/lib/db/prisma";
+import { retriedTransaction } from "@/lib/db/transaction";
 
 import { createCoreLogger } from "@/lib/evlog";
 import {
@@ -329,11 +331,13 @@ export function registrationSummary(plan: MailboxRegistrationPlan): string {
  * Writes a checked plan: the ACTIVE Mailbox with its reason and the first
  * roster member. Asks Resend again first, since the inbox may have changed
  * while the operator confirmed, then rechecks the cap and the verified
- * Member row under locks held through the insert.
+ * Member row under locks held through the insert. `recheckOperator` runs once
+ * the operator's User row is locked, and throws to write nothing.
  */
 export async function registerMailbox(
   plan: MailboxRegistrationPlan,
   env: RegistrationEnv,
+  recheckOperator?: (tx: Prisma.TransactionClient) => Promise<unknown>,
 ): Promise<{ mailboxId: string }> {
   const { input } = plan;
   const now = await inspectInbox(input, env);
@@ -352,7 +356,17 @@ export async function registerMailbox(
   ]
     .filter(Boolean)
     .join("\n");
-  const write = prisma.$transaction(async (tx) => {
+  const write = retriedTransaction(async (tx) => {
+    // Users first, in account deletion's order, as every roster write does.
+    // Held until commit: an account that loses its verified email waits.
+    const userIds = [input.memberUserId, input.operatorUserId].filter(Boolean);
+    const users = await tx.$queryRaw<{ id: string; emailVerified: boolean }[]>`
+      SELECT "id", "emailVerified" FROM ${sharedTable("user")}
+      WHERE "id" = ANY(${userIds}::text[])
+      ORDER BY "id"
+      FOR SHARE
+    `;
+    await recheckOperator?.(tx);
     // Locks the Workspace row against a second registration.
     await tx.$executeRaw`SELECT id FROM ${sharedTable("workspace")} WHERE id = ${input.workspaceId}::uuid FOR UPDATE`;
     const workspace = await tx.workspace.findUniqueOrThrow({
@@ -367,17 +381,18 @@ export async function registerMailbox(
     });
     if (count >= MAILBOXES_PER_WORKSPACE)
       refuse("The Workspace is at its Mailbox cap");
-    // Held until commit: an exit's Member delete waits, and its trigger then
-    // removes the roster row this inserts (spec T7).
+    // Held too: an exit's Member delete waits, and its trigger then removes
+    // the roster row this inserts (spec T7).
     const members = await tx.$queryRaw<{ id: string }[]>`
-      SELECT m."id" FROM ${sharedTable("member")} m
-      JOIN ${sharedTable("user")} u ON u."id" = m."userId"
-      WHERE m."userId" = ${input.memberUserId}
-        AND m."organizationId" = ${workspace.organizationId ?? ""}
-        AND u."emailVerified" = true
-      FOR SHARE OF m
+      SELECT "id" FROM ${sharedTable("member")}
+      WHERE "userId" = ${input.memberUserId}
+        AND "organizationId" = ${workspace.organizationId ?? ""}
+      FOR SHARE
     `;
-    if (members.length === 0)
+    const isVerified = users.some(
+      ({ id, emailVerified }) => id === input.memberUserId && emailVerified,
+    );
+    if (!isVerified || members.length === 0)
       refuse(
         "The first roster member is no longer a verified member of the Organization",
       );
@@ -401,7 +416,7 @@ export async function registerMailbox(
       select: { id: true },
     });
     return mailbox.id;
-  });
+  }, "The write kept colliding with another change. Try again.");
   const mailboxId = await write.catch((error: unknown) => {
     // Another operator connected the inbox or address since the plan.
     if (isPrismaUniqueViolation(error))

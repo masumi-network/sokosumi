@@ -6,7 +6,7 @@ import { ok } from "@/helpers/response";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { adminMailboxInboxListSchema } from "@/schemas/mailbox.schema";
 import { listConnectableInboxes } from "@/services/mailbox-register.service";
-import { refusalAs422, requireMailboxOperator } from "../context";
+import { refusalAs422 } from "../context";
 
 const route = createRoute({
   method: "get",
@@ -14,7 +14,7 @@ const route = createRoute({
   operationId: "listAdminMailboxInboxes",
   tags: ["Admin"],
   description:
-    "Resend inboxes on the Mailbox domain that no Mailbox uses yet, without Cuso's. Requires an interactive admin session that is not impersonating; 404 while the Mailbox gate is closed. Waits on Resend.",
+    "Resend inboxes on the Mailbox domain that no Mailbox uses yet, without Cuso's. Requires an interactive admin session that is not impersonating, read live; 404 while the Mailbox gate is closed or does not cover the admin. Waits on Resend.",
   responses: {
     200: jsonSuccessResponse(adminMailboxInboxListSchema, "Inboxes"),
     401: jsonErrorResponse("Unauthorized"),
@@ -26,7 +26,6 @@ const route = createRoute({
 
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
-    requireMailboxOperator(c);
     const inboxes = await refusalAs422(() => listConnectableInboxes(getEnv()));
     return ok(c, adminMailboxInboxListSchema.parse(inboxes));
   });

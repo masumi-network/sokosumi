@@ -8,18 +8,36 @@
 import "@hono/zod-openapi";
 
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import prisma from "@/lib/db/prisma";
 import {
   type Credential,
   createAdminCredentials,
 } from "@/test-fixtures/admin-credentials";
-import { createCoreApp, ORIGIN } from "@/test-fixtures/core-session";
+import {
+  browserCookies,
+  createCoreApp,
+  createPasswordUser,
+  ORIGIN,
+  signIn,
+} from "@/test-fixtures/core-session";
+import { recheckOperator } from "./context";
 
 const suffix = randomUUID();
 const INBOX_ID = `inbox-${suffix}`;
 const ADDRESS = `sales-${suffix}@cmo.test`;
+
+/** Runs while a request waits on Resend. */
+const resend = vi.hoisted(() => ({ onThreads: async () => {} }));
 
 vi.mock("@/config/env", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/config/env")>();
@@ -44,7 +62,10 @@ vi.mock("@/clients/email.client", async (importOriginal) => ({
     receiving_address: null,
   }),
   getInboxAgent: async () => ({ instructions: null, tone: null, actions: [] }),
-  listInboxThreads: async () => ({ data: [{ id: "t" }], has_more: false }),
+  listInboxThreads: async () => {
+    await resend.onThreads();
+    return { data: [{ id: "t" }], has_more: false };
+  },
 }));
 vi.mock("@/lib/mailbox/limits", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/mailbox/limits")>()),
@@ -108,7 +129,14 @@ describe.skipIf(!enabled)("connecting an inbox", () => {
       }),
     });
   }
-  const confirmed = { address: ADDRESS, hasHistory: true };
+  async function confirm(credential: Credential): Promise<string> {
+    const response = await post(credential, "/check");
+    expect(response.status).toBe(200);
+    const { data } = (await response.json()) as {
+      data: { confirmation: string };
+    };
+    return data.confirmation;
+  }
   const rows = () => prisma.mailbox.count({ where: { address: ADDRESS } });
 
   beforeAll(async () => {
@@ -135,10 +163,114 @@ describe.skipIf(!enabled)("connecting an inbox", () => {
     await prisma.$disconnect();
   });
 
+  /** Another admin in a browser that also keeps the 300 s session cache. */
+  async function cachedAdmin() {
+    const admin = await createPasswordUser("Cached admin", "admin");
+    onTestFinished(async () => {
+      await prisma.user.deleteMany({ where: { id: admin.id } });
+    });
+    const cookie = await signIn(app, admin.email, browserCookies);
+    expect(cookie).toContain("session_data=");
+    return { id: admin.id, cookie };
+  }
+
+  /** Everything that ends an admin's right, each on its own. */
+  const revocations: [string, number, (userId: string) => Promise<unknown>][] =
+    [
+      [
+        "the session is revoked",
+        401,
+        (userId) => prisma.session.deleteMany({ where: { userId } }),
+      ],
+      [
+        "the admin role is gone",
+        403,
+        (id) => prisma.user.update({ where: { id }, data: { role: "user" } }),
+      ],
+      [
+        "the email is unverified",
+        404,
+        (id) =>
+          prisma.user.update({ where: { id }, data: { emailVerified: false } }),
+      ],
+      [
+        "the email left the allowlist",
+        404,
+        (id) =>
+          prisma.user.update({
+            where: { id },
+            data: { email: `${id}@other.test` },
+          }),
+      ],
+    ];
+
+  it.each(revocations)(
+    "refuses a cached admin session at once when %s",
+    async (_case, status, revoke) => {
+      const { id, cookie } = await cachedAdmin();
+      const confirmation = await confirm({ cookie });
+      await revoke(id);
+      // The cache still answers for the old session on another admin route.
+      const elsewhere = await app.request(
+        `${ORIGIN}/v1/admin/search/users?query=nobody`,
+        { headers: { origin: ORIGIN, cookie } },
+      );
+      expect(elsewhere.status).toBe(200);
+      for (const path of ["/check", ""])
+        expect((await post({ cookie }, path, { confirmation })).status).toBe(
+          status,
+        );
+      expect(await rows()).toBe(0);
+    },
+  );
+
+  it.each(revocations)(
+    "writes nothing when %s while Resend answers",
+    async (_case, status, revoke) => {
+      const { id, cookie } = await cachedAdmin();
+      const confirmation = await confirm({ cookie });
+      resend.onThreads = async () => {
+        await revoke(id);
+      };
+      onTestFinished(() => {
+        resend.onThreads = async () => {};
+      });
+      expect((await post({ cookie }, "", { confirmation })).status).toBe(
+        status,
+      );
+      expect(await rows()).toBe(0);
+    },
+  );
+
+  it("holds the admin's session until the write commits", async () => {
+    const { id } = await cachedAdmin();
+    const session = await prisma.session.findFirstOrThrow({
+      where: { userId: id },
+    });
+    const recheck = recheckOperator({
+      actor: "user",
+      userId: id,
+      sessionId: session.id,
+      organizationId: null,
+      role: "admin",
+      authenticationMethod: "session",
+    });
+    await prisma.$transaction(async (tx) => {
+      await recheck(tx);
+      await expect(
+        prisma.$transaction(async (other) => {
+          await other.$executeRaw`SET LOCAL lock_timeout = '200ms'`;
+          await other.session.deleteMany({ where: { userId: id } });
+        }),
+      ).rejects.toThrow(/lock timeout/);
+    });
+  });
+
   it("refuses every credential but an admin's own session", async () => {
+    const confirmation = await confirm({ cookie: credentials.adminCookie });
     for (const [holder, credential] of Object.entries(credentials.refused)) {
       for (const path of ["/check", ""]) {
-        const response = await post(credential, path, { confirmed });
+        const response = await post(credential, path, { confirmation });
         expect([401, 403], `${holder} ${path}`).toContain(response.status);
       }
     }
@@ -158,13 +290,20 @@ describe.skipIf(!enabled)("connecting an inbox", () => {
     const check = await post(admin, "/check");
     expect(check.status).toBe(200);
     expect(await check.json()).toMatchObject({
-      data: { ...confirmed, isReserved: false, memberName: "Plain user" },
+      data: {
+        address: ADDRESS,
+        hasHistory: true,
+        isReserved: false,
+        memberName: "Plain user",
+        memberCanOpen: true,
+      },
     });
+    const confirmation = await confirm(admin);
     expect(await rows()).toBe(0);
 
     const both = await Promise.all([
-      post(admin, "", { confirmed }),
-      post(admin, "", { confirmed }),
+      post(admin, "", { confirmation }),
+      post(admin, "", { confirmation }),
     ]);
     expect(both.map(({ status }) => status).toSorted()).toEqual([201, 422]);
     expect(

@@ -176,9 +176,10 @@ export const adminMailboxCheckBodySchema = z
 
 export const adminMailboxConnectBodySchema = adminMailboxCheckBodySchema
   .extend({
-    confirmed: z
-      .object({ address: z.string().min(1), hasHistory: z.boolean() })
-      .describe("What the admin confirmed, as the check answered it."),
+    confirmation: z
+      .string()
+      .min(1)
+      .describe("From the check of the same fields, at most ten minutes ago."),
   })
   .openapi("AdminMailboxConnectBody");
 
@@ -194,6 +195,12 @@ export const adminMailboxCheckSchema = z
       .boolean()
       .describe("The inbox already holds mail, which the Mailbox will show."),
     isReserved: z.boolean(),
+    memberCanOpen: z
+      .boolean()
+      .describe("False while Mailboxes are not switched on for the member."),
+    confirmation: z
+      .string()
+      .describe("Connects exactly what this check found."),
   })
   .openapi("AdminMailboxCheck");
 

@@ -114,7 +114,7 @@ beforeEach(() => {
     organizationId: "org-1",
   });
   mocks.tx.mailbox.count.mockResolvedValue(0);
-  mocks.tx.$queryRaw.mockResolvedValue([{ id: "m-1" }]);
+  mocks.tx.$queryRaw.mockResolvedValue([{ id: "user-1", emailVerified: true }]);
   mocks.tx.mailbox.create.mockResolvedValue({ id: "mailbox-1" });
 });
 
@@ -505,9 +505,26 @@ describe("registerMailbox", () => {
     await expect(registerMailbox(plan, ENV)).rejects.toThrow(
       /no longer a verified member/,
     );
-    const lock = mocks.tx.$queryRaw.mock.calls[0]?.[0].join("?");
-    expect(lock).toContain('"emailVerified" = true');
-    expect(lock).toContain("FOR SHARE");
+    mocks.tx.$queryRaw.mockResolvedValue([
+      { id: "user-1", emailVerified: false },
+    ]);
+    await expect(registerMailbox(plan, ENV)).rejects.toThrow(
+      /no longer a verified member/,
+    );
+    expect(mocks.tx.mailbox.create).not.toHaveBeenCalled();
+  });
+
+  it("locks the people first, then asks whether the operator may still write", async () => {
+    const plan = await planMailboxRegistration(input, ENV);
+    const recheck = vi.fn().mockRejectedValue(new Error("revoked"));
+    await expect(registerMailbox(plan, ENV, recheck)).rejects.toThrow(
+      "revoked",
+    );
+    expect(recheck).toHaveBeenCalledWith(mocks.tx);
+    const [sql, , ids] = mocks.tx.$queryRaw.mock.calls[0] ?? [];
+    expect(sql.join("?")).toMatch(/ORDER BY "id"\s+FOR SHARE/);
+    expect(ids).toEqual(["user-1", "operator-1"]);
+    expect(mocks.tx.$queryRaw).toHaveBeenCalledOnce();
     expect(mocks.tx.mailbox.create).not.toHaveBeenCalled();
   });
 

@@ -8,8 +8,13 @@ import { MailboxRegistrationRefused } from "@/services/mailbox-register.service"
 import mailboxesRouter from "./index";
 
 const mocks = vi.hoisted(() => ({
-  env: {} as { MAILBOX_ALLOWLIST: string[]; MAILBOX_DOMAIN?: string },
+  env: {} as {
+    BETTER_AUTH_SECRET: string;
+    MAILBOX_ALLOWLIST: string[];
+    MAILBOX_DOMAIN?: string;
+  },
   auth: {} as unknown,
+  sessionFindFirst: vi.fn(),
   workspaceFindUnique: vi.fn(),
   list: vi.fn(),
   plan: vi.fn(),
@@ -29,7 +34,10 @@ vi.mock("@/middleware/auth", async (importOriginal) => ({
 }));
 vi.mock("@/config/env", () => ({ getEnv: () => mocks.env }));
 vi.mock("@/lib/db/prisma", () => ({
-  default: { workspace: { findUnique: mocks.workspaceFindUnique } },
+  default: {
+    session: { findFirst: mocks.sessionFindFirst },
+    workspace: { findUnique: mocks.workspaceFindUnique },
+  },
 }));
 vi.mock("@/services/mailbox-register.service", async (importOriginal) => ({
   MailboxRegistrationRefused: (
@@ -47,7 +55,16 @@ const ADMIN = {
   organizationId: null,
   role: "admin",
   authenticationMethod: "session",
+  sessionId: "session-1",
 } as AuthenticationContext;
+/** The admin's row, as the database holds it now. */
+const LIVE_ADMIN = {
+  role: "admin",
+  email: "staff@example.com",
+  emailVerified: true,
+  banned: false,
+  banExpires: null,
+};
 const BODY = {
   inboxId: "inbox-a",
   organizationId: "org-1",
@@ -65,11 +82,16 @@ const PLAN = {
   hasHistory: false,
   isReserved: false,
 };
-const CONFIRMED = { address: PLAN.address, hasHistory: false };
 
 const app = new OpenAPIHonoWithAuth();
 app.onError(errorHandler);
 app.route("/", mailboxesRouter);
+
+const ENV = {
+  BETTER_AUTH_SECRET: "test-secret",
+  MAILBOX_ALLOWLIST: ["@example.com"],
+  MAILBOX_DOMAIN: "cmo.test",
+};
 
 function post(path: string, body: unknown) {
   return app.request(path, {
@@ -79,15 +101,33 @@ function post(path: string, body: unknown) {
   });
 }
 
-/** Every route once, with a body it accepts. */
+/** The plan as the service answers it: with the input it was made for. */
+function planFor(input: object) {
+  return { input, ...PLAN };
+}
+
+/** Checks the body and answers the confirmation to connect it with. */
+async function check(body: object = BODY): Promise<string> {
+  const response = await post("/check", body);
+  expect(response.status).toBe(200);
+  const { data } = (await response.json()) as {
+    data: { confirmation: string };
+  };
+  return data.confirmation;
+}
+
+/** Every route once, with a body it accepts or, for the writes, with none. */
 async function statuses() {
   const responses = [
     await app.request("/inboxes"),
     await post("/check", BODY),
-    await post("/", { ...BODY, confirmed: CONFIRMED }),
+    await post("/", { ...BODY, confirmation: "x" }),
+    await post("/check", {}),
+    await post("/", {}),
   ];
   return responses.map(({ status }) => status);
 }
+const everyRoute = (status: number) => Array(5).fill(status);
 
 function expectNothingRan() {
   for (const mock of [mocks.list, mocks.plan, mocks.register])
@@ -96,14 +136,12 @@ function expectNothingRan() {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.env = {
-    MAILBOX_ALLOWLIST: ["@example.com"],
-    MAILBOX_DOMAIN: "cmo.test",
-  };
+  mocks.env = ENV;
   mocks.auth = ADMIN;
+  mocks.sessionFindFirst.mockResolvedValue({ user: LIVE_ADMIN });
   mocks.workspaceFindUnique.mockResolvedValue({ id: "ws-1" });
   mocks.list.mockResolvedValue([]);
-  mocks.plan.mockResolvedValue(PLAN);
+  mocks.plan.mockImplementation(async (input) => planFor(input));
   mocks.register.mockResolvedValue({ mailboxId: MAILBOX_ID });
 });
 
@@ -115,24 +153,58 @@ describe("admin Mailbox routes", () => {
     ["an impersonated admin session", { impersonatedBy: "admin-2" }],
   ])("refuse %s", async (_case, fields) => {
     mocks.auth = { ...ADMIN, ...fields };
-    expect(await statuses()).toEqual([403, 403, 403]);
+    expect(await statuses()).toEqual(everyRoute(403));
     expectNothingRan();
   });
 
   it.each([
-    ["no domain", { MAILBOX_ALLOWLIST: ["@example.com"] }],
-    ["an empty allowlist", { MAILBOX_ALLOWLIST: [], MAILBOX_DOMAIN: "x.test" }],
-  ])("answer 404 with %s", async (_case, env) => {
-    mocks.env = env;
-    expect(await statuses()).toEqual([404, 404, 404]);
+    ["no domain", { MAILBOX_DOMAIN: undefined }],
+    ["an empty allowlist", { MAILBOX_ALLOWLIST: [] }],
+  ])("answer 404 with %s, whatever the body", async (_case, fields) => {
+    mocks.env = { ...ENV, ...fields };
+    expect(await statuses()).toEqual(everyRoute(404));
     expectNothingRan();
+  });
+
+  it.each([
+    ["the session is gone", null, 401],
+    ["the admin is banned", { banned: true }, 401],
+    ["the admin role is gone", { role: "user" }, 403],
+    ["the email is unverified", { emailVerified: false }, 404],
+    ["the email left the allowlist", { email: "staff@other.test" }, 404],
+  ])("refuse a cached admin session once %s", async (_case, fields, status) => {
+    mocks.sessionFindFirst.mockResolvedValue(
+      fields && { user: { ...LIVE_ADMIN, ...fields } },
+    );
+    expect(await statuses()).toEqual(everyRoute(status));
+    expectNothingRan();
+  });
+
+  it("read this session only while it is live, the admin's and no impersonation", async () => {
+    await check();
+    expect(mocks.sessionFindFirst.mock.calls[0]?.[0].where).toEqual({
+      id: "session-1",
+      userId: "admin-1",
+      impersonatedBy: null,
+      expiresAt: { gt: expect.any(Date) },
+    });
+  });
+
+  it("refuse a session without an id, which would match any row", async () => {
+    mocks.auth = { ...ADMIN, sessionId: undefined };
+    expect(await statuses()).toEqual(everyRoute(401));
+    expect(mocks.sessionFindFirst).not.toHaveBeenCalled();
   });
 
   it("check answers the plan and writes nothing", async () => {
     const response = await post("/check", BODY);
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
-    expect(((await response.json()) as { data: unknown }).data).toEqual(PLAN);
+    expect(((await response.json()) as { data: unknown }).data).toEqual({
+      ...PLAN,
+      memberCanOpen: true,
+      confirmation: expect.any(String),
+    });
     expect(mocks.plan.mock.calls[0]?.[0]).toEqual({
       inboxId: "inbox-a",
       workspaceId: "ws-1",
@@ -144,6 +216,16 @@ describe("admin Mailbox routes", () => {
       operatorUserId: "admin-1",
     });
     expect(mocks.register).not.toHaveBeenCalled();
+  });
+
+  it("says when the first member is not covered, without the allowlist", async () => {
+    mocks.plan.mockImplementation(async (input) => ({
+      ...planFor(input),
+      memberEmail: "ada@other.test",
+    }));
+    const text = await (await post("/check", BODY)).text();
+    expect(JSON.parse(text).data.memberCanOpen).toBe(false);
+    expect(text).not.toContain("@example.com");
   });
 
   it("answers a refusal as 422 with its message and kind", async () => {
@@ -159,29 +241,94 @@ describe("admin Mailbox routes", () => {
   });
 
   it.each([
-    ["address", { ...CONFIRMED, address: "other@cmo.test" }],
-    ["earlier mail", { ...CONFIRMED, hasHistory: true }],
-  ])(
-    "connects nothing when the confirmed %s differs",
-    async (_case, confirmed) => {
-      const response = await post("/", { ...BODY, confirmed });
-      expect(response.status).toBe(422);
+    ["inbox", { inboxId: "inbox-b" }],
+    ["organization", { organizationId: "org-2" }],
+    ["first member", { memberUserId: "user-2" }],
+    ["access", { memberAccess: "read" }],
+    ["reason", { reason: "Other" }],
+    ["reserved reason", { allowReserved: "Other" }],
+    ["history reason", { historyAuthorized: "Other" }],
+  ])("connects nothing when the %s was not checked", async (_case, fields) => {
+    const confirmation = await check();
+    mocks.workspaceFindUnique.mockImplementation(
+      async ({ where }: { where: { organizationId: string } }) => ({
+        id: where.organizationId === "org-1" ? "ws-1" : "ws-2",
+      }),
+    );
+    const response = await post("/", { ...BODY, ...fields, confirmation });
+    expect(response.status).toBe(422);
+    expect(mocks.register).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["address", { address: "other@cmo.test" }],
+    ["display name", { displayName: "Other" }],
+    ["earlier mail", { hasHistory: true }],
+    ["first member's email", { memberEmail: "eve@example.com" }],
+  ])("connects nothing when the %s changed", async (_case, fields) => {
+    const confirmation = await check();
+    mocks.plan.mockImplementation(async (input) => ({
+      ...planFor(input),
+      ...fields,
+    }));
+    const response = await post("/", { ...BODY, confirmation });
+    expect(response.status).toBe(422);
+    expect(mocks.register).not.toHaveBeenCalled();
+  });
+
+  it("connects nothing with a forged, expired or another admin's confirmation", async () => {
+    const confirmation = await check();
+    const [payload, signature] = confirmation.split(".");
+    const forged = Buffer.from(
+      Buffer.from(payload ?? "", "base64url")
+        .toString()
+        .replace("Pilot", "Other"),
+    ).toString("base64url");
+    const refused = async (body: object) => {
+      expect((await post("/", body)).status).toBe(422);
       expect(mocks.register).not.toHaveBeenCalled();
-    },
-  );
+    };
+    await refused({
+      ...BODY,
+      reason: "Other",
+      confirmation: `${forged}.${signature}`,
+    });
+
+    mocks.auth = { ...ADMIN, userId: "admin-2" };
+    await refused({ ...BODY, confirmation });
+    mocks.auth = ADMIN;
+
+    vi.useFakeTimers({ now: Date.now() + 11 * 60_000, toFake: ["Date"] });
+    try {
+      await refused({ ...BODY, confirmation });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it.each([
     ["no confirmation", {}],
-    ["a blank reason", { reason: "  ", confirmed: CONFIRMED }],
-    ["an inbox id with a path", { inboxId: "a/b", confirmed: CONFIRMED }],
+    ["a blank reason", { reason: "  ", confirmation: "x" }],
+    ["an inbox id with a path", { inboxId: "a/b", confirmation: "x" }],
   ])("refuses %s", async (_case, fields) => {
     expect((await post("/", { ...BODY, ...fields })).status).toBe(422);
     expectNothingRan();
   });
 
-  it("connects a confirmed plan", async () => {
-    const response = await post("/", { ...BODY, confirmed: CONFIRMED });
+  it("connects what was checked and checks the admin again in the write", async () => {
+    const response = await post("/", { ...BODY, confirmation: await check() });
     expect(response.status).toBe(201);
-    expect(mocks.register).toHaveBeenCalledWith(PLAN, mocks.env);
+    expect(mocks.register).toHaveBeenCalledWith(
+      expect.objectContaining(PLAN),
+      mocks.env,
+      expect.any(Function),
+    );
+    const tx = {
+      $executeRaw: vi.fn(),
+      session: { findFirst: vi.fn().mockResolvedValue(null) },
+    };
+    await expect(mocks.register.mock.calls[0]?.[2](tx)).rejects.toMatchObject({
+      status: 401,
+    });
   });
 });
