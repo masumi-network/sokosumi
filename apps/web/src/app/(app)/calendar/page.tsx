@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
+import { CalendarUrlAdapter } from "@/app/calendar/components/calendar-url-adapter";
 import { WorkspaceCalendar } from "@/app/calendar/components/workspace-calendar";
 import { SocialCalendarPreviewProvider } from "@/app/social/components/social-calendar-preview";
 import {
@@ -56,23 +57,25 @@ export default async function CalendarPage({
     <CreateTaskModalProvider>
       <RefreshPrefetchedPage />
       <SocialCalendarPreviewProvider>
-        <WorkspaceCalendar
-          calendarKey={page.calendarKey}
-          canViewAs={page.canViewAs}
-          connections={page.connections}
-          currentUserId={page.currentUserId}
-          initialDate={page.initialDate}
-          items={page.items}
-          latestDate={page.latestDate}
-          freeTimeRange={page.freeTimeRange}
-          missingCalendars={page.missingCalendars}
-          newsletterEnabled={page.newsletterEnabled}
-          people={page.people}
-          prefs={prefs}
-          renderedTimezone={page.renderedTimezone}
-          todayKey={page.todayKey}
-          workspaceId={page.workspaceId}
-        />
+        <CalendarUrlAdapter>
+          <WorkspaceCalendar
+            calendarKey={page.calendarKey}
+            canViewAs={page.canViewAs}
+            connections={page.connections}
+            currentUserId={page.currentUserId}
+            initialDate={page.initialDate}
+            items={page.items}
+            latestDate={page.latestDate}
+            freeTimeRange={page.freeTimeRange}
+            missingCalendars={page.missingCalendars}
+            newsletterEnabled={page.newsletterEnabled}
+            people={page.people}
+            prefs={prefs}
+            renderedTimezone={page.renderedTimezone}
+            todayKey={page.todayKey}
+            workspaceId={page.workspaceId}
+          />
+        </CalendarUrlAdapter>
       </SocialCalendarPreviewProvider>
       {/* A Calendar slot opens the ordinary create form with the slot's time as
           its Run at; the Task is created like any other (ADR 0041). */}

@@ -11,7 +11,6 @@ import { useAbly } from "ably/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { z } from "zod";
-import { useCalendarRefresh } from "@/hooks/use-calendar-refresh";
 import { recordAblyConnectionState } from "@/lib/ably/ably-connection-health-store";
 import { authorizeAbly } from "@/lib/ably/authorize.client";
 import { getRealtimeChannelEnvironment } from "@/lib/ably/realtime-channel-environment";
@@ -109,7 +108,6 @@ export function useCalendarRealtime({
 }: UseCalendarRealtimeOptions): void {
   const ably = useAbly();
   const router = useRouter();
-  const refreshCalendar = useCalendarRefresh();
   const notifyAccessRevoked = useEffectEvent(() => {
     onAccessRevoked?.();
   });
@@ -198,7 +196,7 @@ export function useCalendarRealtime({
       if (!refreshTimeout) {
         refreshTimeout = setTimeout(() => {
           refreshTimeout = undefined;
-          refreshCalendar();
+          router.refresh();
         }, CALENDAR_REFRESH_COALESCE_MS);
       }
     }
@@ -327,7 +325,7 @@ export function useCalendarRealtime({
       }
       if (resync || lifecycle.needsResync) {
         lifecycle.needsResync = false;
-        refreshCalendar();
+        router.refresh();
       }
     }
 
@@ -431,5 +429,5 @@ export function useCalendarRealtime({
         safeDetachChannel(controlChannel);
       }
     };
-  }, [ably, currentUserId, refreshCalendar, router, workspaceId]);
+  }, [ably, currentUserId, router, workspaceId]);
 }

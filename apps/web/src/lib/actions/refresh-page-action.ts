@@ -1,6 +1,6 @@
 "use server";
 
-import { refresh, revalidatePath } from "next/cache";
+import { refresh } from "next/cache";
 import { headers } from "next/headers";
 
 import { hasSessionCookie } from "@/lib/auth/session-cookie";
@@ -20,18 +20,5 @@ import { hasSessionCookie } from "@/lib/auth/session-cookie";
 export async function refreshPage(): Promise<boolean> {
   if (!hasSessionCookie(await headers())) return false;
   refresh();
-  return true;
-}
-
-/**
- * Renders the open calendar again and drops the pages prefetched for it, like
- * `router.refresh()`. The server renders the address shown, so it also works
- * after a shallow URL write (zone, picked day), where `router.refresh()`
- * reloads the document in Next 16.5. Next queues an action behind a pending
- * navigation, so a refresh never cancels one.
- */
-export async function refreshCalendarPage(): Promise<boolean> {
-  if (!hasSessionCookie(await headers())) return false;
-  revalidatePath("/calendar");
   return true;
 }

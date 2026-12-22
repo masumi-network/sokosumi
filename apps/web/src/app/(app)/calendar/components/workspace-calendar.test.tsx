@@ -54,10 +54,6 @@ vi.mock("next-intl", async () => {
       ),
   };
 });
-vi.mock("@/hooks/use-calendar-refresh", () => ({
-  useCalendarRefresh: () => refreshMock,
-}));
-
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: refreshMock }),
 }));

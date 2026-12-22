@@ -65,10 +65,6 @@ vi.mock("ably/react", () => ({
   useAbly: () => ablyState.client,
 }));
 
-vi.mock("@/hooks/use-calendar-refresh", () => ({
-  useCalendarRefresh: () => refreshMock,
-}));
-
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: refreshMock, replace: replaceMock }),
 }));
