@@ -99,7 +99,8 @@ describe("claude-creative-review", () => {
     expect(rubric).toContain("ai_tell (p0)");
     expect(rubric).toContain("false_picture (p0)");
     expect(rubric).toContain("- Boards up to 16 layers");
-    expect(rubric).not.toMatch(/golden hour, twilight|scroll-stopping/);
+    expect(rubric).toContain("A rich generated scene is fine");
+    expect(rubric).not.toMatch(/golden hour, twilight/);
     expect(content[1].text).toContain("Your own material");
     expect(content[2].data).toEqual(Buffer.from("sheet"));
     expect(content[4].data).toEqual(Buffer.from("render"));

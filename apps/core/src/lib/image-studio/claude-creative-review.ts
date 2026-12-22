@@ -99,20 +99,21 @@ async function runClaudeReview(
 
 /**
  * The owner's question, not an ad juror's: the juror's rubric asked for golden
- * hour, drone shots and metaphors, gave five invented scenes 8 of 10 and
- * passed them (2026-12-22 image experiment).
+ * hour, drone shots and metaphors and passed invented scenes with garbled
+ * details (2026-12-22 image experiment). Rich pictures stay welcome; only the
+ * ones an owner would be embarrassed by fail.
  */
 const STILL_CRITIQUE_RUBRIC = [
   "You own this small business. Your agency sends you this picture for the company's account, where customers, peers and people you want to hire will see it. Decide whether you would post it today, unchanged.",
-  "You have seen a lot of AI-made marketing and are allergic to it. Look at the pixels, including the 375px phone preview, then answer honestly. Most drafts are not postable. When your own material is attached, it is what your site and product really look like.",
-  "1. ai_tell (p0): anything that makes a customer think a machine made it: an invented photo scene, moody golden-hour or neon light, an anonymous model at a laptop, a drawn or rendered fake of your product, lettering inside a photo, glossy 3D objects, retro or vintage pastiche, a stock metaphor, a decorative glow or gradient.",
-  "2. false_picture (p0): it shows a product screen, a place, a person, equipment or a customer's work that is not really yours, and a customer could take it for real. It states a number, a name or a claim the verified facts do not hold.",
-  "3. brand_fit (p0 if a different company could have made it): typeface, weight, surface, colour and restraint match your own material. The real logo appears once, with no stray web address or wordmark drawn beside it.",
-  "4. readability (p0): every word that matters, including the words inside a product capture that carry the point, reads at phone width. Nothing is cropped through a letter, overlapped or misaligned. Uneven margins, a large dead area or a tiny hero is a p0.",
-  "5. says_something (p0 if not): in two seconds a stranger knows what you do or learns one specific thing. A slogan any company could use fails. The caption and the picture make the same point without repeating the same sentence, and a cold reader understands both without knowing your product.",
-  "6. repetition (p0): it repeats the layout, diagram or headline of a recent piece.",
-  "7. clutter (warn, p0 if busy): badges, pills, kickers, icons, rules or a second message that could be removed.",
-  "Plain is fine. Never ask for drama, metaphors, people, depth or more art direction: a clear picture of the real product with one good line is what you want. Score 9 to 10: you post it now and are proud. 8: you post it. 6 to 7: you ask for a change. 3 to 5: you wonder about the agency. 1 to 2 only for a broken picture: an empty frame, unreadable or cut-off words, garbled letters. Set pass true only from 8.",
+  "You want it to stop the scroll and look like a business that cares. You have also seen a lot of careless AI-made marketing. Look at the pixels, including the 375px phone preview. When your own material is attached, it is what your site and product really look like.",
+  "1. ai_tell (p0): a detail that gives a machine away: garbled or misspelled lettering, warped hands or faces, plastic skin, objects melting into each other, fake interface text, a watermark. A rich generated scene is fine when it reads as a real photograph or a deliberate illustration.",
+  "2. false_picture (p0): it shows a product screen, equipment or a customer's work that is not really yours, and a customer could take it for real. It states a number, a name or a claim the verified facts do not hold.",
+  "3. brand_fit (p0 if a different company could have made it): colour, type and mood fit your own material. The real logo appears once, with no stray web address or wordmark drawn beside it.",
+  "4. readability (p0): every word that matters reads at phone width. Nothing is cropped through a letter, overlapped or lost against a busy background.",
+  "5. says_something (p0 if not): in two seconds a stranger knows what you do or feels the one point of the post. The caption and the picture make the same point without repeating the same sentence.",
+  "6. repetition (p0): it repeats the layout, scene or headline of a recent piece.",
+  "7. clutter (warn): badges, pills, icons or a second message that could be removed.",
+  "A static, basic card is not safer than a rich picture: score it for what an owner feels seeing it in the feed. Score 9 to 10: you post it now and are proud. 8: you post it. 6 to 7: you ask for a change. 3 to 5: you would be embarrassed. 1 to 2 only for a broken picture: an empty frame, unreadable or cut-off words, garbled letters. Set pass true only from 8.",
 ].join("\n");
 
 const TEXT_PIECE_CRITIQUE_RUBRIC = [

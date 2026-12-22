@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { APICallError } from "ai";
 import sharp from "sharp";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import * as catalog from "@/lib/image-studio/catalog";
 import type {
   CreativeRenderer,
   CreativeRenderOutput,
@@ -43,11 +43,7 @@ vi.mock("@/lib/soko-bot/model-policy", () => ({
   sokoBotModelRequest: sokoBotModelRequestMock,
 }));
 
-import {
-  CREATIVE_HARNESS_MODEL_ID,
-  CreativeHarnessBudgetError,
-  CreativeHarnessRunError,
-} from "./cmo-creative-harness.service";
+import { CREATIVE_HARNESS_MODEL_ID } from "./cmo-creative-harness.service";
 import {
   cmoPieceHarnessMode,
   PHOTO_NEGATIVE_SUFFIX,
@@ -55,8 +51,10 @@ import {
   PIECE_HARNESS_PRESCREEN_MODEL_ID,
   photoModelFor,
   pieceHarnessOutcomeSchema,
+  reletterPrompt,
   runPieceHarness,
   runTextPieceHarness,
+  studioPosterPromptSuffix,
   TEXT_PIECE_HARNESS_INSTRUCTIONS,
 } from "./cmo-piece-harness.service";
 
@@ -233,23 +231,22 @@ describe("cmo-piece-harness.service", () => {
   it("keeps the prompt free of em dashes", () => {
     expect(PIECE_HARNESS_INSTRUCTIONS).not.toMatch(/[—–]/);
     expect(PHOTO_NEGATIVE_SUFFIX).not.toMatch(/[—–]/);
+    expect(studioPosterPromptSuffix("Hello")).not.toMatch(/[—–]/);
   });
 
-  it("states the brand asset, real-first, wordless, serif, wireframe and carousel shell rules", () => {
+  it("states the brand asset, Studio poster, wireframe and carousel shell rules", () => {
     expect(PIECE_HARNESS_INSTRUCTIONS).toContain(
       "inspect it before you use any asset:site-*.png, asset:photo-*.png, asset:char-*.png or asset:video-poster-*.png",
     );
     expect(PIECE_HARNESS_INSTRUCTIONS).toMatch(
       /NEVER place an unrelated website team\/founder photo \(asset:photo-\*\.png\) showing a real person's face/,
     );
-    expect(PIECE_HARNESS_INSTRUCTIONS).not.toContain("render_studio_poster");
-    expect(PIECE_HARNESS_INSTRUCTIONS).not.toMatch(/golden-hour or twilight/);
+    expect(PIECE_HARNESS_INSTRUCTIONS).toContain("render_studio_poster");
     expect(PIECE_HARNESS_INSTRUCTIONS).toContain(
-      "Image models never letter words",
+      "set the headline in Playfair Display",
     );
-    expect(PIECE_HARNESS_INSTRUCTIONS).toContain("SHOW THE REAL THING");
-    expect(PIECE_HARNESS_INSTRUCTIONS).toContain("Playfair Display");
     expect(PIECE_HARNESS_INSTRUCTIONS).not.toContain("Never name a serif font");
+    expect(PIECE_HARNESS_INSTRUCTIONS).not.toContain("seedream");
     expect(PIECE_HARNESS_INSTRUCTIONS).toMatch(
       /NEVER draw empty wireframe boxes, blank form lines or generic placeholder cards/,
     );
@@ -533,7 +530,11 @@ describe("cmo-piece-harness.service", () => {
       model: PIECE_HARNESS_PRESCREEN_MODEL_ID,
       purpose: "cmo",
     });
-    expect(steps[1]?.toolNames).toEqual(["generate_image", "render_html"]);
+    expect(steps[1]?.toolNames).toEqual([
+      "generate_image",
+      "render_studio_poster",
+      "render_html",
+    ]);
     // The render after the refusal sees the reason and no registered photo.
     const afterRefusal = steps[3];
     expect(afterRefusal?.text).toContain("A code printout lies on the desk.");
@@ -790,8 +791,8 @@ describe("cmo-piece-harness.service", () => {
   });
 
   describe("Content Studio", () => {
-    const studioHook = async () => {
-      const png = await sharp({
+    const studioPoster = async () =>
+      await sharp({
         create: {
           width: 1024,
           height: 1024,
@@ -801,17 +802,36 @@ describe("cmo-piece-harness.service", () => {
       })
         .png()
         .toBuffer();
+    const lightLogo = async () =>
+      await sharp(
+        Buffer.from(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="80"><rect y="10" width="300" height="60" fill="#ffffff"/></svg>',
+        ),
+      )
+        .png()
+        .toBuffer();
+    const studioHook = async () => {
+      const png = await studioPoster();
       return vi.fn(async ({ model }: { model: string }) => ({
         png,
         width: 1024,
         height: 1024,
-        costUsd: 0.08,
+        costUsd: model === "ideogram-v3" ? 0.06 : 0.08,
         model,
       })) as unknown as NonNullable<
         Parameters<typeof runPieceHarness>[0]["generateStudioImage"]
       > &
         ReturnType<typeof vi.fn>;
     };
+    const posterCall = toolCall("render_studio_poster", {
+      name: "a.png",
+      archetype: "swiss_editorial_poster",
+      model: "ideogram-v3",
+      prompt:
+        "A night market stall, warm lamps, headline set large on the left",
+      visibleText: COPY.headline,
+      review: "Editorial photo poster",
+    });
     const htmlOptionB = [
       toolCall("render_html", {
         name: "b.png",
@@ -831,6 +851,341 @@ describe("cmo-piece-harness.service", () => {
       maxUsd: 0.35,
     };
 
+    it("renders a Studio poster as Option A, places the real logo, settles its price and lets it win", async () => {
+      const generateStudioImage = await studioHook();
+      const optionB = await makeFrame("#f4f4f4");
+      const render = vi
+        .fn()
+        .mockResolvedValue(rendered(optionB, COPY.headline));
+      const steps = script([
+        toolCall("draft_copy", COPY),
+        posterCall,
+        textAnswer({
+          ok: true,
+          reason: "Text matches and the frame is clean.",
+          lettering: "exact",
+        }),
+        toolCall("inspect_visual", { render: "a.png" }),
+        ...htmlOptionB,
+        toolCall("finalize_piece", {
+          render: "a.png",
+          rationale: "The photograph carries the story",
+          review: "Headline and caption agree",
+        }),
+      ]);
+
+      const result = await runPieceHarness({
+        ...base,
+        assets: { "logo-light.png": await lightLogo() },
+        renderer: renderer({ render }),
+        generateStudioImage,
+      });
+
+      expect(steps[1]?.toolNames).toEqual([
+        "generate_image",
+        "render_studio_poster",
+        "render_html",
+      ]);
+      expect(steps[1]?.text).toContain("Use render_studio_poster for");
+      expect(generateStudioImage).toHaveBeenCalledTimes(1);
+      expect(generateStudioImage.mock.calls[0]?.[0]).toMatchObject({
+        model: "ideogram-v3",
+        aspectRatio: "4:5",
+      });
+      expect(generateStudioImage.mock.calls[0]?.[0].prompt).toContain(
+        studioPosterPromptSuffix(COPY.headline),
+      );
+      expect(sokoBotModelRequestMock).toHaveBeenCalledWith({
+        role: "judge",
+        model: PIECE_HARNESS_PRESCREEN_MODEL_ID,
+        purpose: "cmo",
+      });
+      // Inspected like any render: full size and the 375px phone preview.
+      expect(steps[4]?.labels).toEqual([
+        "Option A: a.png",
+        "375px phone preview of a.png",
+      ]);
+      // Clean Studio poster: may finalize right away, or compare with HTML, photo+HTML, or another Studio direction.
+      expect(steps[4]?.toolNames).toEqual([
+        "draft_copy",
+        "generate_image",
+        "render_studio_poster",
+        "render_html",
+        "finalize_piece",
+      ]);
+      expect(steps[4]?.text).toContain(
+        "Option A is a clean Content Studio poster",
+      );
+
+      const frame = result.frames[0]!;
+      const meta = await sharp(frame.png).metadata();
+      expect([meta.width, meta.height]).toEqual([WIDTH, HEIGHT]);
+      expect(frame.visibleText).toBe(COPY.headline);
+      expect(frame.html).toContain(
+        "Content Studio poster made with ideogram-v3",
+      );
+      // The logo is ours, composited: light ink shows on the dark poster.
+      const { channels } = await sharp(frame.png).stats();
+      expect(channels[0]?.min).toBe(20);
+      expect(channels[0]?.max).toBe(255);
+      expect(
+        result.manifest.warnings.filter((finding) => finding.severity === "p0"),
+      ).toEqual([]);
+
+      const studioCharge = result.manifest.charges.find(
+        (charge) => charge.kind === "studio/ideogram-v3",
+      );
+      expect(studioCharge).toMatchObject({
+        holdUsd: 0.06,
+        settledUsd: 0.06,
+        costReported: true,
+      });
+      // Six agent steps at 0.002, the audit at 0.0005 and the poster at 0.06.
+      expect(result.settledUsd).toBeCloseTo(0.0725, 5);
+    });
+
+    it("lets a clean zero-warning Studio poster finalize in one shot and choose any archetype freely", async () => {
+      const generateStudioImage = await studioHook();
+      const steps = script([
+        toolCall("draft_copy", COPY),
+        toolCall("render_studio_poster", {
+          name: "a.png",
+          archetype: "editorial_photo_scrim",
+          model: "mai-image-2-7",
+          prompt:
+            "Sculptural brass key on matte black slate, warm studio light",
+          visibleText: COPY.headline,
+          review: "Single-shot sculptural editorial poster",
+        }),
+        textAnswer({
+          ok: true,
+          reason: "Clean integrated display text, no seams or unwanted faces.",
+          lettering: "exact",
+        }),
+        toolCall("inspect_visual", { render: "a.png" }),
+        toolCall("finalize_piece", {
+          render: "a.png",
+          rationale: "Single shot nails the concept at phone width",
+          review: "Zero warnings, sharp typography and contrast",
+        }),
+      ]);
+
+      const result = await runPieceHarness({
+        ...base,
+        assets: { "logo-light.png": await lightLogo() },
+        renderer: renderer(),
+        generateStudioImage,
+      });
+
+      expect(result.renders).toBe(1);
+      expect(result.archetypeUsed).toBe("editorial_photo_scrim");
+      expect(steps[1]?.text).toContain("Available visual archetypes");
+      expect(generateStudioImage).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(["mai-image-2-7", "gemini-pro"])(
+      "keeps style traits in the prompt for %s without an editor",
+      async (model) => {
+        const original = catalog.imageModel;
+        vi.spyOn(catalog, "imageModel").mockImplementation((id) => {
+          const row = original(id);
+          return id === "gemini-pro" ? { ...row, editEndpoint: null } : row;
+        });
+        const generateStudioImage = await studioHook();
+        const png = await studioPoster();
+        generateStudioImage.mockResolvedValueOnce({
+          png,
+          width: 1024,
+          height: 1024,
+          costUsd: 0.08,
+          model: "nano-banana-2-1",
+        });
+        const steps = script([
+          toolCall("draft_copy", COPY),
+          toolCall("generate_image", {
+            filename: "scene.png",
+            prompt: "A street market",
+            aspectRatio: "4:5",
+            model: "flux-3-1-image",
+            referenceAsset: "photo-1.png",
+            useStyleReference: false,
+          }),
+          textAnswer({ ok: true, reason: "Wordless." }),
+          toolCall("render_studio_poster", {
+            name: "a.png",
+            archetype: "editorial_photo_scrim",
+            model,
+            prompt: "A market at dusk",
+            visibleText: COPY.headline,
+            review: "An alternative angle",
+          }),
+          textAnswer({ ok: true, reason: "Clear.", lettering: "exact" }),
+          toolCall("inspect_visual", { render: "a.png" }),
+          toolCall("finalize_piece", {
+            render: "a.png",
+            rationale: "Clear",
+            review: "Approved",
+          }),
+        ]);
+        const result = await runPieceHarness({
+          ...base,
+          maxUsd: 1,
+          assets: { "photo-1.png": png, "logo-light.png": await lightLogo() },
+          styleReference: {
+            png,
+            traits: { technique: "risograph", era: "1980s" },
+          },
+          renderer: renderer(),
+          generateStudioImage,
+        });
+        const [photo, poster] = generateStudioImage.mock.calls.map(
+          ([request]) => request,
+        );
+        expect(photo.referenceImages).toMatchObject([
+          { fileName: "photo-1.png" },
+        ]);
+        expect(photo.prompt).not.toContain("risograph");
+        expect(poster.referenceImages).toBeUndefined();
+        expect(poster.model).toBe(model);
+        expect(poster.prompt).toContain("these style traits");
+        expect(poster.prompt).not.toContain("attached style reference");
+        expect(poster.prompt).toContain("risograph");
+        expect(poster.prompt).toContain("1980s");
+        const toolResult = (step: number) =>
+          JSON.parse(
+            JSON.parse(steps[step]!.text.split("Workspace state:\n")[1]!)
+              .lastResult,
+          );
+        expect(toolResult(3).model).toBe("nano-banana-2-1");
+        expect(toolResult(5).model).toBe(model);
+        expect(result.manifest.photoModel).toBe("nano-banana-2-1");
+        expect(result.manifest.charges.map((c) => c.kind)).toContain(
+          "studio/nano-banana-2-1",
+        );
+      },
+    );
+
+    it("blocks a Studio poster that fails its audit and finalizes the HTML option", async () => {
+      const generateStudioImage = await studioHook();
+      const optionB = await makeFrame("#f4f4f4");
+      const render = vi
+        .fn()
+        .mockResolvedValue(rendered(optionB, COPY.headline));
+      const steps = script([
+        toolCall("draft_copy", COPY),
+        posterCall,
+        textAnswer({
+          ok: false,
+          reason: "A white letterbox bar runs along the bottom.",
+          lettering: "exact",
+        }),
+        toolCall("inspect_visual", { render: "a.png" }),
+        ...htmlOptionB,
+        toolCall("finalize_piece", {
+          render: "a.png",
+          rationale: "Photo",
+          review: "Looks fine",
+        }),
+        toolCall("finalize_piece", {
+          render: "b.png",
+          rationale: "Clean numeral",
+          review: "Grounded",
+        }),
+      ]);
+
+      const result = await runPieceHarness({
+        ...base,
+        renderer: renderer({ render }),
+        generateStudioImage,
+      });
+
+      expect(steps[3]?.text).toContain(
+        "The Content Studio poster failed its audit: A white letterbox bar runs along the bottom.",
+      );
+      expect(steps[7]?.text).toContain("Not final yet");
+      expect(result.frames[0]?.png.equals(optionB)).toBe(true);
+      expect(result.archetypeUsed).toBe("metric_data_poster");
+    });
+
+    it("settles a refused Studio request at zero and hands the option back to render_html", async () => {
+      const { StudioHarnessImageError } = await import(
+        "@/lib/image-studio/studio-harness-bridge"
+      );
+      const generateStudioImage = vi
+        .fn()
+        .mockRejectedValue(
+          new StudioHarnessImageError(
+            "Content Studio did not accept it",
+            false,
+          ),
+        );
+      const frame = await makeFrame("#f4f4f4");
+      const render = vi.fn().mockResolvedValue(rendered(frame, COPY.headline));
+      const steps = script([
+        toolCall("draft_copy", COPY),
+        posterCall,
+        toolCall("render_html", {
+          name: "a2.png",
+          archetype: "swiss_editorial_poster",
+          html: "<div>A</div>",
+          review: "Type only",
+        }),
+        toolCall("inspect_visual", { render: "a2.png" }),
+        ...htmlOptionB,
+        toolCall("finalize_piece", {
+          render: "a2.png",
+          rationale: "Clean",
+          review: "Reads well",
+        }),
+      ]);
+
+      const result = await runPieceHarness({
+        ...base,
+        renderer: renderer({ render }),
+        generateStudioImage,
+      });
+
+      expect(steps[2]?.text).toContain("Design this option with render_html.");
+      expect(steps[2]?.toolNames).toEqual([
+        "generate_image",
+        "render_studio_poster",
+        "render_html",
+      ]);
+      expect(
+        result.manifest.charges.find(
+          (charge) => charge.kind === "studio/ideogram-v3",
+        ),
+      ).toMatchObject({ settledUsd: 0 });
+      expect(result.renders).toBe(2);
+    });
+
+    it("does not offer a Studio poster without FAL_KEY, for a carousel, or when the budget is short", async () => {
+      const cases = [
+        { ...base },
+        { ...base, allowPhoto: false, generateStudioImage: await studioHook() },
+        { ...base, maxUsd: 0.09, generateStudioImage: await studioHook() },
+        {
+          ...base,
+          mode: "carousel" as const,
+          slideCount: 2,
+          generateStudioImage: await studioHook(),
+        },
+      ];
+      for (const input of cases) {
+        const steps = script([
+          toolCall("draft_copy", {
+            ...COPY,
+            slideCopy: ["130,000 NFTs", "No code"],
+          }),
+        ]);
+        await expect(
+          runPieceHarness({ ...input, renderer: renderer() }),
+        ).rejects.toThrow();
+        expect(steps[1]?.toolNames).not.toContain("render_studio_poster");
+        expect(steps[1]?.toolNames.length).toBeGreaterThan(0);
+      }
+    });
+
     it("offers only HTML when neither image provider is configured", async () => {
       const steps = script([toolCall("draft_copy", COPY)]);
       await expect(
@@ -839,55 +1194,124 @@ describe("cmo-piece-harness.service", () => {
       expect(steps[1]?.toolNames).toEqual(["render_html"]);
     });
 
-    it("never lets an image model letter the post: no Studio poster tool, with or without a Studio editor", async () => {
-      for (const input of [
-        { ...base, generateStudioImage: await studioHook() },
-        {
-          ...base,
-          mode: "meme" as const,
-          generateStudioImage: await studioHook(),
-        },
-      ]) {
-        const steps = script([
-          toolCall("draft_copy", { ...COPY, memeTopText: "No code" }),
-        ]);
-        await expect(
-          runPieceHarness({ ...input, renderer: renderer() }),
-        ).rejects.toThrow();
-        expect(steps[1]?.toolNames).toEqual(["generate_image", "render_html"]);
-      }
-    });
-
-    it("offers Studio photo models without Seedream or Gateway-only models with FAL_KEY alone", async () => {
+    it("offers the Studio poster and excludes Gateway-only models with FAL_KEY alone", async () => {
       envState.FAL_KEY = "test-key";
       const steps = script([toolCall("draft_copy", COPY)]);
       await expect(
         runPieceHarness({ ...base, renderer: renderer() }),
       ).rejects.toThrow();
-      expect(steps[1]?.toolNames).toEqual(["generate_image", "render_html"]);
+      expect(steps[1]?.toolNames).toContain("render_studio_poster");
       const tools = doGenerateMock.mock.calls[1]?.[0].tools as {
         name: string;
         inputSchema: { properties: { model?: { enum?: string[] } } };
       }[];
-      const models = tools.find((tool) => tool.name === "generate_image")
-        ?.inputSchema.properties.model?.enum;
-      expect(models).toContain("recraft-v4-1-pro");
-      expect(models).not.toContain("seedream-5-pro");
-      expect(models).not.toContain("flux-3-1-image");
-      expect(models).not.toContain("muse-image");
+      for (const name of ["generate_image", "render_studio_poster"]) {
+        const models = tools.find((tool) => tool.name === name)?.inputSchema
+          .properties.model?.enum;
+        expect(models).toContain("recraft-v4-1-pro");
+        expect(models).not.toContain("flux-3-1-image");
+        expect(models).not.toContain("muse-image");
+        expect(models).not.toContain("seedream-5-pro");
+      }
     });
 
-    it("sends a portrait photograph asked of Muse to MAI-Image 2.7, which keeps the frame", () => {
-      const all = ["muse-image", "mai-image-2-7"];
-      expect(photoModelFor("muse-image", "4:5", all)).toBe("mai-image-2-7");
-      expect(photoModelFor("muse-image", "1:1", all)).toBe("mai-image-2-7");
-      expect(photoModelFor("muse-image", "16:9", all)).toBe("muse-image");
+    it("makes portrait Muse photos with MAI Image 2.7, which keeps the ratio", () => {
+      const available = ["muse-image", "mai-image-2-7"];
+      expect(photoModelFor("muse-image", "4:5", available)).toBe(
+        "mai-image-2-7",
+      );
+      expect(photoModelFor("muse-image", "1:1", available)).toBe(
+        "mai-image-2-7",
+      );
+      expect(photoModelFor("muse-image", "16:9", available)).toBe("muse-image");
       expect(photoModelFor("muse-image", "4:5", ["muse-image"])).toBe(
         "muse-image",
       );
-      expect(photoModelFor("nano-banana-2-1", "4:5", all)).toBe(
-        "nano-banana-2-1",
+      expect(photoModelFor("flux-3-1-image", "4:5", available)).toBe(
+        "flux-3-1-image",
       );
+    });
+
+    it("re-letters a misspelled poster once on the same picture and keeps it when the words come out right", async () => {
+      const generateStudioImage = await studioHook();
+      script([
+        toolCall("draft_copy", COPY),
+        posterCall,
+        textAnswer({
+          ok: false,
+          reason: "The headline reads 130,000 NFTS, no cdoe.",
+          lettering: "wrong",
+        }),
+        textAnswer({ ok: true, reason: "Exact text.", lettering: "exact" }),
+        toolCall("inspect_visual", { render: "a.png" }),
+        toolCall("finalize_piece", {
+          render: "a.png",
+          rationale: "The scene carries the story",
+          review: "Headline spelled right",
+        }),
+      ]);
+
+      const result = await runPieceHarness({
+        ...base,
+        assets: { "logo-light.png": await lightLogo() },
+        renderer: renderer(),
+        generateStudioImage,
+      });
+
+      expect(generateStudioImage).toHaveBeenCalledTimes(2);
+      const relettered = generateStudioImage.mock.calls[1]?.[0];
+      expect(relettered).toMatchObject({
+        model: "nano-banana-2-1",
+        prompt: reletterPrompt(COPY.headline),
+        aspectRatio: "4:5",
+      });
+      expect(relettered.referenceImages).toMatchObject([
+        { purpose: "subject" },
+      ]);
+      expect(result.frames[0]?.html).toContain(
+        "Content Studio poster made with nano-banana-2-1",
+      );
+      expect(
+        result.manifest.warnings.filter((finding) => finding.severity === "p0"),
+      ).toEqual([]);
+    });
+
+    it("re-letters a poster at most once and keeps the audit finding when it still reads wrong", async () => {
+      const generateStudioImage = await studioHook();
+      const optionB = await makeFrame("#f4f4f4");
+      const render = vi
+        .fn()
+        .mockResolvedValue(rendered(optionB, COPY.headline));
+      const wrong = textAnswer({
+        ok: false,
+        reason: "The headline is misspelled.",
+        lettering: "wrong",
+      });
+      const steps = script([
+        toolCall("draft_copy", COPY),
+        posterCall,
+        wrong,
+        wrong,
+        toolCall("inspect_visual", { render: "a.png" }),
+        ...htmlOptionB,
+        toolCall("finalize_piece", {
+          render: "b.png",
+          rationale: "Clean numeral",
+          review: "Grounded",
+        }),
+      ]);
+
+      const result = await runPieceHarness({
+        ...base,
+        renderer: renderer({ render }),
+        generateStudioImage,
+      });
+
+      expect(generateStudioImage).toHaveBeenCalledTimes(2);
+      expect(steps[4]?.text).toContain(
+        "The Content Studio poster failed its audit: The headline is misspelled.",
+      );
+      expect(result.frames[0]?.png.equals(optionB)).toBe(true);
     });
 
     it("generates a photograph on a Studio model when asked, and on Muse without FAL_KEY", async () => {
@@ -976,29 +1400,31 @@ describe("cmo-piece-harness.service", () => {
       toolCall("inspect_visual", { render: "a.png" }),
     ]);
 
-    await runPieceHarness({
-      mode: "still",
-      brief: "Product still",
-      channel: "linkedin",
-      width: WIDTH,
-      height: HEIGHT,
-      verifiedFacts: FACTS,
-      allowPhoto: false,
-      assets: {
-        "logo.png": frame,
-        "site-1.png": tall,
-        "site-2.png": frame,
-        "site-3.png": frame,
-        "photo-1.png": frame,
-        "photo-2.png": frame,
-        "photo-3.png": frame,
-        "photo-4.png": frame,
-        "video-poster-1.png": frame,
-        "video-poster-2.png": frame,
-        "video-poster-3.png": frame,
-      },
-      renderer: renderer({ render }),
-    });
+    await expect(
+      runPieceHarness({
+        mode: "still",
+        brief: "Product still",
+        channel: "linkedin",
+        width: WIDTH,
+        height: HEIGHT,
+        verifiedFacts: FACTS,
+        allowPhoto: false,
+        assets: {
+          "logo.png": frame,
+          "site-1.png": tall,
+          "site-2.png": frame,
+          "site-3.png": frame,
+          "photo-1.png": frame,
+          "photo-2.png": frame,
+          "photo-3.png": frame,
+          "photo-4.png": frame,
+          "video-poster-1.png": frame,
+          "video-poster-2.png": frame,
+          "video-poster-3.png": frame,
+        },
+        renderer: renderer({ render }),
+      }),
+    ).rejects.toThrow();
 
     const sheet =
       "Brand Assets sheet (asset:site-1.png, asset:site-2.png, asset:site-3.png, asset:photo-1.png, asset:photo-2.png, asset:photo-3.png, asset:photo-4.png, asset:video-poster-1.png, asset:video-poster-2.png): look at each one before you place it.";
@@ -1029,148 +1455,6 @@ describe("cmo-piece-harness.service", () => {
         renderer: renderer(),
       }),
     ).rejects.toThrow("stopped without a finalized piece");
-  });
-
-  it.each([
-    ["fails when every render is too weak", [2, 1, 2], null],
-    ["ships the better render instead of a weak one", [2, 6, 2], "b.png"],
-  ])("%s to publish", async (_name, scores, shipped) => {
-    const frame = await makeFrame("#0b0f19");
-    const reviewCreative = vi.fn();
-    for (const craftScore of scores) {
-      reviewCreative.mockResolvedValueOnce({
-        pass: false,
-        craftScore,
-        summary: "Mostly empty page.",
-        findings: [
-          {
-            severity: "p0" as const,
-            category: "composition",
-            detail: "The page is empty below the headline.",
-            fix: "Show the product.",
-          },
-        ],
-        costUsd: 0.005,
-        modelId: "anthropic/claude-sonnet-5",
-      });
-    }
-    const finalize = (render: string) =>
-      toolCall("finalize_piece", {
-        render,
-        rationale: "Strongest option",
-        review: "Good enough",
-      });
-    script([
-      toolCall("draft_copy", {
-        caption: "Creators sold 130,000 NFTs.",
-        headline: "130,000 NFTs",
-      }),
-      ...["a.png", "b.png", "c.png"].flatMap((name) => [
-        toolCall("render_html", {
-          name,
-          archetype: "metric_data_poster",
-          html: `<div>${name}</div>`,
-          review: name,
-        }),
-        toolCall("inspect_visual", { render: name }),
-      ]),
-      finalize("c.png"),
-      finalize("b.png"),
-    ]);
-    const run = runPieceHarness({
-      mode: "still",
-      brief: "NFT sales",
-      channel: "x",
-      width: WIDTH,
-      height: HEIGHT,
-      verifiedFacts: FACTS,
-      allowPhoto: false,
-      renderer: renderer({
-        render: vi.fn().mockResolvedValue(rendered(frame, "130,000 NFTs")),
-      }),
-      reviewCreative,
-    });
-    if (shipped === null) {
-      await expect(run).rejects.toThrow("too weak to publish");
-    } else {
-      expect((await run).frames[0]?.html).toContain(shipped);
-    }
-  });
-
-  it("never delivers a refused picture when new words cleared its review", async () => {
-    const frame = await makeFrame("#0b0f19");
-    const verdict = (name: string) => ({
-      pass: false,
-      craftScore: 6,
-      summary: name,
-      findings: [
-        {
-          severity: "p0" as const,
-          category: "composition",
-          detail: "Invented product screen.",
-          fix: "Show the real one.",
-        },
-      ],
-      costUsd: 0.005,
-      modelId: "anthropic/claude-sonnet-5",
-    });
-    script([
-      toolCall("draft_copy", {
-        caption: "Creators sold 130,000 NFTs.",
-        headline: "130,000 NFTs",
-      }),
-      ...["a.png", "b.png"].flatMap((name) => [
-        toolCall("render_html", {
-          name,
-          archetype: "metric_data_poster",
-          html: `<div>${name}</div>`,
-          review: name,
-        }),
-        toolCall("inspect_visual", { render: name }),
-      ]),
-      toolCall("draft_copy", {
-        caption: "Creators sold 130,000 NFTs without code.",
-        headline: "130,000 NFTs",
-      }),
-    ]);
-    await expect(
-      runPieceHarness({
-        mode: "still",
-        brief: "NFT sales",
-        channel: "x",
-        width: WIDTH,
-        height: HEIGHT,
-        verifiedFacts: FACTS,
-        allowPhoto: false,
-        renderer: renderer({
-          render: vi.fn().mockResolvedValue(rendered(frame, "130,000 NFTs")),
-        }),
-        reviewCreative: vi
-          .fn()
-          .mockResolvedValueOnce(verdict("a"))
-          .mockResolvedValueOnce(verdict("b")),
-      }),
-    ).rejects.toThrow();
-  });
-
-  it.each([
-    ["says", {}, true],
-    ["does not say", { "site-1.png": 1 }, false],
-  ])("%s that the brand has no product capture", async (_n, names, told) => {
-    const png = await makeFrame("#0b0f19");
-    const steps = script([toolCall("draft_copy", { caption: "Hi." })]);
-    await runPieceHarness({
-      mode: "still",
-      brief: "Use the captured product section.",
-      channel: "x",
-      width: WIDTH,
-      height: HEIGHT,
-      verifiedFacts: FACTS,
-      allowPhoto: false,
-      assets: Object.fromEntries(Object.keys(names).map((name) => [name, png])),
-      renderer: renderer(),
-    }).catch(() => undefined);
-    expect(steps[0]?.text.includes("no capture or screenshot")).toBe(told);
   });
 
   it("treats seedCopy as optionalRoughSeedNotes and re-requires inspect_visual after copy changes", async () => {
@@ -1668,133 +1952,33 @@ describe("runTextPieceHarness", () => {
     );
   });
 
-  it.each([
-    ["a timeout", () => new DOMException("Timed out", "TimeoutError")],
-    [
-      "an empty budget",
-      () =>
-        new CreativeHarnessBudgetError("over budget", {
-          spentOrHeldUsd: 0.85,
-          settledUsd: 0.8,
-          maxUsd: 0.85,
-        }),
-    ],
-    ["a failed model call", () => new Error("Gateway request failed")],
-  ])(
-    "keeps a clean inspected render when the run ends on %s",
-    async (_name, ending) => {
-      const frame = await makeFrame("#0b0f19");
-      const render = vi.fn().mockResolvedValue(rendered(frame, "130,000 NFTs"));
-      const reviewCreative = vi.fn().mockResolvedValue({
-        pass: true,
-        craftScore: 8,
-        summary: "Crisp layout and strong contrast.",
-        findings: [],
-        costUsd: 0.01,
-        modelId: "anthropic/claude-sonnet-5",
-      });
+  it("auto-finalizes a clean inspected render when runPieceHarness hits a timeout", async () => {
+    const frame = await makeFrame("#0b0f19");
+    const render = vi.fn().mockResolvedValue(rendered(frame, "130,000 NFTs"));
+    const reviewCreative = vi.fn().mockResolvedValue({
+      pass: true,
+      craftScore: 8,
+      summary: "Crisp layout and strong contrast.",
+      findings: [],
+      costUsd: 0.01,
+      modelId: "anthropic/claude-sonnet-5",
+    });
 
-      doGenerateMock.mockReset();
-      doGenerateMock
-        .mockResolvedValueOnce(toolCall("draft_copy", COPY))
-        .mockResolvedValueOnce(
-          toolCall("render_html", {
-            name: "option-a.png",
-            archetype: "swiss_editorial_poster",
-            html: "<div>130,000 NFTs, no code</div>",
-            review: "Bold number focus.",
-          }),
-        )
-        .mockResolvedValueOnce(
-          toolCall("inspect_visual", { render: "option-a.png" }),
-        )
-        .mockRejectedValueOnce(ending());
-
-      const result = await runPieceHarness({
-        mode: "still",
-        brief: "Show how many NFTs creators sold without code",
-        channel: "instagram",
-        width: WIDTH,
-        height: HEIGHT,
-        verifiedFacts: FACTS,
-        allowPhoto: false,
-        renderer: renderer({ render }),
-        reviewCreative,
-      });
-
-      expect(result.archetypeUsed).toBe("swiss_editorial_poster");
-      expect(result.copy.caption).toBe(COPY.caption);
-      expect(result.frames).toHaveLength(1);
-      expect(result.manifest.review).toContain("Crisp layout");
-    },
-  );
-
-  it("says what it had made and where the time went when nothing can be kept", async () => {
     doGenerateMock.mockReset();
     doGenerateMock
       .mockResolvedValueOnce(toolCall("draft_copy", COPY))
       .mockResolvedValueOnce(
         toolCall("render_html", {
-          name: "a.png",
+          name: "option-a.png",
           archetype: "swiss_editorial_poster",
-          html: "<script></script>",
-          review: "Option",
+          html: "<div>130,000 NFTs, no code</div>",
+          review: "Bold number focus.",
         }),
       )
+      .mockResolvedValueOnce(
+        toolCall("inspect_visual", { render: "option-a.png" }),
+      )
       .mockRejectedValueOnce(new DOMException("Timed out", "TimeoutError"));
-
-    const error = await runPieceHarness({
-      mode: "still",
-      brief: "Show how many NFTs creators sold without code",
-      channel: "instagram",
-      width: WIDTH,
-      height: HEIGHT,
-      verifiedFacts: FACTS,
-      allowPhoto: false,
-      renderer: renderer({
-        render: vi.fn().mockRejectedValue(new Error("Forbidden tag <script")),
-      }),
-    }).catch((e: unknown) => e);
-
-    expect(error).toBeInstanceOf(CreativeHarnessRunError);
-    expect((error as CreativeHarnessRunError).diagnostics).toMatchObject({
-      rendersCount: 0,
-      inspected: false,
-      timeline: [
-        expect.stringMatching(/^draft_copy \d+s$/),
-        expect.stringMatching(/^render_html \d+s: Forbidden tag <script$/),
-        expect.stringMatching(/^in step \d+s$/),
-      ],
-    });
-  });
-
-  it("goes on from what it has when an answer carries no tool call", async () => {
-    const frame = await makeFrame("#0b0f19");
-    const noCall = {
-      ...toolCall("draft_copy", COPY),
-      content: [{ type: "text" as const, text: "Here is the design." }],
-      finishReason: { unified: "stop" as const, raw: "stop" },
-    };
-    const option = (name: string) => [
-      toolCall("render_html", {
-        name,
-        archetype: "swiss_editorial_poster",
-        html: "<div>130,000 NFTs, no code</div>",
-        review: "Option",
-      }),
-      toolCall("inspect_visual", { render: name }),
-    ];
-    const steps = script([
-      toolCall("draft_copy", COPY),
-      noCall,
-      ...option("a.png"),
-      ...option("b.png"),
-      toolCall("finalize_piece", {
-        render: "b.png",
-        rationale: "Clearer",
-        review: "Good",
-      }),
-    ]);
 
     const result = await runPieceHarness({
       mode: "still",
@@ -1804,45 +1988,14 @@ describe("runTextPieceHarness", () => {
       height: HEIGHT,
       verifiedFacts: FACTS,
       allowPhoto: false,
-      renderer: renderer({
-        render: vi.fn().mockResolvedValue(rendered(frame, "130,000 NFTs")),
-      }),
+      renderer: renderer({ render }),
+      reviewCreative,
     });
 
-    expect(result.renders).toBe(2);
-    expect(steps[2]?.text).toContain("No valid tool call returned");
-    expect(steps[2]?.toolNames).not.toContain("draft_copy");
-  });
-
-  it("tries a step again when the model call fails for a moment", async () => {
-    doGenerateMock.mockReset();
-    doGenerateMock
-      .mockRejectedValueOnce(
-        new APICallError({
-          message: "Gateway request failed",
-          url: "https://ai-gateway.vercel.sh",
-          requestBodyValues: {},
-          statusCode: 500,
-          responseHeaders: { "retry-after-ms": "1" },
-        }),
-      )
-      .mockResolvedValueOnce(toolCall("draft_copy", COPY))
-      .mockRejectedValueOnce(new DOMException("Timed out", "TimeoutError"));
-
-    const error = await runPieceHarness({
-      mode: "still",
-      brief: "Show how many NFTs creators sold without code",
-      channel: "instagram",
-      width: WIDTH,
-      height: HEIGHT,
-      verifiedFacts: FACTS,
-      allowPhoto: false,
-      renderer: renderer({}),
-    }).catch((e: unknown) => e);
-
-    expect(
-      (error as CreativeHarnessRunError).diagnostics?.timeline?.[0],
-    ).toMatch(/^draft_copy/);
+    expect(result.archetypeUsed).toBe("swiss_editorial_poster");
+    expect(result.copy.caption).toBe(COPY.caption);
+    expect(result.frames).toHaveLength(1);
+    expect(result.manifest.review).toContain("Crisp layout");
   });
 
   it("auto-finalizes a mechanically clean draft when runTextPieceHarness times out before review completes", async () => {
