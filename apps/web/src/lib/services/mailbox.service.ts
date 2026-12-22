@@ -8,6 +8,12 @@ import type {
 import { cache } from "react";
 import { CoreApiRequestError, coreClient } from "@/lib/clients/core.client";
 
+/** What the navigation shows of a Mailbox. */
+export type NavMailbox = Pick<
+  MailboxList["mailboxes"][number],
+  "id" | "displayName"
+>;
+
 /**
  * Core answers 404 (or 403) when the Mailbox is gone, belongs to another
  * Workspace or the caller left its roster; Mailbox pages drop what they show.
@@ -35,6 +41,27 @@ export const mailboxService = {
         .then((response) => response.data.enabled)
         .catch(() => false),
   ),
+
+  /**
+   * For the navigation: the Mailboxes the reader can open, without their
+   * addresses. A failed read hides them all.
+   */
+  async openable(): Promise<NavMailbox[]> {
+    if (!(await mailboxService.isEnabled())) return [];
+    const list = await mailboxService.list().catch((error: unknown) => {
+      // Class and request id only: an error message could carry an address.
+      console.warn("[mailbox.service] navigation list read failed", {
+        errorName: error instanceof Error ? error.name : typeof error,
+        requestId:
+          error instanceof CoreApiRequestError ? error.requestId : undefined,
+      });
+      return null;
+    });
+    // Managers also get the Mailboxes they cannot open, with access null.
+    return (list?.mailboxes ?? [])
+      .filter(({ access }) => access !== null)
+      .map(({ id, displayName }) => ({ id, displayName }));
+  },
 
   list(): Promise<MailboxList | null> {
     return unlessGone(coreClient.getMailboxes());
