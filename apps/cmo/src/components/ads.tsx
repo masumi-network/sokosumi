@@ -8,6 +8,7 @@ import type {
   CreateCmoMetaCampaignForProjectData,
   DecideCmoAdChangeData,
 } from "@sokosumi/core-client";
+import { META_ADS_OFFERED } from "@sokosumi/utils";
 import { Loader2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useEventListener } from "../hooks/effects/use-event-listener";
@@ -281,7 +282,11 @@ export function MetaAdControl({
     return <p className="note">An owner or admin manages Meta ads.</p>;
   if (!connected)
     return (
-      <p className="note">Connect Meta Ads in Channels to review this ad.</p>
+      <p className="note">
+        {META_ADS_OFFERED
+          ? "Connect Meta Ads in Channels to review this ad."
+          : "Meta ads are not available yet."}
+      </p>
     );
   const data = value?.data;
   if (!data)

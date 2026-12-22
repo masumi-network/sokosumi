@@ -6,6 +6,15 @@ import { ComposioConfigError } from "@/clients/composio.client";
 import { conflict, notFound } from "@/helpers/error";
 import type { AdCampaignUpdate } from "@/lib/ads/campaigns";
 
+// Meta ads are off (META_ADS_OFFERED); tests turn it off where that matters.
+const meta = vi.hoisted(() => ({ offered: true }));
+vi.mock("@sokosumi/utils", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sokosumi/utils")>()),
+  get META_ADS_OFFERED() {
+    return meta.offered;
+  },
+}));
+
 const m = vi.hoisted(() => {
   const fns = {
     getEnv: vi.fn(),
@@ -216,6 +225,19 @@ describe("project ad accounts service", () => {
   });
 
   describe("initiate", () => {
+    it("does not offer meta_ads while it is off", async () => {
+      meta.offered = false;
+      await expect(
+        initiateProjectAdConnection({
+          ...scope,
+          userId: USER_ID,
+          provider: "meta_ads",
+        }),
+      ).rejects.toMatchObject({ status: 400 });
+      meta.offered = true;
+      expect(m.initiateComposioConnection).not.toHaveBeenCalled();
+    });
+
     it.each([
       ["google_ads", "ac_google"],
       ["meta_ads", "ac_meta"],

@@ -1,3 +1,4 @@
+import { META_ADS_OFFERED } from "@sokosumi/utils";
 import { VIEW_PATHS, type View } from "./views";
 
 /** The page the owner writes from, as Cuso is told it with their message. */
@@ -45,7 +46,9 @@ const PAGES: Record<Exclude<View, "chat">, [string, string]> = {
   ],
   channels: [
     "Channels",
-    "social channels, managed Google ads and the Meta ad connection.",
+    META_ADS_OFFERED
+      ? "social channels, managed Google ads and the Meta ad connection."
+      : "social channels and managed Google ads.",
   ],
   settings: ["Settings", "the account, the plan, credits and preferences."],
   ads: ["Ads", "Google Search and Meta drafts, campaigns and their results."],

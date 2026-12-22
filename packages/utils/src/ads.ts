@@ -1,3 +1,9 @@
+/**
+ * Off while nobody works on Meta ads and production has no Meta auth config:
+ * no surface offers to connect it. Stored connections keep working.
+ */
+export const META_ADS_OFFERED: boolean = false;
+
 /** Statuses a user (or bot) may set on a campaign. Providers report more. */
 export const AD_CAMPAIGN_SETTABLE_STATUSES = ["ACTIVE", "PAUSED"] as const;
 

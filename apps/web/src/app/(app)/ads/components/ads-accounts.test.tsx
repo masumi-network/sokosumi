@@ -19,6 +19,15 @@ import type { ComposioOAuthPopupFlow } from "@/lib/composio/use-composio-oauth-p
 import messages from "../../../../../messages/en.json";
 import { AdsAccounts } from "./ads-accounts";
 
+// Meta ads are off (META_ADS_OFFERED); tests turn it off where that matters.
+const meta = vi.hoisted(() => ({ offered: true }));
+vi.mock("@sokosumi/utils", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sokosumi/utils")>()),
+  get META_ADS_OFFERED() {
+    return meta.offered;
+  },
+}));
+
 const { toastErrorMock, toastSuccessMock, popupMock } = vi.hoisted(() => ({
   toastErrorMock: vi.fn(),
   toastSuccessMock: vi.fn(),
@@ -163,6 +172,21 @@ describe("AdsAccounts", () => {
       expect(meta).toBeDisabled();
       expect(meta).toHaveAccessibleDescription("Coming soon");
       expect(meta).toHaveTextContent("Connect Meta AdsComing soon");
+    });
+  });
+
+  describe("while Meta ads are off", () => {
+    it("does not offer to connect Meta Ads", () => {
+      meta.offered = false;
+      renderAccounts();
+      meta.offered = true;
+
+      expect(
+        screen.getByRole("button", { name: "Connect Google Ads" }),
+      ).toBeEnabled();
+      expect(
+        screen.queryByRole("button", { name: /Meta Ads/ }),
+      ).not.toBeInTheDocument();
     });
   });
 

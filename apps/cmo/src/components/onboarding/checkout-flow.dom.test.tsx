@@ -16,6 +16,12 @@ import { preloadCmoApp } from "../app/cmo-app-entry";
 import { inertOnboardingActions, type OnboardingActions } from "./actions";
 import { OnboardingFlow } from "./flow";
 
+// Meta ads are off (META_ADS_OFFERED); these cover the flow for when it is on.
+vi.mock("@sokosumi/utils", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sokosumi/utils")>()),
+  META_ADS_OFFERED: true,
+}));
+
 vi.mock("../app/cmo-app-entry", () => ({ preloadCmoApp: vi.fn() }));
 
 // happy-dom cannot run Web Animations; motion's would reject on unmount.

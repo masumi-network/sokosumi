@@ -5613,7 +5613,7 @@
       },
       "campaigns": {
         "emptyTitle": "Connect an ad account to see campaigns",
-        "emptyBody": "Campaigns from Google Ads and Meta Ads appear here once an account is connected.",
+        "emptyBody": "Campaigns from Google Ads appear here once an account is connected.",
         "emptyAction": "Go to accounts",
         "noCampaignsTitle": "No campaigns in this account yet",
         "noCampaignsBody": "Create one with New campaign. It starts paused.",
@@ -6133,7 +6133,7 @@
       },
       "accounts": {
         "emptyTitle": "No ad accounts connected yet",
-        "emptyBody": "Connect Google Ads or Meta Ads to manage this project's campaigns.",
+        "emptyBody": "Connect Google Ads to manage this project's campaigns.",
         "connect": "Connect {provider}",
         "comingSoon": "Coming soon",
         "unavailable": "{provider} isn't available yet",

@@ -3,7 +3,7 @@ import type {
   ProjectAdAccount,
   ProjectAdConnection,
 } from "@sokosumi/database";
-import { metaFractionDigits } from "@sokosumi/utils";
+import { META_ADS_OFFERED, metaFractionDigits } from "@sokosumi/utils";
 import {
   ComposioConfigError,
   deleteProjectSocialConnectionIntent,
@@ -157,6 +157,9 @@ export async function initiateProjectAdConnection(
     callbackUrl?: string;
   },
 ): Promise<{ connectionId: string; redirectUrl: string }> {
+  if (input.provider === "meta_ads" && !META_ADS_OFFERED) {
+    throw badRequest("Meta ads are not available yet");
+  }
   await requireScopedProject(input, { requireOpen: true });
   const authConfigId = requireAdAuthConfigId(input.provider);
   const connection = await initiateComposioConnection({

@@ -7,6 +7,12 @@ import { cmoOverview } from "../test-fixtures/cmo";
 import { ConnectAdsButton, MetaAdControl, WeeklySearch } from "./ads";
 import { AdsPanel } from "./app/ads-panel";
 
+// Meta ads are off (META_ADS_OFFERED); these cover the flow for when it is on.
+vi.mock("@sokosumi/utils", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sokosumi/utils")>()),
+  META_ADS_OFFERED: true,
+}));
+
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;

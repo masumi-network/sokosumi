@@ -287,6 +287,14 @@ describe("listConnections", () => {
     expect(find(connections, "linkedin")?.accounts[0]?.label).toBe("pat-li");
   });
 
+  it("does not offer Meta ads to connect", async () => {
+    m.ads.mockResolvedValue([]);
+    const { connections } = await listConnections("u1", "w1");
+    const ids = connections.map((row) => row.provider);
+    expect(ids).toContain("google_ads");
+    expect(ids).not.toContain("meta_ads");
+  });
+
   it("reads only the caller's own rows for a member", async () => {
     await listConnections("u1", "w1");
     expect(m.social.mock.calls[0]?.[0].where).toMatchObject({

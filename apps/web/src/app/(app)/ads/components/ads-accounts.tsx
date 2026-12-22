@@ -6,7 +6,7 @@ import {
   type ProjectAdAccount,
   ProjectAdProvider,
 } from "@sokosumi/core-client";
-import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
+import { CORE_API_ERROR_KINDS, META_ADS_OFFERED } from "@sokosumi/utils";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
@@ -214,7 +214,10 @@ export function AdsAccounts({
   const connectControls = readOnly ? null : (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-start">
-        {PROVIDERS.map((provider) => {
+        {PROVIDERS.filter(
+          (provider) =>
+            provider !== ProjectAdProvider.META_ADS || META_ADS_OFFERED,
+        ).map((provider) => {
           const isComingSoon = COMING_SOON_PROVIDERS.has(provider);
           const isUnavailable = unavailable.includes(provider);
           const noteId = isComingSoon

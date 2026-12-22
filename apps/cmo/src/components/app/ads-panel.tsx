@@ -1,6 +1,7 @@
 "use client";
 
 import type { CmoOverview } from "@sokosumi/core-client";
+import { META_ADS_OFFERED } from "@sokosumi/utils";
 import { useMemo, useState } from "react";
 import { useLoaded } from "../../hooks/effects/use-loaded";
 import { campaignStatus, generatedAds, managedBudget } from "../../lib/ads";
@@ -108,7 +109,9 @@ export function AdsPanel({
       ) : null}
       {!connected ? (
         <p className="muted">
-          Set up Google ads or connect Meta Ads in{" "}
+          {META_ADS_OFFERED
+            ? "Set up Google ads or connect Meta Ads in"
+            : "Set up Google ads in"}{" "}
           <ViewLink view="channels" open={openView}>
             Channels
           </ViewLink>{" "}

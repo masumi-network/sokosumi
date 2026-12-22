@@ -1,6 +1,7 @@
 "use client";
 
 import type { CmoOverview } from "@sokosumi/core-client";
+import { META_ADS_OFFERED } from "@sokosumi/utils";
 import { useState } from "react";
 import { AGENT_NAME } from "../../lib/agent";
 import type { View } from "../../lib/views";
@@ -36,6 +37,7 @@ export function MetaBudget({
       ?.map(({ account }) => account)
       .filter((account) => account.provider === "meta_ads") ?? [];
   const connected = overview.adProviders.includes("meta_ads");
+  if (!META_ADS_OFFERED && !connected) return null;
   return (
     <section className="card paid-panel" aria-label="Meta Ads budget">
       <div>
