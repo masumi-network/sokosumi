@@ -1,12 +1,15 @@
 import { expect, type Page, type Request } from "@playwright/test";
 
 import {
+  CONSENT_COOKIE,
+  CONSENT_VERSION,
+} from "../src/lib/analytics/consent.ts";
+import {
   collectPageErrors,
   test,
   touchBelowDesktop,
   withoutAblyAuthErrors,
 } from "./fixtures.ts";
-import { rejectNonEssentialCookies } from "./sign-up.ts";
 
 /**
  * The Calendar refreshes after a write and on a realtime invalidation, while
@@ -82,10 +85,29 @@ function watchPage(page: Page) {
   };
 }
 
+async function closeToast(page: Page) {
+  await page.getByRole("button", { name: "Close toast" }).click();
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
+}
+
 /** Opens the Calendar and marks its document, so a reload loses the mark. */
 async function openCalendar(page: Page, shown: string) {
+  // A choice already made: looking for a banner that never shows takes 3 s.
+  await page.context().addCookies([
+    {
+      name: CONSENT_COOKIE,
+      value: encodeURIComponent(
+        JSON.stringify({
+          v: CONSENT_VERSION,
+          necessary: true,
+          analytics: false,
+          marketing: false,
+        }),
+      ),
+      url: test.info().project.use.baseURL!,
+    },
+  ]);
   await page.goto(`/calendar?view=week&date=${shown}`);
-  await rejectNonEssentialCookies(page);
   // The shortcuts and the grid answer only once React has the page.
   const calendar = page.getByTestId("workspace-calendar");
   await expect(calendar).toHaveCount(1);
@@ -96,6 +118,9 @@ async function openCalendar(page: Page, shown: string) {
       ),
     )
     .toBe(true);
+  // A new owner is told once to start a subscription. From tablet up that toast
+  // covers New event for its 10 s, so close it as a reader would.
+  await closeToast(page);
   await page.evaluate(() => {
     document.documentElement.dataset.loaded = "once";
   });
@@ -418,11 +443,7 @@ test("leaving right after a save onto another week keeps the page left for", asy
     await route.continue();
   });
   // The toast leaves on a timer too, and covers Save while the clock is stopped.
-  // It stays as long as the pointer rests on it.
-  await page.mouse.move(0, 0);
-  await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, {
-    timeout: 15_000,
-  });
+  await closeToast(page);
   // With the clock stopped, a write waiting on a timer runs only after the
   // reader has left, and before the page they left for has loaded.
   await page.clock.pauseAt(new Date(Date.now() + 1_000));
