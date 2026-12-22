@@ -187,7 +187,7 @@ export const PIECE_HARNESS_INSTRUCTIONS = [
   "Use pure graphic render_html (without a photograph) ONLY when a product UI spotlight with asset:site-*.png, a verified metric data poster, an architecture or flow diagram, or a crisp split contrast genuinely serves the brief better than editorial photography. NEVER repeat the same boxed flowchart, step list or headline layout already listed in recentPieces. Never write stale 'join the waitlist' copy when live product or pricing facts stand in verifiedFacts.",
   "A brief may ask for a product capture, screenshot or photo that is not among your assets. Never render a placeholder, a layout proof or an empty space for it: show the same point as a scene or object instead.",
   "NEVER draw empty wireframe boxes, blank form lines or generic placeholder cards. Never draw crude inline SVG clipart or cartoon objects (clocks, lightbulbs, rockets, icons masquerading as illustrations) in render_html. When a post calls for a physical object, real-world scene or tactile metaphor (or has no real UI capture and no concrete diagram data), ALWAYS use editorial photography via render_studio_poster or generate_image + bold Chromium display typography.",
-  "Fill the frame: no dead empty band in the lower third. Keep every label readable on a 375px wide phone: body text at least 13px there, labels at least 11px.",
+  'Fill the frame: no dead empty band in the lower third. Show an asset:site-*.png capture whole at its own aspect ratio, never cropped, zoomed or in a box taller than it; if its words would be too small to read, use another layout. A tall phone capture in a phone screen may fill it with object-fit:cover only with object-position:top. Mark a deliberate close-up of one detail with data-crop="detail" on the img. Keep every label readable on a 375px wide phone: body text at least 13px there, labels at least 11px.',
   "After each render you receive mechanical audit findings. A p0 finding blocks finalize_piece: fix the HTML or the copy. Fix a warn finding or say in your review why it is fine.",
   "You MUST call inspect_visual on every render. It shows you the pixels, a 375px phone preview, your current copy, mechanical audit findings, and an independent Claude Creative Director critique (craftScore 1-10 plus p0 director notes). Repair every p0 Creative Director critique on your next render before finalizing.",
   "For a still or a meme, if Option A is a clean zero-warning Content Studio poster that unmistakably nails the brief at phone width, you may finalize it directly or test a competing Option B (either another Content Studio poster or render_html). Otherwise design a genuinely different Option B and finalize the stronger. For a carousel, render the whole deck once, then repair only the slides that need it.",
@@ -662,6 +662,8 @@ async function runWithRenderer(
       RenderedPieceFrame,
       "png" | "metrics" | "auditFindings"
     >[],
+    /** No render is left: a capture check may no longer cost the piece. */
+    lastRender: boolean,
   ) =>
     await Promise.all(
       frames.map(async (frame, index) => [
@@ -674,6 +676,7 @@ async function runWithRenderer(
           copy,
           verifiedFacts: input.verifiedFacts,
           requireLogo: hasLogoAsset,
+          lastRender,
           ...(mode === "carousel" ? { slide: index + 1 } : {}),
         })),
         ...(frame.auditFindings ?? []),
@@ -797,7 +800,10 @@ async function runWithRenderer(
     rendered: readonly Omit<RenderedPieceFrame, "findings">[],
   ) => {
     const model = source === "html" ? undefined : source;
-    const findings = await auditFrames(rendered);
+    const findings = await auditFrames(
+      rendered,
+      renders.length + 1 >= MAX_RENDERS,
+    );
     const frames = rendered.map((frame, index) => ({
       ...frame,
       findings: findings[index]!,
@@ -1449,7 +1455,10 @@ async function runWithRenderer(
           return fail("Render and inspect a second, different option first.");
         }
         // The copy may have changed since this render was audited.
-        const findings = await auditFrames(chosen.frames);
+        const findings = await auditFrames(
+          chosen.frames,
+          renders.length >= MAX_RENDERS,
+        );
         chosen.frames.forEach((frame, index) => {
           frame.findings = findings[index]!;
         });
@@ -1928,7 +1937,8 @@ async function runWithRenderer(
         tooWeakToShip(render)
       )
         continue;
-      const findings = await auditFrames(render.frames);
+      // Salvage is the last chance: a cut capture must not cost the piece.
+      const findings = await auditFrames(render.frames, true);
       render.frames.forEach((frame, index) => {
         frame.findings = findings[index]!;
       });
