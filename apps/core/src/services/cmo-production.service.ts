@@ -111,6 +111,7 @@ import {
 import { cmoQuietDayShortfall } from "@/services/cmo-month-slots";
 import { cmoMonthByCore } from "@/services/cmo-plan-review.service";
 import { emailCmoPostsForToday } from "@/services/cmo-post-today-email.service";
+import { cmoPostsByHandPaused } from "@/services/cmo-posting-mode.service";
 import { getCmoVideoSettings } from "@/services/cmo-presenter.service";
 import {
   readCmoSitePages,
@@ -517,25 +518,29 @@ export function cmoPartitionProductionPieces(
 }
 
 /**
- * Whether the owner posts by hand: he chose to, and no social account is
- * connected. The first connected account hands posting back to Cuso.
+ * Whether production makes posts for the owner to post by hand: he chose to,
+ * and making them is not paused because he stopped posting.
  */
-export function cmoPostingByHand(
-  cuso: Pick<Cuso, "postsByHandSince">,
-  connected: ReadonlySet<string>,
-): boolean {
-  return Boolean(cuso.postsByHandSince) && connected.size === 0;
+export async function cmoPostingByHand(
+  cuso: Pick<Cuso, "projectId" | "postsByHandSince">,
+  now: Date,
+): Promise<boolean> {
+  return (
+    Boolean(cuso.postsByHandSince) &&
+    !(await cmoPostsByHandPaused(cuso.projectId, cuso.postsByHandSince, now))
+  );
 }
 
 /**
- * The plan as production reads it while the owner posts by hand: every social
- * network of the plan is made like a manual one, so the next seven days get
- * their words, pictures and videos without an account. Networks the owner
- * turned off stay off and cost nothing.
+ * The plan as production reads it while the owner posts by hand: every
+ * unconnected social network of the plan is made like a manual one, so the
+ * next seven days get their words, pictures and videos without an account.
+ * Networks the owner turned off stay off and cost nothing.
  */
 export function withPostsByHand(
   plan: MarketingStrategyPlan,
   byHand: boolean,
+  connected: ReadonlySet<string> = new Set(),
 ): MarketingStrategyPlan {
   if (!byHand) return plan;
   const dismissed = new Set(
@@ -546,7 +551,11 @@ export function withPostsByHand(
   );
   for (const { channel } of [...plan.channels, ...plan.calendar]) {
     const key = channel.toLowerCase();
-    if (!dismissed.has(key) && !isMarketingFilePiece({ channel: key }))
+    if (
+      !dismissed.has(key) &&
+      !connected.has(key) &&
+      !isMarketingFilePiece({ channel: key })
+    )
       manual.add(key);
   }
   return { ...plan, manualChannels: [...manual] };
@@ -1662,7 +1671,8 @@ export async function readCmoProduction(
   }
   const strategy = withPostsByHand(
     withMarketingFiles(withSocialPostCalendar(plan, posts), files),
-    cmoPostingByHand(cuso, connected),
+    await cmoPostingByHand(cuso, now),
+    connected,
   );
   const {
     active: pieces,
@@ -2890,11 +2900,9 @@ export async function syncCmoProduction(
       await keepCmoSeo(cuso, now);
       await keepCmoCompetitors(cuso, now);
       if (cuso.postsByHandSince) {
-        await emailCmoPostsForToday(
-          cuso,
-          await cmoConnectedChannels(cuso.projectId),
-          now,
-        ).catch(syncStepFailed(false, "post_today_email"));
+        await emailCmoPostsForToday(cuso, now).catch(
+          syncStepFailed(false, "post_today_email"),
+        );
       }
       waitUntil(
         runAsBackgroundWork(() =>

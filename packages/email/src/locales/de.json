@@ -417,7 +417,8 @@
       "titleOne": "1 Post für heute",
       "body": "Deine Posts für heute sind auf deiner Heute-Seite fertig, mit Bildern und Videos. Öffne jeden, poste ihn und hake Gepostet an. Verbinde jederzeit ein Konto, dann postet Cuso für dich.",
       "button": "Heute öffnen",
-      "footer": "Du bekommst diese E-Mail, weil du für {businessName} selbst postest."
+      "footer": "Du bekommst diese E-Mail, weil du für {businessName} selbst postest.",
+      "offLink": "Diese Morgen-E-Mails abbestellen"
     },
     "changesLive": {
       "subject": "{businessName}: {changeCount} freigegebene Änderungen sind auf deiner Website",

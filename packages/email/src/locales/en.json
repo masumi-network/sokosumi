@@ -417,7 +417,8 @@
       "titleOne": "1 post to share today",
       "body": "Your posts for today are ready on your Today page, pictures and videos included. Open each one, post it, then tick Posted. Connect an account any time and Cuso posts them for you.",
       "button": "Open Today",
-      "footer": "You got this email because you post for {businessName} yourself."
+      "footer": "You got this email because you post for {businessName} yourself.",
+      "offLink": "Stop these morning emails"
     },
     "changesLive": {
       "subject": "{businessName}: {changeCount} approved changes are on your site",

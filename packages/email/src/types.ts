@@ -246,6 +246,8 @@ export interface CmoPostTodayEmailProps {
   /** Today's posts in time order: network name, local time and title. */
   posts: readonly { network: string; time: string; title: string }[];
   recipientName?: null | string;
+  /** The page that turns these morning emails off. */
+  unsubscribeUrl: string;
 }
 
 /** The weekly audit found approved changes on the site; the action opens the owner's SEO page. */

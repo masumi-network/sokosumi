@@ -1,3 +1,5 @@
+import { Link } from "react-email";
+
 import { cmoStage } from "../components/cmo-shell.js";
 import { createEmailTranslator } from "../i18n/translate.js";
 import { renderCmoActionEmail } from "../templates/cmo-emails.js";
@@ -13,6 +15,7 @@ export function renderCmoPostTodayEmail({
   locale,
   posts,
   recipientName,
+  unsubscribeUrl,
 }: CmoPostTodayEmailProps): Promise<RenderedEmail> {
   const { locale: lang, t } = createEmailTranslator(locale);
   const one = posts.length === 1;
@@ -26,7 +29,14 @@ export function renderCmoPostTodayEmail({
       label: `${post.network} · ${post.time}`,
       value: post.title,
     })),
-    footer: t(`${SCOPE}.footer`, values),
+    footer: (
+      <>
+        {t(`${SCOPE}.footer`, values)}{" "}
+        <Link href={unsubscribeUrl} style={{ color: "inherit" }}>
+          {t(`${SCOPE}.offLink`)}
+        </Link>
+      </>
+    ),
     lang,
     greeting: buildGreeting(t, recipientName),
     linkInstructions: linkInstructions(t),

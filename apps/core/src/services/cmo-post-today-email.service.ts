@@ -7,13 +7,15 @@ import { cmoEmailFrom } from "@/lib/cuso-email/config";
 import prisma from "@/lib/db/prisma";
 import { isEvalWorkspaceNow } from "@/lib/evals/eval-guard";
 import { type Cuso, cmoRunnerUserId } from "@/services/cmo-cuso.service";
+import { recoveryOffLinks } from "@/services/cuso-email-asks.service";
 import {
   parseSocialPostPlanning,
   planTimeZone,
 } from "@/services/marketing-strategy.service";
 
-/** The owner's local hour from which the morning list may go out. */
+/** The owner's local hours in which the morning list may go out: 07:00 to 10:00. */
 export const CMO_POST_TODAY_EMAIL_HOUR = 7;
+const CMO_POST_TODAY_EMAIL_UNTIL = 10;
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
 function networkName(provider: string): string {
@@ -62,8 +64,9 @@ export async function cmoPostsToShareToday(
 /**
  * Each morning, the owner who posts by hand gets the list of today's posts.
  * Claimed per local day on the Project row, so two syncs never both send it.
- * Nothing goes out on a day without posts, once an account is connected, or
- * for an eval or test copy.
+ * It goes out only in the morning of the plan's time zone, and never on a day
+ * without posts, to someone who turned reminders off, or for an eval or test
+ * copy.
  */
 export async function emailCmoPostsForToday(
   cuso: Pick<
@@ -74,12 +77,12 @@ export async function emailCmoPostsForToday(
     | "businessName"
     | "postsByHandSince"
   >,
-  connected: ReadonlySet<string>,
   now: Date,
 ): Promise<boolean> {
-  if (!cuso.postsByHandSince || connected.size > 0) return false;
+  if (!cuso.postsByHandSince) return false;
   const timeZone = await planTimeZone(cuso.projectId);
-  if (getLocalTimeParts(now, timeZone).hour < CMO_POST_TODAY_EMAIL_HOUR)
+  const { hour } = getLocalTimeParts(now, timeZone);
+  if (hour < CMO_POST_TODAY_EMAIL_HOUR || hour >= CMO_POST_TODAY_EMAIL_UNTIL)
     return false;
   const today = toLocalDateKey(now, timeZone);
   const project = await prisma.project.findUnique({
@@ -99,9 +102,9 @@ export async function emailCmoPostsForToday(
   if (!recipientId) return false;
   const user = await prisma.user.findUnique({
     where: { id: recipientId },
-    select: { email: true, name: true },
+    select: { email: true, name: true, cmoRecoveryEmailsOptIn: true },
   });
-  if (!user?.email) return false;
+  if (!user?.email || !user.cmoRecoveryEmailsOptIn) return false;
   const claimed = await prisma.project.updateMany({
     where: {
       id: cuso.projectId,
@@ -115,12 +118,14 @@ export async function emailCmoPostsForToday(
   });
   if (claimed.count === 0) return false;
   const { renderCmoPostTodayEmail } = await import("@sokosumi/email");
+  const off = recoveryOffLinks(recipientId, "posts");
   const rendered = await renderCmoPostTodayEmail({
     actionUrl: `${getEnv().CMO_APP_BASE_URL.replace(/\/+$/, "")}/?project=${encodeURIComponent(cuso.projectId)}`,
     businessName: cuso.businessName,
     locale: "en",
     posts,
     recipientName: user.name,
+    unsubscribeUrl: off.page,
   });
   await sendEmail({
     from: cmoEmailFrom(getEnv()),
@@ -128,6 +133,7 @@ export async function emailCmoPostsForToday(
     tag: "cmo-post-today",
     subject: rendered.subject,
     html: rendered.html,
+    headers: { "Auto-Submitted": "auto-generated", ...off.headers },
   });
   return true;
 }

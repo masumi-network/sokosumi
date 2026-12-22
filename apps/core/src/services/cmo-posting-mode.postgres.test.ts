@@ -7,6 +7,7 @@
  *     pnpm --filter core test src/services/cmo-posting-mode.postgres.test.ts
  */
 import { randomUUID } from "node:crypto";
+import type { SocialPostStatus } from "@sokosumi/database";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ kick: vi.fn(), send: vi.fn() }));
@@ -20,6 +21,10 @@ import { jsonInput } from "@/helpers/prisma-json";
 import prisma from "@/lib/db/prisma";
 import { emailCmoPostsForToday } from "@/services/cmo-post-today-email.service";
 import {
+  CMO_ALREADY_POSTED_QUESTION,
+  cmoPostingMode,
+  cmoPostsByHandPaused,
+  endCmoPostsByHand,
   setCmoPostingMode,
   setCmoPostPosted,
 } from "@/services/cmo-posting-mode.service";
@@ -94,7 +99,7 @@ async function seedCusoProject() {
     },
     select: { id: true },
   });
-  const post = (status: "DRAFT" | "SCHEDULED", scheduledAt: Date) =>
+  const post = (status: SocialPostStatus, scheduledAt: Date) =>
     prisma.socialPost.create({
       data: {
         workspaceId: workspace.id,
@@ -113,6 +118,20 @@ async function seedCusoProject() {
       },
       select: { id: true },
     });
+  const connect = () =>
+    prisma.projectSocialConnection.create({
+      data: {
+        projectId: project.id,
+        provider: "instagram",
+        externalAccountId: `ig-${suffix}`,
+        composioConnectedAccountId: `ca-${suffix}`,
+        connectorUserId: userId,
+        status: "active",
+        activeExternalAccountKey: `instagram:ig-${suffix}`,
+        connectedAt: new Date(),
+      },
+      select: { id: true },
+    });
   return {
     userId,
     memberId,
@@ -120,6 +139,7 @@ async function seedCusoProject() {
     projectId: project.id,
     botId: bot.id,
     post,
+    connect,
   };
 }
 
@@ -229,11 +249,24 @@ describe.skipIf(!enabled)("posting by hand on Postgres", () => {
     ).rejects.toThrow("not marked as posted");
   });
 
-  it("emails today's posts once a day, and not once an account is connected", async () => {
-    const { projectId, workspaceId, botId, post } = await seedCusoProject();
+  it("puts a post back where it waited on undo", async () => {
+    const { userId, projectId, post } = await seedCusoProject();
+    const { id: postId } = await post("NEEDS_APPROVAL", new Date());
+    await setCmoPostPosted({ userId, projectId, postId, posted: true });
+    await setCmoPostPosted({ userId, projectId, postId, posted: false });
+    const row = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: postId },
+      select: { status: true, planning: true },
+    });
+    expect(row.status).toBe("NEEDS_APPROVAL");
+    expect(row.planning).not.toHaveProperty("postedFrom");
+  });
+
+  it("emails today's posts once a day, in the morning, with a way out", async () => {
+    const { userId, projectId, workspaceId, botId, post } =
+      await seedCusoProject();
     const now = new Date();
     now.setUTCHours(9, 0, 0, 0);
-    await post("DRAFT", new Date(now.getTime() + 2 * 3_600_000));
     const cuso = {
       projectId,
       workspaceId,
@@ -246,14 +279,159 @@ describe.skipIf(!enabled)("posting by hand on Postgres", () => {
       data: { cmoPostsByHandSince: cuso.postsByHandSince },
     });
 
-    expect(await emailCmoPostsForToday(cuso, new Set(["x"]), now)).toBe(false);
-    expect(await emailCmoPostsForToday(cuso, new Set(), now)).toBe(true);
+    expect(await emailCmoPostsForToday(cuso, now)).toBe(false);
+    await post("DRAFT", new Date(now.getTime() + 2 * 3_600_000));
+    const late = new Date(now);
+    late.setUTCHours(10, 0, 0, 0);
+    expect(await emailCmoPostsForToday(cuso, late)).toBe(false);
+    await prisma.user.update({
+      where: { id: userId },
+      data: { cmoRecoveryEmailsOptIn: false },
+    });
+    expect(await emailCmoPostsForToday(cuso, now)).toBe(false);
+    await prisma.user.update({
+      where: { id: userId },
+      data: { cmoRecoveryEmailsOptIn: true },
+    });
+    expect(mocks.send).not.toHaveBeenCalled();
+
+    expect(await emailCmoPostsForToday(cuso, now)).toBe(true);
     expect(mocks.send).toHaveBeenCalledTimes(1);
-    expect(mocks.send.mock.calls[0]?.[0]).toMatchObject({
+    const sent = mocks.send.mock.calls[0]?.[0];
+    expect(sent).toMatchObject({
       tag: "cmo-post-today",
       subject: "acme.com: 1 post to share today",
+      headers: { "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
     });
-    expect(await emailCmoPostsForToday(cuso, new Set(), now)).toBe(false);
+    expect(sent.headers["List-Unsubscribe"]).toMatch(
+      /^<.*\/v1\/public\/cmo-recovery-emails\/unsubscribe\?token=/,
+    );
+    expect(sent.html).toContain("about=posts");
+    expect(await emailCmoPostsForToday(cuso, now)).toBe(false);
     expect(mocks.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the choice when a sign-in expires, either way", async () => {
+    const { projectId, connect } = await seedCusoProject();
+    const { id } = await connect();
+    await prisma.projectSocialConnection.update({
+      where: { id },
+      data: { status: "reauthorization_required" },
+    });
+    const since = async () =>
+      (
+        await prisma.project.findUniqueOrThrow({
+          where: { id: projectId },
+          select: { cmoPostsByHandSince: true },
+        })
+      ).cmoPostsByHandSince;
+    expect(cmoPostingMode(await since())).toBe("cuso");
+
+    const chosen = new Date();
+    await prisma.project.update({
+      where: { id: projectId },
+      data: { cmoPostsByHandSince: chosen },
+    });
+    await prisma.projectSocialConnection.update({
+      where: { id },
+      data: { status: "reauthorization_required" },
+    });
+    expect(cmoPostingMode(await since())).toBe("self");
+  });
+
+  it("refuses posting by hand while an account is connected", async () => {
+    const { userId, projectId, connect } = await seedCusoProject();
+    await connect();
+    await expect(
+      setCmoPostingMode({ userId, projectId, mode: "self" }),
+    ).rejects.toThrow("An account is connected");
+  });
+
+  it("on connect, asks about today's unmarked posts and schedules later days as usual", async () => {
+    const { projectId, post } = await seedCusoProject();
+    const now = new Date();
+    now.setUTCHours(12, 0, 0, 0);
+    await prisma.project.update({
+      where: { id: projectId },
+      data: { cmoPostsByHandSince: new Date(now.getTime() - 86_400_000) },
+    });
+    const earlier = await post("DRAFT", new Date(now.getTime() - 3_600_000));
+    const later = await post("DRAFT", new Date(now.getTime() + 3_600_000));
+    const tomorrow = await post("DRAFT", new Date(now.getTime() + 86_400_000));
+
+    await prisma.$transaction((tx) => endCmoPostsByHand(tx, projectId, now));
+
+    const rows = await prisma.socialPost.findMany({
+      where: { projectId },
+      select: { id: true, status: true, needsAttentionReason: true },
+    });
+    const of = (id: string) => rows.find((row) => row.id === id);
+    for (const today of [earlier, later])
+      expect(of(today.id)).toMatchObject({
+        status: "NEEDS_APPROVAL",
+        needsAttentionReason: CMO_ALREADY_POSTED_QUESTION,
+      });
+    expect(of(tomorrow.id)).toMatchObject({
+      status: "DRAFT",
+      needsAttentionReason: null,
+    });
+    const project = await prisma.project.findUniqueOrThrow({
+      where: { id: projectId },
+      select: { cmoPostsByHandSince: true },
+    });
+    expect(project.cmoPostsByHandSince).toBeNull();
+
+    await prisma.$transaction((tx) => endCmoPostsByHand(tx, projectId, now));
+    expect(
+      await prisma.socialPost.count({
+        where: { projectId, status: "NEEDS_APPROVAL" },
+      }),
+    ).toBe(2);
+  });
+
+  it("pauses new posts after a quiet week, and resumes", async () => {
+    const { userId, projectId, post } = await seedCusoProject();
+    const now = new Date();
+    const weekAgo = new Date(now.getTime() - 8 * 86_400_000);
+    const since = async () =>
+      (
+        await prisma.project.findUniqueOrThrow({
+          where: { id: projectId },
+          select: { cmoPostsByHandSince: true },
+        })
+      ).cmoPostsByHandSince;
+    await prisma.project.update({
+      where: { id: projectId },
+      data: { cmoPostsByHandSince: weekAgo },
+    });
+
+    expect(
+      await cmoPostsByHandPaused(
+        projectId,
+        new Date(now.getTime() - 86_400_000),
+        now,
+      ),
+    ).toBe(false);
+    expect(await cmoPostsByHandPaused(projectId, weekAgo, now)).toBe(true);
+
+    await setCmoPostingMode({ userId, projectId, mode: "self" });
+    const resumed = await since();
+    expect(resumed?.getTime()).toBeGreaterThan(weekAgo.getTime());
+    expect(await cmoPostsByHandPaused(projectId, resumed, new Date())).toBe(
+      false,
+    );
+    expect(mocks.kick).toHaveBeenCalledTimes(1);
+
+    await prisma.project.update({
+      where: { id: projectId },
+      data: { cmoPostsByHandSince: weekAgo },
+    });
+    const { id: postId } = await post("DRAFT", new Date());
+    await setCmoPostPosted({ userId, projectId, postId, posted: true });
+    expect(await cmoPostsByHandPaused(projectId, weekAgo, new Date())).toBe(
+      false,
+    );
+    await setCmoPostingMode({ userId, projectId, mode: "self" });
+    expect(await since()).toEqual(weekAgo);
   });
 });

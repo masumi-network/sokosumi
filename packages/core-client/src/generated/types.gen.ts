@@ -19530,9 +19530,13 @@ export type CmoOverview = {
      */
     tiktokEnabled: boolean;
     /**
-     * self: the owner chose to post by hand and no social account is connected; Core makes the posts and never sends them. cuso: Cuso posts on the connected accounts.
+     * self: the owner chose to post by hand; Core makes the posts and never sends them. Only his choice or a successful connect changes it; an expired sign-in never does. cuso: Cuso posts on the connected accounts.
      */
     postingMode: 'cuso' | 'self';
+    /**
+     * True while the owner posts by hand, his first week is over and he marked nothing posted in the last 7 days: Core makes no new posts until he resumes (PUT posting-mode self).
+     */
+    postsByHandPaused: boolean;
     adProviders: Array<string>;
     /**
      * Where Cuso reads the funnel's numbers: Google Analytics, Search Console and Shopify.
@@ -19887,6 +19891,10 @@ export type CmoDraft = {
      * The post waits for a human reviewer (Alexa): she sent it back to be remade, or no cut of its video passed review. It cannot be approved or posted until she approves it.
      */
     heldForReview: boolean;
+    /**
+     * The owner posted by hand and connected an account before marking this post of today or earlier: it waits for him instead of going out, asking whether he already posted it. Approve sends it; decline keeps it off.
+     */
+    askedIfPosted?: boolean;
 };
 
 export type CmoMediaItem = {
@@ -20526,9 +20534,13 @@ export type CmoOverviewShell = {
      */
     tiktokEnabled: boolean;
     /**
-     * self: the owner chose to post by hand and no social account is connected; Core makes the posts and never sends them. cuso: Cuso posts on the connected accounts.
+     * self: the owner chose to post by hand; Core makes the posts and never sends them. Only his choice or a successful connect changes it; an expired sign-in never does. cuso: Cuso posts on the connected accounts.
      */
     postingMode: 'cuso' | 'self';
+    /**
+     * True while the owner posts by hand, his first week is over and he marked nothing posted in the last 7 days: Core makes no new posts until he resumes (PUT posting-mode self).
+     */
+    postsByHandPaused: boolean;
     adProviders: Array<string>;
     /**
      * Where Cuso reads the funnel's numbers: Google Analytics, Search Console and Shopify.

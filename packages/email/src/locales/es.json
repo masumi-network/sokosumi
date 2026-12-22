@@ -417,7 +417,8 @@
       "titleOne": "1 publicación para hoy",
       "body": "Tus publicaciones de hoy están listas en tu página Hoy, con imágenes y videos. Abre cada una, publícala y marca Publicado. Conecta una cuenta cuando quieras y Cuso publica por ti.",
       "button": "Abrir Hoy",
-      "footer": "Recibes este correo porque publicas tú mismo para {businessName}."
+      "footer": "Recibes este correo porque publicas tú mismo para {businessName}.",
+      "offLink": "Dejar de recibir estos correos"
     },
     "changesLive": {
       "subject": "{businessName}: {changeCount} cambios aprobados ya están en tu sitio",

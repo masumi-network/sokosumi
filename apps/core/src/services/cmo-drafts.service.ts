@@ -31,6 +31,7 @@ import {
   findCusoOverviewForMember,
   requireCuso,
 } from "@/services/cmo-cuso.service";
+import { CMO_ALREADY_POSTED_QUESTION } from "@/services/cmo-posting-mode.service";
 import { loadLiveResources } from "@/services/file-search.service";
 import {
   scheduleLeadMs,
@@ -63,6 +64,8 @@ export interface CmoDraft {
   media: CmoMediaItem[];
   /** It waits for Alexa: nothing approves or posts it until she does. */
   heldForReview: boolean;
+  /** A connect ended posting by hand before the owner marked it: did he post it already? */
+  askedIfPosted?: boolean;
 }
 
 /** What a report's turn made: its card shows it under the report. */
@@ -82,6 +85,7 @@ const DRAFT_SELECT = {
   publishedUrl: true,
   media: true,
   planning: true,
+  needsAttentionReason: true,
 } satisfies Prisma.SocialPostSelect;
 
 type DraftRow = Prisma.SocialPostGetPayload<{ select: typeof DRAFT_SELECT }>;
@@ -101,6 +105,9 @@ function toDraft(row: DraftRow): CmoDraft {
       name: file.name,
     })),
     heldForReview: heldForHumanReview(row.planning),
+    askedIfPosted:
+      row.status === "NEEDS_APPROVAL" &&
+      row.needsAttentionReason === CMO_ALREADY_POSTED_QUESTION,
   };
 }
 

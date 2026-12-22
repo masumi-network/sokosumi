@@ -103,6 +103,7 @@ function mapShellFields(
     connectChannelUrl: overview.connectChannelUrl,
     tiktokEnabled: overview.tiktokEnabled,
     postingMode: overview.postingMode,
+    postsByHandPaused: overview.postsByHandPaused,
     adProviders: overview.adProviders,
     measurement: overview.measurement,
     mailingListSize: overview.mailingListSize,

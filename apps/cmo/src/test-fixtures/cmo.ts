@@ -150,6 +150,7 @@ export function cmoOverview(patch: Partial<CmoOverview> = {}): CmoOverview {
     connectChannelUrl: "http://web/social?projectId=project-1",
     tiktokEnabled: false,
     postingMode: "cuso",
+    postsByHandPaused: false,
     adProviders: [],
     production: {
       state: "waiting",

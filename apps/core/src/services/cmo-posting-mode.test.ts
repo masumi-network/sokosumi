@@ -60,23 +60,27 @@ describe("cmoPostUrlOnNetwork", () => {
 describe("posting by hand", () => {
   const since = new Date("2026-12-20T10:00:00Z");
 
-  it("holds only while nothing is connected", () => {
-    expect(cmoPostingMode(since, [])).toBe("self");
-    expect(cmoPostingMode(since, [{ status: "ACTIVE" }])).toBe("cuso");
-    expect(cmoPostingMode(since, [{ status: "EXPIRED" }])).toBe("self");
-    expect(cmoPostingMode(null, [])).toBe("cuso");
-    expect(cmoPostingByHand({ postsByHandSince: since }, new Set())).toBe(true);
-    expect(cmoPostingByHand({ postsByHandSince: since }, new Set(["x"]))).toBe(
-      false,
-    );
+  it("is the owner's choice alone", async () => {
+    expect(cmoPostingMode(since)).toBe("self");
+    expect(cmoPostingMode(null)).toBe("cuso");
+    const now = new Date("2026-12-22T10:00:00Z");
+    expect(
+      await cmoPostingByHand({ projectId: "p", postsByHandSince: since }, now),
+    ).toBe(true);
+    expect(
+      await cmoPostingByHand({ projectId: "p", postsByHandSince: null }, now),
+    ).toBe(false);
   });
 
-  it("makes every social network of the plan manual, except one turned off", () => {
+  it("makes every unconnected social network of the plan manual, except one turned off", () => {
     const manual = withPostsByHand(
       plan({ dismissedChannels: ["x"] }),
       true,
     ).manualChannels;
     expect(manual?.sort()).toEqual(["instagram", "tiktok"]);
+    expect(
+      withPostsByHand(plan(), true, new Set(["instagram"])).manualChannels,
+    ).not.toContain("instagram");
     expect(withPostsByHand(plan(), false).manualChannels).toBeUndefined();
   });
 

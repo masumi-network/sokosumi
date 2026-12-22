@@ -203,6 +203,7 @@ function overview() {
     connectChannelUrl: "http://web/social?projectId=project-1",
     tiktokEnabled: false,
     postingMode: "cuso",
+    postsByHandPaused: false,
     adProviders: [],
     measurement: [],
     production: {

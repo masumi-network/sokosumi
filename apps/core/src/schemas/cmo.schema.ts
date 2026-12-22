@@ -717,6 +717,12 @@ export const cmoDraftSchema = z
       .describe(
         "The post waits for a human reviewer (Alexa): she sent it back to be remade, or no cut of its video passed review. It cannot be approved or posted until she approves it.",
       ),
+    askedIfPosted: z
+      .boolean()
+      .optional()
+      .describe(
+        "The owner posted by hand and connected an account before marking this post of today or earlier: it waits for him instead of going out, asking whether he already posted it. Approve sends it; decline keeps it off.",
+      ),
   })
   .openapi("CmoDraft");
 
@@ -1472,7 +1478,12 @@ export const cmoOverviewSchema = z
     postingMode: z
       .enum(["cuso", "self"])
       .describe(
-        "self: the owner chose to post by hand and no social account is connected; Core makes the posts and never sends them. cuso: Cuso posts on the connected accounts.",
+        "self: the owner chose to post by hand; Core makes the posts and never sends them. Only his choice or a successful connect changes it; an expired sign-in never does. cuso: Cuso posts on the connected accounts.",
+      ),
+    postsByHandPaused: z
+      .boolean()
+      .describe(
+        "True while the owner posts by hand, his first week is over and he marked nothing posted in the last 7 days: Core makes no new posts until he resumes (PUT posting-mode self).",
       ),
     adProviders: z.array(z.string()),
     measurement: z
