@@ -9118,13 +9118,18 @@ export const AdminMailboxListSchema = {
                     'null'
                 ],
                 description: 'Null once the Organization is deleted.'
+            },
+            closing: {
+                type: 'boolean',
+                description: 'Its closing did not finish: nobody reads it, and it can only be closed again.'
             }
         },
         required: [
             'id',
             'address',
             'displayName',
-            'organizationName'
+            'organizationName',
+            'closing'
         ]
     }
 } as const;
@@ -9137,6 +9142,35 @@ export const AdminMailboxDisconnectBodySchema = {
             minLength: 1,
             maxLength: 500,
             description: 'Why the Mailbox is disconnected.'
+        }
+    },
+    required: [
+        'reason'
+    ],
+    additionalProperties: false
+} as const;
+
+export const AdminMailboxClosedSchema = {
+    type: 'object',
+    properties: {
+        closed: {
+            type: 'boolean',
+            description: 'False: the deletion did not finish; close it again.'
+        }
+    },
+    required: [
+        'closed'
+    ]
+} as const;
+
+export const AdminMailboxCloseBodySchema = {
+    type: 'object',
+    properties: {
+        reason: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500,
+            description: 'Why the Mailbox is closed.'
         }
     },
     required: [

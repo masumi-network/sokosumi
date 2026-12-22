@@ -2154,11 +2154,29 @@ export type AdminMailboxList = Array<{
      * Null once the Organization is deleted.
      */
     organizationName: string | null;
+    /**
+     * Its closing did not finish: nobody reads it, and it can only be closed again.
+     */
+    closing: boolean;
 }>;
 
 export type AdminMailboxDisconnectBody = {
     /**
      * Why the Mailbox is disconnected.
+     */
+    reason: string;
+};
+
+export type AdminMailboxClosed = {
+    /**
+     * False: the deletion did not finish; close it again.
+     */
+    closed: boolean;
+};
+
+export type AdminMailboxCloseBody = {
+    /**
+     * Why the Mailbox is closed.
      */
     reason: string;
 };
@@ -30639,6 +30657,111 @@ export type DisconnectAdminMailboxResponses = {
 };
 
 export type DisconnectAdminMailboxResponse = DisconnectAdminMailboxResponses[keyof DisconnectAdminMailboxResponses];
+
+export type CloseAdminMailboxData = {
+    body: AdminMailboxCloseBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/admin/mailboxes/{id}/close';
+};
+
+export type CloseAdminMailboxErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - invalid or refused
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type CloseAdminMailboxError = CloseAdminMailboxErrors[keyof CloseAdminMailboxErrors];
+
+export type CloseAdminMailboxResponses = {
+    /**
+     * Closed, or closing
+     */
+    200: {
+        data: AdminMailboxClosed;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type CloseAdminMailboxResponse = CloseAdminMailboxResponses[keyof CloseAdminMailboxResponses];
 
 export type ListAdminMatchedChannelsData = {
     body?: never;

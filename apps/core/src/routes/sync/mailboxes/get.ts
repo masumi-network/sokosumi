@@ -1,5 +1,6 @@
 import type { Hono } from "hono";
 
+import { reportUnfinishedMailboxCloses } from "@/services/mailbox-close.service";
 import { reportStaleMailboxClaims } from "@/services/mailbox-create.service";
 
 import { handleSyncRequest } from "../handler.js";
@@ -12,7 +13,12 @@ export default function mount(app: Hono) {
       c,
       MAILBOXES_SYNC_LOCK_KEY,
       async (context) => {
-        context.log.set({ result: await reportStaleMailboxClaims() });
+        context.log.set({
+          result: {
+            ...(await reportStaleMailboxClaims()),
+            ...(await reportUnfinishedMailboxCloses()),
+          },
+        });
       },
       { errorDetail: "safe-fields" },
     );

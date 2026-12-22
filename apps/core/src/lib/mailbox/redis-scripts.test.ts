@@ -2,7 +2,12 @@ import Redis from "ioredis";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { countOnce } from "@/lib/cuso-email/redis";
-import { MAILBOX_CACHED_PAGES, writeCachedThread } from "./cache";
+import {
+  deleteMailboxCaches,
+  MAILBOX_CACHED_PAGES,
+  threadListCacheKey,
+  writeCachedThread,
+} from "./cache";
 import { withReplyLock } from "./reply-draft";
 
 /**
@@ -44,6 +49,17 @@ describe.skipIf(!redis)("Mailbox Redis scripts against Redis", () => {
         cap: 2,
       }),
     ).resolves.toBe(counts[admitted]);
+  });
+
+  it("deletes a closed Mailbox's cached mail and no other's", async () => {
+    for (const mailbox of ["mb", "other"]) {
+      await redis?.set(threadListCacheKey(mailbox), "list");
+      await writeCachedThread(mailbox, "thread", {});
+    }
+    await deleteMailboxCaches("mb");
+    const left = (await redis?.keys("*")) ?? [];
+    expect(left).toHaveLength(3);
+    expect(left.every((key) => key.includes("other"))).toBe(true);
   });
 
   it("keeps the newest threads within the page limit, also under concurrent writes", async () => {

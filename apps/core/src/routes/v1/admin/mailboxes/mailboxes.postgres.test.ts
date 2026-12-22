@@ -397,11 +397,15 @@ describe.skipIf(!enabled)("connecting an inbox", () => {
   const disconnect = (credential: Credential, id: string) =>
     send(credential, `/${id}/disconnect`, { reason: "Pilot over" });
 
-  it("lets nobody but an admin's own session list or disconnect", async () => {
+  it("lets nobody but an admin's own session disconnect or close", async () => {
     const id = await connected();
     for (const [holder, credential] of Object.entries(credentials.refused)) {
-      const response = await disconnect(credential, id);
-      expect([401, 403], holder).toContain(response.status);
+      for (const path of ["disconnect", "close"]) {
+        const response = await send(credential, `/${id}/${path}`, {
+          reason: "Pilot over",
+        });
+        expect([401, 403], `${holder} ${path}`).toContain(response.status);
+      }
     }
     expect(await prisma.mailboxMember.count({ where: { mailboxId: id } })).toBe(
       1,
@@ -537,6 +541,7 @@ describe.skipIf(!enabled)("connecting an inbox", () => {
       address: ADDRESS,
       displayName: "Sales",
       organizationName: "Mailbox org",
+      closing: false,
     });
     await prisma.mailbox.update({ where: { id }, data: { workspaceId: null } });
     expect(await list()).toMatchObject({ id, organizationName: null });

@@ -6928,7 +6928,7 @@
           },
           "mailboxes": {
             "title": "Postfächer",
-            "description": "Ein gemeinsames Postfach für eine Organisation erstellen, ein vorhandenes Resend-Postfach verbinden oder trennen."
+            "description": "Ein gemeinsames Postfach für eine Organisation erstellen, ein vorhandenes Resend-Postfach verbinden, trennen oder endgültig schließen."
           }
         }
       },
@@ -9439,7 +9439,7 @@
       "Mailboxes": {
         "title": "Postfächer",
         "connectTitle": "Postfach verbinden",
-        "description": "Postfächer für Organisationen erstellen, vorhandene Resend-Postfächer verbinden oder trennen.",
+        "description": "Postfächer für Organisationen erstellen, vorhandene Resend-Postfächer verbinden, trennen oder schließen.",
         "backToAdmin": "Zurück zur Administration",
         "off": "Postfächer sind ausgeschaltet oder deine E-Mail-Adresse ist nicht bestätigt, daher kann keines verbunden werden.",
         "unavailable": "Die Postfächer konnten nicht geladen werden. Lade die Seite neu, um es erneut zu versuchen.",
@@ -9506,6 +9506,24 @@
           "cancel": "Abbrechen",
           "success": "{address} ist getrennt.",
           "error": "Das Postfach konnte nicht getrennt werden. Lade die Seite neu, um zu sehen, ob es noch aufgeführt ist."
+        },
+        "Close": {
+          "close": "Schließen",
+          "closeNamed": "{address} schließen",
+          "closing": "Das Schließen wurde nicht abgeschlossen. Niemand kann dieses Postfach öffnen.",
+          "finish": "Schließen abschließen",
+          "finishNamed": "Schließen von {address} abschließen",
+          "title": "{address} endgültig schließen?",
+          "warning": "Das lässt sich nicht rückgängig machen. Sobald du das Postfach schließt, kann es niemand mehr öffnen.",
+          "removed": "Gelöscht werden: das Postfach in Resend, seine Mitglieder sowie die Einträge und zwischengespeicherten Kopien seiner E-Mails in Sokosumi.",
+          "resend": "Resend behält: seine Kopien empfangener E-Mails. Wie lange, gibt Resend nicht an.",
+          "address": "Die Adresse bleibt vergeben. Sie kann nicht erneut erstellt oder verbunden werden. Um das Postfach zu behalten, trenne es stattdessen.",
+          "addressFinish": "Die Adresse bleibt vergeben. Sie kann nicht erneut erstellt oder verbunden werden.",
+          "reasonHint": "Warum dieses Postfach geschlossen wird. Wird mit der Adresse des Postfachs und deiner Benutzer-ID gespeichert.",
+          "submit": "Endgültig schließen",
+          "success": "{address} ist geschlossen.",
+          "unfinished": "Niemand kann {address} mehr öffnen, aber das Löschen wurde nicht abgeschlossen. Wähle „Schließen abschließen“, um es erneut zu versuchen.",
+          "error": "Das Schließen des Postfachs wurde nicht bestätigt. Lade die Seite neu, um zu sehen, ob es noch aufgeführt ist."
         }
       }
     },

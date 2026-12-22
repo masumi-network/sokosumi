@@ -363,6 +363,11 @@ export const adminMailboxListSchema = z
         .string()
         .nullable()
         .describe("Null once the Organization is deleted."),
+      closing: z
+        .boolean()
+        .describe(
+          "Its closing did not finish: nobody reads it, and it can only be closed again.",
+        ),
     }),
   )
   .openapi("AdminMailboxList");
@@ -372,3 +377,17 @@ export const adminMailboxDisconnectBodySchema = z
     reason: operatorReasonSchema.describe("Why the Mailbox is disconnected."),
   })
   .openapi("AdminMailboxDisconnectBody");
+
+export const adminMailboxCloseBodySchema = z
+  .strictObject({
+    reason: operatorReasonSchema.describe("Why the Mailbox is closed."),
+  })
+  .openapi("AdminMailboxCloseBody");
+
+export const adminMailboxClosedSchema = z
+  .object({
+    closed: z
+      .boolean()
+      .describe("False: the deletion did not finish; close it again."),
+  })
+  .openapi("AdminMailboxClosed");

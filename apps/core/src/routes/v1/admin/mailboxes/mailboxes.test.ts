@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   create: vi.fn(),
   connected: vi.fn(),
   disconnect: vi.fn(),
+  close: vi.fn(),
 }));
 
 vi.mock("@/middleware/auth", async (importOriginal) => ({
@@ -56,6 +57,10 @@ vi.mock("@/services/mailbox-create.service", () => ({
 vi.mock("@/services/mailbox-disconnect.service", () => ({
   listConnectedMailboxes: mocks.connected,
   disconnectMailbox: mocks.disconnect,
+}));
+
+vi.mock("@/services/mailbox-close.service", () => ({
+  closeMailbox: mocks.close,
 }));
 
 const MAILBOX_ID = "0193a5b0-0000-7000-8000-000000000002";
@@ -145,10 +150,12 @@ async function statuses() {
     await post("/not-an-id/disconnect", {}),
     await post("/create", CREATE_BODY),
     await post("/create", {}),
+    await post(`/${MAILBOX_ID}/close`, { reason: "Pilot over" }),
+    await post("/not-an-id/close", {}),
   ];
   return responses.map(({ status }) => status);
 }
-const everyRoute = (status: number) => Array(10).fill(status);
+const everyRoute = (status: number) => Array(12).fill(status);
 
 function expectNothingRan() {
   for (const mock of Object.values({
@@ -330,10 +337,25 @@ describe("admin Mailbox routes", () => {
     ["no reason", {}],
     ["a blank reason", { reason: "  " }],
     ["an unknown field", { reason: "Over", deleteInbox: true }],
-  ])("disconnects nothing with %s", async (_case, body) => {
-    const response = await post(`/${MAILBOX_ID}/disconnect`, body);
-    expect(response.status).toBe(422);
+  ])("disconnects and closes nothing with %s", async (_case, body) => {
+    for (const path of ["disconnect", "close"])
+      expect((await post(`/${MAILBOX_ID}/${path}`, body)).status).toBe(422);
     expect(mocks.disconnect).not.toHaveBeenCalled();
+    expect(mocks.close).not.toHaveBeenCalled();
+  });
+
+  it("closes as the admin, whom the service checks again, and says when it did not finish", async () => {
+    mocks.close.mockResolvedValue({ closed: false });
+    const response = await post(`/${MAILBOX_ID}/close`, { reason: " Over " });
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as { data: unknown }).data).toEqual({
+      closed: false,
+    });
+    expect(mocks.close).toHaveBeenCalledWith(
+      { mailboxId: MAILBOX_ID, reason: "Over", operatorUserId: "admin-1" },
+      mocks.env,
+      expect.any(Function),
+    );
   });
 
   it("disconnects as the admin, whom the write checks again", async () => {

@@ -1,5 +1,6 @@
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 
+import mountClose from "./[id]/close/post.js";
 import mountDisconnect from "./[id]/disconnect/post.js";
 import mountCheck from "./check/post.js";
 import { requireMailboxOperator } from "./context.js";
@@ -17,5 +18,6 @@ mountConnect(app);
 mountCreate(app);
 mountList(app);
 mountDisconnect(app);
+mountClose(app);
 
 export default app;

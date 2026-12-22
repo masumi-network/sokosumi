@@ -1,0 +1,382 @@
+/**
+ * Closing a Mailbox on a real PostgreSQL with a fake Resend.
+ * RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… pnpm --filter core test src/services/mailbox-close.postgres.test.ts
+ */
+import { randomUUID } from "node:crypto";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+
+import { forbidden } from "@/helpers/error";
+import prisma from "@/lib/db/prisma";
+import { expectCoreLog } from "@/test/core-log";
+import {
+  closeMailbox,
+  reportUnfinishedMailboxCloses,
+} from "./mailbox-close.service";
+import { createMailbox } from "./mailbox-create.service";
+import {
+  disconnectMailbox,
+  listConnectedMailboxes,
+} from "./mailbox-disconnect.service";
+import {
+  dispatchMailboxInboundEmail,
+  recordMailboxEmail,
+  resetMailboxRouteCache,
+} from "./mailbox-inbound.service";
+import { planMailboxRegistration } from "./mailbox-register.service";
+
+const ENV = {
+  MAILBOX_DOMAIN: "cmo.test",
+  CUSO_EMAIL_INBOX_ID: "cuso-inbox",
+  CUSO_EMAIL_FROM: "cuso@cmo.test",
+};
+const resend = vi.hoisted(() => ({
+  deleteInbox: vi.fn(),
+  createInbox: vi.fn(),
+  getInbox: vi.fn(),
+  slot: vi.fn(),
+}));
+vi.mock("@/clients/email.client", () => ({
+  deleteInbox: resend.deleteInbox,
+  createInbox: resend.createInbox,
+  getInbox: resend.getInbox,
+}));
+vi.mock("@/lib/mailbox/limits", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/mailbox/limits")>()),
+  waitForMailboxResendSlot: resend.slot,
+}));
+
+const failure = (statusCode: number | null) =>
+  Object.assign(new Error("Resend inbox delete failed"), { statusCode });
+const UNFINISHED = "A Mailbox close did not finish";
+
+const enabled =
+  process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
+  process.env.DATABASE_URL?.startsWith("postgres");
+
+/** A live Mailbox with a member and one recorded email. */
+async function fixture() {
+  const suffix = randomUUID();
+  const user = await prisma.user.create({
+    data: {
+      name: "Ada",
+      email: `mailbox-close-${suffix}@example.test`,
+      emailVerified: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    },
+  });
+  const organization = await prisma.organization.create({
+    data: {
+      name: "Mailbox org",
+      slug: `mailbox-close-${suffix}`,
+      members: { create: { userId: user.id, role: "member" } },
+    },
+  });
+  const workspace = await prisma.workspace.create({
+    data: { organizationId: organization.id },
+  });
+  const inboxId = `inbox-${suffix}`;
+  const address = `sales-${suffix}@cmo.test`;
+  const { id } = await prisma.mailbox.create({
+    data: {
+      workspaceId: workspace.id,
+      address,
+      displayName: "Sales",
+      resendInboxId: inboxId,
+      state: "ACTIVE",
+      registrationReason: "Pilot",
+      sharedWithEveryone: true,
+      members: { create: { userId: user.id, access: "reply" } },
+    },
+  });
+  onTestFinished(async () => {
+    await prisma.mailbox.deleteMany({ where: { address } });
+    await prisma.workspace.deleteMany({ where: { id: workspace.id } });
+    await prisma.organization.deleteMany({ where: { id: organization.id } });
+    await prisma.user.deleteMany({ where: { id: user.id } });
+  });
+  const record = () =>
+    recordMailboxEmail({
+      mailboxId: id,
+      resendEmailId: `email-${randomUUID()}`,
+      resendThreadId: "thread",
+      senderCheck: "verified",
+      guard: null,
+      receivedAt: new Date(),
+    });
+  expect(await record()).toBe(true);
+  return {
+    id,
+    inboxId,
+    address,
+    userId: user.id,
+    workspaceId: workspace.id,
+    record,
+    close: (recheck: () => Promise<unknown> = async () => {}, env = ENV) =>
+      closeMailbox(
+        { mailboxId: id, reason: "Pilot over", operatorUserId: user.id },
+        env,
+        recheck,
+      ),
+    row: () =>
+      prisma.mailbox.findUniqueOrThrow({
+        where: { id },
+        include: { members: true, emails: true },
+      }),
+  };
+}
+
+describe.skipIf(!enabled)("closing a Mailbox", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    resetMailboxRouteCache();
+    resend.deleteInbox.mockResolvedValue(undefined);
+    resend.slot.mockResolvedValue(true);
+  });
+
+  it("deletes the inbox after access has ended, then the copies, and keeps the address taken", async () => {
+    const mailbox = await fixture();
+    resend.deleteInbox.mockImplementation(async () => {
+      // Committed before Resend is asked; no late mail is recorded.
+      expect(await mailbox.row()).toMatchObject({
+        state: "CLOSING",
+        resendInboxId: mailbox.inboxId,
+        sharedWithEveryone: false,
+        members: [],
+      });
+      expect(await mailbox.record()).toBe(false);
+    });
+
+    expect(await mailbox.close()).toEqual({ closed: true });
+
+    expect(resend.deleteInbox).toHaveBeenCalledExactlyOnceWith(
+      mailbox.inboxId,
+      expect.any(AbortSignal),
+    );
+    expect(await mailbox.row()).toMatchObject({
+      state: "CLOSED",
+      address: mailbox.address,
+      resendInboxId: null,
+      closedAt: expect.any(Date),
+      members: [],
+      emails: [],
+      registrationReason: `Pilot\nClosing, with inbox ${mailbox.inboxId}, by ${mailbox.userId}: Pilot over`,
+    });
+    const input = {
+      workspaceId: mailbox.workspaceId,
+      memberUserId: mailbox.userId,
+      memberAccess: "read" as const,
+      reason: "Again",
+      allowReserved: null,
+      operatorUserId: mailbox.userId,
+    };
+    await expect(
+      createMailbox(
+        {
+          ...input,
+          localPart: mailbox.address.split("@")[0] ?? "",
+          displayName: "Sales",
+        },
+        ENV,
+        async () => {},
+      ),
+    ).rejects.toThrow("already mapped");
+    expect(resend.createInbox).not.toHaveBeenCalled();
+    resend.getInbox.mockResolvedValue({
+      id: "inbox-new",
+      email_address: mailbox.address,
+    });
+    await expect(
+      planMailboxRegistration(
+        { ...input, inboxId: "inbox-new", historyAuthorized: null },
+        ENV,
+      ),
+    ).rejects.toThrow("already mapped");
+    await expect(mailbox.close()).rejects.toMatchObject({ status: 404 });
+  });
+
+  it.each([
+    [
+      "Resend is busy",
+      () => resend.deleteInbox.mockRejectedValue(failure(429)),
+    ],
+    ["Resend fails", () => resend.deleteInbox.mockRejectedValue(failure(500))],
+    [
+      "the answer is lost",
+      () => resend.deleteInbox.mockRejectedValue(failure(null)),
+    ],
+    [
+      "the key is refused",
+      () => resend.deleteInbox.mockRejectedValue(failure(403)),
+    ],
+    ["the window is full", () => resend.slot.mockResolvedValue(false)],
+  ])(
+    "stays shut and keeps what a retry needs when %s, then finishes",
+    async (_case, arrange) => {
+      const mailbox = await fixture();
+      arrange();
+      expect(await mailbox.close()).toEqual({ closed: false });
+      expectCoreLog("warn", UNFINISHED);
+      const half = await mailbox.row();
+      expect(half).toMatchObject({
+        state: "CLOSING",
+        resendInboxId: mailbox.inboxId,
+        members: [],
+        emails: [{ mailboxId: mailbox.id }],
+      });
+      expect(await mailbox.record()).toBe(false);
+      expect(
+        (await listConnectedMailboxes()).find(({ id }) => id === mailbox.id),
+      ).toMatchObject({ closing: true });
+      // Its inbox may be gone, so it can no longer be handed on.
+      await expect(
+        disconnectMailbox(
+          {
+            mailboxId: mailbox.id,
+            reason: "test",
+            operatorUserId: mailbox.userId,
+          },
+          async () => {},
+        ),
+      ).rejects.toMatchObject({ status: 404 });
+
+      // A lost answer may have deleted it: 404 is the inbox gone.
+      resend.slot.mockResolvedValue(true);
+      resend.deleteInbox.mockRejectedValue(failure(404));
+      expect(await mailbox.close()).toEqual({ closed: true });
+      expect(await mailbox.row()).toMatchObject({
+        state: "CLOSED",
+        resendInboxId: null,
+        closedAt: half.closedAt,
+        emails: [],
+      });
+    },
+  );
+
+  it("changes nothing when the admin may not close", async () => {
+    const mailbox = await fixture();
+    const refused = async () => {
+      throw forbidden("Admin access required");
+    };
+    await expect(mailbox.close(refused)).rejects.toMatchObject({ status: 403 });
+    expect(await mailbox.row()).toMatchObject({
+      state: "ACTIVE",
+      members: [{ userId: mailbox.userId }],
+    });
+    expect(resend.deleteInbox).not.toHaveBeenCalled();
+  });
+
+  it("asks Resend for nothing when the admin lost the role after the claim", async () => {
+    const mailbox = await fixture();
+    const recheck = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValue(forbidden("Admin access required"));
+    await expect(mailbox.close(recheck)).rejects.toMatchObject({ status: 403 });
+    expectCoreLog("warn", UNFINISHED);
+    expect(resend.deleteInbox).not.toHaveBeenCalled();
+    expect(await mailbox.row()).toMatchObject({
+      state: "CLOSING",
+      emails: [{ mailboxId: mailbox.id }],
+    });
+  });
+
+  it("never deletes Cuso's inbox", async () => {
+    const mailbox = await fixture();
+    await expect(
+      mailbox.close(undefined, {
+        ...ENV,
+        CUSO_EMAIL_INBOX_ID: mailbox.inboxId.toUpperCase(),
+      }),
+    ).rejects.toThrow("Cuso's inbox");
+    expect(await mailbox.row()).toMatchObject({ state: "ACTIVE" });
+    expect(resend.deleteInbox).not.toHaveBeenCalled();
+  });
+
+  it("two admins at once end in one closed Mailbox", async () => {
+    const mailbox = await fixture();
+    resend.deleteInbox
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValue(failure(404));
+    const both = await Promise.allSettled([mailbox.close(), mailbox.close()]);
+    // The second finishes the same close, or finds it done.
+    for (const result of both)
+      if (result.status === "fulfilled")
+        expect(result.value).toEqual({ closed: true });
+      else expect(result.reason).toMatchObject({ status: 404 });
+    expect(await mailbox.row()).toMatchObject({ state: "CLOSED", emails: [] });
+  });
+
+  it("waits for an email being recorded, deletes its row and answers later mail as closed", async () => {
+    const mailbox = await fixture();
+    let closing: Promise<unknown> = Promise.resolve();
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT 1 FROM "shared"."mailbox" WHERE "id" = ${mailbox.id}::uuid FOR NO KEY UPDATE`;
+        closing = mailbox.close();
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        expect(resend.deleteInbox).not.toHaveBeenCalled();
+        await tx.mailboxEmail.create({
+          data: {
+            mailboxId: mailbox.id,
+            resendEmailId: "in-progress",
+            resendThreadId: "thread",
+            direction: "inbound",
+            senderCheck: "verified",
+            receivedAt: new Date(),
+          },
+        });
+      },
+      { timeout: 10_000 },
+    );
+    expect(await closing).toEqual({ closed: true });
+    expect((await mailbox.row()).emails).toEqual([]);
+    await prisma.mailbox.update({
+      where: { id: mailbox.id },
+      data: { state: "CLOSING", resendInboxId: mailbox.inboxId },
+    });
+    expect(
+      await dispatchMailboxInboundEmail({
+        inboxId: mailbox.inboxId,
+        threadId: "thread",
+        emailId: "late",
+        from: "ann@customer.test",
+        svixId: randomUUID(),
+        createdAt: new Date(),
+      }),
+    ).toBe("closed");
+  });
+
+  it("closes a Mailbox whose Workspace is deleted", async () => {
+    const mailbox = await fixture();
+    await prisma.workspace.delete({ where: { id: mailbox.workspaceId } });
+    expect(await mailbox.close()).toEqual({ closed: true });
+    expect(await mailbox.row()).toMatchObject({
+      state: "CLOSED",
+      address: mailbox.address,
+      emails: [],
+    });
+  });
+
+  it("reports a close that stays unfinished and deletes nothing itself", async () => {
+    const mailbox = await fixture();
+    const reported = async () => {
+      const { unfinishedCloses } = await reportUnfinishedMailboxCloses();
+      return unfinishedCloses;
+    };
+    await prisma.mailbox.update({
+      where: { id: mailbox.id },
+      data: { state: "CLOSING", closedAt: new Date() },
+    });
+    expect(await reported()).toBe(0);
+    await prisma.mailbox.update({
+      where: { id: mailbox.id },
+      data: { closedAt: new Date(Date.now() - 6 * 60_000) },
+    });
+    expect(await reported()).toBe(1);
+    const [entry] = expectCoreLog("warn", "Mailboxes wait for an admin");
+    expect(entry?.event).toMatchObject({ mailboxes: [{ id: mailbox.id }] });
+    expect(resend.deleteInbox).not.toHaveBeenCalled();
+    expect(await mailbox.row()).toMatchObject({ state: "CLOSING" });
+  });
+});
