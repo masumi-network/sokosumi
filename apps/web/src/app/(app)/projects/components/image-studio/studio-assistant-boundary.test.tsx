@@ -121,6 +121,7 @@ const ASSET = {
 } as unknown as StudioAsset;
 
 let ImageStudio: typeof import("./image-studio").ImageStudio;
+let loadStudioChat: typeof import("@/hooks/effects/use-prefetch-studio-chat").loadStudioChat;
 
 function renderStudio(options?: { projectId?: string; readOnly?: boolean }) {
   return render(
@@ -148,13 +149,17 @@ describe("ImageStudio assistant lazy boundary", () => {
     });
     // Load the fresh module graph before the test can time out and render late.
     ({ ImageStudio } = await import("./image-studio"));
+    ({ loadStudioChat } = await import(
+      "@/hooks/effects/use-prefetch-studio-chat"
+    ));
   });
 
   afterEach(async () => {
     cleanup();
     // A test can end while its StudioChat mock is still loading. Vitest stores that late result under
     // the next test's mock too, so the next import skips its factory and succeeds.
-    await vi.dynamicImportSettled();
+    // vi.dynamicImportSettled() misses a factory that has not reached importOriginal's first fetch.
+    await loadStudioChat().catch(() => {});
     vi.doUnmock("./studio-chat");
   });
 
