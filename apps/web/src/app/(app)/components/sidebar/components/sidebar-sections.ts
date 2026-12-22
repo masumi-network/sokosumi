@@ -170,7 +170,6 @@ export const NAV_DESTINATIONS = [
     group: "calendar",
     exact: true,
     mobileOnly: true,
-    prefetchContent: true,
   },
   {
     key: "calendar-connections",

@@ -81,14 +81,10 @@ test("a user finds a Calendar event in search and opens it on its day", async ({
   // Closing drops the link, then the same pick from the open Calendar.
   await page.keyboard.press("Escape");
   await expect(detail).toBeHidden();
-  // The Calendar writes the browser's time zone into its URL once; a
-  // navigation while Search is open closes Search, so let it settle.
+  // A navigation while Search is open closes Search, so let it settle.
   await expect
-    .poll(() => {
-      const url = new URL(page.url());
-      return !url.searchParams.has("entry") && url.searchParams.has("timezone");
-    })
-    .toBe(true);
+    .poll(() => new URL(page.url()).searchParams.has("entry"))
+    .toBe(false);
   const again = await openSearch(page, size, "quokka");
   await press(
     again
