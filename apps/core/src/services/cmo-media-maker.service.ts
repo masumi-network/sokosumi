@@ -6317,6 +6317,50 @@ async function scheduleWhenComplete(
   );
 }
 
+/**
+ * Alexa approved a post she had held: it goes back on the schedule now, the
+ * way production schedules a finished post, instead of waiting for the next
+ * production sync (torre-vision, 2026-12-22).
+ */
+export async function scheduleApprovedCmoPost(
+  cuso: Pick<Cuso, "workspaceId" | "sokoBotId" | "projectId">,
+  postId: string,
+): Promise<void> {
+  const post = await prisma.socialPost.findUnique({
+    where: { id: postId },
+    select: {
+      id: true,
+      provider: true,
+      socialConnectionId: true,
+      text: true,
+      revision: true,
+      status: true,
+      scheduledAt: true,
+      planning: true,
+    },
+  });
+  if (!post || post.status !== "DRAFT") return;
+  const drive = await cusoDrive(cuso);
+  if (!drive) return;
+  const active = await loadActiveProjectConnections(cuso.projectId);
+  await schedule(
+    {
+      connected: new Set(active.idsByProvider.keys()),
+      activeConnectionsFor: async () => active,
+      overdueRescheduleCursor: new Map(),
+      prefetchedXSubscriptions: new Map(),
+    },
+    {
+      postId: post.id,
+      projectId: cuso.projectId,
+      workspaceId: drive.workspaceId,
+      userId: drive.userId,
+      organizationId: drive.organizationId,
+    },
+    post,
+  );
+}
+
 /** Lead time when rescheduling a same-day CMO draft whose planned time already passed. */
 const PAST_DUE_RESCHEDULE_LEAD_MS = 15 * 60_000;
 /** Minimum spacing between overdue rescheduled posts on the same (provider, socialConnectionId). */
@@ -6401,7 +6445,13 @@ function scheduleRefusalReason(
  * hands it to the owner where the network wants each post confirmed.
  */
 async function schedule(
-  context: ResolvedMediaContext,
+  context: Pick<
+    ResolvedMediaContext,
+    | "connected"
+    | "activeConnectionsFor"
+    | "overdueRescheduleCursor"
+    | "prefetchedXSubscriptions"
+  >,
   scope: {
     postId: string;
     projectId: string;
