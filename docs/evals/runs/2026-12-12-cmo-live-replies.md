@@ -34,7 +34,3 @@ No failed cases. The outbound guard recorded zero calls to unapproved hosts.
 ## Verdict
 
 Calendar recall passed on the Cycle 3 working tree. The CLI records the base commit. This case checks calendar reading. Separate provider tests and a signed-in walkthrough cover first replies.
-
-## Links
-
-[Cycle 3 evidence](../../cmo-outcomes-loop.md#cycle-3--12-december-2026)
