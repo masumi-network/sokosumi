@@ -1,6 +1,6 @@
 import type { SessionUser } from "@sokosumi/utils";
 import { Suspense } from "react";
-import type { NavMailbox } from "@/lib/services/mailbox.service";
+import type { MailboxNavigation } from "@/lib/services/mailbox.service";
 import { loadSidebarChatList } from "./private-sidebar-cache";
 import Sidebar from "./sidebar";
 import PersonalAssistantNav from "./sidebar/components/personal-assistant-nav";
@@ -14,7 +14,7 @@ interface PrivateCachedAppSidebarProps {
   newsletterEnabled: boolean;
   companyManage: boolean;
   omiBetaEnabled?: boolean;
-  mailboxes?: NavMailbox[];
+  mailboxes?: MailboxNavigation;
 }
 
 /**

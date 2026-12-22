@@ -6489,7 +6489,8 @@
           "agentsNav": "Agenten",
           "omi": "Omi",
           "beta": "Beta",
-          "mailboxes": "Postfächer"
+          "mailboxes": "Postfächer",
+          "allMailboxes": "Alle Postfächer"
         },
         "SeatRequired": {
           "title": "Zugewiesener Seat erforderlich",

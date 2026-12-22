@@ -30,7 +30,7 @@ import {
 } from "lucide-react";
 import type { ComponentType, SVGProps } from "react";
 import { TASK_SCHEDULES_PATH } from "@/app/tasks/utils/task-schedule-view";
-import type { NavMailbox } from "@/lib/services/mailbox.service";
+import type { MailboxNavigation } from "@/lib/services/mailbox.service";
 import { SOKO_BOT_ROUTE, SOKO_BOTS_ROUTE } from "@/lib/soko-bot/constants";
 import { isPathActive } from "@/lib/utils/is-path-active";
 
@@ -84,7 +84,7 @@ export interface NavDestination extends MenuItemConfig {
   requiresCompanyManage?: true;
   /** Patrick-only Omi voice capture beta tab. */
   requiresOmiBeta?: true;
-  /** Only for a reader with a Mailbox they can open (ADR 0098). */
+  /** Only for a reader with a Mailbox to open or manage (ADR 0098). */
   requiresMailboxes?: true;
   /** Render a subtle Beta badge beside the label. */
   betaBadge?: true;
@@ -345,8 +345,8 @@ export interface SidebarDestinationAccess {
   newsletterEnabled?: boolean;
   companyManage?: boolean;
   omiBetaEnabled?: boolean;
-  /** The Mailboxes the reader can open. */
-  mailboxes?: readonly NavMailbox[];
+  /** The Mailboxes the reader can open or manage. */
+  mailboxes?: MailboxNavigation;
 }
 
 const destinations: readonly SidebarDestination[] = NAV_DESTINATIONS;
@@ -367,22 +367,43 @@ export function visibleSidebarDestinations(
       (newsletterEnabled || !destination.requiresNewsletter) &&
       (companyManage || !destination.requiresCompanyManage) &&
       (omiBetaEnabled || !destination.requiresOmiBeta) &&
-      (mailboxes?.length || !destination.requiresMailboxes),
+      (mailboxes?.openable.length ||
+        mailboxes?.manages ||
+        !destination.requiresMailboxes),
   );
 }
 
-/** The Mailboxes column: one row each, current on its thread pages too. */
+/**
+ * The Mailboxes column: one row for each the reader can open, current on its
+ * thread pages too. On the phone, whose rail icon opens no page, a manager
+ * also gets a row to the overview, where they reach the members.
+ */
 export function mailboxRows(
-  mailboxes: readonly NavMailbox[],
+  mailboxes: MailboxNavigation | undefined,
+  isMobile: boolean,
 ): NavDestination[] {
-  return mailboxes.map(({ id, displayName }) => ({
-    key: id,
-    href: `/mailboxes/${id}`,
-    label: displayName,
-    labelKey: "mailboxes",
-    Icon: Mail,
-    group: "mailboxes",
-  }));
+  const rows = (mailboxes?.openable ?? []).map(
+    ({ id, displayName }): NavDestination => ({
+      key: id,
+      href: `/mailboxes/${id}`,
+      label: displayName,
+      labelKey: "mailboxes",
+      Icon: Mail,
+      group: "mailboxes",
+    }),
+  );
+  if (!isMobile || !mailboxes?.manages) return rows;
+  return [
+    {
+      key: "allMailboxes",
+      href: "/mailboxes",
+      labelKey: "allMailboxes",
+      Icon: Inbox,
+      group: "mailboxes",
+      exact: true,
+    },
+    ...rows,
+  ];
 }
 
 /** Whether the page belongs to this destination's row. */
