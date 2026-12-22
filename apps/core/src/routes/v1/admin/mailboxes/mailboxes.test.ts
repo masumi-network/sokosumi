@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   plan: vi.fn(),
   register: vi.fn(),
+  create: vi.fn(),
   connected: vi.fn(),
   disconnect: vi.fn(),
 }));
@@ -49,6 +50,9 @@ vi.mock("@/services/mailbox-register.service", async (importOriginal) => ({
   registerMailbox: mocks.register,
 }));
 
+vi.mock("@/services/mailbox-create.service", () => ({
+  createMailbox: mocks.create,
+}));
 vi.mock("@/services/mailbox-disconnect.service", () => ({
   listConnectedMailboxes: mocks.connected,
   disconnectMailbox: mocks.disconnect,
@@ -72,6 +76,14 @@ const LIVE_ADMIN = {
 };
 const BODY = {
   inboxId: "inbox-a",
+  organizationId: "org-1",
+  memberUserId: "user-1",
+  memberAccess: "reply",
+  reason: " Pilot ",
+};
+const CREATE_BODY = {
+  localPart: " Sales ",
+  displayName: "Acme Sales",
   organizationId: "org-1",
   memberUserId: "user-1",
   memberAccess: "reply",
@@ -131,10 +143,12 @@ async function statuses() {
     await app.request("/"),
     await post(`/${MAILBOX_ID}/disconnect`, { reason: "Pilot over" }),
     await post("/not-an-id/disconnect", {}),
+    await post("/create", CREATE_BODY),
+    await post("/create", {}),
   ];
   return responses.map(({ status }) => status);
 }
-const everyRoute = (status: number) => Array(8).fill(status);
+const everyRoute = (status: number) => Array(10).fill(status);
 
 function expectNothingRan() {
   for (const mock of Object.values({
@@ -335,6 +349,55 @@ describe("admin Mailbox routes", () => {
       },
       expect.any(Function),
     );
+  });
+
+  it.each([
+    ["an address", { localPart: "sales@cmo.test" }],
+    ["a plus tag", { localPart: "sales+x" }],
+    ["two dots in a row", { localPart: "sales..team" }],
+    ["a look-alike letter", { localPart: "s\u0430les" }],
+    ["a line break in the name", { displayName: "Sales\nBcc" }],
+    ["an address as the name", { displayName: "ceo@bank.test" }],
+    ["a blank reason", { reason: " " }],
+    ["an inbox id", { inboxId: "inbox-a" }],
+  ])("creates nothing with %s", async (_case, fields) => {
+    const response = await post("/create", { ...CREATE_BODY, ...fields });
+    expect(response.status).toBe(422);
+    expectNothingRan();
+  });
+
+  it("creates as the admin, whom the write checks again", async () => {
+    mocks.create.mockResolvedValue({
+      id: MAILBOX_ID,
+      address: "sales@cmo.test",
+    });
+    const response = await post("/create", CREATE_BODY);
+    expect(response.status).toBe(201);
+    expect(((await response.json()) as { data: unknown }).data).toEqual({
+      id: MAILBOX_ID,
+      address: "sales@cmo.test",
+    });
+    expect(mocks.create).toHaveBeenCalledWith(
+      {
+        localPart: "sales",
+        displayName: "Acme Sales",
+        workspaceId: "ws-1",
+        memberUserId: "user-1",
+        memberAccess: "reply",
+        reason: "Pilot",
+        allowReserved: null,
+        operatorUserId: "admin-1",
+      },
+      mocks.env,
+      expect.any(Function),
+    );
+    const tx = {
+      $executeRaw: vi.fn(),
+      session: { findFirst: vi.fn().mockResolvedValue(null) },
+    };
+    await expect(mocks.create.mock.calls[0]?.[2](tx)).rejects.toMatchObject({
+      status: 401,
+    });
   });
 
   it("connects what was checked and checks the admin again in the write", async () => {

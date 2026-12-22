@@ -6928,7 +6928,7 @@
           },
           "mailboxes": {
             "title": "Buzones",
-            "description": "Conecta un buzón de Resend a una organización como buzón compartido, o desconéctalo."
+            "description": "Crea un buzón compartido para una organización, conecta un buzón de Resend existente o desconéctalo."
           }
         }
       },
@@ -9439,11 +9439,22 @@
       "Mailboxes": {
         "title": "Buzones",
         "connectTitle": "Conectar buzón",
-        "description": "Conecta buzones de Resend a organizaciones como buzones compartidos, o desconéctalos.",
+        "description": "Crea buzones para organizaciones, conecta buzones de Resend existentes o desconéctalos.",
         "backToAdmin": "Volver al administrador",
         "off": "Los buzones están desactivados o tu correo no está verificado, así que no se puede conectar ninguno.",
         "unavailable": "No se pudieron cargar los buzones. Recarga la página para intentarlo de nuevo.",
         "empty": "Todos los buzones del dominio ya están conectados.",
+        "Create": {
+          "heading": "Crear buzón",
+          "localPart": "Dirección",
+          "localPartHint": "Solo la parte antes de la @, por ejemplo sales. Letras y números, con puntos, guiones o guiones bajos sueltos entre ellos.",
+          "displayName": "Nombre",
+          "displayNameHint": "Los destinatarios ven este nombre en las respuestas. No puede contener :, <, > ni @.",
+          "reasonHint": "Por qué se crea este buzón. Se guarda con el buzón y tu ID de usuario.",
+          "submit": "Crear buzón",
+          "success": "{address} está creado.",
+          "error": "No se confirmó la creación del buzón. Recarga la página para ver si aparece en la lista antes de volver a intentarlo."
+        },
         "Form": {
           "inbox": "Buzón",
           "inboxPlaceholder": "Selecciona un buzón",

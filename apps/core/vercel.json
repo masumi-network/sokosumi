@@ -214,6 +214,10 @@
       "schedule": "15 6 * * *"
     },
     {
+      "path": "/sync/mailboxes",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/sync/polar-yearly-grants",
       "schedule": "*/5 * * * *"
     },

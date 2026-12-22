@@ -63,11 +63,11 @@ export class MailboxRegistrationRefused extends Error {
   }
 }
 
-function refuse(message: string, kind?: string): never {
+export function refuse(message: string, kind?: string): never {
   throw new MailboxRegistrationRefused(message, kind);
 }
 
-type RegistrationEnv = Pick<
+export type RegistrationEnv = Pick<
   EnvConfig,
   "MAILBOX_DOMAIN" | "CUSO_EMAIL_INBOX_ID" | "CUSO_EMAIL_FROM"
 >;
@@ -110,7 +110,7 @@ export function parseRegistrationArgs(
 }
 
 /** Every operator call to Resend takes a slot of the shared Mailbox window. */
-async function throughWindow<T>(call: () => Promise<T>): Promise<T> {
+export async function throughWindow<T>(call: () => Promise<T>): Promise<T> {
   if (!(await waitForMailboxResendSlot()))
     refuse("The Mailbox Resend window stayed full or Redis did not answer");
   return call();
@@ -130,7 +130,7 @@ function isCusoAddress(address: string, env: RegistrationEnv): boolean {
   return bare === "cuso" || bare === bareLocalPart(env.CUSO_EMAIL_FROM ?? "");
 }
 
-function requireRegistrationEnv(env: RegistrationEnv) {
+export function requireRegistrationEnv(env: RegistrationEnv) {
   const { MAILBOX_DOMAIN, CUSO_EMAIL_INBOX_ID, CUSO_EMAIL_FROM } = env;
   if (!MAILBOX_DOMAIN || !CUSO_EMAIL_INBOX_ID || !CUSO_EMAIL_FROM)
     refuse(
@@ -180,10 +180,20 @@ export async function listConnectableInboxes(env: RegistrationEnv) {
     .toSorted((a, b) => a.address.localeCompare(b.address));
 }
 
-/** A connected inbox tells an operator nothing of its mail. */
-async function refuseMapped(inboxId: string, address: string) {
+/**
+ * A connected inbox tells an operator nothing of its mail. `claimId` is the
+ * PROVISIONING Mailbox that Core made the inbox for, which holds the address.
+ */
+async function refuseMapped(
+  inboxId: string,
+  address: string,
+  claimId?: string,
+) {
   const taken = await prisma.mailbox.findFirst({
-    where: { OR: [{ resendInboxId: inboxId }, { address }] },
+    where: {
+      OR: [{ resendInboxId: inboxId }, { address }],
+      ...(claimId && { id: { not: claimId } }),
+    },
     select: { id: true },
   });
   if (taken)
@@ -191,16 +201,14 @@ async function refuseMapped(inboxId: string, address: string) {
 }
 
 /**
- * Resend's own answer for the inbox, checked: address, that no Mailbox has it,
- * forwarding, agent settings and whether it already holds mail.
+ * Refuses an address no Mailbox may have, and a reserved one without a stated
+ * reason. Answers whether it is reserved.
  */
-async function inspectInbox(
-  input: MailboxRegistrationInput,
+export function checkMailboxAddress(
+  address: string,
+  allowReserved: string | null,
   env: RegistrationEnv,
-) {
-  const inbox = await throughWindow(() => getInbox(input.inboxId));
-  if (inbox.id !== input.inboxId) refuse("Resend answered with another inbox");
-  const address = inbox.email_address.trim().toLowerCase();
+): boolean {
   const at = address.lastIndexOf("@");
   const local = address.slice(0, at);
   if (at < 1 || address.slice(at + 1) !== env.MAILBOX_DOMAIN)
@@ -209,13 +217,34 @@ async function inspectInbox(
   if (!/^[\x21-\x7e]+$/.test(local))
     refuse("The inbox's address is not plain ASCII");
   if (isCusoAddress(address, env)) refuse("That is Cuso's address");
-  await refuseMapped(input.inboxId, address);
   const isReserved = RESERVED_MAILBOX_LOCAL_PARTS.has(local);
-  if (isReserved && !input.allowReserved?.trim())
+  if (isReserved && !allowReserved?.trim())
     refuse(
       'The inbox\'s address is reserved; pass --allow-reserved "<reason>" to register it anyway',
       CORE_API_ERROR_KINDS.MAILBOX_RESERVED_REASON_REQUIRED,
     );
+  return isReserved;
+}
+
+/**
+ * Resend's own answer for the inbox, checked: address, that no other Mailbox
+ * has it, forwarding, agent settings and whether it already holds mail.
+ */
+export async function inspectInbox(
+  input: Pick<
+    MailboxRegistrationInput,
+    "inboxId" | "historyAuthorized" | "allowReserved"
+  >,
+  env: RegistrationEnv,
+  claimId?: string,
+) {
+  if (input.inboxId.toLowerCase() === env.CUSO_EMAIL_INBOX_ID?.toLowerCase())
+    refuse("That is Cuso's inbox");
+  const inbox = await throughWindow(() => getInbox(input.inboxId));
+  if (inbox.id !== input.inboxId) refuse("Resend answered with another inbox");
+  const address = inbox.email_address.trim().toLowerCase();
+  await refuseMapped(input.inboxId, address, claimId);
+  const isReserved = checkMailboxAddress(address, input.allowReserved, env);
   // resend@6.40.1 types neither field. Live reads: a normal inbox answers
   // `receiving_address: null` and no `forwarding`; a forwarding inbox has a
   // generated receiving address. Only that null proves forwarding is off.
@@ -237,7 +266,7 @@ async function inspectInbox(
     listInboxThreads({ inboxId: input.inboxId, limit: 1 }),
   );
   // Again: it may have been connected while the calls above waited on Resend.
-  await refuseMapped(input.inboxId, address);
+  await refuseMapped(input.inboxId, address, claimId);
   const hasHistory = threads.data.length > 0;
   if (hasHistory && !input.historyAuthorized?.trim())
     refuse(
@@ -246,7 +275,7 @@ async function inspectInbox(
     );
   return {
     address,
-    displayName: inbox.from_name?.trim() || inbox.name || local,
+    displayName: inbox.from_name?.trim() || inbox.name || address.split("@")[0],
     hasHistory,
     isReserved,
   };
@@ -260,12 +289,10 @@ export async function planMailboxRegistration(
   input: MailboxRegistrationInput,
   env: RegistrationEnv,
 ): Promise<MailboxRegistrationPlan> {
-  const { cusoInboxId } = requireRegistrationEnv(env);
+  requireRegistrationEnv(env);
   if (!input.reason.trim()) refuse("--reason is required");
   if (!MAILBOX_ACCESS.includes(input.memberAccess))
     refuse("--access must be read or reply");
-  if (input.inboxId.toLowerCase() === cusoInboxId.toLowerCase())
-    refuse("That is Cuso's inbox");
 
   const { address, displayName, hasHistory, isReserved } = await inspectInbox(
     input,
@@ -334,36 +361,25 @@ export function registrationSummary(plan: MailboxRegistrationPlan): string {
 }
 
 /**
- * Writes a checked plan: the ACTIVE Mailbox with its reason and the first
- * roster member. Asks Resend again first, since the inbox may have changed
- * while the operator confirmed, then rechecks the cap and the verified
- * Member row under locks held through the insert, and that the member still has
- * the email that was confirmed. `mayStillWrite` runs last before the insert,
- * after every wait and with the operator's User row locked, and throws to
- * write nothing.
+ * Inserts a Mailbox with its first roster member, after rechecking the cap
+ * and the verified Member row under locks held through the insert.
+ * `mayStillWrite` runs last before the insert, after every wait and with the
+ * operator's User row locked, and throws to write nothing.
  */
-export async function registerMailbox(
-  plan: MailboxRegistrationPlan,
-  env: RegistrationEnv,
+export async function insertMailbox(
+  input: Pick<
+    MailboxRegistrationInput,
+    "workspaceId" | "memberUserId" | "memberAccess" | "operatorUserId"
+  > & {
+    /** The first member's email the operator confirmed, if they did. */
+    memberEmail?: string;
+  },
+  row: Pick<
+    Prisma.MailboxUncheckedCreateInput,
+    "address" | "displayName" | "resendInboxId" | "registrationReason"
+  > & { state: "PROVISIONING" | "ACTIVE" },
   mayStillWrite?: (tx: Prisma.TransactionClient) => Promise<unknown>,
-): Promise<{ mailboxId: string }> {
-  const { input } = plan;
-  const now = await inspectInbox(input, env);
-  if (now.address !== plan.address)
-    refuse("The inbox's address changed in Resend; check it again");
-  if (now.hasHistory !== plan.hasHistory)
-    refuse("The inbox received mail since the check; check it again");
-  const registrationReason = [
-    input.reason.trim(),
-    plan.hasHistory && input.historyAuthorized
-      ? `History authorized: ${input.historyAuthorized.trim()}`
-      : null,
-    plan.isReserved && input.allowReserved
-      ? `Reserved address allowed: ${input.allowReserved.trim()}`
-      : null,
-  ]
-    .filter(Boolean)
-    .join("\n");
+): Promise<string> {
   const write = retriedTransaction(async (tx) => {
     // Users first, in account deletion's order, as every roster write does.
     // Held until commit: an account that loses its verified email waits.
@@ -403,18 +419,14 @@ export async function registerMailbox(
       refuse(
         "The first roster member is no longer a verified member of the Organization",
       );
-    if (member.email !== plan.memberEmail)
+    if (input.memberEmail !== undefined && member.email !== input.memberEmail)
       refuse("The first roster member's email changed; check the inbox again");
     await mayStillWrite?.(tx);
     const mailbox = await tx.mailbox.create({
       data: {
+        ...row,
         workspaceId: input.workspaceId,
-        address: plan.address,
-        displayName: plan.displayName,
-        resendInboxId: input.inboxId,
-        state: MAILBOX_STATE.ACTIVE,
         createdByUserId: input.operatorUserId,
-        registrationReason,
         members: {
           create: {
             userId: input.memberUserId,
@@ -427,12 +439,53 @@ export async function registerMailbox(
     });
     return mailbox.id;
   }, "The write kept colliding with another change. Try again.");
-  const mailboxId = await write.catch((error: unknown) => {
+  return write.catch((error: unknown) => {
     // Another operator connected the inbox or address since the plan.
     if (isPrismaUniqueViolation(error))
       refuse("The inbox or address is already mapped");
     throw error;
   });
+}
+
+/**
+ * Writes a checked plan: the ACTIVE Mailbox with its reason and the first
+ * roster member, who must still have the email that was confirmed. Asks
+ * Resend again first, since the inbox may have changed while the operator
+ * confirmed.
+ */
+export async function registerMailbox(
+  plan: MailboxRegistrationPlan,
+  env: RegistrationEnv,
+  mayStillWrite?: (tx: Prisma.TransactionClient) => Promise<unknown>,
+): Promise<{ mailboxId: string }> {
+  const { input } = plan;
+  const now = await inspectInbox(input, env);
+  if (now.address !== plan.address)
+    refuse("The inbox's address changed in Resend; check it again");
+  if (now.hasHistory !== plan.hasHistory)
+    refuse("The inbox received mail since the check; check it again");
+  const registrationReason = [
+    input.reason.trim(),
+    plan.hasHistory && input.historyAuthorized
+      ? `History authorized: ${input.historyAuthorized.trim()}`
+      : null,
+    plan.isReserved && input.allowReserved
+      ? `Reserved address allowed: ${input.allowReserved.trim()}`
+      : null,
+  ]
+    .filter(Boolean)
+    .join("\n");
+  const mailboxId = await insertMailbox(
+    { ...input, memberEmail: plan.memberEmail },
+    {
+      address: plan.address,
+      displayName: plan.displayName,
+      resendInboxId: input.inboxId,
+      state: MAILBOX_STATE.ACTIVE,
+      registrationReason,
+    },
+    mayStillWrite,
+  );
   // Ids only (spec T16).
   createCoreLogger({
     operation: "mailbox_register",

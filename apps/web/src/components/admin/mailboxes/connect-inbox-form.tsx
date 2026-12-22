@@ -10,10 +10,6 @@ import { useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
 
-import {
-  AsyncSearchCombobox,
-  buildComboboxLabels,
-} from "@/components/admin/async-search-combobox";
 import { ReasonField } from "@/components/admin/reason-field";
 import {
   AlertDialog,
@@ -38,12 +34,10 @@ import {
   checkAdminMailboxAction,
   connectAdminMailboxAction,
 } from "@/lib/actions/admin-mailboxes/action";
-import {
-  searchOrganizationsClient,
-  searchUsersClient,
-} from "@/lib/actions/admin-search/client";
 import type { AdminOrganizationOption } from "@/lib/services/admin-organization.service";
 import type { AdminUserOption } from "@/lib/services/admin-user.service";
+
+import { FirstMemberFields } from "./first-member-fields";
 
 interface ConnectInboxFormProps {
   inboxes: AdminMailboxInboxList;
@@ -57,8 +51,6 @@ interface Checked {
 
 export function ConnectInboxForm({ inboxes }: ConnectInboxFormProps) {
   const t = useTranslations("App.Admin.Mailboxes");
-  const tOrganization = useTranslations("Components.OrganizationCombobox");
-  const tUser = useTranslations("Components.UserCombobox");
 
   const [inboxId, setInboxId] = useState("");
   const [organization, setOrganization] =
@@ -168,82 +160,15 @@ export function ConnectInboxForm({ inboxes }: ConnectInboxFormProps) {
         </Select>
       </div>
 
-      <div className="space-y-2">
-        <Label htmlFor="organization">{t("Form.organization")}</Label>
-        <AsyncSearchCombobox<AdminOrganizationOption>
-          id="organization"
-          value={organization}
-          onChange={(next) => {
-            setOrganization(next);
-            setMember(null);
-          }}
-          search={searchOrganizationsClient}
-          getKey={(option) => option.id}
-          getTriggerLabel={(option) => `${option.name} (${option.slug})`}
-          renderOption={(option) => (
-            <span className="flex flex-col">
-              <span>{option.name}</span>
-              <span className="text-muted-foreground text-xs">
-                {option.slug}
-              </span>
-            </span>
-          )}
-          labels={buildComboboxLabels(tOrganization)}
-          disabled={busy}
-        />
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-2">
-          <Label htmlFor="member">{t("Form.member")}</Label>
-          <AsyncSearchCombobox<AdminUserOption>
-            // A search opened for another organization must not answer here.
-            key={organization?.id}
-            id="member"
-            aria-describedby="member-hint"
-            value={member}
-            onChange={setMember}
-            search={(query) => searchUsersClient(query, organization?.id)}
-            getKey={(option) => option.id}
-            getTriggerLabel={(option) => `${option.name} (${option.email})`}
-            renderOption={(option) => (
-              <span className="flex flex-col">
-                <span>{option.name}</span>
-                <span className="text-muted-foreground text-xs">
-                  {option.email}
-                </span>
-              </span>
-            )}
-            labels={buildComboboxLabels(tUser, {
-              placeholder: organization
-                ? t("Form.memberPlaceholder")
-                : t("Form.memberNeedsOrganization"),
-            })}
-            disabled={busy || !organization}
-          />
-          <p id="member-hint" className="text-muted-foreground text-sm">
-            {t("Form.memberHint")}
-          </p>
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="access">{t("Form.access")}</Label>
-          <Select
-            value={access}
-            onValueChange={(value) =>
-              setAccess(value === "read" ? "read" : "reply")
-            }
-            disabled={busy}
-          >
-            <SelectTrigger id="access" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="reply">{accessLabel.reply}</SelectItem>
-              <SelectItem value="read">{accessLabel.read}</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
+      <FirstMemberFields
+        organization={organization}
+        onOrganizationChange={setOrganization}
+        member={member}
+        onMemberChange={setMember}
+        access={access}
+        onAccessChange={setAccess}
+        disabled={busy}
+      />
 
       <ReasonField
         id="reason"

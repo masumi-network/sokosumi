@@ -7140,7 +7140,7 @@
           },
           "mailboxes": {
             "title": "Mailboxes",
-            "description": "Connect a Resend inbox to an organization as a shared mailbox, or disconnect it."
+            "description": "Create a shared mailbox for an organization, connect an existing Resend inbox, or disconnect it."
           }
         }
       },
@@ -9508,11 +9508,22 @@
       "Mailboxes": {
         "title": "Mailboxes",
         "connectTitle": "Connect inbox",
-        "description": "Connect Resend inboxes to organizations as shared mailboxes, or disconnect them.",
+        "description": "Create mailboxes for organizations, connect existing Resend inboxes, or disconnect them.",
         "backToAdmin": "Back to admin",
         "off": "Mailboxes are turned off, or your email is not verified, so no inbox can be connected.",
         "unavailable": "The inboxes could not be loaded. Reload the page to try again.",
         "empty": "Every inbox on the mailbox domain is already connected.",
+        "Create": {
+          "heading": "Create mailbox",
+          "localPart": "Address",
+          "localPartHint": "Only the part before the @, for example sales. Letters and numbers, with single dots, hyphens or underscores between them.",
+          "displayName": "Name",
+          "displayNameHint": "Recipients see this name on replies. It can't contain :, <, > or @.",
+          "reasonHint": "Why this mailbox is created. Kept with the mailbox and your user ID.",
+          "submit": "Create mailbox",
+          "success": "{address} is created.",
+          "error": "Creating the mailbox wasn't confirmed. Reload the page to see whether it is listed before you try again."
+        },
         "Form": {
           "inbox": "Inbox",
           "inboxPlaceholder": "Select an inbox",

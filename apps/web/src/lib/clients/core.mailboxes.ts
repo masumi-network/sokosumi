@@ -1,8 +1,10 @@
 import {
   type AdminMailboxCheckBody,
   type AdminMailboxConnectBody,
+  type AdminMailboxCreateBody,
   checkAdminMailbox as coreCheckAdminMailbox,
   connectAdminMailbox as coreConnectAdminMailbox,
+  createAdminMailbox as coreCreateAdminMailbox,
   deleteMailboxesByIdMembersByUserId as coreDeleteMailboxesByIdMembersByUserId,
   disconnectAdminMailbox as coreDisconnectAdminMailbox,
   getMailboxes as coreGetMailboxes,
@@ -44,6 +46,13 @@ export function createMailboxesClient(getClient: GetCoreClient) {
         (client) =>
           coreConnectAdminMailbox({ client, body, cache: "no-store" }),
         "Failed to connect the inbox",
+      );
+    },
+    createAdminMailbox(body: AdminMailboxCreateBody) {
+      return executeCoreOperation(
+        getClient,
+        (client) => coreCreateAdminMailbox({ client, body, cache: "no-store" }),
+        "Failed to create the Mailbox",
       );
     },
     listAdminMailboxes() {

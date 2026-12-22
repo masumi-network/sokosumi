@@ -64,8 +64,8 @@ async function requireLiveOperator(
 }
 
 /**
- * Who may connect or disconnect an inbox: a platform admin at the keyboard, as themselves,
- * with a verified email, while MAILBOX_DOMAIN is set; 404 otherwise. A
+ * Who may create, connect or disconnect an inbox: a platform admin at the
+ * keyboard, as themselves, with a verified email, while MAILBOX_DOMAIN is set; 404 otherwise. A
  * middleware, so it answers before the body is validated.
  */
 export const requireMailboxOperator = createMiddleware<EnvVariables>(
@@ -74,7 +74,7 @@ export const requireMailboxOperator = createMiddleware<EnvVariables>(
     const admin = requireInteractiveAdminAuthContext(c.var.authContext);
     if (admin.impersonatedBy)
       throw forbidden(
-        "Mailboxes cannot be connected or disconnected while impersonating",
+        "Mailboxes cannot be created, connected or disconnected while impersonating",
       );
     if (!getEnv().MAILBOX_DOMAIN) throw notFound("Not Found");
     await requireLiveOperator(prisma, admin);
@@ -104,20 +104,27 @@ export async function refusalAs422<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
+/** Only an Organization workspace has Mailboxes. */
+export async function organizationWorkspaceId(
+  organizationId: string,
+): Promise<string> {
+  const workspace = await prisma.workspace.findUnique({
+    where: { organizationId },
+    select: { id: true },
+  });
+  if (!workspace) throw new MailboxRegistrationRefused("No such Workspace");
+  return workspace.id;
+}
+
 /** Every check of the operator script, for the Organization's workspace. */
 export async function planForOperator(
   body: z.infer<typeof adminMailboxCheckBodySchema>,
   operatorUserId: string,
 ) {
-  const workspace = await prisma.workspace.findUnique({
-    where: { organizationId: body.organizationId },
-    select: { id: true },
-  });
-  if (!workspace) throw new MailboxRegistrationRefused("No such Workspace");
   return planMailboxRegistration(
     {
       inboxId: body.inboxId,
-      workspaceId: workspace.id,
+      workspaceId: await organizationWorkspaceId(body.organizationId),
       memberUserId: body.memberUserId,
       memberAccess: body.memberAccess,
       reason: body.reason,
