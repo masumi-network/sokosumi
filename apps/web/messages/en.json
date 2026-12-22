@@ -9302,6 +9302,8 @@
         "mediaAlt": "Post media preview {index}",
         "rewriteLabel": "Rewrite post text",
         "charCount": "{count} characters",
+        "textCount": "{count} of {limit} characters, as the network counts them",
+        "textLimit": "At most {limit} characters, as the network counts them. Each link on X counts 23.",
         "cancel": "Cancel",
         "saveAndApprove": "Save & approve",
         "regeneratePrompt": "What should Cuso remake?",

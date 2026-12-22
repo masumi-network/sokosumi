@@ -288,14 +288,17 @@ describe("CmoReviewDeck", () => {
     ).toBeInTheDocument();
   });
 
-  it("counts a rewrite as X does, with a bare domain as a 23-character link", () => {
-    renderDeck([POST_2]);
+  it("shows Core's own count and limit, never a count of its own", () => {
+    renderDeck([{ ...POST_2, textLength: 285 }]);
+    expect(
+      screen.getByText("285 of 280 characters, as the network counts them"),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Rewrite/i }));
-    fireEvent.change(
-      screen.getByRole("textbox", { name: /Rewrite post text/i }),
-      { target: { value: "Join the waitlist at cmo.xyz" } },
-    );
-    expect(screen.getByText("44 characters")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "At most 280 characters, as the network counts them. Each link on X counts 23.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("supports regenerate with target and optional note", async () => {

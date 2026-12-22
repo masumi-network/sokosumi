@@ -18,6 +18,7 @@ import {
   SOCIAL_POST_TEXT_LIMITS,
   type SocialPostProvider,
   socialPostTextLength,
+  socialPostTextLimit,
 } from "@sokosumi/utils";
 import { z } from "zod";
 import { notifyCusoLowCreditsAfterCharge } from "@/helpers/cuso-low-credit-notification";
@@ -274,14 +275,13 @@ function faultRules(
   ];
 }
 
-/** X shows this many weighted characters; Core refuses more on a standard account. */
-const X_VISIBLE_CHARS = SOCIAL_POST_TEXT_LIMITS.x;
-
 /** cmo-v45: what code finds wrong in a made post, before Jev reads it. */
 export function cmoPostFaultProblems(
   entry: Pick<CmoCalendarEntry, "channel" | "format">,
   text: string,
   brandName: string | null,
+  /** The X account's tier: Premium posts may run past 280. */
+  subscriptionType?: string | null,
 ): string[] {
   const problems: string[] = [];
   const misspelled = brandNameProblem(text, brandName);
@@ -291,9 +291,10 @@ export function cmoPostFaultProblems(
   const cut = cutOpeningProblem(provider, text, entry.format);
   if (cut) problems.push(cut);
   const length = socialPostTextLength(provider, text);
-  if (provider === "x" && entry.format !== "thread" && length > X_VISIBLE_CHARS)
+  const limit = socialPostTextLimit(provider, subscriptionType);
+  if (provider === "x" && entry.format !== "thread" && length > limit)
     problems.push(
-      `it is ${length} characters as X counts them (each link counts 23); keep it within ${X_VISIBLE_CHARS}`,
+      `it is ${length} characters as X counts them (each link counts 23); keep it within ${limit}`,
     );
   return problems;
 }
@@ -547,6 +548,7 @@ async function madePieces(
     return UUID_ID_SCHEMA.safeParse(candidate).success ? [candidate] : [];
   });
   const firstCommentById = new Map<string, string>();
+  const subscriptionById = new Map<string, string | null>();
   if (socialPostIds.length > 0 && prisma.socialPost?.findMany) {
     try {
       const rows = await prisma.socialPost.findMany({
@@ -554,9 +556,17 @@ async function madePieces(
           marketingStrategyId: version.id,
           id: { in: [...new Set(socialPostIds)] },
         },
-        select: { id: true, firstComment: true },
+        select: {
+          id: true,
+          firstComment: true,
+          socialConnection: { select: { subscriptionType: true } },
+        },
       });
       for (const row of rows ?? []) {
+        subscriptionById.set(
+          row.id,
+          row.socialConnection?.subscriptionType ?? null,
+        );
         const comment = row.firstComment?.trim();
         if (comment) firstCommentById.set(row.id, comment);
       }
@@ -624,7 +634,12 @@ async function madePieces(
         problems: [
           ...cmoCountedProblems(entry.channel, entry.format, text),
           ...(faultChecks && !isMarketingFilePiece(entry)
-            ? cmoPostFaultProblems(entry, text, faultChecks.brandName)
+            ? cmoPostFaultProblems(
+                entry,
+                text,
+                faultChecks.brandName,
+                subscriptionById.get(postKey),
+              )
             : []),
           ...[
             weeklyCopyProblem(entry, made.slice(0, index)),

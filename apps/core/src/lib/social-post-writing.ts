@@ -565,13 +565,19 @@ function editDistanceAtMostOne(a: string, b: string): boolean {
 
 type NameMatch = "exact" | "case" | "variant" | null;
 
+const ALL_CAPS = /^\p{Lu}[\p{Lu}\p{N}]+$/u;
+const SENTENCE_START = /(?:^|[.!?:]\s+|\n\s*)$/;
+
 /** How a word of the text matches a word of the brand's name. */
 function matchNameWord(token: string, word: string): NameMatch {
   const bare = token.replace(/['’]s$/iu, "");
-  if (bare === word) return "exact";
+  // "NMKRs": a plain "s" after an all-caps name is a genitive or plural.
+  if (bare === word || (ALL_CAPS.test(word) && bare === `${word}s`))
+    return "exact";
   const lower = bare.toLowerCase();
   const wordLower = word.toLowerCase();
-  if (lower === wordLower) return "case";
+  // Text in all caps ("HUBSPOT IS HERE") keeps the name's letters.
+  if (lower === wordLower) return ALL_CAPS.test(bare) ? "exact" : "case";
   if (lower === `${wordLower}s` || lower === `${wordLower}es`) return "variant";
   return wordLower.length >= 5 &&
     lower.slice(0, 3) === wordLower.slice(0, 3) &&
@@ -582,16 +588,19 @@ function matchNameWord(token: string, word: string): NameMatch {
 
 /** Whether a case-only difference is a misspelling rather than ordinary prose. */
 function wrongCase(token: string, word: string, multiWord: boolean): boolean {
-  const internalCapitals = /\p{Lu}/u.test(word.slice(1));
-  if (internalCapitals) return true;
+  if (/\p{Lu}/u.test(word.slice(1))) return true;
   // "Brail market": one word of a multi-word name lost its capital.
   return multiWord && /^\p{Lu}/u.test(word) && /^\p{Ll}/u.test(token);
 }
 
 /**
- * The brand's own name written another way: a plural or one-letter slip
- * ("Brail Markets" for Brail Market) or the wrong capitals ("Nmkr" for
- * NMKR). Links, handles and domains are left alone.
+ * The brand's own name written another way: the wrong capitals ("Nmkr" for
+ * NMKR, "Brail market"), or a multi-word name with one word slipped
+ * ("Brail Markets" for Brail Market) while the others are exact. A single
+ * word only counts with the wrong capitals: "Notions", "Canvas" and
+ * "Strike" are words of their own. A lowercase copy of a multi-word name
+ * ("the good company we keep") is prose. Links, handles and domains are
+ * left alone.
  */
 export function brandNameProblem(
   text: string,
@@ -623,20 +632,32 @@ export function brandNameProblem(
     );
     if (matches.some((match) => match === null)) continue;
     if (matches.every((match) => match === "exact")) continue;
-    const anchored = matches.some(
-      (match) => match === "exact" || match === "case",
-    );
-    if (!anchored && (multiWord || !/^\p{Lu}/u.test(window[0]![0]))) continue;
-    const wrong = matches.some(
-      (match, index) =>
-        match === "variant" ||
-        (match === "case" &&
+    const variants = matches.filter((match) => match === "variant").length;
+    if (variants > 0) {
+      if (!multiWord || variants > 1) continue;
+      if (matches.some((match) => match === "case")) continue;
+    }
+    if (multiWord) {
+      const atSentenceStart = SENTENCE_START.test(
+        text.slice(0, window[0]!.index ?? 0),
+      );
+      const capitalised = window.some(
+        (token, index) =>
+          /^\p{Lu}/u.test(token[0]) && !(index === 0 && atSentenceStart),
+      );
+      if (!capitalised) continue;
+    }
+    const wrong =
+      variants > 0 ||
+      matches.some(
+        (match, index) =>
+          match === "case" &&
           wrongCase(
             window[index]![0].replace(/['’]s$/iu, ""),
             words[index]!,
             multiWord,
-          )),
-    );
+          ),
+      );
     if (!wrong) continue;
     const written = text.slice(
       window[0]!.index ?? 0,

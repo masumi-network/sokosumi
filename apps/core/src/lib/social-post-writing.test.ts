@@ -103,7 +103,8 @@ describe("brandNameProblem", () => {
     ["View Brail Markets in the reply.", "Brail Market", "Brail Markets"],
     ["Preview a call on Brail market.", "Brail Market", "Brail market"],
     ["Mint it on Nmkr today.", "NMKR", "Nmkr"],
-    ["Try Odrivin on your next call.", "Odrivyn", "Odrivin"],
+    ["Open Brail Markt to compare.", "Brail Market", "Brail Markt"],
+    ["Build it in Hubspot this week.", "HubSpot", "Hubspot"],
   ])("flags %j for %s", (text, name, written) => {
     expect(brandNameProblem(text, name)).toBe(
       `writes the brand's name as "${written}"; write it "${name}", exactly as the brand does`,
@@ -117,6 +118,15 @@ describe("brandNameProblem", () => {
     ["Mint on nmkr.io with NMKR Studio.", "NMKR"],
     ["Every entry counts.", "Entry"],
     ["Notion and the nation.", "Notion"],
+    ["Brain fog hits every trader by noon.", "Brail"],
+    ["Strike while the market is open.", "Stripe"],
+    ["Canvas sizes differ by network.", "Canva"],
+    ["Notions of trust change slowly.", "Notion"],
+    ["Alle NMKRs Kunden prägen selbst.", "NMKR"],
+    ["You are judged by the good company we keep.", "The Good Company"],
+    ["Why open design wins in the long run.", "Open Design"],
+    ["HUBSPOT IS HERE.", "HubSpot"],
+    ["Try Odrivin on your next call.", "Odrivyn"],
     ["Plain text.", null],
   ])("leaves %j alone for %s", (text, name) => {
     expect(brandNameProblem(text, name)).toBeNull();

@@ -848,6 +848,15 @@ describe("cmoPostFaultProblems", () => {
     expect(
       cmoPostFaultProblems({ channel: "x", format: "thread" }, rewrite, "CMO"),
     ).toEqual([]);
+    // A Premium account may post past 280.
+    expect(
+      cmoPostFaultProblems(
+        { channel: "x", format: "post" },
+        rewrite,
+        "CMO",
+        "Premium",
+      ),
+    ).toEqual([]);
     expect(
       cmoPostFaultProblems(
         { channel: "instagram", format: "image" },
