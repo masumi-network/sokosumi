@@ -10,11 +10,14 @@ import {
   getMailboxesByIdMembers as coreGetMailboxesByIdMembers,
   getMailboxesByIdThreads as coreGetMailboxesByIdThreads,
   getMailboxesByIdThreadsByThreadId as coreGetMailboxesByIdThreadsByThreadId,
+  getMailboxesByIdThreadsByThreadIdEmailsByEmailIdReplyTarget as coreGetMailboxReplyTarget,
   listAdminMailboxes as coreListAdminMailboxes,
   listAdminMailboxInboxes as coreListAdminMailboxInboxes,
   patchMailboxesById as corePatchMailboxesById,
+  postMailboxesByIdThreadsByThreadIdReply as corePostMailboxReply,
   putMailboxesByIdMembersByUserId as corePutMailboxesByIdMembersByUserId,
   type MailboxMember,
+  type PostMailboxReply,
 } from "@sokosumi/core-client";
 import { executeCoreOperation, type GetCoreClient } from "./core.request";
 
@@ -101,6 +104,31 @@ export function createMailboxesClient(getClient: GetCoreClient) {
             cache: "no-store",
           }),
         "Failed to load Mailbox thread",
+      );
+    },
+    getMailboxReplyTarget(id: string, threadId: string, emailId: string) {
+      return executeCoreOperation(
+        getClient,
+        (client) =>
+          coreGetMailboxReplyTarget({
+            client,
+            path: { id, threadId, emailId },
+            cache: "no-store",
+          }),
+        "Failed to load who the reply goes to",
+      );
+    },
+    postMailboxReply(id: string, threadId: string, body: PostMailboxReply) {
+      return executeCoreOperation(
+        getClient,
+        (client) =>
+          corePostMailboxReply({
+            client,
+            path: { id, threadId },
+            body,
+            cache: "no-store",
+          }),
+        "Failed to send the reply",
       );
     },
     patchMailbox(id: string, sharedWithEveryone: boolean) {

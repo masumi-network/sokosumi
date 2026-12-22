@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/holder-surface";
 import { mailboxService } from "@/lib/services/mailbox.service";
 import { cn } from "@/lib/utils";
+import { MailboxReply } from "./mailbox-reply.client";
 
 // Wait for the gate and the roster before rendering (ADR 0098).
 export const instant = false;
@@ -36,8 +37,9 @@ export default async function MailboxThreadPage({
   ]);
   const cursor = typeof rawCursor === "string" ? rawCursor : undefined;
   const threadHref = `/mailboxes/${id}/threads/${encodeURIComponent(threadId)}`;
-  const [thread, t, format] = await Promise.all([
+  const [thread, list, t, format] = await Promise.all([
     mailboxService.thread(id, threadId, cursor),
+    mailboxService.list(),
     getTranslations("App.Mailboxes"),
     getFormatter(),
   ]);
@@ -47,6 +49,11 @@ export default async function MailboxThreadPage({
     // Gone, another Workspace's or off the roster: drop it (spec, UI).
     redirect("/mailboxes");
   }
+
+  // Core decides again on every reply; this only hides what it would refuse.
+  const canReply = list?.mailboxes.some(
+    (mailbox) => mailbox.id === id && mailbox.access === "reply",
+  );
 
   return (
     <>
@@ -100,6 +107,11 @@ export default async function MailboxThreadPage({
                     )}
                   </time>
                 </dd>
+                {email.sentByName ? (
+                  <dd className="text-muted-foreground col-span-2">
+                    <bdi>{t("sentBy", { name: email.sentByName })}</bdi>
+                  </dd>
+                ) : null}
               </dl>
               {email.text ? (
                 <p
@@ -116,10 +128,32 @@ export default async function MailboxThreadPage({
                   {t("truncated")}
                 </p>
               ) : null}
+              {canReply && email.direction === "inbound" && !email.guard ? (
+                <MailboxReply
+                  mailboxId={id}
+                  threadId={threadId}
+                  emailId={email.id}
+                />
+              ) : null}
             </li>
           );
         })}
       </ol>
+      {/* A Core deployed before this page sends none. */}
+      {thread.unlisted?.map((reply) => (
+        <p
+          key={reply.id}
+          role="status"
+          className="text-muted-foreground text-sm [overflow-wrap:anywhere]"
+        >
+          <bdi>
+            {t(reply.confirmed ? "replyUnlisted" : "replyUnconfirmed", {
+              name: reply.sentByName,
+              time: format.dateTime(new Date(reply.sentAt), "dateTimeMedium"),
+            })}
+          </bdi>
+        </p>
+      ))}
       <nav aria-label={t("emailPagination")} className="flex gap-4 text-sm">
         {cursor ? (
           <Link href={threadHref} className="hover:underline">

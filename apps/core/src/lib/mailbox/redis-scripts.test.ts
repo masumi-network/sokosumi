@@ -3,6 +3,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { countOnce } from "@/lib/cuso-email/redis";
 import { MAILBOX_CACHED_PAGES, writeCachedThread } from "./cache";
+import { withReplyLock } from "./reply-draft";
 
 /**
  * The Lua scripts against a real Redis, which no fake reproduces:
@@ -65,5 +66,20 @@ describe.skipIf(!redis)("Mailbox Redis scripts against Redis", () => {
     expect(await redis?.zcard("mailbox-thread-index:v2:mb")).toBe(
       MAILBOX_CACHED_PAGES - 1,
     );
+  });
+
+  it("lets one reply of a person run at a time, and frees only its own lock", async () => {
+    const draft = { mailboxId: "mb", userId: "u", draftId: "d" };
+    const key = "mailbox-reply-lock:mb:u";
+    const results = await Promise.all(
+      Array.from({ length: 10 }, () =>
+        withReplyLock(draft, () => new Promise((run) => setTimeout(run, 50))),
+      ),
+    );
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(await redis?.exists(key)).toBe(0);
+    // Its own lock lapsed and another reply holds the key now.
+    await withReplyLock(draft, async () => redis?.set(key, "other"));
+    expect(await redis?.get(key)).toBe("other");
   });
 });

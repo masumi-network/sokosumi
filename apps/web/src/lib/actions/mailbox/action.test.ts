@@ -7,6 +7,8 @@ const service = vi.hoisted(() => ({
   setMember: vi.fn(),
   removeMember: vi.fn(),
   setSharedWithEveryone: vi.fn(),
+  replyTarget: vi.fn(),
+  reply: vi.fn(),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/services/mailbox.service", () => ({ mailboxService: service }));
@@ -19,7 +21,9 @@ vi.mock("@/middleware/auth-middleware", () => ({
 }));
 
 import {
+  getMailboxReplyTargetAction,
   removeMailboxMemberAction,
+  sendMailboxReplyAction,
   setMailboxMembersAction,
   setMailboxSharedWithEveryoneAction,
 } from "./action";
@@ -85,5 +89,82 @@ describe("Mailbox roster actions", () => {
     await expect(
       setMailboxSharedWithEveryoneAction(request),
     ).resolves.toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+  });
+});
+
+describe("Mailbox reply actions", () => {
+  const email = { mailboxId, threadId: "th-1", emailId: "e-1" };
+  const reply = {
+    ...email,
+    expectedRecipients: ["ann@example.com"],
+    text: " Hi ",
+    draftId: "0193a5b0-0000-7000-8000-0000000000d1",
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    service.reply.mockResolvedValue(undefined);
+  });
+
+  it("sends exactly the draft and refreshes the thread", async () => {
+    await expect(sendMailboxReplyAction(reply)).resolves.toMatchObject({
+      ok: true,
+    });
+    expect(service.reply).toHaveBeenCalledWith(mailboxId, "th-1", {
+      inReplyToEmailId: "e-1",
+      expectedRecipients: ["ann@example.com"],
+      text: "Hi",
+      draftId: reply.draftId,
+    });
+    expect(revalidatePath).toHaveBeenCalledWith("/mailboxes", "layout");
+  });
+
+  it("hands on the new recipients of a 409", async () => {
+    service.reply.mockRejectedValue(
+      new CoreApiRequestError("changed", {
+        status: 409,
+        kind: "mailbox_recipients_changed",
+        details: { recipients: ["bob@example.com"] },
+      }),
+    );
+    await expect(sendMailboxReplyAction(reply)).resolves.toMatchObject({
+      ok: false,
+      error: {
+        status: 409,
+        kind: "mailbox_recipients_changed",
+        recipients: ["bob@example.com"],
+      },
+    });
+    // The thread shows what is known of a reply that may be out.
+    expect(revalidatePath).toHaveBeenCalledWith("/mailboxes", "layout");
+  });
+
+  it("hands an unconfirmed earlier reply on, and back once chosen", async () => {
+    const unresolvedReplyId = "0193a5b0-0000-8000-8000-0000000000e1";
+    service.reply.mockRejectedValueOnce(
+      new CoreApiRequestError("unresolved", {
+        status: 409,
+        kind: "mailbox_reply_unresolved",
+        details: { unresolvedReplyId },
+      }),
+    );
+    await expect(sendMailboxReplyAction(reply)).resolves.toMatchObject({
+      ok: false,
+      error: { kind: "mailbox_reply_unresolved", unresolvedReplyId },
+    });
+    await sendMailboxReplyAction({ ...reply, unresolvedReplyId });
+    expect(service.reply.mock.calls[1]?.[2]).toMatchObject({
+      unresolvedReplyId,
+    });
+  });
+
+  it("refuses an id that is not one path segment before calling Core", async () => {
+    const bad = { emailId: "../x" };
+    expect((await sendMailboxReplyAction({ ...reply, ...bad })).ok).toBe(false);
+    expect((await getMailboxReplyTargetAction({ ...email, ...bad })).ok).toBe(
+      false,
+    );
+    expect(service.reply).not.toHaveBeenCalled();
+    expect(service.replyTarget).not.toHaveBeenCalled();
   });
 });

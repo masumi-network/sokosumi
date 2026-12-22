@@ -1,12 +1,13 @@
 import type { Context } from "hono";
 
-import { notFound } from "@/helpers/error";
+import { forbidden, notFound } from "@/helpers/error";
 import type { EnvVariables } from "@/lib/hono";
 import {
   findReadableMailbox,
   type MailboxCaller,
   resolveMailboxCaller,
 } from "@/lib/mailbox/access";
+import type { MailboxAccess } from "@/lib/mailbox/config";
 
 /** Every Mailbox response is private and never stored (spec T7). */
 export function noStore(c: Context<EnvVariables>) {
@@ -26,14 +27,20 @@ export async function requireMailboxCaller(
   return caller;
 }
 
-/** A Mailbox the caller reads, or one uniform 404 (spec T2). */
+/**
+ * A Mailbox the caller reads, or one uniform 404 (spec T2). With `reply`,
+ * someone who only reads it gets a 403.
+ */
 export async function requireReadableMailbox(
   c: Context<EnvVariables>,
   mailboxId: string,
+  access: MailboxAccess = "read",
 ) {
   const caller = await requireMailboxCaller(c);
   const mailbox = findReadableMailbox(caller, mailboxId);
   if (!mailbox?.resendInboxId) throw notFound("Not Found");
+  if (access === "reply" && mailbox.access !== "reply")
+    throw forbidden("You can read this Mailbox but not reply from it");
   return {
     caller,
     mailbox: { ...mailbox, resendInboxId: mailbox.resendInboxId },
@@ -50,11 +57,16 @@ export async function requireReadableMailbox(
 export async function readThroughMailbox<T>(
   c: Context<EnvVariables>,
   mailboxId: string,
-  read: (mailbox: { id: string; resendInboxId: string }) => Promise<T>,
+  read: (mailbox: {
+    id: string;
+    address: string;
+    resendInboxId: string;
+  }) => Promise<T>,
+  access: MailboxAccess = "read",
 ): Promise<T> {
-  const { mailbox } = await requireReadableMailbox(c, mailboxId);
+  const { mailbox } = await requireReadableMailbox(c, mailboxId, access);
   const mail = await read(mailbox);
-  const { mailbox: now } = await requireReadableMailbox(c, mailboxId);
+  const { mailbox: now } = await requireReadableMailbox(c, mailboxId, access);
   if (now.resendInboxId !== mailbox.resendInboxId) throw notFound("Not Found");
   return mail;
 }

@@ -114,4 +114,61 @@ describe("Mailbox Resend helpers", () => {
     expect(error.cause).toBeUndefined();
     expectNoCanary(error);
   });
+
+  it("send a reply that names no recipient, sender or HTML", async () => {
+    const { signal } = new AbortController();
+    answer(200, { id: "sent-1" });
+    const { replyFromMailbox } = await import("./email.client");
+
+    await expect(
+      replyFromMailbox({
+        inboxId: "inbox-a",
+        threadId: "thread-1",
+        emailId: "email-1",
+        text: "Hi",
+        idempotencyKey: "mailbox-reply:mb:u:d",
+        signal,
+      }),
+    ).resolves.toEqual({ id: "sent-1" });
+
+    const [url, request] = vi.mocked(fetch).mock.calls[0] ?? [];
+    expect(String(url)).toMatch(
+      /\/inboxes\/inbox-a\/threads\/thread-1\/emails\/email-1\/reply$/,
+    );
+    expect(JSON.parse(String(request?.body))).toEqual({
+      text: "Hi",
+      // A person wrote it: no Auto-Submitted (RFC 3834).
+      headers: { "X-Auto-Response-Suppress": "OOF, AutoReply" },
+    });
+    expect(new Headers(request?.headers).get("idempotency-key")).toBe(
+      "mailbox-reply:mb:u:d",
+    );
+    expect(request?.signal).toBe(signal);
+  });
+
+  it("keep the provider's words out of a refused reply", async () => {
+    answer(422, {
+      name: "validation_error",
+      message: `provider says ${ADDRESS} bounced`,
+      statusCode: 422,
+    });
+    const { replyFromMailbox } = await import("./email.client");
+
+    const error = await thrown(() =>
+      replyFromMailbox({
+        inboxId: "inbox-a",
+        threadId: "thread-1",
+        emailId: "email-1",
+        text: "Hi",
+        idempotencyKey: "key",
+        signal: new AbortController().signal,
+      }),
+    );
+
+    expect(error).toMatchObject({
+      statusCode: 422,
+      message: "Resend inbox reply failed",
+    });
+    expectNoCanary(error);
+  });
 });

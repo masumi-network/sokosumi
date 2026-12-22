@@ -21,6 +21,15 @@ export function threadCacheKey(mailboxId: string, threadId: string): string {
   return `mailbox-thread:v2:${mailboxId}:${threadId}`;
 }
 
+/** Who a reply to one email reaches. A received email never changes. */
+export function replyTargetCacheKey(
+  mailboxId: string,
+  threadId: string,
+  emailId: string,
+): string {
+  return `mailbox-reply-target:v1:${mailboxId}:${threadId}:${emailId}`;
+}
+
 export interface CachedValue<T> {
   at: number;
   value: T;
@@ -98,7 +107,7 @@ export async function writeCachedThread<T>(
   );
 }
 
-/** Drops a Mailbox's thread list and one thread after the webhook records an email. */
+/** Drops a Mailbox's thread list and one thread after an email is recorded. */
 export async function invalidateMailboxThreadCaches(
   mailboxId: string,
   threadId: string,

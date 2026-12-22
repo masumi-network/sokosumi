@@ -1,0 +1,148 @@
+import { createHash, randomUUID } from "node:crypto";
+import type { Prisma } from "@sokosumi/database";
+
+import { withRedis } from "@/lib/cuso-email/redis";
+
+/** Longer than one reply can take, so the lock never lapses under a running one. */
+const LOCK_SECONDS = 90;
+
+const RELEASE_SCRIPT = `
+if redis.call("get", KEYS[1]) == ARGV[1] then
+  return redis.call("del", KEYS[1])
+end
+return 0
+`;
+
+export interface ReplyDraft {
+  mailboxId: string;
+  userId: string;
+  draftId: string;
+}
+
+/**
+ * Runs one reply at a time per Mailbox and person (spec T7). Null, without
+ * running, while another one runs. Throws when Redis does not answer.
+ */
+export async function withReplyLock<T>(
+  { mailboxId, userId }: ReplyDraft,
+  run: () => Promise<T>,
+): Promise<{ result: T } | null> {
+  const key = `mailbox-reply-lock:${mailboxId}:${userId}`;
+  const token = randomUUID();
+  const locked = await withRedis((redis) =>
+    redis.set(key, token, "EX", LOCK_SECONDS, "NX"),
+  );
+  if (!locked) return null;
+  try {
+    return { result: await run() };
+  } finally {
+    await withRedis((redis) => redis.eval(RELEASE_SCRIPT, 1, key, token)).catch(
+      () => {},
+    );
+  }
+}
+
+/** Resend's idempotency key of a draft. Resend forgets it after a day. */
+export function replyDraftKey(draft: ReplyDraft): string {
+  return `mailbox-reply:${draft.mailboxId}:${draft.userId}:${draft.draftId}`;
+}
+
+const sha256 = (value: string) =>
+  createHash("sha256").update(value).digest("hex");
+
+/**
+ * A draft's own `MailboxEmail` row, committed before the send and kept, so
+ * neither a crash nor time makes Core forget that a reply may be out. Its id
+ * is the draft's, and `resendEmailId` holds its state instead of an email id,
+ * which never has a colon:
+ *
+ * - `draft:pending:<hash>`: may be out, or not. Only the id Resend answers a
+ *   send with settles it: another email can have the same text and time.
+ * - `draft:sent:<hash>:<email id>`: out; that email has its own row too.
+ * - `draft:abandoned:<hash>`: its writer sent another reply past it, not knowing.
+ */
+export const REPLY_DRAFT_PREFIX = "draft:";
+export const PENDING_REPLY_PREFIX = `${REPLY_DRAFT_PREFIX}pending:`;
+
+/** A version 8 UUID, whose bits are the draft's hash. */
+export function replyDraftRowId(draft: ReplyDraft): string {
+  return sha256(replyDraftKey(draft)).replace(
+    /^(.{8})(.{4}).(.{3}).(.{3})(.{12}).*$/,
+    "$1-$2-8$3-8$4-$5",
+  );
+}
+
+/** What a draft says and to whom. The row holds no mail content, only salted hashes. */
+export function replyDraftHash(
+  rowId: string,
+  input: {
+    threadId: string;
+    emailId: string;
+    recipient: string;
+    text: string;
+  },
+): string {
+  const { threadId, emailId, recipient, text } = input;
+  return sha256(JSON.stringify([rowId, threadId, emailId, recipient, text]));
+}
+
+export function pendingReply(hash: string): string {
+  return `${PENDING_REPLY_PREFIX}${hash}`;
+}
+
+export function abandonedReply(pending: string): string {
+  return `${REPLY_DRAFT_PREFIX}abandoned:${pending.split(":")[2]}`;
+}
+
+export function parseReplyDraft(resendEmailId: string) {
+  const [, state, hash, value] = resendEmailId.split(":");
+  return { hash, sentEmailId: state === "sent" ? value : null, state };
+}
+
+/** Settles a pending draft as out: its state, and the email's own row for "Sent by". */
+export async function recordSentReply(
+  db: Pick<Prisma.TransactionClient, "mailboxEmail">,
+  draft: {
+    id: string;
+    mailboxId: string;
+    resendThreadId: string;
+    resendEmailId: string;
+    sentByUserId: string | null;
+  },
+  email: { id: string; receivedAt: Date },
+): Promise<void> {
+  await db.mailboxEmail.createMany({
+    data: [
+      {
+        mailboxId: draft.mailboxId,
+        resendEmailId: email.id,
+        resendThreadId: draft.resendThreadId,
+        direction: "outbound",
+        senderCheck: "unchecked",
+        sentByUserId: draft.sentByUserId,
+        receivedAt: email.receivedAt,
+      },
+    ],
+    skipDuplicates: true,
+  });
+  const { hash } = parseReplyDraft(draft.resendEmailId);
+  await db.mailboxEmail.updateMany({
+    where: { id: draft.id, resendEmailId: draft.resendEmailId },
+    data: { resendEmailId: `${REPLY_DRAFT_PREFIX}sent:${hash}:${email.id}` },
+  });
+}
+
+/**
+ * The person's own unknown replies in the thread, newest first. Sending past
+ * one goes past the older ones too, so several never block in turns.
+ */
+export function pendingReplies(
+  db: Pick<Prisma.TransactionClient, "mailboxEmail">,
+  where: { mailboxId: string; resendThreadId: string; sentByUserId: string },
+) {
+  return db.mailboxEmail.findMany({
+    where: { ...where, resendEmailId: { startsWith: PENDING_REPLY_PREFIX } },
+    select: { id: true, resendEmailId: true, receivedAt: true },
+    orderBy: [{ receivedAt: "desc" }, { id: "desc" }],
+  });
+}

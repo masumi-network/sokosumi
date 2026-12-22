@@ -1,0 +1,304 @@
+import { randomUUID } from "node:crypto";
+import type { Prisma } from "@sokosumi/database";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+
+import prisma from "@/lib/db/prisma";
+import { resolveMailboxCaller } from "@/lib/mailbox/access";
+import type { AuthenticationContext } from "@/middleware/auth";
+import { expectCoreLog } from "@/test/core-log";
+
+import { disconnectMailbox } from "./mailbox-disconnect.service";
+import { readMailboxThread } from "./mailbox-read.service";
+import { sendMailboxReply } from "./mailbox-reply.service";
+
+const mocks = vi.hoisted(() => ({
+  replyFromMailbox: vi.fn(),
+  list: vi.fn(),
+  slot: vi.fn(),
+}));
+
+vi.mock("@/config/env", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/config/env")>();
+  return {
+    ...actual,
+    getEnv: () => ({
+      ...actual.getEnv(),
+      MAILBOX_DOMAIN: "cmo.test",
+    }),
+  };
+});
+vi.mock("@/clients/email.client", () => ({
+  replyFromMailbox: mocks.replyFromMailbox,
+  listInboxThreadMessages: mocks.list,
+}));
+vi.mock("@/lib/mailbox/limits", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/mailbox/limits")>()),
+  mailboxReplyCap: async () => null,
+  waitForMailboxResendSlot: mocks.slot,
+  takeMailboxResendSlot: async () => true,
+}));
+/** Redis is not under test here: no other reply runs. */
+vi.mock("@/lib/mailbox/reply-draft", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/mailbox/reply-draft")>()),
+  withReplyLock: async (_draft: unknown, run: () => Promise<unknown>) => ({
+    result: await run(),
+  }),
+}));
+
+const enabled =
+  process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
+  process.env.DATABASE_URL?.startsWith("postgres");
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** A live Mailbox and one member who replies from it. */
+async function replyFixture() {
+  const suffix = randomUUID();
+  const user = await prisma.user.create({
+    data: {
+      name: "Mailbox writer",
+      email: `mailbox-${suffix}@listed.test`,
+      emailVerified: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    },
+  });
+  const organization = await prisma.organization.create({
+    data: { name: "Mailbox org", slug: `mailbox-${suffix}` },
+  });
+  const workspace = await prisma.workspace.create({
+    data: { organizationId: organization.id },
+  });
+  await prisma.member.create({
+    data: { userId: user.id, organizationId: organization.id, role: "member" },
+  });
+  const inboxId = `inbox-${suffix}`;
+  const mailbox = await prisma.mailbox.create({
+    data: {
+      workspaceId: workspace.id,
+      address: `sales-${suffix}@cmo.test`,
+      displayName: "Sales",
+      resendInboxId: inboxId,
+      state: "ACTIVE",
+      registrationReason: "test",
+      members: { create: { userId: user.id, access: "reply" } },
+    },
+  });
+  onTestFinished(async () => {
+    await prisma.mailbox.deleteMany({ where: { id: mailbox.id } });
+    await prisma.workspace.deleteMany({ where: { id: workspace.id } });
+    await prisma.organization.deleteMany({ where: { id: organization.id } });
+    await prisma.user.deleteMany({ where: { id: user.id } });
+  });
+  const auth: AuthenticationContext = {
+    actor: "user",
+    userId: user.id,
+    organizationId: organization.id,
+    role: "user",
+    authenticationMethod: "session",
+  };
+  const workspaceContext = {
+    workspaceId: workspace.id,
+    userId: null,
+    organizationId: organization.id,
+  };
+  const caller = await resolveMailboxCaller(auth, workspaceContext);
+  if (!caller) throw new Error("The member replies from the Mailbox");
+  const send = (draftId: string = randomUUID()) =>
+    sendMailboxReply({
+      caller,
+      mailbox: { id: mailbox.id, resendInboxId: inboxId },
+      auth,
+      workspace: workspaceContext,
+      threadId: "thread-1",
+      emailId: "email-1",
+      recipient: "ann@customer.test",
+      text: "Hi",
+      draftId,
+    });
+  return { user, organization, mailbox, send };
+}
+
+type Fixture = Awaited<ReturnType<typeof replyFixture>>;
+type End = (db: Prisma.TransactionClient, fixture: Fixture) => Promise<unknown>;
+
+/** Each way a person loses the right to reply, as its production write does it. */
+const ENDS: [string, End][] = [
+  [
+    "a member exit",
+    (db, { user, organization }) =>
+      db.member.deleteMany({
+        where: { userId: user.id, organizationId: organization.id },
+      }),
+  ],
+  [
+    "an account deletion",
+    (db, { user }) => db.user.delete({ where: { id: user.id } }),
+  ],
+  [
+    "a roster removal",
+    async (db, { user, mailbox }) => {
+      await db.$executeRaw`SELECT 1 FROM "shared"."mailbox" WHERE "id" = ${mailbox.id}::uuid FOR NO KEY UPDATE`;
+      await db.mailboxMember.deleteMany({
+        where: { mailboxId: mailbox.id, userId: user.id },
+      });
+    },
+  ],
+  [
+    "a disconnect",
+    async (db, { mailbox }) => {
+      await db.$executeRaw`SELECT 1 FROM "shared"."mailbox" WHERE "id" = ${mailbox.id}::uuid FOR UPDATE`;
+      await db.mailbox.update({
+        where: { id: mailbox.id },
+        data: { state: "CLOSED", resendInboxId: null },
+      });
+    },
+  ],
+];
+
+describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
+  beforeEach(() => {
+    mocks.slot.mockReset().mockResolvedValue(true);
+    mocks.replyFromMailbox.mockReset().mockResolvedValue({ id: "sent-1" });
+  });
+
+  it.each(ENDS)("%s that commits first sends nothing", async (_case, end) => {
+    const fixture = await replyFixture();
+    let reply: Promise<unknown> = Promise.resolve();
+    await prisma.$transaction(
+      async (tx) => {
+        await end(tx, fixture);
+        reply = fixture.send().catch((error: unknown) => error);
+        await pause(400);
+      },
+      { timeout: 10_000 },
+    );
+    expect(await reply).toMatchObject({ status: 404 });
+    expect(mocks.replyFromMailbox).not.toHaveBeenCalled();
+  });
+
+  it.each(ENDS)("%s waits for a reply on its way", async (_case, end) => {
+    const fixture = await replyFixture();
+    let finish: (sent: { id: string }) => void = () => {};
+    mocks.replyFromMailbox.mockImplementationOnce(
+      () => new Promise((resolve) => (finish = resolve)),
+    );
+    const reply = fixture.send();
+    await vi.waitFor(() => expect(mocks.replyFromMailbox).toHaveBeenCalled(), {
+      timeout: 4_000,
+    });
+    let ended = false;
+    const ending = prisma
+      .$transaction((tx) => end(tx, fixture), { timeout: 10_000 })
+      .then(() => {
+        ended = true;
+      });
+    await pause(400);
+    expect(ended).toBe(false);
+    finish({ id: "sent-1" });
+    expect(await reply).toEqual({ emailId: "sent-1" });
+    await ending;
+    await expect(fixture.send()).rejects.toMatchObject({ status: 404 });
+    expect(mocks.replyFromMailbox).toHaveBeenCalledTimes(1);
+  });
+
+  it("records who sent it, and a disconnect keeps that row", async () => {
+    const { user, mailbox, send } = await replyFixture();
+    await send();
+    await disconnectMailbox(
+      { mailboxId: mailbox.id, reason: "test", operatorUserId: user.id },
+      async () => {},
+    );
+    await expect(send()).rejects.toMatchObject({ status: 404 });
+    expect(
+      await prisma.mailboxEmail.findMany({
+        where: { mailboxId: mailbox.id },
+        orderBy: { resendEmailId: "desc" },
+      }),
+    ).toMatchObject([
+      {
+        resendEmailId: "sent-1",
+        resendThreadId: "thread-1",
+        direction: "outbound",
+        sentByUserId: user.id,
+      },
+      { resendEmailId: expect.stringMatching(/^draft:sent:\w+:sent-1$/) },
+    ]);
+  });
+
+  it.each(ENDS)(
+    "%s waits while an unclear send is asked again",
+    async (_case, end) => {
+      const fixture = await replyFixture();
+      mocks.replyFromMailbox.mockRejectedValueOnce(new Error("timed out"));
+      const reply = fixture.send();
+      await vi.waitFor(
+        () => expect(mocks.replyFromMailbox).toHaveBeenCalled(),
+        {
+          timeout: 4_000,
+        },
+      );
+      let ended = false;
+      const ending = prisma
+        .$transaction((tx) => end(tx, fixture), { timeout: 10_000 })
+        .then(() => {
+          ended = true;
+        });
+      await pause(400);
+      expect(ended).toBe(false);
+      expect(await reply).toEqual({ emailId: "sent-1" });
+      await ending;
+      expect(mocks.replyFromMailbox).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("never takes another email with the same text for a reply of unknown outcome", async () => {
+    expectCoreLog("warn", "A Mailbox reply was not confirmed");
+    const { mailbox, user, send } = await replyFixture();
+    const draftId = randomUUID();
+    mocks.slot.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    mocks.replyFromMailbox.mockRejectedValueOnce(new Error("timed out"));
+    await expect(send(draftId)).rejects.toMatchObject({ status: 503 });
+    await expect(send()).rejects.toMatchObject({ status: 409 });
+
+    const inbox = {
+      id: mailbox.id,
+      resendInboxId: mailbox.resendInboxId ?? "",
+    };
+    const listed = (id: string, text: string) => ({
+      id,
+      direction: "outbound",
+      from: "sales@cmo.test",
+      to: [],
+      cc: [],
+      reply_to: [],
+      subject: "Hi",
+      text,
+      html: null,
+      received_at: new Date().toISOString(),
+    });
+    await prisma.mailboxEmail.updateMany({
+      where: { mailboxId: mailbox.id },
+      data: { receivedAt: new Date(Date.now() - 20_000) },
+    });
+    mocks.list.mockResolvedValue({
+      data: [listed("look-alike", "Hi")],
+      has_more: false,
+    });
+    expect(await readMailboxThread(inbox, "thread-1", undefined)).toMatchObject(
+      {
+        emails: [{ id: "look-alike", sentByName: null }],
+        unlisted: [{ sentByName: user.name, confirmed: false }],
+      },
+    );
+
+    // Only Resend's answer under the draft's own key settles it.
+    expect(await send(draftId)).toEqual({ emailId: "sent-1" });
+    expect(await readMailboxThread(inbox, "thread-1", undefined)).toMatchObject(
+      {
+        emails: [{ id: "look-alike", sentByName: null }],
+        unlisted: [{ sentByName: user.name, confirmed: true }],
+      },
+    );
+  });
+});

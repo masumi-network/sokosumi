@@ -26,8 +26,10 @@ async function readyClient(): Promise<Redis> {
   return redis;
 }
 
-/** Every Cuso email Redis call fails closed: a later attempt asks again. */
-async function withRedis<T>(op: (redis: Redis) => Promise<T>): Promise<T> {
+/** Every Cuso and Mailbox email Redis call fails closed: a later attempt asks again. */
+export async function withRedis<T>(
+  op: (redis: Redis) => Promise<T>,
+): Promise<T> {
   const redis = await readyClient();
   try {
     return await op(redis);

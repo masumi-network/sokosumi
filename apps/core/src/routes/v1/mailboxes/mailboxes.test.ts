@@ -685,6 +685,44 @@ describe("Mailbox reads: bounds and failures", () => {
     ]);
   });
 
+  it("asks again for a cached thread that misses a sent reply, and says so until it shows", async () => {
+    resendThread([{}]);
+    await readPage();
+    const sentAt = new Date();
+    const sent = {
+      id: "row-1",
+      resendEmailId: "email-1",
+      guard: null,
+      receivedAt: sentAt,
+      sentBy: { name: "Bea" },
+    };
+    // The list by thread names the reply; the lookup by page ids comes second.
+    mocks.mailboxEmailFindMany.mockImplementation(async ({ where }) =>
+      "OR" in where || where.resendEmailId.in.includes("email-1") ? [sent] : [],
+    );
+    const waiting = [
+      { sentByName: "Bea", sentAt: sentAt.toISOString(), confirmed: true },
+    ];
+    expect((await readPage()).body.data.unlisted).toMatchObject(waiting);
+    // A copy read seconds ago is not asked for again.
+    expect(mocks.listInboxThreadMessages).toHaveBeenCalledTimes(1);
+
+    for (const [key, value] of mocks.cache)
+      mocks.cache.set(
+        key,
+        JSON.stringify({ ...JSON.parse(value), at: Date.now() - 11_000 }),
+      );
+    // Resend down: the old copy, still with the notice.
+    mocks.takeSlot.mockResolvedValueOnce(false);
+    expect((await readPage()).body.data.unlisted).toMatchObject(waiting);
+
+    resendThread([{}, { direction: "outbound" }]);
+    expect((await readPage()).body.data).toMatchObject({
+      emails: [{ id: "email-0" }, { id: "email-1", sentByName: "Bea" }],
+      unlisted: [],
+    });
+  });
+
   it("serves a thread that Resend did not know a moment ago", async () => {
     mocks.listInboxThreadMessages.mockRejectedValueOnce(
       Object.assign(new Error("Resend inbox thread email list failed"), {

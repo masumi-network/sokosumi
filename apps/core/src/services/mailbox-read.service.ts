@@ -10,6 +10,7 @@ import prisma from "@/lib/db/prisma";
 import { recordCoreWarning, runAsBackgroundWork } from "@/lib/evlog";
 import type { MailboxCaller } from "@/lib/mailbox/access";
 import {
+  type CachedValue,
   MAILBOX_THREAD_FRESH_MS,
   MAILBOX_THREAD_LIST_FRESH_MS,
   readCachedValue,
@@ -23,6 +24,10 @@ import {
   type MailboxAccess,
 } from "@/lib/mailbox/config";
 import { takeMailboxResendSlot } from "@/lib/mailbox/limits";
+import {
+  PENDING_REPLY_PREFIX,
+  REPLY_DRAFT_PREFIX,
+} from "@/lib/mailbox/reply-draft";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { htmlToText } from "@/soko-bot-runner/local-tools";
 
@@ -115,7 +120,7 @@ function isRetryLater(error: unknown): boolean {
  * expected failure that never reaches Sentry (spec T16). A 429 from the
  * window and a 404 pass through.
  */
-async function coldRead<T>(
+export async function coldRead<T>(
   mailboxId: string,
   run: () => Promise<T>,
 ): Promise<T> {
@@ -143,6 +148,8 @@ async function cachedRead<T>(input: {
   mailboxId: string;
   load: () => Promise<T | null>;
   write?: (value: T) => Promise<void>;
+  /** A cached copy known to miss something: asked again now, kept if that fails. */
+  isBehind?: (cached: CachedValue<T>) => boolean;
 }): Promise<T | null> {
   const cached = await readCachedValue<T>(input.key).catch(() => null);
   const write =
@@ -153,6 +160,15 @@ async function cachedRead<T>(input: {
     if (value !== null) await write(value).catch(() => {});
     return value;
   };
+  if (cached && input.isBehind?.(cached)) {
+    try {
+      return (await refresh()) ?? cached.value;
+    } catch (error) {
+      if (isNotFound(error)) throw error;
+      if (!isRetryLater(error)) warnRead(input.mailboxId, error);
+      return cached.value;
+    }
+  }
   if (cached) {
     if (Date.now() - cached.at > input.freshMs) {
       const background = runAsBackgroundWork(() =>
@@ -264,19 +280,63 @@ export interface MailboxThreadEmail {
   text: string;
   receivedAt: string;
   guard: string | null;
+  /** Who sent a reply from the app; null for any other email. */
+  sentByName: string | null;
   /** Some field was too long and is cut. */
   truncated: boolean;
 }
 
+/** A reply sent from the app that Resend does not list in the thread. */
+export interface UnlistedMailboxReply {
+  id: string;
+  sentByName: string;
+  sentAt: string;
+  /** False: whether it went out is not known. */
+  confirmed: boolean;
+}
+
 export interface MailboxThreadEmailPage {
   emails: MailboxThreadEmail[];
+  /** On the last page only. */
+  unlisted: UnlistedMailboxReply[];
   /** Pass it to read the newer emails after this page. */
   nextCursor: string | null;
 }
 
 interface ProviderEmailPage {
-  emails: Omit<MailboxThreadEmail, "guard">[];
+  emails: Omit<MailboxThreadEmail, "guard" | "sentByName">[];
   nextCursor: string | null;
+}
+
+/** How long a sent reply is looked for in Resend's list, and how often. */
+const RECENT_REPLY_MS = 60 * 60_000;
+const RECENT_REPLY_READ_MS = 10_000;
+/** A younger pending reply may simply be on its way. */
+const REPLY_IN_FLIGHT_MS = 15_000;
+
+/** The thread's replies from the app that a read must account for. */
+function recentReplies(mailboxId: string, threadId: string) {
+  return prisma.mailboxEmail.findMany({
+    where: {
+      mailboxId,
+      resendThreadId: threadId,
+      direction: "outbound",
+      OR: [
+        { resendEmailId: { startsWith: PENDING_REPLY_PREFIX } },
+        {
+          receivedAt: { gte: new Date(Date.now() - RECENT_REPLY_MS) },
+          NOT: { resendEmailId: { startsWith: REPLY_DRAFT_PREFIX } },
+        },
+      ],
+    },
+    select: {
+      id: true,
+      resendEmailId: true,
+      receivedAt: true,
+      sentBy: { select: { name: true } },
+    },
+    orderBy: { receivedAt: "asc" },
+  });
 }
 
 const THREAD_EMAIL_PAGE = 50;
@@ -355,6 +415,7 @@ export async function readMailboxThread(
     const more = result.has_more || emails.length < result.data.length;
     return { emails, nextCursor: more ? last.id : null };
   };
+  const replies = await recentReplies(mailbox.id, threadId);
   let page: ProviderEmailPage | null;
   try {
     page = cursor
@@ -364,6 +425,14 @@ export async function readMailboxThread(
           freshMs: MAILBOX_THREAD_FRESH_MS,
           mailboxId: mailbox.id,
           write: (value) => writeCachedThread(mailbox.id, threadId, value),
+          isBehind: ({ at, value }) =>
+            Date.now() - at > RECENT_REPLY_READ_MS &&
+            value.nextCursor === null &&
+            replies.some(
+              (reply) =>
+                Date.now() - reply.receivedAt.getTime() < RECENT_REPLY_MS &&
+                !value.emails.some(({ id }) => id === reply.resendEmailId),
+            ),
           load,
         });
   } catch (error) {
@@ -376,21 +445,53 @@ export async function readMailboxThread(
       mailboxId: mailbox.id,
       resendEmailId: { in: page.emails.map((email) => email.id) },
     },
-    select: { resendEmailId: true, guard: true },
+    select: {
+      resendEmailId: true,
+      guard: true,
+      sentBy: { select: { name: true } },
+    },
   });
-  const guards = new Map(rows.map((row) => [row.resendEmailId, row.guard]));
+  const recorded = new Map(rows.map((row) => [row.resendEmailId, row]));
+  const missing = replies.filter((reply) => !recorded.has(reply.resendEmailId));
+  const pageStart = cursor ? Date.parse(page.emails[0]?.receivedAt ?? "") : 0;
   return {
     emails: page.emails
-      .map((email) => ({ ...email, guard: guards.get(email.id) ?? null }))
+      .map((email) => ({
+        ...email,
+        guard: recorded.get(email.id)?.guard ?? null,
+        sentByName: recorded.get(email.id)?.sentBy?.name ?? null,
+      }))
       .toSorted(
         (a, b) =>
           a.receivedAt.localeCompare(b.receivedAt) || a.id.localeCompare(b.id),
       ),
+    unlisted:
+      page.nextCursor === null
+        ? missing.flatMap((reply) => {
+            const confirmed =
+              !reply.resendEmailId.startsWith(PENDING_REPLY_PREFIX);
+            const at = reply.receivedAt.getTime();
+            if (
+              !reply.sentBy ||
+              at < pageStart ||
+              (!confirmed && Date.now() - at < REPLY_IN_FLIGHT_MS)
+            )
+              return [];
+            return [
+              {
+                id: reply.id,
+                sentByName: reply.sentBy.name,
+                sentAt: reply.receivedAt.toISOString(),
+                confirmed,
+              },
+            ];
+          })
+        : [],
     nextCursor: page.nextCursor,
   };
 }
 
-function isNotFound(error: unknown): boolean {
+export function isNotFound(error: unknown): boolean {
   return (
     typeof error === "object" &&
     error !== null &&
