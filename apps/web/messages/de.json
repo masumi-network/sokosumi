@@ -19068,6 +19068,12 @@
       "activateError": "Der Wechsel zu dieser Organisation war nicht möglich. Versuche es erneut, bevor du fortfährst.",
       "activateRetry": "Wechsel erneut versuchen"
     },
+    "Choose": {
+      "title": "Workspace auswählen",
+      "description": "Der Workspace, in dem du warst, ist für dich nicht mehr verfügbar. Wähle, wo du weitermachst.",
+      "open": "Öffnen",
+      "openOrganization": "{name} öffnen"
+    },
     "Assistant": {
       "metadataTitle": "Deinen Soko Bot einrichten",
       "later": "Später",

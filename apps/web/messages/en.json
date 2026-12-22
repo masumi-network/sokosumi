@@ -19068,6 +19068,12 @@
       "activateError": "We could not switch you into that organization. Try again before continuing.",
       "activateRetry": "Try switching again"
     },
+    "Choose": {
+      "title": "Choose a workspace",
+      "description": "The workspace you were in is no longer available to you. Choose where to continue.",
+      "open": "Open",
+      "openOrganization": "Open {name}"
+    },
     "Assistant": {
       "metadataTitle": "Set up your Soko Bot",
       "later": "Later",

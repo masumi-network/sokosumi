@@ -19068,6 +19068,12 @@
       "activateError": "No pudimos cambiarte a esa organización. Inténtalo de nuevo antes de continuar.",
       "activateRetry": "Intentar cambiar de nuevo"
     },
+    "Choose": {
+      "title": "Elige un espacio de trabajo",
+      "description": "El espacio de trabajo en el que estabas ya no está disponible para ti. Elige dónde continuar.",
+      "open": "Abrir",
+      "openOrganization": "Abrir {name}"
+    },
     "Assistant": {
       "metadataTitle": "Configura tu Soko Bot",
       "later": "Más tarde",

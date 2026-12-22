@@ -31,7 +31,9 @@ import { userService } from "@/lib/services/user.service";
 import { cn } from "@/lib/utils";
 import {
   isWorkspaceReady,
+  needsWorkspaceChoice,
   workspaceAccessFrom,
+  workspaceChoicePath,
   workspaceGatePath,
 } from "@/lib/workspace-gate";
 import { AccountNoticeToast } from "./account-notice-toast.client";
@@ -148,6 +150,9 @@ export default async function AuthenticatedAppFrame({
   // list and the active workspace's social providers.
   const workspaces =
     "data" in workspacesResult ? workspacesResult.data.workspaces : [];
+  if (needsWorkspaceChoice(workspaces, activeOrganizationId)) {
+    redirect(workspaceChoicePath(await getRequestPath()));
+  }
   const activeWorkspace = workspaces.find(
     (workspace) => workspace.organizationId === activeOrganizationId,
   );
