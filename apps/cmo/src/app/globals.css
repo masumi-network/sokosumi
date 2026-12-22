@@ -6462,10 +6462,22 @@ button.cal-card:disabled {
   border-radius: var(--radius);
   background: var(--surface);
   color: var(--foreground);
+  font: inherit;
   font-size: 0.75rem;
   font-weight: 500;
   line-height: 1.2;
   width: fit-content;
+  cursor: pointer;
+}
+
+.alexa-badge:hover {
+  border-color: var(--line);
+}
+
+.alexa-badge:focus-visible,
+.alexa-stamp:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
 }
 
 .alexa-badge-face {
@@ -6507,8 +6519,14 @@ button.cal-card:disabled {
   height: 70%;
 }
 
+/* Sent back: the corner shows she asked for it again, not a tick. */
+[data-kind="requested"] .alexa-badge-check {
+  background: var(--foreground);
+  color: var(--card);
+}
+
 /* On a Calendar card: her face alone, a third of it over the card's top
-   right corner. The words show under it on hover. */
+   right corner. Hover or a press opens what she did. */
 .cal-grid > li {
   position: relative;
 }
@@ -6519,8 +6537,22 @@ button.cal-card:disabled {
   right: -10px;
   z-index: 1;
   display: block;
+  padding: 0;
+  border: 0;
   border-radius: 50%;
   background: var(--card);
+  cursor: pointer;
+}
+
+/* A line that says who Alexa is, once, in the Calendar's header. */
+.alexa-loop-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.alexa-note b {
+  font-weight: 600;
 }
 
 .alexa-stamp .alexa-badge-face {
@@ -6532,28 +6564,6 @@ button.cal-card:disabled {
 .alexa-stamp .alexa-badge-check {
   width: 14px;
   height: 14px;
-}
-
-.alexa-stamp-tip {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  padding: 4px 8px;
-  border: var(--line-width) solid var(--line);
-  border-radius: var(--radius);
-  background: var(--card);
-  color: var(--foreground);
-  font-size: 0.75rem;
-  font-weight: 600;
-  line-height: 1.2;
-  white-space: nowrap;
-  pointer-events: none;
-  opacity: 0;
-}
-
-.alexa-stamp:hover .alexa-stamp-tip,
-.cal-card:focus-visible + .alexa-stamp .alexa-stamp-tip {
-  opacity: 1;
 }
 
 /* A piece still being made: dashed, quiet lines where its words will be. */
@@ -7169,6 +7179,7 @@ button.cal-card.cal-placeholder:hover {
 
 /* In the top layer, so no table or card clips it; it flips to stay on screen. */
 .source-pop,
+.alexa-note,
 .hover-note {
   position: fixed;
   inset: auto;
@@ -7195,6 +7206,7 @@ button.cal-card.cal-placeholder:hover {
 }
 
 .source-pop:popover-open,
+.alexa-note:popover-open,
 .hover-note:popover-open {
   display: flex;
 }

@@ -197,6 +197,39 @@ describe("a talking video's posts on other networks", () => {
   });
 });
 
+describe("Alexa's review of a post", () => {
+  const review = (humanReview: Record<string, unknown>) =>
+    row(`post-${String(humanReview.status)}`, "linkedin", {
+      id: "e1",
+      format: "post",
+      humanReview: {
+        reviewerName: "Alexa",
+        reviewedAt: "2026-12-20T10:00:00.000Z",
+        ...humanReview,
+      },
+    });
+
+  it("reads an approval, and a post she sent back with what she asked for", async () => {
+    const posts = await listMarketingStrategyPosts(
+      { id: "version-1", projectId: "project-1" },
+      db([
+        review({ status: "approved", edited: true }),
+        review({ status: "regenerating", requestedTarget: "visual" }),
+        review({ status: "regenerating" }),
+      ]),
+    );
+    expect(posts[0]).toMatchObject({
+      humanApproval: { reviewerName: "Alexa", edited: true },
+    });
+    expect(posts[0]).not.toHaveProperty("humanReviewRequest");
+    expect(posts[1]).toMatchObject({
+      humanReviewRequest: { reviewerName: "Alexa", target: "visual" },
+    });
+    expect(posts[1]).not.toHaveProperty("humanApproval");
+    expect(posts[2]?.humanReviewRequest?.target).toBe("both");
+  });
+});
+
 describe("a post that did not go out", () => {
   const spendCap =
     'X rejected the post: Request failed error: `{"detail":"Your monthly spend cap has been reached.","status":403}`';

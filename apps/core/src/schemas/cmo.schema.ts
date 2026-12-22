@@ -1372,6 +1372,22 @@ export const cmoOverviewSchema = z
       .describe(
         "Posts approved by a human reviewer (Alexa-In-The-Loop), keyed by post or calendar entry id.",
       ),
+    humanReviewRequests: z
+      .record(
+        z.string(),
+        z.object({
+          reviewerName: z.string(),
+          target: z
+            .enum(["copy", "visual", "both"])
+            .describe(
+              "What the reviewer asked to be made again: the words, the picture or video, or both.",
+            ),
+        }),
+      )
+      .optional()
+      .describe(
+        "Posts a human reviewer (Alexa-In-The-Loop) sent back to be made again and has not approved since, keyed by post or calendar entry id.",
+      ),
     strategyVersion: z
       .union([marketingStrategyVersionSchema, z.null()])
       .describe(
@@ -1517,6 +1533,7 @@ export const cmoOverviewShellSchema = cmoOverviewSchema
     postRevisions: true,
     postMetrics: true,
     humanApprovals: true,
+    humanReviewRequests: true,
     strategyVersions: true,
     updates: true,
     brandBrain: true,
@@ -1568,6 +1585,7 @@ export const cmoCalendarSchema = z
     postRevisions: cmoOverviewSchema.shape.postRevisions,
     postMetrics: cmoOverviewSchema.shape.postMetrics,
     humanApprovals: cmoOverviewSchema.shape.humanApprovals,
+    humanReviewRequests: cmoOverviewSchema.shape.humanReviewRequests,
     production: cmoProductionSchema,
     upNext: z.array(cmoUpNextItemSchema),
     calendarRevision: z.string(),

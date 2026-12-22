@@ -146,6 +146,9 @@ function mapOverview(overview: CmoOverview, options?: OverviewViewerOptions) {
     ...(overview.humanApprovals !== undefined
       ? { humanApprovals: overview.humanApprovals }
       : {}),
+    ...(overview.humanReviewRequests !== undefined
+      ? { humanReviewRequests: overview.humanReviewRequests }
+      : {}),
     strategyVersion: overview.strategyVersions[0] ?? null,
     strategyVersions: overview.strategyVersions,
     updates: overview.updates.map(mapUpdate),
