@@ -37,6 +37,7 @@ import {
 import {
   CMO_MEDIA_HOLD_PREFIX,
   cmoPostMediaProblem,
+  heldForHumanReview,
   requireCompleteCmoPostMedia,
   requireNotHeldForReview,
 } from "@/helpers/cmo-post-plan";
@@ -776,6 +777,16 @@ async function attemptPublish(
         scheduledByCoworkerId: null,
         attemptCount: 0,
         lastError: CMO_MEDIA_HOLD_PREFIX + problem,
+      });
+      return "skipped";
+    }
+    // Scheduled before Alexa held it: a draft until she approves it.
+    if (heldForHumanReview(post.planning)) {
+      await settle(post, {
+        status: "DRAFT",
+        scheduledByUserId: null,
+        scheduledByCoworkerId: null,
+        attemptCount: 0,
       });
       return "skipped";
     }

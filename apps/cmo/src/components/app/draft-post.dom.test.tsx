@@ -58,7 +58,7 @@ it.each(["NEEDS_APPROVAL", "DRAFT"])(
       ),
     );
     expect(host.textContent).toContain(
-      "Alexa, our human CMO, is checking this video before it goes out.",
+      "Alexa, our human CMO, is checking this post before it goes out.",
     );
     expect(host.textContent).not.toContain("Written, no time yet");
     expect(host.querySelectorAll("button")).toHaveLength(0);

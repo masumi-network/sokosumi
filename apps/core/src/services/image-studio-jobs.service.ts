@@ -610,6 +610,11 @@ export interface CreateImageJobInput {
    * Never set from a request.
    */
   forCmoMonth?: boolean;
+  /**
+   * A remake Alexa asked for: the platform pays and the owner is never
+   * charged. Never set from a request.
+   */
+  platformPaid?: boolean;
   projectId: string;
   workspaceId: string;
   userId: string;
@@ -1145,14 +1150,20 @@ async function reserveJobTransaction(input: ReserveImageJobInput) {
 
     // A quote, not a charge. The studio charges when it delivers an image, so this
     // transaction takes no money and writes no consumption rows — `insertAsset` is
-    // the only place a debit happens.
-    const chargedCents = convertCreditsToCents(input.chargedCredits);
+    // the only place a debit happens. A platform-paid job quotes nothing.
+    const chargedCents = input.platformPaid
+      ? 0n
+      : convertCreditsToCents(input.chargedCredits);
+    const letteringQuoteCents =
+      input.platformPaid && input.letteringQuoteCents !== undefined
+        ? 0n
+        : input.letteringQuoteCents;
     await requireBalanceForQuote({
       userId: input.userId,
       organizationId: input.organizationId,
       workspaceId: input.workspaceId,
       projectId: input.projectId,
-      chargedCents: chargedCents + (input.letteringQuoteCents ?? 0n),
+      chargedCents: chargedCents + (letteringQuoteCents ?? 0n),
       tx,
     });
 
@@ -1193,9 +1204,7 @@ async function reserveJobTransaction(input: ReserveImageJobInput) {
         ...(batchSlotId !== undefined ? { batchSlotId } : {}),
         ...(exportHeadline !== undefined ? { exportHeadline } : {}),
         lettering: input.lettering ?? (exportHeadline ? "ideogram" : "overlay"),
-        ...(input.letteringQuoteCents !== undefined
-          ? { letteringQuoteCents: input.letteringQuoteCents }
-          : {}),
+        ...(letteringQuoteCents !== undefined ? { letteringQuoteCents } : {}),
         ...(input.presenterConsentAt !== undefined
           ? { presenterConsentAt: input.presenterConsentAt }
           : {}),
@@ -1974,6 +1983,7 @@ export interface CreateCreativeHarnessJobInput
     | "experimentArm"
     | "idempotencyKey"
     | "forCmoMonth"
+    | "platformPaid"
     | "monthConcurrency"
     | "referenceFileIds"
     | "referenceFileActor"
@@ -2410,10 +2420,9 @@ export async function createCreativeHarnessJob(
         const meteredCredits = Math.ceil(
           result.totalUsd * getEnv().SOKO_BOT_CREDITS_PER_USD,
         );
-        const settledCredits = Math.min(
-          maxCreditsQuote,
-          Math.max(1, meteredCredits),
-        );
+        const settledCredits = input.platformPaid
+          ? 0
+          : Math.min(maxCreditsQuote, Math.max(1, meteredCredits));
         const delivered = await insertAsset({
           settlement: null,
           isRender: false,
@@ -2558,6 +2567,7 @@ export interface CreateShortVideoHarnessJobInput
     | "experimentArm"
     | "idempotencyKey"
     | "forCmoMonth"
+    | "platformPaid"
     | "monthConcurrency"
     | "referenceFileIds"
     | "referenceFileActor"
@@ -3103,9 +3113,10 @@ export async function createShortVideoHarnessJob(
         );
         // A held cut is free, as a failed run was: the owner never pays for
         // a video no review passed, even once Alexa lets it out.
-        const settledCredits = result.reviewFindings
-          ? 0
-          : Math.min(maxCreditsQuote, Math.max(1, meteredCredits));
+        const settledCredits =
+          result.reviewFindings || input.platformPaid
+            ? 0
+            : Math.min(maxCreditsQuote, Math.max(1, meteredCredits));
         const delivered = await insertAsset({
           settlement: null,
           isRender: false,
@@ -3429,6 +3440,8 @@ export interface CreateVideoJobInput {
    * Never set from a request.
    */
   forCmoMonth?: boolean;
+  /** A remake Alexa asked for, as for an image. */
+  platformPaid?: boolean;
   projectId: string;
   workspaceId: string;
   userId: string;
@@ -3504,6 +3517,7 @@ export async function createVideoJob(input: CreateVideoJobInput) {
     product,
     idempotencyKey: input.idempotencyKey,
     forCmoMonth: input.forCmoMonth,
+    platformPaid: input.platformPaid,
     kind: hasSource
       ? ProjectImageJobKind.IMAGE_TO_VIDEO
       : ProjectImageJobKind.TEXT_TO_VIDEO,
@@ -3524,6 +3538,8 @@ export interface CreateTalkingVideoJobInput {
    * Never set from a request.
    */
   forCmoMonth?: boolean;
+  /** A remake Alexa asked for, as for an image. */
+  platformPaid?: boolean;
   projectId: string;
   workspaceId: string;
   userId: string;
@@ -3651,6 +3667,7 @@ export async function createTalkingVideoJob(input: CreateTalkingVideoJobInput) {
     prompt: input.script,
     idempotencyKey: input.idempotencyKey,
     forCmoMonth: input.forCmoMonth,
+    platformPaid: input.platformPaid,
     kind: ProjectImageJobKind.TALKING_VIDEO,
     model: model.endpoint,
     settings,
@@ -5338,6 +5355,8 @@ function classifyTakeDefectKind(
 export interface CreateShortVideoJobInput {
   /** Core's month media (cmo-media-maker), as for a talking video. */
   forCmoMonth?: boolean;
+  /** A remake Alexa asked for, as for an image. */
+  platformPaid?: boolean;
   projectId: string;
   workspaceId: string;
   userId: string;
@@ -5454,6 +5473,7 @@ export async function createShortVideoJob(input: CreateShortVideoJobInput) {
     prompt: input.script,
     idempotencyKey: input.idempotencyKey,
     forCmoMonth: input.forCmoMonth,
+    platformPaid: input.platformPaid,
     kind: ProjectImageJobKind.TALKING_VIDEO,
     model: TALKING_VIDEO_MUSIC_ENDPOINT,
     settings,
@@ -5544,6 +5564,7 @@ async function prepareTalkingVideo(
     model: string;
     settings: Prisma.JsonValue;
     referenceFileIds: string[];
+    chargedCents: bigint | null;
   },
   organizationId: string | null,
   step: (reason: ImageJobFailureReason) => void,
@@ -5617,10 +5638,12 @@ async function prepareTalkingVideo(
     data: {
       voiceBlobPathname,
       settings: jsonInput(made),
-      // What could not be started is not charged for.
-      ...((settings.siteShots && !made.siteShots) ||
-      (settings.broll && !made.broll) ||
-      (settings.music && !made.music)
+      // What could not be started is not charged for. A job quoted at
+      // nothing (platform-paid) stays at nothing.
+      ...((job.chargedCents ?? 0n) > 0n &&
+      ((settings.siteShots && !made.siteShots) ||
+        (settings.broll && !made.broll) ||
+        (settings.music && !made.music))
         ? {
             chargedCents: convertCreditsToCents(
               creditsPerTalkingVideo(
@@ -8942,9 +8965,11 @@ async function storeLiveMedia(
         ...(music ? { music } : {}),
         ...(accentColour ? { accentColour } : {}),
       });
-      // A shape cut from another job's parts is never charged for them.
+      // A shape cut from another job's parts is never charged for them, and
+      // a job quoted at nothing (platform-paid) stays at nothing.
       if (
         !talking.sourceJobId &&
+        (chargedCents ?? 0n) > 0n &&
         ((talking.broll && (!broll || !edited?.usedBroll)) ||
           (talking.music && !music))
       ) {

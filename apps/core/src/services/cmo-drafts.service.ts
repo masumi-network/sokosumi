@@ -61,7 +61,7 @@ export interface CmoDraft {
   scheduledAt: Date | null;
   publishedUrl: string | null;
   media: CmoMediaItem[];
-  /** Its video waits for Alexa: nothing approves or posts it until she does. */
+  /** It waits for Alexa: nothing approves or posts it until she does. */
   heldForReview: boolean;
 }
 

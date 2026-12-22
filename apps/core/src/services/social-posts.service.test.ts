@@ -2576,7 +2576,7 @@ describe("social posts service", () => {
         scheduleSocialPost({ ...scope, scheduledAt: FUTURE }),
       ).rejects.toMatchObject({
         status: 409,
-        message: "Alexa is checking this video before it goes out.",
+        message: "Alexa is checking this post before it goes out.",
       });
       socialPostFindFirstMock.mockResolvedValueOnce({
         ...held,
