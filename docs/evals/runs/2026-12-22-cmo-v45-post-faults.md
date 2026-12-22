@@ -32,6 +32,10 @@ The fault rules did not make posts longer or more explained. No other case was r
 
 No case failed. `cmo-month-blue-bottle-coffee` (Instagram, X, Facebook) wrote all three posts, and Core's fault checks found nothing (Instagram first sentence 66 characters, X post 182), but the run was stopped: a local Core cannot make the pictures (the image studio's private storage is not configured), so the month review never starts and the case would only time out after 3 hours.
 
+## Writer model
+
+A later commit moves cmo-v45's remaining DeepSeek writing to GPT-6.2 Sol at low effort: the `write_month_pieces` chunks (`postWriterModel`, used for volume and syndicated channels and every chunk the single-pass writer skips) and the polish pass after them. The output format stays the same. In an offline blind test of 30 real posts from 7 brands, 20% of DeepSeek v4.1 Flash's posts were ones the founder would post as is, against 47% for GPT-6.2 Sol at low effort. DeepSeek also had 15 unsourced claims and 18 unclear sentences, against 3 and 5 for Sol. At Gateway prices this adds about $17 per 1,000 posts ($8.72 to $25.75 for the posts that move). The runs above were made before this change, and older versions keep DeepSeek.
+
 ## Ship?
 
 Yes, as an opt-in version. cmo-v45 is not rolled out; moving any Cuso needs its own run on the Gateway.

@@ -74,7 +74,7 @@ export interface SokoBotVersion {
    * and chunk copywriting across all channels, for example
    * `deepseek/deepseek-v4.1-flash`), keeping owner chat, strategy, and
    * month-review rewrite turns on `strongModel`. Takes precedence over
-   * `strongPostWriter` inside `write_month_pieces` when set.
+   * `strongPostWriter` inside `write_month_pieces` when set. The polish pass after those chunks runs on it too.
    */
   postWriterModel?: string;
   /** Use strongModel once for eligible X and LinkedIn drafts, Instagram carousels and original vertical shorts. */

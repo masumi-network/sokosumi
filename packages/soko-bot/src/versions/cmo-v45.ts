@@ -16,6 +16,8 @@ export const cmoV45: SokoBotVersion = {
   releaseNote:
     "I now check every post for the small mistakes that need a fix before it goes out: your name spelled right, nothing internal, no claim without a source, and an opening that fits before the network cuts it.",
   postFaultChecks: true,
+  // A blind test of 30 real posts: DeepSeek 20% "would post as is", GPT-6.2 Sol at low effort 47%.
+  postWriterModel: "openai/gpt-6.2-sol",
 };
 
 /** Whether a Cuso version has Core check its posts for reviewer-found faults. */

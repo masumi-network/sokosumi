@@ -17,6 +17,12 @@ describe("cmo-v45", () => {
     expect(CMO_SOKO_BOT_VERSION_ID).not.toBe("cmo-v45");
   });
 
+  it("writes posts on its strong model instead of DeepSeek", () => {
+    expect(cmoV43.postWriterModel).toBe("deepseek/deepseek-v4.1-flash");
+    expect(cmoV45.postWriterModel).toBe(cmoV45.strongModel);
+    expect(cmoV45.strongModel).toBe("openai/gpt-6.2-sol");
+  });
+
   it("checks post faults on cmo-v45 only", () => {
     expect(cmoChecksPostFaults(cmoV45)).toBe(true);
     for (const version of SOKO_BOT_PRODUCT_VERSIONS.filter(

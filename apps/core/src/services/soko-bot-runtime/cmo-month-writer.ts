@@ -1988,6 +1988,8 @@ export async function writeCmoMonthPieces(
     const botVersion = getSokoBotVersion(authorized.turn.versionId);
     const writerConfig = cmoWriterModelConfig(botVersion);
     const { modelId, reasoningEffort, chunkTimeoutMs } = writerConfig;
+    // The polish pass runs on the version's post writer (cmo-v45: GPT-6.2 Sol).
+    const polishModel = botVersion.postWriterModel ?? CMO_POST_HUMANIZER_MODEL;
     const turnPurpose = sokoBotTurnPurpose({
       clientTurnId: turn.clientTurnId,
       versionId: authorized.turn.versionId,
@@ -3522,16 +3524,12 @@ export async function writeCmoMonthPieces(
         businessName: cuso.businessName,
         voice: brain?.voice?.tone,
         ...(editorialSocialV38 ? { editorialSocialV38: true } : {}),
-        request: modelRequestFor(CMO_POST_HUMANIZER_MODEL),
+        model: polishModel,
+        request: modelRequestFor(polishModel),
         deadline,
         turnId: input.turnId,
         onCall: (call) =>
-          chargeWriterCall(
-            input,
-            CMO_POST_HUMANIZER_MODEL,
-            call as never,
-            "low",
-          ),
+          chargeWriterCall(input, polishModel, call as never, "low"),
       });
       return humanized.pieces;
     };
