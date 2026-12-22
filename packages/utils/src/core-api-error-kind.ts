@@ -137,6 +137,8 @@ export const CORE_API_ERROR_KINDS = {
   CHAT_RUNTIME_TURN_INACTIVE: "chat_runtime_turn_inactive",
   SOCIAL_FACEBOOK_PAGE_REQUIRED: "social_facebook_page_required",
   SOCIAL_YOUTUBE_CHANNEL_REQUIRED: "social_youtube_channel_required",
+  /** YouTube's API quota is used up; the sign-in worked and can be retried later. */
+  SOCIAL_YOUTUBE_QUOTA_EXCEEDED: "social_youtube_quota_exceeded",
   TASK_WORKSPACE_TAGS_CHANGED: "task_workspace_tags_changed",
   TASK_SCHEDULE_MOVED: "task_schedule_moved",
   /** A third-party coworker spend requires human approval; `approvalId` names the parked request. */

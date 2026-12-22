@@ -3374,7 +3374,8 @@
           "disconnect": "Dieses Konto konnte nicht getrennt werden. Versuche es erneut.",
           "notConfigured": "Diese Integration ist noch nicht eingerichtet. Wende dich an den Support, um sie zu aktivieren.",
           "sync": "Synchronisierung konnte nicht gestartet werden.",
-          "youtubeChannel": "Diese Google-Anmeldung hat keinen YouTube-Kanal. Verbinde dich erneut und wähle auf dem Google-Bildschirm das Konto des Kanals."
+          "youtubeChannel": "Diese Google-Anmeldung hat keinen YouTube-Kanal. Verbinde dich erneut und wähle auf dem Google-Bildschirm das Konto des Kanals.",
+          "youtubeBusy": "YouTube ist gerade ausgelastet. Deine Anmeldung war in Ordnung. Versuche es später erneut."
         },
         "comingSoon": "Bald verfügbar",
         "personalProfile": "Persönliches Profil",

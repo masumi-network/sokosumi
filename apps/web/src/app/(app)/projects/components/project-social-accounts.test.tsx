@@ -111,6 +111,8 @@ const MESSAGES: Record<string, string> = {
     "That Facebook login manages no Page. Connect again with the login that manages your Page.",
   "errors.youtubeChannel":
     "That Google sign-in has no YouTube channel. Connect again and choose the channel's account on Google's screen.",
+  "errors.youtubeBusy":
+    "YouTube is busy right now. Your sign-in was fine. Try again later.",
   "errors.disconnect": "We could not disconnect this account. Try again.",
   "errors.sync": "Couldn't start sync.",
 };
@@ -742,6 +744,36 @@ describe("ProjectSocialAccounts", () => {
     });
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "That Google sign-in has no YouTube channel",
+    );
+  });
+
+  it("says YouTube is busy on a quota error", async () => {
+    vi.mocked(finalizeProjectSocialConnection).mockResolvedValue({
+      ok: false,
+      error: {
+        code: "SERVICE_UNAVAILABLE",
+        kind: "social_youtube_quota_exceeded",
+        message: "Service unavailable",
+      },
+    });
+    const user = userEvent.setup();
+    render(<ProjectSocialAccounts projectId={PROJECT_ID} connections={[]} />);
+    await connectProvider(user, "YouTube");
+    await waitFor(() => expect(MockBroadcastChannel.instances).toHaveLength(1));
+    await act(async () => {
+      MockBroadcastChannel.instances[0]?.onmessage?.({
+        data: {
+          type: "sokosumi:composio:result",
+          status: "success",
+          connectionId: "ca_known",
+          sessionUri: "https://backend.composio.dev/session/single-use",
+          errorMessage: null,
+          nonce: "project-social-nonce",
+        },
+      } as MessageEvent);
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "YouTube is busy right now. Your sign-in was fine.",
     );
   });
 
