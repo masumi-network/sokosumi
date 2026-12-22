@@ -62,6 +62,11 @@ export function FixtureScreen({ screen }: FixtureScreenProps) {
           },
           error: null,
         }),
+        // Preview only: Launch's who-posts choice saves without Core.
+        setPostingMode: async (postingMode) => ({
+          overview: { ...overview, postingMode },
+          error: null,
+        }),
       }}
     />
   );

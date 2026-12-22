@@ -2,10 +2,11 @@
 
 import type { CmoOverview } from "@sokosumi/core-client";
 import { cmoMonthFloor } from "@sokosumi/utils";
-import { ArrowRight, Calendar, Loader2 } from "lucide-react";
+import { ArrowRight, Calendar, Check, Loader2 } from "lucide-react";
 import { useRef, useState, useTransition } from "react";
 import { useScrollIntoViewWhen } from "../../hooks/effects/use-scroll-into-view-when";
 import { AGENT_NAME } from "../../lib/agent";
+import { firstWeekPosts } from "../../lib/by-hand";
 import {
   channelLabel,
   isSocialProvider,
@@ -21,10 +22,15 @@ import {
   stoppedNote,
 } from "../../lib/production";
 import { calendarIsExamples, strategyApproved } from "../../lib/strategy";
+import { dayIn } from "../../lib/today";
 import type { AdActions } from "../ads";
 import { cmoPause } from "../app/paused";
 import { ChannelIcon } from "../channel-icon";
-import { AutoPublishSwitch, type SetChannelMode } from "../channel-review";
+import {
+  AutoPublishSwitch,
+  type SetChannelMode,
+  type SetPostingMode,
+} from "../channel-review";
 import { MonthProgressBox } from "../month-progress-status";
 import { StatusDisc } from "../status";
 import { money, SOURCE_ICONS } from "../strategy-core";
@@ -49,6 +55,8 @@ const isAds = (key: string): key is "google_ads" | "meta_ads" =>
 
 interface LaunchStepProps {
   setChannelMode?: SetChannelMode;
+  /** Saves who posts: Cuso, or the owner by hand. */
+  setPostingMode?: SetPostingMode;
   onChange?: (overview: CmoOverview) => void;
   overview: CmoOverview;
   onConnect: (
@@ -224,8 +232,46 @@ function launchCelebrationCopy(
  * Launch shows the celebration; Go to Today records the finish and opens the
  * app.
  */
+/** One of Launch's two answers: a whole-card radio with a check once picked. */
+function ChoiceCard({
+  selected,
+  title,
+  tag,
+  detail,
+  disabled,
+  onSelect,
+}: {
+  selected: boolean;
+  title: string;
+  tag?: string;
+  detail: string;
+  disabled: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      className="ob-choice-card"
+      disabled={disabled}
+      onClick={onSelect}
+    >
+      <span className="ob-choice-check" aria-hidden="true">
+        {selected ? <Check size={12} /> : null}
+      </span>
+      <b>
+        {title}
+        {tag ? <span className="ob-choice-tag">{tag}</span> : null}
+      </b>
+      <span className="ob-small muted">{detail}</span>
+    </button>
+  );
+}
+
 export function LaunchStep({
   setChannelMode,
+  setPostingMode,
   onChange,
   overview,
   onConnect,
@@ -283,6 +329,40 @@ export function LaunchStep({
         monthFloor.byNetwork.map(({ network, posts }) => [network, posts]),
       )
     : null;
+  // While none of the plan's networks is connected the owner picks who posts.
+  const choosing =
+    Boolean(setPostingMode) &&
+    required.length > 0 &&
+    !required.some((key) => connected.has(key));
+  const [mode, setMode] = useState<CmoOverview["postingMode"] | null>(
+    overview.postingMode === "self" ? "self" : null,
+  );
+  const [launching, setLaunching] = useState(false);
+  const week = firstWeekPosts(calendar, required, dayIn(overview.timeZone));
+  const weekTotal = [...week.values()].reduce((sum, count) => sum + count, 0);
+  const showRows = !choosing || mode === "cuso";
+
+  async function launch() {
+    if (!choosing || mode !== "self" || !setPostingMode) {
+      updateCelebrating(true);
+      return;
+    }
+    setLaunching(true);
+    setError(null);
+    try {
+      const result = await setPostingMode("self");
+      if (result.overview) {
+        onChange?.(result.overview);
+        updateCelebrating(true);
+      } else {
+        setError(result.error ?? "Could not save your choice. Try again.");
+      }
+    } catch {
+      setError("Could not save your choice. Try again.");
+    } finally {
+      setLaunching(false);
+    }
+  }
 
   async function openToday() {
     if (openingToday || pending !== null) return;
@@ -378,6 +458,13 @@ export function LaunchStep({
         value: joinNames(
           required.filter((key) => connected.has(key)).map(channelLabel),
         ),
+      },
+      {
+        term: "Who posts",
+        value:
+          overview.postingMode === "self"
+            ? "You, from your Today page. Connect any time and I take over."
+            : "",
       },
     ].filter((row) => row.value);
     return (
@@ -512,16 +599,68 @@ export function LaunchStep({
       <div className="ob-lead">
         <CusoScene scene="launch" />
         <h1 className="ob-h1">
-          {accounts ? "One thing, then I start." : "Ready when you are."}
+          {choosing
+            ? "Who posts your first week?"
+            : accounts
+              ? "One thing, then I start."
+              : "Ready when you are."}
         </h1>
         <p className="muted">
-          {accounts
-            ? "Connect a network and I start posting. Turn Auto-publish off to approve each post first."
-            : "I'm making your month now."}
+          {choosing
+            ? weekTotal > 0
+              ? `I make all ${weekTotal} ${weekTotal === 1 ? "post" : "posts"} either way, pictures and videos included.`
+              : "I make every post either way, pictures and videos included."
+            : accounts
+              ? "Connect a network and I start posting. Turn Auto-publish off to approve each post first."
+              : "I'm making your month now."}
         </p>
       </div>
 
-      {rows.length > 0 ? (
+      {choosing ? (
+        <fieldset className="ob-choice">
+          <legend className="sr-only">Who posts your first week</legend>
+          <ChoiceCard
+            selected={mode === "cuso"}
+            title={`${AGENT_NAME} posts for you`}
+            tag="Recommended"
+            detail="Connect your accounts. Each post goes out on time by itself."
+            disabled={launching || openingToday}
+            onSelect={() => setMode("cuso")}
+          />
+          <ChoiceCard
+            selected={mode === "self"}
+            title="Post them yourself"
+            detail={`No accounts needed. Connect any time and ${AGENT_NAME} takes over.`}
+            disabled={launching || openingToday}
+            onSelect={() => setMode("self")}
+          />
+        </fieldset>
+      ) : null}
+
+      {choosing && mode === "self" ? (
+        <ul className="card ob-self">
+          <li>
+            <Check size={16} aria-hidden="true" />
+            <span>
+              Each day&apos;s posts wait on your Today page, each with its
+              picture or video.
+            </span>
+          </li>
+          <li>
+            <Check size={16} aria-hidden="true" />
+            <span>
+              Post on X opens X with the text. Instagram and TikTok go to your
+              phone in one tap.
+            </span>
+          </li>
+          <li>
+            <Check size={16} aria-hidden="true" />
+            <span>Each morning I email you what to post that day.</span>
+          </li>
+        </ul>
+      ) : null}
+
+      {rows.length > 0 && showRows ? (
         <div className="ob-networks-panel">
           <ul className="card ob-networks">
             {rows.map((key) => {
@@ -538,17 +677,19 @@ export function LaunchStep({
                     <p className="ob-small muted">
                       {key === "seo"
                         ? "Page fixes and articles you paste into your site."
-                        : done
-                          ? plannedCount === 0
-                            ? "Generates right away"
-                            : floor
-                              ? `At least ${plannedCount} posts a month · generates right away`
-                              : `${plannedCount} ${plannedCount === 1 ? "post" : "posts"} · generates right away`
-                          : plannedCount === 0
-                            ? "Paused until connected"
-                            : floor
-                              ? `At least ${plannedCount} posts paused until connected`
-                              : `${plannedCount} ${plannedCount === 1 ? "post" : "posts"} paused until connected`}
+                        : choosing && weekTotal > 0
+                          ? `${week.get(key) ?? 0} ${(week.get(key) ?? 0) === 1 ? "post" : "posts"} this week`
+                          : done
+                            ? plannedCount === 0
+                              ? "Generates right away"
+                              : floor
+                                ? `At least ${plannedCount} posts a month · generates right away`
+                                : `${plannedCount} ${plannedCount === 1 ? "post" : "posts"} · generates right away`
+                            : plannedCount === 0
+                              ? "Paused until connected"
+                              : floor
+                                ? `At least ${plannedCount} posts paused until connected`
+                                : `${plannedCount} ${plannedCount === 1 ? "post" : "posts"} paused until connected`}
                     </p>
                   </div>
                   {isSocialProvider(key) && setChannelMode ? (
@@ -705,29 +846,29 @@ export function LaunchStep({
         </div>
       ) : null}
 
-      {waiting ? (
-        <button
-          type="button"
-          className="button button-ghost button-small"
-          disabled={openingToday || pending !== null}
-          onClick={() => void openToday()}
-        >
-          {openingToday
-            ? "Opening Today…"
-            : "Skip for now, I'll connect inside"}
-        </button>
-      ) : null}
       <p className="ob-small muted">
-        {waiting
-          ? `Connect ${joinNames(required.map(channelLabel), "or")} to launch, or skip for now and I'll still make 2 sample posts right away.`
-          : `${AGENT_NAME} only does what your approved strategy says, and you can disconnect any time.`}
+        {choosing && mode === null
+          ? "Pick one. You can change it any time on the Channels page."
+          : choosing && mode === "self"
+            ? `${AGENT_NAME} only does what your approved strategy says. Nothing goes out without you.`
+            : waiting
+              ? `Connect ${joinNames(required.map(channelLabel), "or")} to launch.`
+              : `${AGENT_NAME} only does what your approved strategy says, and you can disconnect any time.`}
       </p>
       <div className="ob-bar">
         <button
           type="button"
           className="button"
-          disabled={waiting || pending !== null || openingToday}
-          onClick={() => updateCelebrating(true)}
+          disabled={
+            (choosing
+              ? mode === null || (mode === "cuso" && waiting)
+              : waiting) ||
+            launching ||
+            pending !== null ||
+            openingToday
+          }
+          aria-busy={launching || undefined}
+          onClick={() => void launch()}
         >
           Launch {AGENT_NAME}
           <ArrowRight size={16} aria-hidden="true" />

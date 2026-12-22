@@ -446,6 +446,7 @@ export function OnboardingFlow({
         ) : (
           <LaunchStep
             setChannelMode={actions.setChannelMode}
+            setPostingMode={actions.setPostingMode}
             onChange={setOverview}
             overview={overview}
             onConnect={actions.connectChannel}

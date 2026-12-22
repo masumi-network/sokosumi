@@ -669,6 +669,82 @@ export const quietOverview: CmoOverview = (() => {
   };
 })();
 
+/**
+ * An owner who posts by hand: no account connected, today's X, LinkedIn and
+ * Instagram posts made, one already ticked Posted. Dated today, wherever the
+ * page is opened.
+ */
+export function byHandOverview(now: Date = new Date()): CmoOverview {
+  const today = now.toLocaleDateString("en-CA", {
+    timeZone: overview.timeZone,
+  });
+  const tomorrow = new Date(now.getTime() + 86_400_000).toLocaleDateString(
+    "en-CA",
+    { timeZone: overview.timeZone },
+  );
+  const post = (
+    id: string,
+    channel: string,
+    time: string,
+    title: string,
+    patch: Partial<Entry> = {},
+  ): Entry => ({
+    ...entry(1, channel, title, patch),
+    id,
+    socialPostId: id,
+    date: today,
+    time,
+    status: "draft",
+    ...patch,
+  });
+  const calendar: Entry[] = [
+    post("hand-x0", "x", "08:30", "Countdown starts", {
+      status: "published",
+      postedBy: "owner",
+    }),
+    post("hand-x1", "x", "12:20", "What a slipped launch costs", {
+      draft:
+        "A slipped launch costs more than the week. It costs the team's trust in the next date.\n\nWe plan every window backwards from the weather.",
+    }),
+    post("hand-li", "linkedin", "15:00", "How we plan a launch window"),
+    post("hand-ig", "instagram", "18:00", "Inside the test stand", {
+      draft:
+        "Inside the test stand, two minutes before a full burn. #rockets #launchday",
+    }),
+    post("hand-next", "x", "09:00", "Tomorrow's thread", {
+      date: tomorrow,
+    }),
+  ];
+  const strategy = {
+    ...plan,
+    channels: [
+      { channel: "x", cadence: "daily" },
+      { channel: "linkedin", cadence: "3 a week" },
+      { channel: "instagram", cadence: "3 a week" },
+    ],
+    calendar,
+  };
+  return {
+    ...overview,
+    postingMode: "self",
+    channels: [],
+    strategy,
+    approvedStrategy: strategy,
+    drafts: [],
+    production: {
+      ...overview.production,
+      state: "ready" as const,
+      publishing: undefined,
+      parkedForChannel: [],
+      upcomingForHorizon: [],
+    },
+    media: [
+      { entryId: "hand-x1", kind: "image", url: "/images/alexa.jpg" },
+      { entryId: "hand-ig", kind: "image", url: "/images/alexa.jpg" },
+    ],
+  };
+}
+
 /** A member's email to Cuso, its thread folded under it (ADR 0093). */
 const emailThread: CusoMessage = {
   ...message(

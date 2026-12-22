@@ -120,6 +120,8 @@ import {
   setCmoEmailAsksForProject,
   setCmoGoogleAuditAccessForProject,
   setCmoMetaAdBudgetForProject,
+  setCmoPostingModeForProject,
+  setCmoPostPostedForProject,
   setCmoPresenterForProject,
   setCmoSeoSuggestionStatusForProject,
   setCmoSeoSuggestionTextForProject,
@@ -581,6 +583,42 @@ export async function setChannelMode(
   return {
     overview: data ? await withSkipped(data.data) : null,
     error: error ? errorText(error, "Could not update this channel") : null,
+  };
+}
+
+/** Who posts: Cuso on connected accounts, or the owner by hand. */
+export async function setPostingMode(
+  projectId: string,
+  mode: "cuso" | "self",
+): Promise<{ overview: CmoOverview | null; error: string | null }> {
+  const core = await requireCore();
+  const { data, error } = await setCmoPostingModeForProject({
+    ...core,
+    path: { projectId },
+    body: { mode },
+  });
+  return {
+    overview: data ? await withSkipped(data.data) : null,
+    error: error ? errorText(error, "Could not save your choice") : null,
+  };
+}
+
+/** The owner posted a post himself, with its link when he has it, or takes that back. */
+export async function markPosted(
+  projectId: string,
+  postId: string,
+  posted: boolean,
+  url?: string | null,
+): Promise<{ overview: CmoOverview | null; error: string | null }> {
+  const core = await requireCore();
+  const { data, error } = await setCmoPostPostedForProject({
+    ...core,
+    path: { projectId, postId },
+    body: { posted, ...(url !== undefined ? { url } : {}) },
+  });
+  return {
+    overview: data ? await withSkipped(data.data) : null,
+    error: error ? errorText(error, "Could not save this post") : null,
   };
 }
 

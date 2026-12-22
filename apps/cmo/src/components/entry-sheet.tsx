@@ -136,7 +136,10 @@ export function EntrySheet({
   onRegenerateVisual,
   parkedActions,
   upcomingActions,
+  byHand,
 }: {
+  /** The owner posts this one himself: his post-it block replaces the action row. */
+  byHand?: ReactNode;
   /** Whose post it is; with it a social post or newsletter renders in its native preview. */
   overview?: CmoOverview;
   /** Where the post stands ("Scheduled", "Waiting for LinkedIn"). */
@@ -369,6 +372,7 @@ export function EntrySheet({
               onRegenerateVisual={
                 canRegenerate ? onRegenerateVisual : undefined
               }
+              byHand={byHand}
             />
           ) : (
             <div className="entry-modal-single">
@@ -518,6 +522,7 @@ function NativeModalWorkspace({
   onEdit,
   onApprove,
   onRegenerateVisual,
+  byHand,
 }: {
   entry: Entry;
   media?: Media;
@@ -526,6 +531,7 @@ function NativeModalWorkspace({
   state?: ReactNode;
   review: AlexaReview | null;
   extra?: ReactNode;
+  byHand?: ReactNode;
   onEdit?: (text: string) => Promise<string | null>;
   onApprove?: () => Promise<string | null>;
   onRegenerateVisual?: (feedback?: string) => Promise<string | null>;
@@ -607,151 +613,160 @@ function NativeModalWorkspace({
           <PostPerformanceStrip
             metrics={overview.postMetrics?.[entry.socialPostId ?? entry.id]}
             fallbackUrl={entry.publishedUrl ?? null}
+            byOwner={entry.postedBy === "owner"}
           />
         ) : null}
 
-        <div className="post-foot entry-modal-actions">
-          {editing ? (
-            <>
-              <button
-                type="button"
-                className="button button-small"
-                disabled={
-                  saving || !words.trim() || words.trim() === text.trim()
-                }
-                onClick={() =>
-                  startSaving(async () => {
-                    const error = await onEdit?.(words.trim()).catch(
-                      () => "That didn't go through. Try again.",
-                    );
-                    setRefusal(error ?? null);
-                    if (!error) {
-                      setSavedText(words.trim());
-                      setEditing(false);
-                    }
-                  })
-                }
-              >
-                {saving ? "Saving…" : "Save"}
-              </button>
-              <button
-                type="button"
-                className="button button-secondary button-small"
-                disabled={saving}
-                onClick={() => {
-                  setWords(text);
-                  setRefusal(null);
-                  setEditing(false);
-                }}
-              >
-                Cancel
-              </button>
-            </>
-          ) : (
-            <>
-              {onApprove && !approved ? (
+        {byHand ? (
+          byHand
+        ) : (
+          <div className="post-foot entry-modal-actions">
+            {editing ? (
+              <>
                 <button
                   type="button"
                   className="button button-small"
-                  disabled={approving}
-                  onClick={() => {
-                    setApproveError(null);
-                    startApproving(async () => {
-                      const error = await onApprove().catch(
-                        () => "Could not approve this post. Try again.",
+                  disabled={
+                    saving || !words.trim() || words.trim() === text.trim()
+                  }
+                  onClick={() =>
+                    startSaving(async () => {
+                      const error = await onEdit?.(words.trim()).catch(
+                        () => "That didn't go through. Try again.",
                       );
-                      if (error) setApproveError(error);
-                      else setApproved(true);
-                    });
-                  }}
+                      setRefusal(error ?? null);
+                      if (!error) {
+                        setSavedText(words.trim());
+                        setEditing(false);
+                      }
+                    })
+                  }
                 >
-                  {approving ? (
-                    <Loader2 size={13} className="spin" aria-hidden="true" />
-                  ) : (
-                    <Check size={13} aria-hidden="true" />
-                  )}
-                  {approving ? "Approving…" : "Approve"}
+                  {saving ? "Saving…" : "Save"}
                 </button>
-              ) : null}
-              {onEdit ? (
                 <button
                   type="button"
                   className="button button-secondary button-small"
-                  onClick={() => setEditing(true)}
+                  disabled={saving}
+                  onClick={() => {
+                    setWords(text);
+                    setRefusal(null);
+                    setEditing(false);
+                  }}
                 >
-                  Edit text
+                  Cancel
                 </button>
-              ) : null}
-              <CopyButton key={text} text={text} label="Copy post" />
-              {downloadUrl ? (
-                <a
-                  className="button button-secondary button-small"
-                  href={downloadUrl}
-                  download
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <Download size={13} aria-hidden="true" />
-                  Download
-                </a>
-              ) : null}
-              {onRegenerateVisual ? (
-                <>
+              </>
+            ) : (
+              <>
+                {onApprove && !approved ? (
                   <button
                     type="button"
-                    className="button button-secondary button-small"
-                    disabled={regenBusy}
+                    className="button button-small"
+                    disabled={approving}
                     onClick={() => {
-                      const pendingNote =
-                        supportsRegenNote && regenNoteOpen
-                          ? regenNote.trim() || undefined
-                          : undefined;
-                      setRegenError(null);
-                      setRegenQueued(false);
-                      startRegen(async () => {
-                        const error = await onRegenerateVisual(
-                          pendingNote,
-                        ).catch(() => "That didn't go through. Try again.");
-                        if (error) setRegenError(error);
-                        else {
-                          setRegenQueued(true);
-                          setRegenNoteOpen(false);
-                          setRegenNote("");
-                        }
+                      setApproveError(null);
+                      startApproving(async () => {
+                        const error = await onApprove().catch(
+                          () => "Could not approve this post. Try again.",
+                        );
+                        if (error) setApproveError(error);
+                        else setApproved(true);
                       });
                     }}
                   >
-                    {regenBusy ? (
+                    {approving ? (
                       <Loader2 size={13} className="spin" aria-hidden="true" />
                     ) : (
-                      <RefreshCw size={13} aria-hidden="true" />
+                      <Check size={13} aria-hidden="true" />
                     )}
-                    {regenBusy ? "Starting…" : "Regenerate visual"}
+                    {approving ? "Approving…" : "Approve"}
                   </button>
-                  {supportsRegenNote ? (
+                ) : null}
+                {onEdit ? (
+                  <button
+                    type="button"
+                    className="button button-secondary button-small"
+                    onClick={() => setEditing(true)}
+                  >
+                    Edit text
+                  </button>
+                ) : null}
+                <CopyButton key={text} text={text} label="Copy post" />
+                {downloadUrl ? (
+                  <a
+                    className="button button-secondary button-small"
+                    href={downloadUrl}
+                    download
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <Download size={13} aria-hidden="true" />
+                    Download
+                  </a>
+                ) : null}
+                {onRegenerateVisual ? (
+                  <>
                     <button
                       type="button"
-                      className="button button-ghost button-small"
-                      aria-expanded={regenNoteOpen}
+                      className="button button-secondary button-small"
                       disabled={regenBusy}
                       onClick={() => {
+                        const pendingNote =
+                          supportsRegenNote && regenNoteOpen
+                            ? regenNote.trim() || undefined
+                            : undefined;
                         setRegenError(null);
-                        setRegenNoteOpen((open) => !open);
+                        setRegenQueued(false);
+                        startRegen(async () => {
+                          const error = await onRegenerateVisual(
+                            pendingNote,
+                          ).catch(() => "That didn't go through. Try again.");
+                          if (error) setRegenError(error);
+                          else {
+                            setRegenQueued(true);
+                            setRegenNoteOpen(false);
+                            setRegenNote("");
+                          }
+                        });
                       }}
                     >
-                      With note
+                      {regenBusy ? (
+                        <Loader2
+                          size={13}
+                          className="spin"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <RefreshCw size={13} aria-hidden="true" />
+                      )}
+                      {regenBusy ? "Starting…" : "Regenerate visual"}
                     </button>
-                  ) : null}
-                </>
-              ) : null}
-              {savedText === text.trim() ? (
-                <span className="note" role="status">
-                  Saved.
-                </span>
-              ) : null}
-            </>
-          )}
-        </div>
+                    {supportsRegenNote ? (
+                      <button
+                        type="button"
+                        className="button button-ghost button-small"
+                        aria-expanded={regenNoteOpen}
+                        disabled={regenBusy}
+                        onClick={() => {
+                          setRegenError(null);
+                          setRegenNoteOpen((open) => !open);
+                        }}
+                      >
+                        With note
+                      </button>
+                    ) : null}
+                  </>
+                ) : null}
+                {savedText === text.trim() ? (
+                  <span className="note" role="status">
+                    Saved.
+                  </span>
+                ) : null}
+              </>
+            )}
+          </div>
+        )}
 
         {approved ? (
           <p className="note" role="status">
@@ -1074,9 +1089,12 @@ function CusoCornerChat({
 function PostPerformanceStrip({
   metrics,
   fallbackUrl,
+  byOwner = false,
 }: {
   metrics?: CmoPostMetrics;
   fallbackUrl: string | null;
+  /** The owner posted it himself: no account, so no numbers come in. */
+  byOwner?: boolean;
 }) {
   const counters: Array<{ label: string; value: number }> = [];
   if (metrics) {
@@ -1124,7 +1142,11 @@ function PostPerformanceStrip({
           ))}
         </dl>
       ) : (
-        <p className="note">Numbers arrive after the daily sync</p>
+        <p className="note">
+          {byOwner
+            ? "Posted by you, no numbers until you connect"
+            : "Numbers arrive after the daily sync"}
+        </p>
       )}
     </section>
   );

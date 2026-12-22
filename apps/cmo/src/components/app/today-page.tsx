@@ -10,6 +10,7 @@ import type {
   LoadCommentsResult,
 } from "../../app/cmo-actions";
 import { isGeneratedAd } from "../../lib/ads";
+import { postingByHand, postsToShareToday, timeIn } from "../../lib/by-hand";
 import {
   channelLabel,
   connectedNetworks,
@@ -46,6 +47,13 @@ import { MonthStatusLine } from "../month-progress-status";
 import { DailyAutopilotCard } from "./daily-autopilot-card";
 import type { DraftActions } from "./draft-post";
 import { FirstCommentAlert, type RetryComment } from "./first-comment-alert";
+import {
+  ByHandStatus,
+  type MarkPosted,
+  PostItYourself,
+  phoneLink,
+  ToPostToday,
+} from "./post-it-yourself";
 import { PublishingStatus } from "./publishing-status";
 import type { Section } from "./settings-layout";
 import { CommentsList } from "./today-comments";
@@ -142,6 +150,10 @@ interface TodayPageProps {
     channel: string,
     mode: "manual" | "dismissed" | "parked",
   ) => Promise<string | null>;
+  /** Marks a post the owner put up himself as posted, or takes it back. */
+  onMarkPosted?: MarkPosted;
+  /** A post to open first, from the link on the owner's phone. */
+  initialPostId?: string | null;
   /** Pins the clock (previews, tests). */
   now?: Date;
 }
@@ -162,11 +174,13 @@ export function TodayPage({
   loadComments,
   onConnectChannel,
   onSetChannelMode,
+  onMarkPosted,
+  initialPostId = null,
   now = new Date(),
 }: TodayPageProps) {
-  const [sheetId, setSheetId] = useState<string | null>(null);
+  const [sheetId, setSheetId] = useState<string | null>(initialPostId);
   usePreloadWhenIdle(entrySheet.preload);
-  const { needs, missing, count } = todayAttention(overview);
+  const { needs, missing, count } = todayAttention(overview, now);
   const [retried, setRetried] = useState<string | null>(null);
   const calendar =
     (overview.approvedStrategy ?? overview.strategy)?.calendar ?? [];
@@ -174,9 +188,10 @@ export function TodayPage({
     (entry) => entry.id === retried && entry.firstCommentStatus === "sent",
   );
   const entries = monthEntries(overview, now);
+  const byHand = postingByHand(overview);
   const unconnectedChannels = useMemo(
-    () => unconnectedChannelNeeds(overview, now),
-    [overview, now],
+    () => (byHand ? [] : unconnectedChannelNeeds(overview, now)),
+    [byHand, overview, now],
   );
   const publishing = overview.production.publishing;
   const parkedNote = parkedPostsNote(overview);
@@ -199,6 +214,26 @@ export function TodayPage({
     ? entries.filter((entry) => entry.date === sheet.date)
     : [];
   const sheetIndex = sheet ? sheetDay.indexOf(sheet) : -1;
+  const toShare = postsToShareToday(overview, entries, today);
+  const sheetMedia = sheet
+    ? overview.media.find((item) => item.entryId === sheet.id)
+    : undefined;
+  const sheetByHand =
+    byHand &&
+    sheet?.socialPostId &&
+    sheet.draft &&
+    (sheet.status === "draft" ||
+      (sheet.status === "published" && sheet.postedBy === "owner")) ? (
+      <PostItYourself
+        key={sheet.id}
+        entry={sheet}
+        media={sheetMedia}
+        link={phoneLink(overview.projectId, sheet.id)}
+        nowTime={timeIn(overview.timeZone, now)}
+        onMark={onMarkPosted}
+        onConnect={() => open("channels")}
+      />
+    ) : undefined;
   return (
     <div className="today">
       <header className="today-hello">
@@ -208,6 +243,7 @@ export function TodayPage({
         </h1>
         <p className="today-says">{todayLine(overview, count, now)}</p>
       </header>
+      {byHand ? <ByHandStatus onConnect={() => open("channels")} /> : null}
       {sent ? <FirstCommentAlert entry={sent} overview={overview} /> : null}
       {missing.map((entry) => (
         <FirstCommentAlert
@@ -225,6 +261,17 @@ export function TodayPage({
           view={() => openEntry(entry.id)}
         />
       ))}
+
+      {byHand ? (
+        <ToPostToday
+          overview={overview}
+          left={toShare.left}
+          posted={toShare.posted}
+          nowTime={timeIn(overview.timeZone, now)}
+          onOpen={setSheetId}
+          onMark={onMarkPosted}
+        />
+      ) : null}
 
       <TomorrowPreview
         overview={overview}
@@ -338,8 +385,9 @@ export function TodayPage({
           <entrySheet.Component
             key="sheet"
             entry={sheet}
-            media={overview.media.find((item) => item.entryId === sheet.id)}
+            media={sheetMedia}
             overview={overview}
+            byHand={sheetByHand}
             loadText={loadText}
             onAsk={onAsk}
             onOpenChat={() => open("chat")}

@@ -71,7 +71,7 @@ import {
   SearchAdControl,
   WeeklySearch,
 } from "../ads";
-import type { SetChannelMode } from "../channel-review";
+import type { SetChannelMode, SetPostingMode } from "../channel-review";
 import { ChunkBoundary } from "../chunk-boundary";
 import { CusoFace } from "../cuso";
 import { HowIGotHere, Working } from "../cuso-trace";
@@ -221,6 +221,14 @@ export interface CmoAppActions extends AdActions, SeoActions {
   retryFirstComment?: (id: string, revision: number) => Promise<DraftResult>;
   /** Sets how an unconnected social channel produces posts: manual, dismissed, or parked. */
   setChannelMode?: SetChannelMode;
+  /** Who posts: Cuso, or the owner by hand while nothing is connected. */
+  setPostingMode?: SetPostingMode;
+  /** Marks a post the owner put up himself as posted, or takes it back. */
+  markPosted?: (
+    postId: string,
+    posted: boolean,
+    url?: string | null,
+  ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
   /** Approve, decline or rewrite a post Cuso made outside the month. */
   approveDraft: (
     postId: string,
@@ -299,6 +307,8 @@ interface CmoAppProps {
   initialView?: View;
   /** Optional Calendar entry or commercial focus id from URL query. */
   initialFocusEntry?: string | null;
+  /** A post to open on Today, from the link on the owner's phone. */
+  initialPostId?: string | null;
   /** Why the channel connection that sent the founder back did not finish. */
   connectError?: string | null;
   /** The channel connection that sent the founder back finished. */
@@ -415,6 +425,7 @@ export function CmoApp({
   image = null,
   initialView = "today",
   initialFocusEntry = null,
+  initialPostId = null,
   connectError = null,
   connectNotice = null,
   adsError = null,
@@ -1294,6 +1305,21 @@ export function CmoApp({
                               }
                             : undefined
                         }
+                        initialPostId={initialPostId}
+                        onMarkPosted={
+                          actions.markPosted
+                            ? async (postId, posted, url) => {
+                                const result = await actions.markPosted?.(
+                                  postId,
+                                  posted,
+                                  url,
+                                );
+                                if (result?.overview)
+                                  setOverview(result.overview);
+                                return result?.error ?? null;
+                              }
+                            : undefined
+                        }
                       />
                     </>
                   ) : view === "calendar" ? (
@@ -1538,6 +1564,7 @@ export function CmoApp({
                           change={actions.changeChannel}
                           disconnect={actions.disconnectChannel}
                           setChannelMode={actions.setChannelMode}
+                          setPostingMode={actions.setPostingMode}
                           openSeo={() => go("seo")}
                           openNewsletter={() => go("newsletter")}
                           connectMeasurement={(provider) =>
