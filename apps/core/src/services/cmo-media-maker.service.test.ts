@@ -3639,6 +3639,18 @@ describe("advanceCmoMedia", () => {
         ).toEqual(["reel"]);
       });
 
+      it("keeps the vertical source on every network for referenceShortVideos", async () => {
+        await advanceCmoMedia({ ...context, referenceShortVideos: true }, [
+          reel,
+          linkedin,
+          x,
+        ]);
+        expect(requestVideoShape).not.toHaveBeenCalled();
+        expect(
+          ensureDriveFile.mock.calls.map(([input]) => input.assetId),
+        ).toEqual(["asset-vertical", "asset-vertical", "asset-vertical"]);
+      });
+
       it("puts each finished shape on its own post", async () => {
         jobs.findUnique.mockImplementation(async ({ where }) => {
           const shape = where.projectId_idempotencyKey.idempotencyKey

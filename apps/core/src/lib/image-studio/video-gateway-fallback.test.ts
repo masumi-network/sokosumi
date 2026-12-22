@@ -83,81 +83,33 @@ describe("video-gateway-fallback", () => {
     expect(generateVideoMock).toHaveBeenCalledTimes(1);
   });
 
-  it.each([
-    ["video/mp4", "[Video 1]"],
-    ["image/jpeg", "[Image 1]"],
-  ] as const)(
-    "conditions a new shot with %s on Seedance only",
-    async (mediaType, label) => {
-      const reference = { data: Buffer.from("reference"), mediaType };
-      generateVideoMock.mockResolvedValueOnce({
-        videos: [{ uint8Array: Buffer.from("original shot") }],
-        providerMetadata: { gateway: { cost: "0.84" } },
-      });
-      const result = await generateGatewayVideoClip({
-        prompt: "Green tea being poured",
-        aspectRatio: "9:16",
-        reference,
-      });
-      expect(result.modelId).toBe("bytedance/seedance-2.5-flash");
-      expect(result.costUsd).toBe(0.84);
-      const [request] = generateVideoMock.mock.calls[0]!;
-      expect(request).toMatchObject({
-        inputReferences: [reference],
-        duration: 5,
-        resolution: "720x1280",
-        generateAudio: false,
-        maxRetries: 0,
-      });
-      expect(request.prompt).toContain(label);
-      expect(request.prompt).toContain("Never reproduce");
-      expect(request).not.toHaveProperty("frameImages");
-    },
-  );
-
-  it("falls back to the text brief without the reference only after refusal", async () => {
-    const reference = {
-      data: Buffer.from("motion"),
-      mediaType: "video/mp4" as const,
-    };
+  it("keeps both the initial request and Seedance fallback text-only", async () => {
     generateVideoMock
       .mockRejectedValueOnce(
         new APICallError({
-          message: "Invalid reference",
+          message: "Invalid prompt",
           url: "https://ai-gateway.vercel.sh",
           requestBodyValues: {},
           statusCode: 400,
         }),
       )
       .mockResolvedValueOnce({
-        videos: [{ uint8Array: Buffer.from("new clip") }],
+        videos: [{ uint8Array: Buffer.from("new shot") }],
       });
-    const result = await generateGatewayVideoClip({
-      prompt: "Sideways tracking",
-      aspectRatio: "9:16",
-      reference,
-    });
-    expect(result.modelId).toBe(GATEWAY_VIDEO_FALLBACK_MODEL_ID);
-    const [fallback] = generateVideoMock.mock.calls[1]!;
-    expect(fallback.prompt).toBe("Sideways tracking");
-    expect(fallback).not.toHaveProperty("inputReferences");
+    const legacy = {
+      prompt: "Vertical pan",
+      aspectRatio: "9:16" as const,
+      reference: { data: Buffer.from("foreign"), mediaType: "video/mp4" },
+    };
+    const result = await generateGatewayVideoClip(legacy);
+    expect(result.modelId).toBe("bytedance/seedance-2.5-flash");
     expect(generateVideoMock).toHaveBeenCalledTimes(2);
-  });
-
-  it("never returns the reference itself or pays again for an unusable result", async () => {
-    const data = Buffer.from("motion");
-    generateVideoMock.mockResolvedValueOnce({
-      videos: [{ uint8Array: data }],
-      providerMetadata: { gateway: { cost: "0.71" } },
-    });
-    await expect(
-      generateGatewayVideoClip({
-        prompt: "Slow zoom",
-        aspectRatio: "9:16",
-        reference: { data, mediaType: "video/mp4" },
-      }),
-    ).rejects.toMatchObject({ mayHaveCharged: true, costUsd: 0.71 });
-    expect(generateVideoMock).toHaveBeenCalledTimes(1);
+    for (const [request] of generateVideoMock.mock.calls) {
+      expect(request.prompt).toBe("Vertical pan");
+      expect(request).not.toHaveProperty("inputReferences");
+      expect(request).not.toHaveProperty("frameImages");
+      expect(request).not.toHaveProperty("reference");
+    }
   });
 
   it("marks 4xx client refusals as mayHaveCharged=false and 5xx as true", async () => {

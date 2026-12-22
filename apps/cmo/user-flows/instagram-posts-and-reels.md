@@ -11,7 +11,7 @@
 
 **They expect**
 
-- In the optional `cmo-v46` monthly video edit, Cuso can adapt a longer creator video, a commercial or a fast montage for a vertical post. The reference guides the opening, camera movement and music. The finished post shows the business's own product. A silent music setting stays off and a voiceover stays off camera.
+- In the optional `cmo-v46` monthly video edit, Cuso can adapt a longer creator video, a commercial or a fast montage for a vertical post. Cuso follows a written shot list, timing and text placement. Only the new 9:16 edit goes to the video reviewer. The finished post shows the business's own product. A silent music setting stays off and a voiceover stays off camera.
 
 - On `cmo-v38` (live hire default), carousels, single images, Facebook photo posts, and modern `top_bar`/`two_panel` memes are written in one pass in the brand's voice, with pillars balanced evenly across formats.
 - On `cmo-v37` and `cmo-v38`, an educational or product carousel starts with a choice a buyer faces. Each numbered text slide pairs a short title with a reason, example or action. The caption gives readers a way to try the advice.

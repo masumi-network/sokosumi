@@ -4899,7 +4899,9 @@ async function attach(
     if (!outcome) return false;
     video = { sourceJob: job, outcome };
   }
-  const shaped = await videoInNetworkShape(context.cuso.projectId, piece, job);
+  const shaped = context.referenceShortVideos
+    ? job
+    : await videoInNetworkShape(context.cuso.projectId, piece, job);
   if (!shaped) return false;
   return attachFile(context, drive, piece, shaped, style, onStage, video);
 }

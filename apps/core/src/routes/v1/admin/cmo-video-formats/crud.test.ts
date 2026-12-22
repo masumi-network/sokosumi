@@ -25,7 +25,7 @@ const { db, afterResponseMock, authContextState } = vi.hoisted(() => ({
     findUnique: vi.fn(),
     create: vi.fn(),
     updateMany: vi.fn(),
-    delete: vi.fn(),
+    deleteMany: vi.fn(),
   },
 }));
 
@@ -130,7 +130,7 @@ describe("admin cmo-video-formats routes", () => {
       403, 403, 403, 403, 403,
     ]);
     expect(db.create).not.toHaveBeenCalled();
-    expect(db.delete).not.toHaveBeenCalled();
+    expect(db.deleteMany).not.toHaveBeenCalled();
   });
 
   it("lists formats newest first with their cards", async () => {
@@ -304,8 +304,8 @@ describe("admin cmo-video-formats routes", () => {
   });
 
   it("deletes a format, and answers 404 for a missing one", async () => {
-    db.delete.mockResolvedValueOnce({ card: null });
-    db.delete.mockRejectedValueOnce({ code: "P2025" });
+    db.deleteMany.mockResolvedValueOnce({ count: 1 });
+    db.deleteMany.mockResolvedValueOnce({ count: 0 });
     const app = buildApp();
     expect((await app.request(`/${ID}`, { method: "DELETE" })).status).toBe(
       204,

@@ -1,21 +1,35 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PREVIEW_GRID } from "../lib/cmo-video-format/remake-cuts";
 import { buildEdit, checkEdit, findReferences, videoRemake } from "./remake";
+import { renderRemake } from "./remake-render";
+
+const run = vi.hoisted(() => vi.fn());
+vi.mock("node:child_process", async () => {
+  const { promisify } = await import("node:util");
+  return { execFile: Object.assign(vi.fn(), { [promisify.custom]: run }) };
+});
+
+const nonPortrait = [
+  { width: 1280, height: 720 },
+  { width: 720, height: 720 },
+];
 
 const reference = {
   fps: 30 as const,
   totalFrames: 1226,
   cutFrames: [15, 30, 47, 61, 95, 1194],
-  width: 720,
-  height: 1280,
+  width: 720 as const,
+  height: 1280 as const,
   sha256: "a".repeat(64),
 };
 
 describe("Cuso reference edits", () => {
   let dir: string;
   beforeEach(async () => {
+    run.mockReset();
     dir = await mkdtemp(join(tmpdir(), "cuso-edit-"));
   });
   afterEach(async () => {
@@ -24,10 +38,71 @@ describe("Cuso reference edits", () => {
 
   it("keeps a subsecond cut and the entire closing shot on the source clock", () => {
     const edit = buildEdit(reference);
+    expect(edit).toMatchObject({ width: 720, height: 1280 });
     expect(edit.shots.map((s) => s.frame)).toEqual([0, ...reference.cutFrames]);
     expect(edit.shots.at(-1)).toMatchObject({ frame: 1194, frames: 32 });
     expect(edit.shots[3].frames).toBe(14);
   });
+
+  it.each(nonPortrait)(
+    "plans 9:16 from a $width x $height reference using only local text cues",
+    async (size) => {
+      const source = join(dir, "launch.mp4");
+      await writeFile(source, "source");
+      const folder = join(dir, "draft");
+      const stderr = [..."YUV"]
+        .map(
+          (plane) =>
+            `[Parsed_metadata_1] frame:0\n[Parsed_metadata_1] lavfi.signalstats.${plane}DIF=0`,
+        )
+        .join("\n");
+      run
+        .mockResolvedValueOnce({ stdout: JSON.stringify({ streams: [size] }) })
+        .mockResolvedValueOnce({
+          stdout: Buffer.alloc(PREVIEW_GRID ** 2),
+          stderr,
+        });
+      const result = await videoRemake(["plan", source, folder]);
+      expect(run).toHaveBeenCalledTimes(2);
+      expect(result).toMatchObject({ width: 720, height: 1280, shots: 1 });
+      expect(result).not.toHaveProperty("preview");
+      expect((await readdir(folder)).sort()).toEqual([
+        "edit.json",
+        "reference.json",
+      ]);
+      const cue = JSON.parse(
+        await readFile(join(folder, "reference.json"), "utf8"),
+      );
+      expect(cue.visuals).toEqual([
+        { frame: 0, light: "dark", textPlacement: expect.any(String) },
+      ]);
+      expect(cue).not.toHaveProperty("sheet");
+      expect(cue).not.toHaveProperty("previewFrames");
+    },
+  );
+
+  it.each(nonPortrait)(
+    "refuses a $width x $height plan before rendering",
+    async (size) => {
+      const edit = { ...buildEdit(reference), ...size };
+      await expect(checkEdit(dir, reference, edit)).rejects.toThrow(
+        /width|height/,
+      );
+      await expect(
+        renderRemake({
+          ...edit,
+          totalFrames: reference.totalFrames,
+          output: join(dir, "final.mp4"),
+        }),
+      ).rejects.toThrow(/9:16/);
+      await writeFile(
+        join(dir, "reference.json"),
+        JSON.stringify({ ...reference, ...size }),
+      );
+      await expect(videoRemake(["check", dir])).rejects.toThrow(/width|height/);
+      expect(run).not.toHaveBeenCalled();
+    },
+  );
 
   it("refuses an incomplete plan or cuts moved by one frame", async () => {
     const edit = buildEdit(reference);

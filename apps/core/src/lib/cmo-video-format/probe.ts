@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { readFfmpegLog } from "@/lib/ffmpeg";
@@ -95,10 +94,6 @@ export function aspectRatioOf(width: number, height: number): string {
   const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
   const divisor = gcd(width, height);
   return `${width / divisor}:${height / divisor}`;
-}
-
-export function referenceSha256(mp4: Buffer): string {
-  return createHash("sha256").update(mp4).digest("hex");
 }
 
 export async function saveReference(mp4: Buffer, cwd: string) {

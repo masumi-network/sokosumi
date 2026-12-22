@@ -19,7 +19,8 @@ export function cmoUsesLaunchVideoStorytelling(
  * Opt-in upgraded `cmo-launch-video` skill content. Keeps the frozen base
  * `cmo-launch-video` skill in `cmo-skills.ts` 100% immutable for `cmo-v1..cmo-v29`.
  */
-export const CMO_UPGRADED_LAUNCH_VIDEO_CONTENT = `# Launch and explainer videos
+function launchVideoContent(verticalOnly: boolean): string {
+  return `# Launch and explainer videos
 
 When the owner asks in chat for a video about a launch, a feature, or how something works, build a dynamic programmatic video of the real product in your workspace with Remotion. It shows real product screens and real brand pictures, never a static slide deck and never an invented mock UI. generate_video stays for a short animated mood shot. Never run this inside a production run: there Core makes the media.
 
@@ -48,7 +49,7 @@ sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -
 \`\`\`
 - Hide cookie bars, chat widgets, and promo popups before capturing, and wait for web fonts and images to settle.
 - Capture real multi-step states (click tabs, open drawers, fill sample fields, scroll to key sections) rather than one static screenshot of the homepage.
-- Match the Playwright viewport and device scale factor to the target video format so UI text stays razor sharp: use a mobile viewport such as 390x844 at 3x scale for 1080x1920 vertical videos (Reels, TikTok, Shorts), and a crisp desktop viewport such as 1440x900 or 1920x1080 at 2x scale for 1920x1080 horizontal videos (YouTube, LinkedIn).
+${verticalOnly ? "- Use a mobile Playwright viewport such as 390x844 at 3x scale. Keep the product readable in the 9:16 crop." : "- Match the Playwright viewport and device scale factor to the target video format so UI text stays razor sharp: use a mobile viewport such as 390x844 at 3x scale for 1080x1920 vertical videos (Reels, TikTok, Shorts), and a crisp desktop viewport such as 1440x900 or 1920x1080 at 2x scale for 1920x1080 horizontal videos (YouTube, LinkedIn)."}
 - Never draw a logo, never invent UI screens, and never leave a placeholder image; leave an asset out if you cannot capture the real one.
 - Keep the \`video\` folder: in a chat turn \`node_modules\` stays for next time, while apt and Playwright system packages are set up again each turn.
 
@@ -66,7 +67,7 @@ sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -
   - Layer purposeful focus callouts (a clean highlight ring, cursor tap, zoomed inset card, or animated verified number from the Brand Brain) timed to the exact spoken beat.
   - Transition tightly on the beat (snappy cut, short directional slide, or quick crossfade) so scenes feel cause-and-effect rather than a slide deck.
 - Add readable kinetic captions synced to the narration and respect platform safe zones: on 1080x1920 vertical video (Reels, TikTok, Shorts), keep captions, callouts, and key UI details inside the safe zone (below top 220 px, above bottom 420 px, and left of right 140 px where platform buttons sit).
-- Style strictly with the brand's colors and typography from \`designMd\` in \`brand:look\` (or \`brandLook\`) and the Brand Brain, 30 fps, sized for the target network (1080x1920 for Reels, Shorts and TikTok; 1080x1080 for square feeds; 1920x1080 for YouTube and LinkedIn).
+${verticalOnly ? "- Use the brand colors and typography from the Brand Brain. Render at 30 fps in vertical 9:16 for every network, including X. For free edits use 1080x1920." : "- Style strictly with the brand's colors and typography from `designMd` in `brand:look` (or `brandLook`) and the Brand Brain, 30 fps, sized for the target network (1080x1920 for Reels, Shorts and TikTok; 1080x1080 for square feeds; 1920x1080 for YouTube and LinkedIn)."}
 - Mount the narration with \`<Audio src={staticFile("voice.mp3")} />\`. If an owner-provided or workspace subtle music bed fits the piece, duck it around -20 dB to -24 dB beneath the voice so every spoken word stays crystal clear; skip background music when none is available.
 
 ## 5. Render, normalize loudness, and inspect frames
@@ -84,6 +85,9 @@ ffmpeg -i out/final.mp4 -af ebur128 -f null - 2>&1 | grep -E "^\\s+I:" | tail -1
 Call upload_file with \`workspacePath\` set to \`"video/out/final.mp4"\` and a clear filename; it returns the Drive file \`id\`. Then call create_social_post passing \`media: [{ fileId }]\` with that returned \`id\`, the post text, and \`scheduledAt\` when the owner gave a time, all in one call. Tell the owner it is waiting for their approval in their chat and Calendar, and report what the video covers, its exact length, and where it goes.
 
 Make one video, get the owner's yes on the pacing and visual style, and only then produce more in the same style.`;
+}
+
+export const CMO_UPGRADED_LAUNCH_VIDEO_CONTENT = launchVideoContent(false);
 
 /**
  * Applies the opt-in `launchVideoStorytelling` upgrade to `cmo-launch-video`.
@@ -107,7 +111,7 @@ export function applyLaunchVideoStorytellingSkill(
       ...skill,
       description:
         "Make a launch video, an explainer or a shot-by-shot remake of an X launch, a TikTok hype edit or a creator video.",
-      content: CMO_VIDEO_REMAKE + "\n\n" + CMO_UPGRADED_LAUNCH_VIDEO_CONTENT,
+      content: CMO_VIDEO_REMAKE + "\n\n" + launchVideoContent(true),
     };
   }
   return {

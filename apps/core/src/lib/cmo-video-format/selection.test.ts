@@ -5,7 +5,6 @@ const demo: ReferenceRow = {
   id: "demo",
   enabled: true,
   status: "READY",
-  sourceUrl: "https://x.com/a/status/1",
   aspectRatio: "9:16",
   needsPresenter: false,
   kinds: ["product_demo"],

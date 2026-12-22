@@ -16,6 +16,7 @@ import {
   cmoUsesMarketingCouncil,
   cmoUsesTrendRadar,
   GTM_CHANNEL_FIT_WRITING_SKILL,
+  getSokoBotSkillForVersion,
   getSokoBotVersion,
   type MarketingStrategyPlan,
   renderCmoStrategySkill,
@@ -237,7 +238,10 @@ function strategySkills(version: SokoBotVersion): string[] {
         id === CMO_VIDEO_SHAPES_SKILL,
     )
     .flatMap((id) => {
-      const skill = SOKO_BOT_SKILLS.find((candidate) => candidate.id === id);
+      const skill =
+        id === CMO_VIDEO_SHAPES_SKILL && version.referenceShortVideos
+          ? getSokoBotSkillForVersion(id, version)
+          : SOKO_BOT_SKILLS.find((candidate) => candidate.id === id);
       return skill ? [renderCmoStrategySkill(skill)] : [];
     });
 }
@@ -283,7 +287,11 @@ export function cmoStrategyStepSystem(
       CMO_NATURAL_WRITING,
       `If revising pillars: ${PILLAR_MIX} ${PILLAR_EVIDENCE}`,
       ...(version.skills.includes(CMO_VIDEO_SHAPES_SKILL)
-        ? [CMO_PATCH_VIDEO_SHAPES_LINE]
+        ? [
+            version.referenceShortVideos
+              ? "Use the same 9:16 video on all destinations in alsoOn. Use the placement keys x, instagram_feed, facebook_feed, youtube_video or linkedin_wide when applicable. Do not add duplicates or the main destination."
+              : CMO_PATCH_VIDEO_SHAPES_LINE,
+          ]
         : []),
       ...(includeGtmWeighting
         ? [renderWritingSkill(GTM_CHANNEL_FIT_WRITING_SKILL)]

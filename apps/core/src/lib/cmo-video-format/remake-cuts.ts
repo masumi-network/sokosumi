@@ -14,6 +14,7 @@ export const REFERENCE_INPUT = [
 ];
 
 export const REMAKE_FPS = 30;
+export const REMAKE_SIZE = { width: 720, height: 1280 } as const;
 const MIN_FRAME_CHANGE = 4;
 const MOTION_MULTIPLIER = 2.5;
 

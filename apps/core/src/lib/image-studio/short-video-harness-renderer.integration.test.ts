@@ -113,7 +113,7 @@ it.runIf(process.env.FFMPEG_PATH)(
             },
           ],
           videoAssets: { "video-1.mp4": clip },
-          referenceShots: [{ frames: [], direction: "pan" }],
+          referenceShots: [{ direction: "pan" }],
           renderer: {
             backend: "sandbox",
             render: vi.fn(),
@@ -151,8 +151,6 @@ it.runIf(process.env.FFMPEG_PATH)(
       })
         .png()
         .toBuffer();
-      const frame = Buffer.from("style only");
-      const clip = Buffer.from("motion only");
       const generateStudioScene = vi
         .fn()
         .mockResolvedValue({ png, costUsd: 0.08, model: "nano-banana-2-1" });
@@ -164,10 +162,7 @@ it.runIf(process.env.FFMPEG_PATH)(
           { kind: "studio_scene", durationSec: 2.5, scenePrompt: "Cup" },
           { kind: "ai_video_clip", durationSec: 3, videoPrompt: "Pouring" },
         ],
-        referenceShots: [
-          { frames: [frame], direction: "Overhead" },
-          { frames: [], clip, direction: "Slow push" },
-        ],
+        referenceShots: [{ direction: "Overhead" }, { direction: "Slow push" }],
         renderer: { backend: "sandbox", render: vi.fn(), renderBatch: vi.fn() },
         assets: {},
         studioModels: ["nano-banana-2-1"],
@@ -176,10 +171,12 @@ it.runIf(process.env.FFMPEG_PATH)(
         generateAiVideoClip,
       };
       const cut = await renderShortVideoBeats(input);
-      expect(
-        generateStudioScene.mock.calls[0]![0].referenceImages[0].bytes,
-      ).toBe(frame);
-      expect(generateAiVideoClip.mock.calls[0]![0].reference.data).toBe(clip);
+      expect(generateStudioScene.mock.calls[0]![0]).not.toHaveProperty(
+        "referenceImages",
+      );
+      expect(generateAiVideoClip.mock.calls[0]![0]).not.toHaveProperty(
+        "reference",
+      );
       expect(input.renderer.render).not.toHaveBeenCalled();
       await writeFile(join(cwd, "cut.mp4"), cut.mp4);
       expect(await probeVideo("cut.mp4", cwd)).toEqual({
@@ -280,7 +277,7 @@ it.runIf(process.env.FFMPEG_PATH)(
           durationSec,
           clipStartSec: [0, 0, 4.36, 4.4][i],
         })),
-        referenceShots: durations.map(() => ({ frames: [], direction: "cut" })),
+        referenceShots: durations.map(() => ({ direction: "cut" })),
         assets: {},
         videoAssets,
         subtitles: false,

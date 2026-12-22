@@ -3,21 +3,27 @@ import { createReadStream } from "node:fs";
 import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
-import { REMAKE_FPS } from "../lib/cmo-video-format/remake-cuts";
-import { previewSheet } from "./remake-preview";
+import { REMAKE_FPS, REMAKE_SIZE } from "../lib/cmo-video-format/remake-cuts";
+import { finalPreview } from "./remake-preview";
 import { renderRemake } from "./remake-render";
 import { compareEdit, inspectReference } from "./remake-source";
 import catalog from "./video-references.json";
 
-const referenceSchema = z.object({
+const portrait = {
+  width: z.literal(REMAKE_SIZE.width),
+  height: z.literal(REMAKE_SIZE.height),
+};
+
+const referenceSchema = z.strictObject({
+  ...portrait,
+  source: z.string().optional(),
+  direction: z.string().optional(),
   fps: z.literal(REMAKE_FPS),
   totalFrames: z
     .int()
     .min(1)
     .max(120 * REMAKE_FPS),
   cutFrames: z.array(z.int().positive()).max(119),
-  width: z.int().min(64).max(1920).multipleOf(2),
-  height: z.int().min(64).max(1920).multipleOf(2),
   sha256: z.hash("sha256"),
   visuals: z
     .array(
@@ -64,7 +70,7 @@ export function buildEdit(ref: Reference) {
       y: 0.5,
     };
   });
-  return { shots, audio: "" };
+  return { ...REMAKE_SIZE, shots, audio: "" };
 }
 
 const shotSchema = z.object({
@@ -95,7 +101,11 @@ export async function checkEdit(folder: string, ref: Reference, plan: unknown) {
   const dir = await realpath(folder);
   const expected = buildEdit(ref);
   const edit = z
-    .object({ shots: z.array(z.unknown()), audio: z.string().optional() })
+    .strictObject({
+      ...portrait,
+      shots: z.array(z.unknown()),
+      audio: z.string().optional(),
+    })
     .parse(plan);
   if (edit.shots.length !== expected.shots.length)
     throw new Error("Shot count differs from the reference.");
@@ -144,8 +154,7 @@ export async function checkEdit(folder: string, ref: Reference, plan: unknown) {
   const audio = edit.audio ? (await media(edit.audio)).path : undefined;
   return {
     shots,
-    width: ref.width,
-    height: ref.height,
+    ...REMAKE_SIZE,
     totalFrames: ref.totalFrames,
     audio,
     output: join(dir, "final.mp4"),
@@ -171,7 +180,7 @@ export async function videoRemake(args: string[]) {
     if (entry?.seconds && entry.seconds > 120)
       throw new Error("Use a section up to 120 seconds.");
     const target = entry?.url ?? input;
-    const { sheet, ...reference } = await inspectReference(target);
+    const reference = await inspectReference(target);
     const edit = buildEdit(reference);
     await mkdir(dir, { recursive: true });
     await writeFile(
@@ -186,10 +195,7 @@ export async function videoRemake(args: string[]) {
     await writeFile(join(dir, "edit.json"), JSON.stringify(edit), {
       flag: "wx",
     });
-    await writeFile(join(dir, "reference.preview.jpg"), sheet, { flag: "wx" });
     return {
-      preview: "reference.preview.jpg",
-      previewFrames: reference.previewFrames,
       source: target,
       direction: entry?.direction,
       fps: reference.fps,
@@ -210,10 +216,12 @@ export async function videoRemake(args: string[]) {
       ref,
       JSON.parse(await readFile(join(dir, "edit.json"), "utf8")),
     );
+    let previewFrames: number[] | undefined;
     if (command === "render") {
       await renderRemake(edit);
-      const sheet = await previewSheet(edit.output, ref);
+      const sheet = await finalPreview(edit.output, ref);
       await writeFile(join(dir, "final.preview.jpg"), sheet.bytes);
+      previewFrames = sheet.frames;
     }
     const review =
       command === "render" && ref.visuals
@@ -225,6 +233,7 @@ export async function videoRemake(args: string[]) {
       seconds: edit.totalFrames / ref.fps,
       review,
       preview: command === "render" ? "final.preview.jpg" : undefined,
+      previewFrames,
       output: command === "render" ? edit.output : undefined,
     };
   }

@@ -66,6 +66,7 @@ import {
   generateBudgetedStudioImage,
   generateStudioHarnessImage,
   STUDIO_HARNESS_MODELS,
+  studioHarnessCostUsd,
   studioHoldUsdFor,
 } from "@/lib/image-studio/studio-harness-bridge";
 import {
@@ -133,8 +134,7 @@ const MAX_BEATS = 5;
 const MIN_BEATS = 3;
 const MAX_HTML_CARDS = 1;
 const AI_VIDEO_CLIP_HOLD_USD = 0.32;
-// Seedance 2.5 Flash at 720p, 24 fps: up to 4 s of silent guidance and 5 s of output.
-const GUIDED_VIDEO_CLIP_HOLD_USD = 1;
+const FALLBACK_VIDEO_CLIP_HOLD_USD = 1;
 const VIDEO_REVIEW_RESERVE_USD = 0.045;
 const REFERENCE_REVIEW_RESERVE_USD = 0.065;
 const GEMINI_REVIEW_MIN_REMAINING_SEC = 20;
@@ -255,10 +255,8 @@ function isAbortOrTimeoutError(error: unknown): boolean {
 }
 
 function referenceForReview(reference: ShortVideoReference) {
-  const { mp4, guide, adaptation, cutTimes, durationSec } = reference;
-  return adaptation
-    ? { mp4, guide, adaptation, cutTimes, durationSec }
-    : { mp4, guide };
+  const { guide, adaptation, cutTimes, durationSec } = reference;
+  return adaptation ? { guide, adaptation, cutTimes, durationSec } : { guide };
 }
 
 function referenceSpeechProblem(
@@ -303,7 +301,7 @@ function shortVideoInstructions(reference?: ShortVideoReference) {
     `Step 1: call draft_video_script to author the feed caption, a distinct punchy on-screen hook (2 to 5 words that NEVER repeat the caption's opening sentence verbatim), ${script}. Treat any seedCaption or seedScript strictly as optional rough background notes, never wording to preserve. Write the caption, hook, voiceover and all on-screen text in the brand's content language. Make each line clear to a new viewer. Avoid unexplained internal names, unexplained UI mechanics and landing-page disclaimers.`,
     "Write concrete plain language. No em dashes, semicolons, hashtags, emojis or stock marketing phrases. Every metric, customer name and product term must stand in the verified facts or caption. Never write stale 'join the waitlist' CTAs when live pricing or product access exists in verifiedFacts.",
     reference
-      ? "The reference is visual evidence only. Preserve the target cuts in REFERENCE EDIT, art direction and reveal. Put the new brand and its verified facts first. Use UGC conventions only for creator shots."
+      ? "The reference is a text shot list only. Do not request its frames, clips or audio. Preserve the target cuts in REFERENCE EDIT, art direction and reveal. Put the new brand and its verified facts first. Use UGC conventions only for creator shots."
       : "Direct genuine TikTok / Reels native UGC, NOT a corporate PowerPoint:",
     ...(reference?.adaptation
       ? [
@@ -318,7 +316,7 @@ function shortVideoInstructions(reference?: ShortVideoReference) {
     "- Use site_capture for real product proof ONLY when a portrait mobile capture (asset:mobile-site-*.png or height > width) is registered; prefer mobile-site-*.png because it scrolls full-bleed like a 100%-readable iPhone screen recording. When no portrait mobile capture exists, prefer talking_character_clip, ai_video_clip, studio_scene, or html_card over shrunken landscape desktop screenshots. Never show the same screen twice in one video: use a one-screen siteAsset once, and a phone page several screens tall at most twice with scrollStartPct at least 0.4 apart. Leave onScreenText, kicker and subline EMPTY on mobile site_capture beats (except a closing one that CLOSING asks for) so the crisp page UI is never darkened or covered by extra titles; use optional scrollStartPct (0.0 = top, 0.45 to 0.9 = lower pricing/feature cards framed cleanly in the upper half above the bottom subtitle zone).",
     "- A screen must show what the voiceover says. When no registered screenshot shows the page the video is about, call capture_page on that page of the brand's site before drafting, and show it in a site_capture beat.",
     reference
-      ? "- Use studio_scene sparingly as an editorial cutaway, never for the entire Reel. When following a reference omit studioModel to allow an image editor with reference input."
+      ? "- Use studio_scene sparingly as an editorial cutaway, never for the entire Reel. Use the written shot direction only."
       : "- Use studio_scene (mai-image-2-7, gpt-image-2-6-flare or flux-3-1-image) sparingly as an editorial cutaway, never for the entire Reel.",
     "- Use html_card AT MOST ONCE per Reel, and only as the final 2.0 to 3.5s branded closing card when CLOSING asks for a card (1080x1920 bespoke HTML/CSS/SVG using embedded Inter and Montserrat plus asset:logo-light.png or asset:logo-dark.png, honoring brand.darkSurface and brand.colours). Keep all text inside the 9:16 safe zone (top >= 240px, bottom <= 1260px, left >= 120px, right <= 900px) so Reels/TikTok buttons never cover words.",
     "Craft rules for every Reel:",
@@ -366,6 +364,7 @@ export interface ShortVideoHarnessInput {
   brand?: CreativeHarnessBrandContext | null;
   /** Optional ugcformats.com format blueprint guiding hook and beat structure. */
   ugcFormat?: UgcFormatTemplate | null;
+  referenceShortVideos?: boolean;
   reference?: ShortVideoReference;
   allowBroll?: boolean;
   /** Optional persistent Brand Cast character for UGC talking-head Reels. */
@@ -1868,6 +1867,7 @@ async function runShortVideoWithRenderer(
           renderScript = nextScript;
           renderScriptFindings = findings;
         }
+        const referenceShortVideos = input.referenceShortVideos === true;
         const reviewReserveUsd = input.reference
           ? REFERENCE_REVIEW_RESERVE_USD
           : VIDEO_REVIEW_RESERVE_USD;
@@ -1876,16 +1876,19 @@ async function runShortVideoWithRenderer(
         for (const [index, beat] of renderScript.beats.entries()) {
           const shot = input.reference?.shots[index];
           if (beat.kind === "studio_scene") {
-            const scene = shortVideoStudioScene(beat, shot, studioModels);
-            pendingStudioCost += studioHoldUsdFor(
-              scene.model,
-              Boolean(scene.referenceImages?.length),
-            );
+            pendingStudioCost += referenceShortVideos
+              ? studioHoldUsdFor(
+                  shortVideoStudioScene(beat, shot, studioModels).model,
+                  false,
+                )
+              : studioHarnessCostUsd(
+                  beat.studioModel ?? studioModels[0] ?? "mai-image-2-7",
+                );
           }
           if (beat.kind !== "ai_video_clip") continue;
           if (!canUseAiVideo)
             return fail("AI video generation is disabled or unavailable.");
-          const { promptCacheKey, motionPrompt, reference } =
+          const { promptCacheKey, motionPrompt } =
             buildShortVideoAiMotionPrompt(
               beat.videoPrompt,
               beat.scenePrompt,
@@ -1898,7 +1901,6 @@ async function runShortVideoWithRenderer(
             uncachedAiBeats.set(promptCacheKey, {
               prompt: motionPrompt,
               durationSeconds: Math.min(5, Math.max(2, beat.durationSec)),
-              reference,
             });
           }
         }
@@ -1960,28 +1962,32 @@ async function runShortVideoWithRenderer(
             voiceover: renderScript.voiceover,
             talkingWindows,
           });
+          const prewarmErrors = new Map<string, Error>();
           const generateAiClipWithBudget = async (
-            { prompt, durationSeconds, reference }: ShortVideoMotionRequest,
+            { prompt, durationSeconds }: ShortVideoMotionRequest,
             otherClips = 0,
           ) => {
+            const priorError = prewarmErrors.get(prompt);
+            if (priorError) throw priorError;
             if (ledger.remainingUsd() < AI_VIDEO_CLIP_HOLD_USD) {
               throw new Error(
                 "Remaining short-video budget is below the AI video clip hold; use site_capture, studio_scene, or talking_character_clip instead.",
               );
             }
             checkDeadline();
-            const canUseSeedance =
+            const reserveFallback =
+              referenceShortVideos &&
+              !input.generateAiVideoClip &&
               ledger.remainingUsd() >=
-              GUIDED_VIDEO_CLIP_HOLD_USD +
-                pendingStudioCost +
-                reviewReserveUsd +
-                otherClips * AI_VIDEO_CLIP_HOLD_USD;
-            const guide = canUseSeedance ? reference : undefined;
+                FALLBACK_VIDEO_CLIP_HOLD_USD +
+                  pendingStudioCost +
+                  reviewReserveUsd +
+                  otherClips * AI_VIDEO_CLIP_HOLD_USD;
             const hold = ledger.reserve(
               currentStep,
-              guide ? "video/guided-clip" : "video/ai-video-clip",
-              guide || (canUseSeedance && !input.generateAiVideoClip)
-                ? GUIDED_VIDEO_CLIP_HOLD_USD
+              "video/ai-video-clip",
+              reserveFallback
+                ? FALLBACK_VIDEO_CLIP_HOLD_USD
                 : AI_VIDEO_CLIP_HOLD_USD,
             );
             const started = performance.now();
@@ -1990,16 +1996,14 @@ async function runShortVideoWithRenderer(
                 ? await input.generateAiVideoClip({
                     prompt,
                     durationSeconds,
-                    reference: guide,
                   })
                 : await (async () => {
                     // FLUX 3.1 video requires 5 seconds; clamp to 5 directly to avoid warnings.
                     const out = await generateGatewayVideoClip({
                       prompt,
-                      reference: guide,
-                      ...(canUseSeedance
-                        ? {}
-                        : { modelId: GATEWAY_VIDEO_FALLBACK_MODEL_ID }),
+                      ...(referenceShortVideos && !reserveFallback
+                        ? { modelId: GATEWAY_VIDEO_FALLBACK_MODEL_ID }
+                        : {}),
                       aspectRatio: "9:16",
                       durationSeconds: 5,
                       abortSignal,
@@ -2008,7 +2012,8 @@ async function runShortVideoWithRenderer(
                       mp4: Buffer.from(out.bytes),
                       costUsd:
                         out.costUsd ??
-                        (out.modelId === GATEWAY_VIDEO_FALLBACK_MODEL_ID
+                        (!reserveFallback ||
+                        out.modelId === GATEWAY_VIDEO_FALLBACK_MODEL_ID
                           ? 0.3
                           : hold.holdUsd),
                       modelId: out.modelId,
@@ -2023,6 +2028,7 @@ async function runShortVideoWithRenderer(
             } catch (error) {
               const failure = error instanceof GatewayVideoError ? error : null;
               const estimate =
+                reserveFallback &&
                 failure?.modelId === GATEWAY_VIDEO_FALLBACK_MODEL_ID
                   ? AI_VIDEO_CLIP_HOLD_USD
                   : hold.holdUsd;
@@ -2054,13 +2060,19 @@ async function runShortVideoWithRenderer(
                 (sum, window) => sum + heyGenCostUsd(window.durationSec + 0.45),
                 0,
               );
+          const aiClipCount = referenceShortVideos
+            ? uncachedAiBeats.size
+            : renderScript.beats.filter((beat) => beat.kind === "ai_video_clip")
+                .length;
           const mediaHold =
-            pendingStudioCost + uncachedAiBeats.size * AI_VIDEO_CLIP_HOLD_USD;
+            pendingStudioCost + aiClipCount * AI_VIDEO_CLIP_HOLD_USD;
+          const extraHold = referenceShortVideos
+            ? reviewReserveUsd + (prepareAudio ? audioHold : 0)
+            : 0.04;
           if (
             rendersCount === 0 &&
             mediaHold > 0 &&
-            ledger.remainingUsd() <
-              mediaHold + reviewReserveUsd + (prepareAudio ? audioHold : 0)
+            ledger.remainingUsd() < mediaHold + extraHold
           ) {
             return fail(
               "Budget is too tight for all requested AI media beats. Replace one with site_capture, website_video_clip or one closing html_card.",
@@ -2103,6 +2115,7 @@ async function runShortVideoWithRenderer(
               `Too little budget or time is left for a new lip-sync clip on ${beatNames(unmade)}. ${losePresenter(renderScript, unmade)}${otherShots}`,
             );
           }
+          const pendingClips = [...uncachedAiBeats];
           const [preparedOutcome, prewarmOutcomes] = await Promise.all([
             prepareAudio
               ? prepareWithBudget(
@@ -2129,7 +2142,7 @@ async function runShortVideoWithRenderer(
                   .catch((error: unknown) => ({ ok: false as const, error }))
               : Promise.resolve({ ok: true as const, value: null }),
             Promise.allSettled(
-              [...uncachedAiBeats].map(async ([key, item], index) => {
+              pendingClips.map(async ([key, item], index) => {
                 const clip = await generateAiClipWithBudget(
                   item,
                   uncachedAiBeats.size - index - 1,
@@ -2138,10 +2151,18 @@ async function runShortVideoWithRenderer(
               }),
             ),
           ]);
-          for (const outcome of prewarmOutcomes) {
-            if (outcome.status === "rejected") {
-              throw outcome.reason;
-            }
+          for (const [index, outcome] of prewarmOutcomes.entries()) {
+            if (outcome.status !== "rejected") continue;
+            const error = outcome.reason;
+            if (
+              referenceShortVideos ||
+              error instanceof CreativeHarnessBudgetError
+            )
+              throw error;
+            prewarmErrors.set(
+              pendingClips[index]![1].prompt,
+              error instanceof Error ? error : new Error(String(error)),
+            );
           }
           if (!preparedOutcome.ok) {
             throw preparedOutcome.error;
@@ -2686,18 +2707,6 @@ async function runShortVideoWithRenderer(
               text: `BRAND FOOTAGE ${preview.name}. Read left to right, then down. A frame every two seconds from the first 24s. Black trailing cells are padding.`,
             },
             { type: "file", data: preview.data, mediaType: "image/jpeg" },
-          );
-          attachedImages++;
-        }
-        for (const [index, shot] of input.reference.shots.entries()) {
-          const frame = shot.frames[Math.floor(shot.frames.length / 2)];
-          if (!frame) continue;
-          content.push(
-            {
-              type: "text",
-              text: `Reference shot ${index + 1} (composition only, never a brand asset)`,
-            },
-            { type: "file", data: frame, mediaType: "image/jpeg" },
           );
           attachedImages++;
         }

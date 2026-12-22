@@ -72,9 +72,12 @@ describe("short-video-video-review", () => {
   });
 });
 
-it("compares the cut against a separate reference and blocks borrowed identity", async () => {
+it("sends only the candidate and the text brief, even with a legacy reference", async () => {
   const film = Buffer.from("candidate");
-  const source = Buffer.from("reference");
+  const legacy = {
+    mp4: Buffer.from("reference"),
+    guide: "Central product reveal",
+  };
   generateTextMock.mockResolvedValueOnce({
     output: {
       pass: true,
@@ -92,7 +95,7 @@ it("compares the cut against a separate reference and blocks borrowed identity",
   });
   const result = await reviewRenderedShortVideo({
     mp4: film,
-    reference: { mp4: source, guide: "Central product reveal" },
+    reference: legacy,
     hook: "Cut",
     durationSeconds: 12,
     beatSummary: "One",
@@ -105,8 +108,6 @@ it("compares the cut against a separate reference and blocks borrowed identity",
       text: expect.stringContaining("Central product reveal"),
     }),
     { type: "file", mediaType: "video/mp4", data: film },
-    expect.objectContaining({ text: expect.stringContaining("Film B") }),
-    { type: "file", mediaType: "video/mp4", data: source },
   ]);
   expect(result.pass).toBe(false);
 });
@@ -114,7 +115,6 @@ it("compares the cut against a separate reference and blocks borrowed identity",
 it.each([1, 9])(
   "judges an adaptation of %i source shots on the target timeline and blocks a missing payoff",
   async (sourceShotCount) => {
-    const original = Buffer.from("wide original");
     generateTextMock.mockResolvedValueOnce({
       output: {
         pass: true,
@@ -133,7 +133,6 @@ it.each([1, 9])(
     const result = await reviewRenderedShortVideo({
       mp4: Buffer.from("vertical"),
       reference: {
-        mp4: original,
         guide: "Reveal the result",
         cutTimes: [3.5, 8],
         durationSec: 11,
@@ -150,13 +149,13 @@ it.each([1, 9])(
     });
     const parts = generateTextMock.mock.lastCall?.[0].messages[0].content;
     const prompt = parts[0].text;
-    expect(parts[3].data).toBe(original);
+    expect(parts).toHaveLength(2);
     if (sourceShotCount === 1) {
       expect(prompt).toContain("one continuous take");
       expect(prompt).toContain("Do not demand visible cuts");
     } else {
       expect(prompt).toContain("32s in 16:9 with 9 shots");
-      expect(prompt).toContain("timing of A's cuts");
+      expect(prompt).toContain("timing of the candidate's cuts");
     }
     expect(prompt).toContain("9:16 target of 11s with 3 beats");
     expect(prompt).toContain("[3.5,8]");

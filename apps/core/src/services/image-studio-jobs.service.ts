@@ -2748,7 +2748,23 @@ export async function createShortVideoHarnessJob(
         // before Brand Cast or the format ranking spends (Core never renders).
         const { result, ugcFormat, character } = await withCreativeRenderer(
           async (renderer) => {
-            const [{ assets, assetDescriptions }, videoAssets] =
+            const referenceShortVideos = input.direction !== undefined;
+            const loadCast = () =>
+              input.brand?.businessName
+                ? ensureBrandCastForProject({
+                    projectId: input.projectId,
+                    businessName: input.brand.businessName,
+                    website: input.brand.website ?? null,
+                    brandSummary: input.brand.brandSummary ?? null,
+                    audience: input.audience ?? null,
+                    voiceTone: input.brand.voiceTone ?? null,
+                    designDirection: input.brand.designDirection ?? null,
+                    colours: input.brand.colours,
+                    ledger,
+                    signal: runSignal,
+                  })
+                : Promise.resolve([]);
+            const [{ assets, assetDescriptions }, videoAssets, parallelCast] =
               await Promise.all([
                 loadHarnessReferenceAssets({
                   workspaceId: input.workspaceId,
@@ -2763,6 +2779,7 @@ export async function createShortVideoHarnessJob(
                   organizationId: access.organizationId,
                   fileIds: input.brandVideoFileIds ?? [],
                 }),
+                referenceShortVideos ? null : loadCast(),
               ]);
             const recentShortJobs = await prisma.projectImageJob
               .findMany({
@@ -2840,27 +2857,14 @@ export async function createShortVideoHarnessJob(
                 })
               : null;
             runSignal.throwIfAborted();
-            const selectedPresenter = await selectedShortVideoPresenter(
-              input,
-              runSignal,
-            );
+            const selectedPresenter = referenceShortVideos
+              ? await selectedShortVideoPresenter(input, runSignal)
+              : null;
             const brandCast =
-              !selectedPresenter &&
-              (input.direction?.talking ?? true) &&
-              input.brand?.businessName
-                ? await ensureBrandCastForProject({
-                    projectId: input.projectId,
-                    businessName: input.brand.businessName,
-                    website: input.brand.website ?? null,
-                    brandSummary: input.brand.brandSummary ?? null,
-                    audience: input.audience ?? null,
-                    voiceTone: input.brand.voiceTone ?? null,
-                    designDirection: input.brand.designDirection ?? null,
-                    colours: input.brand.colours,
-                    ledger,
-                    signal: runSignal,
-                  })
-                : [];
+              parallelCast ??
+              (!selectedPresenter && input.direction?.talking
+                ? await loadCast()
+                : []);
 
             // Compute the harness timeout AFTER cold-path Brand Cast generation so
             // the video run never overshoots the Lambda budget and gets hard-killed.
@@ -2934,6 +2938,7 @@ export async function createShortVideoHarnessJob(
               ),
               brand: input.brand,
               ugcFormat,
+              referenceShortVideos,
               reference: selected?.reference,
               allowBroll: input.direction?.broll,
               ...(input.sitePages?.length

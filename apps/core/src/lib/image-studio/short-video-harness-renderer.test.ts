@@ -67,58 +67,36 @@ describe("short-video reference shots", () => {
     direction: "Low camera, slow push through morning light",
   };
 
-  it("uses only the middle frame for style on a supported editor", () => {
-    const request = shortVideoStudioScene(
-      {
-        kind: "studio_scene",
-        durationSec: 3,
-        scenePrompt: "Local brand's ceramic cup",
-      },
-      shot,
-      ["mai-image-2-7", "nano-banana-2-1"],
-    );
-    expect(request.model).toBe("nano-banana-2-1");
-    expect(request.referenceImages).toMatchObject([
-      { purpose: "style", bytes: shot.frames[1] },
-    ]);
-    expect(request.prompt).toContain("Local brand's ceramic cup");
-    expect(request.prompt).toContain(shot.direction);
-    expect(request.prompt).toContain("Never copy");
-  });
+  it.each(["nano-banana-2-1", "mai-image-2-7"] as const)(
+    "only uses the text direction on %s, even with legacy media",
+    (model) => {
+      const request = shortVideoStudioScene(
+        { kind: "studio_scene", durationSec: 3, scenePrompt: "Ceramic cup" },
+        shot,
+        [model],
+      );
+      expect(request.model).toBe(model);
+      expect(request).not.toHaveProperty("referenceImages");
+      expect(request.prompt).toContain(shot.direction);
+    },
+  );
 
-  it("keeps the direction in text on an editor without style inputs", () => {
-    const request = shortVideoStudioScene(
-      { kind: "studio_scene", durationSec: 3, studioModel: "mai-image-2-7" },
-      shot,
-      ["mai-image-2-7", "nano-banana-2-1"],
-    );
-    expect(request.referenceImages).toBeUndefined();
-    expect(request.prompt).toContain(shot.direction);
-  });
-
-  it("caches motion by both brief and reference, with a frame when motion is absent", () => {
+  it("caches by brief and text direction only", () => {
     const first = buildShortVideoAiMotionPrompt("Zoom", null, shot);
-    expect(first.reference).toEqual({
-      data: shot.clip,
-      mediaType: "video/mp4",
-    });
+    expect(first).not.toHaveProperty("reference");
     expect(first.motionPrompt).toContain(shot.direction);
-    const same = buildShortVideoAiMotionPrompt("  zoom ", null, shot);
-    expect(same.promptCacheKey).toBe(first.promptCacheKey);
-    const other = buildShortVideoAiMotionPrompt("Zoom", null, {
-      ...shot,
-      clip: Buffer.from("other"),
+    expect(
+      buildShortVideoAiMotionPrompt(" zoom ", null, {
+        direction: shot.direction,
+      }),
+    ).toEqual({
+      ...first,
+      motionPrompt: first.motionPrompt.replace("Zoom", "zoom"),
     });
-    expect(other.promptCacheKey).not.toBe(first.promptCacheKey);
-    const still = buildShortVideoAiMotionPrompt("Zoom", null, {
-      ...shot,
-      clip: undefined,
-    });
-    expect(still.reference).toEqual({
-      data: shot.frames[1],
-      mediaType: "image/jpeg",
-    });
-    expect(buildShortVideoAiMotionPrompt("Zoom").reference).toBeUndefined();
+    expect(
+      buildShortVideoAiMotionPrompt("Zoom", null, { direction: "Pan" })
+        .promptCacheKey,
+    ).not.toBe(first.promptCacheKey);
   });
 });
 

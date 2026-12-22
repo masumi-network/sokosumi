@@ -9,7 +9,6 @@ import { readDirection, referenceTimings } from "./direction";
 export type ReferenceRow = Pick<
   CmoVideoFormat,
   | "id"
-  | "sourceUrl"
   | "status"
   | "enabled"
   | "kinds"
@@ -171,8 +170,6 @@ function scoreReference(row: ReferenceRow, input: ReferenceBrief) {
   return {
     id: row.id,
     kinds: tags,
-    sourceUrl: row.sourceUrl,
-    rawCard: row.card,
     needsPresenter: row.needsPresenter,
     closing,
     ...edit,

@@ -2,7 +2,6 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { generateText, Output } from "ai";
 import puppeteer from "puppeteer-core";
-import sharp from "sharp";
 import { expect, it, vi } from "vitest";
 import { installEvalOutboundGuard } from "@/lib/evals/outbound-guard";
 import { runFfmpeg } from "@/lib/ffmpeg";
@@ -21,15 +20,8 @@ import { runShortVideoPieceHarness } from "@/services/cmo-short-video-harness.se
 import { storySchema } from "./adapt";
 import { chooseReferences } from "./choose";
 import { directReference } from "./direct";
-import { loadReferenceMaterial } from "./material";
 import { aspectRatioOf, probeVideo } from "./probe";
 import { rankReferences } from "./selection";
-
-const download = vi.hoisted(() => vi.fn());
-vi.mock("./source", async (original) => ({
-  ...(await original<typeof import("./source")>()),
-  downloadReferenceVideo: download,
-}));
 
 const planTest = it.runIf(
   process.env.CMO_REFERENCE_PLAN_DIR &&
@@ -55,7 +47,6 @@ planTest(
       id,
       enabled: true,
       status: "READY" as const,
-      sourceUrl: "https://x.com/fixture/status/" + id,
       aspectRatio: "9:16",
       needsPresenter: false,
       kinds: ["product_demo"],
@@ -162,8 +153,6 @@ planTest(
         ],
         { cwd: out, timeoutMs: 90000 },
       );
-    const mp4 = await readFile(file);
-    download.mockResolvedValue(mp4);
     const { cutTimes, durationSec, width, height } = await probeVideo(
       file,
       out,
@@ -206,7 +195,6 @@ planTest(
       sound: "Silent",
       beats,
     };
-    const sourceUrl = "https://x.com/fixture/status/1";
     const [selected] = rankReferences(
       [
         {
@@ -216,7 +204,6 @@ planTest(
           status: "READY",
           aspectRatio: aspectRatioOf(width, height),
           kinds: ["product_demo"],
-          sourceUrl,
           card,
           cutTimes,
           durationSec,
@@ -241,15 +228,7 @@ planTest(
       },
     );
     expect(selected).toBeDefined();
-    const material = await loadReferenceMaterial({
-      sourceUrl,
-      card,
-      cutTimes,
-      durationSec,
-      sampleCutTimes: selected!.sampleCutTimes,
-      signal: AbortSignal.timeout(60000),
-    });
-    const reference = directReference(selected!, material, false);
+    const reference = directReference(selected!, false);
     if (story)
       expect(reference.adaptation?.sourceDurationSec).toBe(durationSec);
     const browser = await puppeteer.launch({
@@ -333,7 +312,8 @@ planTest(
           throw new Error("No paid images in this lab");
         },
         async reviewFinalVideo(review) {
-          expect(review.reference?.mp4).toBe(mp4);
+          expect(review.reference?.guide).toBe(reference.guide);
+          expect(review.reference).not.toHaveProperty("mp4");
           await writeFile(join(out, "candidate.mp4"), review.mp4);
           await runFfmpeg(
             [
@@ -357,18 +337,9 @@ planTest(
                 content: [
                   {
                     type: "text",
-                    text: "Compare the reference frames with a contact sheet of a silent edit, one image per second. Judge centred framing, clear product, colour contrast, safe typography, fresh wording, clean transitions, and changes of shot. Different product and words are wanted. Report severe visual defects in the candidate only as p0, minor issues as warn. Do not infer motion or sound beyond the sampled frames.",
+                    text: "Compare the text-only shot plan with a contact sheet of a silent edit, one image per second. Judge centred framing, clear product, colour contrast, safe typography, fresh wording, clean transitions, and changes of shot. Different product and words are wanted. Report severe visual defects in the candidate only as p0, minor issues as warn. Do not infer motion or sound beyond the sampled frames.",
                   },
-                  ...(await Promise.all(
-                    reference.shots.map(async (s) => ({
-                      type: "file" as const,
-                      mediaType: "image/jpeg",
-                      data: await sharp(s.frames[1] ?? s.frames[0]!)
-                        .resize(240)
-                        .jpeg()
-                        .toBuffer(),
-                    })),
-                  )),
+                  { type: "text", text: reference.guide },
                   { type: "text", text: "Candidate follows." },
                   {
                     type: "file",
@@ -388,6 +359,7 @@ planTest(
         JSON.stringify(result.manifest, null, 2),
       );
       const actual = await probeVideo("edit.mp4", out);
+      expect(actual.width * 16).toBe(actual.height * 9);
       for (const cut of reference.cutTimes)
         expect(
           actual.cutTimes.some((time) => Math.abs(time - cut) < 0.08),

@@ -33,14 +33,10 @@ function sampleFrames(ref: RemakeProbe) {
   return [...frames].sort((a, b) => a - b);
 }
 
-export async function previewSheet(
-  file: string,
-  ref: RemakeProbe & { width: number; height: number },
-) {
+export async function finalPreview(file: string, ref: RemakeProbe) {
   const frames = sampleFrames(ref);
   const cols = Math.min(frames.length, 4);
   const rows = Math.ceil(frames.length / cols);
-  const [w, h] = ref.width >= ref.height ? [320, 200] : [180, 320];
   const { stdout } = await promisify(execFile)(
     "ffmpeg",
     [
@@ -58,8 +54,7 @@ export async function previewSheet(
       [
         `fps=${ref.fps}`,
         `select='${frames.map((frame) => `eq(n,${frame})`).join("+")}'`,
-        `scale=${w}:${h}:force_original_aspect_ratio=decrease`,
-        `pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2`,
+        "scale=180:320",
         `tile=${cols}x${rows}:nb_frames=${frames.length}:padding=2`,
       ].join(","),
       "-frames:v",
@@ -95,8 +90,10 @@ class VideoPreview {
 export async function readRemakeFile(
   input: Parameters<typeof readWorkspaceFile>[0],
 ) {
-  if (!/^(reference|final)\.preview\.jpg$/.test(basename(input.path)))
-    return readWorkspaceFile(input);
+  const name = basename(input.path);
+  if (/^reference\.preview\.jpg$|\.mp4$/i.test(name))
+    throw new Error("Read the shot cues in reference.json instead.");
+  if (name !== "final.preview.jpg") return readWorkspaceFile(input);
   const path = workspacePath(input.path);
   if ((await realpath(path)) !== path) throw new Error("Invalid preview path");
   const file = await open(path, "r");

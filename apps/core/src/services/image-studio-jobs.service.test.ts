@@ -14,6 +14,7 @@ import {
 import { resolveShortVideoReference } from "@/lib/cmo-video-format/resolve";
 import prisma from "@/lib/db/prisma";
 import * as blobStore from "@/lib/image-studio/blob-store";
+import { loadHarnessBrandVideos } from "@/services/cmo-short-video-audio.service";
 import { pickShortVideoClosing } from "@/services/cmo-short-video-harness.service";
 import { resolveUgcFormatForPiece } from "@/services/cmo-ugc-formats.service";
 import { publishStudioAssetToFiles } from "@/services/image-studio-drive.service";
@@ -1009,6 +1010,7 @@ describe("image studio job submission", () => {
       await Promise.all(waitUntilMock.mock.calls.map(([work]) => work));
       expect(runShortVideoHarnessMock).toHaveBeenCalledWith(
         expect.objectContaining({
+          referenceShortVideos: false,
           deadlineMs: startedAtMs + 200_000,
           languageCode: "de",
           recentPieces: ["Alte Bücher"],
@@ -1032,6 +1034,43 @@ describe("image studio job submission", () => {
       });
     });
 
+    it.each([false, true])(
+      "only waits for brand footage before Brand Cast when using reference edits (%s)",
+      async (enabled) => {
+        jobCreateMock.mockImplementation(({ data }) =>
+          jobRow({ ...data, id: "video-1" }),
+        );
+        const order: string[] = [];
+        vi.mocked(loadHarnessBrandVideos).mockImplementationOnce(async () => {
+          await Promise.resolve();
+          order.push("footage");
+          return {};
+        });
+        ensureBrandCastMock.mockImplementationOnce(async () => {
+          order.push("cast");
+          return [];
+        });
+        runShortVideoHarnessMock.mockRejectedValueOnce(
+          new Error("stop after preparation"),
+        );
+        expectCoreLog("warn", "Short video harness job failed", 1);
+        await createShortVideoHarnessJob({
+          ...videoInput,
+          brand: { businessName: "Acme Books" },
+          ...(enabled
+            ? { direction: { talking: true, music: true, broll: true } }
+            : {}),
+        });
+        await Promise.all(waitUntilMock.mock.calls.map(([work]) => work));
+        expect(order).toEqual(
+          enabled ? ["footage", "cast"] : ["cast", "footage"],
+        );
+        expect(runShortVideoHarnessMock).toHaveBeenCalledWith(
+          expect.objectContaining({ referenceShortVideos: enabled }),
+        );
+      },
+    );
+
     it("picks one matching reference before any presenter and honours owner opt-outs", async () => {
       const reference = {
         id: "library",
@@ -1039,7 +1078,6 @@ describe("image studio job submission", () => {
         needsPresenter: false,
         productDemo: false,
         guide: "Colour change",
-        mp4: Buffer.from("source film"),
         shots: [],
         cutTimes: [4, 8],
       };
@@ -1083,6 +1121,7 @@ describe("image studio job submission", () => {
       expect(resolveUgcFormatForPiece).not.toHaveBeenCalled();
       expect(runShortVideoHarnessMock).toHaveBeenCalledWith(
         expect.objectContaining({
+          referenceShortVideos: true,
           reference,
           closing: "footage",
           brandCharacter: null,

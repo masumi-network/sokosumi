@@ -96,6 +96,10 @@ import { cmoV43 } from "./cmo-v43.js";
 import { cmoV44 } from "./cmo-v44.js";
 import { cmoV45 } from "./cmo-v45.js";
 import { cmoV46 } from "./cmo-v46.js";
+import {
+  CMO_VERTICAL_VIDEO_SKILL,
+  CMO_VIDEO_SHAPES_SKILL,
+} from "./cmo-video-shapes-skill.js";
 import { readsContextOnDemand } from "./context-on-demand-skills.js";
 import {
   BUILD_ON_RESULT_RULE,
@@ -263,7 +267,7 @@ export const SOKO_BOT_PRODUCT_VERSIONS: readonly SokoBotVersion[] = [
   cmoV46,
   ...CMO_MODEL_TRIALS,
 ];
-/** The Cuso version a new hire starts on; cmo-v43 to cmo-v45 wait for their rollout. */
+/** The Cuso version a new hire starts on; cmo-v43 to cmo-v46 wait for their rollout. */
 export const CMO_SOKO_BOT_VERSION_ID = cmoV42.id;
 /**
  * Every Cuso version. A Cuso stays on the version he was hired on until he is
@@ -325,6 +329,8 @@ export function getSokoBotSkillForVersion(
       Pick<SokoBotVersion, "leanCloseoutAndGrounding" | "outcomeMeasurement">
     >,
 ): SokoBotSkill {
+  if (version.referenceShortVideos && id === CMO_VIDEO_SHAPES_SKILL)
+    return CMO_VERTICAL_VIDEO_SKILL;
   const skill = getSokoBotSkill(id);
   if (id === "cmo-measurement" && version.outcomeMeasurement)
     return outcomeMeasurement(skill);

@@ -4,10 +4,12 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
+import { shotCues } from "../lib/cmo-video-format/placement";
 import {
   PREVIEW_GRID,
   parseRemakeCuts,
   REFERENCE_INPUT,
+  REMAKE_SIZE,
   type RemakeProbe,
   remakeProbeArgs,
 } from "../lib/cmo-video-format/remake-cuts";
@@ -17,53 +19,8 @@ import {
   parseXStatusLink,
 } from "../lib/cmo-video-format/source";
 
-import { previewSheet } from "./remake-preview";
-
 const run = promisify(execFile);
 const seconds = 120;
-
-// Summarize where the most change occurred. The grid itself stays in memory.
-function shotCues(probe: RemakeProbe, pixels: Buffer) {
-  const area = PREVIEW_GRID ** 2;
-  if (pixels.length !== probe.totalFrames * area)
-    throw new Error("Incomplete visual analysis.");
-  return [0, ...probe.cutFrames].map((frame, i) => {
-    const end = probe.cutFrames[i] ?? probe.totalFrames;
-    let total = 0;
-    let change = 0;
-    let x = 0;
-    let y = 0;
-    let peak = 0;
-    let peakAt = frame;
-    for (let n = frame; n < end; n++) {
-      let motion = 0;
-      for (let j = 0; j < area; j++) {
-        const pos = n * area + j;
-        total += pixels[pos]!;
-        if (n === frame) continue;
-        const delta = Math.abs(pixels[pos]! - pixels[pos - area]!);
-        x += delta * ((j % PREVIEW_GRID) + 0.5);
-        y += delta * (Math.floor(j / PREVIEW_GRID) + 0.5);
-        motion += delta;
-      }
-      change += motion;
-      if (motion > peak) {
-        peak = motion;
-        peakAt = n;
-      }
-    }
-    const mean = total / area / (end - frame);
-    const center = (sum: number) =>
-      Math.round((100 * sum) / (change * PREVIEW_GRID));
-    return {
-      frame,
-      light: mean > 170 ? "bright" : mean < 85 ? "dark" : "mid",
-      ...(peak > area
-        ? { peakAt, changeCenterPercent: [center(x), center(y)] }
-        : {}),
-    } as const;
-  });
-}
 
 async function inspect(file: string, sha256: string) {
   const { stdout } = await run(
@@ -106,17 +63,11 @@ async function inspect(file: string, sha256: string) {
     throw new Error(
       "More than 120 shots. Choose a shorter reference or a single section.",
     );
-  const width = ratio >= 1 ? 1280 : Math.round(640 * ratio) * 2;
-  const height = ratio >= 1 ? Math.round(640 / ratio) * 2 : 1280;
-  const preview = await previewSheet(file, { ...probe, width, height });
   return {
     ...probe,
-    width,
-    height,
+    ...REMAKE_SIZE,
     sha256,
     visuals: shotCues(probe, pixels),
-    previewFrames: preview.frames,
-    sheet: preview.bytes,
   };
 }
 

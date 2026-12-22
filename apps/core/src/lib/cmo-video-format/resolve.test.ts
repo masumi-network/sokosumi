@@ -3,15 +3,15 @@ import { CreativeBudgetLedger } from "@/services/cmo-creative-harness.service";
 import { resolveShortVideoReference } from "./resolve";
 import type { ReferenceRow } from "./selection";
 
-const { lookup, load, choose } = vi.hoisted(() => ({
+const { lookup, download, choose } = vi.hoisted(() => ({
   lookup: vi.fn(),
-  load: vi.fn(),
+  download: vi.fn(),
   choose: vi.fn(),
 }));
 vi.mock("@/lib/db/prisma", () => ({
   default: { cmoVideoFormat: { findMany: lookup } },
 }));
-vi.mock("./material", () => ({ loadReferenceMaterial: load }));
+vi.mock("./source", () => ({ downloadReferenceVideo: download }));
 vi.mock("@/lib/soko-bot/model-policy", () => ({
   sokoBotModelRequest: () => ({ model: "model" }),
 }));
@@ -19,11 +19,6 @@ vi.mock("ai", async (original) => ({
   ...(await original<typeof import("ai")>()),
   generateText: choose,
 }));
-vi.mock("@/lib/evlog", async (original) => ({
-  ...(await original<typeof import("@/lib/evlog")>()),
-  emitCoreWarning: vi.fn(),
-}));
-
 function sample(id: string): ReferenceRow {
   const beats = ["hook", "reveal", "logo"].map((kind, i) => ({
     kind,
@@ -31,11 +26,10 @@ function sample(id: string): ReferenceRow {
     durationSec: i === 2 ? 3 : 4,
     picture: "Colour on black",
     motion: "rack focus",
-    text: "",
+    text: "New text in upper third",
   }));
   return {
     id,
-    sourceUrl: "https://x.com/clip/status/" + id,
     status: "READY",
     enabled: true,
     needsPresenter: false,
@@ -46,6 +40,9 @@ function sample(id: string): ReferenceRow {
     card: {
       name: "Story",
       summary: "Studio",
+      examples: { objectId: "legacy-private-media" },
+      frames: ["foreign-image"],
+      clip: "foreign-shot",
       durationSec: 11,
       constants: ["Centred"],
       palette: "Blue",
@@ -90,27 +87,33 @@ function resolveWith(ledger: CreativeBudgetLedger) {
     signal: AbortSignal.timeout(30000),
   });
 }
-it("filters disabled references before ranking, tries a second verified source and carries the same camera and cue times into production", async () => {
+it("uses text from enabled cards without fetching or passing legacy media", async () => {
   lookup.mockResolvedValueOnce([
     sample("1"),
     { ...sample("2"), enabled: false },
     sample("3"),
   ]);
   choose.mockResolvedValueOnce({
-    output: { indices: [1, 0] },
+    output: { indices: [1] },
     providerMetadata: { gateway: { cost: 0.01 } },
-  });
-  load.mockRejectedValueOnce(new Error("Removed post")).mockResolvedValueOnce({
-    mp4: Buffer.from("source"),
-    frames: [1, 2, 3].map((n) => [Buffer.from([n])]),
-    clips: [],
   });
   const ledger = new CreativeBudgetLedger(2.2);
   const choice = await resolveWith(ledger);
   expect(ledger.settledUsd()).toBe(0.01);
-  expect(load.mock.calls.map(([r]) => r.sourceUrl)).toEqual([
-    "https://x.com/clip/status/3",
-    "https://x.com/clip/status/1",
+  expect(lookup.mock.lastCall?.[0].select).not.toHaveProperty("sourceUrl");
+  expect(download).not.toHaveBeenCalled();
+  const request = choose.mock.lastCall?.[0];
+  expect(request).not.toHaveProperty("messages");
+  expect(request.prompt).toContain("New text in upper third");
+  expect(JSON.stringify([request, choice])).not.toMatch(
+    /foreign-image|foreign-shot|legacy-private-media|x\.com/,
+  );
+  expect(choice?.reference.id).toBe("3");
+  expect(choice?.reference).not.toHaveProperty("mp4");
+  expect(choice?.reference.shots).toEqual([
+    { direction: expect.any(String) },
+    { direction: expect.stringContaining("New text in upper third") },
+    { direction: expect.any(String) },
   ]);
   expect(choice?.reference.guide).toContain(
     "A texture resolves into an object",
@@ -128,12 +131,11 @@ it.each([1, 2])(
       output: { indices: [] },
       providerMetadata: { gateway: { cost: 0.01 } },
     });
-    load.mockClear();
     expect(await resolveWith(new CreativeBudgetLedger(2.2))).toBeNull();
-    expect(load).not.toHaveBeenCalled();
+    expect(download).not.toHaveBeenCalled();
   },
 );
-it("queries beyond portrait shorts, verifies original times and directs a retimed vertical video", async () => {
+it("directs a retimed vertical video from the measured timeline of a landscape edit", async () => {
   const row = sample("long");
   const original = {
     ...row,
@@ -150,7 +152,7 @@ it("queries beyond portrait shorts, verifies original times and directs a retime
       startSec,
       durationSec: (starts[i + 1] ?? 40) - startSec,
       picture: "n" + i,
-      text: "",
+      text: "New text in upper third",
       motion: "moves",
     })),
   };
@@ -166,21 +168,12 @@ it("queries beyond portrait shorts, verifies original times and directs a retime
     output: { indices: [0] },
     providerMetadata: { gateway: { cost: 0.01 } },
   });
-  load.mockResolvedValueOnce({
-    mp4: Buffer.from("source"),
-    frames: Array.from({ length: 5 }, () => [Buffer.from("source")]),
-    clips: [],
-  });
   const choice = await resolveWith(new CreativeBudgetLedger(2.2));
   expect(lookup.mock.lastCall?.[0].where).toMatchObject({
     durationSec: { gt: 0, lte: 60 },
     aspectRatio: { not: null },
   });
-  expect(load.mock.lastCall?.[0]).toMatchObject({
-    durationSec: 40,
-    cutTimes: original.cutTimes,
-  });
-  expect(load.mock.lastCall?.[0].sampleCutTimes).toHaveLength(4);
+  expect(download).not.toHaveBeenCalled();
   expect(choice?.reference.adaptation).toEqual({
     sourceDurationSec: 40,
     sourceShotCount: 7,

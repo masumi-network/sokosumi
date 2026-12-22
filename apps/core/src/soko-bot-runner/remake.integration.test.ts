@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -7,7 +7,7 @@ import { expect, it } from "vitest";
 import { videoRemake } from "./remake";
 
 it.runIf(process.env.FFMPEG_PATH)(
-  "uses an uploaded clip to guide a new wide edit without sharing any frames or audio",
+  "uses only text cues from a wide clip to guide a portrait edit",
   async () => {
     const dir = await mkdtemp(join(tmpdir(), "cuso-test-"));
     try {
@@ -32,8 +32,8 @@ it.runIf(process.env.FFMPEG_PATH)(
       const folder = join(dir, "draft");
       const result = await videoRemake(["plan", source, folder]);
       expect(result).toMatchObject({
-        width: 1280,
-        height: 720,
+        width: 720,
+        height: 1280,
         shots: 2,
         totalFrames: 30,
         cutFrames: [15],
@@ -45,9 +45,10 @@ it.runIf(process.env.FFMPEG_PATH)(
         { frame: 0, light: "bright" },
         { frame: 15, light: "dark" },
       ]);
-      expect(reference.previewFrames).toEqual([7, 22]);
-      const sheet = await readFile(join(folder, "reference.preview.jpg"));
-      expect(sheet.subarray(0, 2)).toEqual(Buffer.from([255, 216]));
+      expect((await readdir(folder)).sort()).toEqual([
+        "edit.json",
+        "reference.json",
+      ]);
       const plan = join(folder, "edit.json");
       const edit = JSON.parse(await readFile(plan, "utf8"));
       await make(join(folder, "own.mp4"), ["black", "white"]);
@@ -61,14 +62,14 @@ it.runIf(process.env.FFMPEG_PATH)(
       expect(await videoRemake(["render", folder])).toMatchObject({
         shots: 2,
         frames: 30,
+        previewFrames: [7, 22],
         review: [
           { shot: 1, reason: "light" },
           { shot: 2, reason: "light" },
         ],
       });
-      expect(await readFile(join(folder, "final.preview.jpg"))).not.toEqual(
-        sheet,
-      );
+      const sheet = await readFile(join(folder, "final.preview.jpg"));
+      expect(sheet.subarray(0, 2)).toEqual(Buffer.from([255, 216]));
       await expect(videoRemake(["plan", source, folder])).rejects.toThrow();
       expect(JSON.parse(await readFile(plan, "utf8"))).toEqual(edit);
     } finally {

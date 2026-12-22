@@ -294,7 +294,7 @@ describe("version integrity", () => {
       ["cmo-v43", "deepseek/deepseek-v4.1-flash"],
       ["cmo-v44", "deepseek/deepseek-v4.1-flash"],
       ["cmo-v45", "openai/gpt-6.2-sol"],
-      ["cmo-v46", "deepseek/deepseek-v4.1-flash"],
+      ["cmo-v46", "openai/gpt-6.2-sol"],
     ]);
 
     const v36 = getSokoBotVersion("v36");

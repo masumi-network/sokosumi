@@ -66,6 +66,7 @@ import {
   type CreativeRenderer,
   CreativeRendererUnavailable,
 } from "@/lib/image-studio/creative-harness-renderer";
+import * as gateway from "@/lib/image-studio/video-gateway-fallback";
 import { VoiceoverRefusedError } from "@/lib/soko-bot/voiceover";
 import { planHeyGenClips } from "./cmo-short-video-audio.service";
 import {
@@ -164,11 +165,23 @@ describe("cmo-short-video-harness.service", () => {
   });
 
   it.each([
-    { maxUsd: 1.065, guided: true, holdUsd: 1 },
-    { maxUsd: 1.064, guided: false, holdUsd: 0.32 },
+    { referenceShortVideos: true, maxUsd: 1.065, holdUsd: 1, fallback: true },
+    {
+      referenceShortVideos: true,
+      maxUsd: 1.064,
+      holdUsd: 0.32,
+      fallback: false,
+    },
+    { referenceShortVideos: false, maxUsd: 2.2, holdUsd: 0.32, fallback: true },
+    {
+      referenceShortVideos: false,
+      maxUsd: 0.361,
+      holdUsd: 0.32,
+      fallback: true,
+    },
   ])(
-    "reserves review costs, then prewarms the matching reference once at $maxUsd USD",
-    async ({ maxUsd, guided, holdUsd }) => {
+    "keeps the B-roll reserve and fallback versioned at $maxUsd USD with reference editor $referenceShortVideos",
+    async ({ referenceShortVideos, maxUsd, holdUsd, fallback }) => {
       const { input, draft } = await shortVideoFixture();
       draft.beats[0] = {
         kind: "ai_video_clip",
@@ -176,16 +189,18 @@ describe("cmo-short-video-harness.service", () => {
         durationSec: 4,
       };
       const shots = ["Overhead push", "Screen", "End card"].map(
-        (direction) => ({
-          direction,
-          frames: [],
-          clip: Buffer.from(direction),
-        }),
+        (direction) => ({ direction }),
       );
-      const generateAiVideoClip = vi.fn().mockResolvedValue({
-        mp4: Buffer.from("new footage"),
-        costUsd: 0.3,
-        modelId: "test",
+      const generate = vi
+        .spyOn(gateway, "generateGatewayVideoClip")
+        .mockResolvedValue({
+          bytes: Buffer.from("new footage"),
+          mediaType: "video/mp4",
+          costUsd: 0.3,
+          modelId: gateway.GATEWAY_VIDEO_FALLBACK_MODEL_ID,
+        });
+      onTestFinished(() => {
+        generate.mockRestore();
       });
       agentGenerateMock.mockImplementationOnce(async ({ tools }) => {
         const { draft_video_script, render_short_video, inspect_visual } =
@@ -196,39 +211,94 @@ describe("cmo-short-video-harness.service", () => {
             review: "Check timing.",
           });
           expect(result.error).toBeUndefined();
-          await inspect_visual.execute({ render: `cut-${cut}.mp4` });
+          await inspect_visual.execute({ render: "cut-" + cut + ".mp4" });
         }
       });
       const result = await runShortVideoPieceHarness({
         ...input,
         maxUsd,
-        reference: {
-          id: "ref1",
-          durationSec: 12,
-          cutTimes: [4, 8],
-          needsPresenter: false,
-          productDemo: false,
-          guide: "",
-          mp4: Buffer.from("original"),
-          shots,
-        },
-        generateAiVideoClip,
+        referenceShortVideos,
+        reference: referenceShortVideos
+          ? {
+              id: "ref1",
+              durationSec: 12,
+              cutTimes: [4, 8],
+              needsPresenter: false,
+              productDemo: false,
+              guide: "",
+              shots,
+            }
+          : undefined,
       });
-      expect(generateAiVideoClip).toHaveBeenCalledTimes(1);
-      const [request] = generateAiVideoClip.mock.calls[0]!;
-      expect(request.prompt).toContain("Overhead push");
-      expect(request.reference).toEqual(
-        guided ? { mediaType: "video/mp4", data: shots[0]!.clip } : undefined,
+      expect(generate).toHaveBeenCalledTimes(1);
+      const [request] = generate.mock.calls[0]!;
+      if (referenceShortVideos)
+        expect(request.prompt).toContain("Overhead push");
+      expect(request).not.toHaveProperty("reference");
+      expect(request.aspectRatio).toBe("9:16");
+      expect(request.modelId).toBe(
+        fallback ? undefined : gateway.GATEWAY_VIDEO_FALLBACK_MODEL_ID,
       );
       expect(result.manifest.charges).toContainEqual(
-        expect.objectContaining({
-          kind: guided ? "video/guided-clip" : "video/ai-video-clip",
-          holdUsd,
-        }),
+        expect.objectContaining({ kind: "video/ai-video-clip", holdUsd }),
       );
       expect(renderShortVideoBeatsMock).toHaveBeenLastCalledWith(
-        expect.objectContaining({ referenceShots: shots }),
+        expect.objectContaining({
+          referenceShots: referenceShortVideos ? shots : undefined,
+        }),
       );
+    },
+  );
+
+  it.each([false, true])(
+    "only the reference editor stops before rendering on any failed prewarm (%s)",
+    async (referenceShortVideos) => {
+      const { input, draft } = await shortVideoFixture();
+      const generateAiVideoClip = vi
+        .fn()
+        .mockRejectedValue(new Error("clip unavailable"));
+      agentGenerateMock.mockImplementationOnce(async ({ tools }) => {
+        const { draft_video_script, render_short_video, inspect_visual } =
+          tools;
+        const candidate = {
+          ...draft,
+          beats: [
+            {
+              kind: "ai_video_clip",
+              videoPrompt: "Pan over a planner",
+              durationSec: 4,
+            },
+            ...draft.beats.slice(1),
+          ],
+        };
+        expect((await draft_video_script.execute(candidate)).audit).toEqual([]);
+        const first = await render_short_video.execute({
+          review: "Try a pan.",
+        });
+        if (referenceShortVideos) {
+          expect(first.error).toContain("clip unavailable");
+          expect(renderShortVideoBeatsMock).not.toHaveBeenCalled();
+          await render_short_video.execute({
+            review: "Use the existing footage.",
+            beats: draft.beats,
+          });
+        } else {
+          expect(first.error).toBeUndefined();
+          const render = renderShortVideoBeatsMock.mock.calls[0]![0];
+          const [request] = generateAiVideoClip.mock.calls[0]!;
+          await expect(render.generateAiVideoClip(request)).rejects.toThrow(
+            "clip unavailable",
+          );
+        }
+        await inspect_visual.execute({ render: "cut-1.mp4" });
+      });
+      await runShortVideoPieceHarness({
+        ...input,
+        referenceShortVideos,
+        generateAiVideoClip,
+        maxUsd: 2.2,
+      });
+      expect(generateAiVideoClip).toHaveBeenCalledTimes(1);
     },
   );
 
@@ -264,6 +334,7 @@ describe("cmo-short-video-harness.service", () => {
     });
     await runShortVideoPieceHarness({
       ...input,
+      referenceShortVideos: true,
       maxUsd: 0.365,
       prepareAudioAndCharacter,
       generateAiVideoClip,
@@ -2607,10 +2678,8 @@ it.each([
         needsPresenter: true,
         productDemo: false,
         guide: "Start with the presenter",
-        mp4: Buffer.from("reference"),
         shots: draft.beats.map((beat) => ({
           direction: beat.kind,
-          frames: [],
         })),
       },
       talkingCharacterVideo: Buffer.from("presenter"),
@@ -2663,8 +2732,7 @@ it("rewrites a line crossing a reference cut before it orders a presenter clip",
       needsPresenter: true,
       productDemo: false,
       guide: "Open on the presenter",
-      mp4: Buffer.from("reference"),
-      shots: draft.beats.map((beat) => ({ direction: beat.kind, frames: [] })),
+      shots: draft.beats.map((beat) => ({ direction: beat.kind })),
     },
     talkingCharacterVideo: Buffer.from("presenter"),
     prepareVoiceover,
@@ -2736,7 +2804,10 @@ it.each([
         parts.filter(
           (p: { mediaType?: string }) => p.mediaType === "image/jpeg",
         ),
-      ).toHaveLength(4);
+      ).toHaveLength(1);
+      expect(JSON.stringify(parts)).not.toContain(
+        JSON.stringify(shots[0]!.frames[0]),
+      );
       const { draft_video_script, render_short_video, inspect_visual } =
         cfg.tools;
       const repeated = await draft_video_script.execute({
@@ -2776,6 +2847,7 @@ it.each([
     });
     const result = await runShortVideoPieceHarness({
       ...input,
+      referenceShortVideos: true,
       reference,
       brand: {
         businessName: "Local",
@@ -2812,7 +2884,6 @@ it.each([
       3.5, 4.5, 3,
     ]);
     expect(reviewFinalVideo.mock.calls[0]?.[0].reference).toEqual({
-      mp4: reference.mp4,
       guide: reference.guide,
       ...(adapted ? { adaptation, cutTimes: [3.5, 8], durationSec: 11 } : {}),
     });

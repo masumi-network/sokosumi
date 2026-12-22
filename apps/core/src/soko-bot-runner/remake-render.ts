@@ -67,15 +67,27 @@ async function verifyEdit(file: string, input: RemakeEdit): Promise<void> {
       "v:0",
       "-show_frames",
       "-show_entries",
-      "frame=key_frame,pts_time",
+      "frame=key_frame,pts_time:stream=width,height,display_aspect_ratio",
       "-of",
       "json",
       file,
     ],
     { timeout: 120_000 },
   );
-  const { frames }: { frames: { key_frame: number; pts_time: string }[] } =
-    JSON.parse(stdout);
+  const {
+    frames,
+    streams,
+  }: {
+    frames: { key_frame: number; pts_time: string }[];
+    streams: { width: number; height: number; display_aspect_ratio: string }[];
+  } = JSON.parse(stdout);
+  const video = streams[0];
+  if (
+    video?.width !== input.width ||
+    video.height !== input.height ||
+    video.display_aspect_ratio !== "9:16"
+  )
+    throw new Error("The output must be 9:16.");
   if (frames.length !== input.totalFrames) {
     throw new Error(
       `Unexpected frame count. Expected ${input.totalFrames}, got ${frames.length}.`,
@@ -113,6 +125,8 @@ async function verifyEdit(file: string, input: RemakeEdit): Promise<void> {
 }
 
 export async function renderRemake(input: RemakeEdit): Promise<void> {
+  if (input.width * 16 !== input.height * 9)
+    throw new Error("The edit must be 9:16.");
   const dir = await mkdtemp(join(dirname(input.output), ".remake-"));
   try {
     const files: string[] = [];
@@ -214,7 +228,7 @@ export async function renderRemake(input: RemakeEdit): Promise<void> {
     ]);
     if ((await stat(result)).size > SOKO_BOT_WORKSPACE_UPLOAD_MAX_BYTES)
       throw new Error(
-        "The edit exceeds the 50 MB upload limit. Use a shorter section or reduce the resolution of the edit.",
+        "The edit exceeds the 50 MB upload limit. Use a shorter section.",
       );
     await verifyEdit(result, input);
     await rename(result, input.output);
