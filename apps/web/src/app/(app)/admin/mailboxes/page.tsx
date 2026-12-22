@@ -3,19 +3,21 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 
 import { ConnectInboxForm } from "@/components/admin/mailboxes/connect-inbox-form";
+import { ConnectedMailboxes } from "@/components/admin/mailboxes/connected-mailboxes";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { adminMailboxService } from "@/lib/services/admin-mailbox.service";
 
 export const metadata: Metadata = {
-  title: "Connect inbox",
-  description: "Connect a Resend inbox to an organization as a mailbox",
+  title: "Mailboxes",
+  description: "Connect and disconnect the mailboxes of organizations",
 };
 
 export default async function AdminMailboxesPage() {
-  const [t, result] = await Promise.all([
+  const [t, inboxes, connected] = await Promise.all([
     getTranslations("App.Admin.Mailboxes"),
     adminMailboxService.inboxes(),
+    adminMailboxService.connected(),
   ]);
 
   return (
@@ -35,18 +37,42 @@ export default async function AdminMailboxesPage() {
         </div>
 
         <Card>
+          <CardHeader>
+            <h2 className="font-semibold">{t("connectTitle")}</h2>
+          </CardHeader>
           <CardContent>
-            {result.status !== "found" ? (
+            {inboxes.status !== "found" ? (
               <p className="text-muted-foreground text-sm">
-                {t(result.status)}
+                {t(inboxes.status)}
               </p>
-            ) : result.inboxes.length === 0 ? (
+            ) : inboxes.value.length === 0 ? (
               <p className="text-muted-foreground text-sm">{t("empty")}</p>
             ) : (
-              <ConnectInboxForm inboxes={result.inboxes} />
+              <ConnectInboxForm inboxes={inboxes.value} />
             )}
           </CardContent>
         </Card>
+
+        {connected.status === "off" ? null : (
+          <Card>
+            <CardHeader>
+              <h2 className="font-semibold">{t("Connected.heading")}</h2>
+            </CardHeader>
+            <CardContent>
+              {connected.status === "unavailable" ? (
+                <p className="text-muted-foreground text-sm">
+                  {t("Connected.unavailable")}
+                </p>
+              ) : connected.value.length === 0 ? (
+                <p className="text-muted-foreground text-sm">
+                  {t("Connected.empty")}
+                </p>
+              ) : (
+                <ConnectedMailboxes mailboxes={connected.value} />
+              )}
+            </CardContent>
+          </Card>
+        )}
       </div>
     </div>
   );

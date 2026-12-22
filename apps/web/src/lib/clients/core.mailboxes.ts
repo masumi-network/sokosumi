@@ -4,11 +4,13 @@ import {
   checkAdminMailbox as coreCheckAdminMailbox,
   connectAdminMailbox as coreConnectAdminMailbox,
   deleteMailboxesByIdMembersByUserId as coreDeleteMailboxesByIdMembersByUserId,
+  disconnectAdminMailbox as coreDisconnectAdminMailbox,
   getMailboxes as coreGetMailboxes,
   getMailboxesAvailability as coreGetMailboxesAvailability,
   getMailboxesByIdMembers as coreGetMailboxesByIdMembers,
   getMailboxesByIdThreads as coreGetMailboxesByIdThreads,
   getMailboxesByIdThreadsByThreadId as coreGetMailboxesByIdThreadsByThreadId,
+  listAdminMailboxes as coreListAdminMailboxes,
   listAdminMailboxInboxes as coreListAdminMailboxInboxes,
   patchMailboxesById as corePatchMailboxesById,
   putMailboxesByIdMembersByUserId as corePutMailboxesByIdMembersByUserId,
@@ -39,6 +41,26 @@ export function createMailboxesClient(getClient: GetCoreClient) {
         (client) =>
           coreConnectAdminMailbox({ client, body, cache: "no-store" }),
         "Failed to connect the inbox",
+      );
+    },
+    listAdminMailboxes() {
+      return executeCoreOperation(
+        getClient,
+        (client) => coreListAdminMailboxes({ client, cache: "no-store" }),
+        "Failed to list Mailboxes",
+      );
+    },
+    disconnectAdminMailbox(id: string, reason: string) {
+      return executeCoreOperation(
+        getClient,
+        (client) =>
+          coreDisconnectAdminMailbox({
+            client,
+            path: { id },
+            body: { reason },
+            cache: "no-store",
+          }),
+        "Failed to disconnect the Mailbox",
       );
     },
     getMailboxesAvailability() {

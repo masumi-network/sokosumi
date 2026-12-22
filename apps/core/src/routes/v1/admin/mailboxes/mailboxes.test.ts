@@ -19,6 +19,8 @@ const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   plan: vi.fn(),
   register: vi.fn(),
+  connected: vi.fn(),
+  disconnect: vi.fn(),
 }));
 
 vi.mock("@/middleware/auth", async (importOriginal) => ({
@@ -46,6 +48,11 @@ vi.mock("@/services/mailbox-register.service", async (importOriginal) => ({
   listConnectableInboxes: mocks.list,
   planMailboxRegistration: mocks.plan,
   registerMailbox: mocks.register,
+}));
+
+vi.mock("@/services/mailbox-disconnect.service", () => ({
+  listConnectedMailboxes: mocks.connected,
+  disconnectMailbox: mocks.disconnect,
 }));
 
 const MAILBOX_ID = "0193a5b0-0000-7000-8000-000000000002";
@@ -124,13 +131,21 @@ async function statuses() {
     await post("/", { ...BODY, confirmation: "x" }),
     await post("/check", {}),
     await post("/", {}),
+    await app.request("/"),
+    await post(`/${MAILBOX_ID}/disconnect`, { reason: "Pilot over" }),
+    await post("/not-an-id/disconnect", {}),
   ];
   return responses.map(({ status }) => status);
 }
-const everyRoute = (status: number) => Array(5).fill(status);
+const everyRoute = (status: number) => Array(8).fill(status);
 
 function expectNothingRan() {
-  for (const mock of [mocks.list, mocks.plan, mocks.register])
+  for (const mock of Object.values({
+    ...mocks,
+    env: vi.fn(),
+    auth: vi.fn(),
+    sessionFindFirst: vi.fn(),
+  }))
     expect(mock).not.toHaveBeenCalled();
 }
 
@@ -313,6 +328,31 @@ describe("admin Mailbox routes", () => {
   ])("refuses %s", async (_case, fields) => {
     expect((await post("/", { ...BODY, ...fields })).status).toBe(422);
     expectNothingRan();
+  });
+
+  it.each([
+    ["no reason", {}],
+    ["a blank reason", { reason: "  " }],
+    ["an unknown field", { reason: "Over", deleteInbox: true }],
+  ])("disconnects nothing with %s", async (_case, body) => {
+    const response = await post(`/${MAILBOX_ID}/disconnect`, body);
+    expect(response.status).toBe(422);
+    expect(mocks.disconnect).not.toHaveBeenCalled();
+  });
+
+  it("disconnects as the admin, whom the write checks again", async () => {
+    const response = await post(`/${MAILBOX_ID}/disconnect`, {
+      reason: " Pilot over ",
+    });
+    expect(response.status).toBe(204);
+    expect(mocks.disconnect).toHaveBeenCalledWith(
+      {
+        mailboxId: MAILBOX_ID,
+        reason: "Pilot over",
+        operatorUserId: "admin-1",
+      },
+      expect.any(Function),
+    );
   });
 
   it("connects what was checked and checks the admin again in the write", async () => {

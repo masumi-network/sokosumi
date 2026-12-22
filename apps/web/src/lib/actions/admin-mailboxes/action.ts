@@ -58,3 +58,18 @@ export const connectAdminMailboxAction = withSession<
     return toActionResult(err(toActionError(error)));
   }
 });
+
+export const disconnectAdminMailboxAction = withSession<
+  AuthenticatedRequest & { id: string; reason: string },
+  ActionResultDto<null, ActionError>
+>(async ({ session, id, reason }) => {
+  try {
+    assertAdminSession(session);
+    await adminMailboxService.disconnect(id, reason);
+    // The page reads both lists again: the inbox may be connected anew.
+    refresh();
+    return toActionResult(ok(null));
+  } catch (error) {
+    return toActionResult(err(toActionError(error)));
+  }
+});

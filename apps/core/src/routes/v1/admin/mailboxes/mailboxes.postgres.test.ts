@@ -109,6 +109,17 @@ describe.skipIf(!enabled)("connecting an inbox", () => {
   let workspaceId: string;
 
   function post(credential: Credential, path: string, fields: object = {}) {
+    return send(credential, path, {
+      inboxId: INBOX_ID,
+      organizationId,
+      memberUserId: credentials.userId,
+      memberAccess: "read",
+      reason: "Pilot",
+      historyAuthorized: "Owner agreed",
+      ...fields,
+    });
+  }
+  function send(credential: Credential, path: string, body: object) {
     return app.request(`${ORIGIN}/v1/admin/mailboxes${path}`, {
       method: "POST",
       headers: {
@@ -118,15 +129,7 @@ describe.skipIf(!enabled)("connecting an inbox", () => {
           ? { cookie: credential.cookie }
           : { authorization: `Bearer ${credential.bearer}` }),
       },
-      body: JSON.stringify({
-        inboxId: INBOX_ID,
-        organizationId,
-        memberUserId: credentials.userId,
-        memberAccess: "read",
-        reason: "Pilot",
-        historyAuthorized: "Owner agreed",
-        ...fields,
-      }),
+      body: JSON.stringify(body),
     });
   }
   async function confirm(credential: Credential): Promise<string> {
@@ -156,7 +159,10 @@ describe.skipIf(!enabled)("connecting an inbox", () => {
   });
 
   afterAll(async () => {
-    await prisma.mailbox.deleteMany({ where: { address: ADDRESS } });
+    // A disconnected row keeps the address inside a longer text.
+    await prisma.mailbox.deleteMany({
+      where: { address: { contains: ADDRESS } },
+    });
     await prisma.workspace.deleteMany({ where: { id: workspaceId } });
     await prisma.organization.deleteMany({ where: { id: organizationId } });
     await credentials?.cleanup();
@@ -327,6 +333,149 @@ describe.skipIf(!enabled)("connecting an inbox", () => {
         }),
       ).rejects.toThrow(/lock timeout/);
     });
+  });
+
+  /** Another Organization workspace whose member is the plain user. */
+  async function otherOrganization() {
+    const other = await prisma.organization.create({
+      data: {
+        name: "Other org",
+        slug: `admin-mailbox-other-${randomUUID()}`,
+        members: { create: { userId: credentials.userId, role: "member" } },
+      },
+      select: { id: true },
+    });
+    await prisma.workspace.create({ data: { organizationId: other.id } });
+    onTestFinished(async () => {
+      await prisma.workspace.deleteMany({
+        where: { organizationId: other.id },
+      });
+      await prisma.organization.deleteMany({ where: { id: other.id } });
+    });
+    return other.id;
+  }
+
+  /** A connected Mailbox, written directly. */
+  async function connected(fields: object = {}) {
+    const mailbox = await prisma.mailbox.create({
+      data: {
+        workspaceId,
+        address: ADDRESS,
+        displayName: "Sales",
+        resendInboxId: INBOX_ID,
+        state: "ACTIVE",
+        registrationReason: "Pilot",
+        members: { create: { userId: credentials.userId, access: "read" } },
+        ...fields,
+      },
+    });
+    onTestFinished(async () => {
+      await prisma.mailbox.deleteMany({
+        where: { address: { contains: ADDRESS } },
+      });
+    });
+    return mailbox.id;
+  }
+  const disconnect = (credential: Credential, id: string) =>
+    send(credential, `/${id}/disconnect`, { reason: "Pilot over" });
+
+  it("lets nobody but an admin's own session list or disconnect", async () => {
+    const id = await connected();
+    for (const [holder, credential] of Object.entries(credentials.refused)) {
+      const response = await disconnect(credential, id);
+      expect([401, 403], holder).toContain(response.status);
+    }
+    expect(await prisma.mailboxMember.count({ where: { mailboxId: id } })).toBe(
+      1,
+    );
+  });
+
+  it("disconnects nothing for an admin demoted while the write waits", async () => {
+    const id = await connected();
+    const { id: userId, cookie } = await cachedAdmin();
+    let pending: Promise<Response> | undefined;
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: userId }, data: { role: "user" } });
+      pending = Promise.resolve(disconnect({ cookie }, id));
+      // The guard still reads the committed role; the write waits for the row.
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+    });
+    expect((await pending)?.status).toBe(403);
+    expect(await rows()).toBe(1);
+  });
+
+  it("disconnects once, frees the inbox for another workspace and brings no reader back", async () => {
+    const admin = { cookie: credentials.adminCookie };
+    const id = await connected({ sharedWithEveryone: true });
+
+    const both = await Promise.all([
+      disconnect(admin, id),
+      disconnect(admin, id),
+    ]);
+    expect(both.map(({ status }) => status).toSorted()).toEqual([204, 404]);
+    const closed = await prisma.mailbox.findUniqueOrThrow({
+      where: { id },
+      include: { members: true },
+    });
+    expect(closed).toMatchObject({
+      workspaceId,
+      state: "CLOSED",
+      resendInboxId: null,
+      sharedWithEveryone: false,
+      closedAt: expect.any(Date),
+      members: [],
+    });
+    expect(closed.registrationReason).toBe(
+      `Pilot\nDisconnected from inbox ${INBOX_ID} by ${credentials.admin.id}: Pilot over`,
+    );
+
+    const organizationId = await otherOrganization();
+    const unexplained = await post(admin, "/check", {
+      organizationId,
+      historyAuthorized: undefined,
+    });
+    expect(await unexplained.json()).toMatchObject({
+      kind: "mailbox_history_reason_required",
+    });
+    const check = await post(admin, "/check", { organizationId });
+    const { data } = (await check.json()) as { data: { confirmation: string } };
+    const again = await post(admin, "", {
+      organizationId,
+      confirmation: data.confirmation,
+    });
+    expect(again.status).toBe(201);
+    const now = await prisma.mailbox.findUniqueOrThrow({
+      where: { address: ADDRESS },
+    });
+    expect(now.id).not.toBe(id);
+    expect(now.sharedWithEveryone).toBe(false);
+    expect(await prisma.mailboxMember.count({ where: { mailboxId: id } })).toBe(
+      0,
+    );
+  });
+
+  it("lists a connected Mailbox, also one whose organization is gone", async () => {
+    const id = await connected();
+    const list = async () => {
+      const response = await app.request(`${ORIGIN}/v1/admin/mailboxes`, {
+        headers: { origin: ORIGIN, cookie: credentials.adminCookie },
+      });
+      expect(response.status).toBe(200);
+      const { data } = (await response.json()) as { data: { id: string }[] };
+      return data.find((mailbox) => mailbox.id === id);
+    };
+    expect(await list()).toEqual({
+      id,
+      address: ADDRESS,
+      displayName: "Sales",
+      organizationName: "Mailbox org",
+    });
+    await prisma.mailbox.update({ where: { id }, data: { workspaceId: null } });
+    expect(await list()).toMatchObject({ id, organizationName: null });
+    expect(
+      (await disconnect({ cookie: credentials.adminCookie }, id)).status,
+    ).toBe(204);
+    expect(await list()).toBeUndefined();
   });
 
   it("refuses every credential but an admin's own session", async () => {

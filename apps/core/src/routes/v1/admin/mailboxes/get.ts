@@ -1,0 +1,28 @@
+import { createRoute } from "@hono/zod-openapi";
+
+import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
+import { ok } from "@/helpers/response";
+import type { OpenAPIHonoWithAuth } from "@/lib/hono";
+import { adminMailboxListSchema } from "@/schemas/mailbox.schema";
+import { listConnectedMailboxes } from "@/services/mailbox-disconnect.service";
+
+const route = createRoute({
+  method: "get",
+  path: "/",
+  operationId: "listAdminMailboxes",
+  tags: ["Admin"],
+  description:
+    "Connected Mailboxes of every Organization, by address. Requires an interactive admin session that is not impersonating, read live; 404 while the Mailbox gate is closed or does not cover the admin.",
+  responses: {
+    200: jsonSuccessResponse(adminMailboxListSchema, "Connected Mailboxes"),
+    401: jsonErrorResponse("Unauthorized"),
+    403: jsonErrorResponse("Forbidden"),
+    404: jsonErrorResponse("Not Found"),
+  },
+});
+
+export default function mount(app: OpenAPIHonoWithAuth) {
+  app.openapi(route, async (c) =>
+    ok(c, adminMailboxListSchema.parse(await listConnectedMailboxes())),
+  );
+}

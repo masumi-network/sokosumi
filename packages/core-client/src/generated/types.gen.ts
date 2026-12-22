@@ -2096,6 +2096,23 @@ export type AdminMailboxConnectBody = AdminMailboxCheckBody & {
     confirmation: string;
 };
 
+export type AdminMailboxList = Array<{
+    id: string;
+    address: string;
+    displayName: string;
+    /**
+     * Null once the Organization is deleted.
+     */
+    organizationName: string | null;
+}>;
+
+export type AdminMailboxDisconnectBody = {
+    /**
+     * Why the Mailbox is disconnected.
+     */
+    reason: string;
+};
+
 export type AdminMatchedChannelOption = {
     id: string;
     name: string;
@@ -30026,6 +30043,79 @@ export type CheckAdminMailboxResponses = {
 
 export type CheckAdminMailboxResponse = CheckAdminMailboxResponses[keyof CheckAdminMailboxResponses];
 
+export type ListAdminMailboxesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/admin/mailboxes';
+};
+
+export type ListAdminMailboxesErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ListAdminMailboxesError = ListAdminMailboxesErrors[keyof ListAdminMailboxesErrors];
+
+export type ListAdminMailboxesResponses = {
+    /**
+     * Connected Mailboxes
+     */
+    200: {
+        data: AdminMailboxList;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ListAdminMailboxesResponse = ListAdminMailboxesResponses[keyof ListAdminMailboxesResponses];
+
 export type ConnectAdminMailboxData = {
     body: AdminMailboxConnectBody;
     path?: never;
@@ -30128,6 +30218,104 @@ export type ConnectAdminMailboxResponses = {
 };
 
 export type ConnectAdminMailboxResponse = ConnectAdminMailboxResponses[keyof ConnectAdminMailboxResponses];
+
+export type DisconnectAdminMailboxData = {
+    body: AdminMailboxDisconnectBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/admin/mailboxes/{id}/disconnect';
+};
+
+export type DisconnectAdminMailboxErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type DisconnectAdminMailboxError = DisconnectAdminMailboxErrors[keyof DisconnectAdminMailboxErrors];
+
+export type DisconnectAdminMailboxResponses = {
+    /**
+     * Disconnected
+     */
+    204: void;
+};
+
+export type DisconnectAdminMailboxResponse = DisconnectAdminMailboxResponses[keyof DisconnectAdminMailboxResponses];
 
 export type ListAdminMatchedChannelsData = {
     body?: never;

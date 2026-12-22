@@ -6926,7 +6926,7 @@
           },
           "mailboxes": {
             "title": "Buzones",
-            "description": "Conecta un buzón de Resend a una organización como buzón compartido."
+            "description": "Conecta un buzón de Resend a una organización como buzón compartido, o desconéctalo."
           }
         }
       },
@@ -9435,8 +9435,9 @@
         }
       },
       "Mailboxes": {
-        "title": "Conectar buzón",
-        "description": "Convierte un buzón de Resend existente en el buzón compartido de una organización.",
+        "title": "Buzones",
+        "connectTitle": "Conectar buzón",
+        "description": "Conecta buzones de Resend a organizaciones como buzones compartidos, o desconéctalos.",
         "backToAdmin": "Volver al administrador",
         "off": "Los buzones están desactivados o no están activados para tu cuenta, así que no se puede conectar ninguno.",
         "unavailable": "No se pudieron cargar los buzones. Recarga la página para intentarlo de nuevo.",
@@ -9475,6 +9476,24 @@
           "submit": "Conectar buzón",
           "success": "{address} está conectado.",
           "error": "No se pudo conectar el buzón. Recarga la página para ver si sigue en la lista."
+        },
+        "Connected": {
+          "heading": "Buzones conectados",
+          "unavailable": "No se pudieron cargar los buzones conectados. Recarga la página para intentarlo de nuevo.",
+          "empty": "No hay ningún buzón conectado.",
+          "organizationDeleted": "Organización eliminada",
+          "disconnect": "Desconectar",
+          "disconnectNamed": "Desconectar {address}",
+          "title": "¿Desconectar {address}?",
+          "access": "En cuanto lo desconectes, nadie de {organization} podrá abrir este buzón.",
+          "accessDeleted": "La organización se eliminó, así que nadie puede abrir este buzón. Al desconectarlo, queda libre.",
+          "kept": "El buzón y su correo permanecen en Resend.",
+          "again": "El buzón se puede volver a conectar a cualquier organización. El correo anterior necesitará un motivo y habrá que añadir de nuevo a los miembros.",
+          "reason": "Motivo",
+          "reasonHint": "Por qué se desconecta este buzón. Se guarda con el buzón y tu ID de usuario.",
+          "cancel": "Cancelar",
+          "success": "{address} está desconectado.",
+          "error": "No se pudo desconectar el buzón. Recarga la página para ver si sigue en la lista."
         }
       }
     },

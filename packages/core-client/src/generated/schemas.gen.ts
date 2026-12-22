@@ -8941,6 +8941,54 @@ export const AdminMailboxConnectBodySchema = {
     ]
 } as const;
 
+export const AdminMailboxListSchema = {
+    type: 'array',
+    items: {
+        type: 'object',
+        properties: {
+            id: {
+                type: 'string',
+                format: 'uuid'
+            },
+            address: {
+                type: 'string'
+            },
+            displayName: {
+                type: 'string'
+            },
+            organizationName: {
+                type: [
+                    'string',
+                    'null'
+                ],
+                description: 'Null once the Organization is deleted.'
+            }
+        },
+        required: [
+            'id',
+            'address',
+            'displayName',
+            'organizationName'
+        ]
+    }
+} as const;
+
+export const AdminMailboxDisconnectBodySchema = {
+    type: 'object',
+    properties: {
+        reason: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500,
+            description: 'Why the Mailbox is disconnected.'
+        }
+    },
+    required: [
+        'reason'
+    ],
+    additionalProperties: false
+} as const;
+
 export const AdminMatchedChannelOptionSchema = {
     type: 'object',
     properties: {

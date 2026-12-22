@@ -7138,7 +7138,7 @@
           },
           "mailboxes": {
             "title": "Mailboxes",
-            "description": "Connect a Resend inbox to an organization as a shared mailbox."
+            "description": "Connect a Resend inbox to an organization as a shared mailbox, or disconnect it."
           }
         }
       },
@@ -9504,8 +9504,9 @@
         }
       },
       "Mailboxes": {
-        "title": "Connect inbox",
-        "description": "Turn an existing Resend inbox into a shared mailbox for one organization.",
+        "title": "Mailboxes",
+        "connectTitle": "Connect inbox",
+        "description": "Connect Resend inboxes to organizations as shared mailboxes, or disconnect them.",
         "backToAdmin": "Back to admin",
         "off": "Mailboxes are turned off, or not switched on for your account, so no inbox can be connected.",
         "unavailable": "The inboxes could not be loaded. Reload the page to try again.",
@@ -9544,6 +9545,24 @@
           "submit": "Connect inbox",
           "success": "{address} is connected.",
           "error": "The inbox could not be connected. Reload the page to see whether it is still listed."
+        },
+        "Connected": {
+          "heading": "Connected mailboxes",
+          "unavailable": "The connected mailboxes could not be loaded. Reload the page to try again.",
+          "empty": "No mailbox is connected.",
+          "organizationDeleted": "Organization deleted",
+          "disconnect": "Disconnect",
+          "disconnectNamed": "Disconnect {address}",
+          "title": "Disconnect {address}?",
+          "access": "Nobody in {organization} can open this mailbox anymore, from the moment you disconnect it.",
+          "accessDeleted": "The organization is deleted, so nobody can open this mailbox. Disconnecting frees the inbox.",
+          "kept": "The inbox and its mail stay in Resend.",
+          "again": "The inbox can be connected again, to any organization. Its earlier mail then needs a reason, and members have to be added again.",
+          "reason": "Reason",
+          "reasonHint": "Why this mailbox is disconnected. Kept with the mailbox and your user ID.",
+          "cancel": "Cancel",
+          "success": "{address} is disconnected.",
+          "error": "The mailbox could not be disconnected. Reload the page to see whether it is still listed."
         }
       }
     },

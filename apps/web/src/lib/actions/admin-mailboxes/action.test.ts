@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   session: { current: null as unknown },
   check: vi.fn(),
   connect: vi.fn(),
+  disconnect: vi.fn(),
   refresh: vi.fn(),
 }));
 
@@ -18,12 +19,20 @@ vi.mock("@/middleware/auth-middleware", () => ({
 }));
 vi.mock("@/lib/auth/auth.server", () => ({ getSessionOrRedirect: vi.fn() }));
 vi.mock("@/lib/services/admin-mailbox.service", () => ({
-  adminMailboxService: { check: mocks.check, connect: mocks.connect },
+  adminMailboxService: {
+    check: mocks.check,
+    connect: mocks.connect,
+    disconnect: mocks.disconnect,
+  },
 }));
 
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
 
-import { checkAdminMailboxAction, connectAdminMailboxAction } from "./action";
+import {
+  checkAdminMailboxAction,
+  connectAdminMailboxAction,
+  disconnectAdminMailboxAction,
+} from "./action";
 
 const body = {
   inboxId: "inbox-a",
@@ -47,8 +56,23 @@ describe("admin Mailbox actions", () => {
         ok: false,
         error: { code: CommonErrorCode.UNAUTHORIZED },
       });
+    expect(
+      await disconnectAdminMailboxAction({ id: "m-1", reason: "Over" }),
+    ).toMatchObject({
+      ok: false,
+      error: { code: CommonErrorCode.UNAUTHORIZED },
+    });
+    expect(mocks.disconnect).not.toHaveBeenCalled();
     expect(mocks.check).not.toHaveBeenCalled();
     expect(mocks.connect).not.toHaveBeenCalled();
+  });
+
+  it("disconnects and refreshes both lists", async () => {
+    expect(
+      await disconnectAdminMailboxAction({ id: "m-1", reason: "Over" }),
+    ).toMatchObject({ ok: true });
+    expect(mocks.disconnect).toHaveBeenCalledWith("m-1", "Over");
+    expect(mocks.refresh).toHaveBeenCalledOnce();
   });
 
   it("connects and refreshes the inbox list", async () => {

@@ -6926,7 +6926,7 @@
           },
           "mailboxes": {
             "title": "Postfächer",
-            "description": "Ein Resend-Postfach als gemeinsames Postfach mit einer Organisation verbinden."
+            "description": "Ein Resend-Postfach als gemeinsames Postfach mit einer Organisation verbinden oder trennen."
           }
         }
       },
@@ -9435,8 +9435,9 @@
         }
       },
       "Mailboxes": {
-        "title": "Postfach verbinden",
-        "description": "Ein bestehendes Resend-Postfach zum gemeinsamen Postfach einer Organisation machen.",
+        "title": "Postfächer",
+        "connectTitle": "Postfach verbinden",
+        "description": "Resend-Postfächer als gemeinsame Postfächer mit Organisationen verbinden oder trennen.",
         "backToAdmin": "Zurück zur Administration",
         "off": "Postfächer sind ausgeschaltet oder für dein Konto nicht freigeschaltet, daher kann keines verbunden werden.",
         "unavailable": "Die Postfächer konnten nicht geladen werden. Lade die Seite neu, um es erneut zu versuchen.",
@@ -9475,6 +9476,24 @@
           "submit": "Postfach verbinden",
           "success": "{address} ist verbunden.",
           "error": "Das Postfach konnte nicht verbunden werden. Lade die Seite neu, um zu sehen, ob es noch aufgeführt ist."
+        },
+        "Connected": {
+          "heading": "Verbundene Postfächer",
+          "unavailable": "Die verbundenen Postfächer konnten nicht geladen werden. Lade die Seite neu, um es erneut zu versuchen.",
+          "empty": "Es ist kein Postfach verbunden.",
+          "organizationDeleted": "Organisation gelöscht",
+          "disconnect": "Trennen",
+          "disconnectNamed": "{address} trennen",
+          "title": "{address} trennen?",
+          "access": "Sobald du das Postfach trennst, kann es niemand in {organization} mehr öffnen.",
+          "accessDeleted": "Die Organisation ist gelöscht, daher kann niemand dieses Postfach öffnen. Durch das Trennen wird es wieder frei.",
+          "kept": "Das Postfach und seine E-Mails bleiben in Resend.",
+          "again": "Das Postfach kann erneut verbunden werden, mit jeder Organisation. Für frühere E-Mails ist dann ein Grund nötig, und Mitglieder müssen neu hinzugefügt werden.",
+          "reason": "Grund",
+          "reasonHint": "Warum dieses Postfach getrennt wird. Wird mit dem Postfach und deiner Benutzer-ID gespeichert.",
+          "cancel": "Abbrechen",
+          "success": "{address} ist getrennt.",
+          "error": "Das Postfach konnte nicht getrennt werden. Lade die Seite neu, um zu sehen, ob es noch aufgeführt ist."
         }
       }
     },

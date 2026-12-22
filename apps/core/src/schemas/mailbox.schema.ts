@@ -207,3 +207,23 @@ export const adminMailboxCheckSchema = z
 export const adminMailboxConnectedSchema = z
   .object({ id: z.uuid() })
   .openapi("AdminMailboxConnected");
+
+export const adminMailboxListSchema = z
+  .array(
+    z.object({
+      id: z.uuid(),
+      address: z.string(),
+      displayName: z.string(),
+      organizationName: z
+        .string()
+        .nullable()
+        .describe("Null once the Organization is deleted."),
+    }),
+  )
+  .openapi("AdminMailboxList");
+
+export const adminMailboxDisconnectBodySchema = z
+  .strictObject({
+    reason: operatorReasonSchema.describe("Why the Mailbox is disconnected."),
+  })
+  .openapi("AdminMailboxDisconnectBody");

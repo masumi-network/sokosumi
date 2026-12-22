@@ -9,6 +9,7 @@ import {
   type MailboxCaller,
   resolveMailboxCaller,
 } from "@/lib/mailbox/access";
+import { disconnectMailbox } from "./mailbox-disconnect.service";
 import { recordMailboxEmail } from "./mailbox-inbound.service";
 import { listMailboxes } from "./mailbox-read.service";
 import {
@@ -280,6 +281,45 @@ describe.skipIf(!enabled)("Mailboxes against PostgreSQL", () => {
       expect(await prisma.mailbox.count({ where: { address } })).toBe(0);
     },
   );
+
+  it("a disconnect waits for a grant in progress, ends every read and stops recording mail", async () => {
+    const fixture = await managedFixture();
+    const { user, admin, mailbox } = fixture;
+    await setMailboxSharedWithEveryone(fixture.manager, mailbox.id, true);
+    expect(await reads(user.id, fixture)).toBe(true);
+    let disconnected: Promise<unknown> = Promise.resolve();
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT 1 FROM "shared"."mailbox" WHERE "id" = ${mailbox.id}::uuid FOR NO KEY UPDATE`;
+        disconnected = disconnectMailbox(
+          { mailboxId: mailbox.id, reason: "test", operatorUserId: admin.id },
+          async () => {},
+        );
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        await tx.mailboxMember.create({
+          data: { mailboxId: mailbox.id, userId: admin.id, access: "read" },
+        });
+      },
+      { timeout: 10_000 },
+    );
+    await disconnected;
+    expect(await rosterRows(mailbox.id)).toBe(0);
+    for (const { id } of [user, admin])
+      expect(await reads(id, fixture)).toBe(false);
+    await expect(
+      setMailboxMember(fixture.manager, mailbox.id, user.id, "read"),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(
+      await recordMailboxEmail({
+        mailboxId: mailbox.id,
+        resendEmailId: `late-${randomUUID()}`,
+        resendThreadId: "thread",
+        senderCheck: "verified",
+        guard: null,
+        receivedAt: new Date(),
+      }),
+    ).toBe(false);
+  });
 
   it("a grant opens the Mailbox, managing does not, and a removal closes it", async () => {
     const fixture = await managedFixture();
