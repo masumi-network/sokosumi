@@ -293,6 +293,16 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "--json",
     ],
   },
+  "POST /admin/cmo-review/respace": {
+    argv: [
+      ...API,
+      "cmo-review",
+      "respace",
+      "--input-json",
+      '{"apply":false}',
+      "--json",
+    ],
+  },
   "GET /admin/evals/cases": { argv: [...API, "evals", "cases", "--json"] },
   "GET /admin/evals/runs": { argv: [...API, "evals", "list", "--json"] },
   "GET /admin/evals/runs/{id}": {

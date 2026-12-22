@@ -681,6 +681,33 @@ export type AdminCmoReviewRegenerateRequest = {
     target?: 'copy' | 'visual' | 'both';
 };
 
+export type AdminCmoReviewRespaceResponse = {
+    checked: number;
+    moves: Array<{
+        id: string;
+        projectId: string;
+        projectName: string;
+        provider: string;
+        status: SocialPostStatus;
+        from: Date;
+        to: Date;
+        reason: string;
+        applied: boolean;
+        error: string | null;
+    }>;
+};
+
+export type AdminCmoReviewRespaceRequest = {
+    /**
+     * Only this CMO Project; every live Cuso's when left out.
+     */
+    projectId?: string;
+    /**
+     * Move the posts. Without it, only the plan comes back.
+     */
+    apply?: boolean;
+};
+
 export type AdminCmoVideoFormat = {
     id: string;
     createdAt: Date;
@@ -9677,7 +9704,8 @@ export const ProjectEventKind = {
     BATCH_FAILED: 'BATCH_FAILED',
     RETRY_REQUESTED: 'RETRY_REQUESTED',
     SERIES_RESOLVED: 'SERIES_RESOLVED',
-    CLOSE_FINALIZED: 'CLOSE_FINALIZED'
+    CLOSE_FINALIZED: 'CLOSE_FINALIZED',
+    POST_RESCHEDULED: 'POST_RESCHEDULED'
 } as const;
 
 export type ProjectEventKind = typeof ProjectEventKind[keyof typeof ProjectEventKind];
@@ -26929,6 +26957,79 @@ export type RegenerateAdminCmoReviewPostResponses = {
 };
 
 export type RegenerateAdminCmoReviewPostResponse = RegenerateAdminCmoReviewPostResponses[keyof RegenerateAdminCmoReviewPostResponses];
+
+export type RespaceAdminCmoReviewPostsData = {
+    body?: AdminCmoReviewRespaceRequest;
+    path?: never;
+    query?: never;
+    url: '/admin/cmo-review/respace';
+};
+
+export type RespaceAdminCmoReviewPostsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - validation failed
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type RespaceAdminCmoReviewPostsError = RespaceAdminCmoReviewPostsErrors[keyof RespaceAdminCmoReviewPostsErrors];
+
+export type RespaceAdminCmoReviewPostsResponses = {
+    /**
+     * The posts that move, and whether each moved
+     */
+    200: {
+        data: AdminCmoReviewRespaceResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type RespaceAdminCmoReviewPostsResponse = RespaceAdminCmoReviewPostsResponses[keyof RespaceAdminCmoReviewPostsResponses];
 
 export type ListAdminCmoVideoFormatsData = {
     body?: never;

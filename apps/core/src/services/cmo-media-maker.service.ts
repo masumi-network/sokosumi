@@ -130,6 +130,7 @@ import {
   cmoPieceHarnessMode,
   type PieceHarnessOutcome,
 } from "@/services/cmo-piece-harness.service";
+import { CMO_SAME_NETWORK_GAP_MINUTES } from "@/services/cmo-post-spacing";
 import {
   hasConsentedCmoPresenter,
   talkingVideoPresenter,
@@ -6370,8 +6371,8 @@ export async function scheduleApprovedCmoPost(
 
 /** Lead time when rescheduling a same-day CMO draft whose planned time already passed. */
 const PAST_DUE_RESCHEDULE_LEAD_MS = 15 * 60_000;
-/** Minimum spacing between overdue rescheduled posts on the same (provider, socialConnectionId). */
-const OVERDUE_RESCHEDULE_SPACING_MS = 30 * 60_000;
+/** Spacing between overdue rescheduled posts on one account: the same-network rule. */
+const OVERDUE_RESCHEDULE_SPACING_MS = CMO_SAME_NETWORK_GAP_MINUTES * 60_000;
 
 type ScheduleRefusalReason =
   | "missing_connection"
@@ -6514,8 +6515,8 @@ async function schedule(
   const nowMs = Date.now();
   // A same-day post whose planned slot passed while the month was generating
   // would otherwise stay an unscheduled draft and keep the month unfinished.
-  // Space overdue posts per (provider, socialConnectionId) by at least 30 min
-  // so two rescheduled posts never collide on the same minute.
+  // Space overdue posts per (provider, socialConnectionId) by the
+  // same-network gap so rescheduled posts never crowd one account.
   let scheduledAt = post.scheduledAt;
   if (post.scheduledAt.getTime() <= nowMs + SOCIAL_POST_MIN_SCHEDULE_LEAD_MS) {
     const connectionKey = `${provider}:${resolvedSocialConnectionId ?? post.socialConnectionId ?? ""}`;

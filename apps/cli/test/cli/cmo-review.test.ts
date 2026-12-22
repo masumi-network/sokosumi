@@ -200,6 +200,28 @@ test("cmo-review regenerate forwards target and note", async () => {
   ]);
 });
 
+test("cmo-review respace forwards apply and project", async () => {
+  const f = fixture({ data: { checked: 0, moves: [] } });
+  await runCli(
+    [
+      ...API,
+      "cmo-review",
+      "respace",
+      "--input-json",
+      '{"apply":true,"projectId":"proj-1"}',
+      "--json",
+    ],
+    f.deps,
+  );
+  assert.deepEqual(f.calls, [
+    {
+      method: "POST",
+      url: "https://fixture.invalid/v1/admin/cmo-review/respace",
+      body: { apply: true, projectId: "proj-1" },
+    },
+  ]);
+});
+
 test("help cmo-review prints all subcommands", async () => {
   const f = fixture();
   await runCli(["help", "cmo-review"], f.deps);
@@ -209,6 +231,7 @@ test("help cmo-review prints all subcommands", async () => {
     "cmo-review approve",
     "cmo-review rewrite",
     "cmo-review regenerate",
+    "cmo-review respace",
   ]) {
     assert.match(text, new RegExp(subcommand));
   }
