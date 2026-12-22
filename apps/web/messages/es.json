@@ -3374,7 +3374,8 @@
           "disconnect": "No pudimos desconectar esta cuenta. Inténtalo de nuevo.",
           "notConfigured": "Esta integración aún no está configurada. Contacta con soporte para activarla.",
           "sync": "No se pudo iniciar la sincronización.",
-          "youtubeChannel": "Ese inicio de sesión de Google no tiene canal de YouTube. Vuelve a conectar y elige la cuenta del canal en la pantalla de Google."
+          "youtubeChannel": "Ese inicio de sesión de Google no tiene canal de YouTube. Vuelve a conectar y elige la cuenta del canal en la pantalla de Google.",
+          "youtubeBusy": "YouTube está saturado en este momento. Tu inicio de sesión fue correcto. Inténtalo de nuevo más tarde."
         },
         "comingSoon": "Próximamente",
         "personalProfile": "Perfil personal",

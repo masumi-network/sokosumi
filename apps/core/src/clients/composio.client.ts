@@ -1334,6 +1334,15 @@ export async function getConnectedSocialIdentity(input: {
             CORE_API_ERROR_KINDS.SOCIAL_YOUTUBE_CHANNEL_REQUIRED,
           );
         }
+        if (
+          input.provider === "youtube" &&
+          failure.providerReason === "quotaExceeded"
+        ) {
+          throw new ComposioIdentityError(
+            "YouTube is busy right now. Your sign-in was fine. Try again later.",
+            CORE_API_ERROR_KINDS.SOCIAL_YOUTUBE_QUOTA_EXCEEDED,
+          );
+        }
         const failureStatus =
           failure.providerStatus !== null &&
           (failure.providerStatus >= 500 ||

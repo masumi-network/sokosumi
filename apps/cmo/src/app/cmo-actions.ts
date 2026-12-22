@@ -1621,6 +1621,7 @@ export type ChannelFinalized =
 const CONNECT_FAILURES: Partial<Record<CoreApiErrorKind, ConnectFailure>> = {
   [CORE_API_ERROR_KINDS.SOCIAL_FACEBOOK_PAGE_REQUIRED]: "no_page",
   [CORE_API_ERROR_KINDS.SOCIAL_YOUTUBE_CHANNEL_REQUIRED]: "no_channel",
+  [CORE_API_ERROR_KINDS.SOCIAL_YOUTUBE_QUOTA_EXCEEDED]: "youtube_busy",
 };
 
 /**

@@ -3374,7 +3374,8 @@
           "disconnect": "We could not disconnect this account. Try again.",
           "notConfigured": "This integration is not configured yet. Contact support to enable it.",
           "sync": "Couldn't start sync.",
-          "youtubeChannel": "That Google sign-in has no YouTube channel. Connect again and choose the channel's account on Google's screen."
+          "youtubeChannel": "That Google sign-in has no YouTube channel. Connect again and choose the channel's account on Google's screen.",
+          "youtubeBusy": "YouTube is busy right now. Your sign-in was fine. Try again later."
         },
         "comingSoon": "Coming soon",
         "personalProfile": "Personal profile",

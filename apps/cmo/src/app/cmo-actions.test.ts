@@ -175,6 +175,7 @@ const {
   startPlanCheckout,
   startTopUp,
 } = await import("./cmo-actions");
+const { connectReturnError } = await import("../lib/connect-return");
 
 const cmoBrandBrain = cmoOverview().brandBrain;
 if (!cmoBrandBrain) throw new Error("The fixture has a Brand Brain");
@@ -488,6 +489,19 @@ describe("social accounts", () => {
         ...projectCall,
         body: { connectionId: "ca_1" },
       }),
+    );
+  });
+
+  it("says YouTube is busy when its quota is used up", async () => {
+    forProject.finalizeCmoSocialConnectionForProject.mockResolvedValue({
+      error: { kind: "social_youtube_quota_exceeded" },
+    });
+
+    const result = await finalizeChannel("project-1", { connectionId: "ca_1" });
+
+    expect(result).toEqual({ state: "failed", reason: "youtube_busy" });
+    expect(connectReturnError("youtube_busy")).toBe(
+      "YouTube is busy right now. Your sign-in was fine. Try again later.",
     );
   });
 
