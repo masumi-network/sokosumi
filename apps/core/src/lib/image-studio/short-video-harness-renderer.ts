@@ -996,6 +996,12 @@ export function buildOverlayHtml(input: {
 const SITE_CARD_SHOT_MAX_HEIGHT = 560;
 /** Side margin of a capture too wide to read inside the safe zone. */
 const SITE_CARD_BLEED_MARGIN = 40;
+/**
+ * The card's content is centred down to just above the subtitles (y 1430).
+ * Centred inside the 1260px safe bottom, the reviewer failed the card's lower
+ * 40% as an empty block (Dec 2026).
+ */
+const SITE_CARD_STACK_BOTTOM = 1400;
 /** Below this scale inside the safe zone a capture's words are too small. */
 const SITE_CARD_MIN_SAFE_SCALE = 0.6;
 
@@ -1070,7 +1076,7 @@ export function buildSiteCaptureBeatHtml(input: {
     top: ${safe.top}px;
     left: 0;
     width: ${SHORT_VIDEO_WIDTH}px;
-    height: ${safe.bottom - safe.top}px;
+    height: ${SITE_CARD_STACK_BOTTOM - safe.top}px;
     display: flex;
     flex-direction: column;
     justify-content: center;
