@@ -36,6 +36,9 @@ vi.mock("@/lib/services/user.service", () => ({
 vi.mock("./[id]/members/mailbox-roster.client", () => ({
   MailboxRoster: () => <p>roster</p>,
 }));
+vi.mock("./[id]/members/mailbox-sharing.client", () => ({
+  MailboxSharing: () => <p>sharing</p>,
+}));
 vi.mock("next/server", () => ({ connection: async () => {} }));
 vi.mock("next-intl/server", () => ({
   getTranslations: async () => (key: string) => key,
@@ -63,6 +66,7 @@ const MAILBOX = {
   address: "team@cmo.xyz",
   displayName: "Team",
   access: "read" as const,
+  sharedWithEveryone: false,
 };
 
 function thread(id: string, caution = false) {
@@ -138,6 +142,15 @@ describe("Mailbox pages", () => {
     const { unmount } = render(await MailboxMembersPage(props));
     expect(screen.getByText("roster")).toBeInTheDocument();
     unmount();
+
+    // Shared with everyone: only the switch, since the roster decides nothing.
+    service.list.mockResolvedValueOnce({
+      mailboxes: [{ ...MAILBOX, sharedWithEveryone: true }],
+    });
+    const shared = render(await MailboxMembersPage(props));
+    expect(screen.getByText("sharing")).toBeInTheDocument();
+    expect(screen.queryByText("roster")).toBeNull();
+    shared.unmount();
 
     service.members.mockResolvedValue(null);
     await expect(MailboxMembersPage(props)).rejects.toThrow(

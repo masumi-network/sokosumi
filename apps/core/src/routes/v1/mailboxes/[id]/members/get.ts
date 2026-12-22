@@ -15,7 +15,7 @@ const route = createRoute({
   path: "/{id}/members",
   tags: ["Mailboxes"],
   description:
-    "The Mailbox's roster with each person's level. Organization owners and admins only; anyone else gets 404. Managing does not grant reading. gateOpen tells whether the person sees the Mailbox yet. Read under the same locks as a change. Database-only.",
+    "The Mailbox's roster with each person's level. Organization owners and admins only; anyone else gets 404. Managing does not grant reading. gateOpen tells whether the roster entry counts yet; sharing with everyone does not depend on it. Read under the same locks as a change. Database-only.",
   request: { params: mailboxIdParamsSchema },
   responses: {
     200: jsonSuccessResponse(mailboxMembersSchema, "Roster"),

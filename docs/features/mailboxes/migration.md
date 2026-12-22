@@ -20,3 +20,7 @@ A migration file is not one transaction ([migrations.md](../../agents/migrations
 ## Rolling back the application
 
 Revert the application, not the schema. Code without Mailboxes never reads the three tables. The trigger keeps removing roster rows when someone leaves an Organization, which is still correct. Never drop the tables after a registration: the rows hold the roster and the address tombstones that stop an address from being reused (spec T13). Deploying the feature again needs no migration.
+
+## `sharedWithEveryone`
+
+`20261222105732_mailbox_shared_with_everyone` adds one column with a constant default under a 5-second lock timeout. It is a single statement: after `55P03` nothing is applied, so mark it rolled back and deploy again. Code from before the column ignores it, so an application rollback closes a shared Mailbox to its roster and the allowlist. Deploying the feature again reopens it to everyone.

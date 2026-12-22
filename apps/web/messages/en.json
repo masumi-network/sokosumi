@@ -18676,6 +18676,11 @@
       "newerEmails": "Newer emails",
       "manageMembers": "Members",
       "manageMembersOf": "Members of {name}",
+      "Sharing": {
+        "label": "Share with everyone in the organization",
+        "on": "Everyone in the organization with a verified email can read and reply, earlier mail included. New members get access when they join and lose it when they leave. The member list is kept and applies again when you switch this off.",
+        "off": "Switch this on to let everyone in the organization with a verified email read and reply, earlier mail included, without adding them one by one."
+      },
       "Roster": {
         "title": "Members",
         "description": "Only people on this list can read the mail. Owners and admins manage the list and read only if they add themselves.",

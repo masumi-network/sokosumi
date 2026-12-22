@@ -18676,6 +18676,11 @@
       "newerEmails": "Correos más recientes",
       "manageMembers": "Miembros",
       "manageMembersOf": "Miembros de {name}",
+      "Sharing": {
+        "label": "Compartir con toda la organización",
+        "on": "Todas las personas de la organización con un correo verificado pueden leer y responder, incluido el correo anterior. Los nuevos miembros obtienen acceso al unirse y lo pierden al salir. La lista de miembros se conserva y vuelve a aplicarse cuando desactives esta opción.",
+        "off": "Activa esta opción para que todas las personas de la organización con un correo verificado puedan leer y responder, incluido el correo anterior, sin añadirlas una a una."
+      },
       "Roster": {
         "title": "Miembros",
         "description": "Solo las personas de esta lista pueden leer el correo. Los propietarios y administradores gestionan la lista y solo leen si se añaden a sí mismos.",

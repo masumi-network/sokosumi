@@ -7,6 +7,7 @@ import { getTranslations } from "next-intl/server";
 import { mailboxService } from "@/lib/services/mailbox.service";
 import { userService } from "@/lib/services/user.service";
 import { MailboxRoster } from "./mailbox-roster.client";
+import { MailboxSharing } from "./mailbox-sharing.client";
 
 // Wait for the gate and the manager check before rendering (ADR 0098).
 export const instant = false;
@@ -63,12 +64,19 @@ export default async function MailboxMembersPage({
           <bdi>{mailbox.address}</bdi>
         </p>
       </div>
-      <MailboxRoster
+      <MailboxSharing
         mailboxId={id}
-        mailboxName={mailbox.displayName}
-        members={members}
-        people={people}
+        sharedWithEveryone={mailbox.sharedWithEveryone}
       />
+      {/* The roster decides nothing while everyone reads. */}
+      {mailbox.sharedWithEveryone ? null : (
+        <MailboxRoster
+          mailboxId={id}
+          mailboxName={mailbox.displayName}
+          members={members}
+          people={people}
+        />
+      )}
     </>
   );
 }

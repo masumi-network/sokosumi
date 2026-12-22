@@ -26,6 +26,11 @@ export const mailboxSchema = z
       .describe(
         "The caller's level; null for a manager not on the roster, who cannot read it.",
       ),
+    sharedWithEveryone: z
+      .boolean()
+      .describe(
+        "Every organization member with a verified email reads and replies, on the roster or not.",
+      ),
   })
   .openapi("Mailbox");
 
@@ -111,7 +116,7 @@ export const mailboxMemberSchema = z
     gateOpen: z
       .boolean()
       .describe(
-        "Mailboxes are switched on for this person. While false they are on the roster but do not see the Mailbox.",
+        "This person's roster entry counts. While false they read the Mailbox only while it is shared with everyone.",
       ),
   })
   .openapi("MailboxMember");
@@ -121,6 +126,10 @@ export const mailboxMembersSchema = z.array(mailboxMemberSchema);
 export const putMailboxMemberSchema = z
   .strictObject({ access: z.enum(MAILBOX_ACCESS) })
   .openapi("PutMailboxMember");
+
+export const patchMailboxSchema = z
+  .strictObject({ sharedWithEveryone: z.boolean() })
+  .openapi("PatchMailbox");
 
 export const mailboxMemberParamsSchema = mailboxIdParamsSchema.extend({
   userId: z

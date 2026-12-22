@@ -46,7 +46,8 @@ function toMember({
  * and the person as users, their `Member` rows, then the Mailbox. Whatever
  * would end either one's right then waits, and an Organization exit's trigger
  * removes the new grant. Users come first, in account deletion's order, or
- * the two could deadlock.
+ * the two could deadlock. The Mailbox lock is the one its own update takes, so
+ * two managers switching sharing at once queue instead of deadlocking.
  */
 async function lockRoster(
   tx: Prisma.TransactionClient,
@@ -77,7 +78,7 @@ async function lockRoster(
     WHERE "id" = ${mailboxId}::uuid
       AND "workspaceId" = ${caller.workspaceId}::uuid
       AND "state" = ${MAILBOX_STATE.ACTIVE}
-    FOR SHARE
+    FOR NO KEY UPDATE
   `;
   const manager = users.find((u) => u.id === caller.userId);
   const role = members.find((m) => m.userId === caller.userId)?.role;
@@ -172,4 +173,27 @@ export async function removeMailboxMember(
     return tx.mailboxMember.deleteMany({ where: { mailboxId, userId } });
   }, CONFLICT);
   if (count > 0) logRosterChange(caller, mailboxId, userId, null);
+}
+
+/** Opens the Mailbox to every verified Organization member, or closes it to the roster again. */
+export async function setMailboxSharedWithEveryone(
+  caller: MailboxCaller,
+  mailboxId: string,
+  sharedWithEveryone: boolean,
+): Promise<void> {
+  await retriedTransaction(async (tx) => {
+    await lockRoster(tx, caller, mailboxId);
+    await tx.mailbox.update({
+      where: { id: mailboxId },
+      data: { sharedWithEveryone },
+      select: { id: true },
+    });
+  }, CONFLICT);
+  createCoreLogger({
+    operation: "mailbox_roster",
+    mailboxId,
+    workspaceId: caller.workspaceId,
+    actorUserId: caller.userId,
+    sharedWithEveryone,
+  }).emit();
 }

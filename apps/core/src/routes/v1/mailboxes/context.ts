@@ -32,7 +32,7 @@ export async function requireReadableMailbox(
   mailboxId: string,
 ) {
   const caller = await requireMailboxCaller(c);
-  const mailbox = await findReadableMailbox(caller, mailboxId);
+  const mailbox = findReadableMailbox(caller, mailboxId);
   if (!mailbox?.resendInboxId) throw notFound("Not Found");
   return {
     caller,
