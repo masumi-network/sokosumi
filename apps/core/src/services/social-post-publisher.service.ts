@@ -38,6 +38,7 @@ import {
   CMO_MEDIA_HOLD_PREFIX,
   cmoPostMediaProblem,
   requireCompleteCmoPostMedia,
+  requireNotHeldForReview,
 } from "@/helpers/cmo-post-plan";
 import { badRequest, conflict, forbidden, notFound } from "@/helpers/error";
 import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
@@ -1631,6 +1632,7 @@ export async function publishSocialPostNow(
       if (post.revision !== input.revision) {
         throw conflict(REVISION_CONFLICT_MESSAGE);
       }
+      requireNotHeldForReview(post);
       if (post.publishingThreadPartPosition != null) {
         throw conflict(
           `Thread part ${post.publishingThreadPartPosition} has an unconfirmed publishing result. Check X before retrying to avoid a duplicate post.`,

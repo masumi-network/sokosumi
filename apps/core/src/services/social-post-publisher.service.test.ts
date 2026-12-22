@@ -447,6 +447,34 @@ describe("social post publisher service", () => {
       );
     });
 
+    it("refuses to publish now a video held for Alexa", async () => {
+      socialPostFindFirstMock.mockReset().mockResolvedValue({
+        ...duePost,
+        planning: {
+          humanReview: {
+            status: "flagged",
+            reviewerName: "Studio review",
+            reviewedAt: NOW.toISOString(),
+            findings: ["Frozen presenter"],
+          },
+        },
+      });
+      const { publishSocialPostNow } = await loadService();
+      await expect(
+        publishSocialPostNow({
+          projectId: PROJECT_ID,
+          workspaceId: WORKSPACE_ID,
+          postId: POST_ID,
+          userId: USER_ID,
+          revision: 1,
+        }),
+      ).rejects.toMatchObject({
+        status: 409,
+        message: "Alexa is checking this video before it goes out.",
+      });
+      expect(publishXPostMock).not.toHaveBeenCalled();
+    });
+
     it("flags dependent quotes immediately when their target fails before its first part", async () => {
       expectCoreLog("warn", "A Social post publish attempt failed");
       socialPostFindManyMock.mockResolvedValue([

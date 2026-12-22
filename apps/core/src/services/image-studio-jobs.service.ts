@@ -2953,10 +2953,11 @@ export async function createShortVideoHarnessJob(
         const meteredCredits = Math.ceil(
           result.totalUsd * getEnv().SOKO_BOT_CREDITS_PER_USD,
         );
-        const settledCredits = Math.min(
-          maxCreditsQuote,
-          Math.max(1, meteredCredits),
-        );
+        // A held cut is free, as a failed run was: the owner never pays for
+        // a video no review passed, even once Alexa lets it out.
+        const settledCredits = result.reviewFindings
+          ? 0
+          : Math.min(maxCreditsQuote, Math.max(1, meteredCredits));
         const delivered = await insertAsset({
           settlement: null,
           isRender: false,

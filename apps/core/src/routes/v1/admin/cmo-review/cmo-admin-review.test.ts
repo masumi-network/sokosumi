@@ -1095,6 +1095,48 @@ describe("Admin CMO Review routes (Alexa-In-The-Loop)", () => {
     });
   });
 
+  it("keeps a held video held when only its words are made again, and lets a new video clear it", async () => {
+    const flagged = {
+      status: "flagged",
+      reviewerName: "Studio review",
+      reviewedAt: "2026-12-20T00:00:00.000Z",
+      findings: ["Frozen presenter"],
+    };
+    const held = {
+      id: POST_1_ID,
+      projectId: PROJECT_1_ID,
+      status: "DRAFT",
+      revision: 4,
+      planning: { title: "Reel", format: "reel", humanReview: flagged },
+      marketingStrategyId: null,
+    };
+    socialPostFindUniqueMock.mockResolvedValue(held);
+    socialPostUpdateManyMock.mockResolvedValue({ count: 1 });
+    sokoBotFindFirstMock.mockResolvedValue({ id: BOT_1_ID });
+    startCmoProductionMock.mockResolvedValue(undefined);
+    const app = buildApp();
+    const regenerate = (target: string) =>
+      app.request(`/${POST_1_ID}/regenerate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ target }),
+      });
+    const reviewWritten = () =>
+      (
+        socialPostUpdateManyMock.mock.lastCall?.[0] as {
+          data: { planning: { humanReview: Record<string, unknown> } };
+        }
+      ).data.planning.humanReview;
+
+    expect((await regenerate("copy")).status).toBe(200);
+    expect(reviewWritten()).toMatchObject({
+      status: "regenerating",
+      findings: ["Frozen presenter"],
+    });
+    expect((await regenerate("visual")).status).toBe(200);
+    expect(reviewWritten()).not.toHaveProperty("findings");
+  });
+
   it("rejects regeneration on non-reviewable statuses or concurrent strategy update with 409", async () => {
     const app = buildApp();
 

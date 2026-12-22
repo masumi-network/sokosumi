@@ -19639,6 +19639,10 @@ export type CmoDraft = {
     scheduledAt: Date | null;
     publishedUrl: string | null;
     media: Array<CmoMediaItem>;
+    /**
+     * Its video waits for a human reviewer (Alexa). It cannot be approved or posted until she approves it or a new video is made.
+     */
+    heldForReview: boolean;
 };
 
 export type CmoMediaItem = {

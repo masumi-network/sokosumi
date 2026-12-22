@@ -50,6 +50,7 @@ import {
   postWritten,
   requireCompatibleCmoPostProvider,
   requireCompleteCmoPostMedia,
+  requireNotHeldForReview,
   spokenChanged,
 } from "@/helpers/cmo-post-plan";
 import { requireWorkspaceDriveFileUrl } from "@/helpers/drive-file-ref";
@@ -2678,6 +2679,7 @@ export async function scheduleSocialPost(
     throw conflict("This post can no longer be scheduled");
   }
   requireRevision(post, input.revision);
+  requireNotHeldForReview(post);
   const pinnedStrategyId = await requireExpectedStrategy(tx, post, input);
   requireFutureScheduledAt(input.scheduledAt, project);
   if (post.publishingThreadPartPosition != null) {
@@ -3581,6 +3583,7 @@ export async function approveSocialPost(
     throw conflict("Only a post that needs approval can be approved");
   }
   requireRevision(post, input.revision);
+  requireNotHeldForReview(post);
   if (
     (post.marketingStrategyId || commercialJobIdOf(post.planning)) &&
     post.project.workspace.organization

@@ -173,6 +173,7 @@ describe("cmoReportAttachments", () => {
               name: "studio-intro.mp4",
             },
           ],
+          heldForReview: false,
         },
       ],
       // The video is on the draft, so it is not shown a second time.
@@ -479,6 +480,31 @@ describe("approveCmoDraft", () => {
       expect(mocks.scheduleSocialPost).not.toHaveBeenCalled();
     },
   );
+
+  it("refuses a post whose video waits for Alexa, and changes nothing", async () => {
+    const held = {
+      ...post({ provider: "tiktok" }),
+      planning: {
+        humanReview: {
+          status: "flagged",
+          reviewerName: "Studio review",
+          reviewedAt: NOW.toISOString(),
+          findings: ["Frozen presenter"],
+        },
+      },
+    };
+    mocks.getSocialPost.mockResolvedValue(held);
+    mocks.posts.mockResolvedValue([held]);
+
+    await expect(approveCmoDraft(target)).rejects.toThrow(
+      "Alexa is checking this video",
+    );
+    expect(mocks.publishNow).not.toHaveBeenCalled();
+    expect(mocks.scheduleSocialPost).not.toHaveBeenCalled();
+    expect(mocks.approveSocialPost).not.toHaveBeenCalled();
+    const [draft] = await listCmoDrafts("project-1");
+    expect(draft?.heldForReview).toBe(true);
+  });
 
   it("sends a draft without a time out in two minutes", async () => {
     mocks.getSocialPost.mockResolvedValue(post());

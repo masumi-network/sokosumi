@@ -84283,6 +84283,10 @@ export const CmoDraftSchema = {
             items: {
                 $ref: '#/components/schemas/CmoMediaItem'
             }
+        },
+        heldForReview: {
+            type: 'boolean',
+            description: 'Its video waits for a human reviewer (Alexa). It cannot be approved or posted until she approves it or a new video is made.'
         }
     },
     required: [
@@ -84293,7 +84297,8 @@ export const CmoDraftSchema = {
         'revision',
         'scheduledAt',
         'publishedUrl',
-        'media'
+        'media',
+        'heldForReview'
     ]
 } as const;
 

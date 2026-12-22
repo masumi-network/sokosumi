@@ -711,6 +711,11 @@ export const cmoDraftSchema = z
     scheduledAt: z.union([dateTimeSchema, z.null()]),
     publishedUrl: z.union([z.string(), z.null()]),
     media: z.array(cmoMediaItemSchema),
+    heldForReview: z
+      .boolean()
+      .describe(
+        "Its video waits for a human reviewer (Alexa). It cannot be approved or posted until she approves it or a new video is made.",
+      ),
   })
   .openapi("CmoDraft");
 

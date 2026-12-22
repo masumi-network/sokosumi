@@ -248,6 +248,11 @@ vi.mock("@vercel/blob", () => ({
   head: async (pathname: string) => ({ url: `https://blob/${pathname}` }),
 }));
 
+import {
+  HELD_FOR_REVIEW_MESSAGE,
+  heldForHumanReview,
+  requireNotHeldForReview,
+} from "@/helpers/cmo-post-plan";
 import { coreEvlogMiddleware } from "@/lib/evlog";
 import { enterShortVideoRun } from "@/lib/heavy-work";
 import { VIDEO_REVIEW_FAILED } from "@/lib/image-studio/talking-video";
@@ -300,7 +305,6 @@ import {
   cmoVisualLookWords,
   cmoWritesSceneVisuals,
   finishCmoChatPicture,
-  heldForHumanReview,
   isCmoCreativeHarnessPiece,
   isCmoMediaJobLive,
   isCmoPieceHarnessEligible,
@@ -313,6 +317,7 @@ import {
   REFERENCE_STYLE_MODELS,
   sanitizeCmoSceneVisual,
   selectCmoCreativeHarnessPieceIds,
+  unscheduleHeldVideo,
   videoHumanReview,
   withStyleRetryFeedback,
 } from "./cmo-media-maker.service";
@@ -348,6 +353,37 @@ describe("videoHumanReview", () => {
     expect(videoHumanReview({}, approved, now)).toBe(approved);
     expect(heldForHumanReview({ humanReview: approved })).toBe(false);
     expect(heldForHumanReview(null)).toBe(false);
+  });
+
+  it("keeps a video held while only its words are made again, and refuses to send it", () => {
+    const regenerating = {
+      humanReview: {
+        status: "regenerating" as const,
+        reviewerName: "Alexa",
+        reviewedAt: now.toISOString(),
+        requestedTarget: "copy" as const,
+        findings: ["Frozen"],
+      },
+    };
+    expect(heldForHumanReview(regenerating)).toBe(true);
+    expect(() => requireNotHeldForReview({ planning: regenerating })).toThrow(
+      HELD_FOR_REVIEW_MESSAGE,
+    );
+    expect(() =>
+      requireNotHeldForReview({ planning: { humanReview: approved } }),
+    ).not.toThrow();
+  });
+
+  it("puts a scheduled post back to a draft when its new video is held", async () => {
+    postUpdateMany.mockResolvedValueOnce({ count: 1 });
+    await unscheduleHeldVideo({ id: "post-1", revision: 4 });
+    expect(postUpdateMany).toHaveBeenCalledWith({
+      where: { id: "post-1", revision: 4, status: "SCHEDULED" },
+      data: expect.objectContaining({
+        status: "DRAFT",
+        revision: { increment: 1 },
+      }),
+    });
   });
 });
 

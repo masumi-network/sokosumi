@@ -130,6 +130,7 @@ const WAITING_DRAFT: CmoOverview["drafts"][number] = {
   scheduledAt: null,
   publishedUrl: null,
   media: [{ kind: "image", url: PICTURE, name: "test-stand.jpg" }],
+  heldForReview: false,
 };
 
 /**
@@ -145,6 +146,7 @@ const TIKTOK_DRAFT: CmoOverview["drafts"][number] = {
   scheduledAt: new Date(Date.now() + 2 * 24 * 60 * 60 * 1_000),
   publishedUrl: null,
   media: [{ kind: "image", url: PICTURE, name: "test-burn.jpg" }],
+  heldForReview: false,
 };
 
 export const overview: CmoOverview = cmoOverview({

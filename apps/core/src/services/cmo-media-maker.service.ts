@@ -43,6 +43,7 @@ import {
   cmoPieceAttachments,
   cmoPieceFormat,
   cmoPieceMediaComplete,
+  heldForHumanReview,
   planningMetaOf,
   postWritten,
 } from "@/helpers/cmo-post-plan";
@@ -4983,9 +4984,12 @@ async function coAuthoredUpdate(
       ? { rejected: "the meme repeats the post's caption" }
       : "kept";
   };
-  const held = video && Boolean(outcome.reviewFindings?.length);
-  if (!post || ((!video || held) && post.status === "SCHEDULED")) {
+  if (!post || (!video && post.status === "SCHEDULED")) {
     return video ? "retry" : kept();
+  }
+  if (video && outcome.reviewFindings?.length && post.status === "SCHEDULED") {
+    await unscheduleHeldVideo(post);
+    return "retry";
   }
   if (!matchesCarousel(context, piece, post)) return "kept";
   // Words the owner wrote while the job ran are theirs, and stay.
@@ -5111,16 +5115,27 @@ export function videoHumanReview(
         .slice(0, 8)
         .map((finding) => finding.slice(0, 400)),
     };
-  return current?.status === "flagged" ? null : current;
+  return heldForHumanReview({ humanReview: current }) ? null : current;
 }
 
-/** Whether a post's video waits for a person before it may be scheduled. */
-export function heldForHumanReview(planning: unknown): boolean {
-  return (
-    socialPostPlanningSchema.shape.humanReview.safeParse(
-      (planning as { humanReview?: unknown } | null)?.humanReview,
-    ).data?.status === "flagged"
-  );
+/**
+ * A scheduled post whose new video waits for Alexa goes back to a draft
+ * first, so it never sits scheduled with a video nobody passed.
+ */
+export async function unscheduleHeldVideo(post: {
+  id: string;
+  revision: number;
+}): Promise<void> {
+  await prisma.socialPost.updateMany({
+    where: { id: post.id, revision: post.revision, status: "SCHEDULED" },
+    data: {
+      status: "DRAFT",
+      scheduledByUserId: null,
+      scheduledByCoworkerId: null,
+      nextAttemptAt: null,
+      revision: { increment: 1 },
+    },
+  });
 }
 
 async function readMediaPost(id: string) {
