@@ -7,6 +7,7 @@ import { getSentryErrorEventMessage } from "@/lib/sentry/error-event-message";
 import { isExpectedClientNoiseErrorMessage } from "@/lib/sentry/expected-request-errors";
 import { redactResetPasswordToken } from "@/lib/sentry/reset-password-token-redaction";
 import {
+  isAbortedRequestOrInjectedBridgeError,
   isBrowserHistoryRateLimitError,
   isFirefoxBridgeError,
   isInAppBrowserEnvironmentError,
@@ -25,6 +26,8 @@ const THIRD_PARTY_ANALYTICS_HOSTS = [
   "google-analytics.com",
   "googletagmanager.com",
   "doubleclick.net",
+  // Fetched by injected and third-party scripts, never by our own code.
+  "www.google.com",
 ] as const;
 
 /** Script URL substrings used by common third-party trackers (denyUrls). */
@@ -180,6 +183,7 @@ export function beforeSendClientEvent(
     isFirefoxBridgeError(message) ||
     isBrowserHistoryRateLimitError(message) ||
     isTransientStreamClosureError(message) ||
+    isAbortedRequestOrInjectedBridgeError(message) ||
     isExpectedChatStreamSurfaceError(event) ||
     isThirdPartyWalletError(message, event) ||
     isMinifiedOAuthRejectionNoise(event, message)

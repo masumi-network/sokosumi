@@ -119,7 +119,7 @@ function ThreadList({
             <span className="flex min-w-0 items-center gap-2">
               {/* <bdi>: a right-to-left override in mail cannot reorder what follows. */}
               <bdi className="min-w-0 truncate text-sm">{thread.from}</bdi>
-              {/* No sender mark in the list: the summary names no email (spec T3). */}
+              {/* The only sender signal: nothing marks a sender as trusted. */}
               {thread.caution ? (
                 <Badge variant="outline">{t("caution")}</Badge>
               ) : null}

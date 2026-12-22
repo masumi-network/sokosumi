@@ -479,8 +479,7 @@ export async function removeInboxThreadLabel(input: {
   if (error) throwResendError(error);
 }
 
-// Mailbox inboxes (docs/features/mailboxes). Unused until ticket 02, which
-// reads their payloads against the ticket 01 owner check.
+// Mailbox inboxes (docs/features/mailboxes).
 
 let mailboxResendClient: Resend | null = null;
 
@@ -522,6 +521,20 @@ export async function getInbox(idOrEmail: string): Promise<ResendInbox> {
   const { data, error } = await mailboxResend().inboxes.get(idOrEmail);
   if (error) throw mailboxError("inbox get", error);
   if (!data) throw new Error("Resend inbox get returned no inbox");
+  return data;
+}
+
+export type ResendInboxPage = NonNullable<
+  Awaited<ReturnType<Resend["inboxes"]["list"]>>["data"]
+>;
+
+/** One page of the Resend team's inboxes; the caller pages with `after`. */
+export async function listInboxes(
+  options: Parameters<Resend["inboxes"]["list"]>[0],
+): Promise<ResendInboxPage> {
+  const { data, error } = await mailboxResend().inboxes.list(options);
+  if (error) throw mailboxError("inbox list", error);
+  if (!data) throw new Error("Resend inbox list returned no page");
   return data;
 }
 

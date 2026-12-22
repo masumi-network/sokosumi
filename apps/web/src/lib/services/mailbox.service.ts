@@ -2,11 +2,25 @@ import "server-only";
 
 import type {
   MailboxList,
+  MailboxMember,
   MailboxThread,
   MailboxThreadPage,
 } from "@sokosumi/core-client";
 import { cache } from "react";
 import { CoreApiRequestError, coreClient } from "@/lib/clients/core.client";
+
+/** What the navigation shows of a Mailbox. */
+export type NavMailbox = Pick<
+  MailboxList["mailboxes"][number],
+  "id" | "displayName"
+>;
+
+/** What the reader has under Mailboxes; neither means no navigation entry. */
+export interface MailboxNavigation {
+  openable: NavMailbox[];
+  /** They manage at least one Mailbox here, whether they can open it or not. */
+  manages: boolean;
+}
 
 /**
  * Core answers 404 (or 403) when the Mailbox is gone, belongs to another
@@ -36,6 +50,33 @@ export const mailboxService = {
         .catch(() => false),
   ),
 
+  /**
+   * For the navigation: the Mailboxes the reader can open, without their
+   * addresses, and whether they manage any. A failed read hides them all.
+   */
+  async navigation(): Promise<MailboxNavigation> {
+    if (!(await mailboxService.isEnabled()))
+      return { openable: [], manages: false };
+    const list = await mailboxService.list().catch((error: unknown) => {
+      // Class and request id only: an error message could carry an address.
+      console.warn("[mailbox.service] navigation list read failed", {
+        errorName: error instanceof Error ? error.name : typeof error,
+        requestId:
+          error instanceof CoreApiRequestError ? error.requestId : undefined,
+      });
+      return null;
+    });
+    const mailboxes = list?.mailboxes ?? [];
+    return {
+      // Managers also get the Mailboxes they cannot open, with access null.
+      openable: mailboxes
+        .filter(({ access }) => access !== null)
+        .map(({ id, displayName }) => ({ id, displayName })),
+      // Core sends the cap to managers only.
+      manages: list?.cap !== undefined && mailboxes.length > 0,
+    };
+  },
+
   list(): Promise<MailboxList | null> {
     return unlessGone(coreClient.getMailboxes());
   },
@@ -44,7 +85,32 @@ export const mailboxService = {
     return unlessGone(coreClient.getMailboxThreads(id, cursor));
   },
 
-  thread(id: string, threadId: string): Promise<MailboxThread | null> {
-    return unlessGone(coreClient.getMailboxThread(id, threadId));
+  thread(
+    id: string,
+    threadId: string,
+    cursor?: string,
+  ): Promise<MailboxThread | null> {
+    return unlessGone(coreClient.getMailboxThread(id, threadId, cursor));
+  },
+
+  /** The roster, or null for anyone who does not manage the Mailbox. */
+  members(id: string): Promise<MailboxMember[] | null> {
+    return unlessGone(coreClient.getMailboxMembers(id));
+  },
+
+  async setMember(
+    id: string,
+    userId: string,
+    access: MailboxMember["access"],
+  ): Promise<void> {
+    await coreClient.putMailboxMember(id, userId, access);
+  },
+
+  async removeMember(id: string, userId: string): Promise<void> {
+    await coreClient.deleteMailboxMember(id, userId);
+  },
+
+  async setSharedWithEveryone(id: string, shared: boolean): Promise<void> {
+    await coreClient.patchMailbox(id, shared);
   },
 };

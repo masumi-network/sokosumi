@@ -24,9 +24,9 @@ const mocks = vi.hoisted(() => ({
     MAILBOX_ALLOWLIST: ["reader@example.com", "admin@example.com"],
     MAILBOX_DOMAIN: "cmo.test",
   } as { MAILBOX_ALLOWLIST: string[]; MAILBOX_DOMAIN: string | undefined },
-  userFindUnique: vi.fn(),
-  mailboxFindFirst: vi.fn(),
-  mailboxFindMany: vi.fn(),
+  person: vi.fn(),
+  mailboxes: [] as Record<string, unknown>[],
+  queryRaw: vi.fn(),
   mailboxEmailFindMany: vi.fn(),
   listInboxThreads: vi.fn(),
   listInboxThreadMessages: vi.fn(),
@@ -74,11 +74,7 @@ function fakeRedis() {
 vi.mock("@/config/env", () => ({ getEnv: () => mocks.env }));
 vi.mock("@/lib/db/prisma", () => ({
   default: {
-    user: { findUnique: mocks.userFindUnique },
-    mailbox: {
-      findFirst: mocks.mailboxFindFirst,
-      findMany: mocks.mailboxFindMany,
-    },
+    $queryRaw: mocks.queryRaw,
     mailboxEmail: {
       findMany: mocks.mailboxEmailFindMany,
     },
@@ -156,36 +152,43 @@ function person(role = "member", overrides: Record<string, unknown> = {}) {
   };
 }
 
-/** The predicate's query decides: a row only for the roster member's own live Mailbox. */
+/** Both live Mailboxes of the Workspace, with this caller's roster row; `shared` are open to everyone. */
 function rosterLookup(
   rosterUserId: string,
   granted: string[] = [MAILBOX_ID, OTHER_MAILBOX_ID],
+  shared: string[] = [],
 ) {
-  mocks.mailboxFindFirst.mockImplementation(
-    async ({ where }: { where: Record<string, unknown> }) => {
-      const onRoster =
-        (where.members as { some: { userId: string } }).some.userId ===
-          rosterUserId && granted.includes(where.id as string);
-      const ownWorkspace = where.workspaceId === WORKSPACE_ID;
-      const live = where.state === "ACTIVE";
-      if (!onRoster || !ownWorkspace || !live) return null;
-      if (where.id === MAILBOX_ID)
-        return {
-          id: MAILBOX_ID,
-          address: "sales@cmo.test",
-          displayName: "Sales",
-          resendInboxId: INBOX_ID,
-        };
-      if (where.id === OTHER_MAILBOX_ID)
-        return {
-          id: OTHER_MAILBOX_ID,
-          address: "press@cmo.test",
-          displayName: "Press",
-          resendInboxId: OTHER_INBOX_ID,
-        };
-      return null;
+  mocks.mailboxes = [
+    {
+      id: MAILBOX_ID,
+      address: "sales@cmo.test",
+      displayName: "Sales",
+      resendInboxId: INBOX_ID,
     },
-  );
+    {
+      id: OTHER_MAILBOX_ID,
+      address: "press@cmo.test",
+      displayName: "Press",
+      resendInboxId: OTHER_INBOX_ID,
+    },
+  ].map((row) => ({
+    ...row,
+    state: "ACTIVE",
+    sharedWithEveryone: shared.includes(row.id),
+    rosterAccess:
+      rosterUserId === USER_ID && granted.includes(row.id) ? "read" : null,
+  }));
+}
+
+/** The guard's one statement: the person's row for each Mailbox of the Workspace. */
+async function callerRows(_sql: unknown, ...values: unknown[]) {
+  const { members, ...person } = await mocks.person();
+  if (members.length === 0) return [];
+  const row = { ...person, role: members[0].role };
+  const mailboxes = values.includes(WORKSPACE_ID) ? mocks.mailboxes : [];
+  return mailboxes.length > 0
+    ? mailboxes.map((mailbox) => ({ ...row, ...mailbox }))
+    : [{ ...row, id: null }];
 }
 
 const ROUTES = [
@@ -201,9 +204,9 @@ beforeEach(() => {
   mocks.zsets.clear();
   mocks.env.MAILBOX_ALLOWLIST = ["reader@example.com", "admin@example.com"];
   mocks.env.MAILBOX_DOMAIN = "cmo.test";
-  mocks.userFindUnique.mockResolvedValue(person());
+  mocks.person.mockResolvedValue(person());
   rosterLookup(USER_ID);
-  mocks.mailboxFindMany.mockResolvedValue([]);
+  mocks.queryRaw.mockImplementation(callerRows);
   mocks.mailboxEmailFindMany.mockResolvedValue([]);
   mocks.takeSlot.mockResolvedValue(true);
   mocks.listInboxThreads.mockResolvedValue({
@@ -245,38 +248,38 @@ beforeEach(() => {
   );
 });
 
-describe("Mailbox routes: who gets in", () => {
-  const refused: [string, AuthenticationContext][] = [
-    ["impersonated session", { ...session, impersonatedBy: "admin-1" }],
-    ["API key", { ...session, authenticationMethod: "api_key" }],
-    ["OAuth or MCP token", { ...session, authenticationMethod: "oauth" }],
-    [
-      "first-party OAuth token",
-      { ...session, authenticationMethod: "oauth", firstPartyClient: true },
-    ],
-    ["Coworker", { actor: "coworker", coworkerId: "cw", vendorId: "v" }],
-    [
-      "delegated Coworker",
-      {
-        actor: "coworker",
-        coworkerId: "cw",
-        vendorId: "v",
-        context: { userId: USER_ID, organizationId: ORG_ID },
-      },
-    ],
-    [
-      "bot turn token",
-      {
-        actor: "sokoBot",
-        scope: "personal",
-        sokoBotId: "bot",
-        workspaceId: WORKSPACE_ID,
-        userId: USER_ID,
-        organizationId: ORG_ID,
-      },
-    ],
-  ];
+const refused: [string, AuthenticationContext][] = [
+  ["impersonated session", { ...session, impersonatedBy: "admin-1" }],
+  ["API key", { ...session, authenticationMethod: "api_key" }],
+  ["OAuth or MCP token", { ...session, authenticationMethod: "oauth" }],
+  [
+    "first-party OAuth token",
+    { ...session, authenticationMethod: "oauth", firstPartyClient: true },
+  ],
+  ["Coworker", { actor: "coworker", coworkerId: "cw", vendorId: "v" }],
+  [
+    "delegated Coworker",
+    {
+      actor: "coworker",
+      coworkerId: "cw",
+      vendorId: "v",
+      context: { userId: USER_ID, organizationId: ORG_ID },
+    },
+  ],
+  [
+    "bot turn token",
+    {
+      actor: "sokoBot",
+      scope: "personal",
+      sokoBotId: "bot",
+      workspaceId: WORKSPACE_ID,
+      userId: USER_ID,
+      organizationId: ORG_ID,
+    },
+  ],
+];
 
+describe("Mailbox routes: who gets in", () => {
   it.each(refused)("refuses a %s on every route", async (_kind, auth) => {
     const app = createApp(auth);
     const availability = await app.request("/availability");
@@ -307,23 +310,20 @@ describe("Mailbox routes: who gets in", () => {
     [
       "the email is not on the list",
       () =>
-        mocks.userFindUnique.mockResolvedValue(
+        mocks.person.mockResolvedValue(
           person("member", { email: "else@example.com" }),
         ),
     ],
     [
       "the email is unverified",
       () =>
-        mocks.userFindUnique.mockResolvedValue(
+        mocks.person.mockResolvedValue(
           person("member", { emailVerified: false }),
         ),
     ],
     [
       "the caller left the Organization",
-      () =>
-        mocks.userFindUnique.mockResolvedValue(
-          person("member", { members: [] }),
-        ),
+      () => mocks.person.mockResolvedValue(person("member", { members: [] })),
     ],
   ])(
     "answers as if Mailboxes did not exist when %s",
@@ -350,7 +350,7 @@ describe("Mailbox routes: who gets in", () => {
 
 describe("Mailbox routes: the roster is the only read grant", () => {
   it("gives an admin without a roster row no threads", async () => {
-    mocks.userFindUnique.mockResolvedValue(person("admin"));
+    mocks.person.mockResolvedValue(person("admin"));
     rosterLookup("someone-else");
     const app = createApp(session);
     expect(await (await app.request("/availability")).json()).toMatchObject({
@@ -390,22 +390,24 @@ describe("Mailbox routes: the roster is the only read grant", () => {
   });
 
   it("lists only the caller's Mailboxes; a manager also sees the others without read", async () => {
-    mocks.mailboxFindMany.mockResolvedValue([
+    mocks.mailboxes = [
       {
         id: MAILBOX_ID,
         address: "sales@cmo.test",
         displayName: "Sales",
         state: "ACTIVE",
-        members: [{ access: "reply" }],
+        sharedWithEveryone: false,
+        rosterAccess: "reply",
       },
       {
         id: OTHER_MAILBOX_ID,
         address: "press@cmo.test",
         displayName: "Press",
         state: "ACTIVE",
-        members: [],
+        sharedWithEveryone: false,
+        rosterAccess: null,
       },
-    ]);
+    ];
     const member = await (await createApp(session).request("/")).json();
     expect(member.data).toEqual({
       mailboxes: [
@@ -414,10 +416,11 @@ describe("Mailbox routes: the roster is the only read grant", () => {
           address: "sales@cmo.test",
           displayName: "Sales",
           access: "reply",
+          sharedWithEveryone: false,
         },
       ],
     });
-    mocks.userFindUnique.mockResolvedValue(person("owner"));
+    mocks.person.mockResolvedValue(person("owner"));
     const manager = await (await createApp(session).request("/")).json();
     expect(
       manager.data.mailboxes.map((m: { access: unknown }) => m.access),
@@ -427,6 +430,44 @@ describe("Mailbox routes: the roster is the only read grant", () => {
 });
 
 describe("Mailbox threads", () => {
+  it.each([
+    ["the Mailbox was disconnected", () => (mocks.mailboxes = [])],
+    [
+      "the Mailbox holds another inbox",
+      () =>
+        (mocks.mailboxes = mocks.mailboxes.map((mailbox) => ({
+          ...mailbox,
+          resendInboxId: "inbox-c",
+        }))),
+    ],
+    ["the reader left the roster", () => rosterLookup("someone-else")],
+    [
+      "the reader left the Organization",
+      () => mocks.person.mockResolvedValue(person("member", { members: [] })),
+    ],
+  ])(
+    "answers 404 when %s while the read ran, also from the cache",
+    async (_case, change) => {
+      const app = createApp(session);
+      for (const path of ROUTES.slice(2)) {
+        // Cold, then warm: the change lands in the last read before the answer.
+        for (let round = 0; round < 2; round += 1) {
+          mocks.person.mockResolvedValue(person());
+          rosterLookup(USER_ID);
+          mocks.mailboxEmailFindMany.mockImplementationOnce(async () => {
+            change();
+            return [];
+          });
+          const response = await app.request(path);
+          expect(response.status).toBe(404);
+          expect(await response.text()).not.toContain("customer.test");
+        }
+      }
+      expect(mocks.listInboxThreads).toHaveBeenCalledOnce();
+      expect(mocks.listInboxThreadMessages).toHaveBeenCalledOnce();
+    },
+  );
+
   it("reads one thread id in two Mailboxes through each one's own inbox", async () => {
     rosterLookup(USER_ID);
     const app = createApp(session);
@@ -454,14 +495,13 @@ describe("Mailbox threads", () => {
       expect(call[0].where.mailboxId).toBeDefined();
   });
 
-  it("shows HTML-only mail as text that loads nothing, marked not checked without a row", async () => {
+  it("shows HTML-only mail as text that loads nothing", async () => {
     const body = await (
       await createApp(session).request(`/${MAILBOX_ID}/threads/thread-1`)
     ).json();
     const [email] = body.data.emails;
     expect(email.text).toContain("Hi");
     expect(email.text).not.toContain("<img");
-    expect(email.senderCheck).toBe("unchecked");
   });
 
   it("never marks a sender in the list, whatever Core recorded", async () => {
@@ -496,75 +536,52 @@ describe("Mailbox threads", () => {
     });
   });
 
-  function threadOf(ids: string[]) {
-    mocks.listInboxThreadMessages.mockResolvedValue({
-      object: "list",
-      has_more: false,
-      data: ids.map((id, index) => ({
-        id,
-        direction: "inbound",
-        from: "Ann <ann@customer.test>",
-        to: ["sales@cmo.test"],
-        cc: [],
-        bcc: [],
-        reply_to: [],
-        subject: "Hello",
-        text: id,
-        html: "",
-        message_id: null,
-        attachments: [],
-        read: false,
-        received_at: `2026-12-20T10:0${index}:00Z`,
-      })),
-    });
-  }
+  it.each(["verified", "mismatch", "unverified", "unchecked"])(
+    "says nothing about one email's sender when Core recorded %s",
+    async (senderCheck) => {
+      mocks.mailboxEmailFindMany.mockResolvedValue([
+        { resendEmailId: "email-a", senderCheck, guard: null },
+      ]);
+      const body = await (
+        await createApp(session).request(`/${MAILBOX_ID}/threads/thread-1`)
+      ).json();
+      expect(body.data.emails[0].from).toBe("Ann <ann@customer.test>");
+      expect(body.data.emails[0]).not.toHaveProperty("senderCheck");
+      expect(JSON.stringify(body)).not.toMatch(/verified|mismatch|unchecked/);
+    },
+  );
 
-  /** Rows by email id, answered only for the ids the query asks for. */
-  function rowsById(rows: Record<string, string>) {
-    mocks.mailboxEmailFindMany.mockImplementation(
-      async ({ where }: { where: { resendEmailId?: { in: string[] } } }) =>
-        Object.entries(rows)
-          .filter(([id]) => where.resendEmailId?.in.includes(id))
-          .map(([id, senderCheck]) => ({
-            resendEmailId: id,
-            senderCheck,
-            guard: null,
-          })),
+  it.each([
+    "..%2F..%2Femails",
+    "a%2Fb",
+    "..",
+    "a%3Fx",
+    "a%23x",
+    "a.b",
+    "%252e",
+  ])("never sends the thread id %s to Resend", async (threadId) => {
+    const response = await createApp(session).request(
+      `/${MAILBOX_ID}/threads/${threadId}`,
     );
-  }
-
-  async function threadMarks() {
-    const body = await (
-      await createApp(session).request(`/${MAILBOX_ID}/threads/thread-1`)
-    ).json();
-    return Object.fromEntries(
-      body.data.emails.map((email: { id: string; senderCheck: string }) => [
-        email.id,
-        email.senderCheck,
-      ]),
-    );
-  }
-
-  it("marks each email in the thread view by its own id and this Mailbox's row", async () => {
-    threadOf(["email-a", "email-b"]);
-    rowsById({ "email-a": "verified", "email-z": "verified" });
-    expect(await threadMarks()).toEqual({
-      "email-a": "verified",
-      "email-b": "unchecked",
-    });
-    const where = mocks.mailboxEmailFindMany.mock.calls.at(-1)?.[0].where;
-    expect(where).toMatchObject({ mailboxId: MAILBOX_ID });
-    expect(where.resendEmailId.in).toEqual(["email-a", "email-b"]);
+    expect(response.status).toBeGreaterThanOrEqual(400);
+    expect(mocks.listInboxThreadMessages).not.toHaveBeenCalled();
   });
 
-  it("a stale cached thread cannot move a mark to another email", async () => {
-    threadOf(["email-a"]);
-    rowsById({});
-    expect(await threadMarks()).toEqual({ "email-a": "unchecked" });
-    // email-b arrives and is verified; the cached thread still lists only email-a.
-    rowsById({ "email-b": "verified" });
-    expect(await threadMarks()).toEqual({ "email-a": "unchecked" });
-    expect(mocks.listInboxThreadMessages).toHaveBeenCalledOnce();
+  it("treats a thread cached by an earlier release as a miss", async () => {
+    mocks.cache.set(
+      `mailbox-thread:${MAILBOX_ID}:thread-1`,
+      JSON.stringify({
+        at: Date.now(),
+        value: { emails: [{ id: "email-old", text: "x".repeat(5_000_000) }] },
+      }),
+    );
+    const response = await createApp(session).request(
+      `/${MAILBOX_ID}/threads/thread-1`,
+    );
+    expect(response.status).toBe(200);
+    expect(
+      (await response.json()).data.emails.map((e: { id: string }) => e.id),
+    ).toEqual(["email-a"]);
   });
 
   it("answers 429 without calling Resend when the window is full and nothing is cached", async () => {
@@ -587,6 +604,98 @@ describe("Mailbox threads", () => {
 });
 
 describe("Mailbox reads: bounds and failures", () => {
+  /** Vercel refuses a larger function response. */
+  const VERCEL_RESPONSE_BYTES = 4_500_000;
+
+  /** A Resend thread of `emails`, oldest first, paged by `after` and `limit`. */
+  function resendThread(emails: Record<string, unknown>[]) {
+    const all = emails.map((email, index) => ({
+      id: `email-${index}`,
+      direction: "inbound",
+      from: "Ann <ann@customer.test>",
+      to: ["sales@cmo.test"],
+      cc: [],
+      reply_to: [],
+      subject: "Hello",
+      text: "Hi",
+      html: "",
+      received_at: new Date(Date.UTC(2026, 11, 20) + index).toISOString(),
+      ...email,
+    }));
+    mocks.listInboxThreadMessages.mockImplementation(
+      async ({ after, limit }: { after?: string; limit: number }) => {
+        const start = after ? all.findIndex(({ id }) => id === after) + 1 : 0;
+        const data = all.slice(start, start + limit);
+        return {
+          object: "list",
+          has_more: start + limit < all.length,
+          data,
+        };
+      },
+    );
+  }
+
+  async function readPage(cursor?: string) {
+    const response = await createApp(session).request(
+      `/${MAILBOX_ID}/threads/thread-1${cursor ? `?cursor=${cursor}` : ""}`,
+    );
+    const body = await response.text();
+    return { response, bytes: Buffer.byteLength(body), body: JSON.parse(body) };
+  }
+
+  it("pages a large thread within Vercel's response limit, losing no email", async () => {
+    resendThread(
+      Array.from({ length: 120 }, () => ({ text: "ä".repeat(60_000) })),
+    );
+    const ids: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const { response, bytes, body } = await readPage(cursor);
+      expect(response.status).toBe(200);
+      expect(bytes).toBeLessThan(VERCEL_RESPONSE_BYTES);
+      ids.push(...body.data.emails.map((email: { id: string }) => email.id));
+      cursor = body.data.nextCursor ?? undefined;
+    } while (cursor);
+    expect(ids).toEqual(Array.from({ length: 120 }, (_, i) => `email-${i}`));
+    for (const value of mocks.cache.values())
+      expect(Buffer.byteLength(value)).toBeLessThan(VERCEL_RESPONSE_BYTES);
+  });
+
+  it("keeps the first page when the window fills before the next one", async () => {
+    resendThread(Array.from({ length: 120 }, () => ({})));
+    mocks.takeSlot.mockResolvedValueOnce(true).mockResolvedValue(false);
+    const first = await readPage();
+    expect(first.response.status).toBe(200);
+    expect(first.body.data.emails[0].id).toBe("email-0");
+    const next = await readPage(first.body.data.nextCursor);
+    expect(next.response.status).toBe(429);
+    // The first page still answers, from the cache.
+    expect((await readPage()).body).toMatchObject({ data: first.body.data });
+  });
+
+  it("shortens one oversized email in every field and says so", async () => {
+    // The worst case for JSON: each control character takes six bytes.
+    const huge = "\u0001".repeat(5_000_000);
+    resendThread([
+      {
+        from: huge,
+        subject: huge,
+        text: huge,
+        to: Array.from({ length: 5_000 }, () => huge.slice(0, 5_000)),
+        cc: Array.from({ length: 5_000 }, () => huge.slice(0, 5_000)),
+        reply_to: Array.from({ length: 5_000 }, () => huge.slice(0, 5_000)),
+      },
+      { text: "short" },
+    ]);
+    const { bytes, body } = await readPage();
+    expect(bytes).toBeLessThan(VERCEL_RESPONSE_BYTES);
+    expect(body.data.emails[0].truncated).toBe(true);
+    const next = await readPage(body.data.nextCursor);
+    expect(next.body.data.emails).toMatchObject([
+      { id: "email-1", text: "short", truncated: false },
+    ]);
+  });
+
   it("serves a thread that Resend did not know a moment ago", async () => {
     mocks.listInboxThreadMessages.mockRejectedValueOnce(
       Object.assign(new Error("Resend inbox thread email list failed"), {
@@ -616,10 +725,10 @@ describe("Mailbox reads: bounds and failures", () => {
       key.includes(MAILBOX_ID),
     );
     expect(cachedPages).toHaveLength(20);
-    expect(mocks.cache.has(`mailbox-thread:${MAILBOX_ID}:thread-24`)).toBe(
+    expect(mocks.cache.has(`mailbox-thread:v2:${MAILBOX_ID}:thread-24`)).toBe(
       true,
     );
-    expect(mocks.cache.has(`mailbox-thread:${MAILBOX_ID}:thread-0`)).toBe(
+    expect(mocks.cache.has(`mailbox-thread:v2:${MAILBOX_ID}:thread-0`)).toBe(
       false,
     );
   });
@@ -714,20 +823,115 @@ describe("Mailbox routes: reviewer gap cases", () => {
       expect((await app.request(path)).status).toBe(404);
   });
 
-  it("reads only an ACTIVE Mailbox with a Workspace, so PROVISIONING and CLOSING answer 404", async () => {
-    await createApp(session).request(`/${MAILBOX_ID}/threads`);
-    expect(mocks.mailboxFindFirst.mock.calls[0]?.[0].where).toMatchObject({
-      state: "ACTIVE",
-      workspaceId: WORKSPACE_ID,
-    });
-    for (const state of ["PROVISIONING", "CLOSING", "CLOSED"]) {
-      mocks.mailboxFindFirst.mockImplementationOnce(
-        async ({ where }: { where: { state: string } }) =>
-          where.state === state ? { id: MAILBOX_ID } : null,
+  describe("shared with everyone", () => {
+    beforeEach(() => {
+      rosterLookup(USER_ID, [OTHER_MAILBOX_ID], [MAILBOX_ID]);
+      mocks.person.mockResolvedValue(
+        person("member", { email: "else@example.com" }),
       );
+    });
+
+    it("opens that Mailbox, and no other, to a member who is not on the allowlist", async () => {
+      const app = createApp(session);
+      for (const path of ROUTES)
+        expect((await app.request(path)).status).toBe(200);
+      expect(await (await app.request("/availability")).json()).toMatchObject({
+        data: { enabled: true, canManage: false },
+      });
+      expect((await (await app.request("/")).json()).data).toEqual({
+        mailboxes: [
+          expect.objectContaining({ id: MAILBOX_ID, access: "reply" }),
+        ],
+      });
+      for (const path of ["threads", "threads/thread-1"])
+        expect((await app.request(`/${OTHER_MAILBOX_ID}/${path}`)).status).toBe(
+          404,
+        );
+    });
+
+    it("gives an owner who is not on the allowlist reading, not managing", async () => {
+      mocks.person.mockResolvedValue(
+        person("owner", { email: "else@example.com" }),
+      );
+      const app = createApp(session);
+      expect(await (await app.request("/availability")).json()).toMatchObject({
+        data: { enabled: true, canManage: false },
+      });
+      const { data } = await (await app.request("/")).json();
+      expect(data.mailboxes).toHaveLength(1);
+      expect(data).not.toHaveProperty("cap");
+    });
+
+    it.each(refused)("still refuses a %s", async (_kind, auth) => {
+      const app = createApp(auth);
+      expect(await (await app.request("/availability")).json()).toMatchObject({
+        data: { enabled: false },
+      });
+      for (const path of ROUTES.slice(1))
+        expect((await app.request(path)).status).toBe(404);
+    });
+
+    it.each([
+      ["the domain is unset", () => (mocks.env.MAILBOX_DOMAIN = undefined)],
+      ["the allowlist is empty", () => (mocks.env.MAILBOX_ALLOWLIST = [])],
+      [
+        "the email is unverified",
+        () =>
+          mocks.person.mockResolvedValue(
+            person("member", { emailVerified: false }),
+          ),
+      ],
+      [
+        "the person left the Organization",
+        () => mocks.person.mockResolvedValue(person("member", { members: [] })),
+      ],
+      [
+        "sharing was switched off",
+        () => rosterLookup(USER_ID, [OTHER_MAILBOX_ID]),
+      ],
+    ])("closes at once when %s", async (_case, arrange) => {
+      const app = createApp(session);
+      expect((await app.request(`/${MAILBOX_ID}/threads`)).status).toBe(200);
+      arrange();
+      expect(await (await app.request("/availability")).json()).toMatchObject({
+        data: { enabled: false },
+      });
+      for (const path of ROUTES.slice(1))
+        expect((await app.request(path)).status).toBe(404);
+    });
+  });
+
+  it("finds a Mailbox by its id in any letter case, as PostgreSQL does", async () => {
+    const app = createApp(session);
+    for (const path of ["threads", "threads/thread-1"])
       expect(
-        (await createApp(session).request(`/${MAILBOX_ID}/threads`)).status,
-      ).toBe(404);
+        (await app.request(`/${MAILBOX_ID.toUpperCase()}/${path}`)).status,
+      ).toBe(200);
+  });
+
+  it("decides every route in one statement, repeated whole after a mail read", async () => {
+    const app = createApp(session);
+    for (const path of ROUTES) {
+      mocks.queryRaw.mockClear();
+      await app.request(path);
+      expect(mocks.queryRaw).toHaveBeenCalledTimes(
+        path.includes("/threads") ? 2 : 1,
+      );
     }
   });
+
+  it.each(["PROVISIONING", "CLOSING"])(
+    "answers 404 for a %s Mailbox, on the roster or shared",
+    async (state) => {
+      for (const shared of [[], [MAILBOX_ID]]) {
+        rosterLookup(USER_ID, [MAILBOX_ID], shared);
+        mocks.mailboxes = mocks.mailboxes.map((row) => ({ ...row, state }));
+        const app = createApp(session);
+        expect((await app.request(`/${MAILBOX_ID}/threads`)).status).toBe(404);
+        expect((await (await app.request("/")).json()).data.mailboxes).toEqual(
+          [],
+        );
+      }
+    },
+  );
 });

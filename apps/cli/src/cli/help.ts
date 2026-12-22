@@ -399,6 +399,7 @@ export const HELP_GROUPS: readonly HelpGroup[] = [
     notes: [
       "Requires a platform admin account on the selected Core deployment.",
       "cmo-review queue [--query projectId=ID] [--query provider=x] [--query limit=N] [--query cursor=POST_ID]",
+      "Each queue item has textLength and textLimit, counted as the network counts (X: each link is 23). Check a rewrite against them; never count characters yourself.",
       "cmo-review approve POST_ID | cmo-review rewrite POST_ID --input-json '{...}'",
       'cmo-review regenerate POST_ID --input-json \'{"target":"copy","note":"..."}\'',
     ],

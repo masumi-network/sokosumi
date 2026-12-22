@@ -16,7 +16,7 @@ const route = createRoute({
   path: "/{postId}/regenerate",
   operationId: "regenerateAdminCmoReviewPost",
   description:
-    "Send an upcoming CMO social post back for copy and/or visual regeneration with an optional direction note (admin only).",
+    "Send an upcoming CMO social post back for copy and/or visual regeneration with an optional direction note (admin only). The platform pays for the remake, and it is not scheduled until an admin approves it.",
   tags: ["Admin"],
   request: {
     params: adminCmoReviewPostParamsSchema,

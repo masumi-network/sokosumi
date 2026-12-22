@@ -1,5 +1,6 @@
 import type { SessionUser } from "@sokosumi/utils";
 import { Suspense } from "react";
+import type { MailboxNavigation } from "@/lib/services/mailbox.service";
 import { loadSidebarChatList } from "./private-sidebar-cache";
 import Sidebar from "./sidebar";
 import PersonalAssistantNav from "./sidebar/components/personal-assistant-nav";
@@ -13,7 +14,7 @@ interface PrivateCachedAppSidebarProps {
   newsletterEnabled: boolean;
   companyManage: boolean;
   omiBetaEnabled?: boolean;
-  mailboxesEnabled?: boolean;
+  mailboxes?: MailboxNavigation;
 }
 
 /**
@@ -28,7 +29,7 @@ export default function PrivateCachedAppSidebar({
   newsletterEnabled,
   companyManage,
   omiBetaEnabled = false,
-  mailboxesEnabled = false,
+  mailboxes,
 }: PrivateCachedAppSidebarProps) {
   return (
     <Sidebar
@@ -36,7 +37,7 @@ export default function PrivateCachedAppSidebar({
       newsletterEnabled={newsletterEnabled}
       companyManage={companyManage}
       omiBetaEnabled={omiBetaEnabled}
-      mailboxesEnabled={mailboxesEnabled}
+      mailboxes={mailboxes}
       chatList={
         <Suspense
           fallback={

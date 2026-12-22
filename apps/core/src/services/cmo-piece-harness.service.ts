@@ -2056,9 +2056,14 @@ export const pieceHarnessOutcomeSchema = z.object({
       presenterId: z.string().nullable(),
       hookTypes: z.array(z.string()),
       exampleSlugs: z.array(z.string()),
-      closing: z.enum(["card", "presenter", "product"]).optional(),
+      closing: z.enum(["card", "presenter", "product", "footage"]).optional(),
     })
     .optional(),
+  /**
+   * A short video no cut of which passed review: the least flawed one, with
+   * the reviewers' findings. Its post waits for a person (`humanReview`).
+   */
+  reviewFindings: z.array(z.string()).optional(),
 });
 export type PieceHarnessOutcome = z.infer<typeof pieceHarnessOutcomeSchema>;
 

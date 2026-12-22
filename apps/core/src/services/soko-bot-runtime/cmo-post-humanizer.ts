@@ -252,6 +252,8 @@ export interface HumanizeCmoWrittenPiecesOptions<T extends HumanizablePiece> {
   editorial?: ReturnType<typeof cmoEditorialContext>;
   voice?: string | null;
   editorialSocialV38?: boolean;
+  /** The model `request` calls; defaults to CMO_POST_HUMANIZER_MODEL. */
+  model?: string;
   request: ReturnType<typeof sokoBotModelRequest>;
   deadline: number;
   turnId?: string;
@@ -389,7 +391,7 @@ export async function humanizeCmoWrittenPieces<T extends HumanizablePiece>(
       ...options.request,
       telemetry: { functionId: "cmo-post-humanizer" },
       providerOptions: reasoningOptions(
-        CMO_POST_HUMANIZER_MODEL,
+        options.model ?? CMO_POST_HUMANIZER_MODEL,
         "low",
         options.request.providerOptions,
       ),

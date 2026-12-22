@@ -19,10 +19,10 @@ describe("cmo-v43", () => {
   const cmoV42 = getSokoBotVersion("cmo-v42");
   const cmoV43 = getSokoBotVersion("cmo-v43");
 
-  it("is cmo-v42 plus the brand pictures skill, and no new hire starts on it yet", () => {
+  it("is cmo-v42 plus the brand pictures skill", () => {
     expect(cmoV43.skills).toEqual([...cmoV42.skills, CMO_BRAND_PICTURES_SKILL]);
     expect(cmoV43.systemPrompt).toBe(cmoV42.systemPrompt);
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v42");
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v45");
   });
 
   it("offers manage_brand_pictures to cmo-v43 only", () => {

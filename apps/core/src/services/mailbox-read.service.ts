@@ -3,6 +3,7 @@ import { waitUntil } from "@vercel/functions";
 import {
   listInboxThreadMessages,
   listInboxThreads,
+  type ResendInboxMessagePage,
 } from "@/clients/email.client";
 import { serviceUnavailable, tooManyRequests } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
@@ -18,11 +19,8 @@ import {
   writeCachedValue,
 } from "@/lib/mailbox/cache";
 import {
-  LIVE_MAILBOX_WHERE,
-  MAILBOX_STATE,
   MAILBOXES_PER_WORKSPACE,
   type MailboxAccess,
-  type MailboxSenderCheck,
 } from "@/lib/mailbox/config";
 import { takeMailboxResendSlot } from "@/lib/mailbox/limits";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
@@ -32,46 +30,36 @@ export interface MailboxListItem {
   id: string;
   address: string;
   displayName: string;
-  /** The caller's level, or null for a manager who is not on the roster. */
+  /** The caller's level, or null for a manager who cannot read it. */
   access: MailboxAccess | null;
+  sharedWithEveryone: boolean;
 }
 
 /**
- * The live Mailboxes of the caller's Workspace that the caller is on;
+ * The live Mailboxes of the caller's Workspace that the caller reads;
  * managers also see the others (without read), the cap and the count.
  */
-export async function listMailboxes(caller: MailboxCaller) {
-  const rows = await prisma.mailbox.findMany({
-    where: {
-      workspaceId: caller.workspaceId,
-      state: { not: MAILBOX_STATE.CLOSED },
-    },
-    select: {
-      id: true,
-      address: true,
-      displayName: true,
-      state: true,
-      members: { where: { userId: caller.userId }, select: { access: true } },
-    },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-  });
-  const mailboxes: MailboxListItem[] = rows.flatMap((row) => {
-    const access = (row.members[0]?.access ?? null) as MailboxAccess | null;
-    const live = row.state === LIVE_MAILBOX_WHERE.state;
-    if (!live || (!access && !caller.canManage)) return [];
-    return [
-      {
-        id: row.id,
-        address: row.address,
-        displayName: row.displayName,
-        access,
-      },
-    ];
-  });
+export function listMailboxes({ canManage, mailboxes }: MailboxCaller) {
   return {
-    mailboxes,
-    ...(caller.canManage
-      ? { cap: MAILBOXES_PER_WORKSPACE, count: rows.length }
+    mailboxes: mailboxes
+      .filter(({ live, access }) => live && (access || canManage))
+      .map(
+        ({
+          id,
+          address,
+          displayName,
+          access,
+          sharedWithEveryone,
+        }): MailboxListItem => ({
+          id,
+          address,
+          displayName,
+          access,
+          sharedWithEveryone,
+        }),
+      ),
+    ...(canManage
+      ? { cap: MAILBOXES_PER_WORKSPACE, count: mailboxes.length }
       : {}),
   };
 }
@@ -85,8 +73,8 @@ export interface MailboxThreadSummary {
   emailCount: number;
   /**
    * Some recorded inbound email of the thread failed its sender check
-   * (mismatch or unverified). The list never marks a sender verified: the
-   * summary names no email id, so only the thread view, per email, can.
+   * (mismatch or unverified). It is the only thing Core says about a sender:
+   * no response calls one verified or names a single email's check.
    */
   caution: boolean;
 }
@@ -275,99 +263,131 @@ export interface MailboxThreadEmail {
   /** Plain text; an HTML-only email is converted to text, loading nothing. */
   text: string;
   receivedAt: string;
-  /** Null for an email the Mailbox sent. */
-  senderCheck: MailboxSenderCheck | null;
   guard: string | null;
+  /** Some field was too long and is cut. */
+  truncated: boolean;
 }
 
-interface CachedThread {
-  emails: Omit<MailboxThreadEmail, "senderCheck" | "guard">[];
+export interface MailboxThreadEmailPage {
+  emails: MailboxThreadEmail[];
+  /** Pass it to read the newer emails after this page. */
+  nextCursor: string | null;
 }
 
-const THREAD_EMAIL_PAGE = 100;
-/** A thread longer than this is cut to its newest emails. */
-const THREAD_MAX_PAGES = 5;
+interface ProviderEmailPage {
+  emails: Omit<MailboxThreadEmail, "guard">[];
+  nextCursor: string | null;
+}
+
+const THREAD_EMAIL_PAGE = 50;
+/**
+ * JSON bytes of one page, well under Vercel's 4.5 MB response limit. One
+ * email alone may exceed it: the caps below keep that under 1.6 MB even when
+ * every character takes JSON's six bytes.
+ */
+const THREAD_PAGE_BYTES = 1_000_000;
+const EMAIL_TEXT_CHARS = 100_000;
+const EMAIL_HEADER_CHARS = 1_000;
+const EMAIL_HEADER_ADDRESSES = 50;
+
+/** The fields Core shows of one email, each cut to its cap. */
+function boundedEmail(
+  email: ResendInboxMessagePage["data"][number],
+): ProviderEmailPage["emails"][number] {
+  let truncated = false;
+  const cut = (value: string, max: number) => {
+    if (value.length <= max) return value;
+    truncated = true;
+    return value.slice(0, max).toWellFormed();
+  };
+  const addresses = (values: string[]) => {
+    if (values.length > EMAIL_HEADER_ADDRESSES) truncated = true;
+    return values
+      .slice(0, EMAIL_HEADER_ADDRESSES)
+      .map((value) => cut(value, EMAIL_HEADER_CHARS));
+  };
+  return {
+    id: email.id,
+    direction: email.direction,
+    from: cut(email.from, EMAIL_HEADER_CHARS),
+    replyTo: addresses(email.reply_to),
+    to: addresses(email.to),
+    cc: addresses(email.cc),
+    subject: cut(email.subject ?? "", EMAIL_HEADER_CHARS),
+    // The HTML is cut first: its conversion slows with the square of its length.
+    text: email.text?.trim()
+      ? cut(email.text, EMAIL_TEXT_CHARS)
+      : htmlToText(cut(email.html ?? "", EMAIL_TEXT_CHARS)),
+    receivedAt: email.received_at,
+    truncated,
+  };
+}
 
 /**
- * A thread's emails, oldest first, read through the Mailbox's own inbox, so
- * another inbox's thread answers 404 and only this inbox's email ids appear
- * (spec T2). Null when Resend does not know the thread in this inbox.
+ * One page of a thread's emails, oldest first, read through the Mailbox's
+ * own inbox, so another inbox's thread answers 404 and only this inbox's
+ * email ids appear (spec T2). Null when Resend does not know the thread, or
+ * the cursor, in this inbox. A page is one Resend call, so a full window
+ * fails that page only; the first page is cached.
  */
 export async function readMailboxThread(
   mailbox: { id: string; resendInboxId: string },
   threadId: string,
-): Promise<MailboxThreadEmail[] | null> {
-  let thread: CachedThread | null;
-  try {
-    thread = await cachedRead<CachedThread>({
-      key: threadCacheKey(mailbox.id, threadId),
-      freshMs: MAILBOX_THREAD_FRESH_MS,
-      mailboxId: mailbox.id,
-      write: (value) => writeCachedThread(mailbox.id, threadId, value),
-      load: async () => {
-        const emails: CachedThread["emails"] = [];
-        let after: string | undefined;
-        for (let page = 0; page < THREAD_MAX_PAGES; page += 1) {
-          if (page > 0) await takeSlotOr429();
-          const result = await listInboxThreadMessages({
-            inboxId: mailbox.resendInboxId,
-            threadId,
-            limit: THREAD_EMAIL_PAGE,
-            ...(after ? { after } : {}),
-          }).catch((error: unknown) => {
-            if (isNotFound(error)) return null;
-            throw error;
-          });
-          if (!result) return null;
-          for (const email of result.data)
-            emails.push({
-              id: email.id,
-              direction: email.direction,
-              from: email.from,
-              replyTo: email.reply_to,
-              to: email.to,
-              cc: email.cc,
-              subject: email.subject ?? "",
-              text: email.text?.trim()
-                ? email.text
-                : htmlToText(email.html ?? ""),
-              receivedAt: email.received_at,
-            });
-          after = result.data.at(-1)?.id;
-          if (!result.has_more || !after) break;
-        }
-        return emails.length > 0 ? { emails } : null;
-      },
+  cursor: string | undefined,
+): Promise<MailboxThreadEmailPage | null> {
+  const load = async (): Promise<ProviderEmailPage | null> => {
+    const result = await listInboxThreadMessages({
+      inboxId: mailbox.resendInboxId,
+      threadId,
+      limit: THREAD_EMAIL_PAGE,
+      ...(cursor ? { after: cursor } : {}),
     });
+    const emails: ProviderEmailPage["emails"] = [];
+    let bytes = 0;
+    for (const message of result.data) {
+      const email = boundedEmail(message);
+      bytes += Buffer.byteLength(JSON.stringify(email));
+      if (emails.length > 0 && bytes > THREAD_PAGE_BYTES) break;
+      emails.push(email);
+    }
+    const last = emails.at(-1);
+    if (!last) return null;
+    const more = result.has_more || emails.length < result.data.length;
+    return { emails, nextCursor: more ? last.id : null };
+  };
+  let page: ProviderEmailPage | null;
+  try {
+    page = cursor
+      ? await coldRead(mailbox.id, () => takeSlotOr429().then(load))
+      : await cachedRead({
+          key: threadCacheKey(mailbox.id, threadId),
+          freshMs: MAILBOX_THREAD_FRESH_MS,
+          mailboxId: mailbox.id,
+          write: (value) => writeCachedThread(mailbox.id, threadId, value),
+          load,
+        });
   } catch (error) {
     if (isNotFound(error)) return null;
     throw error;
   }
-  if (!thread || thread.emails.length === 0) return null;
+  if (!page) return null;
   const rows = await prisma.mailboxEmail.findMany({
     where: {
       mailboxId: mailbox.id,
-      resendEmailId: { in: thread.emails.map((email) => email.id) },
+      resendEmailId: { in: page.emails.map((email) => email.id) },
     },
-    select: { resendEmailId: true, senderCheck: true, guard: true },
+    select: { resendEmailId: true, guard: true },
   });
-  const byId = new Map(rows.map((row) => [row.resendEmailId, row]));
-  return thread.emails
-    .map((email) => {
-      const row = byId.get(email.id);
-      return {
-        ...email,
-        senderCheck:
-          email.direction === "outbound"
-            ? null
-            : ((row?.senderCheck ?? "unchecked") as MailboxSenderCheck),
-        guard: row?.guard ?? null,
-      };
-    })
-    .toSorted(
-      (a, b) =>
-        a.receivedAt.localeCompare(b.receivedAt) || a.id.localeCompare(b.id),
-    );
+  const guards = new Map(rows.map((row) => [row.resendEmailId, row.guard]));
+  return {
+    emails: page.emails
+      .map((email) => ({ ...email, guard: guards.get(email.id) ?? null }))
+      .toSorted(
+        (a, b) =>
+          a.receivedAt.localeCompare(b.receivedAt) || a.id.localeCompare(b.id),
+      ),
+    nextCursor: page.nextCursor,
+  };
 }
 
 function isNotFound(error: unknown): boolean {

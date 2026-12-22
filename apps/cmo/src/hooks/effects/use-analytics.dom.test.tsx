@@ -51,6 +51,7 @@ describe("useAppEvents (CMO)", () => {
           scheduledAt: null,
           publishedUrl: null,
           media: [],
+          heldForReview: false,
         },
       ],
     });

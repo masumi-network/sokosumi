@@ -9,12 +9,13 @@ import {
   SidebarFooter,
 } from "@/components/ui/sidebar";
 import { SIDEBAR_PROJECT_SCOPED_CLASS } from "@/components/ui/sidebar-classes";
+import type { MailboxNavigation } from "@/lib/services/mailbox.service";
 import type { CreditUsage } from "@/lib/types/credit";
 
 import type { CreditWalletScope } from "./components/account-summary-types";
 
 import AnnouncementCards from "./components/announcement-cards";
-import { GlobalRail } from "./components/global-rail.client";
+import { GlobalRail, SidebarSheetClose } from "./components/global-rail.client";
 import MenuItems from "./components/menu-items";
 import { SidebarContextPanel } from "./components/sidebar-context-panel";
 
@@ -89,7 +90,7 @@ interface SidebarProps {
   newsletterEnabled: boolean;
   companyManage: boolean;
   omiBetaEnabled?: boolean;
-  mailboxesEnabled?: boolean;
+  mailboxes?: MailboxNavigation;
 }
 
 export default function Sidebar({
@@ -98,15 +99,23 @@ export default function Sidebar({
   newsletterEnabled,
   companyManage,
   omiBetaEnabled = false,
-  mailboxesEnabled = false,
+  mailboxes,
 }: SidebarProps) {
   return (
     <ShadcnSidebar
       mobileTriggerId="app-sidebar-toggle"
       className="md:top-16 md:h-[calc(100dvh-4rem)] md:left-(--app-rail-width) md:group-data-[collapsible=offcanvas]:left-[calc(var(--app-rail-width)-var(--sidebar-width))]"
     >
-      <SidebarWorkspaceRow mobile>{workspaceSwitcher}</SidebarWorkspaceRow>
-      <GlobalRail mobile />
+      <SidebarWorkspaceRow mobile actions={<SidebarSheetClose />}>
+        {workspaceSwitcher}
+      </SidebarWorkspaceRow>
+      <GlobalRail
+        mobile
+        newsletterEnabled={newsletterEnabled}
+        companyManage={companyManage}
+        omiBetaEnabled={omiBetaEnabled}
+        mailboxes={mailboxes}
+      />
       <SidebarContent className="min-h-0 w-full flex-1">
         {/* Grow with nav content (no min-h-0 shrink) so SidebarContent can scroll. */}
         <div className="flex w-full flex-col gap-0">
@@ -121,7 +130,7 @@ export default function Sidebar({
                 newsletterEnabled={newsletterEnabled}
                 companyManage={companyManage}
                 omiBetaEnabled={omiBetaEnabled}
-                mailboxesEnabled={mailboxesEnabled}
+                mailboxes={mailboxes}
               />
             </div>
           </SidebarContextPanel>

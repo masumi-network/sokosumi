@@ -3374,7 +3374,8 @@
           "disconnect": "No pudimos desconectar esta cuenta. Inténtalo de nuevo.",
           "notConfigured": "Esta integración aún no está configurada. Contacta con soporte para activarla.",
           "sync": "No se pudo iniciar la sincronización.",
-          "youtubeChannel": "Ese inicio de sesión de Google no tiene canal de YouTube. Vuelve a conectar y elige la cuenta del canal en la pantalla de Google."
+          "youtubeChannel": "Ese inicio de sesión de Google no tiene canal de YouTube. Vuelve a conectar y elige la cuenta del canal en la pantalla de Google.",
+          "youtubeBusy": "YouTube está saturado en este momento. Tu inicio de sesión fue correcto. Inténtalo de nuevo más tarde."
         },
         "comingSoon": "Próximamente",
         "personalProfile": "Perfil personal",
@@ -3867,7 +3868,6 @@
             "crosspostedViews": "Visualizaciones de publicaciones cruzadas"
           },
           "periods": {
-            "lifetime": "Acumulado",
             "day": "Diario",
             "week": "Semanal",
             "days_28": "Últimos 28 días",
@@ -5614,6 +5614,7 @@
       "campaigns": {
         "emptyTitle": "Conecta una cuenta publicitaria para ver las campañas",
         "emptyBody": "Las campañas de Google Ads y Meta Ads aparecerán aquí cuando conectes una cuenta.",
+        "emptyBodyGoogle": "Las campañas de Google Ads aparecerán aquí cuando conectes una cuenta.",
         "emptyAction": "Ir a cuentas",
         "noCampaignsTitle": "Aún no hay campañas en esta cuenta",
         "noCampaignsBody": "Crea una con «Nueva campaña». Empieza en pausa.",
@@ -6134,6 +6135,7 @@
       "accounts": {
         "emptyTitle": "Aún no hay cuentas publicitarias conectadas",
         "emptyBody": "Conecta Google Ads o Meta Ads para gestionar las campañas de este proyecto.",
+        "emptyBodyGoogle": "Conecta Google Ads para gestionar las campañas de este proyecto.",
         "connect": "Conectar {provider}",
         "comingSoon": "Próximamente",
         "unavailable": "{provider} aún no está disponible",
@@ -6466,7 +6468,8 @@
             "records": "Archivos",
             "company": "Empresa",
             "marketing": "Marketing",
-            "calendar": "Calendario"
+            "calendar": "Calendario",
+            "mailboxes": "Buzones"
           },
           "subGroups": {
             "create": "Crear",
@@ -6488,7 +6491,8 @@
           "agentsNav": "Agentes",
           "omi": "Omi",
           "beta": "Beta",
-          "mailboxes": "Buzones"
+          "mailboxes": "Buzones",
+          "allMailboxes": "Todos los buzones"
         },
         "SeatRequired": {
           "title": "Se requiere un Seat asignado",
@@ -6921,6 +6925,10 @@
           "cmoVideoFormats": {
             "title": "Formatos de vídeo",
             "description": "Vídeos cortos de referencia cuyo formato Cuso puede reutilizar. Solo se guardan las fichas de formato."
+          },
+          "mailboxes": {
+            "title": "Buzones",
+            "description": "Conecta un buzón de Resend a una organización como buzón compartido, o desconéctalo."
           }
         }
       },
@@ -9218,6 +9226,7 @@
         "description": "Control de calidad humano rápido sobre las próximas publicaciones de CMO en cada espacio activo.",
         "alexaAlt": "Alexa, CMO",
         "loadFailed": "No se pudo cargar la cola de revisión de CMO. Intenta recargar.",
+        "heldFindings": "Sin programar. La revisión del vídeo aún encontró:",
         "approveFailed": "No se pudo aprobar esta publicación. Inténtalo de nuevo.",
         "rewriteFailed": "No se pudo guardar tu reescritura. Inténtalo de nuevo.",
         "rewriteEmptyError": "Escribe texto antes de guardar.",
@@ -9233,6 +9242,8 @@
         "mediaAlt": "Vista previa multimedia {index}",
         "rewriteLabel": "Reescribir texto de la publicación",
         "charCount": "{count} caracteres",
+        "textCount": "{count} de {limit} caracteres, como los cuenta la red",
+        "textLimit": "Como máximo {limit} caracteres, como los cuenta la red. En X cada enlace cuenta 23.",
         "cancel": "Cancelar",
         "saveAndApprove": "Guardar y aprobar",
         "regeneratePrompt": "¿Qué debe rehacer Cuso?",
@@ -9423,6 +9434,68 @@
           "description": "Sus fichas se eliminan para siempre. Puedes volver a añadir el enlace más tarde.",
           "cancel": "Cancelar",
           "confirm": "Eliminar"
+        }
+      },
+      "Mailboxes": {
+        "title": "Buzones",
+        "connectTitle": "Conectar buzón",
+        "description": "Conecta buzones de Resend a organizaciones como buzones compartidos, o desconéctalos.",
+        "backToAdmin": "Volver al administrador",
+        "off": "Los buzones están desactivados o no están activados para tu cuenta, así que no se puede conectar ninguno.",
+        "unavailable": "No se pudieron cargar los buzones. Recarga la página para intentarlo de nuevo.",
+        "empty": "Todos los buzones del dominio ya están conectados.",
+        "Form": {
+          "inbox": "Buzón",
+          "inboxPlaceholder": "Selecciona un buzón",
+          "organization": "Organización",
+          "member": "Primer miembro",
+          "memberHint": "Esta persona será la primera que pueda abrir el buzón. Debe ser un miembro verificado de la organización.",
+          "memberPlaceholder": "Selecciona un miembro",
+          "memberNeedsOrganization": "Selecciona primero una organización",
+          "access": "Acceso",
+          "accessRead": "Lectura",
+          "accessReply": "Lectura y respuesta",
+          "reason": "Motivo",
+          "reasonHint": "Por qué se conecta este buzón. Se guarda con el buzón y tu ID de usuario.",
+          "reservedReason": "Motivo para usar una dirección reservada",
+          "reservedReasonHint": "Esta dirección está reservada. Indica por qué esta organización puede usarla.",
+          "historyReason": "Motivo para mostrar el correo anterior",
+          "historyReasonHint": "Este buzón ya contiene correo. Indica por qué esta organización puede verlo.",
+          "check": "Comprobar buzón",
+          "checkError": "No se pudo comprobar el buzón. Inténtalo de nuevo."
+        },
+        "Confirm": {
+          "title": "¿Conectar este buzón?",
+          "description": "Revisa los datos. La conexión se aplica de inmediato.",
+          "address": "Dirección",
+          "organization": "Organización",
+          "member": "Primer miembro",
+          "access": "Acceso",
+          "historyWarning": "El buzón mostrará el correo que ya contiene.",
+          "memberWarning": "Los buzones no están activados para el primer miembro, así que todavía no puede abrirlo.",
+          "reservedWarning": "Esta es una dirección reservada.",
+          "cancel": "Cancelar",
+          "submit": "Conectar buzón",
+          "success": "{address} está conectado.",
+          "error": "No se pudo conectar el buzón. Recarga la página para ver si sigue en la lista."
+        },
+        "Connected": {
+          "heading": "Buzones conectados",
+          "unavailable": "No se pudieron cargar los buzones conectados. Recarga la página para intentarlo de nuevo.",
+          "empty": "No hay ningún buzón conectado.",
+          "organizationDeleted": "Organización eliminada",
+          "disconnect": "Desconectar",
+          "disconnectNamed": "Desconectar {address}",
+          "title": "¿Desconectar {address}?",
+          "access": "En cuanto lo desconectes, nadie de {organization} podrá abrir este buzón.",
+          "accessDeleted": "La organización se eliminó, así que nadie puede abrir este buzón. Al desconectarlo, queda libre.",
+          "kept": "El buzón y su correo permanecen en Resend.",
+          "again": "El buzón se puede volver a conectar a cualquier organización. El correo anterior necesitará un motivo y habrá que añadir de nuevo a los miembros.",
+          "reason": "Motivo",
+          "reasonHint": "Por qué se desconecta este buzón. Se guarda con el buzón y tu ID de usuario.",
+          "cancel": "Cancelar",
+          "success": "{address} está desconectado.",
+          "error": "No se pudo desconectar el buzón. Recarga la página para ver si sigue en la lista."
         }
       }
     },
@@ -18440,8 +18513,6 @@
         "postureFocus": "Esta es una prioridad actual de tu plan.",
         "postureHold": "Empieza por las correcciones prioritarias. Esto puede esperar.",
         "postureDismissed": "Descartada de tu plan estratégico activo.",
-        "stepNew": "Añadido recientemente desde el plan de auditoría anterior.",
-        "stepCarriedOver": "Arrastrado del plan de auditoría anterior porque sigue abierto.",
         "actionsTabBadge": "{count, plural, one {# acción abierta} other {# acciones abiertas}}",
         "actionKindFix": "Corrige un problema técnico o de SEO on-page concreto detectado en las comprobaciones.",
         "actionKindOpportunity": "Oportunidad de crecimiento para captar más demanda de búsqueda.",
@@ -18666,13 +18737,41 @@
       "replyTo": "Las respuestas van a",
       "received": "Recibido",
       "noText": "Este correo no tiene texto sin formato.",
-      "senderCheck": {
-        "verified": "Remitente verificado",
-        "mismatch": "Firmado por otra dirección",
-        "unverified": "Remitente no verificado",
-        "unchecked": "Remitente no comprobado"
+      "truncated": "Este correo es demasiado largo para mostrarlo completo.",
+      "pagination": "Páginas de hilos",
+      "emailPagination": "Páginas de correos",
+      "firstEmails": "Primeros correos",
+      "newerEmails": "Correos más recientes",
+      "manageMembers": "Miembros",
+      "manageMembersOf": "Miembros de {name}",
+      "Sharing": {
+        "label": "Compartir con toda la organización",
+        "on": "Todas las personas de la organización con un correo verificado pueden leer y responder, incluido el correo anterior. Los nuevos miembros obtienen acceso al unirse y lo pierden al salir. La lista de miembros se conserva y vuelve a aplicarse cuando desactives esta opción.",
+        "off": "Activa esta opción para que todas las personas de la organización con un correo verificado puedan leer y responder, incluido el correo anterior, sin añadirlas una a una."
       },
-      "pagination": "Páginas de hilos"
+      "Roster": {
+        "title": "Miembros",
+        "description": "Solo las personas de esta lista pueden leer el correo. Los propietarios y administradores gestionan la lista y solo leen si se añaden a sí mismos.",
+        "empty": "Todavía no hay nadie en esta lista.",
+        "add": "Añadir miembros",
+        "addTitle": "Añadir miembros",
+        "addDescription": "Elige quién puede leer {name}. Puedes cambiarlo en cualquier momento.",
+        "search": "Buscar personas",
+        "noResults": "Sin resultados",
+        "everyoneAdded": "Todas las personas de la organización ya están en la lista.",
+        "selectAll": "Seleccionar todo",
+        "clearAll": "Borrar selección",
+        "people": "Personas",
+        "accessLabel": "Acceso",
+        "accessFor": "Acceso de {name}",
+        "submit": "{count, plural, =0 {Añadir} one {Añadir a # persona} other {Añadir a # personas}}",
+        "added": "{count, plural, one {Se añadió a # persona.} other {Se añadió a # personas.}}",
+        "addFailed": "No se añadió a: {names}. Comprueba que hayan verificado su correo e inténtalo de nuevo.",
+        "gateClosed": "Aún no ve este buzón: los buzones no están activados para esta persona. Pide a Sokosumi que los active.",
+        "remove": "Quitar a {name}",
+        "removed": "{name} ya no puede leer este buzón.",
+        "error": "No ha funcionado. Inténtalo de nuevo."
+      }
     }
   },
   "Share": {
@@ -19068,6 +19167,12 @@
       "rejectError": "No pudimos rechazar las invitaciones restantes.",
       "activateError": "No pudimos cambiarte a esa organización. Inténtalo de nuevo antes de continuar.",
       "activateRetry": "Intentar cambiar de nuevo"
+    },
+    "Choose": {
+      "title": "Elige un espacio de trabajo",
+      "description": "El espacio de trabajo en el que estabas ya no está disponible para ti. Elige dónde continuar.",
+      "open": "Abrir",
+      "openOrganization": "Abrir {name}"
     },
     "Assistant": {
       "metadataTitle": "Configura tu Soko Bot",

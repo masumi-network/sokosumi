@@ -2967,6 +2967,19 @@ export const AdminCmoReviewQueueItemSchema = {
         text: {
             type: 'string'
         },
+        textLength: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Length of text as the network counts it: on X weighted characters with each link counted as 23, the count Core enforces on rewrite. Use this instead of counting yourself.'
+        },
+        textLimit: {
+            type: [
+                'integer',
+                'null'
+            ],
+            exclusiveMinimum: 0,
+            description: 'Most characters the post\'s account allows (X: 280, or 25,000 with Premium); null for an unknown network.'
+        },
         firstComment: {
             type: [
                 'string',
@@ -2984,6 +2997,16 @@ export const AdminCmoReviewQueueItemSchema = {
         status: {
             $ref: '#/components/schemas/SocialPostStatus'
         },
+        reviewFindings: {
+            type: [
+                'array',
+                'null'
+            ],
+            items: {
+                type: 'string'
+            },
+            description: 'What Studio\'s video reviewers still found when no cut passed. The post is held as a draft until it is approved or regenerated.'
+        },
         media: {
             type: 'array',
             items: {
@@ -3000,9 +3023,12 @@ export const AdminCmoReviewQueueItemSchema = {
         'title',
         'pillar',
         'text',
+        'textLength',
+        'textLimit',
         'firstComment',
         'scheduledAt',
         'status',
+        'reviewFindings',
         'media'
     ]
 } as const;
@@ -3092,7 +3118,8 @@ export const AdminCmoReviewHumanReviewSchema = {
             type: 'string',
             enum: [
                 'approved',
-                'regenerating'
+                'regenerating',
+                'flagged'
             ]
         },
         reviewerName: {
@@ -3125,6 +3152,22 @@ export const AdminCmoReviewHumanReviewSchema = {
                 'visual',
                 'both'
             ]
+        },
+        previousStatus: {
+            type: 'string',
+            enum: [
+                'DRAFT',
+                'SCHEDULED',
+                'NEEDS_APPROVAL'
+            ]
+        },
+        findings: {
+            type: 'array',
+            items: {
+                type: 'string',
+                maxLength: 400
+            },
+            maxItems: 8
         }
     },
     required: [
@@ -8738,6 +8781,212 @@ export const SetAdminPreprodAccessBodySchema = {
         'enabled',
         'reason'
     ]
+} as const;
+
+export const AdminMailboxInboxListSchema = {
+    type: 'array',
+    items: {
+        type: 'object',
+        properties: {
+            id: {
+                type: 'string'
+            },
+            address: {
+                type: 'string'
+            },
+            name: {
+                type: 'string'
+            }
+        },
+        required: [
+            'id',
+            'address',
+            'name'
+        ]
+    }
+} as const;
+
+export const AdminMailboxCheckSchema = {
+    type: 'object',
+    properties: {
+        address: {
+            type: 'string'
+        },
+        displayName: {
+            type: 'string'
+        },
+        organizationName: {
+            type: 'string'
+        },
+        organizationSlug: {
+            type: 'string'
+        },
+        memberName: {
+            type: 'string'
+        },
+        memberEmail: {
+            type: 'string'
+        },
+        hasHistory: {
+            type: 'boolean',
+            description: 'The inbox already holds mail, which the Mailbox will show.'
+        },
+        isReserved: {
+            type: 'boolean'
+        },
+        memberCanOpen: {
+            type: 'boolean',
+            description: 'False while Mailboxes are not switched on for the member.'
+        },
+        confirmation: {
+            type: 'string',
+            description: 'Connects exactly what this check found.'
+        }
+    },
+    required: [
+        'address',
+        'displayName',
+        'organizationName',
+        'organizationSlug',
+        'memberName',
+        'memberEmail',
+        'hasHistory',
+        'isReserved',
+        'memberCanOpen',
+        'confirmation'
+    ]
+} as const;
+
+export const AdminMailboxCheckBodySchema = {
+    type: 'object',
+    properties: {
+        inboxId: {
+            type: 'string',
+            pattern: '^[A-Za-z0-9_-]{1,200}$'
+        },
+        organizationId: {
+            type: 'string',
+            minLength: 1
+        },
+        memberUserId: {
+            type: 'string',
+            minLength: 1
+        },
+        memberAccess: {
+            type: 'string',
+            enum: [
+                'read',
+                'reply'
+            ]
+        },
+        reason: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500,
+            description: 'Why the inbox is connected.'
+        },
+        allowReserved: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500,
+            description: 'Why a reserved address may be used, if it is one.'
+        },
+        historyAuthorized: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500,
+            description: 'Why this team may see the inbox\'s earlier mail, if any.'
+        }
+    },
+    required: [
+        'inboxId',
+        'organizationId',
+        'memberUserId',
+        'memberAccess',
+        'reason'
+    ]
+} as const;
+
+export const AdminMailboxConnectedSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        }
+    },
+    required: [
+        'id'
+    ]
+} as const;
+
+export const AdminMailboxConnectBodySchema = {
+    allOf: [
+        {
+            $ref: '#/components/schemas/AdminMailboxCheckBody'
+        },
+        {
+            type: 'object',
+            properties: {
+                confirmation: {
+                    type: 'string',
+                    minLength: 1,
+                    description: 'From the check of the same fields, at most ten minutes ago.'
+                }
+            },
+            required: [
+                'confirmation'
+            ]
+        }
+    ]
+} as const;
+
+export const AdminMailboxListSchema = {
+    type: 'array',
+    items: {
+        type: 'object',
+        properties: {
+            id: {
+                type: 'string',
+                format: 'uuid'
+            },
+            address: {
+                type: 'string'
+            },
+            displayName: {
+                type: 'string'
+            },
+            organizationName: {
+                type: [
+                    'string',
+                    'null'
+                ],
+                description: 'Null once the Organization is deleted.'
+            }
+        },
+        required: [
+            'id',
+            'address',
+            'displayName',
+            'organizationName'
+        ]
+    }
+} as const;
+
+export const AdminMailboxDisconnectBodySchema = {
+    type: 'object',
+    properties: {
+        reason: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500,
+            description: 'Why the Mailbox is disconnected.'
+        }
+    },
+    required: [
+        'reason'
+    ],
+    additionalProperties: false
 } as const;
 
 export const AdminMatchedChannelOptionSchema = {
@@ -30691,13 +30940,18 @@ export const MailboxSchema = {
                 null
             ],
             description: 'The caller\'s level; null for a manager not on the roster, who cannot read it.'
+        },
+        sharedWithEveryone: {
+            type: 'boolean',
+            description: 'Every organization member with a verified email reads and replies, on the roster or not.'
         }
     },
     required: [
         'id',
         'address',
         'displayName',
-        'access'
+        'access',
+        'sharedWithEveryone'
     ]
 } as const;
 
@@ -30743,7 +30997,7 @@ export const MailboxThreadSummarySchema = {
         },
         caution: {
             type: 'boolean',
-            description: 'Some recorded inbound email of the thread failed its sender check (mismatch or unverified). The list never marks a sender verified; the thread view marks each email.'
+            description: 'Some recorded inbound email of the thread failed its sender check (mismatch or unverified). No response says a sender is verified.'
         }
     },
     required: [
@@ -30764,10 +31018,18 @@ export const MailboxThreadSchema = {
             items: {
                 $ref: '#/components/schemas/MailboxThreadEmail'
             }
+        },
+        nextCursor: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'Reads the newer emails after this page; null on the last.'
         }
     },
     required: [
-        'emails'
+        'emails',
+        'nextCursor'
     ]
 } as const;
 
@@ -30814,25 +31076,15 @@ export const MailboxThreadEmailSchema = {
         receivedAt: {
             type: 'string'
         },
-        senderCheck: {
-            type: [
-                'string',
-                'null'
-            ],
-            enum: [
-                'verified',
-                'unverified',
-                'mismatch',
-                'unchecked',
-                null
-            ],
-            description: 'verified: aligned DKIM signed exactly this From address. mismatch: DKIM signed another address. unverified: DKIM failed or the From is not one address. unchecked: Core did not check it.'
-        },
         guard: {
             type: [
                 'string',
                 'null'
             ]
+        },
+        truncated: {
+            type: 'boolean',
+            description: 'Some field of the email was too long and is cut.'
         }
     },
     required: [
@@ -30845,9 +31097,79 @@ export const MailboxThreadEmailSchema = {
         'subject',
         'text',
         'receivedAt',
-        'senderCheck',
-        'guard'
+        'guard',
+        'truncated'
     ]
+} as const;
+
+export const PatchMailboxSchema = {
+    type: 'object',
+    properties: {
+        sharedWithEveryone: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'sharedWithEveryone'
+    ],
+    additionalProperties: false
+} as const;
+
+export const MailboxMemberSchema = {
+    type: 'object',
+    properties: {
+        userId: {
+            type: 'string'
+        },
+        name: {
+            type: 'string'
+        },
+        email: {
+            type: 'string'
+        },
+        image: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        access: {
+            type: 'string',
+            enum: [
+                'read',
+                'reply'
+            ]
+        },
+        gateOpen: {
+            type: 'boolean',
+            description: 'This person\'s roster entry counts. While false they read the Mailbox only while it is shared with everyone.'
+        }
+    },
+    required: [
+        'userId',
+        'name',
+        'email',
+        'image',
+        'access',
+        'gateOpen'
+    ]
+} as const;
+
+export const PutMailboxMemberSchema = {
+    type: 'object',
+    properties: {
+        access: {
+            type: 'string',
+            enum: [
+                'read',
+                'reply'
+            ]
+        }
+    },
+    required: [
+        'access'
+    ],
+    additionalProperties: false
 } as const;
 
 export const NewsletterAvailabilitySchema = {
@@ -54832,7 +55154,8 @@ export const SocialPostSchema = {
                             type: 'string',
                             enum: [
                                 'approved',
-                                'regenerating'
+                                'regenerating',
+                                'flagged'
                             ]
                         },
                         reviewerName: {
@@ -54865,6 +55188,22 @@ export const SocialPostSchema = {
                                 'visual',
                                 'both'
                             ]
+                        },
+                        previousStatus: {
+                            type: 'string',
+                            enum: [
+                                'DRAFT',
+                                'SCHEDULED',
+                                'NEEDS_APPROVAL'
+                            ]
+                        },
+                        findings: {
+                            type: 'array',
+                            items: {
+                                type: 'string',
+                                maxLength: 400
+                            },
+                            maxItems: 8
                         }
                     },
                     required: [
@@ -84254,6 +84593,10 @@ export const CmoDraftSchema = {
             items: {
                 $ref: '#/components/schemas/CmoMediaItem'
             }
+        },
+        heldForReview: {
+            type: 'boolean',
+            description: 'The post waits for a human reviewer (Alexa): she sent it back to be remade, or no cut of its video passed review. It cannot be approved or posted until she approves it.'
         }
     },
     required: [
@@ -84264,7 +84607,8 @@ export const CmoDraftSchema = {
         'revision',
         'scheduledAt',
         'publishedUrl',
-        'media'
+        'media',
+        'heldForReview'
     ]
 } as const;
 

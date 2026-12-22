@@ -429,6 +429,27 @@ describe("resolveProjectXSubscriptionTypes", () => {
     expect(mocks.update).not.toHaveBeenCalled();
   });
 
+  it("flags a gone account and throws for the publisher, so it never posts through it", async () => {
+    expectCoreLog("warn", "Flagged an X connection for reconnect");
+    const gone = new ComposioApiError(
+      400,
+      undefined,
+      "create X subscription lookup session failed (400)",
+      null,
+      "No active connection found for toolkit(s) 'twitter' in this session.",
+    );
+    mocks.create.mockRejectedValue(gone);
+    mocks.updateMany.mockResolvedValue({ count: 1 });
+
+    await expect(
+      resolveXSubscriptionType(connection, { throwIfGone: true }),
+    ).rejects.toBe(gone);
+    expect(mocks.updateMany).toHaveBeenCalledWith({
+      where: { id: "connection", status: "active" },
+      data: { status: "reauthorization_required" },
+    });
+  });
+
   it("keeps each failing account's fields on its own warning in one request", async () => {
     const warnings = expectCoreLog(
       "warn",

@@ -10,6 +10,10 @@ import { z } from "zod";
 import type { TikTokPostSettings } from "@/clients/social-post-providers/types";
 import { getZernioTikTokCreatorInfo } from "@/clients/social-post-providers/zernio-tiktok";
 import { getZernioAccountId } from "@/clients/zernio.client";
+import {
+  HELD_FOR_REVIEW_MESSAGE,
+  heldForHumanReview,
+} from "@/helpers/cmo-post-plan";
 import { CMO_REPORT_MESSAGE_PREFIX } from "@/helpers/cmo-report-card";
 import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
 import { parseSocialPostMedia } from "@/helpers/social-post-media";
@@ -57,6 +61,8 @@ export interface CmoDraft {
   scheduledAt: Date | null;
   publishedUrl: string | null;
   media: CmoMediaItem[];
+  /** It waits for Alexa: nothing approves or posts it until she does. */
+  heldForReview: boolean;
 }
 
 /** What a report's turn made: its card shows it under the report. */
@@ -75,6 +81,7 @@ const DRAFT_SELECT = {
   scheduledAt: true,
   publishedUrl: true,
   media: true,
+  planning: true,
 } satisfies Prisma.SocialPostSelect;
 
 type DraftRow = Prisma.SocialPostGetPayload<{ select: typeof DRAFT_SELECT }>;
@@ -93,6 +100,7 @@ function toDraft(row: DraftRow): CmoDraft {
       url: file.fileUrl,
       name: file.name,
     })),
+    heldForReview: heldForHumanReview(row.planning),
   };
 }
 
@@ -403,6 +411,8 @@ export async function approveCmoDraft(
     throw new CmoConflictError("This post no longer waits for approval.");
   if (post.revision !== input.revision)
     throw new CmoConflictError("This post changed. Look at it again.");
+  if (heldForHumanReview(post.planning))
+    throw new CmoConflictError(HELD_FOR_REVIEW_MESSAGE);
   if (
     (post.marketingStrategyId || post.planning?.commercialJobId) &&
     !isOrganizationOwnerOrAdmin(memberRole)

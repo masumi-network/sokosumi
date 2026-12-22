@@ -6,6 +6,7 @@ import {
   assignCmoPostFormats,
   CMO_HOOK_OPENERS,
   CMO_POST_FORMATS,
+  cmoPlainLabelBlueprint,
   formatBlueprintDirective,
   isCmoNewsSlot,
   memeLines,
@@ -842,5 +843,19 @@ describe("weekly proof and openings", () => {
     expect(
       memeLines("The print file is approved.\nOne more edit, please."),
     ).toHaveLength(2);
+  });
+});
+
+describe("cmoPlainLabelBlueprint", () => {
+  it("asks cmo-v45 for the idea of 'Your part vs our part', not its labels", () => {
+    const blueprint = CMO_POST_FORMATS.find(
+      (format) => format.id === "fmt-086",
+    )!;
+    expect(blueprint.recipe).toContain("Preserve both labels");
+    const plain = cmoPlainLabelBlueprint(blueprint);
+    expect(plain.recipe).not.toContain("Preserve both labels");
+    expect(plain.recipe).toContain("never as labels like 'You decide:'");
+    const other = CMO_POST_FORMATS.find((format) => format.id !== "fmt-086")!;
+    expect(cmoPlainLabelBlueprint(other)).toBe(other);
   });
 });

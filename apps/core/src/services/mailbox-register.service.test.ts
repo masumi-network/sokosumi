@@ -1,17 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  listConnectableInboxes,
   type MailboxRegistrationInput,
   parseRegistrationArgs,
   planMailboxRegistration,
   registerMailbox,
+  registrationSummary,
 } from "./mailbox-register.service";
 
 const mocks = vi.hoisted(() => ({
   getInbox: vi.fn(),
   getInboxAgent: vi.fn(),
+  listInboxes: vi.fn(),
   listInboxThreads: vi.fn(),
   mailboxFindFirst: vi.fn(),
+  mailboxFindMany: vi.fn(),
   workspaceFindUnique: vi.fn(),
   userFindUnique: vi.fn(),
   slot: vi.fn(),
@@ -26,11 +30,15 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/clients/email.client", () => ({
   getInbox: mocks.getInbox,
   getInboxAgent: mocks.getInboxAgent,
+  listInboxes: mocks.listInboxes,
   listInboxThreads: mocks.listInboxThreads,
 }));
 vi.mock("@/lib/db/prisma", () => ({
   default: {
-    mailbox: { findFirst: mocks.mailboxFindFirst },
+    mailbox: {
+      findFirst: mocks.mailboxFindFirst,
+      findMany: mocks.mailboxFindMany,
+    },
     workspace: { findUnique: mocks.workspaceFindUnique },
     user: { findUnique: mocks.userFindUnique },
     $transaction: async (run: (tx: unknown) => unknown) => run(mocks.tx),
@@ -54,6 +62,7 @@ const input: MailboxRegistrationInput = {
   memberAccess: "reply",
   reason: "Staff pilot for sales",
   historyAuthorized: null,
+  allowReserved: null,
   operatorUserId: "operator-1",
 };
 
@@ -98,6 +107,7 @@ beforeEach(() => {
     _count: { mailboxes: 0 },
   });
   mocks.userFindUnique.mockResolvedValue({
+    email: "ada@example.com",
     emailVerified: true,
     members: [{ id: "m-1" }],
   });
@@ -105,8 +115,47 @@ beforeEach(() => {
     organizationId: "org-1",
   });
   mocks.tx.mailbox.count.mockResolvedValue(0);
-  mocks.tx.$queryRaw.mockResolvedValue([{ id: "m-1" }]);
+  mocks.tx.$queryRaw.mockResolvedValue([
+    { id: "user-1", email: "ada@example.com", emailVerified: true },
+  ]);
   mocks.tx.mailbox.create.mockResolvedValue({ id: "mailbox-1" });
+});
+
+describe("listConnectableInboxes", () => {
+  it("reads every page and leaves out Cuso's, other domains and mapped inboxes", async () => {
+    const inbox = (id: string, email_address: string) => ({
+      ...NORMAL_INBOX,
+      id,
+      email_address,
+    });
+    mocks.listInboxes
+      .mockResolvedValueOnce({
+        data: [
+          inbox("cuso-inbox", "agent@cmo.test"),
+          inbox("i-1", "c.uso@cmo.test"),
+          inbox("i-2", "sales@other.test"),
+          inbox("i-3", "mapped-id@cmo.test"),
+          inbox("i-4", "Sales@cmo.test"),
+        ],
+        has_more: true,
+      })
+      .mockResolvedValueOnce({
+        data: [inbox("i-5", "closed@cmo.test"), inbox("i-6", "info@cmo.test")],
+        has_more: false,
+      });
+    mocks.mailboxFindMany.mockResolvedValue([
+      { resendInboxId: "i-3", address: "old@cmo.test" },
+      { resendInboxId: null, address: "closed@cmo.test" },
+    ]);
+    expect(await listConnectableInboxes(ENV)).toEqual([
+      { id: "i-6", address: "info@cmo.test", name: "Acme Sales" },
+      { id: "i-4", address: "sales@cmo.test", name: "Acme Sales" },
+    ]);
+    expect(mocks.listInboxes).toHaveBeenLastCalledWith({
+      limit: 100,
+      after: "i-4",
+    });
+  });
 });
 
 describe("planMailboxRegistration", () => {
@@ -302,6 +351,84 @@ describe("planMailboxRegistration", () => {
     expect(plan.hasHistory).toBe(true);
   });
 
+  it("accepts a reserved address only with a stated reason", async () => {
+    mocks.getInbox.mockResolvedValue({
+      ...NORMAL_INBOX,
+      email_address: "Support@cmo.test",
+    });
+    await expect(
+      planMailboxRegistration({ ...input, allowReserved: " " }, ENV),
+    ).rejects.toThrow(/--allow-reserved/);
+    await expect(
+      planMailboxRegistration(
+        { ...input, allowReserved: "Owner's own inbox" },
+        ENV,
+      ),
+    ).resolves.toMatchObject({ address: "support@cmo.test", isReserved: true });
+  });
+
+  it("still asks for the history authorization of a reserved address", async () => {
+    mocks.getInbox.mockResolvedValue({
+      ...NORMAL_INBOX,
+      email_address: "support@cmo.test",
+    });
+    mocks.listInboxThreads.mockResolvedValue({
+      data: [{ id: "t" }],
+      has_more: false,
+    });
+    await expect(
+      planMailboxRegistration(
+        { ...input, allowReserved: "Owner's own inbox" },
+        ENV,
+      ),
+    ).rejects.toThrow(/history-authorized/);
+  });
+
+  // Each case trips one guard only: the configured address is not named cuso,
+  // and the name cuso is tried while another address is configured.
+  const AGENT_ENV = { ...ENV, CUSO_EMAIL_FROM: "Agent.One@cmo.test" };
+  it.each([
+    ["the configured address", "agent.one", /Cuso's address/],
+    ["the configured address with a plus tag", "agent.one+x", /Cuso's address/],
+    ["the configured address without its dot", "AgentOne", /Cuso's address/],
+    ["the name cuso", "cuso", /Cuso's address/],
+    ["cuso with a plus tag", "cuso+billing", /Cuso's address/],
+    ["cuso with dots", "c.u.s.o", /Cuso's address/],
+    ["cuso with a separator", "cu-so_", /Cuso's address/],
+    ["a quoted cuso", '"cuso"', /Cuso's address/],
+    ["a Cyrillic look-alike", "\u0441uso", /plain ASCII/],
+    ["a full-width look-alike", "\uff43uso", /plain ASCII/],
+    ["a zero-width character", "cu\u200bso", /plain ASCII/],
+  ])(
+    "refuses %s with and without a reserved address allowed",
+    async (_case, local, message) => {
+      mocks.getInbox.mockResolvedValue({
+        ...NORMAL_INBOX,
+        email_address: `${local}@cmo.test`,
+      });
+      for (const allowReserved of [null, "Owner's own inbox"])
+        await expect(
+          planMailboxRegistration({ ...input, allowReserved }, AGENT_ENV),
+        ).rejects.toThrow(message);
+    },
+  );
+
+  it.each([
+    ["cuso-inbox", "CUSO-Inbox"],
+    ["CUSO-Inbox", "cuso-inbox"],
+  ])(
+    "refuses Cuso's inbox id %s when %s is configured, before calling Resend",
+    async (inboxId, configured) => {
+      await expect(
+        planMailboxRegistration(
+          { ...input, inboxId, allowReserved: "Owner's own inbox" },
+          { ...ENV, CUSO_EMAIL_INBOX_ID: configured },
+        ),
+      ).rejects.toThrow(/Cuso's inbox/);
+      expect(mocks.getInbox).not.toHaveBeenCalled();
+    },
+  );
+
   it("refuses without a reason", async () => {
     await expect(
       planMailboxRegistration({ ...input, reason: " " }, ENV),
@@ -310,6 +437,14 @@ describe("planMailboxRegistration", () => {
 });
 
 describe("registerMailbox", () => {
+  it("refuses when another operator mapped the inbox since the plan", async () => {
+    const plan = await planMailboxRegistration(input, ENV);
+    mocks.tx.mailbox.create.mockRejectedValue(
+      Object.assign(new Error("unique"), { code: "P2002" }),
+    );
+    await expect(registerMailbox(plan, ENV)).rejects.toThrow(/already mapped/);
+  });
+
   it("writes the ACTIVE Mailbox with its reason and first roster member", async () => {
     mocks.listInboxThreads.mockResolvedValue({
       data: [{ id: "t" }],
@@ -339,6 +474,31 @@ describe("registerMailbox", () => {
     });
   });
 
+  it("shows and records why a reserved address was allowed", async () => {
+    const allowed = { ...input, allowReserved: " Owner's own inbox " };
+    const ordinary = await planMailboxRegistration(allowed, ENV);
+    expect(registrationSummary(ordinary)).not.toContain("RESERVED");
+    await registerMailbox(ordinary, ENV);
+    expect(
+      mocks.tx.mailbox.create.mock.calls[0]?.[0].data.registrationReason,
+    ).toBe("Staff pilot for sales");
+
+    mocks.getInbox.mockResolvedValue({
+      ...NORMAL_INBOX,
+      email_address: "support@cmo.test",
+    });
+    const plan = await planMailboxRegistration(allowed, ENV);
+    expect(registrationSummary(plan)).toContain(
+      "RESERVED address, allowed because: Owner's own inbox",
+    );
+    await registerMailbox(plan, ENV);
+    expect(
+      mocks.tx.mailbox.create.mock.calls[1]?.[0].data.registrationReason,
+    ).toBe(
+      "Staff pilot for sales\nReserved address allowed: Owner's own inbox",
+    );
+  });
+
   it("rechecks the cap and the verified Member row under locks", async () => {
     const plan = await planMailboxRegistration(input, ENV);
     mocks.tx.mailbox.count.mockResolvedValue(3);
@@ -348,9 +508,29 @@ describe("registerMailbox", () => {
     await expect(registerMailbox(plan, ENV)).rejects.toThrow(
       /no longer a verified member/,
     );
-    const lock = mocks.tx.$queryRaw.mock.calls[0]?.[0].join("?");
-    expect(lock).toContain('"emailVerified" = true');
-    expect(lock).toContain("FOR SHARE");
+    mocks.tx.$queryRaw.mockResolvedValue([
+      { id: "user-1", email: "ada@example.com", emailVerified: false },
+    ]);
+    await expect(registerMailbox(plan, ENV)).rejects.toThrow(
+      /no longer a verified member/,
+    );
+    expect(mocks.tx.mailbox.create).not.toHaveBeenCalled();
+  });
+
+  it("locks the people first and asks whether it may still write last, before the insert", async () => {
+    const plan = await planMailboxRegistration(input, ENV);
+    const recheck = vi.fn().mockRejectedValue(new Error("revoked"));
+    await expect(registerMailbox(plan, ENV, recheck)).rejects.toThrow(
+      "revoked",
+    );
+    expect(recheck).toHaveBeenCalledWith(mocks.tx);
+    const [sql, , ids] = mocks.tx.$queryRaw.mock.calls[0] ?? [];
+    expect(sql.join("?")).toMatch(/ORDER BY "id"\s+FOR SHARE/);
+    expect(ids).toEqual(["user-1", "operator-1"]);
+    expect(mocks.tx.$queryRaw).toHaveBeenCalledTimes(2);
+    const asked = recheck.mock.invocationCallOrder[0] ?? 0;
+    for (const read of [mocks.tx.$queryRaw, mocks.tx.mailbox.count])
+      expect(Math.max(...read.mock.invocationCallOrder)).toBeLessThan(asked);
     expect(mocks.tx.mailbox.create).not.toHaveBeenCalled();
   });
 
@@ -434,6 +614,17 @@ describe("parseRegistrationArgs", () => {
       expect(mocks.getInbox).not.toHaveBeenCalled();
     },
   );
+
+  it("takes --allow-reserved with its reason, and is off without it", () => {
+    expect(parseRegistrationArgs(required).allowReserved).toBeNull();
+    expect(
+      parseRegistrationArgs([...required, "--allow-reserved", "Owner's inbox"])
+        .allowReserved,
+    ).toBe("Owner's inbox");
+    expect(() =>
+      parseRegistrationArgs([...required, "--allow-reserved"]),
+    ).toThrow();
+  });
 
   it("refuses a missing required flag", () => {
     expect(() => parseRegistrationArgs(required.slice(2))).toThrow(

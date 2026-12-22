@@ -202,7 +202,7 @@ function BudgetDialog({
   const tCampaigns = useTranslations("App.Ads.campaigns");
   const tProvider = useTranslations("App.Ads.accounts.providers");
   const formatter = useFormatter();
-  const budget = useAdsBudget(currency);
+  const budget = useAdsBudget(currency, provider);
   const form = useForm<{ dailyBudget: string }>({
     resolver: zodResolver(z.object({ dailyBudget: budget.schema })),
     defaultValues: {

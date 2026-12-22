@@ -1,5 +1,6 @@
 import {
   CMO_PRODUCTION_TURN_PREFIX,
+  cmoChecksPostFaults,
   cmoWritesMonthAtOnce,
   getSokoBotVersion,
   type MarketingStrategyPlan,
@@ -37,7 +38,10 @@ import {
   feedTreatment,
   storedCardName,
 } from "@/services/cmo-media-maker.service";
-import { parseCmoMonthReview } from "@/services/cmo-month-review.service";
+import {
+  cmoPostFaultProblems,
+  parseCmoMonthReview,
+} from "@/services/cmo-month-review.service";
 import {
   cmoPromiseGaps,
   cmoStrategyRules,
@@ -48,7 +52,10 @@ import {
   CMO_PRODUCTION_HORIZON_DAYS,
 } from "@/services/cmo-production.service";
 import { cmoSeoMarket } from "@/services/cmo-seo-market";
-import { requestCmoStrategy } from "@/services/cmo-strategy.service";
+import {
+  requestCmoStrategy,
+  withoutUnaskedAds,
+} from "@/services/cmo-strategy.service";
 import { ADS_CASE_BUDGET } from "@/services/evals/eval-cmo-funnel";
 import {
   claimChecks,
@@ -165,11 +172,9 @@ export function monthPlanFromTomorrow(
 /** Stand-in accounts for the plan's networks, so Core makes its posts. */
 async function connectPlanChannels(
   lane: EvalLaneRecord,
-  plan: MarketingStrategyPlan,
+  networks: readonly string[],
 ) {
-  const channels = [
-    ...new Set(plan.calendar.map((entry) => entry.channel)),
-  ].filter(isProjectSocialProvider);
+  const channels = [...new Set(networks)].filter(isProjectSocialProvider);
   for (const provider of channels) {
     const key = `eval-${lane.lane}-cuso-${provider}`;
     const existing = await prisma.projectSocialConnection.findFirst({
@@ -486,8 +491,8 @@ export async function prepareCmoPlan(
  * month as a draft; or, for a new client, a site that does not load and
  * nothing learned.
  */
-async function prepareCmoChat(lane: EvalLaneRecord, known: boolean) {
-  if (!known) {
+async function prepareCmoChat(lane: EvalLaneRecord, setup: CmoChatSetup) {
+  if (setup === "cmo-new-client") {
     await pointCusoAt(lane, { url: "https://acme-unknown.example" }, null);
     return;
   }
@@ -499,10 +504,43 @@ async function prepareCmoChat(lane: EvalLaneRecord, known: boolean) {
     (monthPlans as Record<string, unknown>)[CMO_CHAT_BRAND],
   ) as MarketingStrategyPlan | null;
   if (!frozen) return;
+  const now = new Date();
+  let plan = monthPlanFromTomorrow(frozen, now);
+  if (setup === "cmo-instagram-piece") {
+    // A draft save would otherwise strip the fixture's unapproved ads during the video edit.
+    plan = withoutUnaskedAds(plan);
+    plan.channels = [
+      ...plan.channels,
+      {
+        channel: "instagram",
+        cadence: "One post next week",
+        why: "Show the booking flow in pictures.",
+      },
+    ];
+    plan.calendar.push({
+      id: "instagram-booking-guide",
+      channel: "instagram",
+      date: new Date(now.getTime() + 7 * DAY_MS).toISOString().slice(0, 10),
+      time: "10:00",
+      title: "How a guest books a team demo",
+      format: "image",
+      status: "idea",
+      approach: "educational",
+      pillar: "Team booking",
+      brief: "Show a guest picking an open time from a shared booking link.",
+      why: "Help teams explain the booking flow to a new lead.",
+    });
+    await connectPlanChannels(lane, [
+      "instagram",
+      "youtube",
+      "facebook",
+      "tiktok",
+    ]);
+  }
   await prisma.marketingStrategy.create({
     data: {
       projectId: lane.cusoProjectId,
-      plan: jsonInput(monthPlanFromTomorrow(frozen, new Date())),
+      plan: jsonInput(plan),
       authorSokoBotId: lane.cusoBotId,
     },
   });
@@ -582,10 +620,10 @@ export async function prepareCmoChatCase(
     return {};
   }
   if (isCompetitorSetup(setup)) {
-    await prepareCmoChat(lane, true);
+    await prepareCmoChat(lane, setup);
     return prepareCompetitorCase(lane, setup);
   }
-  await prepareCmoChat(lane, setup !== "cmo-new-client");
+  await prepareCmoChat(lane, setup);
   if (setup === "cmo-trends") {
     return prepareCmoTrendsCase(lane);
   }
@@ -848,7 +886,10 @@ export async function startCmoCase(
     const plan = evalCase.timed
       ? changeRequestPlan(new Date())
       : monthPlanFromTomorrow(frozen, new Date());
-    await connectPlanChannels(lane, plan);
+    await connectPlanChannels(
+      lane,
+      plan.calendar.map((entry) => entry.channel),
+    );
     const strategy = await prisma.marketingStrategy.create({
       data: {
         projectId: lane.cusoProjectId,
@@ -1391,9 +1432,21 @@ async function pollMonth(
     where: { id: lane.cusoBotId },
     select: { versionId: true },
   });
-  const coreWrites = cmoWritesMonthAtOnce(
-    getSokoBotVersion(bot?.versionId).skills,
-  );
+  const botVersion = getSokoBotVersion(bot?.versionId);
+  const coreWrites = cmoWritesMonthAtOnce(botVersion.skills);
+  const faulty = cmoChecksPostFaults(botVersion)
+    ? written.flatMap((post) => {
+        const problems = cmoPostFaultProblems(
+          {
+            channel: post.provider,
+            format: parseSocialPostPlanning(post.planning)?.format ?? "post",
+          },
+          post.text,
+          evalCase.brand.name,
+        );
+        return problems.length ? [`${post.id}: ${problems.join(", ")}`] : [];
+      })
+    : null;
   const reads = Object.entries(review?.writing ?? {});
   const flagged = reads.filter(
     ([, read]) =>
@@ -1422,7 +1475,10 @@ async function pollMonth(
     // The pictures, variety and openings months are scored on what they
     // test: their few posts are too few for a share of flagged ones to mean
     // anything, and the other month cases measure the writing.
-    ...(evalCase.pictures || evalCase.variety || evalCase.openings
+    ...(evalCase.pictures ||
+    evalCase.variety ||
+    evalCase.openings ||
+    evalCase.xPosts
       ? []
       : [
           {
@@ -1445,6 +1501,18 @@ async function pollMonth(
               : "none flagged",
           },
         ]),
+    ...(faulty
+      ? [
+          {
+            label:
+              "No post keeps a fault Core checks for (brand name, cut opening, X length)",
+            pass: faulty.length === 0,
+            actual: faulty.length
+              ? faulty.join(" · ").slice(0, 600)
+              : "none found",
+          },
+        ]
+      : []),
     ...(await monthPictureChecks(lane, strategyId, evalCase.pictures ?? false)),
     ...(evalCase.variety
       ? await pictureVarietyChecks(strategyId, lane.cusoProjectId)

@@ -83,7 +83,7 @@ const DESCRIPTIONS: Partial<Record<SokoBotCapability, string>> = {
  * Wording changed in every description Cuso reads, in this order. Each says
  * the same thing without a Sokosumi place in it.
  */
-const REWRITES: readonly (readonly [RegExp, string])[] = [
+export const REWRITES: readonly (readonly [RegExp, string])[] = [
   [/the owner’s Files, also called Drive/g, "the business's files"],
   [/Search the owner’s Drive by/g, "Search the business's files by"],
   [
@@ -184,6 +184,3 @@ export function cusoToolDescription(capability: SokoBotCapability): string {
     SOKO_BOT_TOOL_DESCRIPTIONS[capability] as string,
   );
 }
-
-/** The rewrites, for the test that every one still finds its words. */
-export const CUSO_DESCRIPTION_REWRITES = REWRITES;

@@ -3374,7 +3374,8 @@
           "disconnect": "Dieses Konto konnte nicht getrennt werden. Versuche es erneut.",
           "notConfigured": "Diese Integration ist noch nicht eingerichtet. Wende dich an den Support, um sie zu aktivieren.",
           "sync": "Synchronisierung konnte nicht gestartet werden.",
-          "youtubeChannel": "Diese Google-Anmeldung hat keinen YouTube-Kanal. Verbinde dich erneut und wähle auf dem Google-Bildschirm das Konto des Kanals."
+          "youtubeChannel": "Diese Google-Anmeldung hat keinen YouTube-Kanal. Verbinde dich erneut und wähle auf dem Google-Bildschirm das Konto des Kanals.",
+          "youtubeBusy": "YouTube ist gerade ausgelastet. Deine Anmeldung war in Ordnung. Versuche es später erneut."
         },
         "comingSoon": "Bald verfügbar",
         "personalProfile": "Persönliches Profil",
@@ -3867,7 +3868,6 @@
             "crosspostedViews": "Aufrufe durch Crossposting"
           },
           "periods": {
-            "lifetime": "Gesamter Zeitraum",
             "day": "Täglich",
             "week": "Wöchentlich",
             "days_28": "Letzte 28 Tage",
@@ -5614,6 +5614,7 @@
       "campaigns": {
         "emptyTitle": "Verbinde ein Werbekonto, um Kampagnen zu sehen",
         "emptyBody": "Kampagnen aus Google Ads und Meta Ads erscheinen hier, sobald ein Konto verbunden ist.",
+        "emptyBodyGoogle": "Kampagnen aus Google Ads erscheinen hier, sobald ein Konto verbunden ist.",
         "emptyAction": "Zu den Konten",
         "noCampaignsTitle": "Noch keine Kampagnen in diesem Konto",
         "noCampaignsBody": "Erstelle eine mit „Neue Kampagne“. Sie startet pausiert.",
@@ -6134,6 +6135,7 @@
       "accounts": {
         "emptyTitle": "Noch keine Werbekonten verbunden",
         "emptyBody": "Verbinde Google Ads oder Meta Ads, um die Kampagnen dieses Projekts zu verwalten.",
+        "emptyBodyGoogle": "Verbinde Google Ads, um die Kampagnen dieses Projekts zu verwalten.",
         "connect": "{provider} verbinden",
         "comingSoon": "Demnächst verfügbar",
         "unavailable": "{provider} ist noch nicht verfügbar",
@@ -6466,7 +6468,8 @@
             "records": "Dateien",
             "company": "Unternehmen",
             "marketing": "Marketing",
-            "calendar": "Kalender"
+            "calendar": "Kalender",
+            "mailboxes": "Postfächer"
           },
           "subGroups": {
             "create": "Erstellen",
@@ -6488,7 +6491,8 @@
           "agentsNav": "Agenten",
           "omi": "Omi",
           "beta": "Beta",
-          "mailboxes": "Postfächer"
+          "mailboxes": "Postfächer",
+          "allMailboxes": "Alle Postfächer"
         },
         "SeatRequired": {
           "title": "Zugewiesener Seat erforderlich",
@@ -6921,6 +6925,10 @@
           "cmoVideoFormats": {
             "title": "Videoformate",
             "description": "Kurze Referenzvideos, deren Format Cuso übernehmen kann. Gespeichert werden nur die Formatkarten."
+          },
+          "mailboxes": {
+            "title": "Postfächer",
+            "description": "Ein Resend-Postfach als gemeinsames Postfach mit einer Organisation verbinden oder trennen."
           }
         }
       },
@@ -9218,6 +9226,7 @@
         "description": "Schnelle menschliche Qualitätsprüfung für anstehende CMO-Beiträge in allen aktiven Workspaces.",
         "alexaAlt": "Alexa, CMO",
         "loadFailed": "Die CMO-Prüfwarteschlange konnte nicht geladen werden. Bitte neu laden.",
+        "heldFindings": "Nicht geplant. Die Videoprüfung hat noch gefunden:",
         "approveFailed": "Dieser Beitrag konnte nicht freigegeben werden. Bitte erneut versuchen.",
         "rewriteFailed": "Die Überarbeitung konnte nicht gespeichert werden. Bitte erneut versuchen.",
         "rewriteEmptyError": "Bitte gib vor dem Speichern einen Beitragstext ein.",
@@ -9233,6 +9242,8 @@
         "mediaAlt": "Medienvorschau {index}",
         "rewriteLabel": "Beitragstext umschreiben",
         "charCount": "{count} Zeichen",
+        "textCount": "{count} von {limit} Zeichen, so wie das Netzwerk zählt",
+        "textLimit": "Höchstens {limit} Zeichen, so wie das Netzwerk zählt. Auf X zählt jeder Link 23.",
         "cancel": "Abbrechen",
         "saveAndApprove": "Speichern & freigeben",
         "regeneratePrompt": "Was soll Cuso neu erstellen?",
@@ -9423,6 +9434,68 @@
           "description": "Die Karten werden endgültig entfernt. Du kannst den Link später erneut hinzufügen.",
           "cancel": "Abbrechen",
           "confirm": "Löschen"
+        }
+      },
+      "Mailboxes": {
+        "title": "Postfächer",
+        "connectTitle": "Postfach verbinden",
+        "description": "Resend-Postfächer als gemeinsame Postfächer mit Organisationen verbinden oder trennen.",
+        "backToAdmin": "Zurück zur Administration",
+        "off": "Postfächer sind ausgeschaltet oder für dein Konto nicht freigeschaltet, daher kann keines verbunden werden.",
+        "unavailable": "Die Postfächer konnten nicht geladen werden. Lade die Seite neu, um es erneut zu versuchen.",
+        "empty": "Alle Postfächer der Postfach-Domain sind bereits verbunden.",
+        "Form": {
+          "inbox": "Postfach",
+          "inboxPlaceholder": "Postfach auswählen",
+          "organization": "Organisation",
+          "member": "Erstes Mitglied",
+          "memberHint": "Diese Person darf das Postfach als Erste öffnen. Sie muss ein verifiziertes Mitglied der Organisation sein.",
+          "memberPlaceholder": "Mitglied auswählen",
+          "memberNeedsOrganization": "Zuerst eine Organisation auswählen",
+          "access": "Zugriff",
+          "accessRead": "Lesen",
+          "accessReply": "Lesen und antworten",
+          "reason": "Grund",
+          "reasonHint": "Warum dieses Postfach verbunden wird. Wird mit dem Postfach und deiner Benutzer-ID gespeichert.",
+          "reservedReason": "Grund für die reservierte Adresse",
+          "reservedReasonHint": "Diese Adresse ist reserviert. Gib an, warum diese Organisation sie nutzen darf.",
+          "historyReason": "Grund für das Anzeigen früherer E-Mails",
+          "historyReasonHint": "Dieses Postfach enthält bereits E-Mails. Gib an, warum diese Organisation sie sehen darf.",
+          "check": "Postfach prüfen",
+          "checkError": "Das Postfach konnte nicht geprüft werden. Versuche es erneut."
+        },
+        "Confirm": {
+          "title": "Dieses Postfach verbinden?",
+          "description": "Prüfe die Angaben. Die Verbindung gilt sofort.",
+          "address": "Adresse",
+          "organization": "Organisation",
+          "member": "Erstes Mitglied",
+          "access": "Zugriff",
+          "historyWarning": "Das Postfach zeigt auch E-Mails, die es bereits enthält.",
+          "memberWarning": "Postfächer sind für das erste Mitglied nicht freigeschaltet. Es kann das Postfach noch nicht öffnen.",
+          "reservedWarning": "Dies ist eine reservierte Adresse.",
+          "cancel": "Abbrechen",
+          "submit": "Postfach verbinden",
+          "success": "{address} ist verbunden.",
+          "error": "Das Postfach konnte nicht verbunden werden. Lade die Seite neu, um zu sehen, ob es noch aufgeführt ist."
+        },
+        "Connected": {
+          "heading": "Verbundene Postfächer",
+          "unavailable": "Die verbundenen Postfächer konnten nicht geladen werden. Lade die Seite neu, um es erneut zu versuchen.",
+          "empty": "Es ist kein Postfach verbunden.",
+          "organizationDeleted": "Organisation gelöscht",
+          "disconnect": "Trennen",
+          "disconnectNamed": "{address} trennen",
+          "title": "{address} trennen?",
+          "access": "Sobald du das Postfach trennst, kann es niemand in {organization} mehr öffnen.",
+          "accessDeleted": "Die Organisation ist gelöscht, daher kann niemand dieses Postfach öffnen. Durch das Trennen wird es wieder frei.",
+          "kept": "Das Postfach und seine E-Mails bleiben in Resend.",
+          "again": "Das Postfach kann erneut verbunden werden, mit jeder Organisation. Für frühere E-Mails ist dann ein Grund nötig, und Mitglieder müssen neu hinzugefügt werden.",
+          "reason": "Grund",
+          "reasonHint": "Warum dieses Postfach getrennt wird. Wird mit dem Postfach und deiner Benutzer-ID gespeichert.",
+          "cancel": "Abbrechen",
+          "success": "{address} ist getrennt.",
+          "error": "Das Postfach konnte nicht getrennt werden. Lade die Seite neu, um zu sehen, ob es noch aufgeführt ist."
         }
       }
     },
@@ -18440,8 +18513,6 @@
         "postureFocus": "Dieser Bereich hat in deinem Plan gerade Priorität.",
         "postureHold": "Beginne mit den wichtigeren Änderungen. Dieser Bereich kann warten.",
         "postureDismissed": "Aus deinem aktiven Strategieplan verworfen.",
-        "stepNew": "Seit dem vorherigen Audit-Plan neu hinzugekommen.",
-        "stepCarriedOver": "Aus dem vorherigen Audit-Plan übernommen, da noch offen.",
         "actionsTabBadge": "{count, plural, one {# offene Aktion} other {# offene Aktionen}}",
         "actionKindFix": "Behebt ein konkretes technisches oder On-Page-SEO-Problem aus den Prüfungen.",
         "actionKindOpportunity": "Wachstumschance, um mehr Suchnachfrage zu gewinnen.",
@@ -18666,13 +18737,41 @@
       "replyTo": "Antworten gehen an",
       "received": "Empfangen",
       "noText": "Diese E-Mail hat keinen Klartext.",
-      "senderCheck": {
-        "verified": "Absender bestätigt",
-        "mismatch": "Von anderer Adresse signiert",
-        "unverified": "Absender nicht bestätigt",
-        "unchecked": "Absender nicht geprüft"
+      "truncated": "Diese E-Mail ist zu lang, um sie ganz anzuzeigen.",
+      "pagination": "Verlaufsseiten",
+      "emailPagination": "E-Mail-Seiten",
+      "firstEmails": "Erste E-Mails",
+      "newerEmails": "Neuere E-Mails",
+      "manageMembers": "Mitglieder",
+      "manageMembersOf": "Mitglieder von {name}",
+      "Sharing": {
+        "label": "Mit allen in der Organisation teilen",
+        "on": "Alle in der Organisation mit bestätigter E-Mail-Adresse können lesen und antworten, auch frühere E-Mails. Neue Mitglieder erhalten den Zugriff beim Beitritt und verlieren ihn beim Austritt. Die Mitgliederliste bleibt erhalten und gilt wieder, sobald du dies ausschaltest.",
+        "off": "Schalte dies ein, damit alle in der Organisation mit bestätigter E-Mail-Adresse lesen und antworten können, auch frühere E-Mails, ohne sie einzeln hinzuzufügen."
       },
-      "pagination": "Verlaufsseiten"
+      "Roster": {
+        "title": "Mitglieder",
+        "description": "Nur Personen auf dieser Liste können die E-Mails lesen. Inhaber und Admins verwalten die Liste und lesen nur mit, wenn sie sich selbst hinzufügen.",
+        "empty": "Noch niemand steht auf dieser Liste.",
+        "add": "Mitglieder hinzufügen",
+        "addTitle": "Mitglieder hinzufügen",
+        "addDescription": "Wähle, wer {name} lesen kann. Du kannst das jederzeit ändern.",
+        "search": "Personen suchen",
+        "noResults": "Keine Treffer",
+        "everyoneAdded": "Alle in der Organisation stehen bereits auf der Liste.",
+        "selectAll": "Alle auswählen",
+        "clearAll": "Auswahl aufheben",
+        "people": "Personen",
+        "accessLabel": "Zugriff",
+        "accessFor": "Zugriff für {name}",
+        "submit": "{count, plural, =0 {Hinzufügen} one {# Person hinzufügen} other {# Personen hinzufügen}}",
+        "added": "{count, plural, one {# Person hinzugefügt.} other {# Personen hinzugefügt.}}",
+        "addFailed": "Nicht hinzugefügt: {names}. Prüfe, ob sie ihre E-Mail-Adresse bestätigt haben, und versuche es noch einmal.",
+        "gateClosed": "Sieht dieses Postfach noch nicht: Postfächer sind für diese Person nicht freigeschaltet. Bitte Sokosumi um die Freischaltung.",
+        "remove": "{name} entfernen",
+        "removed": "{name} kann dieses Postfach nicht mehr lesen.",
+        "error": "Das hat nicht geklappt. Versuche es noch einmal."
+      }
     }
   },
   "Share": {
@@ -19068,6 +19167,12 @@
       "rejectError": "Die übrigen Einladungen konnten nicht abgelehnt werden.",
       "activateError": "Der Wechsel zu dieser Organisation war nicht möglich. Versuche es erneut, bevor du fortfährst.",
       "activateRetry": "Wechsel erneut versuchen"
+    },
+    "Choose": {
+      "title": "Workspace auswählen",
+      "description": "Der Workspace, in dem du warst, ist für dich nicht mehr verfügbar. Wähle, wo du weitermachst.",
+      "open": "Öffnen",
+      "openOrganization": "{name} öffnen"
     },
     "Assistant": {
       "metadataTitle": "Deinen Soko Bot einrichten",

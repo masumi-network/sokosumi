@@ -269,7 +269,7 @@ export function needsYou(overview: CmoOverview): NeedsYou[] {
     });
   }
   const drafts = overview.drafts.filter(
-    (draft) => draft.status === "NEEDS_APPROVAL",
+    (draft) => draft.status === "NEEDS_APPROVAL" && !draft.heldForReview,
   );
   if (drafts.length > 0) {
     items.push({

@@ -13,6 +13,7 @@ export const MAILBOX_STATE = {
 export const MAILBOX_ACCESS = ["read", "reply"] as const;
 export type MailboxAccess = (typeof MAILBOX_ACCESS)[number];
 
+/** Stored verdicts. They only feed the thread caution; no response shows one. */
 export const MAILBOX_SENDER_CHECKS = [
   "verified",
   "unverified",
@@ -21,7 +22,11 @@ export const MAILBOX_SENDER_CHECKS = [
 ] as const;
 export type MailboxSenderCheck = (typeof MAILBOX_SENDER_CHECKS)[number];
 
-/** Addresses no Mailbox may take (spec T5). */
+/**
+ * Addresses no Mailbox may take (spec T5). Only an operator registration (the
+ * script or `/v1/admin/mailboxes`) may pass one, with a stated reason, and
+ * never Cuso's (spec T6a).
+ */
 export const RESERVED_MAILBOX_LOCAL_PARTS: ReadonlySet<string> = new Set([
   "cuso",
   "noreply",

@@ -1,14 +1,68 @@
 import {
+  type AdminMailboxCheckBody,
+  type AdminMailboxConnectBody,
+  checkAdminMailbox as coreCheckAdminMailbox,
+  connectAdminMailbox as coreConnectAdminMailbox,
+  deleteMailboxesByIdMembersByUserId as coreDeleteMailboxesByIdMembersByUserId,
+  disconnectAdminMailbox as coreDisconnectAdminMailbox,
   getMailboxes as coreGetMailboxes,
   getMailboxesAvailability as coreGetMailboxesAvailability,
+  getMailboxesByIdMembers as coreGetMailboxesByIdMembers,
   getMailboxesByIdThreads as coreGetMailboxesByIdThreads,
   getMailboxesByIdThreadsByThreadId as coreGetMailboxesByIdThreadsByThreadId,
+  listAdminMailboxes as coreListAdminMailboxes,
+  listAdminMailboxInboxes as coreListAdminMailboxInboxes,
+  patchMailboxesById as corePatchMailboxesById,
+  putMailboxesByIdMembersByUserId as corePutMailboxesByIdMembersByUserId,
+  type MailboxMember,
 } from "@sokosumi/core-client";
 import { executeCoreOperation, type GetCoreClient } from "./core.request";
 
-/** Shared Mailboxes, read-only (ADR 0098). Every response is `no-store`. */
+/** Shared Mailboxes and their rosters (ADR 0098). Every response is `no-store`. */
 export function createMailboxesClient(getClient: GetCoreClient) {
   return {
+    listAdminMailboxInboxes() {
+      return executeCoreOperation(
+        getClient,
+        (client) => coreListAdminMailboxInboxes({ client, cache: "no-store" }),
+        "Failed to list inboxes",
+      );
+    },
+    checkAdminMailbox(body: AdminMailboxCheckBody) {
+      return executeCoreOperation(
+        getClient,
+        (client) => coreCheckAdminMailbox({ client, body, cache: "no-store" }),
+        "Failed to check the inbox",
+      );
+    },
+    connectAdminMailbox(body: AdminMailboxConnectBody) {
+      return executeCoreOperation(
+        getClient,
+        (client) =>
+          coreConnectAdminMailbox({ client, body, cache: "no-store" }),
+        "Failed to connect the inbox",
+      );
+    },
+    listAdminMailboxes() {
+      return executeCoreOperation(
+        getClient,
+        (client) => coreListAdminMailboxes({ client, cache: "no-store" }),
+        "Failed to list Mailboxes",
+      );
+    },
+    disconnectAdminMailbox(id: string, reason: string) {
+      return executeCoreOperation(
+        getClient,
+        (client) =>
+          coreDisconnectAdminMailbox({
+            client,
+            path: { id },
+            body: { reason },
+            cache: "no-store",
+          }),
+        "Failed to disconnect the Mailbox",
+      );
+    },
     getMailboxesAvailability() {
       return executeCoreOperation(
         getClient,
@@ -36,16 +90,71 @@ export function createMailboxesClient(getClient: GetCoreClient) {
         "Failed to load Mailbox threads",
       );
     },
-    getMailboxThread(id: string, threadId: string) {
+    getMailboxThread(id: string, threadId: string, cursor?: string) {
       return executeCoreOperation(
         getClient,
         (client) =>
           coreGetMailboxesByIdThreadsByThreadId({
             client,
             path: { id, threadId },
+            query: cursor ? { cursor } : undefined,
             cache: "no-store",
           }),
         "Failed to load Mailbox thread",
+      );
+    },
+    patchMailbox(id: string, sharedWithEveryone: boolean) {
+      return executeCoreOperation(
+        getClient,
+        (client) =>
+          corePatchMailboxesById({
+            client,
+            path: { id },
+            body: { sharedWithEveryone },
+            cache: "no-store",
+          }),
+        "Failed to change Mailbox sharing",
+      );
+    },
+    getMailboxMembers(id: string) {
+      return executeCoreOperation(
+        getClient,
+        (client) =>
+          coreGetMailboxesByIdMembers({
+            client,
+            path: { id },
+            cache: "no-store",
+          }),
+        "Failed to load Mailbox members",
+      );
+    },
+    putMailboxMember(
+      id: string,
+      userId: string,
+      access: MailboxMember["access"],
+    ) {
+      return executeCoreOperation(
+        getClient,
+        (client) =>
+          corePutMailboxesByIdMembersByUserId({
+            client,
+            path: { id, userId },
+            body: { access },
+            cache: "no-store",
+          }),
+        "Failed to save Mailbox member",
+      );
+    },
+    deleteMailboxMember(id: string, userId: string) {
+      return executeCoreOperation(
+        getClient,
+        (client) =>
+          coreDeleteMailboxesByIdMembersByUserId({
+            client,
+            path: { id, userId },
+            cache: "no-store",
+          }),
+        "Failed to remove Mailbox member",
       );
     },
   };

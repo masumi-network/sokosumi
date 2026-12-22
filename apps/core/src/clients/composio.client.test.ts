@@ -1352,6 +1352,27 @@ describe("getConnectedSocialIdentity", () => {
     },
   );
 
+  it("gives a YouTube quota error its own kind", async () => {
+    stubIdentity({
+      successful: false,
+      data: {
+        successful: false,
+        error: { code: 403, errors: [{ reason: "quotaExceeded" }] },
+      },
+    });
+    const { getConnectedSocialIdentity } = await import("./composio.client");
+    await expect(
+      getConnectedSocialIdentity({
+        provider: "youtube",
+        connectedAccountId: "ca_selected",
+        executorUserId: input.executorUserId,
+      }),
+    ).rejects.toMatchObject({
+      name: "ComposioIdentityError",
+      kind: "social_youtube_quota_exceeded",
+    });
+  });
+
   describe("a Facebook login that manages several Pages", () => {
     const pages = {
       data: [

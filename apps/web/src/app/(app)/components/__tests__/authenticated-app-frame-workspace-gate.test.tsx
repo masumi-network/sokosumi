@@ -17,7 +17,7 @@ const hasAssignedOrganizationSeatMock = vi.fn();
 const privateCachedAppSidebarMock = vi.fn();
 const workspaceSwitcherProviderMock = vi.fn();
 const isNewsletterEnabledMock = vi.fn();
-const isMailboxesEnabledMock = vi.fn();
+const mailboxNavigationMock = vi.fn();
 const getRequestPathMock = vi.fn();
 const redirectMock = vi.fn((path: string) => {
   throw new Error(`REDIRECT:${path}`);
@@ -64,7 +64,7 @@ vi.mock("@/lib/newsletter-access.server", () => ({
   isNewsletterEnabled: () => isNewsletterEnabledMock(),
 }));
 vi.mock("@/lib/services/mailbox.service", () => ({
-  mailboxService: { isEnabled: () => isMailboxesEnabledMock() },
+  mailboxService: { navigation: () => mailboxNavigationMock() },
 }));
 
 vi.mock("@/app/chat/components/authenticated-room-cache", () => ({
@@ -189,7 +189,10 @@ describe("AuthenticatedAppFrame workspace gate", () => {
     });
     hasAssignedOrganizationSeatMock.mockResolvedValue(true);
     isNewsletterEnabledMock.mockResolvedValue(false);
-    isMailboxesEnabledMock.mockResolvedValue(false);
+    mailboxNavigationMock.mockResolvedValue({
+      openable: [],
+      manages: false,
+    });
     getMyWorkspacesMock.mockResolvedValue({
       workspaces: [null, "utxo", "other"].map((slug) => ({
         id: slug ?? "personal",
@@ -260,6 +263,37 @@ describe("AuthenticatedAppFrame workspace gate", () => {
     );
   });
 
+  it.each([
+    ["was on a deleted personal workspace", null],
+    ["names an organization the person was removed from", "removed"],
+  ])(
+    "sends a session that %s to the workspace choice",
+    async (_label, activeOrganizationId) => {
+      const data = await getMyWorkspacesMock();
+      getMyWorkspacesMock.mockResolvedValue({
+        ...data,
+        workspaces: data.workspaces.filter(({ kind }) => kind !== "personal"),
+      });
+      readRouteSessionMock.mockResolvedValue({
+        status: "authenticated",
+        session: {
+          user: { id: "user-1", role: "user" },
+          session: { id: "session-1", activeOrganizationId },
+        },
+      });
+      getRequestPathMock.mockResolvedValue("/calendar/connections");
+      const { default: AuthenticatedAppFrame } = await import(
+        "../authenticated-app-frame"
+      );
+
+      await expect(
+        AuthenticatedAppFrame({ children: <div>app</div> }),
+      ).rejects.toThrow(
+        "REDIRECT:/setup/workspace?next=%2Fcalendar%2Fconnections",
+      );
+    },
+  );
+
   it("redirects when the workspaces read fails (fail closed)", async () => {
     expectConsole("error", "Failed to load workspace access for app frame");
     getMyWorkspacesMock.mockRejectedValue(new Error("Core answered 503"));
@@ -327,21 +361,22 @@ describe("AuthenticatedAppFrame workspace gate", () => {
     },
   );
 
-  it.each([true, false])(
-    "hands the sidebar the Mailbox availability: %s",
-    async (enabled) => {
-      isMailboxesEnabledMock.mockResolvedValue(enabled);
+  it("hands the sidebar the reader's Mailbox navigation", async () => {
+    const mailboxes = {
+      openable: [{ id: "mb-1", displayName: "Support" }],
+      manages: true,
+    };
+    mailboxNavigationMock.mockResolvedValue(mailboxes);
 
-      const { default: AuthenticatedAppFrame } = await import(
-        "../authenticated-app-frame"
-      );
-      render(await AuthenticatedAppFrame({ children: <div>app</div> }));
+    const { default: AuthenticatedAppFrame } = await import(
+      "../authenticated-app-frame"
+    );
+    render(await AuthenticatedAppFrame({ children: <div>app</div> }));
 
-      expect(privateCachedAppSidebarMock.mock.calls[0]?.[0]).toMatchObject({
-        mailboxesEnabled: enabled,
-      });
-    },
-  );
+    expect(privateCachedAppSidebarMock.mock.calls[0]?.[0]).toMatchObject({
+      mailboxes,
+    });
+  });
 
   it.each([
     [null, SOCIAL_PUBLIC_PROVIDERS],
@@ -374,6 +409,7 @@ describe("AuthenticatedAppFrame workspace gate", () => {
 
 vi.mock("@/app/components/sidebar/components/global-rail.client", () => ({
   GlobalRail: () => null,
+  SidebarSheetClose: () => null,
 }));
 
 vi.mock(

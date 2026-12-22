@@ -770,10 +770,25 @@ export function CmoApp({
   const [sendFailed, setSendFailed] = useState(false);
   const [unsent, setUnsent] = useState<string[]>([]);
   const [suggested, setSuggested] = useState<string | null>(null);
-  const composerPictures = useComposerPictures(actions.uploadChatPicture);
+  const composerPictures = useComposerPictures(
+    overview.chatPictures === true ? actions.uploadChatPicture : undefined,
+  );
   const picked = composerPictures.picked;
   const takesPictures =
     overview.chatPictures === true && actions.uploadChatPicture !== undefined;
+  // A screenshot dropped anywhere on the chat goes into the box, never
+  // replacing the app in the tab.
+  const dropPictures = {
+    onDragOver: (event: React.DragEvent) => {
+      if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+    },
+    onDrop: (event: React.DragEvent) => {
+      if (event.dataTransfer.files.length === 0) return;
+      event.preventDefault();
+      composerPictures.add(event.dataTransfer.files);
+      input.current?.focus();
+    },
+  };
   const input = useRef<HTMLTextAreaElement>(null);
   const suggestRow = useRef<HTMLDivElement>(null);
   // A weekly report opened from Results: the chips ask about that report,
@@ -1589,7 +1604,7 @@ export function CmoApp({
             onDockedChange={setChatDocked}
             working={dockWorking}
           >
-            <div className="scroll chat">
+            <div className="scroll chat" {...dropPictures}>
               <div className="thread">
                 {thread.map((item) => (
                   <div
@@ -1622,7 +1637,11 @@ export function CmoApp({
               {/* Outside the thread, so it adds no gap under the last message. */}
               <div ref={end} />
             </div>
-            <div className="composer-wrap" data-typing={draft ? "" : undefined}>
+            <div
+              className="composer-wrap"
+              data-typing={draft ? "" : undefined}
+              {...dropPictures}
+            >
               {/* Typing folds the suggestions away, so the words get their
                   room; inert keeps the folded chips out of reach. */}
               <div className="suggest" ref={suggestRow} inert={draft !== ""}>
@@ -1723,10 +1742,15 @@ export function CmoApp({
                   placeholder={`Ask ${AGENT_NAME} anything, or tell him what to change`}
                   onChange={(event) => setDraft(event.target.value)}
                   onPaste={(event) => {
-                    const files = [...event.clipboardData.files];
-                    if (!takesPictures || files.length === 0) return;
+                    // Cells copied from a spreadsheet carry a picture of
+                    // themselves beside the text: the text is meant.
+                    if (
+                      event.clipboardData.files.length === 0 ||
+                      event.clipboardData.getData("text/plain")
+                    )
+                      return;
                     event.preventDefault();
-                    composerPictures.add(files);
+                    composerPictures.add(event.clipboardData.files);
                   }}
                   onKeyDown={(event) => {
                     if (

@@ -40,6 +40,24 @@ export const firefoxBridgeIgnoreErrors: RegExp[] = [
   /Can't find variable: __firefox__/,
 ];
 
+/**
+ * The browser's own words for a request it aborted or timed out, and for an
+ * injected WebView bridge that is missing a method. Whole messages only, so an
+ * error of ours that mentions one is still reported.
+ */
+const abortedRequestPattern =
+  /^(?:AbortError: |TimeoutError: )?(?:signal is aborted without reason|signal timed out)\.?$/;
+const injectedBridgePattern =
+  /^(?:Error: )?Error invoking postEvent: Method not found$/;
+
+export function isAbortedRequestOrInjectedBridgeError(
+  message: string,
+): boolean {
+  return (
+    abortedRequestPattern.test(message) || injectedBridgePattern.test(message)
+  );
+}
+
 export function isInAppBrowserEnvironmentError(message: string): boolean {
   return inAppBrowserIgnoreErrors.some((pattern) => pattern.test(message));
 }

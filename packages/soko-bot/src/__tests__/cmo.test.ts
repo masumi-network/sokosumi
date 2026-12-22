@@ -185,7 +185,7 @@ describe("CMO version", () => {
   });
 
   it("makes cmo-v42 the version a new hire gets", () => {
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v42");
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v45");
     expect(getSokoBotVersion(CMO_SOKO_BOT_VERSION_ID).seoDecisions).toBe(true);
     expect(getSokoBotVersion("cmo-v40").seoDecisions).toBeUndefined();
   });

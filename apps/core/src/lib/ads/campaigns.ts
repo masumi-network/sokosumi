@@ -268,11 +268,6 @@ export function currencyFractionDigits(currency: string): number {
   );
 }
 
-/** An amount in a currency's smallest unit as a decimal (JPY has none, USD has 100 per unit). */
-export function fromMinorUnits(amount: number, currency: string): number {
-  return amount / 10 ** currencyFractionDigits(currency);
-}
-
 /** Totals metrics rows per campaign id. */
 export function sumAdMetrics(
   rows: readonly (AdCampaignMetrics & { campaignId: string })[],

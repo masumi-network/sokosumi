@@ -41,6 +41,7 @@ import type { FileActor } from "@/lib/files/actor";
 import { readStudioBlobToken, studioPut } from "@/lib/image-studio/blob-store";
 import {
   BRAND_MUSIC_BED_COUNT,
+  type BrandMusicMood,
   brandMusicBedV2Path,
   brandMusicLastPath,
   brandMusicMood,
@@ -54,6 +55,12 @@ import {
   submitToQueue,
   uploadReference,
 } from "@/lib/image-studio/fal-client";
+import {
+  fitReferenceMusic,
+  MUSIC_FIT_BUDGET_MS,
+  type MusicReference,
+  referenceMusicPlan,
+} from "@/lib/image-studio/reference-music";
 import {
   buildTalkingVideoInput,
   buildTalkingVideoMusicInput,
@@ -154,6 +161,7 @@ type MissingClipReason =
   | "aborted"
   | "empty"
   | "failed"
+  | "frozen"
   | "not_found"
   | "rejected"
   | "timed_out"
@@ -310,6 +318,51 @@ export async function pictureSeconds(mp4: Buffer): Promise<number | null> {
   }
 }
 
+/** A clip that holds one picture this long shows the presenter as a still photo. */
+export const FROZEN_CLIP_SEC = 1;
+
+/**
+ * Seconds a clip's picture stands still, from ffmpeg's freezedetect. A clip
+ * HeyGen returned as a held frame played as a frozen photo of the presenter
+ * while the voice went on (2026-12-22). Null when it could not be read.
+ */
+export async function stillSeconds(
+  mp4: Buffer,
+  pictureSec: number | null,
+): Promise<number | null> {
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), "cmo-sv-still-"));
+  try {
+    const clip = path.join(tmpDir, "clip.mp4");
+    writeFileSync(clip, mp4);
+    const log = await readFfmpegLog(
+      [
+        "-i",
+        clip,
+        "-map",
+        "0:v:0",
+        "-vf",
+        `freezedetect=d=${FROZEN_CLIP_SEC}`,
+        "-f",
+        "null",
+        "-",
+      ],
+      { cwd: tmpDir, timeoutMs: 15_000 },
+    );
+    const starts = [...log.matchAll(/freeze_start: (\d+(?:\.\d+)?)/g)];
+    const durations = [...log.matchAll(/freeze_duration: (\d+(?:\.\d+)?)/g)];
+    let total = durations.reduce((sum, [, sec]) => sum + Number(sec), 0);
+    // A freeze that lasts to the last frame has a start and no duration.
+    const open = starts[durations.length]?.[1];
+    if (open !== undefined && pictureSec !== null)
+      total += Math.max(0, pictureSec - Number(open));
+    return Number(total.toFixed(2));
+  } catch {
+    return null;
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
 /**
  * Generates lip-synced HeyGen Avatar 6 Turbo clips for each talking beat in a
  * Short Video Piece Harness run, reusing clips across render passes via
@@ -432,19 +485,26 @@ export async function generateShortVideoHeyGenClips(input: {
               },
             );
           }
+          const still = await stillSeconds(clip.bytes, clip.seconds);
+          if (still !== null && still >= FROZEN_CLIP_SEC) {
+            details.set(primaryBeatIndex, `picture still for ${still}s`);
+            clip.bytes = undefined;
+            return "frozen";
+          }
         }
         return clip.bytes;
       };
       try {
         let clip = await clipOrReason();
-        // "failed" is a finished job without a video, so a new order cannot
-        // pay for a clip that is still being made.
+        // "failed" is a finished job without a video and "frozen" one whose
+        // presenter never moves, so a new order cannot pay for a clip that
+        // is still being made.
         if (
-          clip === "failed" &&
+          (clip === "failed" || clip === "frozen") &&
           !input.clipCache.get(key)?.reordered &&
           !input.signal?.aborted
         ) {
-          warn(primaryBeatIndex, "failed_once");
+          warn(primaryBeatIndex, `${clip}_once`);
           details.delete(primaryBeatIndex);
           clip = await clipOrReason(true);
         }
@@ -550,6 +610,7 @@ async function lastBrandMusicSlot(projectId: string): Promise<number | null> {
 }
 
 /**
+ * A reference gets its own original track, fitted to this edit at render time.
  * The music bed for a Project's next Reel. With the brand's voice it is one
  * of a few beds in the brand's mood, the one after the bed the last Reel
  * used, made on first use and kept in private Studio Blob storage. Without
@@ -564,6 +625,7 @@ export async function ensureBrandMusicBedForProject(input: {
   deadlineMs?: number;
   ledger?: CreativeBudgetLedger;
   brand?: { voiceTone?: string | null };
+  reference?: MusicReference;
 }): Promise<Buffer | null> {
   if (input.signal?.aborted) return null;
   const token = readStudioBlobToken();
@@ -574,9 +636,46 @@ export async function ensureBrandMusicBedForProject(input: {
       pathname: brandMusicBedPath(input.projectId),
       music: buildTalkingVideoMusicInput(),
     });
-  if (!input.brand || getEnv().CMO_VIDEO_MUSIC !== "on") return fixed();
-
-  const mood = brandMusicMood(input.brand.voiceTone);
+  if (getEnv().CMO_VIDEO_MUSIC !== "on") return fixed();
+  const mood = brandMusicMood(input.brand?.voiceTone);
+  const plan = input.reference
+    ? referenceMusicPlan(input.reference, mood)
+    : null;
+  if (plan) {
+    if (plan.silent) return null;
+    const original = await ensureMusicBed(input, {
+      token,
+      pathname: `projects/${input.projectId}/image-studio/brand-cast/music-ref-${plan.key}.wav`,
+      music: { ...buildTalkingVideoMusicInput(), prompt: plan.prompt },
+    });
+    if (input.signal?.aborted) return null;
+    const bed = original ?? (await storedBrandBed(input.projectId, mood));
+    if (!bed || input.signal?.aborted) return null;
+    if (
+      input.deadlineMs !== undefined &&
+      input.deadlineMs - Date.now() < MUSIC_FIT_BUDGET_MS
+    )
+      return bed;
+    try {
+      const fitted = await fitReferenceMusic(bed, plan, input.signal);
+      return input.signal?.aborted ? null : fitted;
+    } catch (error) {
+      emitCoreWarning(
+        {
+          operation: "cmo_short_video_audio.reference_mix",
+          projectId: input.projectId,
+        },
+        {
+          message: "Could not align the music to the reference cuts",
+          why: "Measuring or mixing the music failed",
+          fix: "Using the generated track as received.",
+        },
+        { failure: messageSafeErrorFields(error) },
+      );
+      return input.signal?.aborted ? null : bed;
+    }
+  }
+  if (!input.brand) return fixed();
   const slot = nextBrandMusicSlot(await lastBrandMusicSlot(input.projectId));
   const bed = await ensureMusicBed(input, {
     token,
@@ -602,17 +701,25 @@ export async function ensureBrandMusicBedForProject(input: {
     return bed;
   }
   if (input.signal?.aborted) return null;
+  return storedBrandBed(input.projectId, mood, slot);
+}
+
+async function storedBrandBed(
+  projectId: string,
+  mood: BrandMusicMood,
+  slot?: number,
+): Promise<Buffer | null> {
   // This bed could not be made: an earlier bed of the brand's, then the old shared one.
   for (let other = 0; other < BRAND_MUSIC_BED_COUNT; other += 1) {
     if (other === slot) continue;
     const kept = await readStoredAssetBytes(
-      brandMusicBedV2Path(input.projectId, mood, other),
+      brandMusicBedV2Path(projectId, mood, other),
       MAX_BRAND_MUSIC_BYTES,
     ).catch(() => null);
     if (kept?.byteLength) return Buffer.from(kept);
   }
   const old = await readStoredAssetBytes(
-    brandMusicBedPath(input.projectId),
+    brandMusicBedPath(projectId),
     MAX_BRAND_MUSIC_BYTES,
   ).catch(() => null);
   return old?.byteLength ? Buffer.from(old) : null;

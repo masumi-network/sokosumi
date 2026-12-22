@@ -11,6 +11,7 @@ import {
   FolderArchive,
   HardDrive,
   ImagePlus,
+  Inbox,
   Landmark,
   LayoutDashboard,
   Link2,
@@ -29,6 +30,7 @@ import {
 } from "lucide-react";
 import type { ComponentType, SVGProps } from "react";
 import { TASK_SCHEDULES_PATH } from "@/app/tasks/utils/task-schedule-view";
+import type { MailboxNavigation } from "@/lib/services/mailbox.service";
 import { SOKO_BOT_ROUTE, SOKO_BOTS_ROUTE } from "@/lib/soko-bot/constants";
 import { isPathActive } from "@/lib/utils/is-path-active";
 
@@ -50,6 +52,7 @@ interface MenuItemConfig {
 export const NAV_GROUPS = [
   { id: "work", Icon: ListTodo },
   { id: "calendar", Icon: CalendarDays },
+  { id: "mailboxes", Icon: Inbox },
   { id: "records", Icon: FolderArchive },
   { id: "company", Icon: Building2 },
   { id: "marketing", Icon: PanelsTopLeft },
@@ -59,8 +62,10 @@ export type NavGroup = (typeof NAV_GROUPS)[number]["id"];
 export type NavSubGroup = "create" | "publish" | "research";
 
 /** A page the nav leads to. Each one says which heading it sits under. */
-interface NavDestination extends MenuItemConfig {
+export interface NavDestination extends MenuItemConfig {
   group: NavGroup;
+  /** A name shown as it is, for a row that is data: a Mailbox. */
+  label?: string;
   /** Optional sub-group heading within the section (e.g. Marketing). */
   subGroup?: NavSubGroup;
   /** Render a divider above this row when preceded by another visible row. */
@@ -79,7 +84,7 @@ interface NavDestination extends MenuItemConfig {
   requiresCompanyManage?: true;
   /** Patrick-only Omi voice capture beta tab. */
   requiresOmiBeta?: true;
-  /** Shared Mailboxes, behind Core's closed-by-default gate (ADR 0098). */
+  /** Only for a reader with a Mailbox to open or manage (ADR 0098). */
   requiresMailboxes?: true;
   /** Render a subtle Beta badge beside the label. */
   betaBadge?: true;
@@ -143,15 +148,6 @@ export const NAV_DESTINATIONS = [
     group: "work",
     dividerBefore: true,
   },
-  // Shared team Mailboxes the reader is on (ADR 0098).
-  {
-    key: "mailboxes",
-    href: "/mailboxes",
-    labelKey: "mailboxes",
-    Icon: Mail,
-    group: "work",
-    requiresMailboxes: true,
-  },
   // Private beta voice capture surface gated to the single beta tester.
   {
     key: "omi",
@@ -184,6 +180,17 @@ export const NAV_DESTINATIONS = [
     group: "calendar",
     exact: true,
     mobileOnly: true,
+  },
+  // Shared team Mailboxes (ADR 0098), a section of their own, opened by its
+  // rail icon. Its column lists `mailboxRows` instead of this entry.
+  {
+    key: "mailboxes",
+    href: "/mailboxes",
+    labelKey: "mailboxes",
+    Icon: Mail,
+    group: "mailboxes",
+    mobileOnly: true,
+    requiresMailboxes: true,
   },
   // Mobile also keeps Files on the You page account surface.
   {
@@ -338,7 +345,8 @@ export interface SidebarDestinationAccess {
   newsletterEnabled?: boolean;
   companyManage?: boolean;
   omiBetaEnabled?: boolean;
-  mailboxesEnabled?: boolean;
+  /** The Mailboxes the reader can open or manage. */
+  mailboxes?: MailboxNavigation;
 }
 
 const destinations: readonly SidebarDestination[] = NAV_DESTINATIONS;
@@ -348,7 +356,7 @@ export function visibleSidebarDestinations(
     newsletterEnabled,
     companyManage,
     omiBetaEnabled,
-    mailboxesEnabled,
+    mailboxes,
   }: SidebarDestinationAccess,
   isMobile = false,
 ): SidebarDestination[] {
@@ -359,13 +367,48 @@ export function visibleSidebarDestinations(
       (newsletterEnabled || !destination.requiresNewsletter) &&
       (companyManage || !destination.requiresCompanyManage) &&
       (omiBetaEnabled || !destination.requiresOmiBeta) &&
-      (mailboxesEnabled || !destination.requiresMailboxes),
+      (mailboxes?.openable.length ||
+        mailboxes?.manages ||
+        !destination.requiresMailboxes),
   );
+}
+
+/**
+ * The Mailboxes column: one row for each the reader can open, current on its
+ * thread pages too. On the phone, whose rail icon opens no page, a manager
+ * also gets a row to the overview, where they reach the members.
+ */
+export function mailboxRows(
+  mailboxes: MailboxNavigation | undefined,
+  isMobile: boolean,
+): NavDestination[] {
+  const rows = (mailboxes?.openable ?? []).map(
+    ({ id, displayName }): NavDestination => ({
+      key: id,
+      href: `/mailboxes/${id}`,
+      label: displayName,
+      labelKey: "mailboxes",
+      Icon: Mail,
+      group: "mailboxes",
+    }),
+  );
+  if (!isMobile || !mailboxes?.manages) return rows;
+  return [
+    {
+      key: "allMailboxes",
+      href: "/mailboxes",
+      labelKey: "allMailboxes",
+      Icon: Inbox,
+      group: "mailboxes",
+      exact: true,
+    },
+    ...rows,
+  ];
 }
 
 /** Whether the page belongs to this destination's row. */
 export function destinationIsActive(
-  { href, exact, query, defaultForHref, alsoActiveOn }: SidebarDestination,
+  { href, exact, query, defaultForHref, alsoActiveOn }: NavDestination,
   pathname: string,
   searchParams: Pick<URLSearchParams, "get">,
 ): boolean {
@@ -388,7 +431,7 @@ export function destinationIsActive(
 }
 
 export function destinationTarget(
-  { href, query, hash }: SidebarDestination,
+  { href, query, hash }: NavDestination,
   hrefFor: (href: string) => string,
 ): string {
   const scoped = hrefFor(href);

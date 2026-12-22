@@ -35,6 +35,28 @@ export function workspaceAccessFrom({
 /** Authenticated chrome-free route for users who are not workspace-ready. */
 export const WORKSPACE_GATE_PATH = "/setup";
 
+/**
+ * True when the session's workspace is gone and the person has no personal one
+ * to fall back to: it was deleted, or they were removed from the organization.
+ * Core refuses such a session, and never picks another organization for it: a
+ * request from an open page would then act in one the person did not choose.
+ */
+export function needsWorkspaceChoice(
+  workspaces: readonly Pick<
+    UserWorkspaces["workspaces"][number],
+    "organizationId"
+  >[],
+  activeOrganizationId: string | null,
+): boolean {
+  return (
+    workspaces.length > 0 &&
+    !workspaces.some(
+      ({ organizationId }) =>
+        organizationId === null || organizationId === activeOrganizationId,
+    )
+  );
+}
+
 /** The gate, carrying the page the user asked for so setup can end there. */
 export function workspaceGatePath(requestedPath: string): string {
   if (!requestedPath || requestedPath === "/") {
@@ -54,6 +76,11 @@ function withNext(path: string, next: string): string {
     return path;
   }
   return `${path}?${new URLSearchParams({ next })}`;
+}
+
+/** Where a session whose workspace is gone picks another ({@link needsWorkspaceChoice}). */
+export function workspaceChoicePath(next: string): string {
+  return withNext("/setup/workspace", next);
 }
 
 /** Where setup ends for someone who just got a workspace. */

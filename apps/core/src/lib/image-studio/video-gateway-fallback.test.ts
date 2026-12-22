@@ -83,6 +83,35 @@ describe("video-gateway-fallback", () => {
     expect(generateVideoMock).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps both the initial request and Seedance fallback text-only", async () => {
+    generateVideoMock
+      .mockRejectedValueOnce(
+        new APICallError({
+          message: "Invalid prompt",
+          url: "https://ai-gateway.vercel.sh",
+          requestBodyValues: {},
+          statusCode: 400,
+        }),
+      )
+      .mockResolvedValueOnce({
+        videos: [{ uint8Array: Buffer.from("new shot") }],
+      });
+    const legacy = {
+      prompt: "Vertical pan",
+      aspectRatio: "9:16" as const,
+      reference: { data: Buffer.from("foreign"), mediaType: "video/mp4" },
+    };
+    const result = await generateGatewayVideoClip(legacy);
+    expect(result.modelId).toBe("bytedance/seedance-2.5-flash");
+    expect(generateVideoMock).toHaveBeenCalledTimes(2);
+    for (const [request] of generateVideoMock.mock.calls) {
+      expect(request.prompt).toBe("Vertical pan");
+      expect(request).not.toHaveProperty("inputReferences");
+      expect(request).not.toHaveProperty("frameImages");
+      expect(request).not.toHaveProperty("reference");
+    }
+  });
+
   it("marks 4xx client refusals as mayHaveCharged=false and 5xx as true", async () => {
     generateVideoMock.mockRejectedValue(
       new APICallError({
@@ -110,7 +139,10 @@ describe("video-gateway-fallback", () => {
       aspectRatio: "9:16",
     }).catch((err: unknown) => err);
     expect(caught).toBeInstanceOf(GatewayVideoError);
-    expect((caught as GatewayVideoError).mayHaveCharged).toBe(true);
+    expect(caught).toMatchObject({
+      mayHaveCharged: true,
+      modelId: GATEWAY_VIDEO_FALLBACK_MODEL_ID,
+    });
     expect(generateVideoMock).toHaveBeenCalledTimes(1);
   });
 });

@@ -50,7 +50,9 @@ vi.mock("@/lib/newsletter-access.server", () => ({
   isNewsletterEnabled: async () => false,
 }));
 vi.mock("@/lib/services/mailbox.service", () => ({
-  mailboxService: { isEnabled: async () => false },
+  mailboxService: {
+    navigation: async () => ({ openable: [], manages: false }),
+  },
 }));
 vi.mock("@/app/chat/components/authenticated-room-cache", () => ({
   AuthenticatedRoomCache: ({ children }: { children: React.ReactNode }) => (
@@ -243,6 +245,7 @@ describe("AuthenticatedAppFrame live chat rooms reader placement", () => {
 
 vi.mock("@/app/components/sidebar/components/global-rail.client", () => ({
   GlobalRail: () => null,
+  SidebarSheetClose: () => null,
 }));
 
 vi.mock(

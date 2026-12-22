@@ -36,7 +36,6 @@ export default function Header({
           agent={agent}
           showBackButton={true}
           showShareButton={false}
-          showCloseButton={false}
           agentUnavailable={disabled}
           trailingActions={detailActions}
         />

@@ -3923,6 +3923,20 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     ).toBe(1);
   });
 
+  it("gives the candidate's calendar editor the presenter brief", () => {
+    const patch = (id: string) =>
+      cmoStrategyStepSystem(getSokoBotVersion(id), { patch: true });
+    const instructions = patch("cmo-v46");
+    expect(instructions).toContain("150 to 400 characters");
+    expect(instructions).toContain("ownerPresenter");
+    expect(instructions).toContain("presenter and voice");
+    expect(instructions).toContain("same 9:16 video");
+    expect(instructions).toContain("instagram_feed");
+    expect(instructions).not.toContain("cross-post shapes in alsoOn");
+    expect(patch("cmo-v45")).not.toContain("ownerPresenter");
+    expect(patch("cmo-v45")).toContain("linkedin_wide");
+  });
+
   it("uses a lean mid-month patch system prompt (<15k chars, 15.5k with channel weighting) with quiet-day non-social move and verbatim routing rules while keeping from-scratch unchanged", () => {
     const cmoV30 = getSokoBotVersion("cmo-v30");
     const fullSystem = cmoStrategyStepSystem(cmoV30);
@@ -3944,7 +3958,7 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     );
     expect(leanPatch).not.toContain("idea/drafted/published/skipped");
     expect(leanPatch).toContain(
-      "linkedin, x, instagram, facebook, youtube, tiktok, meta_ads, google_ads, newsletter, seo",
+      "linkedin, x, instagram, facebook, youtube, tiktok, google_ads, newsletter, seo",
     );
     expect(leanPatch).toContain("never generic 'social' or 'email'");
     expect(leanPatch).not.toContain("'seo'");
@@ -3953,6 +3967,8 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     );
     expect(leanPatch).toContain("keep funnel plays synced");
     for (const [channel] of Object.entries(CMO_CHANNELS)) {
+      // Off for now (META_ADS_OFFERED), so the schema leaves it out.
+      if (channel === "meta_ads") continue;
       expect(leanPatch).toContain(channel);
       for (const format of cmoOfferedFormats(channel)) {
         expect(leanPatch).toContain(format);
@@ -4068,5 +4084,16 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     );
     expect(accepted.versionId).toBe("v-ok");
     expect(executeTool).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("cmoStrategyStepSystem while Meta ads are off", () => {
+  it.each([false, true])("does not offer meta_ads (patch: %s)", (patch) => {
+    const system = cmoStrategyStepSystem(getSokoBotVersion("cmo-v37"), {
+      patch,
+    });
+    expect(system).toContain("Meta ads are not available");
+    expect(system).not.toContain("meta_ads (image_ad");
+    expect(system).not.toContain("tiktok, meta_ads");
   });
 });

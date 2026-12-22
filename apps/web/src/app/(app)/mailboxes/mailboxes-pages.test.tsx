@@ -1,4 +1,5 @@
 import { act, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { service, notFoundMock, redirectMock, refreshMock } = vi.hoisted(() => ({
@@ -8,6 +9,7 @@ const { service, notFoundMock, redirectMock, refreshMock } = vi.hoisted(() => ({
     list: vi.fn(),
     threads: vi.fn(),
     thread: vi.fn(),
+    members: vi.fn(),
   },
   notFoundMock: vi.fn(() => {
     throw new Error("NEXT_NOT_FOUND");
@@ -22,6 +24,21 @@ vi.mock("next/navigation", () => ({
   redirect: redirectMock,
   useRouter: () => ({ refresh: refreshMock }),
 }));
+vi.mock("@/i18n/client-message-boundary", () => ({
+  ClientMessageBoundary: ({ children }: { children: ReactNode }) => children,
+}));
+vi.mock("@/lib/services/user.service", () => ({
+  userService: {
+    getActiveOrganizationId: async () => "org-1",
+    getOrganizationMembers: async () => [],
+  },
+}));
+vi.mock("./[id]/members/mailbox-roster.client", () => ({
+  MailboxRoster: () => <p>roster</p>,
+}));
+vi.mock("./[id]/members/mailbox-sharing.client", () => ({
+  MailboxSharing: () => <p>sharing</p>,
+}));
 vi.mock("next/server", () => ({ connection: async () => {} }));
 vi.mock("next-intl/server", () => ({
   getTranslations: async () => (key: string) => key,
@@ -29,6 +46,7 @@ vi.mock("next-intl/server", () => ({
 }));
 vi.mock("@/lib/services/mailbox.service", () => ({ mailboxService: service }));
 
+import MailboxMembersPage from "./[id]/members/page";
 import MailboxPage, { generateMetadata as mailboxMetadata } from "./[id]/page";
 import MailboxThreadPage, {
   generateMetadata as threadMetadata,
@@ -48,6 +66,7 @@ const MAILBOX = {
   address: "team@cmo.xyz",
   displayName: "Team",
   access: "read" as const,
+  sharedWithEveryone: false,
 };
 
 function thread(id: string, caution = false) {
@@ -60,6 +79,11 @@ function thread(id: string, caution = false) {
     caution,
   };
 }
+
+const threadProps = (cursor?: string) => ({
+  params: Promise.resolve({ id: "mb-1", threadId: "th-1" }),
+  searchParams: Promise.resolve({ cursor }),
+});
 
 const mailboxProps = (cursor?: string) => ({
   params: Promise.resolve({ id: "mb-1" }),
@@ -95,6 +119,47 @@ describe("Mailbox pages", () => {
     expect(screen.getByText("noAccess")).toBeInTheDocument();
   });
 
+  it("links managers, and only them, to each Mailbox's members", async () => {
+    service.list.mockResolvedValue({
+      mailboxes: [{ ...MAILBOX, access: null }],
+      cap: 3,
+      count: 1,
+    });
+    const { unmount } = render(await MailboxesPage());
+    expect(
+      screen.getByRole("link", { name: "manageMembersOf" }),
+    ).toHaveAttribute("href", "/mailboxes/mb-1/members");
+    unmount();
+
+    service.list.mockResolvedValue({ mailboxes: [MAILBOX] });
+    render(await MailboxesPage());
+    expect(screen.queryByRole("link", { name: "manageMembersOf" })).toBeNull();
+  });
+
+  it("shows the roster to managers and sends anyone else back to the list", async () => {
+    const props = { params: Promise.resolve({ id: "mb-1" }) };
+    service.members.mockResolvedValue([]);
+    const { unmount } = render(await MailboxMembersPage(props));
+    expect(screen.getByText("roster")).toBeInTheDocument();
+    unmount();
+
+    // Shared with everyone: only the switch, since the roster decides nothing.
+    service.list.mockResolvedValueOnce({
+      mailboxes: [{ ...MAILBOX, sharedWithEveryone: true }],
+    });
+    const shared = render(await MailboxMembersPage(props));
+    expect(screen.getByText("sharing")).toBeInTheDocument();
+    expect(screen.queryByText("roster")).toBeNull();
+    shared.unmount();
+
+    service.members.mockResolvedValue(null);
+    await expect(MailboxMembersPage(props)).rejects.toThrow(
+      "NEXT_REDIRECT /mailboxes",
+    );
+    service.list.mockResolvedValue(null);
+    await expect(MailboxMembersPage(props)).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+
   it("drops a Mailbox Core no longer shows (switch, 403 or 404)", async () => {
     service.threads.mockResolvedValue(null);
     await expect(MailboxPage(mailboxProps())).rejects.toThrow(
@@ -114,11 +179,9 @@ describe("Mailbox pages", () => {
     service.threads.mockResolvedValue(null);
     service.thread.mockResolvedValue(null);
     await expect(MailboxPage(mailboxProps())).rejects.toThrow("NEXT_NOT_FOUND");
-    await expect(
-      MailboxThreadPage({
-        params: Promise.resolve({ id: "mb-1", threadId: "th-1" }),
-      }),
-    ).rejects.toThrow("NEXT_NOT_FOUND");
+    await expect(MailboxThreadPage(threadProps())).rejects.toThrow(
+      "NEXT_NOT_FOUND",
+    );
     expect(redirectMock).not.toHaveBeenCalled();
   });
 
@@ -179,16 +242,13 @@ describe("Mailbox pages", () => {
           subject: `${RLO}Hello`,
           text: "<img src=x onerror=alert(1)>\nsecond line",
           receivedAt: "2026-12-21T10:00:00.000Z",
-          senderCheck: "mismatch",
           guard: null,
+          truncated: true,
         },
       ],
+      nextCursor: null,
     });
-    const { container } = render(
-      await MailboxThreadPage({
-        params: Promise.resolve({ id: "mb-1", threadId: "th-1" }),
-      }),
-    );
+    const { container } = render(await MailboxThreadPage(threadProps()));
     expect(container.querySelector("img")).toBeNull();
     expect(screen.getByText(/onerror=alert/)).toBeInTheDocument();
     // Each mail field is isolated: <bdi> per field, dir="auto" on the body.
@@ -199,7 +259,41 @@ describe("Mailbox pages", () => {
     ])
       expect(screen.getByText(text).tagName).toBe("BDI");
     expect(screen.getByText(/onerror=alert/)).toHaveAttribute("dir", "auto");
-    expect(screen.getByText("senderCheck.mismatch")).toBeInTheDocument();
+    expect(screen.queryByText(/senderCheck|verified/i)).toBeNull();
+    expect(screen.getByText("truncated")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "newerEmails" })).toBeNull();
+  });
+
+  it("pages a thread by cursor, on to newer emails and back to the first", async () => {
+    service.thread.mockResolvedValue({
+      emails: [
+        {
+          id: "e1",
+          direction: "inbound",
+          from: "a@example.com",
+          replyTo: [],
+          to: [],
+          cc: [],
+          subject: "Hello",
+          text: "Hi",
+          receivedAt: "2026-12-21T10:00:00.000Z",
+          guard: null,
+          truncated: false,
+        },
+      ],
+      nextCursor: "e1",
+    });
+    render(await MailboxThreadPage(threadProps("e0")));
+    expect(service.thread).toHaveBeenCalledWith("mb-1", "th-1", "e0");
+    expect(screen.queryByText("truncated")).toBeNull();
+    expect(screen.getByRole("link", { name: "newerEmails" })).toHaveAttribute(
+      "href",
+      "/mailboxes/mb-1/threads/th-1?cursor=e1",
+    );
+    expect(screen.getByRole("link", { name: "firstEmails" })).toHaveAttribute(
+      "href",
+      "/mailboxes/mb-1/threads/th-1",
+    );
   });
 
   it("refreshes on focus at most once per 30 s", () => {
@@ -222,13 +316,45 @@ describe("Mailbox pages", () => {
     }
   });
 
+  it.each([
+    [
+      "the tab is hidden",
+      () => {
+        const spy = vi
+          .spyOn(document, "visibilityState", "get")
+          .mockReturnValue("hidden");
+        return () => spy.mockRestore();
+      },
+    ],
+    [
+      "a dialog is open",
+      () => {
+        const dialog = document.createElement("div");
+        dialog.setAttribute("role", "alertdialog");
+        dialog.dataset.state = "open";
+        document.body.append(dialog);
+        return () => dialog.remove();
+      },
+    ],
+  ])("does not refresh on focus while %s", (_case, arrange) => {
+    const undo = arrange();
+    try {
+      render(<RefreshOnFocus />);
+      act(() => window.dispatchEvent(new Event("focus")));
+      expect(refreshMock).not.toHaveBeenCalled();
+    } finally {
+      undo();
+    }
+    // A skipped focus does not use up the 30 s.
+    act(() => window.dispatchEvent(new Event("focus")));
+    expect(refreshMock).toHaveBeenCalledTimes(1);
+  });
+
   it("drops a thread Core no longer shows", async () => {
     service.thread.mockResolvedValue(null);
-    await expect(
-      MailboxThreadPage({
-        params: Promise.resolve({ id: "mb-1", threadId: "th-1" }),
-      }),
-    ).rejects.toThrow("NEXT_REDIRECT /mailboxes");
+    await expect(MailboxThreadPage(threadProps())).rejects.toThrow(
+      "NEXT_REDIRECT /mailboxes",
+    );
   });
 
   it("keeps Mailbox pages out of session replay", () => {

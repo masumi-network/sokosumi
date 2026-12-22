@@ -1215,8 +1215,14 @@ export function createCmoMcpServer(
           .string()
           .trim()
           .regex(/^[A-Za-z]{3}$/)
+          .refine((currency) => currency.toUpperCase() === "USD", {
+            message:
+              "The managed ad budget is in US dollars. Convert the amount and send it as USD.",
+          })
           .default("USD")
-          .describe("Ignored: the managed ad budget is always USD."),
+          .describe(
+            "Only USD: the managed ad budget is always US dollars. Convert another currency before you send the amount.",
+          ),
       }),
       annotations: {
         title: "Set monthly ad budget on the marketing strategy",

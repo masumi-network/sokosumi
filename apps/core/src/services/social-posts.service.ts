@@ -45,11 +45,13 @@ import {
   cmoPostMediaProgress,
   cmoSlideLimitProblem,
   commercialJobIdOf,
+  heldHumanReview,
   placeholderText,
   planningMetaOf,
   postWritten,
   requireCompatibleCmoPostProvider,
   requireCompleteCmoPostMedia,
+  requireNotHeldForReview,
   spokenChanged,
 } from "@/helpers/cmo-post-plan";
 import { requireWorkspaceDriveFileUrl } from "@/helpers/drive-file-ref";
@@ -2678,6 +2680,7 @@ export async function scheduleSocialPost(
     throw conflict("This post can no longer be scheduled");
   }
   requireRevision(post, input.revision);
+  requireNotHeldForReview(post);
   const pinnedStrategyId = await requireExpectedStrategy(tx, post, input);
   requireFutureScheduledAt(input.scheduledAt, project);
   if (post.publishingThreadPartPosition != null) {
@@ -3370,13 +3373,19 @@ export async function planSocialPost(
       (spoken && media.length > 0) ||
       cmoFormatInvalidatesMedia(stored, planning, post.provider, media);
     const { textAuthored: _ignoredAuthored, ...nextPlanning } = planning;
+    const held = heldHumanReview(post.planning);
     const planned = await writeWithRevision(
       input,
       input.revision,
       {
         planning: jsonInput({
           ...nextPlanning,
-          ...(clearMedia || incomplete ? { humanReview: null } : {}),
+          // A replan drops an old review, never the one holding it for Alexa.
+          ...(held
+            ? { humanReview: held }
+            : clearMedia || incomplete
+              ? { humanReview: null }
+              : {}),
           ...(written && !rewrite ? { textAuthored: true } : {}),
           applyOpId: input.applyOpId,
           applyCreateOpId: stored?.applyCreateOpId,
@@ -3520,7 +3529,7 @@ async function respeakCopies(
         ...(recorded ? { ...holdForProduction(copy.status), media: [] } : {}),
         planning: jsonInput({
           ...planning,
-          ...(recorded ? { humanReview: null } : {}),
+          ...(recorded ? { humanReview: heldHumanReview(copy.planning) } : {}),
           script: spoken.script,
           presenter: spoken.presenter,
           voice: spoken.voice,
@@ -3581,6 +3590,7 @@ export async function approveSocialPost(
     throw conflict("Only a post that needs approval can be approved");
   }
   requireRevision(post, input.revision);
+  requireNotHeldForReview(post);
   if (
     (post.marketingStrategyId || commercialJobIdOf(post.planning)) &&
     post.project.workspace.organization

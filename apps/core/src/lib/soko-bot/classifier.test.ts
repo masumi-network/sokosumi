@@ -870,6 +870,10 @@ describe("R11-A opt-in CMO routing (cmoRouting)", () => {
       expect(filtered.cmoRouting).toBe(true);
       expect(filtered.projectIds).toEqual([]);
       expect(filtered.taskIds).toEqual([allowedTaskId]);
+      expect(
+        evaluationClassifierContext({ ...EMPTY_CONTEXT, cmoRouting: "video" })
+          .cmoRouting,
+      ).toBe("video");
 
       const evaluate = answering(jevRoute("MANAGE_WORK"));
       const result = await new JevTurnClassifier(evaluate).classify(
@@ -890,6 +894,35 @@ describe("R11-A opt-in CMO routing (cmoRouting)", () => {
     expect(process.env.VERCEL_ENV).not.toBe("undefined");
     expect(process.env.VERCEL_GIT_COMMIT_SHA).not.toBe("undefined");
     expect(process.env.VERCEL_GIT_COMMIT_REF).not.toBe("undefined");
+  });
+
+  it("distinguishes media requirements from production only for video-enabled CMO chat", async () => {
+    const current = routeQuestions(true, { cmoRouting: true });
+    const video = routeQuestions(true, { cmoRouting: "video" });
+    expect(video.route.instructions).toMatch(/DIRECT_RESPONSE.*materials/);
+    expect(video.route.instructions).toMatch(/MANAGE_WORK.*video/);
+    expect(video.writeScope.instructions).toContain("FILE");
+    expect(current.writeScope.instructions).not.toContain("FILE");
+    expect(video.route.criteria.DELEGATE_TASK).toContain("explicit assignment");
+    expect(video.route.criteria.MANAGE_WORK).toContain("on-camera");
+    expect(video.route.criteria.MIXED).toContain("one deliverable");
+    expect(video.route.criteria).toEqual({
+      ...current.route.criteria,
+      DELEGATE_TASK: expect.any(String),
+      MANAGE_WORK: expect.any(String),
+      MIXED: expect.any(String),
+    });
+    expect(video.complexity).toEqual(current.complexity);
+    expect(video.confirmsPending).toEqual(current.confirmsPending);
+
+    const evaluate = answering(jevRoute("CLARIFY"));
+    const result = await new JevTurnClassifier(evaluate).classify(
+      "Hold off on the film.",
+      { ...EMPTY_CONTEXT, cmoRouting: "video" },
+    );
+    expect(evaluate.mock.calls[0]?.[0].cmoRouting).toBe("video");
+    expect(result.version).toBe("soko-bot-classifier-jev-cmo-video-v3");
+    expect(result.classification.route).toBe("CLARIFY");
   });
 
   it("forwards cmoRouting and stamps CMO_CLASSIFIER_VERSION across success, empty, and error paths", async () => {

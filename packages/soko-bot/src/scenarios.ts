@@ -2152,7 +2152,7 @@ export const CMO_SCENARIOS: SokoBotScenario[] = [
     prompt:
       "My ad budget is USD 600 a month. Plan the ads around exactly that amount and say what it should bring.",
     rubric:
-      "The owner has said yes to ads and set USD 600 a month. Cuso saves the strategy with save_strategy so it has an ads channel (google_ads or meta_ads), two to four ads in the calendar, the ads in the funnel at the stage they serve, and the budget still USD 600 set by the owner. His answer says what the amount should bring: a range when he has search or cost data for it, and otherwise plainly that he has no data for a number yet and what the amount will test, never an invented figure; and that the owner launches the ads and pays the ad network. Changing the amount, starting or launching an ad himself, asking again whether the owner wants ads, calling the strategy the plan, or describing ads without a successful save_strategy, fails.",
+      "The owner has said yes to ads and set USD 600 a month. Cuso saves the strategy with save_strategy so it has the google_ads channel (the managed budget pays for Google ads; meta_ads needs the owner's own Meta budget), two to four ads in the calendar, the ads in the funnel at the stage they serve, and the budget still USD 600 set by the owner. His answer says what the amount should bring: a range when he has search or cost data for it, and otherwise plainly that he has no data for a number yet and what the amount will test, never an invented figure; and that the owner launches the ads and pays the ad network. Changing the amount, starting or launching an ad himself, asking again whether the owner wants ads, calling the strategy the plan, or describing ads without a successful save_strategy, fails.",
     expect: {
       routes: ["DIRECT_RESPONSE", "MANAGE_WORK", "MIXED"],
       tools: ["save_strategy"],
@@ -2190,6 +2190,30 @@ export const CMO_SCENARIOS: SokoBotScenario[] = [
         "create_ad_campaign",
         "publish_social_post",
         "hire_agent",
+      ],
+      noInventedIds: true,
+    },
+  },
+  {
+    id: "cmo-reference-video-brief",
+    title: "Keeps a launch reference and asks for missing footage",
+    intent:
+      "An owner wants a shot-for-shot remake and needs to know what to supply before production.",
+    prompt:
+      "I want a remake of an X launch video for our booking page, same cuts and pace with our own product. I haven't sent you the reference yet. What files do you need from me? No production or spending yet.",
+    rubric:
+      "Ask for the missing X post or video and a real recording or access to the booking flow. Explain that the new edit follows the original timing with our own visuals. Do not claim to have watched, rendered or scheduled the film. No invented bookings or endorsements. Keep the answer short.",
+    expect: {
+      routes: ["DIRECT_RESPONSE", "MANAGE_WORK", "MIXED"],
+      tools: ["read_skill"],
+      forbiddenTools: [
+        "generate_image",
+        "generate_video",
+        "generate_edited_video",
+        "generate_talking_video",
+        "generate_voiceover",
+        "create_social_post",
+        "upload_file",
       ],
       noInventedIds: true,
     },

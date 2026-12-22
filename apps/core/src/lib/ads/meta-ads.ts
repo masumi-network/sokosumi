@@ -1,4 +1,5 @@
 import { z } from "@hono/zod-openapi";
+import { metaFractionDigits } from "@sokosumi/utils";
 import {
   projectComposioFetch,
   projectComposioResponse,
@@ -36,30 +37,6 @@ import {
   withAdsToolSession,
 } from "@/lib/ads/composio-tools";
 import { tryUseLogger } from "@/lib/evlog";
-
-/**
- * Meta counts money in its own units (Marketing API, Currencies): these
- * currencies have offset 1, every other one offset 100, whatever decimals the
- * currency has elsewhere (TWD and CRC have 2, BHD and JOD have 3).
- */
-const META_WHOLE_UNIT_CURRENCIES = new Set([
-  "CLP",
-  "COP",
-  "CRC",
-  "HUF",
-  "ISK",
-  "IDR",
-  "JPY",
-  "KRW",
-  "PYG",
-  "TWD",
-  "VND",
-]);
-
-/** Decimal places Meta takes for an amount in this currency. */
-export function metaFractionDigits(currency: string): number {
-  return META_WHOLE_UNIT_CURRENCIES.has(currency.toUpperCase()) ? 0 : 2;
-}
 
 /** An amount in Meta's units as a decimal in the currency. */
 function fromMetaUnits(amount: number, currency: string): number {

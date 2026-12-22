@@ -94,6 +94,7 @@ vi.mock("@/services/social-post-publisher.service", () => ({
     missed: 0,
     skipped: 0,
   }),
+  markHeldSocialPosts: vi.fn().mockResolvedValue(0),
 }));
 
 vi.mock("@/services/social-account-sync", () => ({

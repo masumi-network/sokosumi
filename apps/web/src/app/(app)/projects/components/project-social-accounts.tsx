@@ -258,7 +258,10 @@ export function ProjectSocialAccounts({
                   : error.kind ===
                       CORE_API_ERROR_KINDS.SOCIAL_YOUTUBE_CHANNEL_REQUIRED
                     ? t("errors.youtubeChannel")
-                    : fallback,
+                    : error.kind ===
+                        CORE_API_ERROR_KINDS.SOCIAL_YOUTUBE_QUOTA_EXCEEDED
+                      ? t("errors.youtubeBusy")
+                      : fallback,
     });
   }
 

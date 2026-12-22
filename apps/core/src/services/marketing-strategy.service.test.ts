@@ -296,6 +296,36 @@ describe("a post that did not go out", () => {
     ).toBe(
       "X needs reconnecting in Channels. This post goes out after you reconnect.",
     );
+    // The publisher's sweep of due posts on an account that needs a sign-in.
+    expect(
+      socialPostNotSent({
+        status: "SCHEDULED",
+        provider: "x",
+        lastError: "Social connection needs reconnecting",
+      }),
+    ).toBe(
+      "X needs reconnecting in Channels. This post goes out after you reconnect.",
+    );
+  });
+
+  it("says a post held for the paid plan or YouTube's daily limit waits", () => {
+    expect(
+      socialPostNotSent({
+        status: "SCHEDULED",
+        provider: "x",
+        lastError: "Paused until your CMO plan is paid.",
+      }),
+    ).toBe("Paused until your CMO plan is paid.");
+    expect(
+      socialPostNotSent({
+        status: "SCHEDULED",
+        provider: "youtube",
+        lastError:
+          "YouTube's daily upload limit is reached; this goes out after it resets.",
+      }),
+    ).toBe(
+      "YouTube's daily upload limit is reached; this goes out after it resets.",
+    );
   });
 
   it("never asks the owner to raise our app's cap", () => {

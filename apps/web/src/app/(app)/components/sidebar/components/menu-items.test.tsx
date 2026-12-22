@@ -74,7 +74,8 @@ function renderMenu(
   newsletterEnabled = false,
   companyManage = false,
   omiBetaEnabled = false,
-  mailboxesEnabled = false,
+  openable: { id: string; displayName: string }[] = [],
+  manages = false,
 ) {
   sidebarIsMobile = isMobile;
   return render(
@@ -84,7 +85,7 @@ function renderMenu(
           newsletterEnabled={newsletterEnabled}
           companyManage={companyManage}
           omiBetaEnabled={omiBetaEnabled}
-          mailboxesEnabled={mailboxesEnabled}
+          mailboxes={{ openable, manages }}
         />
       </OrganizationSeatContext>
     </TestQueryProvider>,
@@ -434,17 +435,75 @@ describe("MenuItems groups", () => {
   });
 
   // Closed by default (ADR 0098): only Core's availability shows the row.
-  it("shows the Mailboxes row only when Mailboxes are enabled", () => {
-    const { unmount } = renderMenu(true, false);
-    expect(screen.queryByRole("link", { name: /mailboxes/i })).toBeNull();
-    unmount();
+  const support = { id: "mb-1", displayName: "Support" };
+  const sales = { id: "mb-2", displayName: "Sales" };
 
-    renderMenu(true, false, false, false, false, true);
-    expect(screen.getByRole("link", { name: /mailboxes/i })).toHaveAttribute(
-      "href",
-      "/mailboxes",
+  it.each([
+    ["one", false, [support]],
+    ["one", true, [support]],
+    ["several", false, [support, sales]],
+    ["several", true, [support, sales]],
+  ])("lists %s openable Mailbox by name (phone: %s)", (_, phone, list) => {
+    pathnameRef.current = "/mailboxes";
+    renderMenu(true, phone, false, false, false, list);
+
+    const nav = screen.getByRole("navigation", { name: "groups.mailboxes" });
+    expect(
+      within(nav)
+        .getAllByRole("link")
+        .map((link) => [link.textContent, link.getAttribute("href")]),
+    ).toEqual(
+      list.map(({ id, displayName }) => [displayName, `/mailboxes/${id}`]),
     );
+    expect(nav.querySelector("[aria-current]")).toBeNull();
   });
+
+  // The phone's rail icon opens no page, so managers get a row to the overview.
+  it.each([
+    ["none", []],
+    ["one", [support]],
+  ])("leads a phone manager who can open %s to the overview", (_, list) => {
+    pathnameRef.current = "/mailboxes";
+    renderMenu(true, true, false, false, false, list, true);
+
+    const links = screen.getAllByRole("link");
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "/mailboxes",
+      ...list.map(({ id }) => `/mailboxes/${id}`),
+    ]);
+    expect(links[0]).toHaveTextContent("allMailboxes");
+    expect(links[0]).toHaveAttribute("aria-current", "page");
+  });
+
+  it("does not mark the overview current on a Mailbox's own pages", () => {
+    pathnameRef.current = "/mailboxes/mb-9/members";
+    renderMenu(true, true, false, false, false, [], true);
+
+    expect(screen.getByRole("link")).not.toHaveAttribute("aria-current");
+  });
+
+  it("lists only openable Mailboxes in a manager's desktop column", () => {
+    pathnameRef.current = "/mailboxes";
+    renderMenu(true, false, false, false, false, [support], true);
+
+    expect(screen.getByRole("link")).toHaveAttribute("href", "/mailboxes/mb-1");
+  });
+
+  it.each(["/mailboxes/mb-2", "/mailboxes/mb-2/threads/t-1"])(
+    "marks the open Mailbox current on %s",
+    (path) => {
+      pathnameRef.current = path;
+      renderMenu(true, false, false, false, false, [support, sales]);
+
+      expect(screen.getByRole("link", { name: "Sales" })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+      expect(screen.getByRole("link", { name: "Support" })).not.toHaveAttribute(
+        "aria-current",
+      );
+    },
+  );
 
   // The phone keeps Home on the Sokosumi icon in its top bar.
   it("groups the phone sheet the same way, without Home", () => {

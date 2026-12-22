@@ -56,6 +56,7 @@ import {
   createTaskEventTransaction,
   isInsufficientBalanceError,
 } from "@/helpers/task-credits";
+import { resolveShortVideoReference } from "@/lib/cmo-video-format/resolve";
 import { getBalance } from "@/lib/credits/balance";
 import { DATA_ROOM_PEOPLE_KINDS } from "@/lib/data-room-visibility";
 import { createNetworkScope, type MainnetScope } from "@/lib/db/network-scope";
@@ -609,6 +610,11 @@ export interface CreateImageJobInput {
    * Never set from a request.
    */
   forCmoMonth?: boolean;
+  /**
+   * A remake Alexa asked for: the platform pays and the owner is never
+   * charged. Never set from a request.
+   */
+  platformPaid?: boolean;
   projectId: string;
   workspaceId: string;
   userId: string;
@@ -1144,14 +1150,20 @@ async function reserveJobTransaction(input: ReserveImageJobInput) {
 
     // A quote, not a charge. The studio charges when it delivers an image, so this
     // transaction takes no money and writes no consumption rows — `insertAsset` is
-    // the only place a debit happens.
-    const chargedCents = convertCreditsToCents(input.chargedCredits);
+    // the only place a debit happens. A platform-paid job quotes nothing.
+    const chargedCents = input.platformPaid
+      ? 0n
+      : convertCreditsToCents(input.chargedCredits);
+    const letteringQuoteCents =
+      input.platformPaid && input.letteringQuoteCents !== undefined
+        ? 0n
+        : input.letteringQuoteCents;
     await requireBalanceForQuote({
       userId: input.userId,
       organizationId: input.organizationId,
       workspaceId: input.workspaceId,
       projectId: input.projectId,
-      chargedCents: chargedCents + (input.letteringQuoteCents ?? 0n),
+      chargedCents: chargedCents + (letteringQuoteCents ?? 0n),
       tx,
     });
 
@@ -1192,9 +1204,7 @@ async function reserveJobTransaction(input: ReserveImageJobInput) {
         ...(batchSlotId !== undefined ? { batchSlotId } : {}),
         ...(exportHeadline !== undefined ? { exportHeadline } : {}),
         lettering: input.lettering ?? (exportHeadline ? "ideogram" : "overlay"),
-        ...(input.letteringQuoteCents !== undefined
-          ? { letteringQuoteCents: input.letteringQuoteCents }
-          : {}),
+        ...(letteringQuoteCents !== undefined ? { letteringQuoteCents } : {}),
         ...(input.presenterConsentAt !== undefined
           ? { presenterConsentAt: input.presenterConsentAt }
           : {}),
@@ -1973,6 +1983,7 @@ export interface CreateCreativeHarnessJobInput
     | "experimentArm"
     | "idempotencyKey"
     | "forCmoMonth"
+    | "platformPaid"
     | "monthConcurrency"
     | "referenceFileIds"
     | "referenceFileActor"
@@ -2069,6 +2080,7 @@ async function storePieceHarnessOutcome(
     hookLine: piece.hookLine,
     crossPostCaptions: piece.crossPostCaptions,
     ...(piece.video ? { video: piece.video } : {}),
+    ...(piece.reviewFindings ? { reviewFindings: piece.reviewFindings } : {}),
     seedCaption,
     extraSlides,
     visibleText:
@@ -2408,10 +2420,9 @@ export async function createCreativeHarnessJob(
         const meteredCredits = Math.ceil(
           result.totalUsd * getEnv().SOKO_BOT_CREDITS_PER_USD,
         );
-        const settledCredits = Math.min(
-          maxCreditsQuote,
-          Math.max(1, meteredCredits),
-        );
+        const settledCredits = input.platformPaid
+          ? 0
+          : Math.min(maxCreditsQuote, Math.max(1, meteredCredits));
         const delivered = await insertAsset({
           settlement: null,
           isRender: false,
@@ -2490,6 +2501,62 @@ export async function createCreativeHarnessJob(
   return job;
 }
 
+async function selectedShortVideoPresenter(
+  input: CreateShortVideoHarnessJobInput,
+  signal: AbortSignal,
+) {
+  const choice = input.direction?.presenter;
+  if (!choice) return null;
+  let portrait: Uint8Array;
+  if (choice.kind === "stock") {
+    const stock = findTalkingVideoPresenter(choice.id);
+    if (!stock) throw new Error("Unknown short video presenter.");
+    const response = await fetch(stock.imageUrl, {
+      redirect: "error",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+    });
+    const size = Number(response.headers.get("content-length"));
+    if (
+      !response.ok ||
+      !(size > 0 && size <= LIMITS.IMAGE_STUDIO_MAX_ASSET_BYTES)
+    ) {
+      await response.body?.cancel();
+      throw new Error("Stock portrait unavailable.");
+    }
+    portrait = new Uint8Array(await response.arrayBuffer());
+  } else {
+    const current = await prisma.project.findUnique({
+      where: { id: input.projectId },
+      select: { presenterFileId: true, presenterConsentAt: true },
+    });
+    if (
+      current?.presenterFileId !== choice.fileId ||
+      current.presenterConsentAt?.getTime() !== choice.consentAt.getTime()
+    )
+      throw new Error("Presenter consent has changed.");
+    portrait = (
+      await downloadStudioFileReference(
+        input.workspaceId,
+        choice.fileId,
+        choice.actor,
+      )
+    ).bytes;
+  }
+  const { default: sharp } = await import("sharp");
+  return {
+    id: choice.kind === "stock" ? choice.id : "owner",
+    name: "Presenter",
+    role: "host",
+    vibe: "natural",
+    voice: input.direction?.voice ?? DEFAULT_TALKING_VIDEO_VOICE,
+    portraitPng: await sharp(portrait)
+      .rotate()
+      .resize(1080, 1920, { fit: "cover" })
+      .png()
+      .toBuffer(),
+  };
+}
+
 export interface CreateShortVideoHarnessJobInput
   extends Pick<
     CreateImageJobInput,
@@ -2500,10 +2567,18 @@ export interface CreateShortVideoHarnessJobInput
     | "experimentArm"
     | "idempotencyKey"
     | "forCmoMonth"
+    | "platformPaid"
     | "monthConcurrency"
     | "referenceFileIds"
     | "referenceFileActor"
   > {
+  direction?: {
+    talking: boolean;
+    music: boolean;
+    broll: boolean;
+    voice?: string;
+    presenter?: CreateTalkingVideoJobInput["presenter"];
+  };
   scope?: MainnetScope;
   channel?: string | null;
   angle?: string | null;
@@ -2521,6 +2596,8 @@ export interface CreateShortVideoHarnessJobInput
   brandVideoFileIds?: readonly string[];
   /** The brand site's pages closest to this video, for the director's capture_page. */
   sitePages?: readonly ShortVideoSitePage[];
+  /** The owner's reviewer's note for this remake. */
+  ownerDirection?: string | null;
   maxUsd?: number;
   harnessChain?: CreativeHarnessChainBudget;
 }
@@ -2568,6 +2645,10 @@ export async function createShortVideoHarnessJob(
     parentAssetId: null,
     referenceAssetIds: [],
     referenceFileIds: input.referenceFileIds ?? [],
+    presenterConsentAt:
+      input.direction?.presenter?.kind === "file"
+        ? input.direction.presenter.consentAt
+        : undefined,
     organizationId: access.organizationId,
     chargedCredits: isEval ? 0 : maxCreditsQuote,
   });
@@ -2679,7 +2760,23 @@ export async function createShortVideoHarnessJob(
         // before Brand Cast or the format ranking spends (Core never renders).
         const { result, ugcFormat, character } = await withCreativeRenderer(
           async (renderer) => {
-            const [{ assets, assetDescriptions }, videoAssets, brandCast] =
+            const referenceShortVideos = input.direction !== undefined;
+            const loadCast = () =>
+              input.brand?.businessName
+                ? ensureBrandCastForProject({
+                    projectId: input.projectId,
+                    businessName: input.brand.businessName,
+                    website: input.brand.website ?? null,
+                    brandSummary: input.brand.brandSummary ?? null,
+                    audience: input.audience ?? null,
+                    voiceTone: input.brand.voiceTone ?? null,
+                    designDirection: input.brand.designDirection ?? null,
+                    colours: input.brand.colours,
+                    ledger,
+                    signal: runSignal,
+                  })
+                : Promise.resolve([]);
+            const [{ assets, assetDescriptions }, videoAssets, parallelCast] =
               await Promise.all([
                 loadHarnessReferenceAssets({
                   workspaceId: input.workspaceId,
@@ -2694,30 +2791,8 @@ export async function createShortVideoHarnessJob(
                   organizationId: access.organizationId,
                   fileIds: input.brandVideoFileIds ?? [],
                 }),
-                input.brand?.businessName
-                  ? ensureBrandCastForProject({
-                      projectId: input.projectId,
-                      businessName: input.brand.businessName,
-                      website: input.brand.website ?? null,
-                      brandSummary: input.brand.brandSummary ?? null,
-                      audience: input.audience ?? null,
-                      voiceTone: input.brand.voiceTone ?? null,
-                      designDirection: input.brand.designDirection ?? null,
-                      colours: input.brand.colours,
-                      ledger,
-                      signal: runSignal,
-                    })
-                  : Promise.resolve([]),
+                referenceShortVideos ? null : loadCast(),
               ]);
-
-            // Compute the harness timeout AFTER cold-path Brand Cast generation so
-            // the video run never overshoots the Lambda budget and gets hard-killed.
-            if (deadlineMs - Date.now() < 45_000) {
-              throw new Error(
-                "Insufficient Lambda budget remaining after Brand Cast setup",
-              );
-            }
-
             const recentShortJobs = await prisma.projectImageJob
               .findMany({
                 where: {
@@ -2743,23 +2818,6 @@ export async function createShortVideoHarnessJob(
             const recentFormatIds = recentOutcomes
               .slice(0, 2)
               .map((outcome) => outcome.archetypeUsed);
-            const character = pickBrandCastCharacter(
-              brandCast,
-              job.idempotencyKey ?? job.id,
-              input.angle ?? null,
-              recentOutcomes.flatMap((outcome) =>
-                outcome.video?.presenterId ? [outcome.video.presenterId] : [],
-              ),
-            );
-            const closing = pickShortVideoClosing({
-              hasCharacter: Boolean(character),
-              hasPhonePage: Object.keys(assets).some((name) =>
-                name.startsWith("mobile-site-"),
-              ),
-              recent: recentOutcomes.flatMap(
-                (outcome) => outcome.video?.closing ?? [],
-              ),
-            });
             const brandContext = [
               input.brand?.businessName,
               input.brand?.brandSummary,
@@ -2769,23 +2827,106 @@ export async function createShortVideoHarnessJob(
               .filter((v): v is string => Boolean(v))
               .join(" — ");
 
-            const ugcFormat = await resolveUgcFormatForPiece({
-              brief: input.prompt,
-              brandContext: brandContext || null,
-              language: input.languageCode ?? "en",
-              hasCharacter: Boolean(character),
-              hasWebsiteVideo: Object.keys(videoAssets).length > 0,
-              recentFormatIds,
-              recentHookTypes: recentOutcomes
-                .slice(0, 3)
-                .flatMap(
-                  (outcome) => outcome.video?.hookTypes.slice(0, 1) ?? [],
+            const selected = input.direction
+              ? await resolveShortVideoReference({
+                  channel: input.channel ?? undefined,
+                  brief: [
+                    input.prompt,
+                    input.angle,
+                    input.trendFormat,
+                    input.seedScript,
+                  ]
+                    .filter(Boolean)
+                    .join(" "),
+                  brand: [
+                    brandContext,
+                    input.brand?.voiceTone,
+                    input.brand?.designDirection,
+                  ]
+                    .filter(Boolean)
+                    .join(" "),
+                  presenter: input.direction.talking,
+                  video: Object.keys(videoAssets).length > 0,
+                  phone: Object.keys(assets).some((name) =>
+                    name.startsWith("mobile-site-"),
+                  ),
+                  recent: recentFormatIds,
+                  budgetUsd: ledger.remainingUsd(),
+                  ledger,
+                  music: input.direction.music,
+                  signal: runSignal,
+                }).catch((error: unknown) => {
+                  emitCoreWarning(
+                    { operation: "image_studio.reference_selection" },
+                    {
+                      message: "Video library unavailable",
+                      why: "The reference lookup failed.",
+                      fix: "Check the format store. This edit uses the UGC catalog.",
+                      cause: error,
+                    },
+                  );
+                  return null;
+                })
+              : null;
+            runSignal.throwIfAborted();
+            const selectedPresenter = referenceShortVideos
+              ? await selectedShortVideoPresenter(input, runSignal)
+              : null;
+            const brandCast =
+              parallelCast ??
+              (!selectedPresenter && input.direction?.talking
+                ? await loadCast()
+                : []);
+
+            // Compute the harness timeout AFTER cold-path Brand Cast generation so
+            // the video run never overshoots the Lambda budget and gets hard-killed.
+            if (deadlineMs - Date.now() < 45_000) {
+              throw new Error(
+                "Insufficient Lambda budget remaining after Brand Cast setup",
+              );
+            }
+
+            const character =
+              selectedPresenter ??
+              pickBrandCastCharacter(
+                brandCast,
+                job.idempotencyKey ?? job.id,
+                input.angle ?? null,
+                recentOutcomes.flatMap((outcome) =>
+                  outcome.video?.presenterId ? [outcome.video.presenterId] : [],
                 ),
-              recentExampleSlugs: recentOutcomes.flatMap(
-                (outcome) => outcome.video?.exampleSlugs ?? [],
-              ),
-              signal: AbortSignal.timeout(UGC_LOOKUP_BUDGET_MS),
-            }).catch(() => null);
+              );
+            if (selected?.reference.needsPresenter && !character)
+              throw new Error(
+                "No presenter available for the selected reference.",
+              );
+            const closing =
+              selected?.closing ??
+              pickShortVideoClosing({
+                hasCharacter: Boolean(character),
+                recent: recentOutcomes.flatMap(
+                  (outcome) => outcome.video?.closing ?? [],
+                ),
+              });
+            const ugcFormat = selected
+              ? null
+              : await resolveUgcFormatForPiece({
+                  brief: input.prompt,
+                  brandContext: brandContext || null,
+                  language: input.languageCode ?? "en",
+                  hasCharacter: Boolean(character),
+                  hasWebsiteVideo: Object.keys(videoAssets).length > 0,
+                  recentFormatIds,
+                  recentHookTypes: recentOutcomes
+                    .slice(0, 3)
+                    .flatMap(
+                      (outcome) => outcome.video?.hookTypes.slice(0, 1) ?? [],
+                    ),
+                  recentExampleSlugs: recentOutcomes.flatMap(
+                    (outcome) => outcome.video?.exampleSlugs ?? [],
+                  ),
+                  signal: AbortSignal.timeout(UGC_LOOKUP_BUDGET_MS),
+                }).catch(() => null);
 
             const result = await runShortVideoPieceHarness({
               renderer,
@@ -2801,11 +2942,15 @@ export async function createShortVideoHarnessJob(
               verifiedFacts: input.verifiedFacts,
               recentPieces: input.recentPieces,
               closing,
+              ownerDirection: input.ownerDirection ?? null,
               recentHooks: recentOutcomes.flatMap(
                 (outcome) => outcome.hookLine ?? [],
               ),
               brand: input.brand,
               ugcFormat,
+              referenceShortVideos,
+              reference: selected?.reference,
+              allowBroll: input.direction?.broll,
               ...(input.sitePages?.length
                 ? { sitePages: input.sitePages }
                 : {}),
@@ -2824,22 +2969,33 @@ export async function createShortVideoHarnessJob(
                 ? { assetDescriptions }
                 : {}),
               ...(Object.keys(videoAssets).length > 0 ? { videoAssets } : {}),
-              loadMusicAudio: () =>
-                ensureBrandMusicBedForProject({
-                  projectId: input.projectId,
-                  signal: runSignal,
-                  deadlineMs,
-                  ledger,
-                  ...(input.brand
-                    ? { brand: { voiceTone: input.brand.voiceTone ?? null } }
-                    : {}),
-                }),
+              loadMusicAudio:
+                input.direction?.music === false
+                  ? undefined
+                  : () =>
+                      ensureBrandMusicBedForProject({
+                        reference: selected?.music,
+                        projectId: input.projectId,
+                        signal: runSignal,
+                        deadlineMs,
+                        ledger,
+                        ...(input.brand
+                          ? {
+                              brand: {
+                                voiceTone: input.brand.voiceTone ?? null,
+                              },
+                            }
+                          : {}),
+                      }),
               maxUsd,
               ledger,
               deadlineMs,
               signal: runSignal,
               prepareVoiceover: async ({ voiceover, character: chosen }) => {
-                const voice = chosen?.voice ?? DEFAULT_TALKING_VIDEO_VOICE;
+                const voice =
+                  input.direction?.voice ??
+                  chosen?.voice ??
+                  DEFAULT_TALKING_VIDEO_VOICE;
                 const tts = await speakVoiceover({
                   text: voiceover,
                   voice,
@@ -2904,7 +3060,10 @@ export async function createShortVideoHarnessJob(
           job,
           {
             mode: "still",
-            archetypeUsed: ugcFormat?.id ?? "short_video_harness",
+            archetypeUsed:
+              result.manifest.reference?.id ??
+              ugcFormat?.id ??
+              "short_video_harness",
             video: {
               presenterId: character?.id ?? null,
               closing: result.closing,
@@ -2924,6 +3083,9 @@ export async function createShortVideoHarnessJob(
             },
             frames: [],
             visibleText: result.visibleText,
+            ...(result.reviewFindings
+              ? { reviewFindings: result.reviewFindings }
+              : {}),
           },
           input.seedCaption?.trim() || null,
           token,
@@ -2949,10 +3111,12 @@ export async function createShortVideoHarnessJob(
         const meteredCredits = Math.ceil(
           result.totalUsd * getEnv().SOKO_BOT_CREDITS_PER_USD,
         );
-        const settledCredits = Math.min(
-          maxCreditsQuote,
-          Math.max(1, meteredCredits),
-        );
+        // A held cut is free, as a failed run was: the owner never pays for
+        // a video no review passed, even once Alexa lets it out.
+        const settledCredits =
+          result.reviewFindings || input.platformPaid
+            ? 0
+            : Math.min(maxCreditsQuote, Math.max(1, meteredCredits));
         const delivered = await insertAsset({
           settlement: null,
           isRender: false,
@@ -2999,6 +3163,24 @@ export async function createShortVideoHarnessJob(
             { failure: messageSafeErrorFields(publishError) },
           );
         });
+        if (result.reviewFindings) {
+          emitCoreWarning(
+            {
+              operation: "short_video_harness_held",
+              imageJobs: [{ id: job.id }],
+            },
+            {
+              message: "Short video held for human review",
+              why: "No cut passed review, so the least flawed one was delivered",
+              fix: "Its post stays a draft in the Alexa review queue until a reviewer approves or regenerates it.",
+            },
+            {
+              findings: result.reviewFindings
+                .slice(0, 4)
+                .map((finding) => finding.slice(0, 200)),
+            },
+          );
+        }
         nudgeCmoMonth(job.id, { harnessChain });
       } catch (error) {
         emitCoreWarning(
@@ -3258,6 +3440,8 @@ export interface CreateVideoJobInput {
    * Never set from a request.
    */
   forCmoMonth?: boolean;
+  /** A remake Alexa asked for, as for an image. */
+  platformPaid?: boolean;
   projectId: string;
   workspaceId: string;
   userId: string;
@@ -3333,6 +3517,7 @@ export async function createVideoJob(input: CreateVideoJobInput) {
     product,
     idempotencyKey: input.idempotencyKey,
     forCmoMonth: input.forCmoMonth,
+    platformPaid: input.platformPaid,
     kind: hasSource
       ? ProjectImageJobKind.IMAGE_TO_VIDEO
       : ProjectImageJobKind.TEXT_TO_VIDEO,
@@ -3353,6 +3538,8 @@ export interface CreateTalkingVideoJobInput {
    * Never set from a request.
    */
   forCmoMonth?: boolean;
+  /** A remake Alexa asked for, as for an image. */
+  platformPaid?: boolean;
   projectId: string;
   workspaceId: string;
   userId: string;
@@ -3480,6 +3667,7 @@ export async function createTalkingVideoJob(input: CreateTalkingVideoJobInput) {
     prompt: input.script,
     idempotencyKey: input.idempotencyKey,
     forCmoMonth: input.forCmoMonth,
+    platformPaid: input.platformPaid,
     kind: ProjectImageJobKind.TALKING_VIDEO,
     model: model.endpoint,
     settings,
@@ -5167,6 +5355,8 @@ function classifyTakeDefectKind(
 export interface CreateShortVideoJobInput {
   /** Core's month media (cmo-media-maker), as for a talking video. */
   forCmoMonth?: boolean;
+  /** A remake Alexa asked for, as for an image. */
+  platformPaid?: boolean;
   projectId: string;
   workspaceId: string;
   userId: string;
@@ -5283,6 +5473,7 @@ export async function createShortVideoJob(input: CreateShortVideoJobInput) {
     prompt: input.script,
     idempotencyKey: input.idempotencyKey,
     forCmoMonth: input.forCmoMonth,
+    platformPaid: input.platformPaid,
     kind: ProjectImageJobKind.TALKING_VIDEO,
     model: TALKING_VIDEO_MUSIC_ENDPOINT,
     settings,
@@ -5373,6 +5564,7 @@ async function prepareTalkingVideo(
     model: string;
     settings: Prisma.JsonValue;
     referenceFileIds: string[];
+    chargedCents: bigint | null;
   },
   organizationId: string | null,
   step: (reason: ImageJobFailureReason) => void,
@@ -5446,10 +5638,12 @@ async function prepareTalkingVideo(
     data: {
       voiceBlobPathname,
       settings: jsonInput(made),
-      // What could not be started is not charged for.
-      ...((settings.siteShots && !made.siteShots) ||
-      (settings.broll && !made.broll) ||
-      (settings.music && !made.music)
+      // What could not be started is not charged for. A job quoted at
+      // nothing (platform-paid) stays at nothing.
+      ...((job.chargedCents ?? 0n) > 0n &&
+      ((settings.siteShots && !made.siteShots) ||
+        (settings.broll && !made.broll) ||
+        (settings.music && !made.music))
         ? {
             chargedCents: convertCreditsToCents(
               creditsPerTalkingVideo(
@@ -8771,9 +8965,11 @@ async function storeLiveMedia(
         ...(music ? { music } : {}),
         ...(accentColour ? { accentColour } : {}),
       });
-      // A shape cut from another job's parts is never charged for them.
+      // A shape cut from another job's parts is never charged for them, and
+      // a job quoted at nothing (platform-paid) stays at nothing.
       if (
         !talking.sourceJobId &&
+        (chargedCents ?? 0n) > 0n &&
         ((talking.broll && (!broll || !edited?.usedBroll)) ||
           (talking.music && !music))
       ) {

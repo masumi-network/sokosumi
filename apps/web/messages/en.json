@@ -3374,7 +3374,8 @@
           "disconnect": "We could not disconnect this account. Try again.",
           "notConfigured": "This integration is not configured yet. Contact support to enable it.",
           "sync": "Couldn't start sync.",
-          "youtubeChannel": "That Google sign-in has no YouTube channel. Connect again and choose the channel's account on Google's screen."
+          "youtubeChannel": "That Google sign-in has no YouTube channel. Connect again and choose the channel's account on Google's screen.",
+          "youtubeBusy": "YouTube is busy right now. Your sign-in was fine. Try again later."
         },
         "comingSoon": "Coming soon",
         "personalProfile": "Personal profile",
@@ -3867,7 +3868,6 @@
             "crosspostedViews": "Crossposted views"
           },
           "periods": {
-            "lifetime": "Lifetime",
             "day": "Daily",
             "week": "Weekly",
             "days_28": "Last 28 days",
@@ -5614,6 +5614,7 @@
       "campaigns": {
         "emptyTitle": "Connect an ad account to see campaigns",
         "emptyBody": "Campaigns from Google Ads and Meta Ads appear here once an account is connected.",
+        "emptyBodyGoogle": "Campaigns from Google Ads appear here once an account is connected.",
         "emptyAction": "Go to accounts",
         "noCampaignsTitle": "No campaigns in this account yet",
         "noCampaignsBody": "Create one with New campaign. It starts paused.",
@@ -6134,6 +6135,7 @@
       "accounts": {
         "emptyTitle": "No ad accounts connected yet",
         "emptyBody": "Connect Google Ads or Meta Ads to manage this project's campaigns.",
+        "emptyBodyGoogle": "Connect Google Ads to manage this project's campaigns.",
         "connect": "Connect {provider}",
         "comingSoon": "Coming soon",
         "unavailable": "{provider} isn't available yet",
@@ -6466,7 +6468,8 @@
             "records": "Files",
             "company": "Company",
             "marketing": "Marketing",
-            "calendar": "Calendar"
+            "calendar": "Calendar",
+            "mailboxes": "Mailboxes"
           },
           "subGroups": {
             "create": "Create",
@@ -6488,7 +6491,8 @@
           "agentsNav": "Agents",
           "omi": "Omi",
           "beta": "Beta",
-          "mailboxes": "Mailboxes"
+          "mailboxes": "Mailboxes",
+          "allMailboxes": "All mailboxes"
         },
         "SeatRequired": {
           "title": "Assigned seat required",
@@ -7133,6 +7137,10 @@
           "cmoVideoFormats": {
             "title": "Video formats",
             "description": "Reference short videos whose format Cuso can reuse. Only the format cards are kept."
+          },
+          "mailboxes": {
+            "title": "Mailboxes",
+            "description": "Connect a Resend inbox to an organization as a shared mailbox, or disconnect it."
           }
         }
       },
@@ -9287,6 +9295,7 @@
         "description": "Fast human quality check on upcoming CMO posts across every live workspace.",
         "alexaAlt": "Alexa, CMO",
         "loadFailed": "Could not load the CMO review queue. Try refreshing.",
+        "heldFindings": "Not scheduled. The video review still found:",
         "approveFailed": "Could not approve this post. Please try again.",
         "rewriteFailed": "Could not save your rewrite. Please try again.",
         "rewriteEmptyError": "Write some post text before saving.",
@@ -9302,6 +9311,8 @@
         "mediaAlt": "Post media preview {index}",
         "rewriteLabel": "Rewrite post text",
         "charCount": "{count} characters",
+        "textCount": "{count} of {limit} characters, as the network counts them",
+        "textLimit": "At most {limit} characters, as the network counts them. Each link on X counts 23.",
         "cancel": "Cancel",
         "saveAndApprove": "Save & approve",
         "regeneratePrompt": "What should Cuso remake?",
@@ -9492,6 +9503,68 @@
           "description": "Its cards are removed for good. You can add the link again later.",
           "cancel": "Cancel",
           "confirm": "Delete"
+        }
+      },
+      "Mailboxes": {
+        "title": "Mailboxes",
+        "connectTitle": "Connect inbox",
+        "description": "Connect Resend inboxes to organizations as shared mailboxes, or disconnect them.",
+        "backToAdmin": "Back to admin",
+        "off": "Mailboxes are turned off, or not switched on for your account, so no inbox can be connected.",
+        "unavailable": "The inboxes could not be loaded. Reload the page to try again.",
+        "empty": "Every inbox on the mailbox domain is already connected.",
+        "Form": {
+          "inbox": "Inbox",
+          "inboxPlaceholder": "Select an inbox",
+          "organization": "Organization",
+          "member": "First member",
+          "memberHint": "This person is the first who may open the mailbox. They must be a verified member of the organization.",
+          "memberPlaceholder": "Select a member",
+          "memberNeedsOrganization": "Select an organization first",
+          "access": "Access",
+          "accessRead": "Read",
+          "accessReply": "Read and reply",
+          "reason": "Reason",
+          "reasonHint": "Why this inbox is connected. Kept with the mailbox and your user ID.",
+          "reservedReason": "Reason to use a reserved address",
+          "reservedReasonHint": "This address is reserved. Say why this organization may use it.",
+          "historyReason": "Reason to show earlier mail",
+          "historyReasonHint": "This inbox already holds mail. Say why this organization may see it.",
+          "check": "Check inbox",
+          "checkError": "The inbox could not be checked. Try again."
+        },
+        "Confirm": {
+          "title": "Connect this inbox?",
+          "description": "Check the details. The connection takes effect right away.",
+          "address": "Address",
+          "organization": "Organization",
+          "member": "First member",
+          "access": "Access",
+          "historyWarning": "The mailbox will show mail the inbox already holds.",
+          "memberWarning": "Mailboxes are not switched on for the first member, so they cannot open it yet.",
+          "reservedWarning": "This is a reserved address.",
+          "cancel": "Cancel",
+          "submit": "Connect inbox",
+          "success": "{address} is connected.",
+          "error": "The inbox could not be connected. Reload the page to see whether it is still listed."
+        },
+        "Connected": {
+          "heading": "Connected mailboxes",
+          "unavailable": "The connected mailboxes could not be loaded. Reload the page to try again.",
+          "empty": "No mailbox is connected.",
+          "organizationDeleted": "Organization deleted",
+          "disconnect": "Disconnect",
+          "disconnectNamed": "Disconnect {address}",
+          "title": "Disconnect {address}?",
+          "access": "Nobody in {organization} can open this mailbox anymore, from the moment you disconnect it.",
+          "accessDeleted": "The organization is deleted, so nobody can open this mailbox. Disconnecting frees the inbox.",
+          "kept": "The inbox and its mail stay in Resend.",
+          "again": "The inbox can be connected again, to any organization. Its earlier mail then needs a reason, and members have to be added again.",
+          "reason": "Reason",
+          "reasonHint": "Why this mailbox is disconnected. Kept with the mailbox and your user ID.",
+          "cancel": "Cancel",
+          "success": "{address} is disconnected.",
+          "error": "The mailbox could not be disconnected. Reload the page to see whether it is still listed."
         }
       }
     },
@@ -18440,8 +18513,6 @@
         "postureFocus": "This is a current priority in your plan.",
         "postureHold": "Start with the higher-priority fixes. This can wait.",
         "postureDismissed": "Dismissed from your active strategy plan.",
-        "stepNew": "Newly added since the previous audit plan.",
-        "stepCarriedOver": "Carried over from the previous audit plan because it is still open.",
         "actionsTabBadge": "{count, plural, one {# open action} other {# open actions}}",
         "actionKindFix": "Fixes a concrete technical or on-page SEO issue found by checks.",
         "actionKindOpportunity": "Growth opportunity to capture more search demand.",
@@ -18666,13 +18737,41 @@
       "replyTo": "Replies go to",
       "received": "Received",
       "noText": "This email has no plain text.",
-      "senderCheck": {
-        "verified": "Verified sender",
-        "mismatch": "Signed by another address",
-        "unverified": "Sender not verified",
-        "unchecked": "Sender not checked"
+      "truncated": "This email is too long to show in full.",
+      "pagination": "Thread pages",
+      "emailPagination": "Email pages",
+      "firstEmails": "First emails",
+      "newerEmails": "Newer emails",
+      "manageMembers": "Members",
+      "manageMembersOf": "Members of {name}",
+      "Sharing": {
+        "label": "Share with everyone in the organization",
+        "on": "Everyone in the organization with a verified email can read and reply, earlier mail included. New members get access when they join and lose it when they leave. The member list is kept and applies again when you switch this off.",
+        "off": "Switch this on to let everyone in the organization with a verified email read and reply, earlier mail included, without adding them one by one."
       },
-      "pagination": "Thread pages"
+      "Roster": {
+        "title": "Members",
+        "description": "Only people on this list can read the mail. Owners and admins manage the list and read only if they add themselves.",
+        "empty": "Nobody is on this list yet.",
+        "add": "Add members",
+        "addTitle": "Add members",
+        "addDescription": "Choose who can read {name}. You can change this at any time.",
+        "search": "Search people",
+        "noResults": "No matches",
+        "everyoneAdded": "Everyone in the organization is already on the list.",
+        "selectAll": "Select all",
+        "clearAll": "Clear selection",
+        "people": "People",
+        "accessLabel": "Access",
+        "accessFor": "Access for {name}",
+        "submit": "{count, plural, =0 {Add} one {Add # person} other {Add # people}}",
+        "added": "{count, plural, one {Added # person.} other {Added # people.}}",
+        "addFailed": "Not added: {names}. Check that they have verified their email, then try again.",
+        "gateClosed": "Can't see this Mailbox yet: Mailboxes aren't switched on for this person. Ask Sokosumi to switch them on.",
+        "remove": "Remove {name}",
+        "removed": "{name} can no longer read this Mailbox.",
+        "error": "That didn't work. Try again."
+      }
     }
   },
   "Share": {
@@ -19068,6 +19167,12 @@
       "rejectError": "We could not reject the remaining invitations.",
       "activateError": "We could not switch you into that organization. Try again before continuing.",
       "activateRetry": "Try switching again"
+    },
+    "Choose": {
+      "title": "Choose a workspace",
+      "description": "The workspace you were in is no longer available to you. Choose where to continue.",
+      "open": "Open",
+      "openOrganization": "Open {name}"
     },
     "Assistant": {
       "metadataTitle": "Set up your Soko Bot",

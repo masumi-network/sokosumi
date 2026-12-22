@@ -12,7 +12,6 @@ import {
 } from "./marketing-council.js";
 import {
   formatMarketingCouncilAdvisors,
-  getMarketingCouncilAdvisor,
   MARKETING_COUNCIL_ADVISOR_IDS,
   MARKETING_COUNCIL_ADVISORS,
   type MarketingCouncilAdvisor,
@@ -45,7 +44,6 @@ export {
   cmoUsesMarketingCouncil,
   formatMarketingCouncilAdvisors,
   GTM_CHANNEL_FIT_WRITING_SKILL,
-  getMarketingCouncilAdvisor,
   MARKETING_COUNCIL_ADVISOR_IDS,
   MARKETING_COUNCIL_ADVISORS,
   MARKETING_COUNCIL_SKILL_ID,

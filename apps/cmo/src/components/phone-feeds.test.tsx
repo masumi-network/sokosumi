@@ -1,8 +1,14 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import { cmoOverview } from "../test-fixtures/cmo";
 import { feedScreens, PhoneFeeds, proposalScreens } from "./phone-feeds";
+
+// Meta ads are off (META_ADS_OFFERED); these cover the screens for when it is on.
+vi.mock("@sokosumi/utils", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sokosumi/utils")>()),
+  META_ADS_OFFERED: true,
+}));
 
 const piece = (id: string, patch: object = {}) => ({
   id,
