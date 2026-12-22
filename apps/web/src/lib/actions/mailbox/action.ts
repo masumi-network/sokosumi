@@ -1,0 +1,84 @@
+"use server";
+
+import { err, ok } from "neverthrow";
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+
+import {
+  type ActionResultDto,
+  toActionResult,
+} from "@/lib/actions/action-result";
+import type { ActionError } from "@/lib/actions/errors/action-error";
+import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
+import { toCoreApiActionError } from "@/lib/clients/core.client";
+import { mailboxService } from "@/lib/services/mailbox.service";
+import {
+  type AuthenticatedRequest,
+  withSession,
+} from "@/middleware/auth-middleware";
+
+/** Grants in flight at once, so a large pick cannot flood Core. */
+const GRANTS_AT_ONCE = 5;
+
+const userId = z.string().min(1).max(200);
+const setSchema = z.object({
+  mailboxId: z.uuid(),
+  userIds: z.array(userId).min(1).max(500),
+  access: z.enum(["read", "reply"]),
+});
+const removeSchema = z.object({ mailboxId: z.uuid(), userId });
+
+interface SetMailboxMembersRequest extends AuthenticatedRequest {
+  mailboxId: string;
+  userIds: string[];
+  access: "read" | "reply";
+}
+
+/** Adds people or sets their level. Each grant stands alone: `failedUserIds` were not saved. */
+export const setMailboxMembersAction = withSession<
+  SetMailboxMembersRequest,
+  ActionResultDto<{ failedUserIds: string[] }, ActionError>
+>(async (params) => {
+  const parsed = setSchema.safeParse(params);
+  if (!parsed.success)
+    return toActionResult(err({ code: CommonErrorCode.BAD_INPUT }));
+  const { mailboxId, access } = parsed.data;
+  const userIds = [...new Set(parsed.data.userIds)];
+  const failedUserIds: string[] = [];
+  for (let start = 0; start < userIds.length; start += GRANTS_AT_ONCE) {
+    const batch = userIds.slice(start, start + GRANTS_AT_ONCE);
+    const results = await Promise.allSettled(
+      batch.map((id) => mailboxService.setMember(mailboxId, id, access)),
+    );
+    results.forEach((result, index) => {
+      const id = batch[index];
+      if (result.status === "rejected" && id) failedUserIds.push(id);
+    });
+  }
+  revalidatePath("/mailboxes", "layout");
+  return toActionResult(ok({ failedUserIds }));
+});
+
+interface RemoveMailboxMemberRequest extends AuthenticatedRequest {
+  mailboxId: string;
+  userId: string;
+}
+
+export const removeMailboxMemberAction = withSession<
+  RemoveMailboxMemberRequest,
+  ActionResultDto<{ removed: true }, ActionError>
+>(async (params) => {
+  const parsed = removeSchema.safeParse(params);
+  if (!parsed.success)
+    return toActionResult(err({ code: CommonErrorCode.BAD_INPUT }));
+  try {
+    await mailboxService.removeMember(
+      parsed.data.mailboxId,
+      parsed.data.userId,
+    );
+  } catch (error) {
+    return toActionResult(err(toCoreApiActionError(error)));
+  }
+  revalidatePath("/mailboxes", "layout");
+  return toActionResult(ok({ removed: true }));
+});

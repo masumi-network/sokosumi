@@ -31051,6 +31051,63 @@ export const MailboxThreadEmailSchema = {
     ]
 } as const;
 
+export const MailboxMemberSchema = {
+    type: 'object',
+    properties: {
+        userId: {
+            type: 'string'
+        },
+        name: {
+            type: 'string'
+        },
+        email: {
+            type: 'string'
+        },
+        image: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        access: {
+            type: 'string',
+            enum: [
+                'read',
+                'reply'
+            ]
+        },
+        gateOpen: {
+            type: 'boolean',
+            description: 'Mailboxes are switched on for this person. While false they are on the roster but do not see the Mailbox.'
+        }
+    },
+    required: [
+        'userId',
+        'name',
+        'email',
+        'image',
+        'access',
+        'gateOpen'
+    ]
+} as const;
+
+export const PutMailboxMemberSchema = {
+    type: 'object',
+    properties: {
+        access: {
+            type: 'string',
+            enum: [
+                'read',
+                'reply'
+            ]
+        }
+    },
+    required: [
+        'access'
+    ],
+    additionalProperties: false
+} as const;
+
 export const NewsletterAvailabilitySchema = {
     type: 'object',
     properties: {

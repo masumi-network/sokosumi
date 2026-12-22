@@ -138,7 +138,7 @@ function Shell({ railProps }: { railProps: RailProps }) {
       <output>{open || openMobile ? "open" : "closed"}</output>
       {!mobile && <GlobalRail {...railProps} />}
       <Sidebar>
-        {mobile && <GlobalRail mobile />}
+        {mobile && <GlobalRail mobile mailboxes={railProps.mailboxes} />}
         <SidebarContextPanel
           chats={
             <>
@@ -423,10 +423,14 @@ it("keeps the workspace's last chat when an Elsewhere room of another workspace 
   );
 });
 
-it.each([false, true])(
-  "gives Mailboxes a section only with a Mailbox to open: %s",
-  (open) => {
-    const mailboxes = open ? [{ id: "mb-1", displayName: "Support" }] : [];
+it.each([
+  ["nothing to open or manage", false, [], false],
+  ["a Mailbox to open", true, [{ id: "mb-1", displayName: "Support" }], false],
+  ["only Mailboxes to manage", true, [], true],
+])(
+  "gives Mailboxes a section by what the reader has: %s",
+  (_, open, openable, manages) => {
+    const mailboxes = { openable, manages };
     render(<Fixture railProps={{ mailboxes }} />);
 
     const rail = screen.getByRole("navigation");
@@ -445,3 +449,15 @@ it.each([false, true])(
     }
   },
 );
+
+it("shows the phone rail's Mailboxes icon to a manager who can open none", () => {
+  mobile = true;
+  render(
+    <Fixture railProps={{ mailboxes: { openable: [], manages: true } }} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Open drawer" }));
+
+  expect(
+    screen.getByRole("button", { name: "groups.mailboxes" }),
+  ).toBeInTheDocument();
+});
