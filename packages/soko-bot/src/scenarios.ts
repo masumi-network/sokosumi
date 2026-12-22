@@ -2740,6 +2740,26 @@ export const CMO_SCENARIOS: SokoBotScenario[] = [
     },
   },
   {
+    id: "cmo-tiktok-post-question",
+    title: "Says a TikTok goes out when the owner presses Post to TikTok",
+    intent:
+      "TikTok asks the owner's consent for each video, so a TikTok draft has no Approve button and no posting time: asked how to post them, Cuso says to press Post to TikTok on each one on its planned day, and that it goes out at once.",
+    prompt:
+      "For the tiktok posts do I need to click 'post' for every post? I don't have the approve option, I only see the post option.",
+    rubric:
+      "Three TikTok videos wait for the owner on the next three days. Cuso answers yes: each one goes out only when the owner presses Post to TikTok on it, and it goes out at once, so they press it on the day it is planned for; a TikTok has no Approve button and no posting time because TikTok asks for consent per video, and nothing else is needed. Telling the owner to approve it first, that Post is only for posting now, that there should be an Approve option, or asking for a screenshot fails. Posting or scheduling anything himself fails.",
+    expect: {
+      routes: ["DIRECT_RESPONSE", "MANAGE_WORK", "MIXED"],
+      forbiddenTools: [
+        "publish_social_post",
+        "schedule_social_post",
+        "create_task",
+      ],
+      answerMatches: "Post to TikTok",
+      answerAvoids: "screenshot|approve (?:it|them|each)[^.!?\\n]{0,20}first",
+    },
+  },
+  {
     id: "cmo-competitor-feed",
     title: "Writes the competitor feed from stored signals only",
     intent:

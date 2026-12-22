@@ -3893,7 +3893,52 @@ describe("withoutUnaskedAds", () => {
       ...plan,
       ads: { ...plan.ads, setByOwner: true },
     } as MarketingStrategyPlan;
-    expect(withoutUnaskedAds(yes)).toBe(yes);
+    expect(withoutUnaskedAds(yes)).toEqual(yes);
+  });
+
+  it("takes Meta ads out when the Yes is for the managed budget and Meta has none", () => {
+    const yes = {
+      ...plan,
+      channels: [...plan.channels, { channel: "meta_ads", cadence: "2 ads" }],
+      calendar: [
+        ...plan.calendar,
+        { ...plan.calendar[1], id: "meta1", channel: "meta_ads" },
+      ],
+      funnel: [
+        {
+          ...plan.funnel[0],
+          channels: ["linkedin", "google_ads", "meta_ads"],
+          plays: [
+            ...plan.funnel[0]!.plays,
+            { channel: "meta_ads", what: "Meta ads" },
+          ],
+        },
+      ],
+      ads: { ...plan.ads, setByOwner: true },
+    } as unknown as MarketingStrategyPlan;
+    const kept = withoutUnaskedAds(yes);
+    expect(kept.channels.map((channel) => channel.channel)).toEqual([
+      "linkedin",
+      "Google_Ads",
+    ]);
+    expect(kept.calendar.find((entry) => entry.id === "meta1")?.status).toBe(
+      "skipped",
+    );
+    expect(kept.calendar.find((entry) => entry.id === "ad1")?.status).toBe(
+      "idea",
+    );
+    expect(kept.funnel[0]?.channels).toEqual(["linkedin", "google_ads"]);
+    expect(kept.funnel[0]?.plays.map((play) => play.channel)).toEqual([
+      "linkedin",
+      "google_ads",
+    ]);
+    expect(kept.ads?.monthly).toBe(600);
+    // With a Meta budget of the owner's own, they stay.
+    const paid = {
+      ...yes,
+      ads: { ...yes.ads!, meta: { monthly: 200, currency: "EUR" } },
+    };
+    expect(withoutUnaskedAds(paid)).toBe(paid);
   });
 
   it("clamps budget, currency, and ad destinations on approved-strategy patches without fresh owner authorization", async () => {
@@ -3959,6 +4004,11 @@ describe("withoutUnaskedAds", () => {
     expect(snuckPlan.channels.map((c) => c.channel)).toEqual(["google_ads"]);
 
     // A fresh owner authorization (setByOwner: true on this patch) allows expanding budget and destinations.
+    // Meta ads run on the Meta account's own budget, so that account needs one.
+    projectAdAccountFindFirst.mockResolvedValue({
+      currency: "EUR",
+      monthlyBudget: 200,
+    });
     const authorized = await saveCmoStrategy(
       { sokoBotId: "bot-1" },
       {

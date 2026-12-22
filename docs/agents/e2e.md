@@ -8,7 +8,7 @@ Required before writing, converting or running a Vitest Browser Mode test (`*.br
 - **Vitest Browser Mode** (`*.browser.test.ts(x)`): one component with the app's CSS in real Chromium and WebKit, for anything measured: geometry, truncation, scrolling, hit testing, keyboard focus, animation, touch. It takes seconds where the matching journey took minutes. It cannot see server composition: a mounted list could not catch a second list replacing the Suspense fallback on the Chats server page (#9706). For the Chats route keep both the server-page test (`apps/web/src/app/(app)/chat/__tests__/chats-page-progressive-rooms.test.tsx`) and the e2e journey.
 - **Playwright Test journey** (`e2e/*.spec.ts`): a flow across routes, sessions or server data. Keep auth, routing, server composition and full-page touch flows here. Write new journeys as specs. All legacy Vitest journeys (`e2e/*.test.ts`) have been ported or deleted.
 
-Prove every new or converted test with a mutation ([conventions](./testing.md#testing-guidelines)).
+Prove regression guards, converted tests, and tests for money, auth or data loss with a mutation, once, on the final version ([conventions](./testing.md#testing-guidelines)).
 
 ## Vitest Browser Mode
 

@@ -34,6 +34,7 @@ import {
   MAX_BEAT_SEC,
   MAX_PHONE_SCROLL_HEIGHT,
   MIN_PRESENTER_BEAT_SEC,
+  presenterCutsInsidePhrases,
   type RenderedShortBeat,
   type RenderShortVideoBeatsResult,
   renderShortVideoBeats,
@@ -1205,7 +1206,7 @@ async function runShortVideoWithRenderer(
       });
       if (clip) synthesizedAudioKey = null;
       timeline.push(
-        `lip sync refused: beat ${window.beatIndex + 1} at ${window.startSec}s, clip ${clip?.seconds ?? "?"}s for a ${window.durationSec}s beat`,
+        `lip sync refused: beat ${window.beatIndex + 1} at ${window.startSec}s, clip ${clip ? `${clip.seconds ?? "unmeasured "}s` : "not in the cache"} for a ${window.durationSec}s beat`,
       );
     }
   }
@@ -1643,6 +1644,15 @@ async function runShortVideoWithRenderer(
             existingVoiceover?.wordTimings,
             existingVoiceover?.durationSeconds,
           );
+          const insidePhrases = presenterCutsInsidePhrases(
+            timedBeats,
+            existingVoiceover?.wordTimings ?? [],
+          );
+          if (insidePhrases.length > 0) {
+            return fail(
+              `${insidePhrases.map(({ beat, atSec, cutsSec }) => `The cut after Beat ${beat} falls at ${atSec}s, inside a spoken phrase, so the presenter's mouth cannot match it; the nearest cuts between phrases are at ${cutsSec.map((sec) => `${sec}s`).join(" and ")}.`).join(" ")} Change the beat lengths so these cuts land there (a presenter beat ${MIN_PRESENTER_BEAT_SEC} to ${MAX_BEAT_SEC}s, any other beat 2 to ${MAX_BEAT_SEC}s), or show another shot instead of the presenter.`,
+            );
+          }
           const talkingWindows: TalkingWindow[] = [];
           let cursorSec = 0;
           timedBeats.forEach((b, idx) => {

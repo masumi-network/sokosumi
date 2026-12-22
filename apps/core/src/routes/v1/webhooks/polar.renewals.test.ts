@@ -103,7 +103,7 @@ function renewalPaid(
   });
 }
 
-function marketingOrder(refill: number, initial = false) {
+function marketingOrder(refill: number, initial = false, dollar = false) {
   return renewalPaid(undefined, {
     ...(initial
       ? {
@@ -121,17 +121,17 @@ function marketingOrder(refill: number, initial = false) {
       metadata: {
         ...PLAN_PRODUCT.metadata,
         kind: "ad-plan",
-        refillUnitCents: "1",
+        ...(!dollar && { refillUnitCents: "1" }),
         basePriceCents: "50000",
       },
     },
     product_id: "combo",
-    units: 1 + refill,
+    units: 1 + refill / (dollar ? 100 : 1),
     subscription: {
       ...SUBSCRIPTION,
       customer_id: "cus_1",
       product_id: "combo",
-      metadata: { userId: "owner" },
+      metadata: { userId: "owner", marketingRefill: "true" },
     },
     subscription_id: "sub_1",
     customer_id: "cus_1",
@@ -237,14 +237,66 @@ describe("POST /v1/webhooks/polar after the first payment", () => {
         }),
       );
     });
+    it.each([true, false])(
+      "defaults to plan only if a cycle arrives before the first payment (dollar = %s)",
+      async (dollar) => {
+        m.prisma.cmoManagedAds.upsert.mockResolvedValue({
+          monthlyCapCents: 5000,
+          refillSubscriptionId: null,
+        });
+        m.verifyPolarWebhook.mockResolvedValue(
+          marketingOrder(37500, false, dollar),
+        );
+        expect((await post()).status).toBe(200);
+        const data = m.prisma.cmoManagedAds.update.mock.calls[0]?.[0].data;
+        expect(data).toMatchObject({
+          refillSubscriptionId: "sub_1",
+          currentTargetCents: 0,
+          nextTargetCents: 0,
+        });
+        expect(data.monthlyCapCents).toBeUndefined();
+        expect(m.reconcile).toHaveBeenCalledOnce();
+      },
+    );
+    it("credits a late first dollar payment without overriding a later $50 limit", async () => {
+      m.prisma.cmoManagedAds.upsert.mockResolvedValue({
+        monthlyCapCents: 5000,
+        refillSubscriptionId: "sub_1",
+        targetPeriodStart: new Date("2027-01-13"),
+      });
+      m.verifyPolarWebhook.mockResolvedValue(marketingOrder(37500, true, true));
+      expect((await post()).status).toBe(200);
+      expect(
+        m.prisma.cmoAdPayment.create.mock.calls[0]?.[0].data.amountCents,
+      ).toBe(37500);
+      expect(m.prisma.cmoManagedAds.update).not.toHaveBeenCalled();
+    });
+    it("binds the whole-dollar initial purchase to its target", async () => {
+      m.prisma.cmoManagedAds.upsert.mockResolvedValue({
+        monthlyCapCents: null,
+      });
+      m.verifyPolarWebhook.mockResolvedValue(marketingOrder(37500, true, true));
+      expect((await post()).status).toBe(200);
+      expect(
+        m.prisma.cmoManagedAds.update.mock.calls[0]?.[0].data,
+      ).toMatchObject({
+        refillSubscriptionId: "sub_1",
+        currentTargetCents: 37500,
+        nextTargetCents: 37500,
+        monthlyCapCents: 37500,
+      });
+    });
     it.each([
       { refill: 10000, target: 37500 },
       { refill: 0, target: 37500 },
       { refill: 0, target: 15000 },
       { refill: 1234, target: 37500 },
+      { refill: 10100, target: 37500, dollar: true },
+      { refill: 100, target: 500, dollar: true },
+      { refill: 0, target: 37500, dollar: true },
     ])(
       "credits only $refill cents while keeping the $target target",
-      async ({ refill, target }) => {
+      async ({ refill, target, dollar }) => {
         m.prisma.cmoManagedAds.upsert.mockResolvedValue({
           refillSubscriptionId: "sub_1",
           currentTargetCents: 37500,
@@ -252,7 +304,9 @@ describe("POST /v1/webhooks/polar after the first payment", () => {
           targetPeriodStart: new Date("2026-11-13"),
           monthlyCapCents: 37500,
         });
-        m.verifyPolarWebhook.mockResolvedValue(marketingOrder(refill));
+        m.verifyPolarWebhook.mockResolvedValue(
+          marketingOrder(refill, false, dollar),
+        );
         expect((await post()).status).toBe(200);
         expect(grants()).toHaveLength(1);
         expect(m.prisma.cmoAdPayment.create).toHaveBeenCalledTimes(

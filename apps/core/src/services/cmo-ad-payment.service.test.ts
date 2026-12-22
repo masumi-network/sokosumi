@@ -283,7 +283,7 @@ it("accepts a discount against the plan share only when the ad share is fully pa
       },
       "org",
     ),
-  ).toBeNull();
+  ).toMatchObject({ amountCents: 0, refillSubscriptionId: "sub" });
   for (const units of [null, 0, 50, 2502])
     expect(() => monthlyAdGrant({ ...invoice, units }, "org")).toThrow(
       "paid monthly",
@@ -312,6 +312,75 @@ it("accepts a discount against the plan share only when the ad share is fully pa
       "org",
     ),
   ).toThrow("paid monthly");
+});
+
+it("uses the paid renewal line when Polar returns null units and a later subscription", () => {
+  const line = {
+    amount: 60100,
+    proration: false,
+    product_price_id: "growth-price",
+    start_timestamp: "2026-11-21T00:00:00Z",
+    end_timestamp: "2026-12-21T00:00:00Z",
+  };
+  const invoice = order({
+    billing_reason: "subscription_cycle",
+    units: null,
+    product_id: "growth",
+    product: {
+      id: "growth",
+      metadata: {
+        kind: "ad-plan",
+        tier: "growth",
+        credits: "25000",
+        basePriceCents: "50000",
+      },
+    },
+    subscription_id: "sub",
+    subscription: {
+      id: "sub",
+      units: 1,
+      customer_id: "customer",
+      recurring_interval: "month",
+      metadata: { userId: "owner", marketingRefill: "true" },
+    },
+    subtotal_amount: 60100,
+    net_amount: 60100,
+    total_amount: 61100,
+    items: [
+      { proration: true, amount: -50000 },
+      { proration: true, amount: 50000 },
+      line,
+    ],
+  });
+  expect(monthlyAdGrant(invoice, "org")?.amountCents).toBe(10100);
+  expect(
+    monthlyAdGrant(
+      order({
+        ...invoice,
+        items: [{ ...line, amount: 50000 }],
+        subtotal_amount: 50000,
+        net_amount: 50000,
+        total_amount: 51000,
+      }),
+      "org",
+    )?.amountCents,
+  ).toBe(0);
+  for (const changes of [
+    { billing_reason: "subscription_create" },
+    { items: [line, { ...line, amount: 0 }] },
+    { items: [{ ...line, start_timestamp: null }] },
+    { items: [{ ...line, amount: 60000 }] },
+    {
+      items: [{ ...line, amount: 60001 }],
+      subtotal_amount: 60001,
+      net_amount: 60001,
+      total_amount: 61001,
+    },
+  ]) {
+    expect(() =>
+      monthlyAdGrant(order({ ...invoice, ...changes }), "org"),
+    ).toThrow("paid monthly");
+  }
 });
 
 it("recomputes a pending refill after a one-time payment even on a webhook retry", async () => {

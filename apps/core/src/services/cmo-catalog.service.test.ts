@@ -83,12 +83,18 @@ beforeEach(() => {
 
 describe("getCmoCatalog", () => {
   it("offers only unambiguous full-price monthly ad budgets, separate from ordinary packs", async () => {
-    const bundle = (id: string, amount = 20000, unit = 1, credits = 10000) =>
+    const bundle = (
+      id: string,
+      amount = 20000,
+      unit = 1,
+      credits = 10000,
+      rate = 1,
+    ) =>
       product(id, amount, {
         interval: "month",
         metadata: {
           kind: "ad-plan",
-          refillUnitCents: "1",
+          refillUnitCents: String(rate),
           tier: "small",
           credits,
           basePriceCents: String(amount),
@@ -103,7 +109,7 @@ describe("getCmoCatalog", () => {
               type: "graduated",
               tiers: [
                 { bound: 1, unit_amount: amount },
-                { bound: 250001, unit_amount: unit },
+                { bound: 1 + 250000 / rate, unit_amount: unit },
               ],
             },
             is_archived: false,
@@ -113,6 +119,7 @@ describe("getCmoCatalog", () => {
     m.listPolarProducts.mockResolvedValue([
       ...PRODUCTS,
       bundle("exact"),
+      bundle("dollar", 20000, 100, 10000, 100),
       bundle("wrong", 20100),
       bundle("wrong-rate", 20000, 99),
       bundle("moreCredits", 20000, 1, 12000),
@@ -122,6 +129,7 @@ describe("getCmoCatalog", () => {
     expect(catalog.plans).toHaveLength(6);
     expect(catalog.topUps).toHaveLength(3);
     expect(catalog.adPlans).toEqual([
+      expect.objectContaining({ productId: "dollar", refillUnitCents: 100 }),
       expect.objectContaining({ productId: "exact", priceAmount: 20000 }),
     ]);
   });

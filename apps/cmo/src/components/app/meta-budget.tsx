@@ -35,6 +35,7 @@ export function MetaBudget({
     accounts
       ?.map(({ account }) => account)
       .filter((account) => account.provider === "meta_ads") ?? [];
+  const connected = overview.adProviders.includes("meta_ads");
   return (
     <section className="card paid-panel" aria-label="Meta Ads budget">
       <div>
@@ -42,16 +43,18 @@ export function MetaBudget({
         <h2>Meta Ads</h2>
       </div>
       <p className="muted">
-        You connect your Meta ad account and pay Meta directly. {AGENT_NAME}{" "}
-        writes and tunes the ads inside the budget you set here.
+        {connected
+          ? `You pay Meta directly. ${AGENT_NAME} writes and tunes the ads inside the budget you set here.`
+          : `Meta ads run in your own Meta ad account, and you pay Meta directly. Connect it and ${AGENT_NAME} writes and tunes the ads.`}
       </p>
-      {!overview.adProviders.includes("meta_ads") ? (
-        <p>
-          No Meta ad account connected.{" "}
-          <ViewLink view="channels" open={openView}>
-            Connect one in Channels
-          </ViewLink>
-        </p>
+      {!connected ? (
+        <ViewLink
+          className="button button-secondary"
+          view="channels"
+          open={openView}
+        >
+          Connect Meta
+        </ViewLink>
       ) : loading ? (
         <p className="muted" role="status">
           Reading your ad account…
@@ -145,8 +148,8 @@ function MetaAccountBudget({
       )}
       <p className="note">
         {budget
-          ? "Paid by you, to Meta. Lowering it does not pause running ads."
-          : "Meta ads launch once you set a budget. Paid by you, to Meta."}
+          ? "Paid by you, to Meta. Lowering it does not pause running ads: set the spending limit in your connected Meta ad account."
+          : "Meta ads launch once you set a budget. Paid by you, to Meta: set the spending limit in your connected Meta ad account."}
       </p>
       {error ? (
         <p className="alert" role="alert">

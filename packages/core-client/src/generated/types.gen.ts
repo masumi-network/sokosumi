@@ -19849,7 +19849,7 @@ export type CmoOnboardingRequest = {
 
 export type CmoSubscriptionPlan = {
     /**
-     * Maximum optional monthly Google Ads budget in USD cents. Choose whole dollars.
+     * Maximum optional monthly Google Ads budget in USD cents. Choose $0 or whole dollars starting at $5.
      */
     maxAdBudgetCents?: number;
     /**
@@ -19944,6 +19944,7 @@ export type CmoManagedGoogleState = {
         planCents: number;
         renewsAt: string;
         maxAdBudgetCents: number;
+        roundsUpToDollar: boolean;
     };
     extrasEnabled?: boolean;
     tracking: boolean;
@@ -19999,7 +20000,7 @@ export type CmoManagedGoogleAction = {
     representativeId?: string;
 } | {
     action: 'renewal';
-    amountCents: number;
+    amountCents: 0 | number;
 } | {
     action: 'tracking';
     enabled: boolean;
@@ -21292,7 +21293,7 @@ export type CmoAdBudgetStarted = {
 export type CmoAdBudgetRequest = {
     monthly: number;
     /**
-     * Ignored: the managed ad budget is always US dollars. A Meta ad account has its own budget.
+     * Optional, and only USD: the managed ad budget is always US dollars. A Meta ad account has its own budget.
      */
     currency?: string;
 };
@@ -110593,7 +110594,7 @@ export type RefreshCmoTrendsForProjectResponse = RefreshCmoTrendsForProjectRespo
 
 export type StartCmoPlanCheckoutForProjectData = {
     body?: {
-        adBudgetCents?: number;
+        adBudgetCents?: 0 | number;
         interval: 'month' | 'year';
         /**
          * The plan Polar's checkout opens on.

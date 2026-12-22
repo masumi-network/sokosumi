@@ -66,17 +66,9 @@ Main engineering flow. Use the `ask-matt` skill ([`.agents/skills/ask-matt/`](..
 
 When watching a pull request, fixing its CI, or merging `main` into it, read [`.agents/skills/steward/`](../../.agents/skills/steward/). Commit, check, and preview rules stay in [`delivery.md`](./delivery.md).
 
-### I have ADHD
-
-When the i-have-adhd skill is present, follow it for all replies. Off: "stop adhd mode" / "normal mode". Provided by the `i-have-adhd` plugin.
-
-### Ponytail
-
-Always-on for coding work. Default **full**. Off: "stop ponytail" / "normal mode". Switch: `/ponytail lite|full|ultra`. I have ADHD owns replies; ponytail owns what gets built. Provided by the `ponytail` plugin. On-demand: `ponytail-review`, `ponytail-audit`, `ponytail-debt`, `ponytail-gain`, `ponytail-help`.
-
 ### Sokosumi Task implementation
 
-Inside that flow, ship a Sokosumi Task that already has its spec in `description` with `/to-spec` then `/implement`. Draft PR, merged through the merge queue. Bugs and refactors without a written Task description skip `/to-spec`.
+Implement a Sokosumi Task that has its spec in `description` directly from that spec, and deliver it as [`delivery.md`](./delivery.md) describes. `/to-spec` publishes a new Task from a conversation; only the user starts it or `/implement`. Bugs and refactors need no written spec.
 
 Do **not** invent or file Tasks during implement work. Filing a new requirement is a separate, explicit ask: load [`.agents/skills/sokosumi/`](../../.agents/skills/sokosumi/) and create the Task after approval (see [`issue-tracker.md`](../../docs/agents/issue-tracker.md)). Do not publish new work to Linear.
 
@@ -90,7 +82,7 @@ To create, update, link, or move Sokosumi Tasks, read a Task spec, or drive the 
 
 ### Verify Sokosumi
 
-End-to-end launch, doctor, and browser proof for web + Core. First-party skill lives at [`.cursor/skills/verify-sokosumi/`](../../.cursor/skills/verify-sokosumi/) (not under `skills/`). Use `verify-sokosumi launch` / `doctor` / `sign-in` instead of inventing a local stack. Codex and Claude Code see it through `.agents/skills/verify-sokosumi` and `.claude/skills/verify-sokosumi` (symlinks). Quickest proof on any machine: `bin/local-stack up`, then `node bin/drive.mjs <journey>` for screenshots and a video.
+End-to-end launch, doctor, and browser proof for web + Core. First-party skill lives at [`.cursor/skills/verify-sokosumi/`](../../.cursor/skills/verify-sokosumi/) (not under `skills/`). Codex and Claude Code see it through `.agents/skills/verify-sokosumi` and `.claude/skills/verify-sokosumi` (symlinks). To prove a change, start with `bin/local-stack up`, then `node bin/drive.mjs <journey>` for screenshots and a video. Use its portless path (`verify-sokosumi launch` / `doctor` / `sign-in`) for interactive development, a Neon branch with real data, or a cloud agent.
 
 ### Issue tracker
 

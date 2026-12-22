@@ -152,6 +152,48 @@ it("lets an owner create a paused Meta ad from a meta_ads calendar entry", async
   expect(onChange).toHaveBeenCalledWith(overview);
 });
 
+it.each([
+  ["TWD", 101, "1", "50"],
+  ["BHD", 10.01, "0.01", "5"],
+  ["EUR", 20, "0.01", "10"],
+])(
+  "offers a %s daily budget in the step Meta takes",
+  async (currency, maxDaily, step, value) => {
+    const host = await mount(
+      <MetaAdControl
+        entry={{
+          id: "meta-entry-1",
+          date: "2026-11-10",
+          channel: "meta_ads",
+          title: "Autumn launch ad",
+          format: "ad",
+          status: "draft",
+        }}
+        overview={cmoOverview({
+          viewerCanApprove: true,
+          adProviders: ["meta_ads"],
+        })}
+        actions={{
+          createMetaCampaign: vi.fn(),
+          setAdCampaignStatus: vi.fn(),
+          loadMetaPreview: async () => ({
+            data: {
+              preview: { ...preview, currency, maxDaily },
+              campaign: null,
+            },
+            error: null,
+          }),
+        }}
+        onChange={vi.fn()}
+      />,
+    );
+    const input = host.querySelector<HTMLInputElement>('input[type="number"]');
+    expect(input?.step).toBe(step);
+    expect(input?.min).toBe(step);
+    expect(input?.value).toBe(value);
+  },
+);
+
 it("hides Start for paused Meta campaigns in AdsPanel while keeping Pause for active ones", async () => {
   const overview = cmoOverview({
     viewerCanApprove: true,

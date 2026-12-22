@@ -13,6 +13,7 @@ import {
   cutPresenterBeatsAtPhrases,
   fitEndingToSpeech,
   pickShortVideoLogoAsset,
+  presenterCutsInsidePhrases,
   type RenderShortVideoBeatsInput,
   renderShortVideoBeats,
   solidBandHeight,
@@ -290,6 +291,46 @@ describe("short-video-harness-renderer logo selection", () => {
     );
     // The second presenter would start inside "drop", so it starts at "Set".
     expect(presenterNext.map((beat) => beat.durationSec)).toEqual([2.16, 3.94]);
+  });
+
+  it("keeps the next line out of a presenter's beat, or says where the cut must go", () => {
+    // torre-vision.com, 2026-12-21: the presenter closed her mouth after
+    // "No brief." while "The" played, because the shot after her was too long
+    // to take the earlier cut.
+    const words = [
+      { word: "No", start: 0.2, end: 1.4 },
+      { word: "brief.", start: 1.5, end: 2.2 },
+      { word: "The", start: 2.34, end: 2.6 },
+      { word: "plan.", start: 2.62, end: 3.3 },
+      { word: "Then", start: 3.5, end: 9 },
+    ];
+    const timed = cutPresenterBeatsAtPhrases(
+      [
+        { kind: "talking_character_clip", durationSec: 2.84 },
+        { kind: "site_capture", durationSec: 4.5 },
+        { kind: "html_card", durationSec: 3 },
+      ],
+      words,
+    );
+    expect(timed.map((beat) => beat.durationSec)).toEqual([3.46, 3.88, 3]);
+    expect(presenterCutsInsidePhrases(timed, words)).toEqual([]);
+
+    // Without the cut after "plan." no cut fits, and the render is refused.
+    const runOn = words
+      .with(3, { word: "plan", start: 2.62, end: 3.3 })
+      .with(4, { word: "Then", start: 3.32, end: 9 });
+    const stuck = cutPresenterBeatsAtPhrases(
+      [
+        { kind: "talking_character_clip", durationSec: 2.84 },
+        { kind: "site_capture", durationSec: 4.5 },
+        { kind: "html_card", durationSec: 3 },
+      ],
+      runOn,
+    );
+    expect(stuck.map((beat) => beat.durationSec)).toEqual([2.84, 4.5, 3]);
+    expect(presenterCutsInsidePhrases(stuck, runOn)).toEqual([
+      { beat: 1, atSec: 2.84, cutsSec: [2.3] },
+    ]);
   });
 
   it("brings a presenter on at a phrase, not in the middle of one", () => {

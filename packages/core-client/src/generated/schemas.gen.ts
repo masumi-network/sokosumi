@@ -84817,7 +84817,7 @@ export const CmoSubscriptionPlanSchema = {
         maxAdBudgetCents: {
             type: 'integer',
             exclusiveMinimum: 0,
-            description: 'Maximum optional monthly Google Ads budget in USD cents. Choose whole dollars.'
+            description: 'Maximum optional monthly Google Ads budget in USD cents. Choose $0 or whole dollars starting at $5.'
         },
         tier: {
             type: 'string',
@@ -85158,6 +85158,9 @@ export const CmoManagedGoogleStateSchema = {
                 },
                 maxAdBudgetCents: {
                     type: 'integer'
+                },
+                roundsUpToDollar: {
+                    type: 'boolean'
                 }
             },
             required: [
@@ -85165,7 +85168,8 @@ export const CmoManagedGoogleStateSchema = {
                 'nextCents',
                 'planCents',
                 'renewsAt',
-                'maxAdBudgetCents'
+                'maxAdBudgetCents',
+                'roundsUpToDollar'
             ]
         },
         extrasEnabled: {
@@ -85504,9 +85508,19 @@ export const CmoManagedGoogleActionSchema = {
                     ]
                 },
                 amountCents: {
-                    type: 'integer',
-                    minimum: 0,
-                    maximum: 250000
+                    anyOf: [
+                        {
+                            type: 'number',
+                            enum: [
+                                0
+                            ]
+                        },
+                        {
+                            type: 'integer',
+                            minimum: 500,
+                            maximum: 250000
+                        }
+                    ]
                 }
             },
             required: [
@@ -90425,7 +90439,7 @@ export const CmoAdBudgetRequestSchema = {
         currency: {
             type: 'string',
             pattern: '^[A-Za-z]{3}$',
-            description: 'Ignored: the managed ad budget is always US dollars. A Meta ad account has its own budget.'
+            description: 'Optional, and only USD: the managed ad budget is always US dollars. A Meta ad account has its own budget.'
         }
     },
     required: [

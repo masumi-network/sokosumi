@@ -26,23 +26,33 @@ export interface CmoTopUpPack {
   productId: string;
 }
 
+// For older cent-priced subscriptions, the following rule still applies.
 // One unit covers the plan. Each additional unit prepays one cent of USD advertising so a refill can match spend exactly.
 export const maxAdBudgetCents = 250000;
-export const maxAdPlanUnits = 1 + maxAdBudgetCents;
-export function adBudgetForUnits(units: number | null | undefined) {
+// This minimum applies to the selected target only. A refill may be smaller.
+export const monthlyAdBudgetSchema = z.union([
+  z.literal(0),
+  z.int().min(500).max(maxAdBudgetCents).multipleOf(100),
+]);
+
+export function adBudgetForUnits(
+  units: number | null | undefined,
+  unitCents: number,
+) {
   if (
     units == null ||
     !Number.isInteger(units) ||
     units < 1 ||
-    units > maxAdPlanUnits
+    (unitCents !== 1 && unitCents !== 100) ||
+    units > 1 + maxAdBudgetCents / unitCents
   )
     return null;
-  return units - 1;
+  return (units - 1) * unitCents;
 }
 
 export interface CmoCatalog {
   /** Combined monthly products stay out of the ordinary plan picker. */
-  adPlans?: CmoPlan[];
+  adPlans?: (CmoPlan & { refillUnitCents: number })[];
   /** Monthly plans before yearly, each by credits. */
   plans: CmoPlan[];
   /** By credits. */
@@ -89,8 +99,10 @@ function fixedPrice(product: PolarProduct) {
 export function isRefillPrice(
   price: PolarProduct["prices"][number] | undefined,
   basePriceCents: number,
+  unitCents: number,
 ) {
   return !(
+    (unitCents !== 1 && unitCents !== 100) ||
     !price ||
     !("amount_type" in price) ||
     price.amount_type !== "unit_based" ||
@@ -101,8 +113,8 @@ export function isRefillPrice(
     price.tiers.tiers.length !== 2 ||
     price.tiers.tiers[0]?.bound !== 1 ||
     Number(price.tiers.tiers[0]?.unit_amount) !== basePriceCents ||
-    price.tiers.tiers[1]?.bound !== maxAdPlanUnits ||
-    Number(price.tiers.tiers[1]?.unit_amount) !== 1
+    price.tiers.tiers[1]?.bound !== 1 + maxAdBudgetCents / unitCents ||
+    Number(price.tiers.tiers[1]?.unit_amount) !== unitCents
   );
 }
 
@@ -114,21 +126,26 @@ function addProduct(catalog: CmoCatalog, product: PolarProduct): string | null {
   if (metadata.data.kind === "ad-plan") {
     const active = product.prices.filter((p) => !p.is_archived);
     const price = active[0];
-    const { tier, credits, basePriceCents } = metadata.data;
+    const {
+      tier,
+      credits,
+      basePriceCents,
+      refillUnitCents = 100,
+    } = metadata.data;
     if (
-      metadata.data.refillUnitCents !== 1 ||
       product.recurring_interval !== "month" ||
       product.recurring_interval_count !== 1 ||
       active.length !== 1 ||
-      !isRefillPrice(price, basePriceCents)
+      !isRefillPrice(price, basePriceCents, refillUnitCents)
     )
-      return "ad plans require the monthly base price and up to 250000 additional one-cent units";
+      return "ad plans require the monthly base price and a matching USD unit price up to $2,500";
     (catalog.adPlans ??= []).push({
       tier,
       credits,
       interval: "month",
       currency: "usd",
       priceAmount: basePriceCents,
+      refillUnitCents,
       name: product.name,
       productId: product.id,
     });
@@ -189,6 +206,7 @@ async function loadCatalog(): Promise<CmoCatalog> {
           (p) =>
             p.tier === bundle.tier &&
             p.priceAmount === bundle.priceAmount &&
+            p.refillUnitCents === bundle.refillUnitCents &&
             p.credits === bundle.credits,
         ).length === 1;
       if (!valid)
@@ -199,6 +217,8 @@ async function loadCatalog(): Promise<CmoCatalog> {
       return valid;
     });
   }
+  // New checkouts and conversions pick dollars first. Existing subscribers match by ID.
+  catalog.adPlans?.sort((a, b) => b.refillUnitCents - a.refillUnitCents);
   catalog.plans.sort(
     (a, b) =>
       a.interval.localeCompare(b.interval) ||

@@ -371,62 +371,82 @@ describe("POST /v1/cmo/projects/{projectId}/checkout", () => {
     expect(m.createPolarCheckout).not.toHaveBeenCalled();
   });
 
-  it("offers exactly the combined product chosen by a first-party ads approver", async () => {
-    const combined = plan("growth", "month", 25000, 60000);
-    m.listPolarProducts.mockResolvedValue([
-      ...PRODUCTS,
-      {
-        ...combined,
-        id: "combined",
-        metadata: {
-          ...combined.metadata,
-          kind: "ad-plan",
-          refillUnitCents: "1",
-          basePriceCents: "50000",
-        },
-        prices: combined.prices.map((p) => ({
-          ...p,
-          amount_type: "unit_based",
-          minimum_units: 1,
-          tiers: {
-            type: "graduated",
-            tiers: [
-              { bound: 1, unit_amount: 50000 },
-              { bound: 250001, unit_amount: 1 },
-            ],
+  it.each([
+    [1, 10000, 10001],
+    [100, 500, 6],
+    [100, 37500, 376],
+    [100, 250000, 2501],
+  ])(
+    "pins a %i-cent unit product for a %i cent budget to %i units",
+    async (rate, budget, units) => {
+      const combined = plan("growth", "month", 25000, 60000);
+      m.listPolarProducts.mockResolvedValue([
+        ...PRODUCTS,
+        {
+          ...combined,
+          id: "combined",
+          metadata: {
+            ...combined.metadata,
+            kind: "ad-plan",
+            ...(rate === 1 && { refillUnitCents: "1" }),
+            basePriceCents: "50000",
           },
-          tax_behavior: "exclusive",
-        })),
-      },
-    ]);
-    const input = {
-      interval: "month",
-      tier: "growth",
-      adBudgetCents: 10000,
-      returnUrl: RETURN_URL,
-      backUrl: BACK_URL,
-    };
-    expect((await startCheckout(input)).status).toBe(403);
-    const firstParty = await freshApp(true);
-    expect(
-      (await startCheckout({ ...input, interval: "year" }, firstParty)).status,
-    ).toBe(409);
-    expect(
-      (await startCheckout({ ...input, adBudgetCents: 250100 }, firstParty))
-        .status,
-    ).toBe(422);
-    expect((await startCheckout(input, firstParty)).status).toBe(200);
-    expect(m.requireAdsOwner).toHaveBeenCalledWith(
-      expect.objectContaining({ projectId: PROJECT_ID, userId: "user-1" }),
-    );
-    expect(m.createPolarCheckout).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({
-        productIds: ["combined"],
-        units: 10001,
-        allowDiscountCodes: false,
-      }),
-    );
-  });
+          prices: combined.prices.map((p) => ({
+            ...p,
+            amount_type: "unit_based",
+            minimum_units: 1,
+            tiers: {
+              type: "graduated",
+              tiers: [
+                { bound: 1, unit_amount: 50000 },
+                { bound: 1 + 250000 / rate, unit_amount: rate },
+              ],
+            },
+            tax_behavior: "exclusive",
+          })),
+        },
+      ]);
+      const input = {
+        interval: "month",
+        tier: "growth",
+        adBudgetCents: budget,
+        returnUrl: RETURN_URL,
+        backUrl: BACK_URL,
+      };
+      expect((await startCheckout(input)).status).toBe(403);
+      const firstParty = await freshApp(true);
+      expect(
+        (await startCheckout({ ...input, interval: "year" }, firstParty))
+          .status,
+      ).toBe(409);
+      expect(
+        (await startCheckout({ ...input, adBudgetCents: 250100 }, firstParty))
+          .status,
+      ).toBe(422);
+      for (const invalid of [100, 400, 499, 501]) {
+        expect(
+          (
+            await startCheckout(
+              { ...input, adBudgetCents: invalid },
+              firstParty,
+            )
+          ).status,
+        ).toBe(422);
+      }
+      expect((await startCheckout(input, firstParty)).status).toBe(200);
+      expect(m.requireAdsOwner).toHaveBeenCalledWith(
+        expect.objectContaining({ projectId: PROJECT_ID, userId: "user-1" }),
+      );
+      expect(m.createPolarCheckout).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          productIds: ["combined"],
+          metadata: expect.objectContaining({ marketingRefill: "true" }),
+          units,
+          allowDiscountCodes: false,
+        }),
+      );
+    },
+  );
 
   it("offers the yearly plans for a yearly checkout", async () => {
     await startCheckout({

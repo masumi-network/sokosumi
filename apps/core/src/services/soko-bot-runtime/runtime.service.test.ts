@@ -36,6 +36,7 @@ import cmoBrandBrains from "@/services/evals/fixtures/cmo-brand-brains.json";
 import * as portfolio from "@/services/fundraising-paths.service";
 import * as integrations from "@/services/soko-bot-integrations.service";
 import { dispatchFilesTools } from "./dispatch-files";
+import { TIKTOK_OWNER_POSTS } from "./tiktok-owner-post";
 
 const {
   botFindFirstMock,
@@ -12983,6 +12984,40 @@ describe("Soko Bot project social tools", () => {
       cursor: postId,
       limit: 5,
     });
+  });
+
+  it("tells Cuso a TikTok draft goes out only when the owner presses Post to TikTok", async () => {
+    const tikTok = { ...post, provider: "tiktok", status: "NEEDS_APPROVAL" };
+    const xDraft = { ...post, status: "NEEDS_APPROVAL" };
+    social.list.mockResolvedValue({
+      posts: [tikTok, xDraft],
+      pagination: { hasMore: false },
+    });
+    social.get.mockResolvedValue(tikTok);
+    const read = (capability: "list_social_posts" | "get_social_post") =>
+      new SokoBotRuntimeService().executeTool({
+        ...SCOPE,
+        capability,
+        toolCallId: capability,
+        input: {
+          projectId,
+          ...(capability === "get_social_post" && { postId }),
+        },
+      }) as Promise<Record<string, unknown>>;
+
+    turnFindUniqueMock.mockResolvedValue(baseTurn({ versionId: "cmo-v30" }));
+    const listed = (await read("list_social_posts")).posts as Record<
+      string,
+      unknown
+    >[];
+    expect(listed[0]?.howItGoesOut).toBe(TIKTOK_OWNER_POSTS);
+    expect(listed[1]).not.toHaveProperty("howItGoesOut");
+    expect((await read("get_social_post")).howItGoesOut).toBe(
+      TIKTOK_OWNER_POSTS,
+    );
+
+    turnFindUniqueMock.mockResolvedValue(baseTurn());
+    expect(await read("get_social_post")).not.toHaveProperty("howItGoesOut");
   });
 
   it("scopes statistics filters and converts publication dates", async () => {

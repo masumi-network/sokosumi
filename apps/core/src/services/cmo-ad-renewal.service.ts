@@ -11,15 +11,23 @@ import {
   getCmoCatalog,
   isRefillPrice,
   maxAdBudgetCents,
+  monthlyAdBudgetSchema,
 } from "./cmo-catalog.service";
 import { CmoConflictError } from "./cmo-cuso.service";
 import { readAdFunds } from "./cmo-managed-spend.service";
 import { withPlanChangeClaim } from "./polar-plan-change.service";
 import { recordPolarSubscriptionChange } from "./polar-subscription.service";
 
-function amounts(live: PolarSubscription, planCents: number) {
-  const currentCents = adBudgetForUnits(live.units);
-  const nextCents = adBudgetForUnits(live.pending_update?.units ?? live.units);
+function amounts(
+  live: PolarSubscription,
+  planCents: number,
+  unitCents: number,
+) {
+  const currentCents = adBudgetForUnits(live.units, unitCents);
+  const nextCents = adBudgetForUnits(
+    live.pending_update?.units ?? live.units,
+    unitCents,
+  );
   if (
     currentCents === null ||
     nextCents === null ||
@@ -69,7 +77,9 @@ export async function adRenewal(projectId: string) {
       (!combined ||
         base ||
         !adPlans.some(
-          (plan) => plan.productId === sub.pendingPolarProductId,
+          (plan) =>
+            plan.productId === sub.pendingPolarProductId &&
+            plan.refillUnitCents === combined.refillUnitCents,
         ))) ||
     live.recurring_interval !== "month" ||
     live.currency !== "usd"
@@ -79,6 +89,12 @@ export async function adRenewal(projectId: string) {
   const meta = cmoProductMetadataSchema.safeParse(live.product.metadata);
   if (!meta.success || meta.data.kind === "top-up") return;
   const ordinary = meta.data.kind === "plan";
+  const unitCents =
+    meta.data.kind === "ad-plan"
+      ? (meta.data.refillUnitCents ?? 100)
+      : combined?.refillUnitCents;
+  if (!unitCents || (combined && combined.refillUnitCents !== unitCents))
+    return;
   if (
     ordinary &&
     (!base ||
@@ -89,9 +105,8 @@ export async function adRenewal(projectId: string) {
     return;
   if (
     meta.data.kind === "ad-plan" &&
-    (meta.data.refillUnitCents !== 1 ||
-      live.prices.length !== 1 ||
-      !isRefillPrice(live.prices[0], meta.data.basePriceCents))
+    (live.prices.length !== 1 ||
+      !isRefillPrice(live.prices[0], meta.data.basePriceCents, unitCents))
   )
     return;
   const planCents =
@@ -100,12 +115,16 @@ export async function adRenewal(projectId: string) {
     where: { projectId },
   });
   const tracked = !ordinary && account?.refillSubscriptionId === live.id;
+  const invoice = ordinary
+    ? { currentCents: 0, nextCents: 0 }
+    : amounts(live, planCents, unitCents);
+  // A fixed purchase or an unprocessed first invoice must never look plan-only.
+  if (!tracked && (invoice.currentCents > 0 || invoice.nextCents > 0)) return;
   return {
     account,
     tracked,
-    invoice: ordinary
-      ? { currentCents: 0, nextCents: 0 }
-      : amounts(live, planCents),
+    unitCents,
+    invoice,
     live,
     convertTo: ordinary ? combined?.productId : undefined,
     view: {
@@ -114,6 +133,7 @@ export async function adRenewal(projectId: string) {
       planCents,
       renewsAt: live.current_period_end,
       maxAdBudgetCents,
+      roundsUpToDollar: unitCents === 100,
     },
   };
 }
@@ -123,14 +143,9 @@ export async function scheduleAdRenewal(
   projectId: string,
   amountCents: number,
 ) {
-  if (
-    !Number.isInteger(amountCents) ||
-    amountCents < 0 ||
-    amountCents > maxAdBudgetCents ||
-    amountCents % 100 !== 0
-  )
+  if (!monthlyAdBudgetSchema.safeParse(amountCents).success)
     throw new CmoConflictError(
-      "Choose a whole dollar amount from $0 to $2,500.",
+      "Choose $0 or a whole dollar amount from $5 to $2,500.",
     );
   return withPlanChangeClaim(projectId, async () => {
     const info = await adRenewal(projectId);
@@ -142,8 +157,6 @@ export async function scheduleAdRenewal(
     if (
       !account ||
       (tracked && !samePaidPeriod(info)) ||
-      (!tracked &&
-        (info.invoice.currentCents > 0 || info.invoice.nextCents > 0)) ||
       !Number.isFinite(Date.parse(view.renewsAt)) ||
       Date.parse(view.renewsAt) <= Date.now() + 120000
     )
@@ -172,7 +185,7 @@ export async function scheduleAdRenewal(
         converted.product_id !== convertTo ||
         converted.units !== 1 ||
         converted.prices.length !== 1 ||
-        !isRefillPrice(converted.prices[0], view.planCents) ||
+        !isRefillPrice(converted.prices[0], view.planCents, info.unitCents) ||
         converted.currency !== "usd" ||
         converted.amount !== view.planCents ||
         converted.discount_id !== live.discount_id ||
@@ -220,10 +233,16 @@ function samePaidPeriod({ account, live }: Renewal) {
   );
 }
 
-async function setRefill({ live, view, invoice }: Renewal, cents: number) {
+async function setRefill(
+  { live, view, invoice, unitCents }: Renewal,
+  shortfall: number,
+) {
+  // Round the net shortfall only. The entire paid amount stays in the ledger.
+  const units = Math.ceil(shortfall / unitCents);
+  const cents = units * unitCents;
   if (invoice.nextCents === cents) return;
-  const result = await changePolarAdUnits(live.id, 1 + cents);
-  const actual = amounts(result, view.planCents);
+  const result = await changePolarAdUnits(live.id, 1 + units);
+  const actual = amounts(result, view.planCents, unitCents);
   if (
     result.id !== live.id ||
     result.discount_id !== live.discount_id ||
@@ -247,7 +266,12 @@ async function refillAmount(
   target: number,
 ) {
   if (target === 0) return 0;
-  if (!Number.isSafeInteger(target) || target < 0 || target > maxAdBudgetCents)
+  if (
+    !Number.isSafeInteger(target) ||
+    target < 0 ||
+    target > maxAdBudgetCents ||
+    target % 100 !== 0
+  )
     throw new CmoConflictError(
       "Check the saved marketing budget before renewal.",
     );

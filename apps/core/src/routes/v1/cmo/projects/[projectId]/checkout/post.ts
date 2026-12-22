@@ -12,7 +12,7 @@ import {
   cmoProjectParamsSchema,
   cmoSubscriptionPlanSchema,
 } from "@/schemas/cmo.schema";
-import { maxAdBudgetCents } from "@/services/cmo-catalog.service";
+import { monthlyAdBudgetSchema } from "@/services/cmo-catalog.service";
 import { startCmoPlanCheckout } from "@/services/cmo-checkout.service";
 
 const route = createRoute({
@@ -28,12 +28,7 @@ const route = createRoute({
       content: {
         "application/json": {
           schema: z.object({
-            adBudgetCents: z
-              .int()
-              .min(0)
-              .max(maxAdBudgetCents)
-              .multipleOf(100)
-              .optional(),
+            adBudgetCents: monthlyAdBudgetSchema.optional(),
             interval: cmoSubscriptionPlanSchema.shape.interval,
             tier: cmoSubscriptionPlanSchema.shape.tier
               .optional()

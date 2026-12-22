@@ -12,6 +12,7 @@ import { Loader2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useEventListener } from "../hooks/effects/use-event-listener";
 import { useLoaded } from "../hooks/effects/use-loaded";
+import { metaBudgetStep } from "../lib/ads";
 import { channelKey } from "../lib/channels";
 import { adsReturnErrorFromCode } from "../lib/connect-return";
 import type { ManagedGoogleAds } from "../lib/managed-google";
@@ -313,14 +314,7 @@ export function MetaAdControl({
     );
   const { preview: ad, campaign } = data;
   const active = campaign?.status === "ACTIVE";
-  const unit =
-    10 **
-    -(
-      new Intl.NumberFormat("en", {
-        style: "currency",
-        currency: ad.currency,
-      }).resolvedOptions().maximumFractionDigits ?? 2
-    );
+  const unit = metaBudgetStep(ad.currency);
   const destination = new URL(ad.url);
   const country = new Intl.DisplayNames(["en"], { type: "region" }).of(
     ad.country,

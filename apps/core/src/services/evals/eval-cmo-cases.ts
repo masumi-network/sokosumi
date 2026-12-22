@@ -603,6 +603,8 @@ export type CmoChatSetup =
   | "cmo-comments"
   /** cal.com's approved month, three posts out last week, drafts for next month. */
   | "cmo-weekly-review"
+  /** The weekly review's month with three TikTok videos waiting for the owner. */
+  | "cmo-tiktok-drafts"
   /** An article idea on "calendly alternative" the owner skipped earlier. */
   | "cmo-seo-skipped"
   /** cal.com's Search Console connected, with this and the last 28 days (cmo-v12's SEO cases). */
