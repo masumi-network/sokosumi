@@ -79,9 +79,60 @@ const alert = () =>
     .map((node) => node.textContent)
     .join(" ");
 
+/** A paste into the box or a drop on the chat, carrying these files and text. */
+function carry(
+  type: "paste" | "drop",
+  target: Element | null,
+  files: File[],
+  text = "",
+): Event {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(
+    event,
+    type === "paste" ? "clipboardData" : "dataTransfer",
+    {
+      value: { files, types: ["Files"], getData: () => text },
+    },
+  );
+  act(() => {
+    target?.dispatchEvent(event);
+  });
+  return event;
+}
+
+const box = () => host.querySelector(".composer textarea");
+
 it("shows no picture button for a Cuso whose version cannot work with them", () => {
   render({}, false);
   expect(host.querySelector(".composer-add")).toBeNull();
+});
+
+it("says so when a picture is pasted or dropped for a Cuso who cannot see it", () => {
+  render({}, false);
+  const pasted = carry("paste", box(), [picture("screenshot.png")]);
+  expect(pasted.defaultPrevented).toBe(true);
+  expect(previews()).toBe(0);
+  expect(alert()).toContain("Cuso can't see pictures yet");
+  const dropped = carry("drop", host.querySelector(".scroll.chat"), [
+    picture("screenshot.png"),
+  ]);
+  // Not opened in the tab in place of the app.
+  expect(dropped.defaultPrevented).toBe(true);
+  expect(previews()).toBe(0);
+});
+
+it("takes a pasted screenshot and one dropped on the chat", () => {
+  render({});
+  carry("paste", box(), [picture("screenshot.png")]);
+  carry("drop", host.querySelector(".scroll.chat"), [picture("second.png")]);
+  expect(previews()).toBe(2);
+});
+
+it("leaves a paste with text to the box", () => {
+  render({});
+  const pasted = carry("paste", box(), [picture("cells.png")], "A1\tB1");
+  expect(pasted.defaultPrevented).toBe(false);
+  expect(previews()).toBe(0);
 });
 
 it("uploads a picture and sends it, with or without words", async () => {

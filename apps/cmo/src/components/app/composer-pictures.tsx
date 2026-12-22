@@ -2,6 +2,7 @@
 
 import { ImagePlus, X } from "lucide-react";
 import { useRef, useState } from "react";
+import { AGENT_NAME } from "../../lib/agent";
 import {
   type ChatPicture,
   chatPicturePayload,
@@ -27,13 +28,24 @@ export interface PickedPicture {
 
 class PictureError extends Error {}
 
-/** The pictures in the message box: picking, removing and uploading them. */
+/**
+ * The pictures in the message box: picking, removing and uploading them.
+ * Without `upload` Cuso cannot see pictures, and a pasted or dropped one is
+ * refused out loud instead of vanishing.
+ */
 export function useComposerPictures(upload: UploadChatPicture | undefined) {
   const [picked, setPicked] = useState<PickedPicture[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   function add(files: Iterable<File>) {
     const all = [...files];
+    if (all.length === 0) return;
+    if (!upload) {
+      setError(
+        `${AGENT_NAME} can't see pictures yet. Tell him in words what it shows.`,
+      );
+      return;
+    }
     const pictures = all.filter((file) => PICTURE_TYPES.includes(file.type));
     const room = Math.max(0, MAX_CHAT_PICTURES - picked.length);
     setError(

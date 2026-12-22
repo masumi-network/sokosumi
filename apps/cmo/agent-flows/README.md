@@ -67,7 +67,7 @@ From cmo-v39, Cuso enables `dailySignals` (`cmo-daily-signals.service.ts` + `cmo
 
 From cmo-v40 (the live hire default), Cuso adds `cmo-recovery-emails` atop `cmo-v39` so Core-gated owner recovery emails follow up on an unfinished Brand Brain, strategy, subscription plan, or account connection and send a short check-in when an owner has not opened CMO in 14 or 28 days.
 
-From cmo-v43 (not the live default yet), Cuso adds `cmo-brand-pictures`: he looks at pictures a member sends in chat in the same turn, and `manage_brand_pictures` saves one as a brand picture with a short description, replaces or stops using one, and sets or clears the brand logo. Core allows changes only in a chat turn a member started, only for files of his own Project. Owner pictures and logos carry the `owner-` file prefix, come before the website's own, and stay when Core reads the website again. Nothing is published, sent or spent.
+From cmo-v43 (not the live default yet), Cuso adds `cmo-brand-pictures`: he looks at pictures a member sends in chat in the same turn, and `manage_brand_pictures` saves one as a brand picture with a short description, replaces or stops using one, and sets or clears the brand logo. He also answers from a screenshot the owner pastes or drops in to show a screen. Core allows changes only in a chat turn a member started, only for files of his own Project. Owner pictures and logos carry the `owner-` file prefix, come before the website's own, and stay when Core reads the website again. Nothing is published, sent or spent. Earlier versions never get a picture: the chat refuses a pasted or dropped one with a line, so the owner knows to describe it in words.
 
 ## How to judge what Cuso makes
 
