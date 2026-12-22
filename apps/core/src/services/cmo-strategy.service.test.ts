@@ -4,6 +4,7 @@ import {
   marketingStrategyPlanSchema,
 } from "@sokosumi/soko-bot";
 import {
+  afterAll,
   afterEach,
   beforeEach,
   describe,
@@ -50,6 +51,15 @@ import {
 
 const kickCmoProduction = vi.hoisted(() => vi.fn());
 const postSokoBotOwnerNotice = vi.hoisted(() => vi.fn());
+// Meta ads are off (META_ADS_OFFERED); tests turn it off where that matters.
+const meta = vi.hoisted(() => ({ offered: true }));
+vi.mock("@sokosumi/utils", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sokosumi/utils")>()),
+  get META_ADS_OFFERED() {
+    return meta.offered;
+  },
+}));
+
 vi.mock("@/services/soko-bot-chat.service", () => ({
   postSokoBotOwnerNotice,
   sokoBotNoticeClientMessageId: (key: string) => `soko-bot:notice:${key}`,
@@ -764,6 +774,70 @@ describe("the managed budget and the Meta budget are apart", () => {
         ),
       ),
     ).toEqual([]);
+  });
+});
+
+describe("while Meta ads are off", () => {
+  const ad = (id: string, channel: string) => ({
+    id,
+    date: "2026-11-20",
+    time: "09:00",
+    channel,
+    format: "image_ad",
+    title: id,
+    status: "idea" as const,
+  });
+  const metaChannel = {
+    channel: "meta_ads",
+    why: "Reach",
+    cadence: "1 a week",
+  };
+  const newest = () =>
+    plan(strategyRows.at(-1)!) as unknown as MarketingStrategyPlan;
+  afterAll(() => {
+    meta.offered = true;
+  });
+  beforeEach(() => {
+    meta.offered = false;
+    cusoFind.mockResolvedValue(HIRE);
+    // A Meta budget, so only the switch can keep the pieces out.
+    projectAdAccountFindFirst.mockResolvedValue({
+      currency: "EUR",
+      monthlyBudget: new Prisma.Decimal(250),
+    } as never);
+  });
+
+  it("saves no new Meta ads channel or piece", async () => {
+    seedStrategy(strategy);
+    await saveCmoStrategy({ sokoBotId: "bot-1" }, {
+      channels: [...strategy.channels, metaChannel],
+      calendar: [...strategy.calendar, ad("m-new", "meta_ads")],
+    } as never);
+    expect(newest().channels.map((c) => c.channel)).not.toContain("meta_ads");
+    expect(newest().calendar.map((e) => e.id)).not.toContain("m-new");
+  });
+
+  it("keeps the Meta channel and pieces already planned", async () => {
+    seedStrategy({
+      ...strategy,
+      channels: [...strategy.channels, metaChannel],
+      calendar: [...strategy.calendar, ad("m-old", "meta_ads")],
+    } as never);
+    await saveCmoStrategy({ sokoBotId: "bot-1" }, { summary: "Sharper." });
+    expect(newest().channels.map((c) => c.channel)).toContain("meta_ads");
+    expect(newest().calendar.map((e) => e.id)).toContain("m-old");
+  });
+
+  it("tells Cuso when a chat change adds a Meta ad", async () => {
+    seedStrategy(strategy);
+    await expect(
+      saveCmoStrategy(
+        { sokoBotId: "bot-1" },
+        { calendar: [ad("m-new", "meta_ads")] } as never,
+        { turnId: "turn-1", part: "patch" },
+      ),
+    ).rejects.toThrow("Meta ads are not available yet");
+    expect(strategyRows).toHaveLength(1);
   });
 });
 
