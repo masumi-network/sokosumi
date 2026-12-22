@@ -58,24 +58,6 @@ export async function resolveActiveOrganizationIdForSession(
   });
 }
 
-/**
- * Where a session without a usable organization goes: null for the personal
- * workspace, and for a person without one the organization a new session opens
- * (null when they have no workspace at all).
- */
-export async function resolveFallbackOrganizationId(
-  userId: string,
-): Promise<string | null> {
-  // Its own read: session reads on the personal workspace stop here.
-  const personalWorkspace = await prisma.workspace.findUnique({
-    where: { userId },
-    select: { id: true },
-  });
-  return personalWorkspace
-    ? null
-    : await resolveActiveOrganizationIdForSession(userId, prisma);
-}
-
 export async function setPreferredOrganizationId(
   userId: string,
   organizationId: string | null,

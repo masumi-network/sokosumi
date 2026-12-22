@@ -183,9 +183,6 @@ vi.mock("@/middleware/workspace", async (importOriginal) => {
 vi.mock("@/lib/db/prisma", () => ({
   networkPrisma: () => ({ job: { findFirst: jobFindFirstMock } }),
   default: {
-    workspace: {
-      findUnique: vi.fn(async () => ({ id: PERSONAL_WORKSPACE_ID })),
-    },
     // organizationContextMiddleware verifies membership on every request.
     member: {
       findUnique: memberFindUniqueMock,

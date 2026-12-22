@@ -9,7 +9,6 @@ import {
   isUserAuthContext,
   setAuthContext,
 } from "@/middleware/auth";
-import { resolveFallbackOrganizationId } from "@/services/preferred-workspace.service";
 
 /**
  * Resolves organization ID from slug and verifies user membership.
@@ -62,8 +61,7 @@ async function findOrganizationMembership(
 }
 
 /**
- * Switches the session off an organization the user was removed from, to the
- * given one or, with `null`, to the personal workspace.
+ * Switches the session to the personal workspace.
  *
  * A direct `session` row update would stay invisible for the lifetime of the
  * session cookie cache, so the switch goes through Better Auth, which writes
@@ -73,7 +71,7 @@ async function findOrganizationMembership(
  * That read does two things: it skips a repeat write once the row is already
  * clear, and it leaves a deliberate switch to another organization alone,
  * because a request that started before that switch would otherwise write
- * over it.
+ * `null` over it.
  *
  * The refreshed cookie is forwarded, but it reaches the browser only on a
  * browser-direct call. Web calls Core server side and does not relay
@@ -86,13 +84,12 @@ async function findOrganizationMembership(
  * loads on every route, and pulling the auth module into that graph drags
  * Stripe and its startup checks into suites that never touch either.
  */
-async function switchSessionOffOrganization(
+async function switchSessionToPersonalWorkspace(
   c: Context<AuthEnv>,
   staleOrganizationId: string,
-  organizationId: string | null,
 ): Promise<void> {
   try {
-    // biome-ignore lint/plugin/no-dynamic-import-in-try: The session repair reports errors and the request can continue in the fallback workspace.
+    // biome-ignore lint/plugin/no-dynamic-import-in-try: The session repair reports errors and the request can continue in the personal workspace.
     const { auth } = await import("@/lib/auth");
 
     const stored = await auth.api.getSession({
@@ -105,7 +102,7 @@ async function switchSessionOffOrganization(
     }
 
     const { headers } = await auth.api.setActiveOrganization({
-      body: { organizationId },
+      body: { organizationId: null },
       headers: c.req.raw.headers,
       returnHeaders: true,
     });
@@ -114,8 +111,8 @@ async function switchSessionOffOrganization(
       c.header("set-cookie", cookie, { append: true });
     }
   } catch (error) {
-    // The request still continues without the stale organization, so a failed
-    // switch costs a repeat next request, not access to that organization.
+    // The request still continues without the organization, so a failed
+    // switch costs a repeat next request, not access to the organization.
     captureExternalServiceError(error, {
       label: "organization_context_session_switch",
       sentry: {
@@ -132,10 +129,9 @@ async function switchSessionOffOrganization(
  *
  * When the request already carries an organization (from the session), the
  * user's current membership of it is verified. A user who was removed from
- * that organization is switched to their personal workspace, or without one to
- * another organization of theirs, instead of being served organization data.
- * Otherwise the organization is resolved from the `X-Organization-Slug`
- * header, which rejects a caller who is not a member.
+ * that organization is switched to their personal workspace instead of being
+ * served organization data. Otherwise the organization is resolved from the
+ * `X-Organization-Slug` header, which rejects a caller who is not a member.
  *
  * This middleware should run after authMiddleware to ensure the user is authenticated.
  */
@@ -156,19 +152,12 @@ export const organizationContextMiddleware = createMiddleware<AuthEnv>(
             activeOrganizationMembership: membership,
           });
         } else {
-          const organizationId = await resolveFallbackOrganizationId(
-            authContext.userId,
-          );
-          await switchSessionOffOrganization(
-            c,
-            authContext.organizationId,
-            organizationId,
-          );
+          await switchSessionToPersonalWorkspace(c, authContext.organizationId);
           setAuthContext(c, {
             isAuthenticated,
             authContext: {
               ...authContext,
-              organizationId,
+              organizationId: null,
               activeOrganizationMembership: undefined,
             },
           });
