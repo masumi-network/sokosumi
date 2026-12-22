@@ -7,9 +7,9 @@
 1. Connects TikTok in Channels, or on Launch when the strategy posts there.
 2. Asks in chat for a TikTok, or lets the month's strategy include them.
 3. Cuso writes the script and makes a presenter video, voiceover, site tour, top three list or photo slideshow. A voiceover can start from the script alone. Cuso checks the finished video before it appears in Chat or on the Calendar. If a shot or caption fails, he tries one correction and checks the new cut. He withholds a video that still fails.
-4. The video waits under "Waiting for you" in the Calendar, and in chat when it was asked for there. The owner watches it and can rewrite its caption or decline it. On the Calendar, Review opens the posting options without posting the video.
-5. To post it, the owner sees who it posts as and that everyone can see it, chooses whether comments, Duet and Stitch are allowed, ticks the confirmation of this video and of TikTok's Music Usage Confirmation, and presses Post to TikTok.
-6. It goes out at once, labelled as promotional content and as made with AI. The same video goes to Reels and Shorts on their own schedule.
+4. The video waits under "Waiting for you" in the Calendar, and in chat when it was asked for there. The card says "Goes out the moment you press Post. Planned for <day>." in the owner's time zone. The owner watches it and can rewrite its caption or decline it. On the Calendar, Review opens the posting options without posting the video.
+5. To post it, the owner sees who it posts as and that everyone can see it, chooses whether comments, Duet and Stitch are allowed, ticks the confirmation of this video and of TikTok's Music Usage Confirmation, and presses Post to TikTok. Before the planned day, Post asks "Post this now instead of on <day>?" with Post now and Wait until <day>. On or after the planned day, or with no planned day, it posts without that question.
+6. It goes out at once, labelled as promotional content and as made with AI, and the card says "Posted. TikTok can take a few minutes to show it." The same video goes to Reels and Shorts on their own schedule.
 
 **They expect**
 
@@ -21,6 +21,7 @@
 - Any screen in it is their real website, never a made-up one.
 - They never have to film or edit.
 - Nothing reaches TikTok without their own tap, and nothing is ticked for them.
+- No video goes out ahead of its planned day by mistake: Post says it sends right away and asks first when the day has not come.
 - The AI label is set for them.
 
 **Today:** a TikTok video has no posting time and no Approve button: it goes out at once when the owner presses Post to TikTok, not on the planned day by itself. Asked how, Cuso says to press Post to TikTok on each video's planned day. Only public videos can be posted. Comments on TikTok are read and answered daily (up to 20 replies/day across channels) for accounts connected through Zernio; sensitive comments stay on Today for the owner. Paid partnerships cannot be declared.
