@@ -4,9 +4,9 @@ import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import {
+  mailboxCursorQuerySchema,
   mailboxIdParamsSchema,
   mailboxThreadPageSchema,
-  mailboxThreadsQuerySchema,
 } from "@/schemas/mailbox.schema";
 import { listMailboxThreads } from "@/services/mailbox-read.service";
 import { requireReadableMailbox } from "../../context";
@@ -17,7 +17,7 @@ const route = createRoute({
   tags: ["Mailboxes"],
   description:
     "One page of a Mailbox's threads, newest first. No thread carries a sender mark, since the summary names no email; caution flags a thread with a recorded inbound email that failed its sender check. The thread view marks each email. Roster members only; anything else is 404. The first page is cached for a minute and refreshed in the background; 429 with Retry-After when the Mailbox share of Resend is busy, 503 when Resend fails a read nothing cached can answer.",
-  request: { params: mailboxIdParamsSchema, query: mailboxThreadsQuerySchema },
+  request: { params: mailboxIdParamsSchema, query: mailboxCursorQuerySchema },
   responses: {
     200: jsonSuccessResponse(mailboxThreadPageSchema, "Threads"),
     401: jsonErrorResponse("Unauthorized"),

@@ -18666,13 +18666,17 @@
       "replyTo": "Replies go to",
       "received": "Received",
       "noText": "This email has no plain text.",
+      "truncated": "This email is too long to show in full.",
       "senderCheck": {
         "verified": "Verified sender",
         "mismatch": "Signed by another address",
         "unverified": "Sender not verified",
         "unchecked": "Sender not checked"
       },
-      "pagination": "Thread pages"
+      "pagination": "Thread pages",
+      "emailPagination": "Email pages",
+      "firstEmails": "First emails",
+      "newerEmails": "Newer emails"
     }
   },
   "Share": {

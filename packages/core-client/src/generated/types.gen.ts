@@ -8253,6 +8253,10 @@ export type MailboxThreadSummary = {
 
 export type MailboxThread = {
     emails: Array<MailboxThreadEmail>;
+    /**
+     * Reads the newer emails after this page; null on the last.
+     */
+    nextCursor: string | null;
 };
 
 export type MailboxThreadEmail = {
@@ -8266,10 +8270,14 @@ export type MailboxThreadEmail = {
     text: string;
     receivedAt: string;
     /**
-     * verified: aligned DKIM signed exactly this From address. mismatch: DKIM signed another address. unverified: DKIM failed or the From is not one address. unchecked: Core did not check it.
+     * verified: aligned DKIM signed exactly the From address shown here. mismatch: DKIM signed another address than this From. unverified: DKIM failed or the From is not one address. unchecked: Core did not check it.
      */
     senderCheck: 'verified' | 'unverified' | 'mismatch' | 'unchecked' | null;
     guard: string | null;
+    /**
+     * Some field of the email was too long and is cut.
+     */
+    truncated: boolean;
 };
 
 export type NewsletterAvailability = {
@@ -65283,7 +65291,9 @@ export type GetMailboxesByIdThreadsByThreadIdData = {
         id: string;
         threadId: string;
     };
-    query?: never;
+    query?: {
+        cursor?: string;
+    };
     url: '/mailboxes/{id}/threads/{threadId}';
 };
 

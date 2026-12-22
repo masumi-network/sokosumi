@@ -5,6 +5,7 @@ import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import {
+  mailboxCursorQuerySchema,
   mailboxThreadParamsSchema,
   mailboxThreadSchema,
 } from "@/schemas/mailbox.schema";
@@ -16,8 +17,11 @@ const route = createRoute({
   path: "/{id}/threads/{threadId}",
   tags: ["Mailboxes"],
   description:
-    "A Mailbox thread's emails, oldest first, as plain text, read through the Mailbox's own inbox: another inbox's thread, or one Resend does not know, is 404. Each inbound email carries Core's sender check, its full From and its Reply-To. Roster members only. Cached up to ten minutes, at most 20 cached pages per Mailbox; a 404 is not cached. 429 with Retry-After when the Mailbox share of Resend is busy, 503 when Resend fails a read nothing cached can answer.",
-  request: { params: mailboxThreadParamsSchema },
+    "One page of a Mailbox thread's emails, oldest first, as plain text; pass nextCursor as cursor for the newer ones. A page holds at most 50 emails and about 1 MB, and an oversized email is cut and marked truncated. It is read through the Mailbox's own inbox: another inbox's thread, or a thread or cursor Resend does not know, is 404. Each inbound email carries Core's sender check, its full From and its Reply-To. Roster members only. The first page is cached up to ten minutes, at most 20 cached pages per Mailbox; a 404 is not cached. 429 with Retry-After when the Mailbox share of Resend is busy, 503 when Resend fails a read nothing cached can answer.",
+  request: {
+    params: mailboxThreadParamsSchema,
+    query: mailboxCursorQuerySchema,
+  },
   responses: {
     200: jsonSuccessResponse(mailboxThreadSchema, "Thread"),
     401: jsonErrorResponse("Unauthorized"),
@@ -30,9 +34,10 @@ const route = createRoute({
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const { id, threadId } = c.req.valid("param");
+    const { cursor } = c.req.valid("query");
     const { mailbox } = await requireReadableMailbox(c, id);
-    const emails = await readMailboxThread(mailbox, threadId);
-    if (!emails) throw notFound("Not Found");
-    return ok(c, mailboxThreadSchema.parse({ emails }));
+    const page = await readMailboxThread(mailbox, threadId, cursor);
+    if (!page) throw notFound("Not Found");
+    return ok(c, mailboxThreadSchema.parse(page));
   });
 }

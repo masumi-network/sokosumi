@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CusoEmailRetryLater } from "@/lib/cuso-email/failure";
@@ -151,6 +152,40 @@ beforeEach(() => {
     verdict: "PASS",
     from: CANARY_ADDRESS,
     signingDomains: ["customer.test"],
+  });
+});
+
+describe("Mailbox sender verdict: the address it is about", () => {
+  it("stores which address DKIM verified, hashed, on insert and on upgrade", async () => {
+    const payload = event();
+    await dispatchMailboxInboundEmail(payload);
+    const verifiedFromHash = createHash("sha256")
+      .update(`${payload.emailId}:${CANARY_ADDRESS}`)
+      .digest("hex");
+    expect(mocks.createMany.mock.calls[0]?.[0].data[0]).toMatchObject({
+      senderCheck: "verified",
+      verifiedFromHash,
+    });
+    expect(mocks.upgradeMany.mock.calls[0]?.[0].data).toMatchObject({
+      senderCheck: "verified",
+      verifiedFromHash,
+    });
+    expect(JSON.stringify(mocks.createMany.mock.calls)).not.toContain(
+      CANARY_ADDRESS,
+    );
+  });
+
+  it("stores no address for a verdict that is not verified", async () => {
+    mocks.dkim.mockResolvedValue({
+      verdict: "PASS",
+      from: "someone@customer.test",
+      signingDomains: ["customer.test"],
+    });
+    await dispatchMailboxInboundEmail(event());
+    expect(mocks.createMany.mock.calls[0]?.[0].data[0]).toMatchObject({
+      senderCheck: "mismatch",
+      verifiedFromHash: null,
+    });
   });
 });
 

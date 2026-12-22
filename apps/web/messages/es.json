@@ -18666,13 +18666,17 @@
       "replyTo": "Las respuestas van a",
       "received": "Recibido",
       "noText": "Este correo no tiene texto sin formato.",
+      "truncated": "Este correo es demasiado largo para mostrarlo completo.",
       "senderCheck": {
         "verified": "Remitente verificado",
         "mismatch": "Firmado por otra dirección",
         "unverified": "Remitente no verificado",
         "unchecked": "Remitente no comprobado"
       },
-      "pagination": "Páginas de hilos"
+      "pagination": "Páginas de hilos",
+      "emailPagination": "Páginas de correos",
+      "firstEmails": "Primeros correos",
+      "newerEmails": "Correos más recientes"
     }
   },
   "Share": {

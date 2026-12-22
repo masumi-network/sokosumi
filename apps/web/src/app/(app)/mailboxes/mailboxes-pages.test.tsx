@@ -61,6 +61,11 @@ function thread(id: string, caution = false) {
   };
 }
 
+const threadProps = (cursor?: string) => ({
+  params: Promise.resolve({ id: "mb-1", threadId: "th-1" }),
+  searchParams: Promise.resolve({ cursor }),
+});
+
 const mailboxProps = (cursor?: string) => ({
   params: Promise.resolve({ id: "mb-1" }),
   searchParams: Promise.resolve({ cursor }),
@@ -114,11 +119,9 @@ describe("Mailbox pages", () => {
     service.threads.mockResolvedValue(null);
     service.thread.mockResolvedValue(null);
     await expect(MailboxPage(mailboxProps())).rejects.toThrow("NEXT_NOT_FOUND");
-    await expect(
-      MailboxThreadPage({
-        params: Promise.resolve({ id: "mb-1", threadId: "th-1" }),
-      }),
-    ).rejects.toThrow("NEXT_NOT_FOUND");
+    await expect(MailboxThreadPage(threadProps())).rejects.toThrow(
+      "NEXT_NOT_FOUND",
+    );
     expect(redirectMock).not.toHaveBeenCalled();
   });
 
@@ -181,14 +184,12 @@ describe("Mailbox pages", () => {
           receivedAt: "2026-12-21T10:00:00.000Z",
           senderCheck: "mismatch",
           guard: null,
+          truncated: true,
         },
       ],
+      nextCursor: null,
     });
-    const { container } = render(
-      await MailboxThreadPage({
-        params: Promise.resolve({ id: "mb-1", threadId: "th-1" }),
-      }),
-    );
+    const { container } = render(await MailboxThreadPage(threadProps()));
     expect(container.querySelector("img")).toBeNull();
     expect(screen.getByText(/onerror=alert/)).toBeInTheDocument();
     // Each mail field is isolated: <bdi> per field, dir="auto" on the body.
@@ -200,6 +201,41 @@ describe("Mailbox pages", () => {
       expect(screen.getByText(text).tagName).toBe("BDI");
     expect(screen.getByText(/onerror=alert/)).toHaveAttribute("dir", "auto");
     expect(screen.getByText("senderCheck.mismatch")).toBeInTheDocument();
+    expect(screen.getByText("truncated")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "newerEmails" })).toBeNull();
+  });
+
+  it("pages a thread by cursor, on to newer emails and back to the first", async () => {
+    service.thread.mockResolvedValue({
+      emails: [
+        {
+          id: "e1",
+          direction: "inbound",
+          from: "a@example.com",
+          replyTo: [],
+          to: [],
+          cc: [],
+          subject: "Hello",
+          text: "Hi",
+          receivedAt: "2026-12-21T10:00:00.000Z",
+          senderCheck: "verified",
+          guard: null,
+          truncated: false,
+        },
+      ],
+      nextCursor: "e1",
+    });
+    render(await MailboxThreadPage(threadProps("e0")));
+    expect(service.thread).toHaveBeenCalledWith("mb-1", "th-1", "e0");
+    expect(screen.queryByText("truncated")).toBeNull();
+    expect(screen.getByRole("link", { name: "newerEmails" })).toHaveAttribute(
+      "href",
+      "/mailboxes/mb-1/threads/th-1?cursor=e1",
+    );
+    expect(screen.getByRole("link", { name: "firstEmails" })).toHaveAttribute(
+      "href",
+      "/mailboxes/mb-1/threads/th-1",
+    );
   });
 
   it("refreshes on focus at most once per 30 s", () => {
@@ -222,13 +258,45 @@ describe("Mailbox pages", () => {
     }
   });
 
+  it.each([
+    [
+      "the tab is hidden",
+      () => {
+        const spy = vi
+          .spyOn(document, "visibilityState", "get")
+          .mockReturnValue("hidden");
+        return () => spy.mockRestore();
+      },
+    ],
+    [
+      "a dialog is open",
+      () => {
+        const dialog = document.createElement("div");
+        dialog.setAttribute("role", "alertdialog");
+        dialog.dataset.state = "open";
+        document.body.append(dialog);
+        return () => dialog.remove();
+      },
+    ],
+  ])("does not refresh on focus while %s", (_case, arrange) => {
+    const undo = arrange();
+    try {
+      render(<RefreshOnFocus />);
+      act(() => window.dispatchEvent(new Event("focus")));
+      expect(refreshMock).not.toHaveBeenCalled();
+    } finally {
+      undo();
+    }
+    // A skipped focus does not use up the 30 s.
+    act(() => window.dispatchEvent(new Event("focus")));
+    expect(refreshMock).toHaveBeenCalledTimes(1);
+  });
+
   it("drops a thread Core no longer shows", async () => {
     service.thread.mockResolvedValue(null);
-    await expect(
-      MailboxThreadPage({
-        params: Promise.resolve({ id: "mb-1", threadId: "th-1" }),
-      }),
-    ).rejects.toThrow("NEXT_REDIRECT /mailboxes");
+    await expect(MailboxThreadPage(threadProps())).rejects.toThrow(
+      "NEXT_REDIRECT /mailboxes",
+    );
   });
 
   it("keeps Mailbox pages out of session replay", () => {

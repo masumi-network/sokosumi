@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { errorHandler } from "@/helpers/error-handler";
@@ -496,14 +497,14 @@ describe("Mailbox threads", () => {
     });
   });
 
-  function threadOf(ids: string[]) {
+  function threadOf(ids: string[], from = "Ann <ann@customer.test>") {
     mocks.listInboxThreadMessages.mockResolvedValue({
       object: "list",
       has_more: false,
       data: ids.map((id, index) => ({
         id,
         direction: "inbound",
-        from: "Ann <ann@customer.test>",
+        from,
         to: ["sales@cmo.test"],
         cc: [],
         bcc: [],
@@ -519,8 +520,15 @@ describe("Mailbox threads", () => {
     });
   }
 
+  function hashOf(emailId: string, address: string) {
+    return createHash("sha256").update(`${emailId}:${address}`).digest("hex");
+  }
+
   /** Rows by email id, answered only for the ids the query asks for. */
-  function rowsById(rows: Record<string, string>) {
+  function rowsById(
+    rows: Record<string, string>,
+    verifiedFrom: string | null = "ann@customer.test",
+  ) {
     mocks.mailboxEmailFindMany.mockImplementation(
       async ({ where }: { where: { resendEmailId?: { in: string[] } } }) =>
         Object.entries(rows)
@@ -529,6 +537,10 @@ describe("Mailbox threads", () => {
             resendEmailId: id,
             senderCheck,
             guard: null,
+            verifiedFromHash:
+              senderCheck === "verified" && verifiedFrom
+                ? hashOf(id, verifiedFrom)
+                : null,
           })),
     );
   }
@@ -555,6 +567,25 @@ describe("Mailbox threads", () => {
     const where = mocks.mailboxEmailFindMany.mock.calls.at(-1)?.[0].where;
     expect(where).toMatchObject({ mailboxId: MAILBOX_ID });
     expect(where.resendEmailId.in).toEqual(["email-a", "email-b"]);
+  });
+
+  it.each([
+    ["Boss <boss@customer.test>", "mismatch"],
+    ["ann@customer.test, boss@customer.test", "mismatch"],
+    ["ann@customer.test <boss@customer.test>", "mismatch"],
+    ["", "mismatch"],
+    // The same address written another way is still the verified one.
+    ['"Doe, Ann" <ANN@Customer.TEST>', "verified"],
+  ])("a verdict on ann@customer.test shows %j as %s", async (from, mark) => {
+    threadOf(["email-a"], from);
+    rowsById({ "email-a": "verified" });
+    expect(await threadMarks()).toEqual({ "email-a": mark });
+  });
+
+  it("a verified row that names no address shows as not checked", async () => {
+    threadOf(["email-a"]);
+    rowsById({ "email-a": "verified" }, null);
+    expect(await threadMarks()).toEqual({ "email-a": "unchecked" });
   });
 
   it("a stale cached thread cannot move a mark to another email", async () => {
@@ -587,6 +618,98 @@ describe("Mailbox threads", () => {
 });
 
 describe("Mailbox reads: bounds and failures", () => {
+  /** Vercel refuses a larger function response. */
+  const VERCEL_RESPONSE_BYTES = 4_500_000;
+
+  /** A Resend thread of `emails`, oldest first, paged by `after` and `limit`. */
+  function resendThread(emails: Record<string, unknown>[]) {
+    const all = emails.map((email, index) => ({
+      id: `email-${index}`,
+      direction: "inbound",
+      from: "Ann <ann@customer.test>",
+      to: ["sales@cmo.test"],
+      cc: [],
+      reply_to: [],
+      subject: "Hello",
+      text: "Hi",
+      html: "",
+      received_at: new Date(Date.UTC(2026, 11, 20) + index).toISOString(),
+      ...email,
+    }));
+    mocks.listInboxThreadMessages.mockImplementation(
+      async ({ after, limit }: { after?: string; limit: number }) => {
+        const start = after ? all.findIndex(({ id }) => id === after) + 1 : 0;
+        const data = all.slice(start, start + limit);
+        return {
+          object: "list",
+          has_more: start + limit < all.length,
+          data,
+        };
+      },
+    );
+  }
+
+  async function readPage(cursor?: string) {
+    const response = await createApp(session).request(
+      `/${MAILBOX_ID}/threads/thread-1${cursor ? `?cursor=${cursor}` : ""}`,
+    );
+    const body = await response.text();
+    return { response, bytes: Buffer.byteLength(body), body: JSON.parse(body) };
+  }
+
+  it("pages a large thread within Vercel's response limit, losing no email", async () => {
+    resendThread(
+      Array.from({ length: 120 }, () => ({ text: "ä".repeat(60_000) })),
+    );
+    const ids: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const { response, bytes, body } = await readPage(cursor);
+      expect(response.status).toBe(200);
+      expect(bytes).toBeLessThan(VERCEL_RESPONSE_BYTES);
+      ids.push(...body.data.emails.map((email: { id: string }) => email.id));
+      cursor = body.data.nextCursor ?? undefined;
+    } while (cursor);
+    expect(ids).toEqual(Array.from({ length: 120 }, (_, i) => `email-${i}`));
+    for (const value of mocks.cache.values())
+      expect(Buffer.byteLength(value)).toBeLessThan(VERCEL_RESPONSE_BYTES);
+  });
+
+  it("keeps the first page when the window fills before the next one", async () => {
+    resendThread(Array.from({ length: 120 }, () => ({})));
+    mocks.takeSlot.mockResolvedValueOnce(true).mockResolvedValue(false);
+    const first = await readPage();
+    expect(first.response.status).toBe(200);
+    expect(first.body.data.emails[0].id).toBe("email-0");
+    const next = await readPage(first.body.data.nextCursor);
+    expect(next.response.status).toBe(429);
+    // The first page still answers, from the cache.
+    expect((await readPage()).body).toMatchObject({ data: first.body.data });
+  });
+
+  it("shortens one oversized email in every field and says so", async () => {
+    // The worst case for JSON: each control character takes six bytes.
+    const huge = "\u0001".repeat(5_000_000);
+    resendThread([
+      {
+        from: huge,
+        subject: huge,
+        text: huge,
+        to: Array.from({ length: 5_000 }, () => huge.slice(0, 5_000)),
+        cc: Array.from({ length: 5_000 }, () => huge.slice(0, 5_000)),
+        reply_to: Array.from({ length: 5_000 }, () => huge.slice(0, 5_000)),
+      },
+      { text: "short" },
+    ]);
+    const { bytes, body } = await readPage();
+    expect(bytes).toBeLessThan(VERCEL_RESPONSE_BYTES);
+    expect(body.data.emails[0].truncated).toBe(true);
+    const next = await readPage(body.data.nextCursor);
+    expect(next.body.data.emails).toMatchObject([
+      { id: "email-1", text: "short", truncated: false },
+    ]);
+  });
+
   it("serves a thread that Resend did not know a moment ago", async () => {
     mocks.listInboxThreadMessages.mockRejectedValueOnce(
       Object.assign(new Error("Resend inbox thread email list failed"), {

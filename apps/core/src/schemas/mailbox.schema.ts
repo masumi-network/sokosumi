@@ -50,7 +50,7 @@ export const mailboxListSchema = z
 const senderCheckSchema = z
   .enum(MAILBOX_SENDER_CHECKS)
   .describe(
-    "verified: aligned DKIM signed exactly this From address. mismatch: DKIM signed another address. unverified: DKIM failed or the From is not one address. unchecked: Core did not check it.",
+    "verified: aligned DKIM signed exactly the From address shown here. mismatch: DKIM signed another address than this From. unverified: DKIM failed or the From is not one address. unchecked: Core did not check it.",
   );
 
 export const mailboxThreadSummarySchema = z
@@ -88,11 +88,20 @@ export const mailboxThreadEmailSchema = z
     receivedAt: z.string(),
     senderCheck: senderCheckSchema.nullable(),
     guard: z.string().nullable(),
+    truncated: z
+      .boolean()
+      .describe("Some field of the email was too long and is cut."),
   })
   .openapi("MailboxThreadEmail");
 
 export const mailboxThreadSchema = z
-  .object({ emails: z.array(mailboxThreadEmailSchema) })
+  .object({
+    emails: z.array(mailboxThreadEmailSchema),
+    nextCursor: z
+      .string()
+      .nullable()
+      .describe("Reads the newer emails after this page; null on the last."),
+  })
   .openapi("MailboxThread");
 
 export const mailboxIdParamsSchema = z.object({
@@ -107,6 +116,6 @@ export const mailboxThreadParamsSchema = mailboxIdParamsSchema.extend({
     .openapi({ param: { name: "threadId", in: "path" } }),
 });
 
-export const mailboxThreadsQuerySchema = z.object({
+export const mailboxCursorQuerySchema = z.object({
   cursor: z.string().min(1).max(200).optional(),
 });

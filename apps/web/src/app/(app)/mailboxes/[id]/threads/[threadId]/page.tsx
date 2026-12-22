@@ -21,17 +21,24 @@ export async function generateMetadata(): Promise<Metadata> {
 
 interface MailboxThreadPageProps {
   params: Promise<{ id: string; threadId: string }>;
+  searchParams: Promise<{ cursor?: string | string[] }>;
 }
 
-/** One thread, oldest first, as plain text only (ticket 02; formatted is 03). */
+/** One page of a thread, oldest first, as plain text only (ticket 02; formatted is 03). */
 export default async function MailboxThreadPage({
   params,
+  searchParams,
 }: MailboxThreadPageProps) {
   // Request time first: Core reads carry a fresh request id.
   await connection();
-  const { id, threadId } = await params;
+  const [{ id, threadId }, { cursor: rawCursor }] = await Promise.all([
+    params,
+    searchParams,
+  ]);
+  const cursor = typeof rawCursor === "string" ? rawCursor : undefined;
+  const threadHref = `/mailboxes/${id}/threads/${encodeURIComponent(threadId)}`;
   const [thread, t, format] = await Promise.all([
-    mailboxService.thread(id, threadId),
+    mailboxService.thread(id, threadId, cursor),
     getTranslations("App.Mailboxes"),
     getFormatter(),
   ]);
@@ -110,10 +117,30 @@ export default async function MailboxThreadPage({
               ) : (
                 <p className="text-muted-foreground text-sm">{t("noText")}</p>
               )}
+              {email.truncated ? (
+                <p className="text-muted-foreground text-sm">
+                  {t("truncated")}
+                </p>
+              ) : null}
             </li>
           );
         })}
       </ol>
+      <nav aria-label={t("emailPagination")} className="flex gap-4 text-sm">
+        {cursor ? (
+          <Link href={threadHref} className="hover:underline">
+            {t("firstEmails")}
+          </Link>
+        ) : null}
+        {thread.nextCursor ? (
+          <Link
+            href={`${threadHref}?cursor=${encodeURIComponent(thread.nextCursor)}`}
+            className="hover:underline"
+          >
+            {t("newerEmails")}
+          </Link>
+        ) : null}
+      </nav>
     </>
   );
 }

@@ -165,17 +165,36 @@ describe.skipIf(!enabled)("Mailboxes against PostgreSQL", () => {
       receivedAt: new Date(),
     };
     await Promise.all([
-      recordMailboxEmail({ ...base, senderCheck: "unchecked" }),
-      recordMailboxEmail({ ...base, senderCheck: "verified" }),
-      recordMailboxEmail({ ...base, senderCheck: "unchecked" }),
+      recordMailboxEmail({
+        ...base,
+        senderCheck: "unchecked",
+        verifiedFromHash: null,
+      }),
+      recordMailboxEmail({
+        ...base,
+        senderCheck: "verified",
+        verifiedFromHash: "hash-of-ann",
+      }),
+      recordMailboxEmail({
+        ...base,
+        senderCheck: "unchecked",
+        verifiedFromHash: null,
+      }),
     ]);
     // A late unchecked replay never downgrades it.
-    await recordMailboxEmail({ ...base, senderCheck: "unchecked" });
+    await recordMailboxEmail({
+      ...base,
+      senderCheck: "unchecked",
+      verifiedFromHash: null,
+    });
     const rows = await prisma.mailboxEmail.findMany({
       where: { mailboxId: mailbox.id },
     });
     expect(rows).toHaveLength(1);
-    expect(rows[0]?.senderCheck).toBe("verified");
+    expect(rows[0]).toMatchObject({
+      senderCheck: "verified",
+      verifiedFromHash: "hash-of-ann",
+    });
   });
 
   it("a deleted Workspace closes its Mailbox: delivery writes nothing", async () => {
@@ -186,6 +205,7 @@ describe.skipIf(!enabled)("Mailboxes against PostgreSQL", () => {
       resendEmailId: "email-2",
       resendThreadId: "thread-2",
       senderCheck: "verified",
+      verifiedFromHash: "hash-of-ann",
       guard: null,
       receivedAt: new Date(),
     });

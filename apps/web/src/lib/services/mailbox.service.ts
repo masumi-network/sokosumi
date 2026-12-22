@@ -44,7 +44,11 @@ export const mailboxService = {
     return unlessGone(coreClient.getMailboxThreads(id, cursor));
   },
 
-  thread(id: string, threadId: string): Promise<MailboxThread | null> {
-    return unlessGone(coreClient.getMailboxThread(id, threadId));
+  thread(
+    id: string,
+    threadId: string,
+    cursor?: string,
+  ): Promise<MailboxThread | null> {
+    return unlessGone(coreClient.getMailboxThread(id, threadId, cursor));
   },
 };

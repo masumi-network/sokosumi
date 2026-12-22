@@ -3810,7 +3810,7 @@ export const getMailboxesByIdThreads = <ThrowOnError extends boolean = false>(op
 });
 
 /**
- * A Mailbox thread's emails, oldest first, as plain text, read through the Mailbox's own inbox: another inbox's thread, or one Resend does not know, is 404. Each inbound email carries Core's sender check, its full From and its Reply-To. Roster members only. Cached up to ten minutes, at most 20 cached pages per Mailbox; a 404 is not cached. 429 with Retry-After when the Mailbox share of Resend is busy, 503 when Resend fails a read nothing cached can answer.
+ * One page of a Mailbox thread's emails, oldest first, as plain text; pass nextCursor as cursor for the newer ones. A page holds at most 50 emails and about 1 MB, and an oversized email is cut and marked truncated. It is read through the Mailbox's own inbox: another inbox's thread, or a thread or cursor Resend does not know, is 404. Each inbound email carries Core's sender check, its full From and its Reply-To. Roster members only. The first page is cached up to ten minutes, at most 20 cached pages per Mailbox; a 404 is not cached. 429 with Retry-After when the Mailbox share of Resend is busy, 503 when Resend fails a read nothing cached can answer.
  */
 export const getMailboxesByIdThreadsByThreadId = <ThrowOnError extends boolean = false>(options: Options<GetMailboxesByIdThreadsByThreadIdData, ThrowOnError>): RequestResult<GetMailboxesByIdThreadsByThreadIdResponses, GetMailboxesByIdThreadsByThreadIdErrors, ThrowOnError> => (options.client ?? client).get<GetMailboxesByIdThreadsByThreadIdResponses, GetMailboxesByIdThreadsByThreadIdErrors, ThrowOnError>({
     responseTransformer: getMailboxesByIdThreadsByThreadIdResponseTransformer,
