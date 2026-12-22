@@ -214,6 +214,12 @@ export function StrategyStep({
       );
       return;
     }
+    if (currency !== "USD") {
+      setError(
+        "The managed ad budget is in US dollars. Enter the amount in USD (e.g. `500`).",
+      );
+      return;
+    }
     setBusy(true);
     setError(null);
     setStatus(
