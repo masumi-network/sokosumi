@@ -19,30 +19,25 @@ const {
   urlUpdates,
   urlOptions,
   refreshMock,
-  routerMock,
   pendingPathnameMock,
   patchConnectionMock,
   postEventMock,
   deleteEventMock,
   patchEventMock,
   openTaskMock,
-} = vi.hoisted(() => {
-  const refreshMock = vi.fn();
-  return {
-    isMobileMock: vi.fn(() => false),
-    localeMock: vi.fn(() => "en-US"),
-    urlUpdates: [] as URLSearchParams[],
-    urlOptions: [] as { shallow?: boolean }[],
-    refreshMock,
-    routerMock: { push: vi.fn(), refresh: refreshMock },
-    pendingPathnameMock: vi.fn((): string | null => null),
-    patchConnectionMock: vi.fn(),
-    postEventMock: vi.fn(),
-    deleteEventMock: vi.fn(),
-    patchEventMock: vi.fn(),
-    openTaskMock: vi.fn(),
-  };
-});
+} = vi.hoisted(() => ({
+  isMobileMock: vi.fn(() => false),
+  localeMock: vi.fn(() => "en-US"),
+  urlUpdates: [] as URLSearchParams[],
+  urlOptions: [] as { shallow?: boolean }[],
+  refreshMock: vi.fn(),
+  pendingPathnameMock: vi.fn((): string | null => null),
+  patchConnectionMock: vi.fn(),
+  postEventMock: vi.fn(),
+  deleteEventMock: vi.fn(),
+  patchEventMock: vi.fn(),
+  openTaskMock: vi.fn(),
+}));
 
 vi.mock("next-intl", async () => {
   const { createTestFormatter } = await import("@/test/intl-formatter");
@@ -62,8 +57,7 @@ vi.mock("next-intl", async () => {
   };
 });
 vi.mock("next/navigation", () => ({
-  useRouter: () => routerMock,
-  useSearchParams: () => new URLSearchParams(),
+  useRouter: () => ({ push: vi.fn(), refresh: refreshMock }),
 }));
 vi.mock("@/components/navigation-progress.client", () => ({
   usePendingPathname: pendingPathnameMock,
@@ -1132,10 +1126,7 @@ describe("WorkspaceCalendar", () => {
   });
 
   it.each([
-    [
-      "opens another day the event was saved on, with no refresh before it shows",
-      null,
-    ],
+    ["opens another day the event was saved on, then refreshes", null],
     ["refreshes and opens no day when the reader is leaving", "/tasks"],
   ])("%s", async (_name, leavingFor) => {
     refreshMock.mockClear();
@@ -1150,14 +1141,14 @@ describe("WorkspaceCalendar", () => {
     expect(screen.getByLabelText("form.date")).toHaveValue("2026-12-03");
     pendingPathnameMock.mockReturnValue(leavingFor);
     fireEvent.click(screen.getByRole("button", { name: "form.create" }));
-    if (leavingFor) {
-      await waitFor(() => expect(refreshMock).toHaveBeenCalledTimes(1));
-      expect(urlUpdates).toHaveLength(0);
-    } else {
-      await waitFor(() => expect(urlUpdates).toHaveLength(1));
-      expect(urlUpdates[0]?.get("date")).toBe("2026-12-03");
-      expect(refreshMock).not.toHaveBeenCalled();
-    }
+    // The day already asked for when the refresh is.
+    let opened: (string | null)[] = [];
+    refreshMock.mockImplementationOnce(() => {
+      opened = urlUpdates.map((update) => update.get("date"));
+    });
+    await waitFor(() => expect(refreshMock).toHaveBeenCalledTimes(1));
+    expect(opened).toEqual(leavingFor ? [] : ["2026-12-03"]);
+    expect(urlUpdates).toHaveLength(opened.length);
     pendingPathnameMock.mockReturnValue(null);
   });
 

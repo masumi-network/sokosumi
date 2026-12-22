@@ -282,6 +282,52 @@ test("Back and Forward after a save onto another day show the saved event", asyn
   await watched.expectNoReload();
 });
 
+test("a save that lands after Back already opened its day refreshes there", async ({
+  signedInPage: page,
+}) => {
+  const [before, day] = pastDays();
+  const [nextWeek] = pastDays(0);
+  const open = async (date: string) => {
+    await push(page, `/calendar?view=week&date=${date}`);
+    await expect(page).toHaveURL(new RegExp(`date=${date}`));
+  };
+  const watched = await openCalendar(page, before);
+  await createMeeting(page, before);
+  await watched.expectNoReload();
+  await open(day);
+  await watched.expectNoReload();
+  await open(before);
+  await expect(meeting(page)).toHaveAttribute("aria-label", /Wednesday/);
+  await watched.expectNoReload();
+
+  const write = Promise.withResolvers<void>();
+  const held = Promise.withResolvers<void>();
+  await page.route("**/v1/workspaces/calendar/events/*", async (route) => {
+    if (route.request().method() === "PATCH") {
+      held.resolve();
+      await write.promise;
+    }
+    await route.continue();
+  });
+  const saved = editMeetingDay(page, day);
+  await held.promise;
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`date=${day}`));
+  await watched.expectNoReload();
+  watched.asked.length = 0;
+  write.resolve();
+  await saved;
+
+  // The refresh belongs to this save and does not wait for the next navigation.
+  await expect.poll(() => watched.asked).toEqual([day, day]);
+  await expect(meeting(page)).toHaveAttribute("aria-label", /Thursday/);
+  await watched.expectNoReload();
+  await open(nextWeek);
+  await expect(meeting(page)).toHaveCount(0);
+  await watched.expectNoReload();
+  expect(watched.asked).toEqual([day, day, nextWeek]);
+});
+
 test("a day picked while a refresh is running stays picked, without a reload", async ({
   signedInPage: page,
 }) => {

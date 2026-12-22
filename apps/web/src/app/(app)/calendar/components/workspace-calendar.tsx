@@ -100,7 +100,6 @@ import { useCalendarMobileAgendaDefault } from "@/hooks/effects/use-calendar-mob
 import { useEventListener } from "@/hooks/effects/use-event-listener";
 import { useLatestRef } from "@/hooks/effects/use-latest-ref";
 import { activeSearchField } from "@/hooks/effects/use-page-search-shortcut";
-import { useRefreshOnArrival } from "@/hooks/effects/use-refresh-on-arrival";
 import { useUrlTimezone } from "@/hooks/effects/use-url-timezone";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { CalendarRealtimeBridge } from "@/lib/ably/calendar-realtime-bridge";
@@ -267,7 +266,6 @@ function WorkspaceCalendarView({
   const t = useTranslations("App.Calendar");
   const format = useFormatter();
   const router = useRouter();
-  const refreshOnArrival = useRefreshOnArrival();
   const pendingPathname = useLatestRef(usePendingPathname());
   const isMobile = useIsMobile();
   const [state, setState] = useQueryStates(calendarParsers);
@@ -547,6 +545,7 @@ function WorkspaceCalendarView({
     });
   }
 
+  /** Resolves once the router has the navigation. */
   function go(next: Partial<typeof state>) {
     // A day inside the range already loaded needs no server round trip: only
     // the picked day (and the URL) changes, so the grid neither dims nor reloads.
@@ -559,7 +558,7 @@ function WorkspaceCalendarView({
             : sameLoadedRange(view, cursor, next.date)))) &&
       (next.view === undefined || next.view === view) &&
       Object.keys(next).every((key) => key === "date" || key === "view");
-    void setState(
+    return setState(
       next,
       sameRange
         ? { shallow: true }
@@ -1211,16 +1210,15 @@ function WorkspaceCalendarView({
         return;
       }
       setPanel(null);
-      // Another day is opened first and refreshed once it shows, so Back and
-      // Forward find no copy from before the save. A reader who left meanwhile
-      // keeps the page they went to.
+      // A reader who left meanwhile keeps the page they went to.
       const heading = pendingPathname.current ?? window.location.pathname;
-      if (values.date === cursor || heading !== pathname) {
-        router.refresh();
-      } else {
-        refreshOnArrival();
-        go({ date: values.date });
+      if (values.date !== cursor && heading === pathname) {
+        await go({ date: values.date });
       }
+      // Back and Forward show the router's copies however old they are, and
+      // only a refresh drops them. The router runs it after the navigation
+      // above, so it asks for the saved day.
+      router.refresh();
     } finally {
       setFormBusy(false);
     }
