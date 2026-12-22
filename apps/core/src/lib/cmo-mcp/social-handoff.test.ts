@@ -163,6 +163,8 @@ vi.mock("@/lib/db/prisma", () => {
           organization: { slug: "acme" },
         },
       }),
+      // A connect ends posting by hand; this Project never posted by hand.
+      updateMany: async () => ({ count: 0 }),
     },
     member: {
       findFirst: async () => ({ id: "member-1", role: "owner" }),
