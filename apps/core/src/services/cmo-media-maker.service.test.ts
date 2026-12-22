@@ -347,6 +347,23 @@ describe("videoHumanReview", () => {
     );
   });
 
+  it("keeps where a remade post stood when its new video is flagged", () => {
+    const review = videoHumanReview(
+      { reviewFindings: ["Frozen"] },
+      {
+        status: "regenerating",
+        reviewerName: "Alexa",
+        reviewedAt: now.toISOString(),
+        previousStatus: "NEEDS_APPROVAL",
+      },
+      now,
+    );
+    expect(review).toMatchObject({
+      status: "flagged",
+      previousStatus: "NEEDS_APPROVAL",
+    });
+  });
+
   it("clears an older hold once a video passed, and keeps any other review", () => {
     const held = videoHumanReview({ reviewFindings: ["Frozen"] }, null, now);
     expect(videoHumanReview({}, held, now)).toBeNull();

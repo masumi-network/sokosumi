@@ -5,12 +5,17 @@ import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 let pathname = "/";
+const railProps = vi.fn();
 vi.mock("next/navigation", () => ({
   usePathname: () => pathname,
   useRouter: () => ({ prefetch: vi.fn() }),
 }));
 vi.mock("@/app/components/sidebar/components/global-rail.client", () => ({
-  GlobalRail: () => null,
+  SidebarSheetClose: () => null,
+  GlobalRail: (props: object) => {
+    railProps(props);
+    return null;
+  },
 }));
 
 vi.mock("next/link", () => ({
@@ -139,4 +144,24 @@ it("keeps SidebarFooter flush with the fixed account row height", () => {
   const footer = container.querySelector('[data-slot="sidebar-footer"]');
   expect(footer).toHaveClass("p-0", "gap-0");
   expect(footer).not.toHaveClass("p-2", "gap-2");
+});
+
+it("hands the phone rail the reader's access", () => {
+  render(
+    <SidebarProvider defaultOpen>
+      <Sidebar
+        workspaceSwitcher={null}
+        chatList={null}
+        newsletterEnabled={false}
+        companyManage={false}
+        mailboxes={[{ id: "mb-1", displayName: "Support" }]}
+      />
+    </SidebarProvider>,
+  );
+  expect(railProps).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      mobile: true,
+      mailboxes: [{ id: "mb-1", displayName: "Support" }],
+    }),
+  );
 });

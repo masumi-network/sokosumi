@@ -259,8 +259,8 @@ it("keeps Chats out of the phone rail and provides an All chats destination", ()
   const drawer = screen.getByRole("dialog");
   expect(within(drawer).queryByRole("button", { name: "chats" })).toBeNull();
   const rail = within(drawer).getByRole("navigation");
-  // Work, Calendar, Records, Company, Marketing and the close control.
-  expect(within(rail).getAllByRole("button")).toHaveLength(6);
+  // Work, Calendar, Records, Company, Marketing.
+  expect(within(rail).getAllByRole("button")).toHaveLength(5);
   expect(
     within(drawer).getByRole("link", { name: "allChats" }),
   ).toHaveAttribute("href", "/chat/rooms");
@@ -422,3 +422,26 @@ it("keeps the workspace's last chat when an Elsewhere room of another workspace 
     "/chat/rooms/test",
   );
 });
+
+it.each([false, true])(
+  "gives Mailboxes a section only with a Mailbox to open: %s",
+  (open) => {
+    const mailboxes = open ? [{ id: "mb-1", displayName: "Support" }] : [];
+    render(<Fixture railProps={{ mailboxes }} />);
+
+    const rail = screen.getByRole("navigation");
+    const labels = within(rail)
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label"));
+    const calendar = labels.indexOf("groups.calendar");
+    expect(labels[calendar + 1]).toBe(
+      open ? "groups.mailboxes" : "groups.records",
+    );
+    if (open) {
+      fireEvent.click(
+        within(rail).getByRole("button", { name: "groups.mailboxes" }),
+      );
+      expect(pushMock).toHaveBeenLastCalledWith("/mailboxes");
+    }
+  },
+);

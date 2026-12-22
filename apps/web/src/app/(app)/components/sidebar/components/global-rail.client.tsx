@@ -77,7 +77,6 @@ export function GlobalRail({ mobile = false, ...props }: GlobalRailProps) {
 
 function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
   const t = useTranslations("App.Sidebar.Content.MenuItems");
-  const sidebar = useTranslations("App.Sidebar");
   const nav = useTranslations("App.Channels.MobileNav");
   const context = useSidebar();
   const { openMobile, setOpen } = context;
@@ -149,7 +148,12 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
       Icon: MessageCircle,
       label: nav("chats"),
     },
-    ...NAV_GROUPS.map(({ id, Icon }) => ({
+    // A section with nothing in it for this reader has no icon.
+    ...NAV_GROUPS.filter(({ id }) =>
+      visibleSidebarDestinations(access, true).some(
+        (destination) => destination.group === id,
+      ),
+    ).map(({ id, Icon }) => ({
       id,
       Icon,
       label: t(`groups.${id}`),
@@ -173,8 +177,10 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
           const isActive = id === section && (mobile ? openMobile : open);
           const isCurrent = id === currentSection;
           const unread = isClient && id === "chats" && showUnreadDot;
+          // Calendar and Mailboxes have no desktop rows: the icon opens the page.
+          const opensPage = id === "calendar" || id === "mailboxes";
           const isLink =
-            scope !== undefined && !mobile && !isCompact && id !== "calendar";
+            scope !== undefined && !mobile && !isCompact && !opensPage;
 
           function openPanel() {
             if (!mobile && isCompact && isActive) {
@@ -188,9 +194,11 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
 
           function handlePanelClick(event: MouseEvent<HTMLButtonElement>) {
             if (!openPanel()) return;
-            // Calendar is one page: the icon opens it, on the view last used.
-            if (id === "calendar" && !mobile) {
-              router.push(hrefFor(lastCalendarPath()));
+            if (opensPage && !mobile) {
+              // Calendar reopens on the view last used.
+              router.push(
+                hrefFor(id === "calendar" ? lastCalendarPath() : "/mailboxes"),
+              );
             }
             if (event.detail === 0) {
               requestAnimationFrame(() => {
@@ -266,19 +274,26 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
             </Button>
           );
         })}
-      {mobile ? (
-        <SheetClose asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="hover:bg-sidebar-hover hover:text-sidebar-accent-foreground size-11 shrink-0"
-            aria-label={sidebar("hide")}
-          >
-            <X aria-hidden />
-          </Button>
-        </SheetClose>
-      ) : null}
     </nav>
+  );
+}
+
+/** Closes the phone sheet. Beside the Workspace switcher: the rail has no room. */
+export function SidebarSheetClose() {
+  const t = useTranslations("App.Sidebar");
+  if (!useSidebar().isMobile) return null;
+
+  return (
+    <SheetClose asChild>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="hover:bg-sidebar-hover hover:text-sidebar-accent-foreground size-11 shrink-0"
+        aria-label={t("hide")}
+      >
+        <X aria-hidden />
+      </Button>
+    </SheetClose>
   );
 }
 
