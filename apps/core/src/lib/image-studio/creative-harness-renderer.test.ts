@@ -49,8 +49,10 @@ import {
   CreativeRendererUnavailable,
   CreativeRenderValidationError,
   embeddedInterFontRules,
+  embeddedSerifFontRule,
   loadFallbackFontRule,
   mobilePreviewPng,
+  SERIF_FONT_FAMILY,
   stitchContactSheet,
   tagCreativeAssetImages,
   validateCreativeHtml,
@@ -247,6 +249,13 @@ describe("creative-harness-renderer", () => {
       expect(css).toContain('font-family:"Inter"');
       expect(css).toContain("font-weight:400");
       expect(css).toContain("font-weight:700");
+      expect(css).toContain("data:font/ttf;base64,");
+    });
+
+    it("embeds the bundled serif for every weight from 400 to 900", async () => {
+      const css = await embeddedSerifFontRule();
+      expect(css).toContain(`font-family:"${SERIF_FONT_FAMILY}"`);
+      expect(css).toContain("font-weight:400 900");
       expect(css).toContain("data:font/ttf;base64,");
     });
   });

@@ -203,12 +203,13 @@ const SHORT_BRAND_PICTURES = 3;
  * it passed the style check 16 of 20 times at 1 credit, with every headline
  * spelled right. Updated 2026-12-09: replaced GPT Image 2.6 ($0.21) with
  * Seedream 5 Pro ($0.0675) strictly as fallback when Muse fails; Nano Banana
- * 2.1 is the last try.
+ * 2.1 is the last try. Updated 2026-12-22: Seedream is out, because it burns a
+ * visible "AI generated" mark into the picture; Nano Banana 2.1 takes its try.
  */
 export const REFERENCE_STYLE_MODELS = [
   "muse-image",
   "muse-image",
-  "seedream-5-pro",
+  "nano-banana-2-1",
   "nano-banana-2-1",
 ] as const;
 
@@ -219,9 +220,11 @@ export const REFERENCE_STYLE_MODELS = [
  * all three alternatives run on Meta Muse Image ($0.01/image each, dropping
  * mai-image-2-7), and Seedream 5 Pro ($0.0675/image) runs strictly as fallback
  * only when none of the three Muse alternatives pass (replacing gpt-image-2-6).
+ * Updated 2026-12-22: Nano Banana 2.1 makes the remake instead of Seedream,
+ * whose pictures carry a visible "AI generated" mark.
  */
 export const PICK_MODELS = ["muse-image", "muse-image", "muse-image"] as const;
-export const PICK_REMAKE_MODELS = ["seedream-5-pro"] as const;
+export const PICK_REMAKE_MODELS = ["nano-banana-2-1"] as const;
 
 /** The model of a picker alternative or remake, by its attempt label. */
 export function cmoPickModel(attempt: string, _aspectRatio?: string): string {

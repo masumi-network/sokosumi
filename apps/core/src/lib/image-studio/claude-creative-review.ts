@@ -5,7 +5,7 @@ import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
 export const CLAUDE_CREATIVE_REVIEW_MODEL = "anthropic/claude-sonnet-5";
 
 const JSON_CONTRACT =
-  'Answer with: pass, craftScore (1 to 10), summary (1 concise sentence) and findings, each with severity ("p0" or "warn"), category ("hierarchy", "repetition", "readability", "brand_fit", "visual_slop", "copy_visual_gap", "copy_clarity", "ugc_authenticity", "hook_strength" or "pacing"), detail (a specific 1-sentence observation) and fix (a concrete 1-sentence repair). Include at most 3 findings, prioritizing real p0 craft blockers.';
+  'Answer with: pass, craftScore (1 to 10), summary (1 concise sentence) and findings, each with severity ("p0" or "warn"), category ("hierarchy", "repetition", "readability", "brand_fit", "visual_slop", "ai_tell", "false_picture", "says_something", "clutter", "copy_visual_gap", "copy_clarity", "ugc_authenticity", "hook_strength" or "pacing"), detail (a specific 1-sentence observation) and fix (a concrete 1-sentence repair). Include at most 3 findings, prioritizing real p0 craft blockers.';
 
 // Structured output: free-text JSON broke on unescaped quotes in findings.
 const reviewOutputSchema = z.object({
@@ -97,18 +97,22 @@ async function runClaudeReview(
   };
 }
 
+/**
+ * The owner's question, not an ad juror's: the juror's rubric asked for golden
+ * hour, drone shots and metaphors, gave five invented scenes 8 of 10 and
+ * passed them (2026-12-22 image experiment).
+ */
 const STILL_CRITIQUE_RUBRIC = [
-  "You are a ruthless, world-class Advertising Creative Director (Wieden+Kennedy / Mother / modern editorial poster craft) reviewing a finished social visual before it ships to a real brand's audience.",
-  "Do NOT rubber-stamp 'clean but boring' work. Ask: would a real founder actually STOP scrolling on Instagram, X, or LinkedIn for this?",
-  "Evaluate the actual pixels (including the 375px phone preview) alongside the caption, brief, and recent pieces on this brand's feed:",
-  "1. repetition (p0): Does this repeat the same boxed flowchart, step list, OR sterile white-desk stationery flat-lay (words printed on paper strips, sticky notes, receipts, binder clips, pencils or mugs on a white table) already used in recentPieces? A feed full of text printed on white/pink paper props is BORING wallpaper and MUST fail as p0! Demand real-world environments, dramatic camera angles (low-angle, aerial/drone, golden hour, twilight, street/architectural), genuine human/Brand Cast lifestyle scenes, bold curated poster craft, or surprising real-world metaphors.",
-  "2. hierarchy (p0 if broken): Does the sharpest payoff / hook hit in under 1 second at phone width? Never bury the real benefit in tiny footnote text.",
-  "3. readability (p0 if unreadable): Is every word crisp at 375px mobile width? Fail p0 for ANY top-edge or side-edge cropped headline/letters (e.g. ascenders or tops of letters cut at the top/left/right border like 'Lead...' or 'The whole book...'), low-contrast text, overlapping elements, or garbled AI letters.",
-  "4. brand_fit (p0 if off-brand): Are the real logo and brand palette accent honored cleanly while still feeling vivid and alive? Fail p0 if any stray/duplicate small corner domain URL or brand wordmark (e.g. 'cmo.xyz' text beside the real logo) is drawn onto the image instead of/in addition to the official brand logo PNG, or if a meme/still omits the brand logo when one should be present.",
-  "5. visual_slop (p0 if generic/boring/clipart): Does it feel genuinely scroll-stopping and art-directed (cinematic location, dramatic lens/light, bold editorial poster design, authentic creator moment, or crisp real UI proof), or like sterile stationery wallpaper / generic AI clipart?",
-  "6. copy_visual_gap (warn/p0): Do image and caption complement each other rather than parrot the exact same sentence?",
-  "7. copy_clarity (p0 if confusing/cryptic/awkward): Read the feed caption and visual headline as a cold stranger scrolling their feed who has NEVER seen this product's dashboard, onboarding flow, or landing-page mockups. Does it make 100% immediate, concrete, natural sense on its own? Flag p0 if it references unexplained internal personas or names (like 'Alexa' without introducing who that is), unexplained internal UI mechanics ('a link I sign', 'a draft card'), weird landing-page disclaimers ('fictional homepage results'), robotic jargon, or awkward phrasing where a normal reader would ask 'wait, what does that mean?'",
-  "Flag p0 ONLY for real flaws worth fixing on the next render; if the piece is genuinely scroll-stopping, visually fresh, clear, and crisp (craftScore >= 8), set pass: true with empty or minor warn findings.",
+  "You own this small business. Your agency sends you this picture for the company's account, where customers, peers and people you want to hire will see it. Decide whether you would post it today, unchanged.",
+  "You have seen a lot of AI-made marketing and are allergic to it. Look at the pixels, including the 375px phone preview, then answer honestly. Most drafts are not postable. When your own material is attached, it is what your site and product really look like.",
+  "1. ai_tell (p0): anything that makes a customer think a machine made it: an invented photo scene, moody golden-hour or neon light, an anonymous model at a laptop, a drawn or rendered fake of your product, lettering inside a photo, glossy 3D objects, retro or vintage pastiche, a stock metaphor, a decorative glow or gradient.",
+  "2. false_picture (p0): it shows a product screen, a place, a person, equipment or a customer's work that is not really yours, and a customer could take it for real. It states a number, a name or a claim the verified facts do not hold.",
+  "3. brand_fit (p0 if a different company could have made it): typeface, weight, surface, colour and restraint match your own material. The real logo appears once, with no stray web address or wordmark drawn beside it.",
+  "4. readability (p0): every word that matters, including the words inside a product capture that carry the point, reads at phone width. Nothing is cropped through a letter, overlapped or misaligned. Uneven margins, a large dead area or a tiny hero is a p0.",
+  "5. says_something (p0 if not): in two seconds a stranger knows what you do or learns one specific thing. A slogan any company could use fails. The caption and the picture make the same point without repeating the same sentence, and a cold reader understands both without knowing your product.",
+  "6. repetition (p0): it repeats the layout, diagram or headline of a recent piece.",
+  "7. clutter (warn, p0 if busy): badges, pills, kickers, icons, rules or a second message that could be removed.",
+  "Plain is fine. Never ask for drama, metaphors, people, depth or more art direction: a clear picture of the real product with one good line is what you want. Score 9 to 10: you post it now and are proud. 8: you post it. 6 to 7: you ask for a change. 3 to 5: you wonder about the agency. 1 to 2 only for a broken picture: an empty frame, unreadable or cut-off words, garbled letters. Set pass true only from 8.",
 ].join("\n");
 
 const TEXT_PIECE_CRITIQUE_RUBRIC = [
@@ -158,6 +162,10 @@ export async function reviewStillOrCarouselWithClaude(input: {
   brandName: string;
   contentLanguage?: string | null;
   recentPieces?: readonly string[];
+  /** What the picture may state. */
+  verifiedFacts?: readonly string[];
+  /** A sheet of the brand's own captures and photos, to judge it against. */
+  brandMaterial?: Buffer;
   abortSignal?: AbortSignal;
 }): Promise<ClaudeCreativeReviewResult> {
   const req = sokoBotModelRequest({
@@ -178,6 +186,12 @@ export async function reviewStillOrCarouselWithClaude(input: {
         `Brief: ${input.brief}`,
         `Visual headline: ${input.headline}`,
         `Feed caption: ${input.caption}`,
+        input.verifiedFacts && input.verifiedFacts.length > 0
+          ? `Verified facts:\n${input.verifiedFacts
+              .slice(0, 14)
+              .map((fact) => `- ${fact.slice(0, 500)}`)
+              .join("\n")}`
+          : "",
         input.recentPieces && input.recentPieces.length > 0
           ? `Recent pieces already created in this feed (DO NOT repeat their layout/diagram/headline):\n${input.recentPieces.map((p) => `- ${p}`).join("\n")}`
           : "",
@@ -188,7 +202,18 @@ export async function reviewStillOrCarouselWithClaude(input: {
         .join("\n"),
     },
   ];
-  for (const item of input.previewPngs) {
+  const images = [
+    ...(input.brandMaterial
+      ? [
+          {
+            label: "Your own material: captures of your site and your photos",
+            png: input.brandMaterial,
+          },
+        ]
+      : []),
+    ...input.previewPngs,
+  ];
+  for (const item of images) {
     content.push(
       { type: "text", text: item.label },
       { type: "file", data: item.png, mediaType: "image/png" },

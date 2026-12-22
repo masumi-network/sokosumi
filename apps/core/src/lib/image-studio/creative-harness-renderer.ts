@@ -6,7 +6,10 @@ import sharp from "sharp";
 import { getEnv } from "@/config/env";
 import { recordCoreWarning } from "@/lib/evlog";
 import { CAPTION_FONT_FAMILY, captionFontsDir } from "@/lib/ffmpeg";
-import { ensureBundledFontconfig } from "@/lib/fontconfig";
+import {
+  ensureBundledFontconfig,
+  resolveBundledFontAsset,
+} from "@/lib/fontconfig";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { sandboxCredentials } from "@/lib/vercel-sandbox-credentials";
 import { interFont } from "@/services/cmo-feed-canvas";
@@ -213,10 +216,43 @@ export interface WithCreativeRendererOptions {
   jobId?: string;
   signal?: AbortSignal;
   timeoutMs?: number;
+  /** Embed `SERIF_FONT_FAMILY` too, for post pictures. */
+  serif?: boolean;
 }
 
 let cachedInterFontRule: Promise<string> | null = null;
 let cachedFallbackFontRule: Promise<string> | null = null;
+let cachedSerifFontRule: Promise<string> | null = null;
+
+/**
+ * The serif a brand with serif headings gets: Playfair Display (SIL Open Font
+ * License), variable from 400 to 900. Torre Vision and ProvenMetal set their
+ * headings in a serif, and Inter-only pictures read as someone else's.
+ */
+export const SERIF_FONT_FAMILY = "Playfair Display";
+
+/** Embeds the bundled serif as an offline data-URI font-face rule. */
+export async function embeddedSerifFontRule(): Promise<string> {
+  cachedSerifFontRule ??= (async () => {
+    const file = resolveBundledFontAsset("PlayfairDisplay.ttf");
+    if (!file) throw new Error("Missing bundled font PlayfairDisplay.ttf");
+    const font = await readFile(file);
+    return `@font-face{font-family:"${SERIF_FONT_FAMILY}";src:url(data:font/ttf;base64,${font.toString("base64")}) format("truetype");font-weight:400 900;font-style:normal}`;
+  })().catch((error: unknown) => {
+    cachedSerifFontRule = null;
+    recordCoreWarning(
+      { operation: "cmo_creative_renderer" },
+      {
+        message: "Could not load the bundled serif for creative renderer",
+        why: "Reading PlayfairDisplay.ttf from assets/fonts failed",
+        fix: "Rendering continues with Inter, Montserrat and installed system fonts.",
+      },
+      { failure: messageSafeErrorFields(error) },
+    );
+    return "";
+  });
+  return cachedSerifFontRule;
+}
 
 /** Embeds bundled Inter Regular (400) and Bold (700) as offline data-URI font-face rules. */
 export async function embeddedInterFontRules(): Promise<string> {
@@ -741,7 +777,7 @@ export async function withCreativeRenderer<T>(
 ): Promise<T> {
   const snapshotId = getEnv().CMO_CREATIVE_RENDER_SNAPSHOT_ID;
   if (!snapshotId) throw new CreativeRendererUnavailable();
-  const fallbackFontRule = await loadFallbackFontRule();
+  const fallbackFontRule = `${await loadFallbackFontRule()}${options.serif ? await embeddedSerifFontRule() : ""}`;
 
   const sandboxTimeoutMs = Math.min(
     MAX_SANDBOX_TIMEOUT_MS,
