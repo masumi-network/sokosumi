@@ -5165,6 +5165,10 @@ export function videoHumanReview(
       findings: outcome.reviewFindings
         .slice(0, 8)
         .map((finding) => finding.slice(0, 400)),
+      // Her approval still puts the post back where it stood before the remake.
+      ...(current?.previousStatus
+        ? { previousStatus: current.previousStatus }
+        : {}),
     };
   if (current?.status === "regenerating") {
     const { findings: _passed, ...asked } = current;

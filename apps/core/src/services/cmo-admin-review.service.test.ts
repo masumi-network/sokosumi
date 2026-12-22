@@ -86,10 +86,18 @@ describe("approveAdminCmoReviewPost", () => {
     expect(m.schedule).toHaveBeenCalledWith(m.cuso, "post-1");
   });
 
-  it("schedules a remake made before the status was kept", async () => {
+  it("hands a remake without a known status to the owner", async () => {
     m.post = remadeDraft();
     await approveAdminCmoReviewPost("post-1");
-    expect(m.schedule).toHaveBeenCalledWith(m.cuso, "post-1");
+    expect(updatedStatus()).toBe("NEEDS_APPROVAL");
+    expect(m.schedule).not.toHaveBeenCalled();
+  });
+
+  it("leaves a draft nobody held as it is", async () => {
+    m.post = { ...remadeDraft(), planning: { id: "entry-1" } };
+    await approveAdminCmoReviewPost("post-1");
+    expect(updatedStatus()).toBeUndefined();
+    expect(m.schedule).not.toHaveBeenCalled();
   });
 
   it("hands a remade post that waited for the owner back to him", async () => {

@@ -17,6 +17,7 @@ import {
 
 import {
   cmoPostMediaProblem,
+  heldForHumanReview,
   heldReviewFindings,
   postWritten,
   requireCompleteCmoPostMedia,
@@ -93,19 +94,24 @@ function statusBeforeRemake(post: {
 /**
  * Her approval puts a held draft back where it stood before the remake: the
  * owner's confirmation again, or its slot on the schedule. A draft from
- * before stays a draft.
+ * before stays a draft. Without a known status the owner confirms it: her
+ * approval never schedules what he had not cleared.
  */
 function restoreOnApproval(post: {
   status: SocialPostStatus;
   planning: unknown;
   marketingStrategyId: string | null;
 }): { status?: "NEEDS_APPROVAL"; reschedule: boolean } {
-  if (post.status !== "DRAFT" || !post.marketingStrategyId)
+  if (
+    post.status !== "DRAFT" ||
+    !post.marketingStrategyId ||
+    !heldForHumanReview(post.planning)
+  )
     return { reschedule: false };
   const before = previousStatusOf(post.planning);
-  if (before === "NEEDS_APPROVAL")
-    return { status: "NEEDS_APPROVAL", reschedule: false };
-  return { reschedule: before !== "DRAFT" };
+  if (before === "SCHEDULED") return { reschedule: true };
+  if (before === "DRAFT") return { reschedule: false };
+  return { status: "NEEDS_APPROVAL", reschedule: false };
 }
 
 function isSocialPostProvider(value: string): value is SocialPostProvider {
