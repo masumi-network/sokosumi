@@ -25,12 +25,12 @@ describe("cmo-v45", () => {
     expect(cmoV45.strongModel).toBe("openai/gpt-6.2-sol");
   });
 
-  it("checks post faults on cmo-v45 only", () => {
-    expect(cmoChecksPostFaults(cmoV45)).toBe(true);
-    for (const version of SOKO_BOT_PRODUCT_VERSIONS.filter(
-      (candidate) => candidate.id !== "cmo-v45",
-    ))
-      expect(cmoChecksPostFaults(version), version.id).toBe(false);
+  it("checks post faults on cmo-v45 and cmo-v46", () => {
+    expect(
+      SOKO_BOT_PRODUCT_VERSIONS.filter(cmoChecksPostFaults).map(
+        (version) => version.id,
+      ),
+    ).toEqual(["cmo-v45", "cmo-v46"]);
   });
 
   it("tells the owner what changed in CMO's words", () => {

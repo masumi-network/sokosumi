@@ -2576,7 +2576,7 @@ describe("social posts service", () => {
         scheduleSocialPost({ ...scope, scheduledAt: FUTURE }),
       ).rejects.toMatchObject({
         status: 409,
-        message: "Alexa is checking this video before it goes out.",
+        message: "Alexa is checking this post before it goes out.",
       });
       socialPostFindFirstMock.mockResolvedValueOnce({
         ...held,
@@ -2766,6 +2766,31 @@ describe("social posts service", () => {
         planning: { format: "video" },
       });
       expect(data.planning).not.toHaveProperty("slides");
+    });
+
+    it("keeps Alexa's hold when a remake without its picture yet is replanned", async () => {
+      const { planSocialPost } = await loadService();
+      const humanReview = {
+        status: "regenerating",
+        reviewerName: "Alexa",
+        reviewedAt: NOW.toISOString(),
+        requestedTarget: "visual",
+      };
+      const planning = { id: "entry", title: "Cover", format: "image" };
+      socialPostFindFirstMock.mockResolvedValue({
+        ...planned,
+        marketingStrategyId: "strategy",
+        planning: { ...planning, humanReview },
+        media: [],
+      });
+      await planSocialPost({
+        ...scope,
+        planning: { ...planning, title: "New cover" },
+        applyOpId: "change",
+      });
+      expect(
+        socialPostUpdateManyMock.mock.calls[0][0].data.planning,
+      ).toMatchObject({ title: "New cover", humanReview });
     });
 
     it.each([

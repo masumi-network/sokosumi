@@ -470,7 +470,7 @@ describe("social post publisher service", () => {
         }),
       ).rejects.toMatchObject({
         status: 409,
-        message: "Alexa is checking this video before it goes out.",
+        message: "Alexa is checking this post before it goes out.",
       });
       expect(publishXPostMock).not.toHaveBeenCalled();
     });
@@ -3239,6 +3239,39 @@ describe("social post publisher service", () => {
         });
       },
     );
+
+    it("puts a scheduled post Alexa sent back to a draft until she approves it", async () => {
+      socialPostFindFirstMock
+        .mockReset()
+        .mockResolvedValueOnce({
+          ...duePost,
+          marketingStrategyId: "strategy",
+          planning: {
+            humanReview: {
+              status: "regenerating",
+              reviewerName: "Alexa",
+              reviewedAt: NOW.toISOString(),
+              requestedTarget: "visual",
+            },
+          },
+        })
+        .mockResolvedValue(null);
+      const { publishDueSocialPosts } = await loadService();
+
+      expect(await publishDueSocialPosts(syncContext)).toMatchObject({
+        skipped: 1,
+        published: 0,
+      });
+      expect(publishXPostMock).not.toHaveBeenCalled();
+      expect(attemptCreateMock).not.toHaveBeenCalled();
+      expect(settleCall().data).toMatchObject({
+        status: "DRAFT",
+        scheduledByUserId: null,
+        leaseToken: null,
+        attemptCount: 0,
+      });
+      expect(settleCall().data.lastError).toBeUndefined();
+    });
 
     it("publishes a planned text-only X post without attachments", async () => {
       socialPostFindFirstMock

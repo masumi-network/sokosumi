@@ -1,9 +1,7 @@
 "use client";
 
-import type { ProjectSummary } from "@sokosumi/core-client";
 import { MessageSquare } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { ProjectAvatar } from "@/app/projects/components/project-avatar";
 import { AssigneeAvatar } from "@/app/tasks/components/assignee-avatar";
 import type {
   TaskAssigneeView,
@@ -19,31 +17,9 @@ import { cn } from "@/lib/utils";
 const MAX_CLUSTER_FACES = 3;
 
 interface TaskMetaDetailsProps {
-  project: TaskWithCoworker["project"];
   assignee: TaskWithCoworker["assignee"];
   participants: TaskWithCoworker["participants"];
   commentsCount: TaskWithCoworker["commentsCount"];
-}
-
-function TaskProjectMark({ project }: { project: ProjectSummary }) {
-  const label = project.name.trim() || "—";
-
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span className="inline-flex shrink-0" role="img" aria-label={label}>
-          <ProjectAvatar
-            name={project.name}
-            logo={project.logo}
-            className="size-5 rounded-lg"
-          />
-        </span>
-      </TooltipTrigger>
-      <TooltipContent side="top" sideOffset={6}>
-        {label}
-      </TooltipContent>
-    </Tooltip>
-  );
 }
 
 /**
@@ -115,7 +91,6 @@ export function TaskActorCluster({
 }
 
 export function TaskMetaDetails({
-  project,
   assignee,
   participants,
   commentsCount,
@@ -128,7 +103,6 @@ export function TaskMetaDetails({
           <span className="tabular-nums">{commentsCount}</span>
         </span>
       )}
-      {project ? <TaskProjectMark project={project} /> : null}
       <TaskActorCluster assignee={assignee} participants={participants} />
     </span>
   );

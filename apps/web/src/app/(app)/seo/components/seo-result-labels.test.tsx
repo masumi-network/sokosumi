@@ -38,7 +38,7 @@ it("names the severity of an issue in English and the plan's rating in the reade
     <NextIntlClientProvider locale="de" messages={german} timeZone="UTC">
       <SeoResultMessagesProvider messages={english.App.Seo}>
         <SeoSeverity severity="major" labelled />
-        <SeoPriority priority="high" labelled />
+        <SeoPriority priority="high" />
       </SeoResultMessagesProvider>
     </NextIntlClientProvider>,
   );

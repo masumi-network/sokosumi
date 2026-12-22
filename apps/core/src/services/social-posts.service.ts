@@ -45,6 +45,7 @@ import {
   cmoPostMediaProgress,
   cmoSlideLimitProblem,
   commercialJobIdOf,
+  heldHumanReview,
   placeholderText,
   planningMetaOf,
   postWritten,
@@ -3372,13 +3373,19 @@ export async function planSocialPost(
       (spoken && media.length > 0) ||
       cmoFormatInvalidatesMedia(stored, planning, post.provider, media);
     const { textAuthored: _ignoredAuthored, ...nextPlanning } = planning;
+    const held = heldHumanReview(post.planning);
     const planned = await writeWithRevision(
       input,
       input.revision,
       {
         planning: jsonInput({
           ...nextPlanning,
-          ...(clearMedia || incomplete ? { humanReview: null } : {}),
+          // A replan drops an old review, never the one holding it for Alexa.
+          ...(held
+            ? { humanReview: held }
+            : clearMedia || incomplete
+              ? { humanReview: null }
+              : {}),
           ...(written && !rewrite ? { textAuthored: true } : {}),
           applyOpId: input.applyOpId,
           applyCreateOpId: stored?.applyCreateOpId,
@@ -3522,7 +3529,7 @@ async function respeakCopies(
         ...(recorded ? { ...holdForProduction(copy.status), media: [] } : {}),
         planning: jsonInput({
           ...planning,
-          ...(recorded ? { humanReview: null } : {}),
+          ...(recorded ? { humanReview: heldHumanReview(copy.planning) } : {}),
           script: spoken.script,
           presenter: spoken.presenter,
           voice: spoken.voice,

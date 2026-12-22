@@ -543,29 +543,14 @@ export class CmoHarness {
           errorMessage?: string | null;
         };
       };
-      let waited: { data?: WaitData | null } | null = null;
-      try {
-        waited = await this.client.callTool<WaitData>("cuso_wait", waitArgs, {
+      const waited = await this.client
+        .callTool<WaitData>("cuso_wait", waitArgs, {
           onProgress: (event) => {
             callbacks.onProgress?.(event);
             if (event.message) callbacks.onStatus?.(event.message);
           },
-        });
-      } catch {
-        // Fallback when chat_reply wait is unavailable: wait on turn completion
-        waited = await this.client
-          .callTool<WaitData>(
-            "cuso_wait",
-            { projectId, target: "turn", timeoutSeconds: 20 },
-            {
-              onProgress: (event) => {
-                callbacks.onProgress?.(event);
-                if (event.message) callbacks.onStatus?.(event.message);
-              },
-            },
-          )
-          .catch(() => null);
-      }
+        })
+        .catch(() => null);
 
       if (waited?.data?.reply) {
         return {

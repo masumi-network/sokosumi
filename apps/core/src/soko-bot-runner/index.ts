@@ -65,6 +65,8 @@ import {
   writeWorkspaceFile,
 } from "./local-tools";
 import { runTurnLoop } from "./loop";
+import { videoRemake } from "./remake";
+import { enableRemakePreviews, readRemakeFile } from "./remake-preview";
 import type { TurnStallEvent } from "./stall-detector";
 import { superviseRunner } from "./supervise";
 import type { TurnPicture } from "./turn-picture";
@@ -101,6 +103,7 @@ interface TurnStart {
   trendRadar?: boolean;
   /** Opt-in CMO launch video storytelling flag; an older Core sends none. */
   launchVideoStorytelling?: boolean;
+  referenceShortVideos?: boolean;
   /** Opt-in CMO Marketing Council flag; an older Core sends none. */
   marketingCouncil?: boolean;
   /** E8 deterministic stall detector; an older Core sends none. */
@@ -123,6 +126,23 @@ interface TurnStart {
   partSystem?: string;
   /** Core vs deferred tool split when `version.deferredTools` is active. */
   deferredTools?: PreparedDeferredTools | null;
+}
+
+if (process.argv[2] === "remake") {
+  try {
+    process.stdout.write(
+      JSON.stringify(await videoRemake(process.argv.slice(3))) + "\n",
+    );
+  } catch (error) {
+    process.stderr.write(
+      (error instanceof Error ? error.message : "Video edit failed").slice(
+        0,
+        1000,
+      ) + "\n",
+    );
+    process.exitCode = 1;
+  }
+  process.exit();
 }
 
 // Its own process, outside any request: standalone events, on Core's drain.
@@ -366,6 +386,7 @@ function buildTools(
     trendRadar?: boolean;
     /** Opt-in CMO launch video storytelling flag (extends `read_writing_skill` enum). */
     launchVideoStorytelling?: boolean;
+    referenceShortVideos?: boolean;
     /** Opt-in CMO Marketing Council flag (extends skill reader schemas with `advisors`). */
     marketingCouncil?: boolean;
     /** Keep CoreRejected status/kind and emit typed tool errors (experiment E5). */
@@ -384,8 +405,15 @@ function buildTools(
     // The turn's tool endpoint, so a script can call the same tools; the
     // sandbox proxy adds the token, so the command never holds it.
     bash: (input: { command: string; timeoutSeconds?: number }) =>
-      runCommand(input, { SOKO_TOOLS_URL: `${base}/tools` }),
-    workspace_read: readWorkspaceFile,
+      runCommand(input, {
+        SOKO_TOOLS_URL: `${base}/tools`,
+        ...(options.referenceShortVideos && process.argv[1]
+          ? { CUSO_VIDEO: process.argv[1] }
+          : {}),
+      }),
+    workspace_read: options.referenceShortVideos
+      ? readRemakeFile
+      : readWorkspaceFile,
     workspace_write: writeWorkspaceFile,
     workspace_list: listWorkspace,
     workspace_search: searchWorkspace,
@@ -409,7 +437,7 @@ function buildTools(
     ? capabilities.filter((capability) => subagentAllowed.has(capability))
     : capabilities;
 
-  return buildTurnToolSet({
+  const built = buildTurnToolSet({
     capabilities: activeCapabilities,
     deferredTools: options.forSubagent ? null : (options.deferredTools ?? null),
     descriptions: options.descriptions,
@@ -461,6 +489,8 @@ function buildTools(
       }
     },
   });
+  if (options.referenceShortVideos) enableRemakePreviews(built.tools);
+  return built;
 }
 
 /**
@@ -656,6 +686,7 @@ async function main(): Promise<void> {
         weeklyMetricsAdaptation: start.weeklyMetricsAdaptation,
         trendRadar: start.trendRadar,
         launchVideoStorytelling: start.launchVideoStorytelling,
+        referenceShortVideos: start.referenceShortVideos,
         marketingCouncil: start.marketingCouncil,
         typedToolErrors: start.typedToolErrors,
         deferredTools: start.deferredTools,

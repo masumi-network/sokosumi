@@ -3722,7 +3722,12 @@ export class SokoBotControlPlane {
             this.classifier.classify(input.chat?.classifyMessage ?? message, {
               ...classifierContext,
               ...(version.profile === "cmo" && version.cmoRouting
-                ? { cmoRouting: true }
+                ? {
+                    cmoRouting:
+                      personAsked && version.referenceShortVideos
+                        ? "video"
+                        : true,
+                  }
                 : {}),
               previousReply:
                 previousTurn?.status === "COMPLETED"

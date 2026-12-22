@@ -56,13 +56,21 @@ const fxTweetSchema = z.object({
   }),
 });
 
-async function resolveXVideoUrl(link: XStatusLink): Promise<string> {
+function timeoutSignal(timeoutMs: number, signal?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
+async function resolveXVideoUrl(
+  link: XStatusLink,
+  signal?: AbortSignal,
+): Promise<string> {
   let body: unknown;
   try {
     const response = await ssrfSafeFetch(
       `https://api.fxtwitter.com/${link.user}/status/${link.statusId}`,
       {
-        signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
+        signal: timeoutSignal(LOOKUP_TIMEOUT_MS, signal),
         maxResponseBytes: LOOKUP_MAX_BYTES,
       },
     );
@@ -74,6 +82,7 @@ async function resolveXVideoUrl(link: XStatusLink): Promise<string> {
       );
     body = await response.json();
   } catch (error) {
+    signal?.throwIfAborted();
     if (error instanceof ReferenceVideoError) throw error;
     throw new ReferenceVideoError("Could not read the X post.", {
       cause: error,
@@ -85,18 +94,25 @@ async function resolveXVideoUrl(link: XStatusLink): Promise<string> {
   return video.url;
 }
 
-async function downloadMp4(url: string): Promise<Buffer> {
+async function downloadMp4(url: string, signal?: AbortSignal): Promise<Buffer> {
   try {
     const response = await ssrfSafeFetch(url, {
-      signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+      signal: timeoutSignal(DOWNLOAD_TIMEOUT_MS, signal),
       maxResponseBytes: MAX_REFERENCE_VIDEO_BYTES,
     });
     if (!response.ok)
       throw new ReferenceVideoError(
         `The video download failed (${response.status}).`,
       );
-    return Buffer.from(await response.arrayBuffer());
+    const bytes = Buffer.from(await response.arrayBuffer());
+    signal?.throwIfAborted();
+    if (!bytes.length || bytes.length > MAX_REFERENCE_VIDEO_BYTES)
+      throw new ReferenceVideoError(
+        "The reference must be an MP4 of at most 50 MB.",
+      );
+    return bytes;
   } catch (error) {
+    signal?.throwIfAborted();
     if (error instanceof ReferenceVideoError) throw error;
     throw new ReferenceVideoError(
       "The video download failed or is larger than 50 MB.",
@@ -108,8 +124,12 @@ async function downloadMp4(url: string): Promise<Buffer> {
 /** Downloads the MP4 behind a stored source link. */
 export async function downloadReferenceVideo(
   sourceUrl: string,
+  signal?: AbortSignal,
 ): Promise<Buffer> {
+  signal?.throwIfAborted();
   const link = parseXStatusLink(sourceUrl);
   if (!link) throw new ReferenceVideoError("Only X links for now.");
-  return downloadMp4(await resolveXVideoUrl(link));
+  const url = await resolveXVideoUrl(link, signal);
+  signal?.throwIfAborted();
+  return downloadMp4(url, signal);
 }

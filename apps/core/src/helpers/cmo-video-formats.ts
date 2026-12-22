@@ -190,9 +190,9 @@ export async function deleteCmoVideoFormat(id: string): Promise<void> {
 export async function runCmoVideoFormatAnalysis(id: string): Promise<void> {
   const row = await prisma.cmoVideoFormat.findUnique({
     where: { id },
-    select: { sourceUrl: true },
+    select: { sourceUrl: true, status: true },
   });
-  if (!row) return;
+  if (row?.status !== "ANALYZING") return;
   try {
     const mp4 = await downloadReferenceVideo(row.sourceUrl);
     const analysis = await analyzeReferenceVideo(mp4);
@@ -208,15 +208,15 @@ export async function runCmoVideoFormatAnalysis(id: string): Promise<void> {
         soundCard: analysis.soundCard,
       },
     });
-    if (count > 0)
-      await prisma.cmoVideoFormat.updateMany({
-        where: { id, title: "" },
-        data: {
-          title: titleFromSummary(
-            analysis.card.name.trim() || analysis.card.summary,
-          ),
-        },
-      });
+    if (count === 0) return;
+    await prisma.cmoVideoFormat.updateMany({
+      where: { id, title: "" },
+      data: {
+        title: titleFromSummary(
+          analysis.card.name.trim() || analysis.card.summary,
+        ),
+      },
+    });
   } catch (error) {
     emitCoreWarning(
       { cmoVideoFormatId: id },

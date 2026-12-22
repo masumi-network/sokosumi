@@ -36,7 +36,6 @@ import {
 import {
   availableWritingSkillIds,
   formatMarketingCouncilAdvisors,
-  getMarketingCouncilAdvisor,
 } from "./index.js";
 
 const ALL_VERSIONS = [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS];
@@ -60,7 +59,8 @@ describe("marketingCouncil opt-in flag, progressive-disclosure playbook, and 12 
         version.id === "cmo-v42" ||
         version.id === "cmo-v43" ||
         version.id === "cmo-v44" ||
-        version.id === "cmo-v45";
+        version.id === "cmo-v45" ||
+        version.id === "cmo-v46";
       expect(version.marketingCouncil, version.id).toBe(
         enabled ? true : undefined,
       );
@@ -279,9 +279,10 @@ describe("marketingCouncil opt-in flag, progressive-disclosure playbook, and 12 
     expect(MARKETING_COUNCIL_ADVISORS).toHaveLength(12);
     expect(new Set(MARKETING_COUNCIL_ADVISORS.map((a) => a.id)).size).toBe(12);
 
-    for (const id of MARKETING_COUNCIL_ADVISOR_IDS) {
-      const advisor = getMarketingCouncilAdvisor(id);
-      expect(advisor.id).toBe(id);
+    expect(MARKETING_COUNCIL_ADVISORS.map((a) => a.id)).toEqual([
+      ...MARKETING_COUNCIL_ADVISOR_IDS,
+    ]);
+    for (const advisor of MARKETING_COUNCIL_ADVISORS) {
       expect(advisor.content).toContain("## Core frameworks");
       expect(advisor.content).toContain("## Signature questions");
       expect(advisor.content).toContain("## Best for / blind spots");

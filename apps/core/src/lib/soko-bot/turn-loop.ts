@@ -544,6 +544,7 @@ export interface PreparedTurn {
   trendRadar?: boolean;
   /** Opt-in CMO launch video storytelling flag (extends `read_writing_skill` enum). */
   launchVideoStorytelling?: boolean;
+  referenceShortVideos?: boolean;
   /** Opt-in CMO Marketing Council flag (extends skill reader schemas with `advisors`). */
   marketingCouncil?: boolean;
   /** E8 deterministic stall detector in the runner loop; off when omitted. */
@@ -1054,6 +1055,9 @@ export async function prepareTurn(
       ? { weeklyMetricsAdaptation: true }
       : {}),
     ...(cmoUsesTrendRadar(version) ? { trendRadar: true } : {}),
+    ...(version.referenceShortVideos && authorized.turn.source === "CHAT"
+      ? { referenceShortVideos: true }
+      : {}),
     ...(cmoUsesLaunchVideoStorytelling(version)
       ? { launchVideoStorytelling: true }
       : {}),

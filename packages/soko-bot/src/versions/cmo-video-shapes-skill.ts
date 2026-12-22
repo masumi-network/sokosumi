@@ -52,3 +52,13 @@ ${TARGET_LINES}
 - Only on networks in the strategy, and only where the account is connected or the network is a planned side channel. Never two of the same name on one entry.
 - A short whose story only works upright (a website tour scrolled on a phone) stays vertical: do not add these to it.`,
 };
+
+export const CMO_VERTICAL_VIDEO_SKILL: SokoBotSkill = {
+  id: CMO_VIDEO_SHAPES_SKILL,
+  name: "One vertical video across networks",
+  description:
+    "Plan where one vertical 9:16 short or talking video goes with alsoOn.",
+  content: `# One vertical video across networks
+
+Use one vertical 9:16 edit on every destination, including X and LinkedIn. List other active channels in alsoOn on the same entry. Use the destination keys x, instagram_feed, facebook_feed, youtube_video and linkedin_wide for those placements. Keep existing destination keys when editing. Use save_strategy with part patch for a proposal or part pieces for an approved strategy. Preserve unrelated entries, channels and spending. Each destination gets its own caption and the same vertical file. Use only supported channels. Do not promise other crops or count the copies as new videos.`,
+};

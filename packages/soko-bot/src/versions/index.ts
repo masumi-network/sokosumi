@@ -95,6 +95,11 @@ import { cmoV42 } from "./cmo-v42.js";
 import { cmoV43 } from "./cmo-v43.js";
 import { cmoV44 } from "./cmo-v44.js";
 import { cmoV45 } from "./cmo-v45.js";
+import { cmoV46 } from "./cmo-v46.js";
+import {
+  CMO_VERTICAL_VIDEO_SKILL,
+  CMO_VIDEO_SHAPES_SKILL,
+} from "./cmo-video-shapes-skill.js";
 import { readsContextOnDemand } from "./context-on-demand-skills.js";
 import {
   BUILD_ON_RESULT_RULE,
@@ -259,9 +264,10 @@ export const SOKO_BOT_PRODUCT_VERSIONS: readonly SokoBotVersion[] = [
   cmoV43,
   cmoV44,
   cmoV45,
+  cmoV46,
   ...CMO_MODEL_TRIALS,
 ];
-/** The Cuso version a new hire starts on. */
+/** The Cuso version a new hire starts on; cmo-v46 waits for its rollout. */
 export const CMO_SOKO_BOT_VERSION_ID = cmoV45.id;
 /**
  * Every Cuso version. A Cuso stays on the version he was hired on until he is
@@ -313,12 +319,18 @@ export function getSokoBotSkillForVersion(
   id: string,
   version: Pick<
     SokoBotVersion,
-    "autoResultCards" | "messaging" | "profile" | "launchVideoStorytelling"
+    | "autoResultCards"
+    | "messaging"
+    | "profile"
+    | "launchVideoStorytelling"
+    | "referenceShortVideos"
   > &
     Partial<
       Pick<SokoBotVersion, "leanCloseoutAndGrounding" | "outcomeMeasurement">
     >,
 ): SokoBotSkill {
+  if (version.referenceShortVideos && id === CMO_VIDEO_SHAPES_SKILL)
+    return CMO_VERTICAL_VIDEO_SKILL;
   const skill = getSokoBotSkill(id);
   if (id === "cmo-measurement" && version.outcomeMeasurement)
     return outcomeMeasurement(skill);

@@ -1,13 +1,7 @@
 import { getTranslations } from "next-intl/server";
 
-interface CoworkerLoadErrorProps {
-  message?: string | null;
-}
-
-export async function CoworkerLoadError({ message }: CoworkerLoadErrorProps) {
+export async function CoworkerLoadError() {
   const t = await getTranslations("App.Admin.Coworkers");
 
-  return (
-    <p className="text-destructive text-sm">{message ?? t("loadFailed")}</p>
-  );
+  return <p className="text-destructive text-sm">{t("loadFailed")}</p>;
 }

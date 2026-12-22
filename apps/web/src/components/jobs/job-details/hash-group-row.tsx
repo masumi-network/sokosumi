@@ -8,7 +8,6 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import type { JobType, OnChainJobStatus } from "@/lib/types/core-dto";
-import { cn } from "@/lib/utils";
 
 import {
   JobInputVerificationBadge,
@@ -44,14 +43,9 @@ export type HashGroupProps =
 
 export type HashGroupRowProps = HashGroupProps & {
   label: string;
-  rowClassName?: string;
 };
 
-export function HashGroupRow({
-  label,
-  rowClassName = "",
-  ...props
-}: HashGroupRowProps) {
+export function HashGroupRow({ label, ...props }: HashGroupRowProps) {
   const {
     direction,
     externalHash,
@@ -85,12 +79,7 @@ export function HashGroupRow({
 
   if (areEqual) {
     return (
-      <div
-        className={cn(
-          `text-muted-foreground flex items-center gap-2 text-xs md:grid-cols-3`,
-          rowClassName,
-        )}
-      >
+      <div className="text-muted-foreground flex items-center gap-2 text-xs md:grid-cols-3">
         <span className="break-all">{label}</span>
         <div className="break-all">
           <div className="flex items-center">
@@ -105,9 +94,7 @@ export function HashGroupRow({
   return (
     <Accordion type="single" collapsible className="w-full">
       <AccordionItem value={`${direction}-hash`} className="w-full border-0">
-        <div
-          className={cn("flex min-h-9 w-full items-center gap-4", rowClassName)}
-        >
+        <div className="flex min-h-9 w-full items-center gap-4">
           <div className="min-w-0 flex-1">
             <AccordionTrigger className="items-center px-0 py-0">
               <span className="text-muted-foreground text-xs font-medium break-all">

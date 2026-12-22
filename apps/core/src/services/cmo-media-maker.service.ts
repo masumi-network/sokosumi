@@ -38,6 +38,7 @@ import { HTTPException } from "hono/http-exception";
 import { LIMITS } from "@/config/constants";
 import { getEnv } from "@/config/env";
 import {
+  alexaAskedForRemake,
   cmoMediaSlides,
   cmoMediaSource,
   cmoPieceAttachments,
@@ -2595,6 +2596,7 @@ interface MediaContext {
   picksPictures?: boolean;
   /** The Cuso's version checks posts for reviewer-found faults (cmo-v45). */
   checksPostFaults?: boolean;
+  referenceShortVideos?: boolean;
   /**
    * Full month pieces used to compute deterministic flagship harness selection
    * when `advanceCmoMedia` is invoked with a scoped `onlyForEntryIds` slice.
@@ -4250,7 +4252,9 @@ async function withoutOutdatedPictures(
           ...(planning &&
           typeof planning === "object" &&
           !Array.isArray(planning) &&
-          planning.humanReview
+          planning.humanReview &&
+          // Alexa's request outlives the picture: the remake still waits for her.
+          !alexaAskedForRemake(planning)
             ? { planning: jsonInput({ ...planning, humanReview: null }) }
             : {}),
           status: post.status === "NEEDS_APPROVAL" ? "NEEDS_APPROVAL" : "DRAFT",
@@ -4351,13 +4355,11 @@ export async function hasLiveCmoMediaJob(
 
 type StartMediaOutcome = "started" | "stop" | "stop_harness" | "skip";
 
-async function snapshotVideoCaptions(
-  context: MediaContext,
-  piece: CmoMediaPiece,
-): Promise<Record<string, string | null>> {
+/** The piece's post and every post sharing its video. */
+async function readPiecePosts(context: MediaContext, piece: CmoMediaPiece) {
   const parentId = piece.videoOf ?? piece.socialPostId ?? piece.id;
   const entryId = context.pieceEntryIds?.get(parentId);
-  const posts = await prisma.socialPost.findMany({
+  return await prisma.socialPost.findMany({
     where: {
       projectId: context.cuso.projectId,
       marketingStrategyId: context.versionId,
@@ -4371,6 +4373,13 @@ async function snapshotVideoCaptions(
     },
     select: { id: true, provider: true, text: true, planning: true },
   });
+}
+
+type PiecePost = Awaited<ReturnType<typeof readPiecePosts>>[number];
+
+function videoCaptions(
+  posts: readonly PiecePost[],
+): Record<string, string | null> {
   return Object.fromEntries(
     posts.map((post) => [
       post.id,
@@ -4438,6 +4447,11 @@ async function start(
     action.step,
     action.attempt,
   );
+  const piecePosts = await readPiecePosts(context, piece);
+  // Alexa sent one of its posts back: the platform pays for the remake.
+  const platformPaid = piecePosts.some((post) =>
+    alexaAskedForRemake(post.planning),
+  );
   const scope = {
     projectId: context.cuso.projectId,
     workspaceId: drive.workspaceId,
@@ -4445,6 +4459,7 @@ async function start(
     sessionId: null,
     idempotencyKey,
     forCmoMonth: true,
+    ...(platformPaid ? { platformPaid } : {}),
   };
   try {
     if (
@@ -4474,7 +4489,7 @@ async function start(
       const brandVideoFileIds = (input.brandVideos ?? []).map(
         (video) => video.fileId,
       );
-      const crossPostCaptions = await snapshotVideoCaptions(context, piece);
+      const crossPostCaptions = videoCaptions(piecePosts);
       const postId = piece.socialPostId ?? piece.id;
       const seedCaption = Object.hasOwn(crossPostCaptions, postId)
         ? crossPostCaptions[postId]
@@ -4494,12 +4509,37 @@ async function start(
           ?.map((entry) => entry.trim())
           .filter(Boolean)
           .join(", ") || null;
+      const talking = action.step === "talking";
+      const presenter =
+        context.referenceShortVideos &&
+        talking &&
+        (piece.presenter ||
+          piece.videoSettings?.defaultPresenter ||
+          (await hasConsentedCmoPresenter(scope.projectId)))
+          ? await talkingVoiceAndPresenter(context, drive, piece)
+          : null;
       await createShortVideoHarnessJob({
+        ...(context.referenceShortVideos
+          ? {
+              direction: {
+                talking,
+                presenter: presenter?.presenter,
+                voice:
+                  presenter?.voice ??
+                  (piece.voice || piece.videoSettings?.defaultVoice
+                    ? pieceVoice(piece)
+                    : undefined),
+                music: piece.videoSettings?.music ?? true,
+                broll: piece.videoSettings?.broll ?? true,
+              },
+            }
+          : {}),
         projectId: scope.projectId,
         workspaceId: scope.workspaceId,
         userId: scope.userId,
         idempotencyKey,
         forCmoMonth: true,
+        ...(platformPaid ? { platformPaid } : {}),
         ...(context.picksPictures
           ? {
               monthConcurrency:
@@ -4544,6 +4584,7 @@ async function start(
         userId: scope.userId,
         idempotencyKey,
         forCmoMonth: true,
+        ...(platformPaid ? { platformPaid } : {}),
         script: piece.script?.trim() ?? "",
         ...(await talkingVoiceAndPresenter(context, drive, piece)),
         languageCode: languageCode ?? "en",
@@ -4653,6 +4694,7 @@ async function start(
         userId: scope.userId,
         idempotencyKey,
         forCmoMonth: true,
+        ...(platformPaid ? { platformPaid } : {}),
         ...(context.picksPictures
           ? {
               monthConcurrency:
@@ -4874,7 +4916,9 @@ async function attach(
     if (!outcome) return false;
     video = { sourceJob: job, outcome };
   }
-  const shaped = await videoInNetworkShape(context.cuso.projectId, piece, job);
+  const shaped = context.referenceShortVideos
+    ? job
+    : await videoInNetworkShape(context.cuso.projectId, piece, job);
   if (!shaped) return false;
   return attachFile(context, drive, piece, shaped, style, onStage, video);
 }
@@ -5102,7 +5146,8 @@ async function coAuthoredUpdate(
 /**
  * A video no cut of which passed review waits for a person: Alexa's queue
  * shows the findings, and `schedule` leaves the post a draft until she
- * approves or regenerates it. A video that passed clears an older hold.
+ * approves or regenerates it. A video that passed clears Studio's older
+ * hold, but a remake Alexa asked for still waits for her.
  */
 export function videoHumanReview(
   outcome: Pick<PieceHarnessOutcome, "reviewFindings">,
@@ -5118,7 +5163,11 @@ export function videoHumanReview(
         .slice(0, 8)
         .map((finding) => finding.slice(0, 400)),
     };
-  return heldForHumanReview({ humanReview: current }) ? null : current;
+  if (current?.status === "regenerating") {
+    const { findings: _passed, ...asked } = current;
+    return asked;
+  }
+  return current?.status === "flagged" ? null : current;
 }
 
 /**

@@ -52,6 +52,25 @@ function SeoBatchTaskLink({
 }
 
 /**
+ * Core still waits for a late check: it keeps its status and the card says it takes long. A check whose Task waits
+ * for its owner says so instead: the owner moves it on. A failed check keeps its status: its open Task can still deliver.
+ */
+function useSeoBatchStatusLabel() {
+  const t = useTranslations("App.Seo.runs.batch");
+  const setup = useTranslations("App.Seo.setup");
+  return (check: SeoRunBatchCheck) =>
+    check.needsAttention
+      ? [
+          ...(check.status === "failed" ? [t("checkStatus.failed")] : []),
+          setup("checkAttentionBadge"),
+        ].join(" · ")
+      : [
+          t(`checkStatus.${check.status}`),
+          ...(check.late ? [setup("checkLate")] : []),
+        ].join(" · ");
+}
+
+/**
  * The checks one request started together: a row per full audit with its site, status, issues and report, then the
  * pages the free page check read.
  */
@@ -64,7 +83,6 @@ export function SeoRunBatchSummary({
 }) {
   const t = useTranslations("App.Seo.runs.batch");
   const runs = useTranslations("App.Seo.runs");
-  const setup = useTranslations("App.Seo.setup");
   const titleId = useId();
   const issuesOf = (check: SeoRunBatchCheck) =>
     check.issues !== null
@@ -72,18 +90,7 @@ export function SeoRunBatchSummary({
       : check.status === "requested" || check.status === "running"
         ? t("noResultYet")
         : t("noResult");
-  // Core still waits for a late check: it keeps its status and the card says it takes long. A check whose Task waits
-  // for its owner says so instead: the owner moves it on. A failed check keeps its status: its open Task can still deliver.
-  const statusOf = (check: SeoRunBatchCheck) =>
-    check.needsAttention
-      ? [
-          ...(check.status === "failed" ? [t("checkStatus.failed")] : []),
-          setup("checkAttentionBadge"),
-        ].join(" · ")
-      : [
-          t(`checkStatus.${check.status}`),
-          ...(check.late ? [setup("checkLate")] : []),
-        ].join(" · ");
+  const statusOf = useSeoBatchStatusLabel();
   const { audits, pageCheck } = batch;
   return (
     <section
@@ -188,19 +195,9 @@ export function SeoRunBatchAlertLine({
 }) {
   const t = useTranslations("App.Seo.runs.batch");
   const runs = useTranslations("App.Seo.runs");
-  const setup = useTranslations("App.Seo.setup");
   const titleId = useId();
   const { audits, pageCheck } = batch;
-  const statusOf = (check: SeoRunBatchCheck) =>
-    check.needsAttention
-      ? [
-          ...(check.status === "failed" ? [t("checkStatus.failed")] : []),
-          setup("checkAttentionBadge"),
-        ].join(" · ")
-      : [
-          t(`checkStatus.${check.status}`),
-          ...(check.late ? [setup("checkLate")] : []),
-        ].join(" · ");
+  const statusOf = useSeoBatchStatusLabel();
   const hasAttention = [...audits, ...(pageCheck ? [pageCheck] : [])].some(
     (check) => check.needsAttention || check.status === "failed",
   );

@@ -2,13 +2,6 @@
 
 A slide with a number should cost zero image credits. Core can set the type and draw the scale. Spend generation credits on the part that needs a camera or an illustrator.
 
-## Audit at 3656daa78b
-
-- The 100 post formats vary the writing across X, LinkedIn, Instagram and Facebook. They do little to vary the picture. The month writer chooses a purpose, a print and a medium. It discards the purpose after reference selection. Neighbour checks vary the print and medium, but a cached brand description can still ask for a flat illustration over a photographic brief.
-- The layout picker reduces the reference to a grey block map. This avoids copying vintage lettering and paper. The older path uses print traits. Both still ask a model to spell a headline, place a logo and sometimes reproduce product details. Data and comparisons qualify for infographic references. A six-word headline cannot reliably encode the labels, units and geometry of a chart. Unstyled carousels and quote cards also permit drawn words.
-- Each successful alternative goes through a vision check. A judge ranks multiple passes. Core can add the real logo to a plain corner, but cannot repair incorrect lettering with a logo. New styled stills no longer paste browser frames over artwork. The Studio headline mask selects an inpainting band, which still needs a model to letter it. The SVG rasterizer converts pixels without measuring text.
-- The pictures service lists Studio jobs and their verdicts. The picture-style service caches composition per reference and look per DESIGN.md. The meme composer already separates scene and type. Chat checks ownership, references and the most expensive retry before starting a job. Chat retains its explicit meme and style contracts. Changing those silently would invalidate job polling and credit estimates.
-
 ## Cost per delivered slide
 
 The [catalog overrides](../apps/core/src/lib/image-studio/catalog-overrides.ts) list Muse at $0.01 and Seedream 5 Pro at $0.0675. Studio [rounds each image up](../packages/utils/src/image-credits.ts) to whole credits. These are code-based estimates for successful, billed jobs.

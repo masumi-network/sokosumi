@@ -1048,7 +1048,6 @@ function MessageActionControls({
   onOpenThread,
   onQuote,
   onPin,
-  onCopy,
   onCopyLink,
   onSendToSelf,
   onReplyPrivately,
@@ -1059,11 +1058,9 @@ function MessageActionControls({
   showQuoteButton,
   showPinButton,
   isPinned,
-  showCopyButton,
   showCopyLinkButton,
   showEditButton,
   showDeleteButton,
-  collapseSecondary = false,
   onMoreOpenChange,
 }: {
   message: ChatRoomMessage;
@@ -1073,7 +1070,6 @@ function MessageActionControls({
   onOpenThread?: (message: ChatRoomMessage) => void;
   onQuote?: (message: ChatRoomMessage) => void;
   onPin?: (message: ChatRoomMessage) => void;
-  onCopy?: () => void;
   onCopyLink?: () => void;
   /** Absent when the message cannot be sent to the Self Direct. */
   onSendToSelf?: () => void;
@@ -1087,27 +1083,22 @@ function MessageActionControls({
   showQuoteButton: boolean;
   showPinButton: boolean;
   isPinned: boolean;
-  showCopyButton: boolean;
   showCopyLinkButton: boolean;
   showEditButton: boolean;
   showDeleteButton: boolean;
-  collapseSecondary?: boolean;
   onMoreOpenChange?: (open: boolean) => void;
 }) {
   const t = useTranslations("App.Channels");
   const showPin = Boolean(showPinButton && onPin);
   const showCopyLink = Boolean(showCopyLinkButton && onCopyLink);
-  const showCopy = Boolean(showCopyButton && onCopy);
   const showDelete = Boolean(showDeleteButton && onDelete);
   const showMore =
-    collapseSecondary &&
-    (showPin ||
-      showCopyLink ||
-      Boolean(onSendToSelf) ||
-      Boolean(onReplyPrivately) ||
-      Boolean(onSaveForLater) ||
-      showCopy ||
-      showDelete);
+    showPin ||
+    showCopyLink ||
+    Boolean(onSendToSelf) ||
+    Boolean(onReplyPrivately) ||
+    Boolean(onSaveForLater) ||
+    showDelete;
   const reactedEmojis = readerReactedEmojis(message);
 
   return (
@@ -1190,42 +1181,6 @@ function MessageActionControls({
           <Quote className="size-4" aria-hidden />
         </Button>
       ) : null}
-      {!collapseSecondary && showPin ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="size-10 rounded-full md:size-8"
-          title={isPinned ? t("PinnedMessages.unpin") : t("PinnedMessages.pin")}
-          aria-label={
-            isPinned ? t("PinnedMessages.unpin") : t("PinnedMessages.pin")
-          }
-          onClick={() => {
-            onPin?.(message);
-          }}
-        >
-          {isPinned ? (
-            <PinOff className="size-4" aria-hidden />
-          ) : (
-            <Pin className="size-4" aria-hidden />
-          )}
-        </Button>
-      ) : null}
-      {!collapseSecondary && showCopy ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="size-10 rounded-full md:size-8"
-          title={t("Copy.action")}
-          aria-label={t("Copy.action")}
-          onClick={() => {
-            onCopy?.();
-          }}
-        >
-          <Copy className="size-4" aria-hidden />
-        </Button>
-      ) : null}
       {showThreadButton && onOpenThread ? (
         <Button
           type="button"
@@ -1239,21 +1194,6 @@ function MessageActionControls({
           }}
         >
           <MessageCircle className="size-4" aria-hidden />
-        </Button>
-      ) : null}
-      {!collapseSecondary && showDelete ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="text-destructive hover:text-destructive size-10 rounded-full md:size-8"
-          title={t("Message.delete")}
-          aria-label={t("Message.delete")}
-          onClick={() => {
-            onDelete?.(message);
-          }}
-        >
-          <Trash2 className="size-4" aria-hidden />
         </Button>
       ) : null}
       {showMore ? (
@@ -1325,16 +1265,6 @@ function MessageActionControls({
                 {t("SavedMessages.save")}
               </DropdownMenuItem>
             ) : null}
-            {showCopy ? (
-              <DropdownMenuItem
-                onSelect={() => {
-                  onCopy?.();
-                }}
-              >
-                <Copy className="size-4" aria-hidden />
-                {t("Copy.action")}
-              </DropdownMenuItem>
-            ) : null}
             {showDelete ? (
               <DropdownMenuItem
                 variant="destructive"
@@ -1398,7 +1328,6 @@ function MessageActions({
   onOpenThread,
   onQuote,
   onPin,
-  onCopy,
   onCopyLink,
   onSendToSelf,
   onReplyPrivately,
@@ -1409,7 +1338,6 @@ function MessageActions({
   showQuoteButton,
   showPinButton,
   isPinned,
-  showCopyButton,
   showCopyLinkButton,
   showEditButton,
   showDeleteButton,
@@ -1420,7 +1348,6 @@ function MessageActions({
   onOpenThread?: (message: ChatRoomMessage) => void;
   onQuote?: (message: ChatRoomMessage) => void;
   onPin?: (message: ChatRoomMessage) => void;
-  onCopy?: () => void;
   onCopyLink?: () => void;
   /** Absent when the message cannot be sent to the Self Direct. */
   onSendToSelf?: () => void;
@@ -1434,7 +1361,6 @@ function MessageActions({
   showQuoteButton: boolean;
   showPinButton: boolean;
   isPinned: boolean;
-  showCopyButton: boolean;
   showCopyLinkButton: boolean;
   showEditButton: boolean;
   showDeleteButton: boolean;
@@ -1497,7 +1423,6 @@ function MessageActions({
         onOpenThread={onOpenThread}
         onQuote={onQuote}
         onPin={onPin}
-        onCopy={onCopy}
         onCopyLink={onCopyLink}
         onSendToSelf={onSendToSelf}
         onReplyPrivately={onReplyPrivately}
@@ -1508,11 +1433,9 @@ function MessageActions({
         showQuoteButton={showQuoteButton}
         showPinButton={showPinButton}
         isPinned={isPinned}
-        showCopyButton={showCopyButton}
         showCopyLinkButton={showCopyLinkButton}
         showEditButton={showEditButton}
         showDeleteButton={showDeleteButton}
-        collapseSecondary
         onMoreOpenChange={setMoreOpen}
       />
     </div>
@@ -3362,7 +3285,6 @@ export const ChatMessageRow = memo(function ChatMessageRow({
               onOpenThread={onOpenThread}
               onQuote={onQuote}
               onPin={onPin}
-              onCopy={handleCopy}
               onCopyLink={handleCopyLink}
               onSendToSelf={canSendToSelf ? handleSendToSelf : undefined}
               onReplyPrivately={
@@ -3379,7 +3301,6 @@ export const ChatMessageRow = memo(function ChatMessageRow({
               showQuoteButton={canQuote}
               showPinButton={canPin}
               isPinned={isPinned}
-              showCopyButton={false}
               showCopyLinkButton={canCopyLink}
               showEditButton={canEdit}
               showDeleteButton={canDelete}

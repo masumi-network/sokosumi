@@ -6,6 +6,7 @@ import { wordStarts } from "../soko-bot/voiceover";
 import {
   auditShortVideoAudioSync,
   buildOverlayHtml,
+  buildShortVideoAiMotionPrompt,
   buildShortVideoAssSubtitles,
   buildShortVideoMusicOnlyMuxArgs,
   buildShortVideoVoiceMusicMuxArgs,
@@ -16,6 +17,7 @@ import {
   presenterCutsInsidePhrases,
   type RenderShortVideoBeatsInput,
   renderShortVideoBeats,
+  shortVideoStudioScene,
   siteCardShotSize,
   solidBandHeight,
   speechEndSec,
@@ -55,6 +57,46 @@ describe("site capture card", () => {
       width: 600,
       height: 300,
     });
+  });
+});
+
+describe("short-video reference shots", () => {
+  const shot = {
+    frames: [Buffer.from("entry"), Buffer.from("middle"), Buffer.from("exit")],
+    clip: Buffer.from("silent extract"),
+    direction: "Low camera, slow push through morning light",
+  };
+
+  it.each(["nano-banana-2-1", "mai-image-2-7"] as const)(
+    "only uses the text direction on %s, even with legacy media",
+    (model) => {
+      const request = shortVideoStudioScene(
+        { kind: "studio_scene", durationSec: 3, scenePrompt: "Ceramic cup" },
+        shot,
+        [model],
+      );
+      expect(request.model).toBe(model);
+      expect(request).not.toHaveProperty("referenceImages");
+      expect(request.prompt).toContain(shot.direction);
+    },
+  );
+
+  it("caches by brief and text direction only", () => {
+    const first = buildShortVideoAiMotionPrompt("Zoom", null, shot);
+    expect(first).not.toHaveProperty("reference");
+    expect(first.motionPrompt).toContain(shot.direction);
+    expect(
+      buildShortVideoAiMotionPrompt(" zoom ", null, {
+        direction: shot.direction,
+      }),
+    ).toEqual({
+      ...first,
+      motionPrompt: first.motionPrompt.replace("Zoom", "zoom"),
+    });
+    expect(
+      buildShortVideoAiMotionPrompt("Zoom", null, { direction: "Pan" })
+        .promptCacheKey,
+    ).not.toBe(first.promptCacheKey);
   });
 });
 

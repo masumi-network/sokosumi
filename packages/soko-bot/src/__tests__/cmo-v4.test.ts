@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CUSO_DESCRIPTION_REWRITES, CUSO_IDENTITY } from "../cmo-texts.js";
+import { CUSO_IDENTITY, REWRITES } from "../cmo-texts.js";
 import {
   isSokoBotNewsletterCapability,
   type SokoBotCapability,
@@ -146,7 +146,7 @@ describe("cmo-v4", () => {
     const general = tools.map(
       (capability) => SOKO_BOT_TOOL_DESCRIPTIONS[capability] as string,
     );
-    for (const [pattern] of CUSO_DESCRIPTION_REWRITES)
+    for (const [pattern] of REWRITES)
       expect(
         general.some((text) => new RegExp(pattern.source).test(text)),
         String(pattern),
