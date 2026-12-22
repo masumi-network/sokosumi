@@ -154,11 +154,14 @@ it("hands the phone rail the reader's access", () => {
         chatList={null}
         newsletterEnabled={false}
         companyManage={false}
-        mailboxesEnabled
+        mailboxes={[{ id: "mb-1", displayName: "Support" }]}
       />
     </SidebarProvider>,
   );
   expect(railProps).toHaveBeenLastCalledWith(
-    expect.objectContaining({ mobile: true, mailboxesEnabled: true }),
+    expect.objectContaining({
+      mobile: true,
+      mailboxes: [{ id: "mb-1", displayName: "Support" }],
+    }),
   );
 });

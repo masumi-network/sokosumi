@@ -123,7 +123,7 @@ export default async function AuthenticatedAppFrame({
       return activeOrganizationId == null;
     });
   const newsletterEnabledRead = isNewsletterEnabled();
-  const mailboxesEnabledRead = mailboxService.hasOpenable();
+  const mailboxesRead = mailboxService.openable();
 
   // Workspace gate is the only access decision for product chrome — not
   // `onboardingCompleted`. Fail closed: not-ready or a failed workspaces read → gate
@@ -161,12 +161,11 @@ export default async function AuthenticatedAppFrame({
   const companyManage =
     activeWorkspace?.role === "owner" || activeWorkspace?.role === "admin";
   const omiBetaEnabled = isOmiBetaUserEmail(session.user.email);
-  const [hasAssignedSeat, newsletterEnabled, mailboxesEnabled] =
-    await Promise.all([
-      hasAssignedSeatRead,
-      newsletterEnabledRead,
-      mailboxesEnabledRead,
-    ]);
+  const [hasAssignedSeat, newsletterEnabled, mailboxes] = await Promise.all([
+    hasAssignedSeatRead,
+    newsletterEnabledRead,
+    mailboxesRead,
+  ]);
 
   const requestNetwork = await getRequestNetwork();
   const isPreprod = requestNetwork.network === PREPROD;
@@ -267,7 +266,7 @@ export default async function AuthenticatedAppFrame({
                               newsletterEnabled={newsletterEnabled}
                               companyManage={companyManage}
                               omiBetaEnabled={omiBetaEnabled}
-                              mailboxesEnabled={mailboxesEnabled}
+                              mailboxes={mailboxes}
                             />
                             <PrivateCachedAppSidebar
                               sessionUser={session.user}
@@ -275,7 +274,7 @@ export default async function AuthenticatedAppFrame({
                               newsletterEnabled={newsletterEnabled}
                               companyManage={companyManage}
                               omiBetaEnabled={omiBetaEnabled}
-                              mailboxesEnabled={mailboxesEnabled}
+                              mailboxes={mailboxes}
                             />
                             {/* Right after the sidebar: it follows the sidebar's
                           `data-state` as its peer. */}

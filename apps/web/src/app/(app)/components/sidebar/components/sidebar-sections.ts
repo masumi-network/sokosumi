@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import type { ComponentType, SVGProps } from "react";
 import { TASK_SCHEDULES_PATH } from "@/app/tasks/utils/task-schedule-view";
+import type { NavMailbox } from "@/lib/services/mailbox.service";
 import { SOKO_BOT_ROUTE, SOKO_BOTS_ROUTE } from "@/lib/soko-bot/constants";
 import { isPathActive } from "@/lib/utils/is-path-active";
 
@@ -61,8 +62,10 @@ export type NavGroup = (typeof NAV_GROUPS)[number]["id"];
 export type NavSubGroup = "create" | "publish" | "research";
 
 /** A page the nav leads to. Each one says which heading it sits under. */
-interface NavDestination extends MenuItemConfig {
+export interface NavDestination extends MenuItemConfig {
   group: NavGroup;
+  /** A name shown as it is, for a row that is data: a Mailbox. */
+  label?: string;
   /** Optional sub-group heading within the section (e.g. Marketing). */
   subGroup?: NavSubGroup;
   /** Render a divider above this row when preceded by another visible row. */
@@ -178,8 +181,8 @@ export const NAV_DESTINATIONS = [
     exact: true,
     mobileOnly: true,
   },
-  // Shared team Mailboxes (ADR 0098), a section of their own. Like Calendar,
-  // the rail icon opens the page, so the row is the phone sheet's only.
+  // Shared team Mailboxes (ADR 0098), a section of their own, opened by its
+  // rail icon. Its column lists `mailboxRows` instead of this entry.
   {
     key: "mailboxes",
     href: "/mailboxes",
@@ -342,7 +345,8 @@ export interface SidebarDestinationAccess {
   newsletterEnabled?: boolean;
   companyManage?: boolean;
   omiBetaEnabled?: boolean;
-  mailboxesEnabled?: boolean;
+  /** The Mailboxes the reader can open. */
+  mailboxes?: readonly NavMailbox[];
 }
 
 const destinations: readonly SidebarDestination[] = NAV_DESTINATIONS;
@@ -352,7 +356,7 @@ export function visibleSidebarDestinations(
     newsletterEnabled,
     companyManage,
     omiBetaEnabled,
-    mailboxesEnabled,
+    mailboxes,
   }: SidebarDestinationAccess,
   isMobile = false,
 ): SidebarDestination[] {
@@ -363,13 +367,27 @@ export function visibleSidebarDestinations(
       (newsletterEnabled || !destination.requiresNewsletter) &&
       (companyManage || !destination.requiresCompanyManage) &&
       (omiBetaEnabled || !destination.requiresOmiBeta) &&
-      (mailboxesEnabled || !destination.requiresMailboxes),
+      (mailboxes?.length || !destination.requiresMailboxes),
   );
+}
+
+/** The Mailboxes column: one row each, current on its thread pages too. */
+export function mailboxRows(
+  mailboxes: readonly NavMailbox[],
+): NavDestination[] {
+  return mailboxes.map(({ id, displayName }) => ({
+    key: id,
+    href: `/mailboxes/${id}`,
+    label: displayName,
+    labelKey: "mailboxes",
+    Icon: Mail,
+    group: "mailboxes",
+  }));
 }
 
 /** Whether the page belongs to this destination's row. */
 export function destinationIsActive(
-  { href, exact, query, defaultForHref, alsoActiveOn }: SidebarDestination,
+  { href, exact, query, defaultForHref, alsoActiveOn }: NavDestination,
   pathname: string,
   searchParams: Pick<URLSearchParams, "get">,
 ): boolean {
@@ -392,7 +410,7 @@ export function destinationIsActive(
 }
 
 export function destinationTarget(
-  { href, query, hash }: SidebarDestination,
+  { href, query, hash }: NavDestination,
   hrefFor: (href: string) => string,
 ): string {
   const scoped = hrefFor(href);

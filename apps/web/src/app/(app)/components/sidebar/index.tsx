@@ -9,6 +9,7 @@ import {
   SidebarFooter,
 } from "@/components/ui/sidebar";
 import { SIDEBAR_PROJECT_SCOPED_CLASS } from "@/components/ui/sidebar-classes";
+import type { NavMailbox } from "@/lib/services/mailbox.service";
 import type { CreditUsage } from "@/lib/types/credit";
 
 import type { CreditWalletScope } from "./components/account-summary-types";
@@ -89,7 +90,7 @@ interface SidebarProps {
   newsletterEnabled: boolean;
   companyManage: boolean;
   omiBetaEnabled?: boolean;
-  mailboxesEnabled?: boolean;
+  mailboxes?: NavMailbox[];
 }
 
 export default function Sidebar({
@@ -98,7 +99,7 @@ export default function Sidebar({
   newsletterEnabled,
   companyManage,
   omiBetaEnabled = false,
-  mailboxesEnabled = false,
+  mailboxes,
 }: SidebarProps) {
   return (
     <ShadcnSidebar
@@ -113,7 +114,7 @@ export default function Sidebar({
         newsletterEnabled={newsletterEnabled}
         companyManage={companyManage}
         omiBetaEnabled={omiBetaEnabled}
-        mailboxesEnabled={mailboxesEnabled}
+        mailboxes={mailboxes}
       />
       <SidebarContent className="min-h-0 w-full flex-1">
         {/* Grow with nav content (no min-h-0 shrink) so SidebarContent can scroll. */}
@@ -129,7 +130,7 @@ export default function Sidebar({
                 newsletterEnabled={newsletterEnabled}
                 companyManage={companyManage}
                 omiBetaEnabled={omiBetaEnabled}
-                mailboxesEnabled={mailboxesEnabled}
+                mailboxes={mailboxes}
               />
             </div>
           </SidebarContextPanel>

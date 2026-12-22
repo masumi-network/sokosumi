@@ -425,8 +425,9 @@ it("keeps the workspace's last chat when an Elsewhere room of another workspace 
 
 it.each([false, true])(
   "gives Mailboxes a section only with a Mailbox to open: %s",
-  (mailboxesEnabled) => {
-    render(<Fixture railProps={{ mailboxesEnabled }} />);
+  (open) => {
+    const mailboxes = open ? [{ id: "mb-1", displayName: "Support" }] : [];
+    render(<Fixture railProps={{ mailboxes }} />);
 
     const rail = screen.getByRole("navigation");
     const labels = within(rail)
@@ -434,9 +435,9 @@ it.each([false, true])(
       .map((button) => button.getAttribute("aria-label"));
     const calendar = labels.indexOf("groups.calendar");
     expect(labels[calendar + 1]).toBe(
-      mailboxesEnabled ? "groups.mailboxes" : "groups.records",
+      open ? "groups.mailboxes" : "groups.records",
     );
-    if (mailboxesEnabled) {
+    if (open) {
       fireEvent.click(
         within(rail).getByRole("button", { name: "groups.mailboxes" }),
       );
