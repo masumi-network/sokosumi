@@ -150,8 +150,11 @@ describe("ImageStudio assistant lazy boundary", () => {
     ({ ImageStudio } = await import("./image-studio"));
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     cleanup();
+    // A test can end while its StudioChat mock is still loading. Vitest stores that late result under
+    // the next test's mock too, so the next import skips its factory and succeeds.
+    await vi.dynamicImportSettled();
     vi.doUnmock("./studio-chat");
   });
 
