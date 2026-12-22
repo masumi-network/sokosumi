@@ -108,7 +108,13 @@ export default function Sidebar({
       <SidebarWorkspaceRow mobile actions={<SidebarSheetClose />}>
         {workspaceSwitcher}
       </SidebarWorkspaceRow>
-      <GlobalRail mobile />
+      <GlobalRail
+        mobile
+        newsletterEnabled={newsletterEnabled}
+        companyManage={companyManage}
+        omiBetaEnabled={omiBetaEnabled}
+        mailboxesEnabled={mailboxesEnabled}
+      />
       <SidebarContent className="min-h-0 w-full flex-1">
         {/* Grow with nav content (no min-h-0 shrink) so SidebarContent can scroll. */}
         <div className="flex w-full flex-col gap-0">
