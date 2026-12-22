@@ -1093,28 +1093,34 @@ const STRATEGY_FULL_OVERLAP_KEYS: ReadonlySet<string> = new Set([
 
 async function chatPublishing(
   {
-    strategy,
+    strategy: plan,
     posts,
     timeZone,
   }: NonNullable<CmoContextSources["publishingCalendar"]>,
   channels: CmoContextSources["channels"],
+  cuso: CmoContextSources["cuso"],
   level: import("@sokosumi/utils").CmoVolumeLevel,
   now: Date,
 ) {
-  if (strategy.monthWriter) {
+  if (plan.monthWriter) {
     const { cmoMonthCalendarWritten } = await import(
       "./cmo-month-calendar.service"
     );
-    if (!cmoMonthCalendarWritten(strategy.monthWriter, level)) return;
+    if (!cmoMonthCalendarWritten(plan.monthWriter, level)) return;
   }
-  const { cmoProductionQueue, cmoPublishingStatus } = await import(
-    "./cmo-production.service"
-  );
+  const {
+    cmoPostingByHand,
+    cmoProductionQueue,
+    cmoPublishingStatus,
+    withPostsByHand,
+  } = await import("./cmo-production.service");
   const connected = new Set(
     channels
       .filter((channel) => channel.status.toUpperCase() === "ACTIVE")
       .map((channel) => channel.provider.toLowerCase()),
   );
+  const byHand = await cmoPostingByHand(cuso, now);
+  const strategy = withPostsByHand(plan, byHand, connected);
   const { active, parked } = cmoProductionQueue(
     strategy,
     posts,
@@ -1128,6 +1134,13 @@ async function chatPublishing(
   const { draftId: _draftId, ...counts } = status;
   return {
     ...counts,
+    ...(cuso.postsByHandSince
+      ? {
+          postedByOwner: byHand
+            ? "The owner posts these himself, so you never send them. CMO makes them and emails him each morning; he ticks each one Posted. Connecting an account hands posting back to you."
+            : "The owner chose to post these himself, but he marked nothing posted in a week, so making new ones is paused until he taps Resume on Today.",
+        }
+      : {}),
     meaning:
       "Upcoming social posts on the approved strategy. Only scheduled posts on active channels can publish automatically while subscribed. Written posts wait for a connection and can be copied in Calendar. Paused posts are unwritten until connection. Approval is separate. Never promise publication from a date or a finished draft.",
   };
@@ -1168,6 +1181,7 @@ export async function organizeCmoContext(input: {
       ? await chatPublishing(
           sources.publishingCalendar,
           sources.channels,
+          sources.cuso,
           planLevel,
           now,
         )

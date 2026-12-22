@@ -717,6 +717,12 @@ export const cmoDraftSchema = z
       .describe(
         "The post waits for a human reviewer (Alexa): she sent it back to be remade, or no cut of its video passed review. It cannot be approved or posted until she approves it.",
       ),
+    askedIfPosted: z
+      .boolean()
+      .optional()
+      .describe(
+        "The owner posted by hand and connected an account before marking this post of today: it waits for him instead of going out, asking whether he already posted it. Approve sends it; decline keeps it off.",
+      ),
   })
   .openapi("CmoDraft");
 
@@ -745,6 +751,35 @@ export const cmoDraftApproveSchema = cmoDraftRevisionSchema
       ),
   })
   .openapi("CmoDraftApprove");
+
+export const cmoPostPostedSchema = z
+  .object({
+    posted: z
+      .boolean()
+      .describe(
+        "true: the owner put the post on its network himself. false: undo a mark the owner made.",
+      ),
+    url: z
+      .string()
+      .trim()
+      .max(2000)
+      .nullable()
+      .optional()
+      .describe(
+        "The post's own link on its network, so Results can find it. Refused when it points at another site.",
+      ),
+  })
+  .openapi("CmoPostPosted");
+
+export const cmoPostingModeSchema = z
+  .object({
+    mode: z
+      .enum(["cuso", "self"])
+      .describe(
+        "cuso: Cuso posts on connected accounts. self: the owner posts by hand; Core makes every post of the plan's networks for the next seven days and never sends them.",
+      ),
+  })
+  .openapi("CmoPostingModeChoice");
 
 export const cmoTikTokCreatorSchema = z
   .object({
@@ -1439,6 +1474,16 @@ export const cmoOverviewSchema = z
       .boolean()
       .describe(
         "TikTok may be connected to this Cuso's Project. Cuso plans no TikTok posts yet.",
+      ),
+    postingMode: z
+      .enum(["cuso", "self"])
+      .describe(
+        "self: the owner chose to post by hand; Core makes the posts and never sends them. Only his choice or a successful connect changes it; an expired sign-in never does. cuso: Cuso posts on the connected accounts.",
+      ),
+    postsByHandPaused: z
+      .boolean()
+      .describe(
+        "True while the owner posts by hand, his first week is over and he marked nothing posted in the last 7 days: Core makes no new posts until he resumes (PUT posting-mode self).",
       ),
     adProviders: z.array(z.string()),
     measurement: z

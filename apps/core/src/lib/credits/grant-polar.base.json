@@ -19660,7 +19660,7 @@
           ]
         },
         {
-          "sql": "SELECT \"shared\".\"project\".\"id\", \"shared\".\"project\".\"workspaceId\", \"shared\".\"project\".\"websiteUrl\", \"shared\".\"project\".\"cmoPendingAdBudget\", \"shared\".\"project\".\"cmoProductionPausedAt\", \"shared\".\"project\".\"name\", \"shared\".\"project\".\"logo\", \"shared\".\"project\".\"designMdUrl\", \"shared\".\"project\".\"sitePlatform\", \"shared\".\"project\".\"presenterFileId\", \"shared\".\"project\".\"presenterConsentAt\", \"shared\".\"project\".\"cmoVideoSettings\" FROM \"shared\".\"project\" WHERE \"shared\".\"project\".\"id\" IN ($1) OFFSET $2",
+          "sql": "SELECT \"shared\".\"project\".\"id\", \"shared\".\"project\".\"workspaceId\", \"shared\".\"project\".\"websiteUrl\", \"shared\".\"project\".\"cmoPendingAdBudget\", \"shared\".\"project\".\"cmoProductionPausedAt\", \"shared\".\"project\".\"cmoPostsByHandSince\", \"shared\".\"project\".\"name\", \"shared\".\"project\".\"logo\", \"shared\".\"project\".\"designMdUrl\", \"shared\".\"project\".\"sitePlatform\", \"shared\".\"project\".\"presenterFileId\", \"shared\".\"project\".\"presenterConsentAt\", \"shared\".\"project\".\"cmoVideoSettings\" FROM \"shared\".\"project\" WHERE \"shared\".\"project\".\"id\" IN ($1) OFFSET $2",
           "values": ["<upgrading yearly subscriber's Cuso's Project>", "0"]
         },
         {
@@ -20439,7 +20439,7 @@
           ]
         },
         {
-          "sql": "SELECT \"shared\".\"project\".\"id\", \"shared\".\"project\".\"workspaceId\", \"shared\".\"project\".\"websiteUrl\", \"shared\".\"project\".\"cmoPendingAdBudget\", \"shared\".\"project\".\"cmoProductionPausedAt\", \"shared\".\"project\".\"name\", \"shared\".\"project\".\"logo\", \"shared\".\"project\".\"designMdUrl\", \"shared\".\"project\".\"sitePlatform\", \"shared\".\"project\".\"presenterFileId\", \"shared\".\"project\".\"presenterConsentAt\", \"shared\".\"project\".\"cmoVideoSettings\" FROM \"shared\".\"project\" WHERE \"shared\".\"project\".\"id\" IN ($1) OFFSET $2",
+          "sql": "SELECT \"shared\".\"project\".\"id\", \"shared\".\"project\".\"workspaceId\", \"shared\".\"project\".\"websiteUrl\", \"shared\".\"project\".\"cmoPendingAdBudget\", \"shared\".\"project\".\"cmoProductionPausedAt\", \"shared\".\"project\".\"cmoPostsByHandSince\", \"shared\".\"project\".\"name\", \"shared\".\"project\".\"logo\", \"shared\".\"project\".\"designMdUrl\", \"shared\".\"project\".\"sitePlatform\", \"shared\".\"project\".\"presenterFileId\", \"shared\".\"project\".\"presenterConsentAt\", \"shared\".\"project\".\"cmoVideoSettings\" FROM \"shared\".\"project\" WHERE \"shared\".\"project\".\"id\" IN ($1) OFFSET $2",
           "values": ["<upgrading renewed subscriber's Cuso's Project>", "0"]
         },
         {

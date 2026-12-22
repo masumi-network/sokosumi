@@ -536,6 +536,11 @@ export const cmoCalendarEntrySchema = z.object({
    */
   notSent: z.string().trim().min(1).max(300).optional(),
   /**
+   * The owner posted it himself and ticked Posted. Set by Core; Cuso never
+   * sends it.
+   */
+  postedBy: z.literal("owner").optional(),
+  /**
    * What the piece's picture or video shows, for a format that has one. Core
    * makes it from this, attaches it and makes each carousel slide.
    */
@@ -767,6 +772,7 @@ export const socialPostPlanningSchema = cmoCalendarEntrySchema
     textAuthored: z.boolean().optional(),
     /** Human quality review state (Alexa-In-The-Loop). */
     humanReview: socialPostHumanReviewSchema.nullable().optional(),
+    postedBy: cmoCalendarEntrySchema.shape.postedBy,
   });
 export type SocialPostPlanning = z.infer<typeof socialPostPlanningSchema>;
 
