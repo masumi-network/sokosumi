@@ -180,6 +180,16 @@ export async function listConnectableInboxes(env: RegistrationEnv) {
     .toSorted((a, b) => a.address.localeCompare(b.address));
 }
 
+/** A connected inbox tells an operator nothing of its mail. */
+async function refuseMapped(inboxId: string, address: string) {
+  const taken = await prisma.mailbox.findFirst({
+    where: { OR: [{ resendInboxId: inboxId }, { address }] },
+    select: { id: true },
+  });
+  if (taken)
+    refuse(`The inbox or address is already mapped (Mailbox ${taken.id})`);
+}
+
 /**
  * Resend's own answer for the inbox, checked: address, that no Mailbox has it,
  * forwarding, agent settings and whether it already holds mail.
@@ -199,13 +209,7 @@ async function inspectInbox(
   if (!/^[\x21-\x7e]+$/.test(local))
     refuse("The inbox's address is not plain ASCII");
   if (isCusoAddress(address, env)) refuse("That is Cuso's address");
-  // Before anything below: a connected inbox tells an operator nothing of its mail.
-  const taken = await prisma.mailbox.findFirst({
-    where: { OR: [{ resendInboxId: input.inboxId }, { address }] },
-    select: { id: true },
-  });
-  if (taken)
-    refuse(`The inbox or address is already mapped (Mailbox ${taken.id})`);
+  await refuseMapped(input.inboxId, address);
   const isReserved = RESERVED_MAILBOX_LOCAL_PARTS.has(local);
   if (isReserved && !input.allowReserved?.trim())
     refuse(
@@ -232,6 +236,8 @@ async function inspectInbox(
   const threads = await throughWindow(() =>
     listInboxThreads({ inboxId: input.inboxId, limit: 1 }),
   );
+  // Again: it may have been connected while the calls above waited on Resend.
+  await refuseMapped(input.inboxId, address);
   const hasHistory = threads.data.length > 0;
   if (hasHistory && !input.historyAuthorized?.trim())
     refuse(
