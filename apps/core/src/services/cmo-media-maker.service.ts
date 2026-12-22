@@ -4550,6 +4550,9 @@ async function start(
         channel: piece.channel,
         ...(piece.angle ? { angle: piece.angle } : {}),
         ...(piece.trendFormat ? { trendFormat: piece.trendFormat } : {}),
+        ...(piece.mediaRegenNote?.trim()
+          ? { ownerDirection: piece.mediaRegenNote.trim() }
+          : {}),
         seedCaption,
         crossPostCaptions,
         seedScript: piece.script?.trim() || null,

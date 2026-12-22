@@ -278,7 +278,6 @@ it.skipIf(!url)("makes one short video", { timeout: 1_800_000 }, async () => {
     );
     const closing = pickShortVideoClosing({
       hasCharacter: Boolean(character),
-      hasPhonePage: Object.keys(site.assets).length > 0,
       recent: past.flatMap((video) => video.closing ?? []),
     });
     const ugcFormat = await resolveUgcFormatForPiece({

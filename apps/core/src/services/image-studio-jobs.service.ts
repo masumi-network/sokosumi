@@ -2596,6 +2596,8 @@ export interface CreateShortVideoHarnessJobInput
   brandVideoFileIds?: readonly string[];
   /** The brand site's pages closest to this video, for the director's capture_page. */
   sitePages?: readonly ShortVideoSitePage[];
+  /** The owner's reviewer's note for this remake. */
+  ownerDirection?: string | null;
   maxUsd?: number;
   harnessChain?: CreativeHarnessChainBudget;
 }
@@ -2902,9 +2904,6 @@ export async function createShortVideoHarnessJob(
               selected?.closing ??
               pickShortVideoClosing({
                 hasCharacter: Boolean(character),
-                hasPhonePage: Object.keys(assets).some((name) =>
-                  name.startsWith("mobile-site-"),
-                ),
                 recent: recentOutcomes.flatMap(
                   (outcome) => outcome.video?.closing ?? [],
                 ),
@@ -2943,6 +2942,7 @@ export async function createShortVideoHarnessJob(
               verifiedFacts: input.verifiedFacts,
               recentPieces: input.recentPieces,
               closing,
+              ownerDirection: input.ownerDirection ?? null,
               recentHooks: recentOutcomes.flatMap(
                 (outcome) => outcome.hookLine ?? [],
               ),

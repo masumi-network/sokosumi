@@ -11,6 +11,7 @@ import {
   buildShortVideoMusicOnlyMuxArgs,
   buildShortVideoVoiceMusicMuxArgs,
   buildSubtitlePhraseCues,
+  buildTypeCardHtml,
   cutPresenterBeatsAtPhrases,
   fitEndingToSpeech,
   pickShortVideoLogoAsset,
@@ -18,8 +19,8 @@ import {
   type RenderShortVideoBeatsInput,
   renderShortVideoBeats,
   shortVideoStudioScene,
+  siteCardSection,
   siteCardShotSize,
-  solidBandHeight,
   speechEndSec,
   timeShortVideoBeats,
 } from "./short-video-harness-renderer";
@@ -57,6 +58,104 @@ describe("site capture card", () => {
       width: 600,
       height: 300,
     });
+  });
+});
+
+/** A white phone page (1170 wide) with dark text lines at the given rows. */
+async function phonePage(height: number, lines: readonly [number, number][]) {
+  const rects = lines
+    .map(
+      ([top, bottom]) =>
+        `<rect x="100" y="${top}" width="900" height="${bottom - top}" fill="#111"/>`,
+    )
+    .join("");
+  return sharp(
+    Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="1170" height="${height}"><rect width="100%" height="100%" fill="#fff"/>${rects}</svg>`,
+    ),
+  )
+    .png()
+    .toBuffer();
+}
+
+describe("site capture sections", () => {
+  // Paragraphs of five 40px lines, 20px apart, with 200px between paragraphs.
+  const paragraphs = (count: number): [number, number][] =>
+    Array.from({ length: count }, (_, p) =>
+      Array.from(
+        { length: 5 },
+        (_, l) =>
+          [80 + p * 500 + l * 60, 120 + p * 500 + l * 60] as [number, number],
+      ),
+    ).flat();
+
+  it("shows a phone page section that starts and ends between paragraphs", async () => {
+    const capture = await phonePage(4000, paragraphs(7));
+    // A paragraph spans offsets 0 to 280 of each 500px period from y 80.
+    const between = (y: number) =>
+      y <= 80 || y >= 4000 || (y - 80) % 500 >= 280;
+    for (const scrollStartPct of [0, 0.5, 0.95]) {
+      const section = await siteCardSection({
+        capture,
+        beat: { kind: "site_capture", durationSec: 3, scrollStartPct },
+        hasLogo: true,
+      });
+      expect(section).not.toBeNull();
+      expect(section!.shot.width).toBe(840);
+      expect(section!.shot.height).toBeLessThanOrEqual(1010);
+      expect((await sharp(section!.png).metadata()).height).toBe(
+        section!.height,
+      );
+      expect(between(section!.top)).toBe(true);
+      expect(between(section!.top + section!.height)).toBe(true);
+    }
+  });
+
+  it("gives up on a page with no room between blocks", async () => {
+    const dense: [number, number][] = Array.from({ length: 120 }, (_, i) => [
+      i * 30,
+      i * 30 + 22,
+    ]);
+    expect(
+      await siteCardSection({
+        capture: await phonePage(3600, dense),
+        beat: { kind: "site_capture", durationSec: 3 },
+        hasLogo: false,
+      }),
+    ).toBeNull();
+  });
+
+  it("trims a desktop capture cut through its last line back to its last whole block", async () => {
+    const capture = await sharp(
+      await phonePage(600, [
+        [60, 100],
+        [120, 160],
+        [380, 420],
+        [440, 480],
+        [570, 600],
+      ]),
+    )
+      .resize({ width: 1440, height: 600, fit: "fill" })
+      .png()
+      .toBuffer();
+    const section = await siteCardSection({
+      capture,
+      beat: { kind: "site_capture", durationSec: 3 },
+      hasLogo: false,
+    });
+    expect(section!.height).toBeGreaterThan(480);
+    expect(section!.height).toBeLessThan(570);
+  });
+
+  it("sets the beat's words on a typographic card", () => {
+    const html = buildTypeCardHtml({
+      headline: "Presentation Mode",
+      accent: "#ff6a00",
+      logoAsset: "logo-light.png",
+    });
+    expect(html).toContain("Presentation Mode");
+    expect(html).toContain("asset:logo-light.png");
+    expect(html).not.toContain("asset:site-");
   });
 });
 
@@ -306,34 +405,6 @@ describe("short-video-harness-renderer logo selection", () => {
     expect(topHtml).not.toContain("bottom: 700px;");
   });
 
-  it("puts words on a phone page on a solid panel and keeps the subtitle panel", () => {
-    const onPage = buildOverlayHtml({
-      headline: "Open Studio at nmkr.io",
-      accent: "#11f250",
-      logoAsset: "logo-dark.png",
-      isFirstBeat: false,
-      captionPosition: "top",
-      onPhonePage: { subtitlePanel: true },
-    });
-    expect(onPage).toContain(
-      "background: color-mix(in srgb, #11f250 14%, #0b0d12);",
-    );
-    expect(onPage).toContain("#11f250 71%");
-    expect(onPage).not.toContain("rgba(7, 9, 13, 0.72) 0%");
-
-    const noSubtitles = buildOverlayHtml({
-      headline: "Open Studio at nmkr.io",
-      accent: "#11f250",
-      logoAsset: null,
-      isFirstBeat: false,
-      onPhonePage: { subtitlePanel: false },
-    });
-    expect(noSubtitles).toContain("background: transparent;");
-    expect(noSubtitles).not.toContain("#11f250 71%");
-    expect(onPage).toContain("top: 0; left: 0; width: 1080px;");
-    expect(onPage).not.toContain("border-radius: 28px");
-  });
-
   it("cuts away from a presenter before the next phrase starts", () => {
     const words = [
       { word: "Claims", start: 0.1, end: 0.6 },
@@ -550,46 +621,6 @@ describe("short-video-harness-renderer logo selection", () => {
     const cues = buildSubtitlePhraseCues({ words });
     expect(cues).toHaveLength(2);
     expect(cues[0]!.end).toBeLessThanOrEqual(cues[1]!.start);
-  });
-
-  it("measures how far a full-width opaque band reaches down an overlay", async () => {
-    const band = await sharp({
-      create: {
-        width: 1080,
-        height: 1920,
-        channels: 4,
-        background: { r: 0, g: 0, b: 0, alpha: 0 },
-      },
-    })
-      .composite([
-        {
-          input: {
-            create: {
-              width: 1080,
-              height: 430,
-              channels: 4,
-              background: { r: 20, g: 30, b: 20, alpha: 1 },
-            },
-          },
-          top: 0,
-          left: 0,
-        },
-      ])
-      .png()
-      .toBuffer();
-    expect(await solidBandHeight(band)).toBe(430);
-
-    const empty = await sharp({
-      create: {
-        width: 1080,
-        height: 1920,
-        channels: 4,
-        background: { r: 0, g: 0, b: 0, alpha: 0 },
-      },
-    })
-      .png()
-      .toBuffer();
-    expect(await solidBandHeight(empty)).toBe(0);
   });
 
   it("builds synced word-by-word ASS subtitles with accent highlight and skips excluded CTA ranges", () => {
