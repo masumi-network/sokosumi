@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const readRouteSessionMock = vi.fn();
 const redirectMock = vi.fn();
 const getWorkspaceAccessMock = vi.fn();
+const getMyWorkspacesMock = vi.fn();
 const getMyPendingOrganizationInvitationsMock = vi.fn();
 const getPendingOrganizationJoinTokenMock = vi.fn();
 const clearPendingOrganizationJoinTokenMock = vi.fn();
@@ -29,6 +30,7 @@ vi.mock("@/lib/auth/route-session", () => ({
 vi.mock("@/lib/services/user.service", () => ({
   userService: {
     getWorkspaceAccess: (...args: unknown[]) => getWorkspaceAccessMock(...args),
+    getMyWorkspaces: (...args: unknown[]) => getMyWorkspacesMock(...args),
   },
 }));
 vi.mock("@/lib/services/organization.service", () => ({
@@ -113,6 +115,10 @@ describe("WorkspaceGatePage", () => {
     getTranslationsMock.mockResolvedValue((key: string) => key);
     getMyPendingOrganizationInvitationsMock.mockResolvedValue([]);
     getPendingOrganizationJoinTokenMock.mockResolvedValue(null);
+    getMyWorkspacesMock.mockResolvedValue({
+      workspaces: [],
+      pendingInvitationCount: 0,
+    });
   });
 
   it("names the browser tab", async () => {
@@ -173,7 +179,27 @@ describe("WorkspaceGatePage", () => {
     expect(serialized).not.toContain("identityTitle");
     expect(serialized).toContain('"initialName":"Ada Lovelace"');
     expect(serialized).toContain('"workspaceReady":true');
+    expect(serialized).toContain('"resumeOrganizationId":null');
     expect(serialized).not.toContain("pendingInvitesTitle");
+  });
+
+  it("resumes the organization handoff for a ready session with no workspace in scope", async () => {
+    // A reload on the organization wizard's last step: the organization
+    // exists, but nothing activated it and there is no Personal workspace.
+    getWorkspaceAccessMock.mockResolvedValue({
+      gate: "ready",
+      hasPersonalWorkspace: false,
+      hasOrganizationMembership: true,
+    });
+    getMyWorkspacesMock.mockResolvedValue({
+      workspaces: [{ kind: "organization", organizationId: "org-1" }],
+      pendingInvitationCount: 0,
+    });
+
+    const { default: WorkspaceGatePage } = await import("./page");
+    const serialized = JSON.stringify(await WorkspaceGatePage(pageProps()));
+
+    expect(serialized).toContain('"resumeOrganizationId":"org-1"');
   });
 
   it("keeps the identity form in place when the new workspace becomes ready", async () => {
