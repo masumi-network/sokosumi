@@ -2877,7 +2877,7 @@ describe("advanceCmoMedia", () => {
     expect(models).toEqual([
       "muse-image",
       "muse-image",
-      "seedream-5-pro",
+      "nano-banana-2-1",
       "nano-banana-2-1",
     ]);
   });
@@ -4260,14 +4260,14 @@ describe("a cmo-v11 picture", () => {
     expect(cmoPickModel("p5", "4:5")).toBe("muse-image");
   });
 
-  it("makes all three alternatives on Muse and remakes strictly on Seedream 5 Pro fallback", () => {
+  it("makes all three alternatives on Muse and remakes on Nano Banana 2.1, never Seedream", () => {
     expect(["p1", "p2", "p3"].map((a) => cmoPickModel(a, "4:5"))).toEqual([
       "muse-image",
       "muse-image",
       "muse-image",
     ]);
     expect(cmoPickModel("p3", "16:9")).toBe("muse-image");
-    expect(cmoPickModel("r1", "16:9")).toBe("seedream-5-pro");
+    expect(cmoPickModel("r1", "16:9")).toBe("nano-banana-2-1");
   });
 
   it("borrows the layout as a block map, in the brand's look, with clean headline + brand slots only", () => {
@@ -4837,10 +4837,10 @@ describe("a cmo-v11 picture", () => {
 
       await advanceCmoMedia(context, [made]);
 
-      // All 3 failed -> starts r1 remake on Seedream 5 Pro fallback with failure feedback!
+      // All 3 failed: the r1 remake starts on Nano Banana 2.1 with the failure feedback.
       expect(createImageJob).toHaveBeenCalledTimes(1);
       expect(createImageJob.mock.calls[0]?.[0]).toMatchObject({
-        modelId: "seedream-5-pro",
+        modelId: "nano-banana-2-1",
         styleLayoutOnly: true,
         idempotencyKey: expect.stringMatching(/:r1$/),
       });

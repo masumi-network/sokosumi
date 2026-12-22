@@ -54,8 +54,10 @@ import {
   PHOTO_NEGATIVE_SUFFIX,
   PIECE_HARNESS_INSTRUCTIONS,
   PIECE_HARNESS_PRESCREEN_MODEL_ID,
+  photoModelFor,
   pieceHarnessOutcomeSchema,
   posterAuditProblem,
+  reletterPrompt,
   runPieceHarness,
   runTextPieceHarness,
   studioPosterPromptSuffix,
@@ -274,6 +276,11 @@ describe("cmo-piece-harness.service", () => {
       /NEVER place an unrelated website team\/founder photo \(asset:photo-\*\.png\) showing a real person's face/,
     );
     expect(PIECE_HARNESS_INSTRUCTIONS).toContain("render_studio_poster");
+    expect(PIECE_HARNESS_INSTRUCTIONS).toContain(
+      "set the headline in Playfair Display",
+    );
+    expect(PIECE_HARNESS_INSTRUCTIONS).not.toContain("Never name a serif font");
+    expect(PIECE_HARNESS_INSTRUCTIONS).not.toContain("seedream");
     expect(PIECE_HARNESS_INSTRUCTIONS).toMatch(
       /NEVER draw empty wireframe boxes, blank form lines or generic placeholder cards/,
     );
@@ -514,7 +521,7 @@ describe("cmo-piece-harness.service", () => {
       toolCall("generate_image", {
         filename: "founder.png",
         prompt: "A founder at a desk, soft window light",
-        aspectRatio: "4:5",
+        aspectRatio: "16:9",
         model: "muse-image",
       }),
       textAnswer({ ok: false, reason: "A code printout lies on the desk." }),
@@ -1095,8 +1102,8 @@ describe("cmo-piece-harness.service", () => {
         posterCall,
         textAnswer({
           ...CLEAN_POSTER,
-          text: "broken",
-          problem: "The headline is misspelled.",
+          frame: "broken",
+          problem: "A white letterbox bar runs along the bottom.",
         }),
         toolCall("inspect_visual", { render: "a.png" }),
         ...htmlOptionB,
@@ -1119,7 +1126,7 @@ describe("cmo-piece-harness.service", () => {
       });
 
       expect(steps[3]?.text).toContain(
-        "The Content Studio poster failed its audit: The text is broken: The headline is misspelled.",
+        "The Content Studio poster failed its audit: The frame is broken: A white letterbox bar runs along the bottom.",
       );
       expect(steps[7]?.text).toContain("Not final yet");
       expect(result.frames[0]?.png.equals(optionB)).toBe(true);
@@ -1230,7 +1237,107 @@ describe("cmo-piece-harness.service", () => {
         expect(models).toContain("recraft-v4-1-pro");
         expect(models).not.toContain("flux-3-1-image");
         expect(models).not.toContain("muse-image");
+        expect(models).not.toContain("seedream-5-pro");
       }
+    });
+
+    it("makes portrait Muse photos with MAI Image 2.7, which keeps the ratio", () => {
+      const available = ["muse-image", "mai-image-2-7"];
+      expect(photoModelFor("muse-image", "4:5", available)).toBe(
+        "mai-image-2-7",
+      );
+      expect(photoModelFor("muse-image", "1:1", available)).toBe(
+        "mai-image-2-7",
+      );
+      expect(photoModelFor("muse-image", "16:9", available)).toBe("muse-image");
+      expect(photoModelFor("muse-image", "4:5", ["muse-image"])).toBe(
+        "muse-image",
+      );
+      expect(photoModelFor("flux-3-1-image", "4:5", available)).toBe(
+        "flux-3-1-image",
+      );
+    });
+
+    it("re-letters a misspelled poster once on the same picture and keeps it when the words come out right", async () => {
+      const generateStudioImage = await studioHook();
+      script([
+        toolCall("draft_copy", COPY),
+        posterCall,
+        textAnswer({
+          ...CLEAN_POSTER,
+          text: "broken",
+          problem: "The headline reads 130,000 NFTS, no cdoe.",
+        }),
+        textAnswer(CLEAN_POSTER),
+        toolCall("inspect_visual", { render: "a.png" }),
+        toolCall("finalize_piece", {
+          render: "a.png",
+          rationale: "The scene carries the story",
+          review: "Headline spelled right",
+        }),
+      ]);
+
+      const result = await runPieceHarness({
+        ...base,
+        assets: { "logo-light.png": await lightLogo() },
+        renderer: renderer(),
+        generateStudioImage,
+      });
+
+      expect(generateStudioImage).toHaveBeenCalledTimes(2);
+      const relettered = generateStudioImage.mock.calls[1]?.[0];
+      expect(relettered).toMatchObject({
+        model: "nano-banana-2-1",
+        prompt: reletterPrompt(COPY.headline),
+        aspectRatio: "4:5",
+      });
+      expect(relettered.referenceImages).toMatchObject([
+        { purpose: "subject" },
+      ]);
+      expect(result.frames[0]?.html).toContain(
+        "Content Studio poster made with nano-banana-2-1",
+      );
+      expect(
+        result.manifest.warnings.filter((finding) => finding.severity === "p0"),
+      ).toEqual([]);
+    });
+
+    it("re-letters a poster at most once and keeps the audit finding when it still reads wrong", async () => {
+      const generateStudioImage = await studioHook();
+      const optionB = await makeFrame("#f4f4f4");
+      const render = vi
+        .fn()
+        .mockResolvedValue(rendered(optionB, COPY.headline));
+      const wrong = textAnswer({
+        ...CLEAN_POSTER,
+        text: "broken",
+        problem: "The headline is misspelled.",
+      });
+      const steps = script([
+        toolCall("draft_copy", COPY),
+        posterCall,
+        wrong,
+        wrong,
+        toolCall("inspect_visual", { render: "a.png" }),
+        ...htmlOptionB,
+        toolCall("finalize_piece", {
+          render: "b.png",
+          rationale: "Clean numeral",
+          review: "Grounded",
+        }),
+      ]);
+
+      const result = await runPieceHarness({
+        ...base,
+        renderer: renderer({ render }),
+        generateStudioImage,
+      });
+
+      expect(generateStudioImage).toHaveBeenCalledTimes(2);
+      expect(steps[4]?.text).toContain(
+        "The Content Studio poster failed its audit: The text is broken: The headline is misspelled.",
+      );
+      expect(result.frames[0]?.png.equals(optionB)).toBe(true);
     });
 
     it("generates a photograph on a Studio model when asked, and on Muse without FAL_KEY", async () => {
@@ -1240,12 +1347,12 @@ describe("cmo-piece-harness.service", () => {
         providerMetadata: { gateway: { cost: "0.03" } },
       });
       const frame = await makeFrame("#101010");
-      const answers = (model: string) => [
+      const answers = (model: string, aspectRatio = "4:5") => [
         toolCall("draft_copy", COPY),
         toolCall("generate_image", {
           filename: "scene.png",
           prompt: "A market stall at dusk",
-          aspectRatio: "4:5",
+          aspectRatio,
           model,
         }),
         textAnswer({ ok: true, reason: "Wordless." }),
@@ -1287,7 +1394,7 @@ describe("cmo-piece-harness.service", () => {
       ).toMatchObject({ settledUsd: 0.08 });
 
       envState.AI_GATEWAY_API_KEY = "gateway";
-      script(answers("muse-image"));
+      script(answers("muse-image", "16:9"));
       const viaMuse = await runPieceHarness({
         ...base,
         renderer: renderer({

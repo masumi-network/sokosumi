@@ -137,9 +137,29 @@ const GENERATE_IMAGE_MODELS = [
   "gpt-image-2-6-flare",
   "recraft-v4-1-pro",
   "nano-banana-2-1",
-  "seedream-5-pro",
   "flux-3-1-image",
 ] as const satisfies readonly (StudioHarnessModel | typeof MUSE_IMAGE)[];
+
+/** Seedream burns a visible "AI generated" mark into every picture. */
+const WATERMARKED_MODELS: readonly string[] = ["seedream-5-pro"];
+
+/** Gateway Muse returns 3:2 whatever ratio is asked, and the crop cut text. */
+const MUSE_PORTRAIT_STAND_IN = "mai-image-2-7";
+
+/** The model that makes a photo: portrait Muse goes to MAI Image 2.7. */
+export function photoModelFor<M extends string>(
+  model: M,
+  aspectRatio: string,
+  available: readonly string[],
+): M | typeof MUSE_PORTRAIT_STAND_IN {
+  const [width, height] = aspectRatio.split(":").map(Number);
+  const landscape = (width ?? 0) > (height ?? 0);
+  return model === MUSE_IMAGE &&
+    !landscape &&
+    available.includes(MUSE_PORTRAIT_STAND_IN)
+    ? MUSE_PORTRAIT_STAND_IN
+    : model;
+}
 
 /**
  * Appended to every photo prompt: the photograph carries no words, so what
@@ -157,6 +177,14 @@ export function studioPosterPromptSuffix(visibleText: string): string {
     "Never draw any logo, watermark, brand name, website URL, corner domain text or brand mark. Leave one calm open corner of natural light or shadow for the official brand logo PNG added afterwards.",
     "Frame one seamless full-bleed composition that continues natural sky, surface, shadow or optical bokeh to every edge.",
   ].join(" ");
+}
+
+/** Edits the words of a poster whose lettering came out wrong. */
+const RELETTER_MODEL = "nano-banana-2-1";
+
+/** Asks an editor to fix only the lettering of the attached poster. */
+export function reletterPrompt(visibleText: string): string {
+  return `Edit the attached poster. Keep the photograph, composition, light, colours and type style exactly as they are. Change only the lettering so it reads exactly "${visibleText}", spelled exactly as written, with no other words, letters or numbers, and with every letter whole and well inside the frame.`;
 }
 
 const PHOTO_PRESCREEN_SYSTEM =
@@ -179,11 +207,11 @@ export const PIECE_HARNESS_INSTRUCTIONS = [
   "Honor the brand's real visual identity from brand.colours, brand.darkSurface and brand.designDirection: for HTML graphic posters, diagrams, UI spotlights and carousels when darkSurface is false, lead on crisp light/white surfaces with the brand's true primary accent and ink rather than generic dark-mode cards. For photographic editorial posters, let full-bleed high-craft photography fill the entire frame and set bold, high-contrast brand display typography and the official logo cleanly over open sky, shadow or negative space.",
   "Study the Curated Style Reference Poster for lighting, framing, color, scale and typography. Describe those traits in the image prompt. With useStyleReference enabled, Gateway models receive style guidance in words. Choose nano-banana-2-1 for direct style pixel transfer. A referenceAsset requests a real subject edit and may require a different editor. Compare the model IDs returned by the tools. NEVER copy any words, brand names, logos or unrelated subjects from the reference.",
   "AVOID THE WHITE-DESK STATIONERY RUT: Do NOT default every still to words printed on white/pink paper strips, sticky notes, receipts, binder clips or pencils sitting on a white tabletop. Even for a light-mode brand, build vivid scroll-stopping visual worlds: dramatic outdoor/street/architectural locations, golden-hour or twilight atmosphere, aerial or low-angle photography, human/Brand Cast lifestyle scenes (pass referenceAsset='char-...' into render_studio_poster or generate_image when a Brand Cast pose is registered!), bold graphic poster compositions inherited from the Style Reference Poster, or surprising real-world metaphors.",
-  "Use Inter (400/700) and Montserrat (900), which are embedded. Body margin 0, border-box and Inter as the default font are already set. Never name a serif font.",
+  "Use Inter (400/700) and Montserrat (900), which are embedded. Playfair Display (400 to 900) is an embedded serif. When brand.fonts or brand.designDirection names a serif for headings, set the headline in Playfair Display; otherwise use no serif. Body margin 0, border-box and Inter as the default font are already set. Name no other font.",
   'Place a registered PNG with <img src="asset:filename.png">. Place the brand logo as an <img> so its contrast can be measured: asset:logo-light.png is the logo for dark backgrounds, asset:logo-dark.png the logo for light backgrounds. If neither clears 3 to 1 against what is behind it, set it on a clean pill.',
   "Use real captures (asset:site-*.png), brand photos (asset:photo-*.png), Brand Cast character poses (asset:char-*.png when registered for lifestyle/storytelling posts) and video stills (asset:video-poster-*.png) as proof when they fit. For photographic editorial posters, lifestyle scenes, storytelling campaigns or tactile physical metaphors (especially when no real asset:site-*.png applies or a Style Reference Poster is attached), choose freely between: (A) render_studio_poster when short words live physically inside the photographed scene (e.g. printed on binder tabs, cards, packaging or signage) or for an illustrated meme, OR (B) generate_image (preferring mai-image-2-7, flux-3-1-image or gpt-image-2-6-flare) for a rich full-bleed wordless photograph (or a registered asset:char-*.png lifestyle photo) with bold Montserrat 900 display typography and the official logo set crisply on top in render_html (guaranteed zero text artifacts). A generated photograph via generate_image never shows text, paper, code or a screen.",
   "When a Brand Assets sheet is attached, inspect it before you use any asset:site-*.png, asset:photo-*.png, asset:char-*.png or asset:video-poster-*.png, and use an asset only when what it really shows fits the post. Registered asset:char-*.png files are the brand's own approved Brand Cast creators and MAY be used freely on lifestyle, creator or relatable-hook posts; NEVER place an unrelated website team/founder photo (asset:photo-*.png) showing a real person's face unless the brief is explicitly about the real team or founder.",
-  "For a still or a meme, render_studio_poster (when it is offered) makes a finished Content Studio poster. Model guide: mai-image-2-7 (fast low-cost default for magazine editorial photography with bold integrated display typography), gpt-image-2-6-flare (crisp conceptual objects, editorial illustration and exact short lettering across 1:1, 4:5 and 16:9), recraft-v4-1-pro (2K bold graphic design and poster typography, best at native 1:1, 16:9 and 9:16; keep headlines stacked and inset from edges), flux-3-1-image (high-craft photorealistic 3-plane ads), ideogram-v3 (typography-first graphic posters), nano-banana-2-1 or gemini-pro or seedream-5-pro (high-craft editorial photography). Write prompts like a senior art director: name foreground, midground and architectural background planes, directional light, physical materials and mood, keep every display headline well inset with generous top and side breathing room so zero letters touch or clip against any frame edge, integrate the exact checked headline into open negative space of the continuous scene (never an opaque caption panel), and never write layout words like 'margin', 'band', 'strip' or 'border' in the image prompt. The official logo PNG is placed for you afterwards, so never ask the image model to draw any logo, brand name, website URL or corner domain text.",
+  "For a still or a meme, render_studio_poster (when it is offered) makes a finished Content Studio poster. Model guide: mai-image-2-7 (fast low-cost default for magazine editorial photography with bold integrated display typography), gpt-image-2-6-flare (crisp conceptual objects, editorial illustration and exact short lettering across 1:1, 4:5 and 16:9), recraft-v4-1-pro (2K bold graphic design and poster typography, best at native 1:1, 16:9 and 9:16; keep headlines stacked and inset from edges), flux-3-1-image (high-craft photorealistic 3-plane ads), ideogram-v3 (typography-first graphic posters), nano-banana-2-1 or gemini-pro (high-craft editorial photography). Write prompts like a senior art director: name foreground, midground and architectural background planes, directional light, physical materials and mood, keep every display headline well inset with generous top and side breathing room so zero letters touch or clip against any frame edge, integrate the exact checked headline into open negative space of the continuous scene (never an opaque caption panel), and never write layout words like 'margin', 'band', 'strip' or 'border' in the image prompt. The official logo PNG is placed for you afterwards, so never ask the image model to draw any logo, brand name, website URL or corner domain text.",
   "Use pure graphic render_html (without a photograph) ONLY when a product UI spotlight with asset:site-*.png, a verified metric data poster, an architecture or flow diagram, or a crisp split contrast genuinely serves the brief better than editorial photography. NEVER repeat the same boxed flowchart, step list or headline layout already listed in recentPieces. Never write stale 'join the waitlist' copy when live product or pricing facts stand in verifiedFacts.",
   "A brief may ask for a product capture, screenshot or photo that is not among your assets. Never render a placeholder, a layout proof or an empty space for it: show the same point as a scene or object instead.",
   "NEVER draw empty wireframe boxes, blank form lines or generic placeholder cards. Never draw crude inline SVG clipart or cartoon objects (clocks, lightbulbs, rockets, icons masquerading as illustrations) in render_html. When a post calls for a physical object, real-world scene or tactile metaphor (or has no real UI capture and no concrete diagram data), ALWAYS use editorial photography via render_studio_poster or generate_image + bold Chromium display typography.",
@@ -497,9 +525,11 @@ async function runWithRenderer(
   const studioModels = input.generateStudioImage
     ? STUDIO_HARNESS_MODELS
     : availableStudioHarnessModels();
-  const posterModels = input.generateStudioImage
-    ? STUDIO_HARNESS_MODELS
-    : availableStudioHarnessModels(posterAspectRatio);
+  const posterModels = (
+    input.generateStudioImage
+      ? STUDIO_HARNESS_MODELS
+      : availableStudioHarnessModels(posterAspectRatio)
+  ).filter((model) => !WATERMARKED_MODELS.includes(model));
   const photoModels = GENERATE_IMAGE_MODELS.filter((model) =>
     model === MUSE_IMAGE
       ? Boolean(aiGatewayApiKey("cmo"))
@@ -931,7 +961,10 @@ async function runWithRenderer(
         aspectRatio: z.enum(PHOTO_ASPECT_RATIOS),
         model: z
           .enum(photoModels.length ? photoModels : GENERATE_IMAGE_MODELS)
-          .default(defaultPhotoModel),
+          .default(defaultPhotoModel)
+          .describe(
+            "A portrait Muse request is made with MAI Image 2.7, because Muse returns 3:2.",
+          ),
         useStyleReference: z
           .boolean()
           .optional()
@@ -948,10 +981,11 @@ async function runWithRenderer(
         filename,
         prompt,
         aspectRatio,
-        model,
+        model: asked,
         useStyleReference,
         referenceAsset,
       }) => {
+        const model = photoModelFor(asked, aspectRatio, photoModels);
         if (!canGeneratePhoto()) {
           return fail("No further photograph may be generated for this piece.");
         }
@@ -1152,34 +1186,89 @@ async function runWithRenderer(
           );
           actualModel = image.model;
           const logos = placeLogo ? assets : {};
-          const { png, logoRect } = await compositeLogoOnStudioPoster({
-            posterPng: image.png,
-            width: input.width,
-            height: input.height,
-            logoLight: logos["logo-light.png"],
-            logoDark: logos["logo-dark.png"],
-            logoFallback: logos["logo.png"],
-          });
-          const verdict = await screenImage(
-            posterAuditSchema,
-            "cmo-piece-harness-studio-poster-audit",
-            STUDIO_POSTER_AUDIT_SYSTEM,
-            {
-              expectedText: visibleText,
-              caption: copy?.caption ?? "",
-              brief: brief.slice(0, 1_200),
-            },
-            await makeVisionPreview(png),
-          );
+          const finishPoster = async (posterPng: Buffer) => {
+            const placed = await compositeLogoOnStudioPoster({
+              posterPng,
+              width: input.width,
+              height: input.height,
+              logoLight: logos["logo-light.png"],
+              logoDark: logos["logo-dark.png"],
+              logoFallback: logos["logo.png"],
+            });
+            const verdict = await screenImage(
+              posterAuditSchema,
+              "cmo-piece-harness-studio-poster-audit",
+              STUDIO_POSTER_AUDIT_SYSTEM,
+              {
+                expectedText: visibleText,
+                caption: copy?.caption ?? "",
+                brief: brief.slice(0, 1_200),
+              },
+              await makeVisionPreview(placed.png),
+            );
+            return { ...placed, verdict };
+          };
+          let poster = await finishPoster(image.png);
+          // One re-letter when the words came out wrong: an edit of the same
+          // picture where an editor is configured, else one fresh poster.
+          if (
+            visibleText &&
+            poster.verdict?.text === "broken" &&
+            ledger.remainingUsd() >=
+              studioHoldUsdFor(RELETTER_MODEL, canSendStudioRefs) +
+                PRESCREEN_HOLD_USD +
+                STUDIO_POSTER_FINISH_RESERVE_USD
+          ) {
+            const relettered = await generateBudgetedStudioImage(
+              ledger,
+              currentStep,
+              studioImage,
+              canSendStudioRefs
+                ? {
+                    model: RELETTER_MODEL,
+                    prompt: reletterPrompt(visibleText),
+                    aspectRatio: posterAspectRatio,
+                    referenceImages: [
+                      { bytes: image.png, purpose: "subject" as const },
+                    ],
+                    abortSignal,
+                    timeoutMs: PHOTO_TIMEOUT_MS,
+                  }
+                : {
+                    model,
+                    prompt: fullPrompt,
+                    aspectRatio: posterAspectRatio,
+                    referenceImages:
+                      refImages.length > 0 ? refImages : undefined,
+                    abortSignal,
+                    timeoutMs: PHOTO_TIMEOUT_MS,
+                  },
+            ).catch((error: unknown) => {
+              if (error instanceof CreativeHarnessBudgetError) throw error;
+              return null;
+            });
+            const second = relettered
+              ? await finishPoster(relettered.png)
+              : null;
+            if (
+              relettered &&
+              second?.verdict &&
+              posterAuditProblem(second.verdict) === null
+            ) {
+              poster = second;
+              actualModel = relettered.model;
+            }
+          }
+          const { png, logoRect, verdict } = poster;
           const problem = verdict && posterAuditProblem(verdict);
           const refused = !verdict
             ? "The Content Studio poster could not be audited, so it cannot be final."
             : problem
               ? `The Content Studio poster failed its audit: ${problem}`
               : null;
-          const result = await addRender(name, archetype, image.model, review, [
+          const result = await addRender(name, archetype, actualModel, review, [
             {
-              html: `<!-- Content Studio poster made with ${image.model}: no HTML source. -->`,
+              html: `<!-- Content Studio poster made with ${actualModel}: no HTML source. -->`,
               png,
               hash: createHash("sha256").update(png).digest("hex"),
               metrics: {
@@ -1374,6 +1463,8 @@ async function runWithRenderer(
               brandName: input.brand?.businessName ?? "Brand",
               contentLanguage: input.brand?.contentLanguage,
               recentPieces: input.recentPieces,
+              verifiedFacts: input.verifiedFacts,
+              ...(brandAssetSheet ? { brandMaterial: brandAssetSheet } : {}),
               abortSignal,
             });
             ledger.settle(
@@ -2152,7 +2243,7 @@ export async function runPieceHarness(
   }
   return await withCreativeRenderer(
     (renderer) => runWithRenderer(input, renderer, abortSignal),
-    { jobId: input.jobId, signal: abortSignal, timeoutMs },
+    { jobId: input.jobId, signal: abortSignal, timeoutMs, serif: true },
   );
 }
 
