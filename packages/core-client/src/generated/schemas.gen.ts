@@ -82503,6 +82503,31 @@ export const CmoOverviewSchema = {
             },
             description: 'Posts approved by a human reviewer (Alexa-In-The-Loop), keyed by post or calendar entry id.'
         },
+        humanReviewRequests: {
+            type: 'object',
+            additionalProperties: {
+                type: 'object',
+                properties: {
+                    reviewerName: {
+                        type: 'string'
+                    },
+                    target: {
+                        type: 'string',
+                        enum: [
+                            'copy',
+                            'visual',
+                            'both'
+                        ],
+                        description: 'What the reviewer asked to be made again: the words, the picture or video, or both.'
+                    }
+                },
+                required: [
+                    'reviewerName',
+                    'target'
+                ]
+            },
+            description: 'Posts a human reviewer (Alexa-In-The-Loop) sent back to be made again and has not approved since, keyed by post or calendar entry id.'
+        },
         strategyVersion: {
             anyOf: [
                 {
@@ -86741,6 +86766,31 @@ export const CmoCalendarSchema = {
                 ]
             },
             description: 'Posts approved by a human reviewer (Alexa-In-The-Loop), keyed by post or calendar entry id.'
+        },
+        humanReviewRequests: {
+            type: 'object',
+            additionalProperties: {
+                type: 'object',
+                properties: {
+                    reviewerName: {
+                        type: 'string'
+                    },
+                    target: {
+                        type: 'string',
+                        enum: [
+                            'copy',
+                            'visual',
+                            'both'
+                        ],
+                        description: 'What the reviewer asked to be made again: the words, the picture or video, or both.'
+                    }
+                },
+                required: [
+                    'reviewerName',
+                    'target'
+                ]
+            },
+            description: 'Posts a human reviewer (Alexa-In-The-Loop) sent back to be made again and has not approved since, keyed by post or calendar entry id.'
         },
         production: {
             $ref: '#/components/schemas/CmoProduction'

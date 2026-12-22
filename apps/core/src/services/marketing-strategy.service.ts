@@ -2317,6 +2317,13 @@ export interface MarketingStrategyPost {
     /** The reviewer changed the post's words before approving. */
     edited?: true;
   };
+  /** The reviewer sent the post back to be made again, and what she asked for. */
+  humanReviewRequest?: CmoHumanReviewRequest;
+}
+
+export interface CmoHumanReviewRequest {
+  reviewerName: string;
+  target: "copy" | "visual" | "both";
 }
 
 const CALENDAR_STATUS: Record<SocialPostStatus, CmoCalendarEntry["status"]> = {
@@ -2477,6 +2484,13 @@ export async function listMarketingStrategyPosts(
             ...(planning.humanReview.edited ? { edited: true as const } : {}),
           }
         : undefined;
+    const humanReviewRequest: CmoHumanReviewRequest | undefined =
+      planning?.humanReview?.status === "regenerating"
+        ? {
+            reviewerName: planning.humanReview.reviewerName,
+            target: planning.humanReview.requestedTarget ?? "both",
+          }
+        : undefined;
     return {
       entry: {
         ...planning,
@@ -2526,6 +2540,7 @@ export async function listMarketingStrategyPosts(
       revision: post.revision,
       status: post.status,
       ...(humanApproval ? { humanApproval } : {}),
+      ...(humanReviewRequest ? { humanReviewRequest } : {}),
     };
   });
 }

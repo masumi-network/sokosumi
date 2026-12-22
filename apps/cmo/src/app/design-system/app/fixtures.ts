@@ -283,9 +283,16 @@ export const overview: CmoOverview = cmoOverview({
   humanApprovals: Object.fromEntries(
     ["e4-x", "e6-linkedin", "e9-instagram"].map((id) => [
       id,
-      { reviewerName: "Alexa", approvedAt: new Date("2026-11-03T10:00:00Z") },
+      {
+        reviewerName: "Alexa",
+        approvedAt: new Date("2026-11-03T10:00:00Z"),
+        ...(id === "e6-linkedin" ? { edited: true as const } : {}),
+      },
     ]),
   ),
+  humanReviewRequests: {
+    "e16-facebook": { reviewerName: "Alexa", target: "visual" },
+  },
   postMetrics: {
     "e2-linkedin": {
       views: 4200,

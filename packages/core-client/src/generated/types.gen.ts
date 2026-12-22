@@ -19206,6 +19206,18 @@ export type CmoOverview = {
         };
     };
     /**
+     * Posts a human reviewer (Alexa-In-The-Loop) sent back to be made again and has not approved since, keyed by post or calendar entry id.
+     */
+    humanReviewRequests?: {
+        [key: string]: {
+            reviewerName: string;
+            /**
+             * What the reviewer asked to be made again: the words, the picture or video, or both.
+             */
+            target: 'copy' | 'visual' | 'both';
+        };
+    };
+    /**
      * The newest Marketing strategy version, whose plan `strategy` shows: approved, or a draft waiting for an owner or admin.
      */
     strategyVersion: MarketingStrategyVersion | null;
@@ -20369,6 +20381,18 @@ export type CmoCalendar = {
              * The reviewer changed the post's words before approving.
              */
             edited?: true;
+        };
+    };
+    /**
+     * Posts a human reviewer (Alexa-In-The-Loop) sent back to be made again and has not approved since, keyed by post or calendar entry id.
+     */
+    humanReviewRequests?: {
+        [key: string]: {
+            reviewerName: string;
+            /**
+             * What the reviewer asked to be made again: the words, the picture or video, or both.
+             */
+            target: 'copy' | 'visual' | 'both';
         };
     };
     production: CmoProduction;

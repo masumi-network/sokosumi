@@ -10,10 +10,15 @@
    - **Approve:** marks the post `Alexa-Approved` and advances immediately to the next card.
    - **Rewrite:** edits the post copy inline, syncs the strategy calendar draft, and marks the post `Alexa-Approved` in one step. When she changed the words or the first comment, the owner's badge reads `Edited by our human CMO` instead of `Reviewed by our human CMO`, until the post is regenerated.
    - **Regenerate:** picks Copy, Visual, or Both with an optional one-line direction note and kicks scoped CMO production to remake it.
-4. On the owner's CMO Calendar (her face over the card's top right corner, the words on hover; spelled out in the open piece sheet) and on Sokosumi Web's project Social Posts view, every post Alexa approved displays the circular `Alexa-Approved` avatar badge (`Alexa-Approved · Reviewed by our human CMO`).
+4. On the owner's CMO Calendar (her face over the card's top right corner; spelled out in the open piece sheet) and on Sokosumi Web's project Social Posts view, every post Alexa approved displays the circular `Alexa-Approved` avatar badge (`Alexa-Approved · Reviewed by our human CMO`).
+5. Hovering, tapping (phones) or pressing Enter on her face or badge in CMO opens a short note: "Alexa, our human CMO, checked this post's words and picture before posting." When she edited it, the note adds "She rewrote the words."
+6. While a post she sent back waits to be remade and checked again, CMO shows her face with a turn arrow instead of the tick: `Alexa asked for new words`, `a new picture` (or video), or `new words and a new picture`. Its note says Cuso is making it and that she checks the post once more. Core sends these as `humanReviewRequests` on the overview and calendar.
+7. The Calendar header says once, in one quiet line, "Alexa, our human CMO, checks each post before it goes out.", adding "Her face on a post shows what she did." once she has reviewed one.
 
 **They expect**
 
 - Reassurance that a real human CMO double-checks post quality before it goes out.
 - Fast one-keypress triage across workspaces without leaving the deck.
 - Immediate visibility of which calendar posts are already `Alexa-Approved`.
+- To understand who Alexa is and what she changed, on a phone as well as a computer.
+- To see why a post changed when Alexa sent it back.

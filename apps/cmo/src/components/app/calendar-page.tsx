@@ -19,6 +19,7 @@ import {
 } from "../../lib/commercials";
 import { generatesOnDate } from "../../lib/parked";
 import { isAd, monthAdCount } from "../../lib/strategy";
+import { AlexaInTheLoopNote } from "../alexa-badge";
 import { ChannelIcon } from "../channel-icon";
 import { EntrySheet } from "../entry-sheet";
 import { StatusDisc } from "../status";
@@ -228,6 +229,14 @@ export function CalendarPage({
                   ? "You decide whether to publish."
                   : "An owner or admin decides whether to publish."}
               </p>
+            ) : null}
+            {statusParts.length > 0 ? (
+              <AlexaInTheLoopNote
+                reviewed={
+                  Object.keys(overview.humanApprovals ?? {}).length > 0 ||
+                  Object.keys(overview.humanReviewRequests ?? {}).length > 0
+                }
+              />
             ) : null}
             {waits ? (
               <p className="cal-waits note">
