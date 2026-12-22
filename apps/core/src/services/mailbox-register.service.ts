@@ -202,22 +202,26 @@ async function refuseMapped(
 
 /**
  * Refuses an address no Mailbox may have, and a reserved one without a stated
- * reason. Answers whether it is reserved.
+ * reason. Takes the address as it was given, not lower-cased. Answers whether
+ * it is reserved.
  */
 export function checkMailboxAddress(
   address: string,
   allowReserved: string | null,
   env: RegistrationEnv,
 ): boolean {
-  const at = address.lastIndexOf("@");
-  const local = address.slice(0, at);
-  if (at < 1 || address.slice(at + 1) !== env.MAILBOX_DOMAIN)
-    refuse("The inbox's address is not on MAILBOX_DOMAIN");
   // Unicode look-alikes of a refused name cannot be listed, so none pass.
-  if (!/^[\x21-\x7e]+$/.test(local))
+  // Before any lower-casing, which turns the Kelvin sign into a plain k.
+  if (!/^[\x21-\x7e]+$/.test(address))
     refuse("The inbox's address is not plain ASCII");
+  const at = address.lastIndexOf("@");
+  if (at < 1 || address.slice(at + 1).toLowerCase() !== env.MAILBOX_DOMAIN)
+    refuse("The inbox's address is not on MAILBOX_DOMAIN");
   if (isCusoAddress(address, env)) refuse("That is Cuso's address");
-  const isReserved = RESERVED_MAILBOX_LOCAL_PARTS.has(local);
+  const bare = bareLocalPart(address);
+  const isReserved = [...RESERVED_MAILBOX_LOCAL_PARTS].some(
+    (name) => bareLocalPart(`${name}@`) === bare,
+  );
   if (isReserved && !allowReserved?.trim())
     refuse(
       'The inbox\'s address is reserved; pass --allow-reserved "<reason>" to register it anyway',
@@ -244,7 +248,11 @@ export async function inspectInbox(
   if (inbox.id !== input.inboxId) refuse("Resend answered with another inbox");
   const address = inbox.email_address.trim().toLowerCase();
   await refuseMapped(input.inboxId, address, claimId);
-  const isReserved = checkMailboxAddress(address, input.allowReserved, env);
+  const isReserved = checkMailboxAddress(
+    inbox.email_address.trim(),
+    input.allowReserved,
+    env,
+  );
   // resend@6.40.1 types neither field. Live reads: a normal inbox answers
   // `receiving_address: null` and no `forwarding`; a forwarding inbox has a
   // generated receiving address. Only that null proves forwarding is off.
@@ -263,7 +271,12 @@ export async function inspectInbox(
   if (agent.instructions?.trim() || agent.tone || agent.actions.length > 0)
     refuse("The inbox has agent settings; clear them in Resend");
   const threads = await throughWindow(() =>
-    listInboxThreads({ inboxId: input.inboxId, limit: 1 }),
+    listInboxThreads({
+      inboxId: input.inboxId,
+      limit: 1,
+      // Every folder: without this Resend lists only `inbox`.
+      folders: ["inbox", "archive", "spam", "trash", "sent"],
+    }),
   );
   // Again: it may have been connected while the calls above waited on Resend.
   await refuseMapped(input.inboxId, address, claimId);

@@ -1,9 +1,12 @@
 import { parseArgs } from "node:util";
 
 import type { Prisma } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
+import { HTTPException } from "hono/http-exception";
 
 import { createInbox } from "@/clients/email.client";
 import prisma from "@/lib/db/prisma";
+import { retriedTransaction } from "@/lib/db/transaction";
 import { createCoreLogger, recordCoreWarning } from "@/lib/evlog";
 import { MAILBOX_STATE, type MailboxAccess } from "@/lib/mailbox/config";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
@@ -23,9 +26,19 @@ const CREATE_TIMEOUT_MS = 15_000;
 /** By then a create has ended; one that has not finds its claim released. */
 const STALE_CLAIM_MS = 5 * 60_000;
 
-const staleClaimWhere = () => ({
-  state: MAILBOX_STATE.PROVISIONING,
-  createdAt: { lt: new Date(Date.now() - STALE_CLAIM_MS) },
+/**
+ * What an operator must reconcile: a claim no create finished, and a released
+ * claim whose create still made an inbox. A CLOSED row holds an inbox id only
+ * then; a disconnect clears it.
+ */
+const unreconciledWhere = () => ({
+  OR: [
+    {
+      state: MAILBOX_STATE.PROVISIONING,
+      createdAt: { lt: new Date(Date.now() - STALE_CLAIM_MS) },
+    },
+    { state: MAILBOX_STATE.CLOSED, resendInboxId: { not: null } },
+  ],
 });
 
 export interface MailboxCreateInput {
@@ -58,7 +71,9 @@ function refusedStatus(error: unknown): number | null {
  * address. Core never adopts an inbox that exists: Resend's 409 deletes the
  * claim. When Resend's answer is lost, or the new inbox does not pass a
  * registration's checks, the claim stays, nobody reads it, and an operator
- * releases it ({@link releaseMailboxClaim}).
+ * releases it ({@link releaseMailboxClaim}). `mayStillWrite` throws when the
+ * admin may no longer create: it runs in the claim, before Resend is asked and
+ * in the activation, each time with the admin's User row locked.
  */
 export async function createMailbox(
   input: MailboxCreateInput,
@@ -84,10 +99,19 @@ export async function createMailbox(
     mayStillWrite,
   );
 
+  const asAdmin = <T>(run: (tx: Prisma.TransactionClient) => Promise<T>) =>
+    retriedTransaction(async (tx) => {
+      // Users before the Mailbox, the order of every roster write.
+      await tx.$executeRaw`SELECT "id" FROM ${sharedTable("user")} WHERE "id" = ${operatorUserId} FOR SHARE`;
+      await mayStillWrite(tx);
+      return run(tx);
+    }, "The write kept colliding with another change");
+
   let inboxId: string | null = null;
   let asked = false;
   try {
-    const created = await throughWindow(() => {
+    const created = await throughWindow(async () => {
+      await asAdmin(async () => {});
       asked = true;
       return createInbox(
         {
@@ -100,6 +124,11 @@ export async function createMailbox(
       );
     });
     inboxId = created.id;
+    // Whatever the state: a claim released meanwhile still names its inbox.
+    await prisma.mailbox.updateMany({
+      where: { id },
+      data: { resendInboxId: inboxId },
+    });
     const inbox = await inspectInbox(
       { inboxId, historyAuthorized: null, allowReserved },
       env,
@@ -107,14 +136,17 @@ export async function createMailbox(
     );
     if (inbox.address !== address)
       refuse("Resend created the inbox with another address");
-    const { count } = await prisma.mailbox.updateMany({
-      where: {
-        id,
-        state: MAILBOX_STATE.PROVISIONING,
-        workspaceId: { not: null },
-      },
-      data: { state: MAILBOX_STATE.ACTIVE, resendInboxId: inboxId },
-    });
+    const { count } = await asAdmin((tx) =>
+      tx.mailbox.updateMany({
+        where: {
+          id,
+          state: MAILBOX_STATE.PROVISIONING,
+          resendInboxId: created.id,
+          workspaceId: { not: null },
+        },
+        data: { state: MAILBOX_STATE.ACTIVE },
+      }),
+    );
     if (count === 0) refuse("The Mailbox was released or its team is gone");
   } catch (error) {
     const status = inboxId ? null : refusedStatus(error);
@@ -130,7 +162,8 @@ export async function createMailbox(
       );
     }
     const why =
-      error instanceof MailboxRegistrationRefused
+      error instanceof MailboxRegistrationRefused ||
+      error instanceof HTTPException
         ? error.message
         : "Resend or the database did not confirm the new inbox";
     recordCoreWarning(
@@ -143,7 +176,7 @@ export async function createMailbox(
       { failure: messageSafeErrorFields(error) },
     );
     refuse(
-      `The Mailbox is not active: ${why}. Do not create it again; an operator must release it first (mailbox-register.mts --reconcile ${id})`,
+      `The Mailbox is not active: ${why}.${inboxId ? ` Resend made inbox ${inboxId}.` : ""} Do not create it again; an operator must release it first (mailbox-register.mts --reconcile ${id})`,
     );
   }
   // Ids only (spec T16).
@@ -157,11 +190,11 @@ export async function createMailbox(
   return { id, address };
 }
 
-/** Reports claims no create can still finish. Repairs nothing (ADR 0098). */
+/** Reports what an operator must reconcile. Repairs nothing (ADR 0098). */
 export async function reportStaleMailboxClaims(): Promise<{ stale: number }> {
   const claims = await prisma.mailbox.findMany({
-    where: staleClaimWhere(),
-    select: { id: true },
+    where: unreconciledWhere(),
+    select: { id: true, resendInboxId: true },
     orderBy: { createdAt: "asc" },
     take: 20,
   });
@@ -170,10 +203,10 @@ export async function reportStaleMailboxClaims(): Promise<{ stale: number }> {
       { operation: "mailbox_provision" },
       {
         message: "Mailboxes wait for an operator to release them",
-        why: "Resend did not confirm their inbox when they were created",
+        why: "Their inbox was not confirmed, or was made after their release",
         fix: "Look each address up in Resend, then run mailbox-register.mts --reconcile <mailboxId>.",
       },
-      { mailboxIds: claims.map(({ id }) => id) },
+      { mailboxes: claims },
     );
   return { stale: claims.length };
 }
@@ -190,11 +223,17 @@ export function parseReleaseArgs(args: string[]) {
   return { mailboxId: values.reconcile, reason };
 }
 
-/** The unfinished Mailbox an operator is about to release. */
+/** The Mailbox an operator is about to release, with the inbox to look at. */
 export async function planMailboxRelease(mailboxId: string) {
   const claim = await prisma.mailbox.findFirst({
-    where: { id: mailboxId, ...staleClaimWhere() },
-    select: { id: true, address: true, registrationReason: true },
+    where: { id: mailboxId, ...unreconciledWhere() },
+    select: {
+      id: true,
+      state: true,
+      address: true,
+      resendInboxId: true,
+      registrationReason: true,
+    },
   });
   if (!claim)
     refuse("No Mailbox with this id was left unfinished for five minutes");
@@ -202,8 +241,9 @@ export async function planMailboxRelease(mailboxId: string) {
 }
 
 /**
- * Closes an unfinished Mailbox and frees its address, keeping the row and the
- * reason as the record, as a disconnect does. Resend is not asked.
+ * Closes an unfinished Mailbox and frees its address and inbox, keeping the
+ * row, the inbox id and the reason as the record, as a disconnect does. Resend
+ * is not asked and keeps the inbox.
  */
 export async function releaseMailboxClaim(
   claim: Awaited<ReturnType<typeof planMailboxRelease>>,
@@ -211,12 +251,25 @@ export async function releaseMailboxClaim(
 ): Promise<void> {
   await prisma.$transaction(async (tx) => {
     const { count } = await tx.mailbox.updateMany({
-      where: { id: claim.id, ...staleClaimWhere() },
+      // Only what the operator was shown: an inbox may have arrived since.
+      where: {
+        id: claim.id,
+        state: claim.state,
+        resendInboxId: claim.resendInboxId,
+      },
       data: {
-        state: MAILBOX_STATE.CLOSED,
-        closedAt: new Date(),
-        address: `${claim.address} (released ${claim.id})`,
-        registrationReason: [claim.registrationReason, `Released: ${reason}`]
+        ...(claim.state === MAILBOX_STATE.PROVISIONING && {
+          state: MAILBOX_STATE.CLOSED,
+          closedAt: new Date(),
+          address: `${claim.address} (released ${claim.id})`,
+        }),
+        resendInboxId: null,
+        registrationReason: [
+          claim.registrationReason,
+          claim.resendInboxId
+            ? `Released from inbox ${claim.resendInboxId}: ${reason}`
+            : `Released: ${reason}`,
+        ]
           .filter(Boolean)
           .join("\n"),
       },

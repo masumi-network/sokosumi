@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { forbidden } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
 import { resolveMailboxCaller } from "@/lib/mailbox/access";
 import { expectCoreLog } from "@/test/core-log";
@@ -38,7 +39,7 @@ const resend = vi.hoisted(() => ({
   slot: vi.fn(),
   read: {} as object,
   agent: {} as object,
-  threads: [] as object[],
+  threads: [] as { id: string; folder: string }[],
 }));
 vi.mock("@/clients/email.client", () => ({
   createInbox: resend.create,
@@ -56,7 +57,15 @@ vi.mock("@/clients/email.client", () => ({
     actions: [],
     ...resend.agent,
   }),
-  listInboxThreads: async () => ({ data: resend.threads, has_more: false }),
+  // As documented: without `folders`, only the Inbox folder.
+  listInboxThreads: async ({
+    folders = ["inbox"],
+  }: {
+    folders?: string[];
+  }) => ({
+    data: resend.threads.filter(({ folder }) => folders.includes(folder)),
+    has_more: false,
+  }),
 }));
 vi.mock("@/lib/mailbox/limits", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/mailbox/limits")>()),
@@ -256,9 +265,9 @@ describe.skipIf(!enabled)("creating a Mailbox", () => {
       /agent settings/,
     ],
     [
-      "the inbox already holds mail",
+      "the inbox already holds archived mail",
       () => {
-        resend.threads = [{ id: "t" }];
+        resend.threads = [{ id: "t", folder: "archive" }];
       },
       /already holds mail/,
     ],
@@ -282,10 +291,7 @@ describe.skipIf(!enabled)("creating a Mailbox", () => {
       expectCoreLog("warn", "A new Mailbox was not activated");
       await expect(create(input)).rejects.toThrow(message);
       const [claim] = await rows();
-      expect(claim).toMatchObject({
-        state: "PROVISIONING",
-        resendInboxId: null,
-      });
+      expect(claim.state).toBe("PROVISIONING");
       expect(await caller()).toBeNull();
 
       // Asking again never repeats the create.
@@ -306,7 +312,10 @@ describe.skipIf(!enabled)("creating a Mailbox", () => {
         {
           state: "CLOSED",
           address: `${address} (released ${claim.id})`,
-          registrationReason: "Pilot\nReleased: Lost",
+          resendInboxId: null,
+          registrationReason: claim.resendInboxId
+            ? `Pilot\nReleased from inbox ${claim.resendInboxId}: Lost`
+            : "Pilot\nReleased: Lost",
           closedAt: expect.any(Date),
           members: [],
         },
@@ -338,7 +347,7 @@ describe.skipIf(!enabled)("creating a Mailbox", () => {
     await expect(plan()).resolves.toMatchObject({ address });
   });
 
-  it("a create that finishes after its claim was released opens nothing", async () => {
+  it("reports the inbox of a create that finishes after its claim was released, until an operator reconciles it", async () => {
     const { input, rows } = await fixture();
     resend.create.mockImplementation(async (body) => {
       const [claim] = await rows();
@@ -347,10 +356,53 @@ describe.skipIf(!enabled)("creating a Mailbox", () => {
       return resendCreate(body);
     });
     expectCoreLog("warn", "A new Mailbox was not activated");
-    await expect(create(input)).rejects.toThrow(/was released/);
-    expect(await rows()).toMatchObject([
-      { state: "CLOSED", resendInboxId: null, members: [] },
-    ]);
+    const refusal = await create(input).catch((error: Error) => error.message);
+    const [inboxId = ""] = resend.inboxes.keys();
+    expect(refusal).toMatch(/was released/);
+    expect(refusal).toContain(inboxId);
+    const [closed] = await rows();
+    expect(closed).toMatchObject({
+      state: "CLOSED",
+      resendInboxId: inboxId,
+      members: [],
+    });
+
+    expectCoreLog("warn", "Mailboxes wait for an operator to release them");
+    await expect(reportStaleMailboxClaims()).resolves.toEqual({ stale: 1 });
+    const plan = await planMailboxRelease(closed.id);
+    expect(plan.resendInboxId).toBe(inboxId);
+    await releaseMailboxClaim(plan, "Seen");
+    const [reconciled] = await rows();
+    expect(reconciled).toMatchObject({
+      address: closed.address,
+      closedAt: closed.closedAt,
+      resendInboxId: null,
+      registrationReason: `Pilot\nReleased: Slow\nReleased from inbox ${inboxId}: Seen`,
+    });
+    await expect(reportStaleMailboxClaims()).resolves.toEqual({ stale: 0 });
+    // Free to connect, with every check.
+    await expect(
+      planMailboxRegistration(
+        { ...input, inboxId, historyAuthorized: null },
+        ENV,
+      ),
+    ).resolves.toMatchObject({ hasHistory: false });
+  });
+
+  it("does not release an inbox the operator was not shown", async () => {
+    const { input, rows } = await fixture();
+    resend.create.mockRejectedValue(failure(null));
+    expectCoreLog("warn", "A new Mailbox was not activated");
+    await expect(create(input)).rejects.toThrow();
+    const [claim] = await rows();
+    await age(claim.id);
+    const plan = await planMailboxRelease(claim.id);
+    await prisma.mailbox.update({
+      where: { id: claim.id },
+      data: { resendInboxId: `inbox-${claim.id}` },
+    });
+    await expect(releaseMailboxClaim(plan, "Lost")).rejects.toThrow(/changed/);
+    expect(await rows()).toMatchObject([{ state: "PROVISIONING" }]);
   });
 
   it("two creates at the cap make one Mailbox and one inbox", async () => {
@@ -387,6 +439,8 @@ describe.skipIf(!enabled)("creating a Mailbox", () => {
   it.each([
     ["Cuso's address", "c.uso", /Cuso's address/],
     ["a reserved address without a reason", "billing", /reserved/],
+    ["a reserved address with a dot", "bi.lling", /reserved/],
+    ["a reserved address with other separators", "mailer_daemon", /reserved/],
   ])("refuses %s before it writes or asks", async (_case, localPart, why) => {
     const { input, rows } = await fixture();
     await expect(create({ ...input, localPart })).rejects.toThrow(why);
@@ -400,6 +454,39 @@ describe.skipIf(!enabled)("creating a Mailbox", () => {
     expect(await rows()).toMatchObject([
       { registrationReason: "Pilot\nReserved address allowed: Ours" },
     ]);
+  });
+
+  /** Refuses from the given check on: 1 the claim, 2 the send, 3 the activation. */
+  const demotedAt = (check: number) => {
+    let checks = 0;
+    return async () => {
+      checks += 1;
+      if (checks >= check) throw forbidden("Admin access required");
+    };
+  };
+
+  it("asks Resend for nothing when the admin lost the role after the claim", async () => {
+    const { input, rows } = await fixture();
+    await expect(createMailbox(input, ENV, demotedAt(2))).rejects.toThrow(
+      "Admin access required",
+    );
+    expect(resend.create).not.toHaveBeenCalled();
+    expect(await rows()).toEqual([]);
+  });
+
+  it("opens nothing when the admin lost the role while Resend answered", async () => {
+    const { input, rows, caller } = await fixture();
+    expectCoreLog("warn", "A new Mailbox was not activated");
+    await expect(createMailbox(input, ENV, demotedAt(3))).rejects.toThrow(
+      /not active: Admin access required/,
+    );
+    expect(await rows()).toMatchObject([
+      {
+        state: "PROVISIONING",
+        resendInboxId: [...resend.inboxes.keys()][0],
+      },
+    ]);
+    expect(await caller()).toBeNull();
   });
 
   it("writes and asks nothing when the admin may no longer create", async () => {

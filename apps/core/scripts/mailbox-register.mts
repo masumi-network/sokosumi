@@ -67,7 +67,12 @@ async function register(args: string[]) {
 async function release(args: string[]) {
   const { mailboxId, reason } = parseReleaseArgs(args);
   const claim = await planMailboxRelease(mailboxId);
-  console.log(`Release ${claim.address}, whose creation did not finish.`);
+  console.log(
+    `Release ${claim.address}, whose creation did not finish. ` +
+      (claim.resendInboxId
+        ? `Resend made inbox ${claim.resendInboxId}, which stays there.`
+        : "No inbox was confirmed; look the address up in Resend."),
+  );
   if (!(await confirmed('Type "yes" to release: '))) {
     console.log("Nothing released.");
     return;

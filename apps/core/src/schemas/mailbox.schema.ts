@@ -326,9 +326,10 @@ export const adminMailboxCreateBodySchema = z
     localPart: z
       .string()
       .trim()
-      .toLowerCase()
       .max(64)
-      .regex(/^[a-z0-9]+(?:[._-][a-z0-9]+)*$/)
+      // Before lower-casing, which turns the Kelvin sign into a plain k.
+      .regex(/^[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*$/)
+      .toLowerCase()
       .describe("The address before the @; Core adds MAILBOX_DOMAIN."),
     displayName: z
       .string()

@@ -9048,7 +9048,7 @@ export const AdminMailboxCreateBodySchema = {
         localPart: {
             type: 'string',
             maxLength: 64,
-            pattern: '^[a-z0-9]+(?:[._-][a-z0-9]+)*$',
+            pattern: '^[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*$',
             description: 'The address before the @; Core adds MAILBOX_DOMAIN.'
         },
         displayName: {

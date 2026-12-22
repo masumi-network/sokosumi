@@ -356,6 +356,7 @@ describe("admin Mailbox routes", () => {
     ["a plus tag", { localPart: "sales+x" }],
     ["two dots in a row", { localPart: "sales..team" }],
     ["a look-alike letter", { localPart: "s\u0430les" }],
+    ["a letter that lower-cases to ASCII", { localPart: "\u212Aites" }],
     ["a line break in the name", { displayName: "Sales\nBcc" }],
     ["an address as the name", { displayName: "ceo@bank.test" }],
     ["a blank reason", { reason: " " }],
