@@ -705,6 +705,8 @@ export const socialPostHumanReviewSchema = z.object({
   edited: z.boolean().optional(),
   requestedRevision: z.number().int().min(0).optional(),
   requestedTarget: z.enum(["copy", "visual", "both"]).optional(),
+  /** Where the post stood before a remake; approving it puts it back there. */
+  previousStatus: z.enum(["DRAFT", "SCHEDULED", "NEEDS_APPROVAL"]).optional(),
   findings: z.array(z.string().max(400)).max(8).optional(),
 });
 export type SocialPostHumanReview = z.infer<typeof socialPostHumanReviewSchema>;
