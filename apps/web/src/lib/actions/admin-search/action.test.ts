@@ -45,10 +45,13 @@ describe("admin search actions", () => {
       { id: "u1", name: "Ada", email: "ada@example.com" },
     ]);
 
-    const result = await searchUsersAction({ query: "ada" });
+    const result = await searchUsersAction({
+      query: "ada",
+      organizationId: "o1",
+    });
 
     expect(assertAdminSessionMock).toHaveBeenCalled();
-    expect(searchUsersServiceMock).toHaveBeenCalledWith("ada");
+    expect(searchUsersServiceMock).toHaveBeenCalledWith("ada", "o1");
     expect(result).toEqual({
       ok: true,
       value: [{ id: "u1", name: "Ada", email: "ada@example.com" }],

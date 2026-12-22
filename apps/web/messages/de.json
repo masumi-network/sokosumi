@@ -6925,6 +6925,10 @@
           "cmoVideoFormats": {
             "title": "Videoformate",
             "description": "Kurze Referenzvideos, deren Format Cuso übernehmen kann. Gespeichert werden nur die Formatkarten."
+          },
+          "mailboxes": {
+            "title": "Postfächer",
+            "description": "Ein Resend-Postfach als gemeinsames Postfach mit einer Organisation verbinden oder trennen."
           }
         }
       },
@@ -9430,6 +9434,68 @@
           "description": "Die Karten werden endgültig entfernt. Du kannst den Link später erneut hinzufügen.",
           "cancel": "Abbrechen",
           "confirm": "Löschen"
+        }
+      },
+      "Mailboxes": {
+        "title": "Postfächer",
+        "connectTitle": "Postfach verbinden",
+        "description": "Resend-Postfächer als gemeinsame Postfächer mit Organisationen verbinden oder trennen.",
+        "backToAdmin": "Zurück zur Administration",
+        "off": "Postfächer sind ausgeschaltet oder für dein Konto nicht freigeschaltet, daher kann keines verbunden werden.",
+        "unavailable": "Die Postfächer konnten nicht geladen werden. Lade die Seite neu, um es erneut zu versuchen.",
+        "empty": "Alle Postfächer der Postfach-Domain sind bereits verbunden.",
+        "Form": {
+          "inbox": "Postfach",
+          "inboxPlaceholder": "Postfach auswählen",
+          "organization": "Organisation",
+          "member": "Erstes Mitglied",
+          "memberHint": "Diese Person darf das Postfach als Erste öffnen. Sie muss ein verifiziertes Mitglied der Organisation sein.",
+          "memberPlaceholder": "Mitglied auswählen",
+          "memberNeedsOrganization": "Zuerst eine Organisation auswählen",
+          "access": "Zugriff",
+          "accessRead": "Lesen",
+          "accessReply": "Lesen und antworten",
+          "reason": "Grund",
+          "reasonHint": "Warum dieses Postfach verbunden wird. Wird mit dem Postfach und deiner Benutzer-ID gespeichert.",
+          "reservedReason": "Grund für die reservierte Adresse",
+          "reservedReasonHint": "Diese Adresse ist reserviert. Gib an, warum diese Organisation sie nutzen darf.",
+          "historyReason": "Grund für das Anzeigen früherer E-Mails",
+          "historyReasonHint": "Dieses Postfach enthält bereits E-Mails. Gib an, warum diese Organisation sie sehen darf.",
+          "check": "Postfach prüfen",
+          "checkError": "Das Postfach konnte nicht geprüft werden. Versuche es erneut."
+        },
+        "Confirm": {
+          "title": "Dieses Postfach verbinden?",
+          "description": "Prüfe die Angaben. Die Verbindung gilt sofort.",
+          "address": "Adresse",
+          "organization": "Organisation",
+          "member": "Erstes Mitglied",
+          "access": "Zugriff",
+          "historyWarning": "Das Postfach zeigt auch E-Mails, die es bereits enthält.",
+          "memberWarning": "Postfächer sind für das erste Mitglied nicht freigeschaltet. Es kann das Postfach noch nicht öffnen.",
+          "reservedWarning": "Dies ist eine reservierte Adresse.",
+          "cancel": "Abbrechen",
+          "submit": "Postfach verbinden",
+          "success": "{address} ist verbunden.",
+          "error": "Das Postfach konnte nicht verbunden werden. Lade die Seite neu, um zu sehen, ob es noch aufgeführt ist."
+        },
+        "Connected": {
+          "heading": "Verbundene Postfächer",
+          "unavailable": "Die verbundenen Postfächer konnten nicht geladen werden. Lade die Seite neu, um es erneut zu versuchen.",
+          "empty": "Es ist kein Postfach verbunden.",
+          "organizationDeleted": "Organisation gelöscht",
+          "disconnect": "Trennen",
+          "disconnectNamed": "{address} trennen",
+          "title": "{address} trennen?",
+          "access": "Sobald du das Postfach trennst, kann es niemand in {organization} mehr öffnen.",
+          "accessDeleted": "Die Organisation ist gelöscht, daher kann niemand dieses Postfach öffnen. Durch das Trennen wird es wieder frei.",
+          "kept": "Das Postfach und seine E-Mails bleiben in Resend.",
+          "again": "Das Postfach kann erneut verbunden werden, mit jeder Organisation. Für frühere E-Mails ist dann ein Grund nötig, und Mitglieder müssen neu hinzugefügt werden.",
+          "reason": "Grund",
+          "reasonHint": "Warum dieses Postfach getrennt wird. Wird mit dem Postfach und deiner Benutzer-ID gespeichert.",
+          "cancel": "Abbrechen",
+          "success": "{address} ist getrennt.",
+          "error": "Das Postfach konnte nicht getrennt werden. Lade die Seite neu, um zu sehen, ob es noch aufgeführt ist."
         }
       }
     },

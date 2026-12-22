@@ -150,3 +150,80 @@ export const mailboxThreadParamsSchema = mailboxIdParamsSchema.extend({
 export const mailboxCursorQuerySchema = z.object({
   cursor: z.string().min(1).max(200).optional(),
 });
+
+const operatorReasonSchema = z.string().trim().min(1).max(500);
+
+export const adminMailboxInboxListSchema = z
+  .array(z.object({ id: z.string(), address: z.string(), name: z.string() }))
+  .openapi("AdminMailboxInboxList");
+
+export const adminMailboxCheckBodySchema = z
+  .object({
+    // Resend's SDK puts it into the request path unencoded: one plain segment.
+    inboxId: z.string().regex(/^[A-Za-z0-9_-]{1,200}$/),
+    organizationId: z.string().min(1),
+    memberUserId: z.string().min(1),
+    memberAccess: z.enum(MAILBOX_ACCESS),
+    reason: operatorReasonSchema.describe("Why the inbox is connected."),
+    allowReserved: operatorReasonSchema
+      .optional()
+      .describe("Why a reserved address may be used, if it is one."),
+    historyAuthorized: operatorReasonSchema
+      .optional()
+      .describe("Why this team may see the inbox's earlier mail, if any."),
+  })
+  .openapi("AdminMailboxCheckBody");
+
+export const adminMailboxConnectBodySchema = adminMailboxCheckBodySchema
+  .extend({
+    confirmation: z
+      .string()
+      .min(1)
+      .describe("From the check of the same fields, at most ten minutes ago."),
+  })
+  .openapi("AdminMailboxConnectBody");
+
+export const adminMailboxCheckSchema = z
+  .object({
+    address: z.string(),
+    displayName: z.string(),
+    organizationName: z.string(),
+    organizationSlug: z.string(),
+    memberName: z.string(),
+    memberEmail: z.string(),
+    hasHistory: z
+      .boolean()
+      .describe("The inbox already holds mail, which the Mailbox will show."),
+    isReserved: z.boolean(),
+    memberCanOpen: z
+      .boolean()
+      .describe("False while Mailboxes are not switched on for the member."),
+    confirmation: z
+      .string()
+      .describe("Connects exactly what this check found."),
+  })
+  .openapi("AdminMailboxCheck");
+
+export const adminMailboxConnectedSchema = z
+  .object({ id: z.uuid() })
+  .openapi("AdminMailboxConnected");
+
+export const adminMailboxListSchema = z
+  .array(
+    z.object({
+      id: z.uuid(),
+      address: z.string(),
+      displayName: z.string(),
+      organizationName: z
+        .string()
+        .nullable()
+        .describe("Null once the Organization is deleted."),
+    }),
+  )
+  .openapi("AdminMailboxList");
+
+export const adminMailboxDisconnectBodySchema = z
+  .strictObject({
+    reason: operatorReasonSchema.describe("Why the Mailbox is disconnected."),
+  })
+  .openapi("AdminMailboxDisconnectBody");

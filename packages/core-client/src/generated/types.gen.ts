@@ -650,6 +650,7 @@ export type AdminCmoReviewHumanReview = {
     edited?: boolean;
     requestedRevision?: number;
     requestedTarget?: 'copy' | 'visual' | 'both';
+    previousStatus?: 'DRAFT' | 'SCHEDULED' | 'NEEDS_APPROVAL';
     findings?: Array<string>;
 };
 
@@ -2033,6 +2034,81 @@ export type SetAdminPreprodAccessBody = {
     enabled: boolean;
     /**
      * Why access is switched: a ticket id, no personal details. Kept with the change after the account is deleted.
+     */
+    reason: string;
+};
+
+export type AdminMailboxInboxList = Array<{
+    id: string;
+    address: string;
+    name: string;
+}>;
+
+export type AdminMailboxCheck = {
+    address: string;
+    displayName: string;
+    organizationName: string;
+    organizationSlug: string;
+    memberName: string;
+    memberEmail: string;
+    /**
+     * The inbox already holds mail, which the Mailbox will show.
+     */
+    hasHistory: boolean;
+    isReserved: boolean;
+    /**
+     * False while Mailboxes are not switched on for the member.
+     */
+    memberCanOpen: boolean;
+    /**
+     * Connects exactly what this check found.
+     */
+    confirmation: string;
+};
+
+export type AdminMailboxCheckBody = {
+    inboxId: string;
+    organizationId: string;
+    memberUserId: string;
+    memberAccess: 'read' | 'reply';
+    /**
+     * Why the inbox is connected.
+     */
+    reason: string;
+    /**
+     * Why a reserved address may be used, if it is one.
+     */
+    allowReserved?: string;
+    /**
+     * Why this team may see the inbox's earlier mail, if any.
+     */
+    historyAuthorized?: string;
+};
+
+export type AdminMailboxConnected = {
+    id: string;
+};
+
+export type AdminMailboxConnectBody = AdminMailboxCheckBody & {
+    /**
+     * From the check of the same fields, at most ten minutes ago.
+     */
+    confirmation: string;
+};
+
+export type AdminMailboxList = Array<{
+    id: string;
+    address: string;
+    displayName: string;
+    /**
+     * Null once the Organization is deleted.
+     */
+    organizationName: string | null;
+}>;
+
+export type AdminMailboxDisconnectBody = {
+    /**
+     * Why the Mailbox is disconnected.
      */
     reason: string;
 };
@@ -13967,6 +14043,7 @@ export type SocialPost = {
             edited?: boolean;
             requestedRevision?: number;
             requestedTarget?: 'copy' | 'visual' | 'both';
+            previousStatus?: 'DRAFT' | 'SCHEDULED' | 'NEEDS_APPROVAL';
             findings?: Array<string>;
         } | null;
     } | null;
@@ -27638,6 +27715,10 @@ export type SearchAdminUsersData = {
          * Search term matched against name and email (users) or name and slug (organizations). Empty or whitespace-only queries return an empty list.
          */
         query?: string;
+        /**
+         * Only members of this organization.
+         */
+        organizationId?: string;
     };
     url: '/admin/search/users';
 };
@@ -29785,6 +29866,456 @@ export type SetAdminUserPreprodAccessResponses = {
 };
 
 export type SetAdminUserPreprodAccessResponse = SetAdminUserPreprodAccessResponses[keyof SetAdminUserPreprodAccessResponses];
+
+export type ListAdminMailboxInboxesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/admin/mailboxes/inboxes';
+};
+
+export type ListAdminMailboxInboxesErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - refused
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ListAdminMailboxInboxesError = ListAdminMailboxInboxesErrors[keyof ListAdminMailboxInboxesErrors];
+
+export type ListAdminMailboxInboxesResponses = {
+    /**
+     * Inboxes
+     */
+    200: {
+        data: AdminMailboxInboxList;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ListAdminMailboxInboxesResponse = ListAdminMailboxInboxesResponses[keyof ListAdminMailboxInboxesResponses];
+
+export type CheckAdminMailboxData = {
+    body: AdminMailboxCheckBody;
+    path?: never;
+    query?: never;
+    url: '/admin/mailboxes/check';
+};
+
+export type CheckAdminMailboxErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - invalid or refused
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type CheckAdminMailboxError = CheckAdminMailboxErrors[keyof CheckAdminMailboxErrors];
+
+export type CheckAdminMailboxResponses = {
+    /**
+     * What to confirm
+     */
+    200: {
+        data: AdminMailboxCheck;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type CheckAdminMailboxResponse = CheckAdminMailboxResponses[keyof CheckAdminMailboxResponses];
+
+export type ListAdminMailboxesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/admin/mailboxes';
+};
+
+export type ListAdminMailboxesErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ListAdminMailboxesError = ListAdminMailboxesErrors[keyof ListAdminMailboxesErrors];
+
+export type ListAdminMailboxesResponses = {
+    /**
+     * Connected Mailboxes
+     */
+    200: {
+        data: AdminMailboxList;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ListAdminMailboxesResponse = ListAdminMailboxesResponses[keyof ListAdminMailboxesResponses];
+
+export type ConnectAdminMailboxData = {
+    body: AdminMailboxConnectBody;
+    path?: never;
+    query?: never;
+    url: '/admin/mailboxes';
+};
+
+export type ConnectAdminMailboxErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - invalid or refused
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ConnectAdminMailboxError = ConnectAdminMailboxErrors[keyof ConnectAdminMailboxErrors];
+
+export type ConnectAdminMailboxResponses = {
+    /**
+     * The new Mailbox
+     */
+    201: {
+        data: AdminMailboxConnected;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ConnectAdminMailboxResponse = ConnectAdminMailboxResponses[keyof ConnectAdminMailboxResponses];
+
+export type DisconnectAdminMailboxData = {
+    body: AdminMailboxDisconnectBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/admin/mailboxes/{id}/disconnect';
+};
+
+export type DisconnectAdminMailboxErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type DisconnectAdminMailboxError = DisconnectAdminMailboxErrors[keyof DisconnectAdminMailboxErrors];
+
+export type DisconnectAdminMailboxResponses = {
+    /**
+     * Disconnected
+     */
+    204: void;
+};
+
+export type DisconnectAdminMailboxResponse = DisconnectAdminMailboxResponses[keyof DisconnectAdminMailboxResponses];
 
 export type ListAdminMatchedChannelsData = {
     body?: never;

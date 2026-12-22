@@ -430,6 +430,44 @@ describe("Mailbox routes: the roster is the only read grant", () => {
 });
 
 describe("Mailbox threads", () => {
+  it.each([
+    ["the Mailbox was disconnected", () => (mocks.mailboxes = [])],
+    [
+      "the Mailbox holds another inbox",
+      () =>
+        (mocks.mailboxes = mocks.mailboxes.map((mailbox) => ({
+          ...mailbox,
+          resendInboxId: "inbox-c",
+        }))),
+    ],
+    ["the reader left the roster", () => rosterLookup("someone-else")],
+    [
+      "the reader left the Organization",
+      () => mocks.person.mockResolvedValue(person("member", { members: [] })),
+    ],
+  ])(
+    "answers 404 when %s while the read ran, also from the cache",
+    async (_case, change) => {
+      const app = createApp(session);
+      for (const path of ROUTES.slice(2)) {
+        // Cold, then warm: the change lands in the last read before the answer.
+        for (let round = 0; round < 2; round += 1) {
+          mocks.person.mockResolvedValue(person());
+          rosterLookup(USER_ID);
+          mocks.mailboxEmailFindMany.mockImplementationOnce(async () => {
+            change();
+            return [];
+          });
+          const response = await app.request(path);
+          expect(response.status).toBe(404);
+          expect(await response.text()).not.toContain("customer.test");
+        }
+      }
+      expect(mocks.listInboxThreads).toHaveBeenCalledOnce();
+      expect(mocks.listInboxThreadMessages).toHaveBeenCalledOnce();
+    },
+  );
+
   it("reads one thread id in two Mailboxes through each one's own inbox", async () => {
     rosterLookup(USER_ID);
     const app = createApp(session);
@@ -871,12 +909,14 @@ describe("Mailbox routes: reviewer gap cases", () => {
       ).toBe(200);
   });
 
-  it("decides every route in one statement", async () => {
+  it("decides every route in one statement, repeated whole after a mail read", async () => {
     const app = createApp(session);
     for (const path of ROUTES) {
       mocks.queryRaw.mockClear();
       await app.request(path);
-      expect(mocks.queryRaw).toHaveBeenCalledTimes(1);
+      expect(mocks.queryRaw).toHaveBeenCalledTimes(
+        path.includes("/threads") ? 2 : 1,
+      );
     }
   });
 

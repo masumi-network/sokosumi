@@ -3003,13 +3003,13 @@ export function createCoreClient(getClient: GetCoreClient) {
     );
   }
 
-  async function searchAdminUsers(query: string) {
+  async function searchAdminUsers(query: string, organizationId?: string) {
     return executeCoreOperation(
       getClient,
       (client) =>
         coreSearchAdminUsers({
           client,
-          query: { query },
+          query: { query, organizationId },
           cache: "no-store",
         }),
       "Failed to search users",

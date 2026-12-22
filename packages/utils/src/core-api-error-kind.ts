@@ -65,6 +65,10 @@ export const CORE_API_ERROR_KINDS = {
   INSUFFICIENT_SCOPE: "insufficient_scope",
   /** The feature is available on Mainnet only, not Preprod. */
   MAINNET_ONLY_FEATURE: "mainnet_only_feature",
+  /** The inbox already holds mail; connecting it needs a stated reason. */
+  MAILBOX_HISTORY_REASON_REQUIRED: "mailbox_history_reason_required",
+  /** The inbox's address is reserved; connecting it needs a stated reason. */
+  MAILBOX_RESERVED_REASON_REQUIRED: "mailbox_reserved_reason_required",
   MEMBER_NOT_FOUND: "member_not_found",
   /** A Coworker's payment names another Network than `X-Sokosumi-Network`. */
   NETWORK_MISMATCH: "network_mismatch",

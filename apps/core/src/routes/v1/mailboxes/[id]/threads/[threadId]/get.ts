@@ -10,7 +10,7 @@ import {
   mailboxThreadSchema,
 } from "@/schemas/mailbox.schema";
 import { readMailboxThread } from "@/services/mailbox-read.service";
-import { requireReadableMailbox } from "../../../context";
+import { readThroughMailbox } from "../../../context";
 
 const route = createRoute({
   method: "get",
@@ -35,8 +35,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const { id, threadId } = c.req.valid("param");
     const { cursor } = c.req.valid("query");
-    const { mailbox } = await requireReadableMailbox(c, id);
-    const page = await readMailboxThread(mailbox, threadId, cursor);
+    const page = await readThroughMailbox(c, id, (mailbox) =>
+      readMailboxThread(mailbox, threadId, cursor),
+    );
     if (!page) throw notFound("Not Found");
     return ok(c, mailboxThreadSchema.parse(page));
   });

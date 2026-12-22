@@ -1,8 +1,8 @@
 /**
  * Registers a Resend inbox the owner made in the dashboard as a Mailbox of an
  * Organization workspace, with its first roster member (ADR 0098, spec T6a).
- * Only an operator runs it, with production database access; no route does
- * this. It refuses unless MAILBOX_DOMAIN, CUSO_EMAIL_INBOX_ID and
+ * Only an operator runs it, with production database access. Platform admins
+ * do the same at `/admin/mailboxes`. It refuses unless MAILBOX_DOMAIN, CUSO_EMAIL_INBOX_ID and
  * CUSO_EMAIL_FROM are set, and asks before it writes. Its Resend calls take
  * slots of the shared Mailbox window, so it needs REDIS_URL too.
  *

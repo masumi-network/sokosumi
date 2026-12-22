@@ -6925,6 +6925,10 @@
           "cmoVideoFormats": {
             "title": "Formatos de vídeo",
             "description": "Vídeos cortos de referencia cuyo formato Cuso puede reutilizar. Solo se guardan las fichas de formato."
+          },
+          "mailboxes": {
+            "title": "Buzones",
+            "description": "Conecta un buzón de Resend a una organización como buzón compartido, o desconéctalo."
           }
         }
       },
@@ -9430,6 +9434,68 @@
           "description": "Sus fichas se eliminan para siempre. Puedes volver a añadir el enlace más tarde.",
           "cancel": "Cancelar",
           "confirm": "Eliminar"
+        }
+      },
+      "Mailboxes": {
+        "title": "Buzones",
+        "connectTitle": "Conectar buzón",
+        "description": "Conecta buzones de Resend a organizaciones como buzones compartidos, o desconéctalos.",
+        "backToAdmin": "Volver al administrador",
+        "off": "Los buzones están desactivados o no están activados para tu cuenta, así que no se puede conectar ninguno.",
+        "unavailable": "No se pudieron cargar los buzones. Recarga la página para intentarlo de nuevo.",
+        "empty": "Todos los buzones del dominio ya están conectados.",
+        "Form": {
+          "inbox": "Buzón",
+          "inboxPlaceholder": "Selecciona un buzón",
+          "organization": "Organización",
+          "member": "Primer miembro",
+          "memberHint": "Esta persona será la primera que pueda abrir el buzón. Debe ser un miembro verificado de la organización.",
+          "memberPlaceholder": "Selecciona un miembro",
+          "memberNeedsOrganization": "Selecciona primero una organización",
+          "access": "Acceso",
+          "accessRead": "Lectura",
+          "accessReply": "Lectura y respuesta",
+          "reason": "Motivo",
+          "reasonHint": "Por qué se conecta este buzón. Se guarda con el buzón y tu ID de usuario.",
+          "reservedReason": "Motivo para usar una dirección reservada",
+          "reservedReasonHint": "Esta dirección está reservada. Indica por qué esta organización puede usarla.",
+          "historyReason": "Motivo para mostrar el correo anterior",
+          "historyReasonHint": "Este buzón ya contiene correo. Indica por qué esta organización puede verlo.",
+          "check": "Comprobar buzón",
+          "checkError": "No se pudo comprobar el buzón. Inténtalo de nuevo."
+        },
+        "Confirm": {
+          "title": "¿Conectar este buzón?",
+          "description": "Revisa los datos. La conexión se aplica de inmediato.",
+          "address": "Dirección",
+          "organization": "Organización",
+          "member": "Primer miembro",
+          "access": "Acceso",
+          "historyWarning": "El buzón mostrará el correo que ya contiene.",
+          "memberWarning": "Los buzones no están activados para el primer miembro, así que todavía no puede abrirlo.",
+          "reservedWarning": "Esta es una dirección reservada.",
+          "cancel": "Cancelar",
+          "submit": "Conectar buzón",
+          "success": "{address} está conectado.",
+          "error": "No se pudo conectar el buzón. Recarga la página para ver si sigue en la lista."
+        },
+        "Connected": {
+          "heading": "Buzones conectados",
+          "unavailable": "No se pudieron cargar los buzones conectados. Recarga la página para intentarlo de nuevo.",
+          "empty": "No hay ningún buzón conectado.",
+          "organizationDeleted": "Organización eliminada",
+          "disconnect": "Desconectar",
+          "disconnectNamed": "Desconectar {address}",
+          "title": "¿Desconectar {address}?",
+          "access": "En cuanto lo desconectes, nadie de {organization} podrá abrir este buzón.",
+          "accessDeleted": "La organización se eliminó, así que nadie puede abrir este buzón. Al desconectarlo, queda libre.",
+          "kept": "El buzón y su correo permanecen en Resend.",
+          "again": "El buzón se puede volver a conectar a cualquier organización. El correo anterior necesitará un motivo y habrá que añadir de nuevo a los miembros.",
+          "reason": "Motivo",
+          "reasonHint": "Por qué se desconecta este buzón. Se guarda con el buzón y tu ID de usuario.",
+          "cancel": "Cancelar",
+          "success": "{address} está desconectado.",
+          "error": "No se pudo desconectar el buzón. Recarga la página para ver si sigue en la lista."
         }
       }
     },

@@ -524,6 +524,20 @@ export async function getInbox(idOrEmail: string): Promise<ResendInbox> {
   return data;
 }
 
+export type ResendInboxPage = NonNullable<
+  Awaited<ReturnType<Resend["inboxes"]["list"]>>["data"]
+>;
+
+/** One page of the Resend team's inboxes; the caller pages with `after`. */
+export async function listInboxes(
+  options: Parameters<Resend["inboxes"]["list"]>[0],
+): Promise<ResendInboxPage> {
+  const { data, error } = await mailboxResend().inboxes.list(options);
+  if (error) throw mailboxError("inbox list", error);
+  if (!data) throw new Error("Resend inbox list returned no page");
+  return data;
+}
+
 /**
  * resend@6.40.1 takes no idempotency key for an inbox create; whether the API
  * does is part of ticket 01's owner check.

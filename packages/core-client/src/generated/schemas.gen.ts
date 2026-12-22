@@ -3153,6 +3153,14 @@ export const AdminCmoReviewHumanReviewSchema = {
                 'both'
             ]
         },
+        previousStatus: {
+            type: 'string',
+            enum: [
+                'DRAFT',
+                'SCHEDULED',
+                'NEEDS_APPROVAL'
+            ]
+        },
         findings: {
             type: 'array',
             items: {
@@ -8773,6 +8781,212 @@ export const SetAdminPreprodAccessBodySchema = {
         'enabled',
         'reason'
     ]
+} as const;
+
+export const AdminMailboxInboxListSchema = {
+    type: 'array',
+    items: {
+        type: 'object',
+        properties: {
+            id: {
+                type: 'string'
+            },
+            address: {
+                type: 'string'
+            },
+            name: {
+                type: 'string'
+            }
+        },
+        required: [
+            'id',
+            'address',
+            'name'
+        ]
+    }
+} as const;
+
+export const AdminMailboxCheckSchema = {
+    type: 'object',
+    properties: {
+        address: {
+            type: 'string'
+        },
+        displayName: {
+            type: 'string'
+        },
+        organizationName: {
+            type: 'string'
+        },
+        organizationSlug: {
+            type: 'string'
+        },
+        memberName: {
+            type: 'string'
+        },
+        memberEmail: {
+            type: 'string'
+        },
+        hasHistory: {
+            type: 'boolean',
+            description: 'The inbox already holds mail, which the Mailbox will show.'
+        },
+        isReserved: {
+            type: 'boolean'
+        },
+        memberCanOpen: {
+            type: 'boolean',
+            description: 'False while Mailboxes are not switched on for the member.'
+        },
+        confirmation: {
+            type: 'string',
+            description: 'Connects exactly what this check found.'
+        }
+    },
+    required: [
+        'address',
+        'displayName',
+        'organizationName',
+        'organizationSlug',
+        'memberName',
+        'memberEmail',
+        'hasHistory',
+        'isReserved',
+        'memberCanOpen',
+        'confirmation'
+    ]
+} as const;
+
+export const AdminMailboxCheckBodySchema = {
+    type: 'object',
+    properties: {
+        inboxId: {
+            type: 'string',
+            pattern: '^[A-Za-z0-9_-]{1,200}$'
+        },
+        organizationId: {
+            type: 'string',
+            minLength: 1
+        },
+        memberUserId: {
+            type: 'string',
+            minLength: 1
+        },
+        memberAccess: {
+            type: 'string',
+            enum: [
+                'read',
+                'reply'
+            ]
+        },
+        reason: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500,
+            description: 'Why the inbox is connected.'
+        },
+        allowReserved: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500,
+            description: 'Why a reserved address may be used, if it is one.'
+        },
+        historyAuthorized: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500,
+            description: 'Why this team may see the inbox\'s earlier mail, if any.'
+        }
+    },
+    required: [
+        'inboxId',
+        'organizationId',
+        'memberUserId',
+        'memberAccess',
+        'reason'
+    ]
+} as const;
+
+export const AdminMailboxConnectedSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        }
+    },
+    required: [
+        'id'
+    ]
+} as const;
+
+export const AdminMailboxConnectBodySchema = {
+    allOf: [
+        {
+            $ref: '#/components/schemas/AdminMailboxCheckBody'
+        },
+        {
+            type: 'object',
+            properties: {
+                confirmation: {
+                    type: 'string',
+                    minLength: 1,
+                    description: 'From the check of the same fields, at most ten minutes ago.'
+                }
+            },
+            required: [
+                'confirmation'
+            ]
+        }
+    ]
+} as const;
+
+export const AdminMailboxListSchema = {
+    type: 'array',
+    items: {
+        type: 'object',
+        properties: {
+            id: {
+                type: 'string',
+                format: 'uuid'
+            },
+            address: {
+                type: 'string'
+            },
+            displayName: {
+                type: 'string'
+            },
+            organizationName: {
+                type: [
+                    'string',
+                    'null'
+                ],
+                description: 'Null once the Organization is deleted.'
+            }
+        },
+        required: [
+            'id',
+            'address',
+            'displayName',
+            'organizationName'
+        ]
+    }
+} as const;
+
+export const AdminMailboxDisconnectBodySchema = {
+    type: 'object',
+    properties: {
+        reason: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500,
+            description: 'Why the Mailbox is disconnected.'
+        }
+    },
+    required: [
+        'reason'
+    ],
+    additionalProperties: false
 } as const;
 
 export const AdminMatchedChannelOptionSchema = {
@@ -54973,6 +55187,14 @@ export const SocialPostSchema = {
                                 'copy',
                                 'visual',
                                 'both'
+                            ]
+                        },
+                        previousStatus: {
+                            type: 'string',
+                            enum: [
+                                'DRAFT',
+                                'SCHEDULED',
+                                'NEEDS_APPROVAL'
                             ]
                         },
                         findings: {

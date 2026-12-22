@@ -7137,6 +7137,10 @@
           "cmoVideoFormats": {
             "title": "Video formats",
             "description": "Reference short videos whose format Cuso can reuse. Only the format cards are kept."
+          },
+          "mailboxes": {
+            "title": "Mailboxes",
+            "description": "Connect a Resend inbox to an organization as a shared mailbox, or disconnect it."
           }
         }
       },
@@ -9499,6 +9503,68 @@
           "description": "Its cards are removed for good. You can add the link again later.",
           "cancel": "Cancel",
           "confirm": "Delete"
+        }
+      },
+      "Mailboxes": {
+        "title": "Mailboxes",
+        "connectTitle": "Connect inbox",
+        "description": "Connect Resend inboxes to organizations as shared mailboxes, or disconnect them.",
+        "backToAdmin": "Back to admin",
+        "off": "Mailboxes are turned off, or not switched on for your account, so no inbox can be connected.",
+        "unavailable": "The inboxes could not be loaded. Reload the page to try again.",
+        "empty": "Every inbox on the mailbox domain is already connected.",
+        "Form": {
+          "inbox": "Inbox",
+          "inboxPlaceholder": "Select an inbox",
+          "organization": "Organization",
+          "member": "First member",
+          "memberHint": "This person is the first who may open the mailbox. They must be a verified member of the organization.",
+          "memberPlaceholder": "Select a member",
+          "memberNeedsOrganization": "Select an organization first",
+          "access": "Access",
+          "accessRead": "Read",
+          "accessReply": "Read and reply",
+          "reason": "Reason",
+          "reasonHint": "Why this inbox is connected. Kept with the mailbox and your user ID.",
+          "reservedReason": "Reason to use a reserved address",
+          "reservedReasonHint": "This address is reserved. Say why this organization may use it.",
+          "historyReason": "Reason to show earlier mail",
+          "historyReasonHint": "This inbox already holds mail. Say why this organization may see it.",
+          "check": "Check inbox",
+          "checkError": "The inbox could not be checked. Try again."
+        },
+        "Confirm": {
+          "title": "Connect this inbox?",
+          "description": "Check the details. The connection takes effect right away.",
+          "address": "Address",
+          "organization": "Organization",
+          "member": "First member",
+          "access": "Access",
+          "historyWarning": "The mailbox will show mail the inbox already holds.",
+          "memberWarning": "Mailboxes are not switched on for the first member, so they cannot open it yet.",
+          "reservedWarning": "This is a reserved address.",
+          "cancel": "Cancel",
+          "submit": "Connect inbox",
+          "success": "{address} is connected.",
+          "error": "The inbox could not be connected. Reload the page to see whether it is still listed."
+        },
+        "Connected": {
+          "heading": "Connected mailboxes",
+          "unavailable": "The connected mailboxes could not be loaded. Reload the page to try again.",
+          "empty": "No mailbox is connected.",
+          "organizationDeleted": "Organization deleted",
+          "disconnect": "Disconnect",
+          "disconnectNamed": "Disconnect {address}",
+          "title": "Disconnect {address}?",
+          "access": "Nobody in {organization} can open this mailbox anymore, from the moment you disconnect it.",
+          "accessDeleted": "The organization is deleted, so nobody can open this mailbox. Disconnecting frees the inbox.",
+          "kept": "The inbox and its mail stay in Resend.",
+          "again": "The inbox can be connected again, to any organization. Its earlier mail then needs a reason, and members have to be added again.",
+          "reason": "Reason",
+          "reasonHint": "Why this mailbox is disconnected. Kept with the mailbox and your user ID.",
+          "cancel": "Cancel",
+          "success": "{address} is disconnected.",
+          "error": "The mailbox could not be disconnected. Reload the page to see whether it is still listed."
         }
       }
     },

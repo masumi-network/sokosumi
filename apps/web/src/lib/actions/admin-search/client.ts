@@ -20,8 +20,9 @@ export async function searchOrganizationsClient(
 
 export async function searchUsersClient(
   query: string,
+  organizationId?: string,
 ): Promise<AdminUserOption[]> {
-  const result = await searchUsersAction({ query });
+  const result = await searchUsersAction({ query, organizationId });
   if (!result.ok) {
     throw new Error(result.error.message ?? "Failed to search users");
   }

@@ -10,6 +10,7 @@ import {
   Clapperboard,
   Coins,
   FlaskConical,
+  Inbox,
   LifeBuoy,
   ListTodo,
   type LucideIcon,
@@ -130,6 +131,12 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     key: "matchedChannels",
     href: "/admin/matched-channels",
     Icon: MessagesSquare,
+    group: "operations",
+  },
+  {
+    key: "mailboxes",
+    href: "/admin/mailboxes",
+    Icon: Inbox,
     group: "operations",
   },
   {

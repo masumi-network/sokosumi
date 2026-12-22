@@ -3,7 +3,9 @@
 // one slim row per email. Core stores no subject, body, outside address or
 // file.
 
-/// One address, kept as a tombstone after closing so it is never reused.
+/// One address, kept as a tombstone after closing so it is never reused. A
+/// disconnect (`mailbox-disconnect.service.ts`) also ends CLOSED, but frees the
+/// address and inbox: the row keeps them only as text, as a record.
 /// `state` is PROVISIONING, ACTIVE, CLOSING or CLOSED (SQL CHECK
 /// `mailbox_state_check`). Live means ACTIVE with a Workspace.
 model Mailbox {
@@ -18,8 +20,9 @@ model Mailbox {
   resendInboxId      String?   @unique
   state              String
   createdByUserId    String?
-  /// Set only by `apps/core/scripts/mailbox-register.mts`: why the inbox was
-  /// registered or reconciled, and any authorization of its earlier mail.
+  /// Set only by an operator registration (`mailbox-register.service.ts`): why
+  /// the inbox was registered, and any authorization of its earlier mail. A
+  /// disconnect adds a line: the inbox, the admin and the reason.
   registrationReason String?
   /// Every verified member of the Organization reads and replies, with or
   /// without a roster row. Managers switch it; membership is checked live.

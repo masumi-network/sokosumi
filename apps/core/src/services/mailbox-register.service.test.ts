@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  listConnectableInboxes,
   type MailboxRegistrationInput,
   parseRegistrationArgs,
   planMailboxRegistration,
@@ -11,8 +12,10 @@ import {
 const mocks = vi.hoisted(() => ({
   getInbox: vi.fn(),
   getInboxAgent: vi.fn(),
+  listInboxes: vi.fn(),
   listInboxThreads: vi.fn(),
   mailboxFindFirst: vi.fn(),
+  mailboxFindMany: vi.fn(),
   workspaceFindUnique: vi.fn(),
   userFindUnique: vi.fn(),
   slot: vi.fn(),
@@ -27,11 +30,15 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/clients/email.client", () => ({
   getInbox: mocks.getInbox,
   getInboxAgent: mocks.getInboxAgent,
+  listInboxes: mocks.listInboxes,
   listInboxThreads: mocks.listInboxThreads,
 }));
 vi.mock("@/lib/db/prisma", () => ({
   default: {
-    mailbox: { findFirst: mocks.mailboxFindFirst },
+    mailbox: {
+      findFirst: mocks.mailboxFindFirst,
+      findMany: mocks.mailboxFindMany,
+    },
     workspace: { findUnique: mocks.workspaceFindUnique },
     user: { findUnique: mocks.userFindUnique },
     $transaction: async (run: (tx: unknown) => unknown) => run(mocks.tx),
@@ -100,6 +107,7 @@ beforeEach(() => {
     _count: { mailboxes: 0 },
   });
   mocks.userFindUnique.mockResolvedValue({
+    email: "ada@example.com",
     emailVerified: true,
     members: [{ id: "m-1" }],
   });
@@ -107,8 +115,47 @@ beforeEach(() => {
     organizationId: "org-1",
   });
   mocks.tx.mailbox.count.mockResolvedValue(0);
-  mocks.tx.$queryRaw.mockResolvedValue([{ id: "m-1" }]);
+  mocks.tx.$queryRaw.mockResolvedValue([
+    { id: "user-1", email: "ada@example.com", emailVerified: true },
+  ]);
   mocks.tx.mailbox.create.mockResolvedValue({ id: "mailbox-1" });
+});
+
+describe("listConnectableInboxes", () => {
+  it("reads every page and leaves out Cuso's, other domains and mapped inboxes", async () => {
+    const inbox = (id: string, email_address: string) => ({
+      ...NORMAL_INBOX,
+      id,
+      email_address,
+    });
+    mocks.listInboxes
+      .mockResolvedValueOnce({
+        data: [
+          inbox("cuso-inbox", "agent@cmo.test"),
+          inbox("i-1", "c.uso@cmo.test"),
+          inbox("i-2", "sales@other.test"),
+          inbox("i-3", "mapped-id@cmo.test"),
+          inbox("i-4", "Sales@cmo.test"),
+        ],
+        has_more: true,
+      })
+      .mockResolvedValueOnce({
+        data: [inbox("i-5", "closed@cmo.test"), inbox("i-6", "info@cmo.test")],
+        has_more: false,
+      });
+    mocks.mailboxFindMany.mockResolvedValue([
+      { resendInboxId: "i-3", address: "old@cmo.test" },
+      { resendInboxId: null, address: "closed@cmo.test" },
+    ]);
+    expect(await listConnectableInboxes(ENV)).toEqual([
+      { id: "i-6", address: "info@cmo.test", name: "Acme Sales" },
+      { id: "i-4", address: "sales@cmo.test", name: "Acme Sales" },
+    ]);
+    expect(mocks.listInboxes).toHaveBeenLastCalledWith({
+      limit: 100,
+      after: "i-4",
+    });
+  });
 });
 
 describe("planMailboxRegistration", () => {
@@ -390,6 +437,14 @@ describe("planMailboxRegistration", () => {
 });
 
 describe("registerMailbox", () => {
+  it("refuses when another operator mapped the inbox since the plan", async () => {
+    const plan = await planMailboxRegistration(input, ENV);
+    mocks.tx.mailbox.create.mockRejectedValue(
+      Object.assign(new Error("unique"), { code: "P2002" }),
+    );
+    await expect(registerMailbox(plan, ENV)).rejects.toThrow(/already mapped/);
+  });
+
   it("writes the ACTIVE Mailbox with its reason and first roster member", async () => {
     mocks.listInboxThreads.mockResolvedValue({
       data: [{ id: "t" }],
@@ -453,9 +508,29 @@ describe("registerMailbox", () => {
     await expect(registerMailbox(plan, ENV)).rejects.toThrow(
       /no longer a verified member/,
     );
-    const lock = mocks.tx.$queryRaw.mock.calls[0]?.[0].join("?");
-    expect(lock).toContain('"emailVerified" = true');
-    expect(lock).toContain("FOR SHARE");
+    mocks.tx.$queryRaw.mockResolvedValue([
+      { id: "user-1", email: "ada@example.com", emailVerified: false },
+    ]);
+    await expect(registerMailbox(plan, ENV)).rejects.toThrow(
+      /no longer a verified member/,
+    );
+    expect(mocks.tx.mailbox.create).not.toHaveBeenCalled();
+  });
+
+  it("locks the people first and asks whether it may still write last, before the insert", async () => {
+    const plan = await planMailboxRegistration(input, ENV);
+    const recheck = vi.fn().mockRejectedValue(new Error("revoked"));
+    await expect(registerMailbox(plan, ENV, recheck)).rejects.toThrow(
+      "revoked",
+    );
+    expect(recheck).toHaveBeenCalledWith(mocks.tx);
+    const [sql, , ids] = mocks.tx.$queryRaw.mock.calls[0] ?? [];
+    expect(sql.join("?")).toMatch(/ORDER BY "id"\s+FOR SHARE/);
+    expect(ids).toEqual(["user-1", "operator-1"]);
+    expect(mocks.tx.$queryRaw).toHaveBeenCalledTimes(2);
+    const asked = recheck.mock.invocationCallOrder[0] ?? 0;
+    for (const read of [mocks.tx.$queryRaw, mocks.tx.mailbox.count])
+      expect(Math.max(...read.mock.invocationCallOrder)).toBeLessThan(asked);
     expect(mocks.tx.mailbox.create).not.toHaveBeenCalled();
   });
 
