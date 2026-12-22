@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Prisma } from "@sokosumi/database";
 import {
+  CMO_CALENDAR_PRESENTER_BRIEF,
   CMO_GTM_MODELS,
   CMO_MARKETING_COUNCIL_MONTHLY_STRESS_TEST,
   CMO_NATURAL_WRITING,
@@ -278,6 +279,7 @@ export function cmoStrategyStepSystem(
   if (options.patch) {
     return [
       CMO_PATCH_STEP_SYSTEM,
+      ...(version.referenceShortVideos ? [CMO_CALENDAR_PRESENTER_BRIEF] : []),
       CMO_NATURAL_WRITING,
       `If revising pillars: ${PILLAR_MIX} ${PILLAR_EVIDENCE}`,
       ...(version.skills.includes(CMO_VIDEO_SHAPES_SKILL)

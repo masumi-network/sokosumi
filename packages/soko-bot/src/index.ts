@@ -491,6 +491,7 @@ export { cmoUsesEditorialCraft } from "./versions/cmo-v32-skills.js";
 export { cmoUsesDailySignals } from "./versions/cmo-v39-skills.js";
 export { cmoWritesRecoveryEmails } from "./versions/cmo-v40.js";
 export { cmoChecksPostFaults } from "./versions/cmo-v45.js";
+export { CMO_CALENDAR_PRESENTER_BRIEF } from "./versions/cmo-v46.js";
 export {
   CMO_VIDEO_SHAPES_SKILL,
   cmoPostsVideoShapes,

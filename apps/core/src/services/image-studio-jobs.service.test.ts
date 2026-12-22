@@ -11,6 +11,7 @@ import {
   onTestFinished,
   vi,
 } from "vitest";
+import { resolveShortVideoReference } from "@/lib/cmo-video-format/resolve";
 import prisma from "@/lib/db/prisma";
 import * as blobStore from "@/lib/image-studio/blob-store";
 import { pickShortVideoClosing } from "@/services/cmo-short-video-harness.service";
@@ -136,6 +137,9 @@ vi.mock("@/services/cmo-brand-cast-store.service", async (importOriginal) => ({
     typeof import("@/services/cmo-brand-cast-store.service")
   >()),
   ensureBrandCastForProject: ensureBrandCastMock,
+}));
+vi.mock("@/lib/cmo-video-format/resolve", () => ({
+  resolveShortVideoReference: vi.fn(async () => null),
 }));
 vi.mock("@/services/cmo-ugc-formats.service", () => ({
   resolveUgcFormatForPiece: vi.fn(async () => null),
@@ -1026,6 +1030,126 @@ describe("image studio job submission", () => {
         seedCaption: "Entwurf",
         crossPostCaptions: { tiktok: "Anderer Entwurf" },
       });
+    });
+
+    it("picks one matching reference before any presenter and honours owner opt-outs", async () => {
+      const reference = {
+        id: "library",
+        durationSec: 12,
+        needsPresenter: false,
+        productDemo: false,
+        guide: "Colour change",
+        mp4: Buffer.from("source film"),
+        shots: [],
+        cutTimes: [4, 8],
+      };
+      vi.mocked(resolveShortVideoReference).mockResolvedValueOnce({
+        reference,
+        closing: "footage",
+        music: {
+          id: reference.id,
+          durationSec: 12,
+          cutTimes: [4, 8],
+          accents: [],
+          soundCard: { summary: "Quiet", sections: [], genre: [], bpm: 0 },
+        },
+      });
+      jobCreateMock.mockImplementation(({ data }) =>
+        jobRow({ ...data, id: "video-1" }),
+      );
+      runShortVideoHarnessMock.mockResolvedValueOnce({
+        script: { caption: "Book", hook: "New", voiceover: "Open." },
+        visibleText: [],
+        mp4: Buffer.from("new"),
+        posterPng: Buffer.from("poster"),
+        contactSheetPng: Buffer.from("sheet"),
+        manifest: {
+          width: 1080,
+          height: 1920,
+          reference: { id: reference.id },
+        },
+        closing: "footage",
+        totalUsd: 0.04,
+        settledUsd: 0.04,
+        durationSeconds: 12,
+      });
+      await createShortVideoHarnessJob({
+        ...videoInput,
+        brand: { businessName: "Acme" },
+        direction: { talking: false, music: false, broll: false },
+      });
+      await Promise.all(waitUntilMock.mock.calls.map(([work]) => work));
+      expect(ensureBrandCastMock).not.toHaveBeenCalled();
+      expect(resolveUgcFormatForPiece).not.toHaveBeenCalled();
+      expect(runShortVideoHarnessMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          reference,
+          closing: "footage",
+          brandCharacter: null,
+          loadMusicAudio: undefined,
+          allowBroll: false,
+          ugcFormat: null,
+        }),
+      );
+      const record = studioPutSpy.mock.calls.find(([path]) =>
+        path.endsWith("-piece.json"),
+      )![1];
+      expect(JSON.parse(record.toString())).toMatchObject({
+        archetypeUsed: "library",
+        video: { closing: "footage" },
+      });
+    });
+
+    it("records the original photo consent and blocks a changed consent before download", async () => {
+      const consentAt = new Date("2026-12-19T08:00:00Z");
+      projectFindUniqueMock.mockResolvedValue({
+        presenterFileId: "portrait",
+        presenterConsentAt: new Date("2026-12-21T08:00:00Z"),
+      });
+      expectCoreLog("warn", "Short video harness job failed");
+      await createShortVideoHarnessJob({
+        ...videoInput,
+        direction: {
+          talking: true,
+          music: false,
+          broll: false,
+          presenter: {
+            kind: "file",
+            fileId: "portrait",
+            consentAt,
+            actor: {
+              kind: "soko_bot",
+              userId: videoInput.userId,
+              organizationId: null,
+            },
+          },
+        },
+      });
+      await Promise.all(waitUntilMock.mock.calls.map(([work]) => work));
+      expect(jobCreateMock.mock.calls[0]![0].data.presenterConsentAt).toEqual(
+        consentAt,
+      );
+      expect(loadLiveResourcesMock).not.toHaveBeenCalled();
+      expect(runShortVideoHarnessMock).not.toHaveBeenCalled();
+      expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
+    });
+
+    it("reserves a stock presenter without personal photo consent", async () => {
+      withCreativeRendererMock.mockRejectedValueOnce(new Error("sandbox down"));
+      expectCoreLog("warn", "Short video harness job failed");
+      await createShortVideoHarnessJob({
+        ...videoInput,
+        direction: {
+          talking: true,
+          music: false,
+          broll: false,
+          presenter: { kind: "stock", id: "jonas" },
+        },
+      });
+      await Promise.all(waitUntilMock.mock.calls.map(([work]) => work));
+      expect(jobCreateMock.mock.calls[0]![0].data).not.toHaveProperty(
+        "presenterConsentAt",
+      );
     });
 
     it("stores what a video used and has the next video differ from it", async () => {

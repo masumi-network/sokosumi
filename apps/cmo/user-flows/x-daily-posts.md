@@ -12,6 +12,8 @@
 
 **They expect**
 
+- On optional `cmo-v46`, the owner can ask in chat for a launch video that follows an X example. Cuso keeps the chosen post or finds a suitable launch. He uses a new recording of the product, keeps the order and length of the shots and returns a file for review. A missing recording prompts a request for that footage. A request for examples alone produces no film or post.
+
 - On `cmo-v38` (live hire default), posts sound directly like the brand without canned opener labels, humor posts render as modern `top_bar` or `two_panel` memes, and overdue reschedules space out by at least 30 minutes.
 - On `cmo-v37`, a short example shows a choice the buyer faces and why it matters.
 - Short, sharp posts that fit X, not shortened LinkedIn posts.

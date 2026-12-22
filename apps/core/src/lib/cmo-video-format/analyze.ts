@@ -1,6 +1,5 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { tryTakeHeavySlot } from "@/lib/heavy-work";
+import { withJobTempDir } from "@/lib/temp-space";
 
 import {
   type VideoFormatCard,
@@ -8,13 +7,25 @@ import {
   writeFormatCard,
   writeSoundCard,
 } from "./cards";
-import { aspectRatioOf, probeVideo } from "./probe";
+import { referenceTimings, type VideoDirection } from "./direction";
+import { collectExamples } from "./material";
+import {
+  aspectRatioOf,
+  probeVideo,
+  referenceSha256,
+  saveReference,
+} from "./probe";
+import { ReferenceVideoError } from "./source";
 
 export interface ReferenceVideoAnalysis {
+  frames?: Buffer[][];
   aspectRatio: string;
   durationSec: number;
   cutTimes: number[];
-  card: VideoFormatCard;
+  card: VideoFormatCard & {
+    direction: VideoDirection;
+    referenceSha256: string;
+  };
   soundCard: VideoSoundCard;
 }
 
@@ -26,27 +37,38 @@ export interface ReferenceVideoAnalysis {
 export async function analyzeReferenceVideo(
   mp4: Buffer,
 ): Promise<ReferenceVideoAnalysis> {
-  const cwd = await mkdtemp(path.join(tmpdir(), "cmo-video-format-"));
+  const slot = tryTakeHeavySlot();
+  if (!slot)
+    throw new ReferenceVideoError(
+      "Another video is processing. Try again shortly.",
+    );
+  let probe;
   try {
-    const file = path.join(cwd, "reference.mp4");
-    await writeFile(file, mp4);
-    const probe = await probeVideo(file, cwd);
-    const [card, soundCard] = await Promise.all([
-      writeFormatCard({
-        mp4,
-        cutTimes: probe.cutTimes,
-        durationSec: probe.durationSec,
-      }),
-      writeSoundCard(mp4),
-    ]);
-    return {
-      aspectRatio: aspectRatioOf(probe.width, probe.height),
-      durationSec: probe.durationSec,
-      cutTimes: probe.cutTimes,
-      card,
-      soundCard,
-    };
+    probe = await withJobTempDir("cmo-video-format", async (cwd) => {
+      const file = await saveReference(mp4, cwd);
+      const measured = await probeVideo(file, cwd);
+      const timings = referenceTimings(measured.cutTimes, measured.durationSec);
+      return { ...measured, frames: await collectExamples(file, cwd, timings) };
+    });
   } finally {
-    await rm(cwd, { recursive: true, force: true });
+    slot.release();
   }
+  const { durationSec, cutTimes } = probe;
+  const input = { mp4, durationSec, cutTimes };
+  const [{ card, idea, shots }, { soundCard, accents }] = await Promise.all([
+    writeFormatCard(input),
+    writeSoundCard(input),
+  ]);
+  return {
+    frames: probe.frames,
+    aspectRatio: aspectRatioOf(probe.width, probe.height),
+    durationSec,
+    cutTimes,
+    card: {
+      ...card,
+      direction: { idea, invariants: card.constants, shots, accents },
+      referenceSha256: referenceSha256(mp4),
+    },
+    soundCard,
+  };
 }

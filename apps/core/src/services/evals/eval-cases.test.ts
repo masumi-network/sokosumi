@@ -60,7 +60,6 @@ const NOT_YET_COVERED = new Set([
   "find_ad_targeting",
   "find_contact_duplicates",
   "find_integrations",
-  "generate_voiceover",
   "get_ad_campaign",
   "get_agent_input_schema",
   "get_company",
@@ -214,6 +213,10 @@ describe("CMO chat setup", () => {
     expect(prepared("cmo-change-reply-plain")).toBe("cmo-plan");
     expect(prepared("cmo-funnel-aida")).toBe("cmo-plan");
     expect(prepared("cmo-video-shapes-alsoon")).toBe("cmo-plan");
+    expect(prepared("cmo-talking-video-piece")).toBe("cmo-instagram-piece");
+    expect(prepared("cmo-talking-video-networks")).toBe("cmo-instagram-piece");
+    expect(prepared("cmo-tiktok-waits-for-owner")).toBe("cmo-instagram-piece");
+    expect(prepared("cmo-talking-video")).toBe("cmo-brand");
     expect(prepared("cmo-ads-yes")).toBe("cmo-plan-ads");
     expect(prepared("cmo-comment-replies")).toBe("cmo-comments");
     expect(prepared("cmo-brand-fit")).toBe("cmo-brand");

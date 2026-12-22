@@ -499,6 +499,56 @@ describe("strategy eval cases", () => {
 });
 
 describe("prepareCmoChatCase", () => {
+  it("gives video edits one Instagram idea next week and the networks to share it on", async () => {
+    const lane = {
+      lane: 2,
+      userId: "user-2",
+      workspaceId: "workspace-2",
+      cusoBotId: "cuso-bot-2",
+      cusoProjectId: "project-2",
+    } as EvalLaneRecord;
+    const nextWeek = new Date(Date.now() + 7 * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    await prepareCmoChatCase(lane, "cmo-instagram-piece");
+    const { data } = prisma.marketingStrategy.create.mock.calls[0]?.[0] as {
+      data: { plan: MarketingStrategyPlan; approvedAt?: Date };
+    };
+    expect(data.approvedAt).toBeUndefined();
+    const plan = parseMarketingPlan(data.plan);
+    expect(plan?.ads).toMatchObject({
+      monthly: 0,
+      setByOwner: false,
+      suggest: { channel: "google_ads", monthly: 500 },
+    });
+    expect(plan?.channels.map((entry) => entry.channel)).not.toContain(
+      "google_ads",
+    );
+    expect(
+      plan?.calendar.find((piece) => piece.channel === "google_ads")?.status,
+    ).toBe("skipped");
+    expect(
+      plan?.calendar.filter((piece) => piece.channel === "instagram"),
+    ).toEqual([
+      expect.objectContaining({
+        date: nextWeek,
+        status: "idea",
+        format: "image",
+      }),
+    ]);
+    for (const provider of ["instagram", "facebook", "youtube", "tiktok"]) {
+      expect(prisma.projectSocialConnection.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            provider,
+            status: "active",
+            projectId: lane.cusoProjectId,
+          }),
+        }),
+      );
+    }
+  });
+
   it("publishes the comment post with exactly one creator: the lane's Cuso", async () => {
     const lane = {
       lane: 1,

@@ -6,6 +6,7 @@ import { wordStarts } from "../soko-bot/voiceover";
 import {
   auditShortVideoAudioSync,
   buildOverlayHtml,
+  buildShortVideoAiMotionPrompt,
   buildShortVideoAssSubtitles,
   buildShortVideoMusicOnlyMuxArgs,
   buildShortVideoVoiceMusicMuxArgs,
@@ -16,6 +17,7 @@ import {
   presenterCutsInsidePhrases,
   type RenderShortVideoBeatsInput,
   renderShortVideoBeats,
+  shortVideoStudioScene,
   siteCardShotSize,
   solidBandHeight,
   speechEndSec,
@@ -55,6 +57,68 @@ describe("site capture card", () => {
       width: 600,
       height: 300,
     });
+  });
+});
+
+describe("short-video reference shots", () => {
+  const shot = {
+    frames: [Buffer.from("entry"), Buffer.from("middle"), Buffer.from("exit")],
+    clip: Buffer.from("silent extract"),
+    direction: "Low camera, slow push through morning light",
+  };
+
+  it("uses only the middle frame for style on a supported editor", () => {
+    const request = shortVideoStudioScene(
+      {
+        kind: "studio_scene",
+        durationSec: 3,
+        scenePrompt: "Local brand's ceramic cup",
+      },
+      shot,
+      ["mai-image-2-7", "nano-banana-2-1"],
+    );
+    expect(request.model).toBe("nano-banana-2-1");
+    expect(request.referenceImages).toMatchObject([
+      { purpose: "style", bytes: shot.frames[1] },
+    ]);
+    expect(request.prompt).toContain("Local brand's ceramic cup");
+    expect(request.prompt).toContain(shot.direction);
+    expect(request.prompt).toContain("Never copy");
+  });
+
+  it("keeps the direction in text on an editor without style inputs", () => {
+    const request = shortVideoStudioScene(
+      { kind: "studio_scene", durationSec: 3, studioModel: "mai-image-2-7" },
+      shot,
+      ["mai-image-2-7", "nano-banana-2-1"],
+    );
+    expect(request.referenceImages).toBeUndefined();
+    expect(request.prompt).toContain(shot.direction);
+  });
+
+  it("caches motion by both brief and reference, with a frame when motion is absent", () => {
+    const first = buildShortVideoAiMotionPrompt("Zoom", null, shot);
+    expect(first.reference).toEqual({
+      data: shot.clip,
+      mediaType: "video/mp4",
+    });
+    expect(first.motionPrompt).toContain(shot.direction);
+    const same = buildShortVideoAiMotionPrompt("  zoom ", null, shot);
+    expect(same.promptCacheKey).toBe(first.promptCacheKey);
+    const other = buildShortVideoAiMotionPrompt("Zoom", null, {
+      ...shot,
+      clip: Buffer.from("other"),
+    });
+    expect(other.promptCacheKey).not.toBe(first.promptCacheKey);
+    const still = buildShortVideoAiMotionPrompt("Zoom", null, {
+      ...shot,
+      clip: undefined,
+    });
+    expect(still.reference).toEqual({
+      data: shot.frames[1],
+      mediaType: "image/jpeg",
+    });
+    expect(buildShortVideoAiMotionPrompt("Zoom").reference).toBeUndefined();
   });
 });
 

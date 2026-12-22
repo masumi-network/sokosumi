@@ -151,7 +151,8 @@ describe("cmo-v29", () => {
         version.id === "cmo-v42" ||
         version.id === "cmo-v43" ||
         version.id === "cmo-v44" ||
-        version.id === "cmo-v45"
+        version.id === "cmo-v45" ||
+        version.id === "cmo-v46"
       )
         continue;
       expect(version.strongOwnerChat, version.id).toBeUndefined();

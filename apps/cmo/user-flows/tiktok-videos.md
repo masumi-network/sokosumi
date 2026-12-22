@@ -13,6 +13,10 @@
 
 **They expect**
 
+- On optional `cmo-v46`, the owner can ask in chat for a fast vertical remake. An X link or an authorized MP4 in Files supplies the timing. Chat attachments accept pictures only. A TikTok preview alone needs the MP4. Cuso uses new footage, fits any new voice and captions to the cuts and returns the draft for review. He asks for missing shots and never publishes from a remake request alone.
+
+- In the optional `cmo-v46` monthly video edit, Cuso can adapt a longer creator video, a commercial or a fast montage for a vertical post. The reference guides the opening, camera movement and music. The finished post shows the business's own product. A silent music setting stays off and a voiceover stays off camera.
+
 - If the TikTok creator check fails, retry it inside the draft.
 - On `cmo-v35` and later (including the `cmo-v37` live hire default), ask in Chat for a short edit from the business's own images or website. The finished video plays in Chat. A separate post still needs confirmation.
 - The hook lands in the first two seconds. The words stay clear of the controls on the right and the caption at the bottom.

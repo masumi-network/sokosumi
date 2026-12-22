@@ -61,6 +61,7 @@ vi.mock("ai", async (orig) => {
   };
 });
 
+import * as footage from "@/lib/cmo-video-format/footage";
 import {
   type CreativeRenderer,
   CreativeRendererUnavailable,
@@ -160,6 +161,115 @@ describe("cmo-short-video-harness.service", () => {
     expect(SHORT_VIDEO_HARNESS_INSTRUCTIONS).toContain("website_video_clip");
     expect(SHORT_VIDEO_HARNESS_INSTRUCTIONS).toContain("studio_scene");
     expect(SHORT_VIDEO_HARNESS_INSTRUCTIONS).toContain("inspect_visual");
+  });
+
+  it.each([
+    { maxUsd: 1.065, guided: true, holdUsd: 1 },
+    { maxUsd: 1.064, guided: false, holdUsd: 0.32 },
+  ])(
+    "reserves review costs, then prewarms the matching reference once at $maxUsd USD",
+    async ({ maxUsd, guided, holdUsd }) => {
+      const { input, draft } = await shortVideoFixture();
+      draft.beats[0] = {
+        kind: "ai_video_clip",
+        videoPrompt: "Pan over this week's planner",
+        durationSec: 4,
+      };
+      const shots = ["Overhead push", "Screen", "End card"].map(
+        (direction) => ({
+          direction,
+          frames: [],
+          clip: Buffer.from(direction),
+        }),
+      );
+      const generateAiVideoClip = vi.fn().mockResolvedValue({
+        mp4: Buffer.from("new footage"),
+        costUsd: 0.3,
+        modelId: "test",
+      });
+      agentGenerateMock.mockImplementationOnce(async ({ tools }) => {
+        const { draft_video_script, render_short_video, inspect_visual } =
+          tools;
+        expect((await draft_video_script.execute(draft)).audit).toEqual([]);
+        for (const cut of [1, 2]) {
+          const result = await render_short_video.execute({
+            review: "Check timing.",
+          });
+          expect(result.error).toBeUndefined();
+          await inspect_visual.execute({ render: `cut-${cut}.mp4` });
+        }
+      });
+      const result = await runShortVideoPieceHarness({
+        ...input,
+        maxUsd,
+        reference: {
+          id: "ref1",
+          durationSec: 12,
+          cutTimes: [4, 8],
+          needsPresenter: false,
+          productDemo: false,
+          guide: "",
+          mp4: Buffer.from("original"),
+          shots,
+        },
+        generateAiVideoClip,
+      });
+      expect(generateAiVideoClip).toHaveBeenCalledTimes(1);
+      const [request] = generateAiVideoClip.mock.calls[0]!;
+      expect(request.prompt).toContain("Overhead push");
+      expect(request.reference).toEqual(
+        guided ? { mediaType: "video/mp4", data: shots[0]!.clip } : undefined,
+      );
+      expect(result.manifest.charges).toContainEqual(
+        expect.objectContaining({
+          kind: guided ? "video/guided-clip" : "video/ai-video-clip",
+          holdUsd,
+        }),
+      );
+      expect(renderShortVideoBeatsMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ referenceShots: shots }),
+      );
+    },
+  );
+
+  it("checks the combined audio and footage budget before starting either job", async () => {
+    const { input, draft } = await shortVideoFixture();
+    const prepareAudioAndCharacter = vi.fn().mockResolvedValue(narration);
+    const generateAiVideoClip = vi.fn();
+    agentGenerateMock.mockImplementationOnce(async ({ tools }) => {
+      const { draft_video_script, render_short_video, inspect_visual } = tools;
+      const candidate = {
+        ...draft,
+        beats: [
+          {
+            kind: "ai_video_clip",
+            videoPrompt: "Pan over a planner",
+            durationSec: 4,
+          },
+          ...draft.beats.slice(1),
+        ],
+      };
+      expect((await draft_video_script.execute(candidate)).audit).toEqual([]);
+      const rejected = await render_short_video.execute({
+        review: "Check timing.",
+      });
+      expect(rejected.error).toContain("Budget is too tight");
+      expect(prepareAudioAndCharacter).not.toHaveBeenCalled();
+      expect(generateAiVideoClip).not.toHaveBeenCalled();
+      await render_short_video.execute({
+        review: "Use existing video",
+        beats: draft.beats,
+      });
+      await inspect_visual.execute({ render: "cut-1.mp4" });
+    });
+    await runShortVideoPieceHarness({
+      ...input,
+      maxUsd: 0.365,
+      prepareAudioAndCharacter,
+      generateAiVideoClip,
+    });
+    expect(prepareAudioAndCharacter).toHaveBeenCalledTimes(1);
+    expect(generateAiVideoClip).not.toHaveBeenCalled();
   });
 
   it("applies the brand language and rejects banned wording before synthesis and on beat repairs", async () => {
@@ -545,6 +655,36 @@ describe("cmo-short-video-harness.service", () => {
     } finally {
       now.mockRestore();
     }
+  });
+
+  it("stops invented customer stories before paying for a presenter", async () => {
+    const { input, draft } = await shortVideoFixture();
+    draft.beats[0] = { kind: "talking_character_clip", durationSec: 4 };
+    const prepareVoiceover = vi.fn(async () => narration);
+    agentGenerateMock.mockImplementationOnce(async ({ tools }) => {
+      const result = await tools.draft_video_script.execute({
+        ...draft,
+        voiceover: "As a customer I bought my first tickets in Studio.",
+      });
+      expect(result.audit.join(" ")).toContain("cannot speak as a customer");
+      expect(prepareVoiceover).not.toHaveBeenCalled();
+      const blocked = await tools.render_short_video.execute({});
+      expect(blocked.error).toContain("p0");
+      expect(renderShortVideoBeatsMock).not.toHaveBeenCalled();
+      await tools.draft_video_script.execute(draft);
+      await tools.render_short_video.execute({});
+      await tools.inspect_visual.execute({ render: "cut-1.mp4" });
+      await tools.finalize_video.execute({
+        rationale: "Brand voice.",
+        review: "Clean.",
+      });
+    });
+    await runShortVideoPieceHarness({
+      ...input,
+      talkingCharacterVideo: Buffer.from("clip"),
+      prepareVoiceover,
+    });
+    expect(prepareVoiceover).toHaveBeenCalledTimes(1);
   });
 
   it("holds avatar spend before preparation and retains settled narration on a budget stop", async () => {
@@ -2412,3 +2552,269 @@ describe("cmo-short-video-harness.service", () => {
     });
   });
 });
+
+it.each([
+  { closing: "presenter", acceptedEnd: 14.9, tail: 0.1 },
+  { closing: "presenter", acceptedEnd: 14.8, tail: 0.1 },
+  { closing: "card", acceptedEnd: 14.7, tail: 0.3 },
+] as const)(
+  "fits narration ending at $acceptedEnd to a fixed 15s $closing ending",
+  async ({ closing, acceptedEnd, tail }) => {
+    const { input, draft } = await shortVideoFixture();
+    const talking = { kind: "talking_character_clip" as const, durationSec: 4 };
+    draft.beats.unshift(talking);
+    if (closing === "presenter") draft.beats[3] = talking;
+    const prepareVoiceover = vi.fn().mockResolvedValueOnce({
+      ...narration,
+      durationSeconds: 15 - tail + 0.01,
+    });
+    if (closing === "presenter")
+      prepareVoiceover.mockResolvedValueOnce({
+        ...narration,
+        durationSeconds: 14.79,
+      });
+    prepareVoiceover.mockResolvedValueOnce({
+      ...narration,
+      durationSeconds: acceptedEnd,
+    });
+    agentGenerateMock.mockImplementationOnce(async ({ tools }) => {
+      const { draft_video_script, render_short_video, inspect_visual } = tools;
+      const late = await draft_video_script.execute({
+        ...draft,
+        voiceover: "Die Woche ist so gut wie geplant.",
+      });
+      expect(late.audit.join(" ")).toContain(`leave ${tail} seconds`);
+      if (closing === "presenter") {
+        const early = await draft_video_script.execute({
+          ...draft,
+          voiceover: "Unsere Woche steht.",
+        });
+        expect(early.audit.join(" ")).toContain("near 14.90s");
+      }
+      const clean = await draft_video_script.execute(draft);
+      expect(clean.audit).toEqual([]);
+      expect(clean.recommendedMinVideoSec).toBe(15);
+      await render_short_video.execute({ review: "Check timing" });
+      await inspect_visual.execute({ render: "cut-1.mp4" });
+    });
+    const result = await runShortVideoPieceHarness({
+      ...input,
+      closing,
+      reference: {
+        id: "presenter",
+        cutTimes: [4, 8, 12],
+        durationSec: 15,
+        needsPresenter: true,
+        productDemo: false,
+        guide: "Start with the presenter",
+        mp4: Buffer.from("reference"),
+        shots: draft.beats.map((beat) => ({
+          direction: beat.kind,
+          frames: [],
+        })),
+      },
+      talkingCharacterVideo: Buffer.from("presenter"),
+      prepareVoiceover,
+    });
+    expect(result.script.beats.map((beat) => beat.durationSec)).toEqual([
+      4, 4, 4, 3,
+    ]);
+    expect(renderShortVideoBeatsMock.mock.lastCall?.[0].beats).toEqual(
+      result.script.beats,
+    );
+  },
+);
+
+it("rewrites a line crossing a reference cut before it orders a presenter clip", async () => {
+  const { input, draft } = await shortVideoFixture();
+  draft.beats[0] = { kind: "talking_character_clip", durationSec: 4 };
+  const prepareVoiceover = vi
+    .fn()
+    .mockImplementation(async ({ voiceover }) => ({
+      ...narration,
+      wordTimings: [
+        { word: "Montag.", start: 0.4, end: 3.2 },
+        {
+          word: "Planen",
+          start: voiceover === draft.voiceover ? 4.2 : 3.6,
+          end: 4.5,
+        },
+        { word: "wir.", start: 4.6, end: 9.9 },
+      ],
+    }));
+  agentGenerateMock.mockImplementationOnce(async ({ tools }) => {
+    const { draft_video_script, render_short_video, inspect_visual } = tools;
+    const crossing = await draft_video_script.execute({
+      ...draft,
+      voiceover: "Montag. Planen wir die Woche zusammen.",
+    });
+    expect(crossing.audit.join(" ")).toContain("4s");
+    const clean = await draft_video_script.execute(draft);
+    expect(clean.audit).toEqual([]);
+    await render_short_video.execute({ review: "Keep the presenter cut." });
+    await inspect_visual.execute({ render: "cut-1.mp4" });
+  });
+  const result = await runShortVideoPieceHarness({
+    ...input,
+    reference: {
+      id: "presenter",
+      cutTimes: [4, 8],
+      durationSec: 11,
+      needsPresenter: true,
+      productDemo: false,
+      guide: "Open on the presenter",
+      mp4: Buffer.from("reference"),
+      shots: draft.beats.map((beat) => ({ direction: beat.kind, frames: [] })),
+    },
+    talkingCharacterVideo: Buffer.from("presenter"),
+    prepareVoiceover,
+  });
+  expect(prepareVoiceover).toHaveBeenCalledTimes(2);
+  expect(renderShortVideoBeatsMock.mock.lastCall?.[0].beats).toEqual(
+    result.script.beats,
+  );
+});
+
+it.each([
+  { pass: true, adapted: false },
+  { pass: false, adapted: false },
+  { pass: true, adapted: true },
+  { pass: false, adapted: true },
+])(
+  "locks the target cuts, audits footage before speech and respects the verdict (pass $pass, adapted $adapted)",
+  async ({ pass, adapted }) => {
+    const { input, draft } = await shortVideoFixture();
+    vi.spyOn(footage, "brandFootagePreviews").mockResolvedValueOnce([
+      { name: "video-1.mp4", data: Buffer.from("real video"), durationSec: 8 },
+    ]);
+    const adaptation = {
+      sourceDurationSec: 32,
+      sourceAspectRatio: "16:9",
+      sourceShotCount: 9,
+    };
+    const shots = ["open", "motion", "CTA"].map((direction) => ({
+      frames: [Buffer.from("visual guidance")],
+      direction,
+    }));
+    const reference = {
+      id: "ref",
+      durationSec: 11,
+      cutTimes: [3.5, 8],
+      guide: "Close on warm light",
+      productDemo: true,
+      needsPresenter: false,
+      shots,
+      mp4: Buffer.from("private reference"),
+      ...(adapted ? { adaptation } : {}),
+    };
+    const prepareVoiceover = vi.fn().mockResolvedValue(narration);
+    const reviewFinalVideo = vi.fn().mockResolvedValue({
+      ...videoVerdict,
+      pass,
+      summary: "Reveal never happens",
+      findings:
+        !pass && adapted
+          ? [
+              {
+                severity: "p0",
+                category: "reference_mismatch",
+                detail: "Reveal never happens",
+                timestampSec: 8,
+                fix: "Show the outcome in the last shot.",
+              },
+            ]
+          : [],
+    });
+    agentGenerateMock.mockImplementationOnce(async (cfg) => {
+      const parts = cfg.prepareStep({ stepNumber: 0 }).messages[0].content;
+      expect(parts[0].text).toContain(reference.guide);
+      expect(parts[0].text).toContain("video-1.mp4 (8s");
+      expect(parts[0].text).not.toContain("Unloaded video");
+      if (adapted)
+        expect(cfg.instructions).toContain("Recompose each shot for 9:16");
+      expect(
+        parts.filter(
+          (p: { mediaType?: string }) => p.mediaType === "image/jpeg",
+        ),
+      ).toHaveLength(4);
+      const { draft_video_script, render_short_video, inspect_visual } =
+        cfg.tools;
+      const repeated = await draft_video_script.execute({
+        ...draft,
+        beats: [
+          { ...draft.beats[0], clipStartSec: 4.6 },
+          draft.beats[1],
+          draft.beats[2],
+        ],
+      });
+      expect(repeated.audit.join(" ")).toContain("repeats footage");
+      expect(repeated.audit.join(" ")).toContain("ends at 8s");
+      const noDemo = await draft_video_script.execute({
+        ...draft,
+        beats: draft.beats.map((b) =>
+          b.kind === "website_video_clip"
+            ? { ...b, kind: "ai_video_clip", videoPrompt: "Fake app" }
+            : b,
+        ),
+      });
+      expect(noDemo.audit.join(" ")).toContain("real product footage");
+      expect(noDemo.audit.join(" ")).toContain("AI video unavailable");
+      expect(prepareVoiceover).not.toHaveBeenCalled();
+      draft.beats[1]!.clipStartSec = 3.5;
+      const clean = await draft_video_script.execute(draft);
+      expect(clean.audit).toEqual([]);
+      expect(clean.recommendedMinVideoSec).toBe(reference.durationSec);
+      expect(
+        cfg.prepareStep({ stepNumber: 1 }).messages[0].content[0].text,
+      ).toContain("locked target cuts");
+      const cut = await render_short_video.execute({
+        beats: draft.beats,
+        review: "Keep the timing.",
+      });
+      expect(cut.error).toBeUndefined();
+      await inspect_visual.execute({ render: "cut-1.mp4" });
+    });
+    const run = runShortVideoPieceHarness({
+      ...input,
+      reference,
+      brand: {
+        businessName: "Local",
+        brandVideos: [
+          {
+            name: "video-1.mp4",
+            title: "Unloaded video",
+            fileId: "skipped",
+            durationSec: 20,
+            width: null,
+            height: null,
+            pageUrl: "",
+          },
+        ],
+      },
+      allowBroll: false,
+      prepareVoiceover,
+      reviewFinalVideo,
+      maxUsd: 2.2,
+    });
+    if (!pass) {
+      await expect(run).rejects.toThrow("Reveal never happens");
+      return;
+    }
+    const result = await run;
+    expect(result.script.beats.map((b) => b.durationSec)).toEqual([
+      3.5, 4.5, 3,
+    ]);
+    expect(reviewFinalVideo.mock.calls[0]?.[0].reference).toEqual({
+      mp4: reference.mp4,
+      guide: reference.guide,
+      ...(adapted ? { adaptation, cutTimes: [3.5, 8], durationSec: 11 } : {}),
+    });
+    expect(result.manifest.reference).toEqual({
+      id: "ref",
+      cutTimes: [3.5, 8],
+      durationSec: 11,
+      ...(adapted ? { adaptation } : {}),
+    });
+    expect(JSON.stringify(result.manifest)).not.toContain('"type":"Buffer"');
+  },
+);

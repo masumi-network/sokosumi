@@ -13,18 +13,26 @@ import {
  * audio-copyright rejections on silent commercial B-roll.
  */
 export const GATEWAY_VIDEO_FALLBACK_MODEL_ID = "bfl/flux-3.1-video";
+const REFERENCE_VIDEO_MODEL = "bytedance/seedance-2.5-flash";
 
 /** Backup AI Gateway video models tried in order if the primary model refuses. */
 export const GATEWAY_VIDEO_FALLBACK_CANDIDATES = [
   GATEWAY_VIDEO_FALLBACK_MODEL_ID,
-  "bytedance/seedance-2.5-flash",
+  REFERENCE_VIDEO_MODEL,
 ] as const;
 
 const DEFAULT_TIMEOUT_MS = 180_000;
 const MAX_VIDEO_BYTES = 80 * 1024 * 1024;
 
+/** A silent 2–4s extract or one still from the reference library. */
+export interface GatewayVideoReference {
+  data: Buffer;
+  mediaType: "video/mp4" | "image/jpeg";
+}
+
 export interface GatewayVideoRequest {
   prompt: string;
+  reference?: GatewayVideoReference;
   aspectRatio: "9:16" | "16:9" | "1:1" | "4:5";
   durationSeconds?: number;
   modelId?: string;
@@ -44,6 +52,7 @@ export class GatewayVideoError extends Error {
     message: string,
     readonly mayHaveCharged: boolean,
     readonly costUsd: number | null = mayHaveCharged ? null : 0,
+    readonly modelId?: string,
   ) {
     super(message);
   }
@@ -78,17 +87,32 @@ export async function generateGatewayVideoClip(
 
   const candidates = request.modelId
     ? [request.modelId]
-    : [...GATEWAY_VIDEO_FALLBACK_CANDIDATES];
+    : request.reference
+      ? [REFERENCE_VIDEO_MODEL, GATEWAY_VIDEO_FALLBACK_MODEL_ID]
+      : GATEWAY_VIDEO_FALLBACK_CANDIDATES;
   const aspectRatio =
     request.aspectRatio === "4:5" ? "9:16" : request.aspectRatio;
   let lastError: GatewayVideoError | null = null;
 
   for (const modelId of candidates) {
+    const reference =
+      modelId === REFERENCE_VIDEO_MODEL ? request.reference : undefined;
     let response: Awaited<ReturnType<typeof experimental_generateVideo>>;
     try {
       response = await experimental_generateVideo({
         model: aiGateway("cmo").video(modelId),
-        prompt: request.prompt,
+        prompt: reference
+          ? `${request.prompt} Use ${reference.mediaType === "video/mp4" ? "[Video 1] only for camera movement and timing" : "[Image 1] only for composition and light"}. Create an original shot. Never reproduce the reference's people, products, logos or words.`
+          : request.prompt,
+        ...(reference
+          ? {
+              inputReferences: [reference],
+              generateAudio: false,
+              ...(aspectRatio === "9:16"
+                ? { resolution: "720x1280" as const }
+                : {}),
+            }
+          : {}),
         aspectRatio: aspectRatio as `${number}:${number}`,
         duration: request.durationSeconds ?? 5,
         maxRetries: 0,
@@ -100,6 +124,8 @@ export async function generateGatewayVideoClip(
           ? `AI Gateway video generation failed: ${error.message}`
           : "AI Gateway video generation failed.",
         !gatewayRefusedRequest(error),
+        undefined,
+        modelId,
       );
       if (lastError.mayHaveCharged || signal.aborted) throw lastError;
       continue;
@@ -112,6 +138,15 @@ export async function generateGatewayVideoClip(
         "AI Gateway video generation returned no video bytes.",
         true,
         costUsd,
+        modelId,
+      );
+    }
+    if (reference?.data.equals(video.uint8Array)) {
+      throw new GatewayVideoError(
+        "AI Gateway returned the reference unchanged.",
+        true,
+        costUsd,
+        modelId,
       );
     }
     if (video.uint8Array.byteLength > MAX_VIDEO_BYTES) {
@@ -119,6 +154,7 @@ export async function generateGatewayVideoClip(
         `AI Gateway video exceeded ${MAX_VIDEO_BYTES} byte limit.`,
         true,
         costUsd,
+        modelId,
       );
     }
 

@@ -29,7 +29,7 @@ describe("natural-voice writing skill", () => {
   });
 
   it("reaches chat, daily (comment replies) and production turns of the released Cuso and cmo-v41", () => {
-    for (const id of ["cmo-v41", "cmo-v42", "cmo-v43"]) {
+    for (const id of ["cmo-v41", "cmo-v42", "cmo-v43", "cmo-v46"]) {
       for (const occasion of ["chat", "daily", "production"] as const) {
         const prompt = composeSystemPrompt(getSokoBotVersion(id), shared, {
           clientTurnId: null,
@@ -42,7 +42,7 @@ describe("natural-voice writing skill", () => {
   });
 
   it("is listed for on-demand reading and never pasted whole into a channel brief", () => {
-    for (const id of ["cmo-v41", "cmo-v42", "cmo-v43"])
+    for (const id of ["cmo-v41", "cmo-v42", "cmo-v43", "cmo-v46"])
       expect(
         cmoWritingSkills(getSokoBotVersion(id).skills).map((skill) => skill.id),
       ).toContain("natural-voice");

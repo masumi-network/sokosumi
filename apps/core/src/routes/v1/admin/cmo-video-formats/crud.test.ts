@@ -25,7 +25,7 @@ const { db, afterResponseMock, authContextState } = vi.hoisted(() => ({
     findUnique: vi.fn(),
     create: vi.fn(),
     updateMany: vi.fn(),
-    deleteMany: vi.fn(),
+    delete: vi.fn(),
   },
 }));
 
@@ -130,7 +130,7 @@ describe("admin cmo-video-formats routes", () => {
       403, 403, 403, 403, 403,
     ]);
     expect(db.create).not.toHaveBeenCalled();
-    expect(db.deleteMany).not.toHaveBeenCalled();
+    expect(db.delete).not.toHaveBeenCalled();
   });
 
   it("lists formats newest first with their cards", async () => {
@@ -149,6 +149,8 @@ describe("admin cmo-video-formats routes", () => {
           palette: "Blue",
           typography: "Sans",
           sound: "Beats",
+          examples: { objectId: "private" },
+          referenceSha256: "private",
           beats: [],
         },
         soundCard: { summary: "Blips", bpm: 125, genre: [], sections: [] },
@@ -170,6 +172,8 @@ describe("admin cmo-video-formats routes", () => {
       card: { summary: "Fast montage" },
       soundCard: { bpm: 125 },
     });
+    expect(data[0]?.card).not.toHaveProperty("examples");
+    expect(data[0]?.card).not.toHaveProperty("referenceSha256");
   });
 
   it("creates a format from an X link and starts the analysis after the response", async () => {
@@ -300,8 +304,8 @@ describe("admin cmo-video-formats routes", () => {
   });
 
   it("deletes a format, and answers 404 for a missing one", async () => {
-    db.deleteMany.mockResolvedValueOnce({ count: 1 });
-    db.deleteMany.mockResolvedValueOnce({ count: 0 });
+    db.delete.mockResolvedValueOnce({ card: null });
+    db.delete.mockRejectedValueOnce({ code: "P2025" });
     const app = buildApp();
     expect((await app.request(`/${ID}`, { method: "DELETE" })).status).toBe(
       204,

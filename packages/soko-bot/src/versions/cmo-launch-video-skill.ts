@@ -1,3 +1,4 @@
+import { CMO_VIDEO_REMAKE } from "./cmo-video-remake.js";
 import type { SokoBotSkill } from "./skills.js";
 import type { SokoBotVersion } from "./types.js";
 
@@ -90,13 +91,24 @@ Make one video, get the owner's yes on the pacing and visual style, and only the
  */
 export function applyLaunchVideoStorytellingSkill(
   skill: SokoBotSkill,
-  version: Pick<SokoBotVersion, "profile" | "launchVideoStorytelling">,
+  version: Pick<
+    SokoBotVersion,
+    "profile" | "launchVideoStorytelling" | "referenceShortVideos"
+  >,
 ): SokoBotSkill {
   if (
     !cmoUsesLaunchVideoStorytelling(version) ||
     skill.id !== CMO_LAUNCH_VIDEO_SKILL
   ) {
     return skill;
+  }
+  if (version.referenceShortVideos) {
+    return {
+      ...skill,
+      description:
+        "Make a launch video, an explainer or a shot-by-shot remake of an X launch, a TikTok hype edit or a creator video.",
+      content: CMO_VIDEO_REMAKE + "\n\n" + CMO_UPGRADED_LAUNCH_VIDEO_CONTENT,
+    };
   }
   return {
     ...skill,

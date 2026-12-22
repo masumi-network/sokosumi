@@ -1,8 +1,18 @@
 import type { CmoVideoFormat } from "@sokosumi/database";
 
+import { afterResponse } from "@/helpers/after-response";
 import { badRequest, conflict, notFound } from "@/helpers/error";
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
+import {
+  isPrismaRecordNotFoundError,
+  isPrismaUniqueViolation,
+} from "@/helpers/prisma";
 import { analyzeReferenceVideo } from "@/lib/cmo-video-format/analyze";
+import {
+  deleteExamples,
+  type StoredExamples,
+  storedExamples,
+  storeExamples,
+} from "@/lib/cmo-video-format/examples";
 import {
   downloadReferenceVideo,
   parseXStatusLink,
@@ -179,8 +189,18 @@ export async function restartCmoVideoFormatAnalysis(
 }
 
 export async function deleteCmoVideoFormat(id: string): Promise<void> {
-  const { count } = await prisma.cmoVideoFormat.deleteMany({ where: { id } });
-  if (count === 0) throw notFound("Video format not found");
+  const row = await prisma.cmoVideoFormat
+    .delete({
+      where: { id },
+      select: { card: true },
+    })
+    .catch((error: unknown) => {
+      if (isPrismaRecordNotFoundError(error))
+        throw notFound("Video format not found");
+      throw error;
+    });
+  const examples = storedExamples(row.card);
+  if (examples) afterResponse(() => deleteExamples(id, examples));
 }
 
 /**
@@ -190,12 +210,19 @@ export async function deleteCmoVideoFormat(id: string): Promise<void> {
 export async function runCmoVideoFormatAnalysis(id: string): Promise<void> {
   const row = await prisma.cmoVideoFormat.findUnique({
     where: { id },
-    select: { sourceUrl: true },
+    select: { sourceUrl: true, status: true },
   });
-  if (!row) return;
+  if (row?.status !== "ANALYZING") return;
+  let pending: StoredExamples | undefined;
   try {
     const mp4 = await downloadReferenceVideo(row.sourceUrl);
     const analysis = await analyzeReferenceVideo(mp4);
+    if (analysis.frames)
+      pending = await storeExamples(
+        id,
+        analysis.card.referenceSha256,
+        analysis.frames,
+      );
     const { count } = await prisma.cmoVideoFormat.updateMany({
       where: { id, status: "ANALYZING" },
       data: {
@@ -204,20 +231,38 @@ export async function runCmoVideoFormatAnalysis(id: string): Promise<void> {
         aspectRatio: analysis.aspectRatio,
         durationSec: analysis.durationSec,
         cutTimes: analysis.cutTimes,
-        card: analysis.card,
+        card: pending ? { ...analysis.card, examples: pending } : analysis.card,
         soundCard: analysis.soundCard,
       },
     });
-    if (count > 0)
-      await prisma.cmoVideoFormat.updateMany({
-        where: { id, title: "" },
-        data: {
-          title: titleFromSummary(
-            analysis.card.name.trim() || analysis.card.summary,
-          ),
-        },
-      });
+    if (count === 0) {
+      if (pending) await deleteExamples(id, pending);
+      return;
+    }
+    pending = undefined;
+    await prisma.cmoVideoFormat.updateMany({
+      where: { id, title: "" },
+      data: {
+        title: titleFromSummary(
+          analysis.card.name.trim() || analysis.card.summary,
+        ),
+      },
+    });
   } catch (error) {
+    if (pending) {
+      // A lost response can mean a successful write. Never discard the winner.
+      const current = await prisma.cmoVideoFormat
+        .findUnique({
+          where: { id },
+          select: { card: true },
+        })
+        .catch(() => undefined);
+      if (
+        current !== undefined &&
+        storedExamples(current?.card)?.objectId !== pending.objectId
+      )
+        await deleteExamples(id, pending);
+    }
     emitCoreWarning(
       { cmoVideoFormatId: id },
       {
