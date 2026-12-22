@@ -26,7 +26,10 @@ import type {
   SocialPostPublishResult,
   TikTokPostSettings,
 } from "@/clients/social-post-providers/types";
-import { findYouTubeUpload } from "@/clients/social-post-providers/youtube";
+import {
+  findYouTubeUpload,
+  youTubeUploadTitle,
+} from "@/clients/social-post-providers/youtube";
 import { ZERNIO_TIKTOK_CREATE_POST } from "@/clients/social-post-providers/zernio-tiktok";
 import { getZernioAccountId } from "@/clients/zernio.client";
 import {
@@ -346,15 +349,44 @@ async function nextAttemptNumber(postId: string): Promise<number> {
   return (_max.attempt ?? 0) + 1;
 }
 
-/** When this post's last unconfirmed YouTube upload started, if it had one. */
-async function unconfirmedUploadSince(postId: string): Promise<Date | null> {
+/** The attempt's summary keeps the title it uploaded, so an edit cannot hide the video. */
+const UPLOADED_AS = "Upload unconfirmed, uploaded as ";
+
+interface UnconfirmedUpload {
+  since: Date;
+  /** Null on attempts recorded before the title was kept. */
+  title: string | null;
+}
+
+function uploadedTitle(summary: string | null): string | null {
+  if (!summary?.startsWith(UPLOADED_AS)) return null;
+  try {
+    const title: unknown = JSON.parse(summary.slice(UPLOADED_AS.length));
+    return typeof title === "string" ? title : null;
+  } catch {
+    return null;
+  }
+}
+
+/** This post's last unconfirmed YouTube upload, if it had one. */
+async function unconfirmedUpload(
+  postId: string,
+): Promise<UnconfirmedUpload | null> {
   const unconfirmed = await prisma.socialPostPublishAttempt.findFirst({
     where: { socialPostId: postId, errorKind: UPLOAD_UNCONFIRMED_KIND },
     orderBy: { attempt: "desc" },
-    select: { startedAt: true },
+    select: { startedAt: true, providerOutcome: true },
   });
-  return unconfirmed?.startedAt ?? null;
+  return unconfirmed
+    ? {
+        since: unconfirmed.startedAt,
+        title: uploadedTitle(unconfirmed.providerOutcome),
+      }
+    : null;
 }
+
+/** The late post's earlier upload is not on the channel: missed, not uploaded again. */
+class UploadCheckMissedError extends Error {}
 
 async function recordSkippedAttempt(
   post: ClaimedPost,
@@ -941,13 +973,18 @@ async function attemptPublish(
           post.scheduledAt &&
           quoted.publishedAt > post.scheduledAt)),
   );
-  if (
+  const unconfirmed =
+    provider === "youtube" ? await unconfirmedUpload(post.id) : null;
+  const tooLate = Boolean(
     post.attemptCount === 0 &&
-    !post.publishedExternalId &&
-    !quoteWasDelayed &&
-    post.scheduledAt &&
-    now.getTime() - post.scheduledAt.getTime() > MISSED_AFTER_MS
-  ) {
+      !post.publishedExternalId &&
+      !quoteWasDelayed &&
+      post.scheduledAt &&
+      now.getTime() - post.scheduledAt.getTime() > MISSED_AFTER_MS,
+  );
+  // A late post whose earlier upload may be live is looked up first: the
+  // attempt below marks it published, or missed without uploading again.
+  if (tooLate && !unconfirmed && post.scheduledAt) {
     await recordSkippedAttempt(post, options, "missed", now);
     const settled = await settle(post, {
       status: "MISSED",
@@ -1023,8 +1060,6 @@ async function attemptPublish(
   let threadPublishedAt: Date | null = null;
   let media: SocialPostMediaRef[] = [];
   let subscriptionType = connection.subscriptionType;
-  const unconfirmedSince =
-    provider === "youtube" ? await unconfirmedUploadSince(post.id) : null;
   try {
     if (Date.now() >= deadlineMs)
       throw new DOMException("Publish deadline exceeded", "TimeoutError");
@@ -1110,13 +1145,30 @@ async function attemptPublish(
       } = await publishThread(post, context));
     } else {
       // One quota unit settles a lost upload response before uploading again.
-      const found = unconfirmedSince
-        ? await findYouTubeUpload(context, unconfirmedSince)
+      const found = unconfirmed
+        ? await findYouTubeUpload(
+            context,
+            unconfirmed.since,
+            unconfirmed.title ?? youTubeUploadTitle(post.text),
+          )
         : null;
+      if (!found && tooLate) throw new UploadCheckMissedError();
       published = found ?? (await publishSocialPostToProvider(context));
     }
   } catch (error) {
     if (error instanceof PublishLeaseLostError) return "skipped";
+    if (error instanceof UploadCheckMissedError && post.scheduledAt) {
+      const finishedAt = new Date();
+      await prisma.socialPostPublishAttempt.update({
+        where: { id: attempt.id },
+        data: { finishedAt, outcome: "missed" },
+      });
+      const settled = await settle(post, {
+        status: "MISSED",
+        lastError: `Missed: found ${minutesLate(post.scheduledAt, finishedAt)} minutes after the planned time`,
+      });
+      return settled ? "missed" : "skipped";
+    }
     const finishedAt = new Date();
     const classified =
       error instanceof ThreadPartPublishError
@@ -1149,7 +1201,7 @@ async function attemptPublish(
     const checkingUpload =
       provider === "youtube" &&
       providerError instanceof ComposioPublishOutcomeUnknownError &&
-      !unconfirmedSince;
+      !unconfirmed;
     // The provider's error can quote the post, so content-free metadata only.
     recordCoreWarning(
       {
@@ -1195,7 +1247,9 @@ async function attemptPublish(
             ? "failed_transient"
             : "failed_permanent",
         errorKind: checkingUpload ? UPLOAD_UNCONFIRMED_KIND : classified.kind,
-        providerOutcome: classified.summary,
+        providerOutcome: checkingUpload
+          ? `${UPLOADED_AS}${JSON.stringify(youTubeUploadTitle(post.text))}`
+          : classified.summary,
         externalId: null,
       },
     });

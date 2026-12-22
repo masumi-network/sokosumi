@@ -77,12 +77,14 @@ import {
   DEFAULT_FOLD,
   type FoldableType,
 } from "@/app/calendar/calendar-types";
+import { useOpenCalendarDay } from "@/app/calendar/components/calendar-url-adapter";
 import { followUpTask } from "@/app/calendar/follow-up-task";
 import type { QuickAddParse } from "@/app/calendar/quick-add-parser";
 import { repeatCron } from "@/app/calendar/quick-add-parser";
 import { ConfirmRemove } from "@/app/company/components/confirm-remove";
 import { useCalendarSidebarSlot } from "@/app/components/sidebar/components/calendar-sidebar-slot";
 import { useCreateTaskModal } from "@/app/tasks/components/create-task-modal";
+import { usePendingPathname } from "@/components/navigation-progress.client";
 import {
   SearchResultsLoadingBar,
   searchResultsClass,
@@ -97,6 +99,7 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useCalendarMobileAgendaDefault } from "@/hooks/effects/use-calendar-mobile-agenda-default";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
+import { useLatestRef } from "@/hooks/effects/use-latest-ref";
 import { activeSearchField } from "@/hooks/effects/use-page-search-shortcut";
 import { useUrlTimezone } from "@/hooks/effects/use-url-timezone";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -264,6 +267,7 @@ function WorkspaceCalendarView({
   const t = useTranslations("App.Calendar");
   const format = useFormatter();
   const router = useRouter();
+  const pendingPathname = useLatestRef(usePendingPathname());
   const isMobile = useIsMobile();
   const [state, setState] = useQueryStates(calendarParsers);
   // True while the server loads the range a click moved to; the grid shows it.
@@ -276,6 +280,7 @@ function WorkspaceCalendarView({
   const view: CalendarView =
     state.view ?? defaultView ?? (isMobile ? "agenda" : "week");
   const cursor = state.date ?? initialDate;
+  const openDay = useOpenCalendarDay();
   const availableTypes = availableCalendarTypes(newsletterEnabled, {
     projectId: lockedProjectId ?? state.projectId,
   });
@@ -542,16 +547,19 @@ function WorkspaceCalendarView({
     });
   }
 
+  /** Whether the day is inside the range already loaded. */
+  function isLoaded(day: string) {
+    // A phone's 3-day week starts at the picked day and can run past the loaded week.
+    return isMobile && view === "week"
+      ? day === cursor
+      : sameLoadedRange(view, cursor, day);
+  }
   function go(next: Partial<typeof state>) {
     // A day inside the range already loaded needs no server round trip: only
     // the picked day (and the URL) changes, so the grid neither dims nor reloads.
     const sameRange =
       (next.date === undefined ||
-        (next.date !== null &&
-          // A phone's 3-day week starts at the picked day and can run past the loaded week.
-          (isMobile && view === "week"
-            ? next.date === cursor
-            : sameLoadedRange(view, cursor, next.date)))) &&
+        (next.date !== null && isLoaded(next.date))) &&
       (next.view === undefined || next.view === view) &&
       Object.keys(next).every((key) => key === "date" || key === "view");
     void setState(
@@ -579,14 +587,6 @@ function WorkspaceCalendarView({
   function step(direction: -1 | 1) {
     const next = stepTarget(direction);
     if (next) go({ date: next });
-  }
-  /** Hovering an arrow warms the neighbouring range, so the click lands fast. */
-  function prefetchStep(direction: -1 | 1) {
-    const next = stepTarget(direction);
-    if (!next) return;
-    const params = new URLSearchParams(window.location.search);
-    params.set("date", next);
-    router.prefetch(`${window.location.pathname}?${params}`);
   }
   const canForward =
     view !== "agenda" &&
@@ -1107,6 +1107,7 @@ function WorkspaceCalendarView({
     parse: QuickAddParse | null,
   ) {
     if (panel?.type !== "form") return;
+    const { href } = window.location;
     setFormBusy(true);
     try {
       if (parse && parse.kind !== "meetings" && !panel.editing) {
@@ -1147,6 +1148,23 @@ function WorkspaceCalendarView({
             path: { id: panel.editing.eventId },
             body,
           });
+          // The copy shown since it was created would stay on the old day.
+          const { id } = panel.editing;
+          setCreatedMeetings((current) =>
+            current.map((created) =>
+              created.id === id
+                ? {
+                    ...created,
+                    title,
+                    scheduledAt: startsAt,
+                    endsAt,
+                    location: body.location,
+                    guests: body.guests,
+                    description: body.description,
+                  }
+                : created,
+            ),
+          );
           toast.success(t("form.saved", { provider: providerName }));
         } else {
           const created = await postWorkspacesCalendarEvents({
@@ -1213,8 +1231,22 @@ function WorkspaceCalendarView({
         return;
       }
       setPanel(null);
-      go({ date: values.date, ...(view === "agenda" ? {} : {}) });
-      router.refresh();
+      // A reader who went to another page or day meanwhile stays there. The
+      // address tells, because Back to another week unmounts this calendar.
+      const stayed =
+        pendingPathname.current === null && window.location.href === href;
+      try {
+        if (stayed && values.date !== cursor) {
+          if (isLoaded(values.date)) openDay(values.date);
+          // The grid dims while another range loads.
+          else startRangeTransition(() => openDay(values.date));
+        }
+      } finally {
+        // Back and Forward show the router's copies however old they are, and
+        // only a refresh drops them. The router runs it after the navigation
+        // above, so it asks for the saved day.
+        router.refresh();
+      }
     } finally {
       setFormBusy(false);
     }
@@ -1488,7 +1520,6 @@ function WorkspaceCalendarView({
               <Button
                 aria-label={t("previous")}
                 onClick={() => step(-1)}
-                onPointerEnter={() => prefetchStep(-1)}
                 size="icon"
                 variant="ghost"
               >
@@ -1527,7 +1558,6 @@ function WorkspaceCalendarView({
                 aria-label={t("next")}
                 disabled={!canForward}
                 onClick={() => step(1)}
-                onPointerEnter={() => prefetchStep(1)}
                 size="icon"
                 variant="ghost"
               >

@@ -91,6 +91,7 @@ import {
   managedGoogleAds,
   markChatRead,
   markLandingPageLive,
+  markPosted,
   markUpgradeSeen,
   onboard,
   openPortal,
@@ -120,6 +121,7 @@ import {
   setEmailAsks,
   setMetaAdBudget,
   setNewsletterSendingDomain,
+  setPostingMode,
   setPresenter,
   setRecoveryEmails,
   setSeoSuggestionStatus,
@@ -257,6 +259,8 @@ export interface HomeSearchParams {
   retry?: string | string[];
   from?: string | string[];
   signed_in?: string | string[];
+  /** A post to open on Today: the QR code on a computer points here. */
+  post?: string | string[];
   /** Optional weekly commercial job id to open directly on the Calendar. */
   commercial?: string | string[];
 }
@@ -422,6 +426,7 @@ export async function Home({ searchParams, view }: HomeProps) {
           skipBrandQuestions: skipBrandQuestions.bind(null, projectId),
           finishAccounts: finishAccounts.bind(null, projectId),
           setChannelMode: setChannelMode.bind(null, projectId),
+          setPostingMode: setPostingMode.bind(null, projectId),
           connectChannel: connectSetupChannel.bind(null, projectId),
           connectMeasurement: connectMeasurement.bind(null, projectId),
           connectAds: connectAds.bind(null, projectId),
@@ -470,6 +475,7 @@ export async function Home({ searchParams, view }: HomeProps) {
       email={session.user.email}
       image={session.user.image ?? null}
       initialView={initialView}
+      initialPostId={first(params.post) || null}
       initialFocusEntry={
         initialView === "calendar" && first(params.commercial)
           ? commercialCalendarId(first(params.commercial)!)
@@ -523,6 +529,8 @@ export async function Home({ searchParams, view }: HomeProps) {
         pauseEntry: pauseEntry.bind(null, projectId),
         retryFirstComment: retryFirstComment.bind(null, projectId),
         setChannelMode: setChannelMode.bind(null, projectId),
+        setPostingMode: setPostingMode.bind(null, projectId),
+        markPosted: markPosted.bind(null, projectId),
         approveDraft: approveDraft.bind(null, projectId),
         readTikTokCreator: readTikTokCreator.bind(null, projectId),
         declineDraft: declineDraft.bind(null, projectId),

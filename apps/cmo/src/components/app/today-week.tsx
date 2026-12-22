@@ -1,5 +1,5 @@
 "use client";
-import { X } from "lucide-react";
+import { Check, X } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { channelLabel, formatDay } from "../../lib/calendar";
 import { channelTone, formatName } from "../../lib/channels";
@@ -227,10 +227,13 @@ function WeekPost({
       disabled={!made}
       title={made ? undefined : "Being made"}
       onClick={() => openEntry(entry.id)}
-      aria-label={`${channelLabel(entry.channel)} ${formatName(entry.channel, entry.format)}${entry.time ? ` at ${entry.time}` : ""}${entry.status === "published" ? ", out" : ""}${made ? "" : ", being made"}: ${entry.title}`}
+      aria-label={`${channelLabel(entry.channel)} ${formatName(entry.channel, entry.format)}${entry.time ? ` at ${entry.time}` : ""}${entry.postedBy === "owner" ? ", posted by you" : entry.status === "published" ? ", out" : ""}${made ? "" : ", being made"}: ${entry.title}`}
     >
       <ChannelIcon channel={entry.channel} size={12} />
       {entry.time ? <span className="num">{entry.time}</span> : null}
+      {entry.postedBy === "owner" ? (
+        <Check size={11} aria-hidden="true" className="week-post-posted" />
+      ) : null}
       <span className="week-post-title">{entry.title}</span>
     </button>
   );

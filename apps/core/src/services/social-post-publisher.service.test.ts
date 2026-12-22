@@ -119,7 +119,10 @@ vi.mock("@/clients/social-post-providers", async (importOriginal) => ({
 }));
 
 const findYouTubeUploadMock = vi.hoisted(() => vi.fn());
-vi.mock("@/clients/social-post-providers/youtube", () => ({
+vi.mock("@/clients/social-post-providers/youtube", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/clients/social-post-providers/youtube")
+  >()),
   findYouTubeUpload: findYouTubeUploadMock,
 }));
 
@@ -3263,10 +3266,15 @@ describe("social post publisher service", () => {
       socialConnection: { ...activeConnection, provider: "youtube" },
     };
     const UPLOAD_STARTED_AT = new Date(NOW.getTime() - 11 * 60_000);
-    const unconfirmedBefore = (startedAt: Date | null) =>
+    const unconfirmedBefore = (
+      startedAt: Date | null,
+      providerOutcome:
+        | string
+        | null = 'Upload unconfirmed, uploaded as "Hello world"',
+    ) =>
       attemptFindFirstMock.mockImplementation(async ({ where }) =>
         where.errorKind === "upload_unconfirmed" && startedAt
-          ? { startedAt }
+          ? { startedAt, providerOutcome }
           : null,
       );
 
@@ -3306,9 +3314,89 @@ describe("social post publisher service", () => {
           data: expect.objectContaining({
             outcome: "failed_transient",
             errorKind: "upload_unconfirmed",
+            providerOutcome: 'Upload unconfirmed, uploaded as "Hello world"',
           }),
         }),
       );
+    });
+
+    it("looks for the title it uploaded, not one edited since", async () => {
+      unconfirmedBefore(
+        UPLOAD_STARTED_AT,
+        'Upload unconfirmed, uploaded as "Launch day"',
+      );
+      const { publishDueSocialPosts } = await loadService();
+
+      await publishDueSocialPosts(syncContext);
+      expect(findYouTubeUploadMock).toHaveBeenCalledWith(
+        expect.anything(),
+        UPLOAD_STARTED_AT,
+        "Launch day",
+      );
+    });
+
+    it("falls back to the current title for an attempt that kept none", async () => {
+      unconfirmedBefore(
+        UPLOAD_STARTED_AT,
+        "The publishing result could not be confirmed. Check YouTube before retrying to avoid a duplicate post.",
+      );
+      const { publishDueSocialPosts } = await loadService();
+
+      await publishDueSocialPosts(syncContext);
+      expect(findYouTubeUploadMock).toHaveBeenCalledWith(
+        expect.anything(),
+        UPLOAD_STARTED_AT,
+        "Hello world",
+      );
+    });
+
+    describe("found over an hour late", () => {
+      beforeEach(() => {
+        socialPostFindFirstMock
+          .mockReset()
+          .mockResolvedValueOnce({
+            ...youtubePost,
+            scheduledAt: new Date(NOW.getTime() - 70 * 60_000),
+          })
+          .mockResolvedValue(null);
+        unconfirmedBefore(new Date(NOW.getTime() - 80 * 60_000));
+      });
+
+      it("marks a live video published instead of missed", async () => {
+        findYouTubeUploadMock.mockResolvedValue({
+          externalId: "yt_123",
+          publishedUrl: "https://www.youtube.com/watch?v=yt_123",
+          toolSlug: "YOUTUBE_LIST_CHANNEL_VIDEOS",
+        });
+        const { publishDueSocialPosts } = await loadService();
+
+        expect(await publishDueSocialPosts(syncContext)).toMatchObject({
+          published: 1,
+          missed: 0,
+        });
+        expect(settleCall().data).toMatchObject({
+          status: "PUBLISHED",
+          publishedExternalId: "yt_123",
+        });
+      });
+
+      it("misses it without uploading again when the video is not there", async () => {
+        const { publishDueSocialPosts } = await loadService();
+
+        expect(await publishDueSocialPosts(syncContext)).toMatchObject({
+          missed: 1,
+        });
+        expect(publishXPostMock).not.toHaveBeenCalled();
+        expect(attemptUpdateMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({ outcome: "missed" }),
+          }),
+        );
+        expect(settleCall().data).toMatchObject({
+          status: "MISSED",
+          lastError: "Missed: found 70 minutes after the planned time",
+        });
+      });
     });
 
     it("marks the post published when the channel has the video", async () => {
@@ -3327,6 +3415,7 @@ describe("social post publisher service", () => {
       expect(findYouTubeUploadMock).toHaveBeenCalledWith(
         expect.objectContaining({ externalAccountId: "x_account" }),
         UPLOAD_STARTED_AT,
+        "Hello world",
       );
       expect(publishXPostMock).not.toHaveBeenCalled();
       expect(settleCall().data).toMatchObject({

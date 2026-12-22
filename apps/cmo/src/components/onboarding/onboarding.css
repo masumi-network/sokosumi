@@ -2546,6 +2546,96 @@ label.ob-google-row {
   gap: 8px;
 }
 
+/* Who posts: two whole-card answers, nothing picked until the owner picks. */
+.ob-choice {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ob-choice-card {
+  position: relative;
+  display: grid;
+  gap: 4px;
+  padding: 16px 44px 16px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ob-choice-card:hover {
+  background: var(--surface);
+}
+
+.ob-choice-card[aria-checked="true"] {
+  border-color: var(--control-line-strong);
+  box-shadow: inset 0 0 0 1px var(--control-line-strong);
+  background: var(--surface);
+}
+
+.ob-choice-card:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.ob-choice-check {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--field-line);
+  border-radius: 50%;
+  background: var(--card);
+}
+
+.ob-choice-card[aria-checked="true"] .ob-choice-check {
+  border-color: var(--foreground);
+  background: var(--foreground);
+  color: var(--background);
+}
+
+.ob-choice-tag {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: 0.75rem;
+  font-weight: 500;
+  vertical-align: 1px;
+}
+
+.ob-self {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 16px 20px;
+  list-style: none;
+  font-size: 0.875rem;
+}
+
+.ob-self li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.ob-self svg {
+  flex: none;
+  margin-top: 2px;
+}
+
 .ob-networks-head {
   margin: 0;
 }

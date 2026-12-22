@@ -11551,3 +11551,353 @@ button.cal-parked-pill:focus-visible,
   font-size: 0.75rem;
   font-weight: 600;
 }
+
+/* Posting by hand: today's posts, each with its one outcome button. */
+.byhand-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: 0.875rem;
+}
+
+.byhand-status span {
+  flex: 1;
+}
+
+.byhand-posts {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.app .byhand-post,
+.app .byhand-done,
+.app .byhand-post-meta,
+.app .byhand-post-text {
+  max-width: none;
+}
+
+.byhand-post {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 16px;
+  overflow: visible;
+  cursor: pointer;
+}
+
+.today-section:has(.byhand-pop),
+.byhand-post:has(.byhand-pop) {
+  position: relative;
+  z-index: 30;
+}
+
+.byhand-post:hover {
+  background: var(--surface);
+}
+
+.byhand-post:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.byhand-thumb {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 120px;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.byhand-thumb-tall {
+  width: 72px;
+  aspect-ratio: 9 / 16;
+}
+
+.byhand-thumb img,
+.byhand-thumb video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.byhand-play {
+  position: absolute;
+  inset: auto auto 6px 6px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--strip);
+  color: var(--strip-foreground);
+}
+
+.byhand-post-body {
+  display: grid;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+}
+
+.byhand-post-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+
+.byhand-post-text {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted);
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.byhand-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  cursor: default;
+}
+
+.byhand-actions .grow {
+  flex: 1;
+}
+
+.byhand-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  margin-left: 8px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.byhand-mark input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--foreground);
+  cursor: pointer;
+}
+
+.byhand-done {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+}
+
+.byhand-done .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.byhand-check {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--ok);
+  color: var(--primary-foreground);
+}
+
+.byhand-text-button {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  color: var(--foreground);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.byhand-text-button:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.byhand-send {
+  position: relative;
+  display: inline-flex;
+}
+
+.byhand-pop {
+  position: absolute;
+  background: var(--card);
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 20;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  width: 240px;
+  padding: 16px;
+  text-align: center;
+  cursor: default;
+}
+
+.byhand-share {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.byhand-phone,
+.byhand-phonebar {
+  display: none;
+}
+
+.byhand-sheet,
+.byhand-block {
+  display: grid;
+  gap: 12px;
+}
+
+.byhand-remind {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.byhand-remind .byhand-mark {
+  margin-left: 0;
+}
+
+.byhand-quiet {
+  margin: 0;
+}
+
+.byhand-quiet .byhand-text-button {
+  display: inline;
+  min-height: 0;
+}
+
+.byhand-icon-button {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.byhand-icon-button:hover {
+  border-color: var(--control-line-strong);
+  background: var(--surface);
+  color: var(--foreground);
+}
+
+.byhand-icon-button:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.byhand-link-field {
+  display: grid;
+  gap: 4px;
+}
+
+.byhand-link-row {
+  display: flex;
+  gap: 8px;
+}
+
+.byhand-link-row input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--field-line);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 0.875rem;
+}
+
+@media (max-width: 767px) {
+  .byhand-desk {
+    display: none;
+  }
+
+  .byhand-phone {
+    display: inline-flex;
+  }
+
+  .byhand-status {
+    flex-wrap: wrap;
+  }
+
+  .byhand-post {
+    gap: 12px;
+    padding: 12px;
+  }
+
+  .byhand-thumb {
+    width: 88px;
+  }
+
+  .byhand-thumb-tall {
+    width: 56px;
+  }
+
+  .byhand-sheet {
+    padding-bottom: 88px;
+  }
+
+  .byhand-phonebar {
+    position: fixed;
+    right: 12px;
+    bottom: 12px;
+    left: 12px;
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--card);
+  }
+
+  .byhand-phonebar .byhand-phone,
+  .byhand-phonebar .byhand-share {
+    flex: 1;
+  }
+
+  .byhand-phonebar .button {
+    flex: 1;
+    justify-content: center;
+  }
+
+  .byhand-block .byhand-actions .byhand-phone,
+  .byhand-block .byhand-actions > .button,
+  .byhand-block .byhand-remind .byhand-mark {
+    display: none;
+  }
+}

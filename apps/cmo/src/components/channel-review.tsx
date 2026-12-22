@@ -7,6 +7,11 @@ export type SetChannelMode = (
   mode: CmoChannelModeRequest["mode"],
 ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
 
+/** Who posts the month: Cuso, or the owner by hand while nothing is connected. */
+export type SetPostingMode = (
+  mode: CmoOverview["postingMode"],
+) => Promise<{ overview: CmoOverview | null; error: string | null }>;
+
 /**
  * Hiring's quiet version of the choice: one switch, on unless the owner asked
  * to review. Off means every post waits for approval. It flips at once and

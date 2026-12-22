@@ -38,6 +38,9 @@ vi.mock("@/app/tasks/components/create-task-modal", () => ({
 vi.mock("@/components/refresh-prefetched-page.client", () => ({
   RefreshPrefetchedPage: () => null,
 }));
+vi.mock("@/app/calendar/components/calendar-url-adapter", () => ({
+  CalendarUrlAdapter: ({ children }: { children: React.ReactNode }) => children,
+}));
 vi.mock("@/app/calendar/components/workspace-calendar", () => ({
   WorkspaceCalendar: (props: {
     items: { id: string }[];

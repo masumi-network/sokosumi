@@ -211,7 +211,9 @@ describe("findYouTubeUpload", () => {
       }),
     );
 
-    await expect(findYouTubeUpload(context, since)).resolves.toEqual({
+    await expect(
+      findYouTubeUpload(context, since, "Launching today"),
+    ).resolves.toEqual({
       externalId: "yt_new",
       publishedUrl: "https://www.youtube.com/watch?v=yt_new",
       providerOutcome: "public, found after an unconfirmed upload",
@@ -239,14 +241,16 @@ describe("findYouTubeUpload", () => {
       }),
     );
 
-    await expect(findYouTubeUpload(context, since)).resolves.toBeNull();
+    await expect(
+      findYouTubeUpload(context, since, "Launching today"),
+    ).resolves.toBeNull();
   });
 
   it("throws instead of answering when the list is missing", async () => {
     stubSession(() => toolResponse({}));
 
-    await expect(findYouTubeUpload(context, since)).rejects.toBeInstanceOf(
-      ComposioToolError,
-    );
+    await expect(
+      findYouTubeUpload(context, since, "Launching today"),
+    ).rejects.toBeInstanceOf(ComposioToolError);
   });
 });

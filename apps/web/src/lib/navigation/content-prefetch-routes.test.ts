@@ -6,7 +6,8 @@ describe("canPrefetchRouteContent", () => {
   it.each([
     ["/tasks", true],
     ["/tasks?view=list&assignee=me", true],
-    ["/calendar?date=2026-11-19&view=week", true],
+    // Never cached in the browser: a save has to show on every day at once.
+    ["/calendar?date=2026-11-19&view=week", false],
     ["/ads?projectId=p1&tab=campaigns", true],
     ["/chat", true],
     ["/", false],

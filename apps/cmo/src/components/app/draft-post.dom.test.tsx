@@ -65,6 +65,22 @@ it.each(["NEEDS_APPROVAL", "DRAFT"])(
   },
 );
 
+it("asks whether a post a connect handed back is already out", async () => {
+  await act(async () =>
+    root.render(
+      <DraftPost
+        actions={actions()}
+        draft={draft({ askedIfPosted: true })}
+        canApprove
+      />,
+    ),
+  );
+  expect(host.textContent).toContain(
+    "Did you already post this? Decline it if you did. Approve and Cuso posts it.",
+  );
+  expect(host.textContent).not.toContain("two minutes after you approve");
+});
+
 it("shows the same Berlin posting time on the approval card as Today", async () => {
   const scheduledAt = new Date("2035-12-13T15:00:00Z");
   await act(async () =>
