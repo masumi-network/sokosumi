@@ -37,14 +37,21 @@ function uploadMetadata(text: string): { title: string; description: string } {
   return { title: title || "Untitled", description };
 }
 
+/** The title an upload of this post text gets on YouTube. */
+export function youTubeUploadTitle(text: string): string {
+  return uploadMetadata(text).title;
+}
+
 /**
  * Finds the video an unconfirmed upload of this post made, in the channel's
- * uploads since `since`, by its exact title. Null when none is there. Read
+ * uploads since `since`, by the exact title it was uploaded with (the post
+ * may have been edited since). Null when none is there. Read
  * errors throw, so the caller never uploads again on a failed check.
  */
 export async function findYouTubeUpload(
   context: SocialPostPublishContext,
   since: Date,
+  title: string,
 ): Promise<SocialPostPublishResult | null> {
   const sessionId = await createComposioToolSession({
     toolkitSlug: "youtube",
@@ -71,7 +78,6 @@ export async function findYouTubeUpload(
       throw new ComposioToolError({
         message: "YouTube returned no uploads list",
       });
-    const { title } = uploadMetadata(context.text);
     const after = since.getTime() - UPLOAD_MATCH_SLACK_MS;
     for (const item of listed.items as unknown[]) {
       const snippet = (item as { snippet?: Record<string, unknown> } | null)
