@@ -1,7 +1,7 @@
 import type { SocialPostProvider } from "@sokosumi/utils";
 import { socialPostProviderLabel } from "@sokosumi/utils";
-
 import { ComposioApiError } from "@/clients/composio.client";
+import { COMPOSIO_CONNECTION_GONE } from "@/clients/composio-connection-gone";
 import {
   ComposioPublishOutcomeUnknownError,
   ComposioToolError,
@@ -82,9 +82,6 @@ function dailyQuota(
  * was switched off: the account is gone on its side whatever status we store,
  * and only a new sign-in brings it back.
  */
-const CONNECTION_GONE =
-  /no active connection found|connected[ _]?account(?:[ _]?(?:not[ _]?found|expired|disabled)|\b.{0,60}?\b(?:not found|does not exist|expired|disabled|inactive|not active))/i;
-
 export const CONNECTION_GONE_KIND = "connection_gone";
 
 /** What `lastError` says while a post waits for its account's new sign-in. */
@@ -99,7 +96,7 @@ export function isConnectionGone(error: unknown): boolean {
   ) {
     return false;
   }
-  return CONNECTION_GONE.test(
+  return COMPOSIO_CONNECTION_GONE.test(
     `${error.message} ${error.providerMessage ?? ""}`,
   );
 }

@@ -1,6 +1,7 @@
 import type { Composio } from "@composio/core";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 
+import { COMPOSIO_CONNECTION_GONE } from "@/clients/composio-connection-gone";
 import { PROJECT_AD_PROVIDERS } from "@/config/ads-providers";
 import { getEnv } from "@/config/env";
 import {
@@ -349,13 +350,18 @@ function composioErrorDetails(body: unknown): {
   return { text: messages.join(" "), status, ...(problem ? { problem } : {}) };
 }
 
-/** Fixed explanations preserve useful provider diagnoses without echoing their text. */
+/**
+ * Fixed explanations preserve useful provider diagnoses without echoing their text.
+ * Null when the connected account is gone: that is no image problem, and the
+ * caller keeps Composio's answer so the post waits for a reconnect.
+ */
 export function composioXImageUploadFailure(
   body: unknown,
   status?: number | null,
-): XImageUploadFailure {
+): XImageUploadFailure | null {
   const details = composioErrorDetails(body);
   const text = details.text;
+  if (COMPOSIO_CONNECTION_GONE.test(text)) return null;
   const providerStatus =
     details.status ??
     (typeof status === "number" &&
