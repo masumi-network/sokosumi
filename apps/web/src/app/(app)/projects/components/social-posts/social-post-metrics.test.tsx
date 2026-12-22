@@ -65,7 +65,6 @@ describe("SocialPostMetrics", () => {
                 unit: "count",
               },
             ]}
-            showLifetime={false}
           />
         }
       />,

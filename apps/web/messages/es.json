@@ -18441,8 +18441,6 @@
         "postureFocus": "Esta es una prioridad actual de tu plan.",
         "postureHold": "Empieza por las correcciones prioritarias. Esto puede esperar.",
         "postureDismissed": "Descartada de tu plan estratégico activo.",
-        "stepNew": "Añadido recientemente desde el plan de auditoría anterior.",
-        "stepCarriedOver": "Arrastrado del plan de auditoría anterior porque sigue abierto.",
         "actionsTabBadge": "{count, plural, one {# acción abierta} other {# acciones abiertas}}",
         "actionKindFix": "Corrige un problema técnico o de SEO on-page concreto detectado en las comprobaciones.",
         "actionKindOpportunity": "Oportunidad de crecimiento para captar más demanda de búsqueda.",

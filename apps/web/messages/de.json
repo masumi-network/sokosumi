@@ -18441,8 +18441,6 @@
         "postureFocus": "Dieser Bereich hat in deinem Plan gerade Priorität.",
         "postureHold": "Beginne mit den wichtigeren Änderungen. Dieser Bereich kann warten.",
         "postureDismissed": "Aus deinem aktiven Strategieplan verworfen.",
-        "stepNew": "Seit dem vorherigen Audit-Plan neu hinzugekommen.",
-        "stepCarriedOver": "Aus dem vorherigen Audit-Plan übernommen, da noch offen.",
         "actionsTabBadge": "{count, plural, one {# offene Aktion} other {# offene Aktionen}}",
         "actionKindFix": "Behebt ein konkretes technisches oder On-Page-SEO-Problem aus den Prüfungen.",
         "actionKindOpportunity": "Wachstumschance, um mehr Suchnachfrage zu gewinnen.",

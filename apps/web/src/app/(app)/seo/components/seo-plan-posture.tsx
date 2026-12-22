@@ -27,7 +27,6 @@ import type {
   SeoPlanLeverSummary,
   SeoPlanMessageStep,
   SeoPlanPriority,
-  SeoPlanStepDiffStatus,
 } from "./seo-plan-message-model";
 import { SeoTooltip, seoPageName } from "./seo-shared";
 
@@ -93,7 +92,6 @@ export function SeoPlanPosture({
   openLever: controlledOpenLever,
   onOpenLeverChange,
   moreActionsByLever,
-  stepComparison,
   onOpenCategoryActions,
   onInspectAction,
   onInspectStep,
@@ -107,8 +105,6 @@ export function SeoPlanPosture({
   onOpenLeverChange?: (lever: string | null) => void;
   /** Count of additional open actions outside First wave for each strategic focus category. */
   moreActionsByLever?: Partial<Record<SeoPlanLeverKey, number>>;
-  /** Optional comparison status ("new" | "carried") per step index against the previous audit. */
-  stepComparison?: ReadonlyMap<number, SeoPlanStepDiffStatus> | null;
   /** Opens the Actions tab pre-filtered to this strategic focus category. */
   onOpenCategoryActions?: (lever: SeoPlanLeverKey) => void;
   onInspectAction?: (action: ProjectSeoAction, trigger: HTMLElement) => void;
@@ -386,7 +382,6 @@ export function SeoPlanPosture({
                             ? PRIORITY_STYLE[step.priority]
                             : null;
                         const PriorityIcon = priorityMeta?.icon;
-                        const diffStatus = stepComparison?.get(step.index);
                         const cardBody = (
                           <>
                             <span className="flex flex-wrap items-start justify-between gap-2.5">
@@ -397,32 +392,6 @@ export function SeoPlanPosture({
                                 {step.action}
                               </span>
                               <span className="flex shrink-0 items-center gap-2">
-                                {diffStatus ? (
-                                  <SeoTooltip
-                                    content={ui(
-                                      diffStatus === "new"
-                                        ? "tooltips.stepNew"
-                                        : "tooltips.stepCarriedOver",
-                                    )}
-                                    nested={canInspect}
-                                  >
-                                    <span
-                                      data-testid={`seo-plan-step-diff-${diffStatus}`}
-                                      className={cn(
-                                        "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
-                                        diffStatus === "new"
-                                          ? "bg-quinary text-foreground dark:bg-quaternary"
-                                          : "bg-background border-border text-muted-foreground border",
-                                      )}
-                                    >
-                                      {ui(
-                                        diffStatus === "new"
-                                          ? "planMessage.posture.stepStatusNew"
-                                          : "planMessage.posture.stepStatusCarried",
-                                      )}
-                                    </span>
-                                  </SeoTooltip>
-                                ) : null}
                                 {step.priority &&
                                 priorityMeta &&
                                 PriorityIcon ? (
