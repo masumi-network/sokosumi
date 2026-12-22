@@ -47,6 +47,7 @@ import {
   findCusoOverviewForMember,
 } from "@/services/cmo-cuso.service";
 import { cmoLinkSite } from "@/services/cmo-link-site";
+import { cmoSpacedTimeOnDay } from "@/services/cmo-post-spacing";
 import {
   ensureStudioAssetDriveFile,
   IMAGE_STUDIO_DRIVE_FOLDER,
@@ -722,30 +723,156 @@ export async function scheduleCmoCommercial(
   return { postIds: createdPosts.map((post) => post.id) };
 }
 
-const COMMERCIAL_LOCAL_TIME = "10:00";
+/** The commercial goes out among the day's posts, never as its first one. */
+const COMMERCIAL_LOCAL_TIMES = ["13:00", "15:30", "11:30", "17:30"] as const;
+/** Days from the day it is made before a commercial may go out. */
+const COMMERCIAL_MIN_DAYS_AHEAD = 2;
+/** Days after that to look for a day with room. */
+const COMMERCIAL_SEARCH_DAYS = 7;
 const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
 
-/**
- * Schedules a commercial like a planned post: on its Mon/Wed/Fri slot at
- * 10:00 in the brand's time zone, and never on the day it is made. A slot that
- * had already passed used to post 30 minutes after the film finished, so every
- * month reset put a commercial live on the owner's network right away.
- */
-export function commercialAutoScheduledAt(
-  scheduledDate: string,
-  now: Date,
-  timeZone = "UTC",
-): Date {
-  const tomorrow = new Date(
-    Date.parse(`${toLocalDateKey(now, timeZone)}T00:00:00Z`) + DAY_MS,
-  )
+function addLocalDays(date: string, days: number): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS)
     .toISOString()
     .slice(0, 10);
-  const day = scheduledDate > tomorrow ? scheduledDate : tomorrow;
-  return (
-    zonedDateTimeLocalToUtc(`${day}T${COMMERCIAL_LOCAL_TIME}`, timeZone) ??
-    new Date(`${day}T${COMMERCIAL_LOCAL_TIME}:00.000Z`)
+}
+
+/**
+ * When a finished commercial goes out: inside the month's calendar, mixed in
+ * among the brand's other posts. Never sooner than two days after it is made
+ * nor before its Mon/Wed/Fri slot, never ahead of the brand's first post, and
+ * at a time that keeps the spacing rule (`cmo-post-spacing`) on the networks
+ * it goes to; the first day with room wins, else the closest fit on the first
+ * day. A commercial already out on another network joins that time, so the
+ * cross-posts stay together. It used to go out at 10:00 the next morning,
+ * before the month's own posts (Patrick, 2026-12-22: "too fast").
+ */
+export function commercialAutoScheduledAt(input: {
+  scheduledDate: string;
+  now: Date;
+  timeZone?: string;
+  networks: readonly string[];
+  /** The brand's posts around then, every network, this commercial's left out. */
+  posts: readonly { provider: string; scheduledAt: Date }[];
+  /** When this commercial is already scheduled on another network. */
+  crossPostAt?: Date | null;
+}): Date {
+  const timeZone = input.timeZone ?? "UTC";
+  const earliest = new Date(input.now.getTime() + HOUR_MS);
+  if (input.crossPostAt && input.crossPostAt > earliest)
+    return input.crossPostAt;
+  const soonest = addLocalDays(
+    toLocalDateKey(input.now, timeZone),
+    COMMERCIAL_MIN_DAYS_AHEAD,
   );
+  const firstDay =
+    input.scheduledDate > soonest ? input.scheduledDate : soonest;
+  const firstPost = input.posts.reduce<Date | null>(
+    (first, post) =>
+      !first || post.scheduledAt < first ? post.scheduledAt : first,
+    null,
+  );
+  const notBefore = new Date(
+    Math.max(earliest.getTime(), (firstPost?.getTime() ?? 0) + HOUR_MS),
+  );
+  const taken = input.posts.map((post) => ({
+    networks: [post.provider],
+    at: post.scheduledAt,
+  }));
+  let fallback: Date | null = null;
+  for (let day = 0; day < COMMERCIAL_SEARCH_DAYS; day++) {
+    const pick = cmoSpacedTimeOnDay({
+      date: addLocalDays(firstDay, day),
+      timeZone,
+      networks: input.networks,
+      preferred: COMMERCIAL_LOCAL_TIMES,
+      taken,
+      notBefore,
+    });
+    if (pick?.fits) return pick.at;
+    fallback ??= pick?.at ?? null;
+  }
+  return (
+    fallback ??
+    zonedDateTimeLocalToUtc(
+      `${firstDay}T${COMMERCIAL_LOCAL_TIMES[0]}`,
+      timeZone,
+    ) ??
+    new Date(`${firstDay}T${COMMERCIAL_LOCAL_TIMES[0]}:00.000Z`)
+  );
+}
+
+/** Statuses whose posts hold a time on the brand's calendar. */
+const CALENDAR_POST_STATUSES = [
+  "DRAFT",
+  "SCHEDULED",
+  "NEEDS_APPROVAL",
+  "PUBLISHING",
+  "PUBLISHED",
+] as const;
+
+async function commercialSlot(input: {
+  projectId: string;
+  jobId: string;
+  pathname: string;
+  scheduledDate: string;
+  now: Date;
+  timeZone?: string;
+}): Promise<Date> {
+  const [connections, posts] = await Promise.all([
+    prisma.projectSocialConnection.findMany({
+      where: {
+        projectId: input.projectId,
+        status: "active",
+        provider: { in: [...CMO_COMMERCIAL_AUTO_CHANNELS] },
+      },
+      select: { provider: true },
+    }),
+    prisma.socialPost.findMany({
+      where: {
+        projectId: input.projectId,
+        status: { in: [...CALENDAR_POST_STATUSES] },
+        scheduledAt: {
+          gte: new Date(input.now.getTime() - DAY_MS),
+          lte: new Date(
+            input.now.getTime() +
+              (COMMERCIAL_MIN_DAYS_AHEAD + COMMERCIAL_SEARCH_DAYS + 31) *
+                DAY_MS,
+          ),
+        },
+      },
+      select: {
+        id: true,
+        provider: true,
+        status: true,
+        scheduledAt: true,
+        planning: true,
+        media: true,
+      },
+    }),
+  ]);
+  const own = (post: (typeof posts)[number]) =>
+    linkedToCommercial(commercialLink(post), input.jobId, input.pathname);
+  const crossPostAt =
+    posts.find(
+      (post) =>
+        own(post) &&
+        ACTIVE_LINKED_POST_STATUSES.has(post.status) &&
+        post.status !== "PUBLISHED",
+    )?.scheduledAt ?? null;
+  return commercialAutoScheduledAt({
+    scheduledDate: input.scheduledDate,
+    now: input.now,
+    timeZone: input.timeZone,
+    networks: [...new Set(connections.map(({ provider }) => provider))],
+    posts: posts.flatMap((post) =>
+      !own(post) && post.scheduledAt
+        ? [{ provider: post.provider, scheduledAt: post.scheduledAt }]
+        : [],
+    ),
+    crossPostAt,
+  });
 }
 
 /**
@@ -831,11 +958,14 @@ export async function autoScheduleCmoCommercial(input: {
       summary.pillar,
     );
   const timezone = job.project.sokoBots[0]?.ingestTimezone ?? undefined;
-  const scheduledAt = commercialAutoScheduledAt(
-    parsed.scheduledDate,
+  const scheduledAt = await commercialSlot({
+    projectId: input.projectId,
+    jobId: job.id,
+    pathname: driveFile.pathname,
+    scheduledDate: parsed.scheduledDate,
     now,
-    timezone,
-  );
+    timeZone: timezone,
+  });
 
   const mediaRef: SocialPostMediaRef = {
     pathname: driveFile.pathname,

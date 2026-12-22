@@ -951,7 +951,7 @@ describe("quiet holidays, campaigns and newsletter slots", () => {
       date: START,
       channel: "x",
     });
-    expect(refill[0]!.time).toMatch(/^10:(?!00|30)\d{2}$/);
+    expect(refill[0]!.time).toMatch(/^12:(?!00|30)\d{2}$/);
   });
 
   it("reserves a shaped video time on its destination regardless of case", () => {
@@ -1460,5 +1460,52 @@ describe("quiet holidays, campaigns and newsletter slots", () => {
     const t2 = jitterPublishTime("linkedin", "2026-12-08", "09:00");
     expect(t1).toBe(t2);
     expect(t1).not.toMatch(/:(?:00|30)$/);
+  });
+});
+
+describe("posting times across the day", () => {
+  const minutes = (time: string) =>
+    Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+  const crowding = (slots: CmoMonthSlot[]) => {
+    const count = { sameUnder3h: 0, sameUnder2h: 0, anyUnder1h: 0 };
+    for (const [index, a] of slots.entries()) {
+      for (const b of slots.slice(index + 1)) {
+        if (a.date !== b.date) continue;
+        const gap = Math.abs(minutes(a.time) - minutes(b.time));
+        const shared = cmoSlotNetworks(a).some((network) =>
+          cmoSlotNetworks(b).includes(network),
+        );
+        if (shared && gap < 180) count.sameUnder3h += 1;
+        if (shared && gap < 120) count.sameUnder2h += 1;
+        if (gap < 60) count.anyUnder1h += 1;
+      }
+    }
+    return count;
+  };
+
+  it("keeps a Starter month's posts 3 hours apart per network and an hour apart overall", () => {
+    expect(crowding(slotsAt("steady"))).toEqual({
+      sameUnder3h: 0,
+      sameUnder2h: 0,
+      anyUnder1h: 0,
+    });
+  });
+
+  it.each(CMO_VOLUME_LEVELS)(
+    "never puts two posts of one network within 2 hours at the %s plan, inside posting hours",
+    (level) => {
+      const slots = slotsAt(level);
+      expect(crowding(slots).sameUnder2h).toBe(0);
+      for (const slot of slots) {
+        expect(minutes(slot.time)).toBeGreaterThanOrEqual(7 * 60);
+        expect(minutes(slot.time)).toBeLessThan(22 * 60 + 15);
+      }
+    },
+  );
+
+  it("comes close on the busiest plans, where Instagram carries five pieces a day", () => {
+    // Before the spacing rule: 120 (Growth) and 246 (Scale) same-network pairs under 3 hours.
+    expect(crowding(slotsAt("active")).sameUnder3h).toBeLessThanOrEqual(3);
+    expect(crowding(slotsAt("all_in")).sameUnder3h).toBeLessThanOrEqual(40);
   });
 });

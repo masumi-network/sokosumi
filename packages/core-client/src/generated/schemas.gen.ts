@@ -3268,6 +3268,95 @@ export const AdminCmoReviewRegenerateRequestSchema = {
     }
 } as const;
 
+export const AdminCmoReviewRespaceResponseSchema = {
+    type: 'object',
+    properties: {
+        checked: {
+            type: 'integer',
+            minimum: 0
+        },
+        moves: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    id: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    projectId: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    projectName: {
+                        type: 'string'
+                    },
+                    provider: {
+                        type: 'string'
+                    },
+                    status: {
+                        $ref: '#/components/schemas/SocialPostStatus'
+                    },
+                    from: {
+                        type: 'string',
+                        format: 'date-time',
+                        example: '2021-01-01T00:00:00.000Z'
+                    },
+                    to: {
+                        type: 'string',
+                        format: 'date-time',
+                        example: '2021-01-01T00:00:00.000Z'
+                    },
+                    reason: {
+                        type: 'string'
+                    },
+                    applied: {
+                        type: 'boolean'
+                    },
+                    error: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    }
+                },
+                required: [
+                    'id',
+                    'projectId',
+                    'projectName',
+                    'provider',
+                    'status',
+                    'from',
+                    'to',
+                    'reason',
+                    'applied',
+                    'error'
+                ]
+            }
+        }
+    },
+    required: [
+        'checked',
+        'moves'
+    ]
+} as const;
+
+export const AdminCmoReviewRespaceRequestSchema = {
+    type: 'object',
+    properties: {
+        projectId: {
+            type: 'string',
+            format: 'uuid',
+            description: 'Only this CMO Project; every live Cuso\'s when left out.'
+        },
+        apply: {
+            type: 'boolean',
+            default: false,
+            description: 'Move the posts. Without it, only the plan comes back.'
+        }
+    }
+} as const;
+
 export const AdminCmoVideoFormatSchema = {
     type: 'object',
     properties: {

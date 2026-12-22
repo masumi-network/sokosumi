@@ -66,6 +66,11 @@
       "mcp": false,
       "reason": "Admin back office stays off MCP."
     },
+    "POST /admin/cmo-review/respace": {
+      "cli": "cmo-review respace",
+      "mcp": false,
+      "reason": "Admin back office stays off MCP."
+    },
     "POST /admin/evals/tick": {
       "cli": "evals run",
       "mcp": false,

@@ -12,6 +12,7 @@ const {
   socialPostFindMany,
   txSocialPostFindMany,
   projectSocialConnectionFindMany,
+  activeConnectionsFindMany,
   createCommercialVideoJob,
   approvedMarketingStrategy,
   findCusoOverviewForMember,
@@ -35,6 +36,7 @@ const {
   socialPostFindMany: vi.fn(),
   txSocialPostFindMany: vi.fn(),
   projectSocialConnectionFindMany: vi.fn(),
+  activeConnectionsFindMany: vi.fn(),
   createCommercialVideoJob: vi.fn(),
   approvedMarketingStrategy: vi.fn(),
   findCusoOverviewForMember: vi.fn(),
@@ -91,6 +93,7 @@ vi.mock("@/lib/db/prisma", () => ({
     socialPost: {
       findMany: socialPostFindMany,
     },
+    projectSocialConnection: { findMany: activeConnectionsFindMany },
     $transaction: serializableTransaction,
   },
 }));
@@ -228,6 +231,7 @@ beforeEach(() => {
     size: 4_200_000,
   });
   socialPostFindMany.mockResolvedValue([]);
+  activeConnectionsFindMany.mockResolvedValue([]);
   txSocialPostFindMany.mockResolvedValue([]);
   mockTx.project.findUniqueOrThrow.mockResolvedValue({
     cmoChannelReviews: null,
@@ -379,7 +383,7 @@ describe("weekly commercial retry", () => {
       expect.objectContaining({
         socialConnectionId: "conn-x",
         commercialJobId: JOB_ID_2,
-        scheduledAt: new Date("2026-12-10T10:00:00Z"),
+        scheduledAt: new Date("2026-12-11T13:00:00Z"),
         media: [expect.objectContaining({ kind: "video" })],
       }),
       mockTx,
@@ -1067,24 +1071,74 @@ describe("scheduleCmoCommercial", () => {
 });
 
 describe("commercialAutoScheduledAt", () => {
-  it("posts on a future slot at 10:00 local and never on the day it is made", () => {
-    const now = new Date("2026-12-20T06:15:00.000Z");
+  const now = new Date("2026-12-20T06:15:00.000Z");
+  const berlin = (local: string) =>
+    new Date(new Date(`${local}:00.000Z`).getTime() - 3_600_000);
+
+  it("waits two days, or for a later slot, and goes out mid-day", () => {
+    const base = { now, timeZone: "Europe/Berlin", networks: ["x"], posts: [] };
     expect(
-      commercialAutoScheduledAt("2026-12-24", now, "Europe/Berlin"),
-    ).toEqual(new Date("2026-12-24T09:00:00.000Z"));
+      commercialAutoScheduledAt({ ...base, scheduledDate: "2026-12-14" }),
+    ).toEqual(berlin("2026-12-22T13:00"));
     expect(
-      commercialAutoScheduledAt("2026-12-14", now, "Europe/Berlin"),
-    ).toEqual(new Date("2026-12-21T09:00:00.000Z"));
+      commercialAutoScheduledAt({ ...base, scheduledDate: "2026-12-24" }),
+    ).toEqual(berlin("2026-12-24T13:00"));
+  });
+
+  it("mixes in among the brand's posts, 3 hours from its own network and an hour from the rest", () => {
+    const at = commercialAutoScheduledAt({
+      scheduledDate: "2026-12-20",
+      now,
+      timeZone: "Europe/Berlin",
+      networks: ["x", "linkedin"],
+      posts: [
+        { provider: "x", scheduledAt: berlin("2026-12-22T08:40") },
+        { provider: "x", scheduledAt: berlin("2026-12-22T12:40") },
+        { provider: "instagram", scheduledAt: berlin("2026-12-22T14:30") },
+        { provider: "x", scheduledAt: berlin("2026-12-22T19:40") },
+      ],
+    });
+    expect(at).toEqual(berlin("2026-12-22T15:45"));
+  });
+
+  it("moves to the next day with room and never goes out before the brand's first post", () => {
+    const full = Array.from({ length: 15 }, (_, hour) => ({
+      provider: "x",
+      scheduledAt: berlin(`2026-12-22T${String(7 + hour).padStart(2, "0")}:10`),
+    }));
     expect(
-      commercialAutoScheduledAt(
-        "2026-12-20",
-        new Date("2026-12-20T03:00:00.000Z"),
-        "America/Los_Angeles",
-      ),
-    ).toEqual(new Date("2026-12-20T18:00:00.000Z"));
-    expect(commercialAutoScheduledAt("2026-12-20", now)).toEqual(
-      new Date("2026-12-21T10:00:00.000Z"),
-    );
+      commercialAutoScheduledAt({
+        scheduledDate: "2026-12-20",
+        now,
+        timeZone: "Europe/Berlin",
+        networks: ["x"],
+        posts: full,
+      }),
+    ).toEqual(berlin("2026-12-23T13:00"));
+    expect(
+      commercialAutoScheduledAt({
+        scheduledDate: "2026-12-20",
+        now,
+        timeZone: "Europe/Berlin",
+        networks: ["x"],
+        posts: [
+          { provider: "linkedin", scheduledAt: berlin("2026-12-25T14:00") },
+        ],
+      }),
+    ).toEqual(berlin("2026-12-25T15:30"));
+  });
+
+  it("joins the time it already has on another network", () => {
+    const crossPostAt = berlin("2026-12-23T15:30");
+    expect(
+      commercialAutoScheduledAt({
+        scheduledDate: "2026-12-20",
+        now,
+        networks: ["linkedin"],
+        posts: [],
+        crossPostAt,
+      }),
+    ).toEqual(crossPostAt);
   });
 });
 
@@ -1147,9 +1201,9 @@ describe("autoScheduleCmoCommercial", () => {
       },
     ]);
 
-    // The slot day is today: the film waits for tomorrow, 10:00 in Berlin.
+    // The slot day is today: the film waits two days, 13:00 in Berlin.
     const now = new Date("2026-12-14T11:00:00.000Z");
-    const expectedAt = new Date("2026-12-15T09:00:00.000Z");
+    const expectedAt = new Date("2026-12-16T12:00:00.000Z");
     const result = await autoScheduleCmoCommercial({
       jobId: JOB_ID_1,
       projectId: "proj-1",

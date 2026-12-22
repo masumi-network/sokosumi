@@ -156,3 +156,34 @@ export const adminCmoReviewRegenerateResponseSchema = z
     humanReview: adminCmoReviewHumanReviewSchema,
   })
   .openapi("AdminCmoReviewRegenerateResponse");
+
+export const adminCmoReviewRespaceRequestSchema = z
+  .object({
+    projectId: z.string().uuid().optional().openapi({
+      description: "Only this CMO Project; every live Cuso's when left out.",
+    }),
+    apply: z.boolean().default(false).openapi({
+      description: "Move the posts. Without it, only the plan comes back.",
+    }),
+  })
+  .openapi("AdminCmoReviewRespaceRequest");
+
+export const adminCmoReviewRespaceResponseSchema = z
+  .object({
+    checked: z.number().int().min(0),
+    moves: z.array(
+      z.object({
+        id: z.string().uuid(),
+        projectId: z.string().uuid(),
+        projectName: z.string(),
+        provider: z.string(),
+        status: socialPostStatusSchema,
+        from: dateTimeSchema,
+        to: dateTimeSchema,
+        reason: z.string(),
+        applied: z.boolean(),
+        error: z.string().nullable(),
+      }),
+    ),
+  })
+  .openapi("AdminCmoReviewRespaceResponse");

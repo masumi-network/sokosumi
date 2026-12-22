@@ -5784,7 +5784,7 @@ describe("a cmo-v11 picture", () => {
       });
     });
 
-    it("spaces overdue rescheduled posts on the same provider and connection by at least 30 minutes", async () => {
+    it("spaces overdue rescheduled posts on the same provider and connection by at least 3 hours", async () => {
       const pastDate = new Date(Date.now() - 60 * 60_000);
       const p1 = piece({
         id: "overdue-1",
@@ -5846,7 +5846,7 @@ describe("a cmo-v11 picture", () => {
       const secondAt = scheduleSocialPost.mock.calls[1]?.[0]
         .scheduledAt as Date;
       expect(secondAt.getTime() - firstAt.getTime()).toBeGreaterThanOrEqual(
-        30 * 60_000,
+        3 * 60 * 60_000,
       );
     });
   });
