@@ -91,7 +91,7 @@ describe("ConnectedMailboxes", () => {
     mocks.close.mockResolvedValue({ ok: true, value: { closed: true } });
     const { user, dialog } = await open({}, "Close sales@cmo.test");
     expect(screen.getByRole("alertdialog")).toHaveTextContent(
-      /can't be undone.*Deleted: the inbox in Resend.*Kept by Resend: its copies of received mail.*address stays taken/,
+      /can't be undone.*Deleted: the inbox in Resend.*Resend keeps its copies of received mail.*address stays taken/,
     );
     const confirm = dialog.getByRole("button", { name: "Close for good" });
     expect(confirm).toBeDisabled();

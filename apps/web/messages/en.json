@@ -9585,7 +9585,7 @@
           "title": "Close {address} for good?",
           "warning": "This can't be undone. From the moment you close this mailbox, nobody can open it.",
           "removed": "Deleted: the inbox in Resend, the mailbox's members, and Sokosumi's own records and cached copies of its mail.",
-          "resend": "Kept by Resend: its copies of received mail. Resend does not say for how long.",
+          "resend": "Resend keeps its copies of received mail and does not say for how long.",
           "address": "The address stays taken. It can't be created or connected again. To keep the inbox, disconnect it instead.",
           "addressFinish": "The address stays taken. It can't be created or connected again.",
           "reasonHint": "Why this mailbox is closed. Kept with the mailbox's address and your user ID.",
