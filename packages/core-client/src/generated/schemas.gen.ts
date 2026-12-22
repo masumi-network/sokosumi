@@ -43940,6 +43940,12 @@ export const MarketingStrategySchema = {
                                         minLength: 1,
                                         maxLength: 300
                                     },
+                                    postedBy: {
+                                        type: 'string',
+                                        enum: [
+                                            'owner'
+                                        ]
+                                    },
                                     visual: {
                                         type: 'string',
                                         minLength: 1,
@@ -45235,6 +45241,12 @@ export const MarketingStrategySchema = {
                                                 type: 'string',
                                                 minLength: 1,
                                                 maxLength: 300
+                                            },
+                                            postedBy: {
+                                                type: 'string',
+                                                enum: [
+                                                    'owner'
+                                                ]
                                             },
                                             visual: {
                                                 type: 'string',
@@ -46997,6 +47009,12 @@ export const MarketingStrategyRequestSchema = {
                                 minLength: 1,
                                 maxLength: 300
                             },
+                            postedBy: {
+                                type: 'string',
+                                enum: [
+                                    'owner'
+                                ]
+                            },
                             visual: {
                                 type: 'string',
                                 minLength: 1,
@@ -48292,6 +48310,12 @@ export const MarketingStrategyRequestSchema = {
                                         type: 'string',
                                         minLength: 1,
                                         maxLength: 300
+                                    },
+                                    postedBy: {
+                                        type: 'string',
+                                        enum: [
+                                            'owner'
+                                        ]
                                     },
                                     visual: {
                                         type: 'string',
@@ -55642,6 +55666,12 @@ export const SocialPostSchema = {
                         'status',
                         'reviewerName',
                         'reviewedAt'
+                    ]
+                },
+                postedBy: {
+                    type: 'string',
+                    enum: [
+                        'owner'
                     ]
                 }
             },
@@ -77993,6 +78023,12 @@ export const CmoPlanSchema = {
                         minLength: 1,
                         maxLength: 300
                     },
+                    postedBy: {
+                        type: 'string',
+                        enum: [
+                            'owner'
+                        ]
+                    },
                     visual: {
                         type: 'string',
                         minLength: 1,
@@ -79351,6 +79387,12 @@ export const CmoPlanSchema = {
                                 type: 'string',
                                 minLength: 1,
                                 maxLength: 300
+                            },
+                            postedBy: {
+                                type: 'string',
+                                enum: [
+                                    'owner'
+                                ]
                             },
                             visual: {
                                 type: 'string',
@@ -83532,6 +83574,18 @@ export const CmoOverviewSchema = {
             type: 'boolean',
             description: 'TikTok may be connected to this Cuso\'s Project. Cuso plans no TikTok posts yet.'
         },
+        postingMode: {
+            type: 'string',
+            enum: [
+                'cuso',
+                'self'
+            ],
+            description: 'self: the owner chose to post by hand; Core makes the posts and never sends them. Only his choice or a successful connect changes it; an expired sign-in never does. cuso: Cuso posts on the connected accounts.'
+        },
+        postsByHandPaused: {
+            type: 'boolean',
+            description: 'True while the owner posts by hand, his first week is over and he marked nothing posted in the last 7 days: Core makes no new posts until he resumes (PUT posting-mode self).'
+        },
         adProviders: {
             type: 'array',
             items: {
@@ -83743,6 +83797,8 @@ export const CmoOverviewSchema = {
         'connectChannelUrl',
         'emailAsks',
         'tiktokEnabled',
+        'postingMode',
+        'postsByHandPaused',
         'adProviders',
         'measurement',
         'production',
@@ -85029,6 +85085,10 @@ export const CmoDraftSchema = {
         heldForReview: {
             type: 'boolean',
             description: 'The post waits for a human reviewer (Alexa): she sent it back to be remade, or no cut of its video passed review. It cannot be approved or posted until she approves it.'
+        },
+        askedIfPosted: {
+            type: 'boolean',
+            description: 'The owner posted by hand and connected an account before marking this post of today: it waits for him instead of going out, asking whether he already posted it. Approve sends it; decline keeps it off.'
         }
     },
     required: [
@@ -87342,6 +87402,18 @@ export const CmoOverviewShellSchema = {
             type: 'boolean',
             description: 'TikTok may be connected to this Cuso\'s Project. Cuso plans no TikTok posts yet.'
         },
+        postingMode: {
+            type: 'string',
+            enum: [
+                'cuso',
+                'self'
+            ],
+            description: 'self: the owner chose to post by hand; Core makes the posts and never sends them. Only his choice or a successful connect changes it; an expired sign-in never does. cuso: Cuso posts on the connected accounts.'
+        },
+        postsByHandPaused: {
+            type: 'boolean',
+            description: 'True while the owner posts by hand, his first week is over and he marked nothing posted in the last 7 days: Core makes no new posts until he resumes (PUT posting-mode self).'
+        },
         adProviders: {
             type: 'array',
             items: {
@@ -87540,6 +87612,8 @@ export const CmoOverviewShellSchema = {
         'connectChannelUrl',
         'emailAsks',
         'tiktokEnabled',
+        'postingMode',
+        'postsByHandPaused',
         'adProviders',
         'measurement',
         'mailingListSize',
@@ -91492,6 +91566,44 @@ export const CmoDraftRevisionSchema = {
     },
     required: [
         'revision'
+    ]
+} as const;
+
+export const CmoPostPostedSchema = {
+    type: 'object',
+    properties: {
+        posted: {
+            type: 'boolean',
+            description: 'true: the owner put the post on its network himself. false: undo a mark the owner made.'
+        },
+        url: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 2000,
+            description: 'The post\'s own link on its network, so Results can find it. Refused when it points at another site.'
+        }
+    },
+    required: [
+        'posted'
+    ]
+} as const;
+
+export const CmoPostingModeChoiceSchema = {
+    type: 'object',
+    properties: {
+        mode: {
+            type: 'string',
+            enum: [
+                'cuso',
+                'self'
+            ],
+            description: 'cuso: Cuso posts on connected accounts. self: the owner posts by hand; Core makes every post of the plan\'s networks for the next seven days and never sends them.'
+        }
+    },
+    required: [
+        'mode'
     ]
 } as const;
 

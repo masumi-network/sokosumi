@@ -229,6 +229,7 @@ const CUSO_SELECT = {
       websiteUrl: true,
       cmoPendingAdBudget: true,
       cmoProductionPausedAt: true,
+      cmoPostsByHandSince: true,
       workspace: { select: { organizationId: true } },
       name: true,
       logo: true,
@@ -266,6 +267,8 @@ export interface Cuso {
   pendingAdBudget?: CmoPendingAdBudget | null;
   /** When the owner paused the month in chat; null or absent while it is made. */
   productionPausedAt?: Date | null;
+  /** When the owner chose to post by hand; null or absent while Cuso posts. */
+  postsByHandSince?: Date | null;
 }
 
 /** An ad budget set while Cuso was busy: he plans it when his turn ends. */
@@ -303,6 +306,7 @@ function cusoView({ id, createdAt, project }: CusoRow): Cuso | null {
     brandBrainConfirmedAt: project.brandBrain?.confirmedAt ?? null,
     pendingAdBudget: pendingAdBudgetOf(project.cmoPendingAdBudget),
     productionPausedAt: project.cmoProductionPausedAt,
+    postsByHandSince: project.cmoPostsByHandSince,
   };
 }
 
@@ -429,6 +433,7 @@ interface CusoOverviewLookupRow {
   websiteUrl: string | null;
   cmoPendingAdBudget: Prisma.JsonValue | null;
   cmoProductionPausedAt: Date | null;
+  cmoPostsByHandSince: Date | null;
   projectName: string;
   projectLogo: string | null;
   designMdUrl: string | null;
@@ -470,6 +475,7 @@ export async function findCusoOverviewForMember(
       p."websiteUrl",
       p."cmoPendingAdBudget",
       p."cmoProductionPausedAt",
+      p."cmoPostsByHandSince",
       p."name" AS "projectName",
       p."logo" AS "projectLogo",
       p."designMdUrl",
@@ -508,6 +514,7 @@ export async function findCusoOverviewForMember(
       websiteUrl: row.websiteUrl,
       cmoPendingAdBudget: row.cmoPendingAdBudget,
       cmoProductionPausedAt: row.cmoProductionPausedAt,
+      cmoPostsByHandSince: row.cmoPostsByHandSince,
       workspace: { organizationId: row.organizationId },
       name: row.projectName,
       logo: row.projectLogo,
@@ -552,6 +559,7 @@ export async function findCusoOverviewForMember(
       brandBrainConfirmedAt: project.brandBrain?.confirmedAt ?? null,
       pendingAdBudget: pendingAdBudgetOf(project.cmoPendingAdBudget),
       productionPausedAt: project.cmoProductionPausedAt,
+      postsByHandSince: project.cmoPostsByHandSince,
     };
     return {
       cuso,

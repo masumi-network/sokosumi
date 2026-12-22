@@ -1298,10 +1298,15 @@ async function writeRecoveryCursor(next: string | null): Promise<void> {
 }
 
 /**
- * How a recovery email is turned off: the page its footer links to, and the
- * `List-Unsubscribe` headers a mail app's one click posts to.
+ * How a reminder email is turned off: the page its footer links to, and the
+ * `List-Unsubscribe` headers a mail app's one click posts to. Recovery emails
+ * and the morning list of posts to share share the one choice; `about` picks
+ * the page's words.
  */
-function recoveryOffLinks(userId: string): {
+export function recoveryOffLinks(
+  userId: string,
+  about?: "posts",
+): {
   page: string;
   headers: Record<string, string>;
 } {
@@ -1309,6 +1314,7 @@ function recoveryOffLinks(userId: string): {
   const token = signCmoRecoveryUnsubscribeToken(userId, env.BETTER_AUTH_SECRET);
   const page = new URL("/unsubscribe", env.CMO_APP_BASE_URL);
   page.searchParams.set("token", token);
+  if (about) page.searchParams.set("about", about);
   const oneClick = new URL(
     "/v1/public/cmo-recovery-emails/unsubscribe",
     getBetterAuthPublicBaseUrl(),

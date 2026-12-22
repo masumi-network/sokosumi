@@ -3252,6 +3252,13 @@ model Project {
   /// calendar write for the Project until he resumes it. Scheduled posts
   /// still go out.
   cmoProductionPausedAt   DateTime?
+  /// When the owner chose to post the month by hand; null while Cuso posts.
+  /// Core then makes the posts of unconnected networks too and never sends
+  /// them. Cleared when a social account connects.
+  cmoPostsByHandSince     DateTime?
+  /// The owner's local day (YYYY-MM-DD) of the last "what to post today"
+  /// email, so one goes out a day.
+  cmoPostByHandEmailedOn  String?
   /// When a member turned the weekly competitor check on for this Project;
   /// null while it is off. A CMO Project's check does not need it: it runs
   /// while its Cuso is paid for.

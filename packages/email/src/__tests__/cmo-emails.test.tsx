@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   renderCmoMonthReadyEmail,
+  renderCmoPostTodayEmail,
   renderCusoAskEmail,
   renderCusoFixedReplyEmail,
   renderCusoLowCreditsEmail,
@@ -77,6 +78,23 @@ const STAGED: Staged[] = [
         cusoName: "Cuso",
         locale,
         readyCount: 42,
+      }),
+  },
+  {
+    name: "posts to share today",
+    pill: "To post today",
+    dot: YELLOW,
+    pose: "pointing",
+    render: (locale) =>
+      renderCmoPostTodayEmail({
+        actionUrl: `${APP}/?project=p-1`,
+        businessName: "acme.com",
+        locale,
+        posts: [
+          { network: "X", time: "12:20", title: "Why we ship on Fridays" },
+          { network: "Instagram", time: "18:30", title: "Behind the bar" },
+        ],
+        unsubscribeUrl: `${APP}/unsubscribe?token=t&about=posts`,
       }),
   },
   {
@@ -326,6 +344,22 @@ describe("the CMO sign-in code", () => {
     expect(html).toMatch(/font-size:40px[^>]*font-weight:700[^>]*>482913</);
     expect(html).toContain("tabular-nums");
     expect(count(html, "sk-button")).toBe(0);
+  });
+});
+
+describe("the morning list of posts to share", () => {
+  it("links to the page that stops these emails", async () => {
+    const { html } = await renderCmoPostTodayEmail({
+      actionUrl: `${APP}/?project=p-1`,
+      businessName: "acme.com",
+      locale: "en",
+      posts: [{ network: "X", time: "12:20", title: "Why we ship" }],
+      unsubscribeUrl: `${APP}/unsubscribe?token=t&about=posts`,
+    });
+
+    expect(html).toMatch(
+      /href="https:\/\/app\.cmo\.xyz\/unsubscribe\?token=t[^"]*"[^>]*>Stop these morning emails</,
+    );
   });
 });
 
