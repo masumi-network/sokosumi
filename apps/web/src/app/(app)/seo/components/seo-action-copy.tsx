@@ -54,7 +54,14 @@ export function useSeoActionInstructions(
   finding: string,
 ): string {
   const t = useSeoResultTranslations("App.Seo");
-  return [t("actions.copyAgentLead"), seoActionDetails(t, action, finding)]
+  return [
+    t(
+      action.id.startsWith("gsc:query:")
+        ? "actions.queryAgentLead"
+        : "actions.copyAgentLead",
+    ),
+    seoActionDetails(t, action, finding),
+  ]
     .filter(Boolean)
     .join("\n\n");
 }

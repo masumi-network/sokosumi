@@ -101,9 +101,18 @@ describe("SeoCheckRunning", () => {
     },
   );
 
-  it("shows a queued check without the attention words", () => {
-    renderCheck(withCheck({ taskId: "task-1" }));
+  it("confirms a newly accepted audit while waiting for the worker", () => {
+    renderCheck(
+      withCheck({
+        taskId: "task-1",
+        createdAt: new Date(NOW.getTime() - 10_000),
+      }),
+    );
+    expect(screen.getByText(copy.analysis.starting)).toBeInTheDocument();
+  });
 
+  it("shows a long queue without implying the worker is starting", () => {
+    renderCheck(withCheck({ taskId: "task-1" }));
     expect(screen.getByText(copy.runs.queued)).toBeInTheDocument();
     expect(screen.queryByText(copy.setup.checkAttentionBadge)).toBeNull();
     expect(screen.queryByRole("link")).toBeNull();

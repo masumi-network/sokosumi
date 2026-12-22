@@ -535,6 +535,7 @@ export {
 } from "./project-logo-path.js";
 export { SEO_ALERT_CRITICAL_REASONS } from "./seo-alert-reasons.js";
 export * from "./seo-exports.js";
+export * from "./seo-search-query-intent.js";
 export {
   buildSocialAccountAvatarPathname,
   isOwnedSocialAccountAvatarUrl,

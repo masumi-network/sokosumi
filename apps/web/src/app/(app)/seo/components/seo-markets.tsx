@@ -75,6 +75,7 @@ export function SeoMarkets({
     internationalShare,
     unidentifiedImpressions,
     candidates,
+    languages,
     others,
     versions,
   } = market;
@@ -252,9 +253,11 @@ export function SeoMarkets({
 
         {comparison ? (
           <div className="space-y-3">
+            {languages.length || candidates.length
+              ? comparisonTable([...languages, ...candidates], t("title"))
+              : null}
             {candidates.length ? (
               <>
-                {comparisonTable(candidates, t("title"))}
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                   <p className="text-sm font-medium">
                     {t("next", { markets: candidateLabels })}

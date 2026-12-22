@@ -5183,7 +5183,7 @@ describe("SEO workspace integration", () => {
         name: goalCopy.question,
       }),
     ).toBeNull();
-    expect(read.mock.calls.some(([url]) => url.includes("/brief"))).toBe(false);
+    expect(read.mock.calls.some(([url]) => url.includes("/brief"))).toBe(true);
 
     await user.click(setup.getByRole("button", { name: "Run full audit" }));
     const review = within(await screen.findByRole("dialog"));
@@ -5203,7 +5203,7 @@ describe("SEO workspace integration", () => {
     );
     expect(
       read.mock.calls.some(([url]) => url.includes("/brief/suggestion")),
-    ).toBe(false);
+    ).toBe(true);
     expect(saveGoal).not.toHaveBeenCalled();
   });
 
@@ -5373,14 +5373,9 @@ describe("SEO workspace integration", () => {
     const setup = within(screen.getByTestId("seo-setup"));
     const advanced = await setup.findByRole("button", { name: "Advanced" });
     await user.click(advanced);
-    const suggested = await setup.findByRole("button", {
-      name: /Use suggested goal .*Buy/,
-    });
-    expect(setup.getByLabelText(goalCopy.question)).toHaveTextContent(
-      goalCopy.autoOption,
+    await waitFor(() =>
+      expect(setup.getByLabelText(goalCopy.question)).toHaveTextContent("Buy"),
     );
-    await user.click(suggested);
-    expect(setup.getByLabelText(goalCopy.question)).toHaveFocus();
     const share = setup.getByRole("checkbox", { name: goalCopy.include });
     expect(share).not.toBeChecked();
     await user.click(share);
@@ -5580,9 +5575,10 @@ describe("SEO workspace integration", () => {
     );
     expect(setup.getByText(/Clear another page to add this one/)).toBeVisible();
     expect(setup.queryByLabelText(goalCopy.question)).toBeNull();
+    // Market and sitemap detection still work when the private brief is full.
     expect(
       read.mock.calls.some(([url]) => url.includes("/brief/suggestion")),
-    ).toBe(false);
+    ).toBe(true);
     await user.click(
       setup.getByRole("button", { name: messages.App.Seo.brief.edit }),
     );
@@ -5821,7 +5817,7 @@ describe("SEO workspace integration", () => {
     renderWorkspace(workspace);
     await readConnectedGoogle();
     const setup = within(screen.getByTestId("seo-setup"));
-    expect(read.mock.calls.some(([url]) => url.includes("/brief"))).toBe(false);
+    expect(read.mock.calls.some(([url]) => url.includes("/brief"))).toBe(true);
     await user.click(await setup.findByRole("button", { name: "Advanced" }));
     const action = await setup.findByRole("combobox", {
       name: goalCopy.question,

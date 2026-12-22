@@ -127,7 +127,11 @@ export function SeoKeywordRow({
   );
   const hasDetails = shown.conversion && hasConversionDetails(group);
   const canExpand =
-    hasHistory || hasSnapshots || trend.state === "measured" || hasDetails;
+    hasHistory ||
+    hasSnapshots ||
+    trend.state === "measured" ||
+    hasDetails ||
+    !!group.guidance;
   // Compact same-year check date (e.g. "Nov 28") avoids 2-line wrapping while keeping the full date in the tooltip.
   // Formatted in the same timezone as `dayOf` so the visible date and its tooltip always agree.
   const compactOlderDay = olderDay
@@ -159,6 +163,11 @@ export function SeoKeywordRow({
           <p className="font-medium break-words">
             <bdi lang={row.languageCode ?? ""}>{row.keyword}</bdi>
           </p>
+          {group.guidance && (
+            <p lang="en" className="text-muted-foreground text-xs">
+              {result(`keywords.guidance.${group.guidance}`)}
+            </p>
+          )}
           {row.pageUrl ? (
             manyPages ? (
               <SeoPageText
@@ -186,7 +195,7 @@ export function SeoKeywordRow({
             trend={cellSaysEmpty ? { state: "absent" } : trend}
             history={hasHistory}
             snapshots={hasSnapshots}
-            details={hasDetails}
+            details={hasDetails || !!group.guidance}
             open={isOpen}
             controls={trendId}
             onToggle={onToggleOpen}
@@ -395,6 +404,11 @@ export function SeoKeywordRow({
         <TableRow id={trendId} className="bg-muted hover:bg-muted">
           <TableCell colSpan={columns} className="whitespace-normal">
             <div className="space-y-3">
+              {group.guidance && (
+                <p lang="en" className="text-sm">
+                  {result(`keywords.shortlist.${group.guidance}`)}
+                </p>
+              )}
               {hasDetails ? <SeoConversionDetails {...group} /> : null}
               {hasHistory || hasSnapshots || trend.state === "measured" ? (
                 <SeoKeywordHistory

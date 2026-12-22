@@ -31,9 +31,16 @@ export function useSeoSetupGoal(
       ? choice
       : null;
   if (choice && !current) setChoice(null);
-  const action = current ? current.action : saved.action;
+  const detected =
+    brief &&
+    model.setupGoalSuggestion?.pageId === pageId &&
+    !brief.pages.some((p) => p.pageId === pageId) &&
+    (!brief.revision || model.addedId === pageId)
+      ? model.setupGoalSuggestion.action
+      : null;
+  const action = current ? current.action : (saved.action ?? detected);
   const share = full && Boolean(action) && current?.share === true;
-  const changed = current !== null && action !== saved.action;
+  const changed = Boolean(brief) && action !== saved.action;
 
   function choose(action: Action, share = false) {
     if (brief) setChoice({ pageId, revision: brief.revision, action, share });
@@ -53,6 +60,7 @@ export function useSeoSetupGoal(
 
   return {
     canEdit: Boolean(brief),
+    suggested: Boolean(!current && detected),
     atPageLimit,
     action,
     role: saved.role,

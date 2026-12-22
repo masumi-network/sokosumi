@@ -100,7 +100,7 @@ export function createSeoBriefRouter(ownerKind: "project" | "audit") {
         responses: {
           200: jsonSuccessResponse(
             seoBriefSuggestionSchema,
-            "A suggested page action, or null for manual selection",
+            "Editable recommendations from the public page and its address",
           ),
           400: responses[400],
           401: responses[401],

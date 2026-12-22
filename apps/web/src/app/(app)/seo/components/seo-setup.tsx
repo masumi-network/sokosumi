@@ -1,7 +1,14 @@
 "use client";
 
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
-import { ChevronDown, CircleAlert, Play, Plus, RotateCw } from "lucide-react";
+import {
+  ChevronDown,
+  CircleAlert,
+  Loader2,
+  Play,
+  Plus,
+  RotateCw,
+} from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useNow, useTranslations } from "next-intl";
 import { taskHref } from "@/app/tasks/utils/task-href";
@@ -89,13 +96,19 @@ export function SeoCheckRunning({
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       {/* The agent panel announces a running check; this badge is its picture. */}
       <span aria-hidden>
-        {/* A queued check has not started: a still grey dot, not the pulse of work. */}
-        <StatusBadge
-          tone={progress.queued ? "neutral" : "working"}
-          live={!progress.queued}
-        >
-          {progress.queued ? t("runs.queued") : t("setup.checkRunningBadge")}
-        </StatusBadge>
+        {"starting" in progress && progress.starting ? (
+          <span className="inline-flex items-center gap-1.5 text-sm font-medium">
+            <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
+            {t("analysis.starting")}
+          </span>
+        ) : (
+          <StatusBadge
+            tone={progress.queued ? "neutral" : "working"}
+            live={!progress.queued}
+          >
+            {progress.queued ? t("runs.queued") : t("setup.checkRunningBadge")}
+          </StatusBadge>
+        )}
       </span>
       <span className="text-muted-foreground text-sm">
         {progress.stage && progress.share !== null ? (
@@ -243,7 +256,8 @@ export function SeoSetupCard({
             last={setup.check === "waiting"}
             // One current step: a check that waits for its owner is it, and the optional Google step waits beside it.
             mark={
-              run?.needsAttention && setup.connection === "next"
+              (setup.connection === "done" && !model.googleConnected) ||
+              (run?.needsAttention && setup.connection === "next")
                 ? "todo"
                 : MARK[setup.connection]
             }
@@ -284,12 +298,10 @@ export function SeoSetupCard({
             index={3}
             heading="h4"
             last
-            // A queued check has not started: no spinner, and the step with an action stays the current one. A check
-            // that waits for its owner is the current step again: the owner moves it on.
             mark={
               run?.needsAttention
                 ? "active"
-                : run?.queued
+                : run?.queued && !full
                   ? "todo"
                   : MARK[setup.check]
             }
@@ -307,7 +319,9 @@ export function SeoSetupCard({
                 // Waiting steps are now hidden until the preceding step completes.
                 t(
                   run?.queued
-                    ? "setup.checkQueued"
+                    ? full
+                      ? "analysis.confirmed"
+                      : "setup.checkQueued"
                     : setup.check === "running"
                       ? "setup.checkRunning"
                       : full
@@ -318,7 +332,7 @@ export function SeoSetupCard({
             }
           >
             {/* Core saves a page goal for a full audit or a page check only: the Light audit runs from the button. */}
-            {goalPage && run?.kind !== "audit_light" ? (
+            {goalPage && !run?.running && run?.kind !== "audit_light" ? (
               <SeoSetupGoal
                 key={`${model.setupScopeKey}:${run?.kind ?? "paused"}`}
                 model={model}

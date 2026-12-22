@@ -185,3 +185,48 @@ it("keeps a historical full audit's aggregate on the SEO page when per-rule evid
     ),
   ).toBeVisible();
 });
+
+it("compares HTML against settled JavaScript and never treats an incomplete capture as missing content", () => {
+  const workspace = seoTestWorkspace();
+  const html = { title: "Page", description: "", h1: "", words: 2, links: 1 };
+  const rendered = { ...html, h1: "A custom story", words: 580 };
+  workspace.observations = [
+    {
+      ...seoTestObservation(workspace),
+      kind: "audit_full",
+      checklistBreakdown: {
+        passed: 1,
+        flagged: 0,
+        gaps: [],
+        research: [
+          {
+            scope: "page",
+            pageUrl: "https://example.test/",
+            stages: [],
+            crawlerViews: [
+              { device: "desktop", html, rendered, settled: true },
+              { device: "mobile", html, rendered: null, settled: false },
+            ],
+          },
+        ],
+      },
+    },
+  ];
+  render(
+    <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+      <SeoAuditResearch workspace={workspace} />
+    </NextIntlClientProvider>,
+  );
+  fireEvent.click(screen.getByText("What crawlers can read"));
+  fireEvent.click(screen.getByText(/Consider server rendering/));
+  expect(screen.getByText("A custom story")).toBeVisible();
+  expect(screen.getAllByText(/Consider server rendering/)).toHaveLength(1);
+  expect(screen.getByText(/No comparison is possible/)).toBeVisible();
+  const review = screen.getByText("Check against your code");
+  expect(review.closest("details")).not.toHaveAttribute("open");
+  fireEvent.click(review);
+  const preview = review.closest("details")!.querySelector("pre")!;
+  expect(preview.textContent).toContain("A custom story");
+  expect(preview.textContent).toContain("Do not edit files");
+  expect(preview.textContent).not.toContain("auditId");
+});

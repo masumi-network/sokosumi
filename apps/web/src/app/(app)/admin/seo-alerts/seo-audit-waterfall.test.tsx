@@ -1,5 +1,5 @@
 import type { AdminSeoAlerts } from "@sokosumi/core-client";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import {
   createFormatter,
   createTranslator,
@@ -155,6 +155,7 @@ it("shows saved inputs, outcomes and actual overlaps on one time axis beside cos
     "seo-audit-example-run-step-1.json",
   );
   expect(JSON.parse(await save.mock.calls[0][0].text())).toEqual(data);
+  await waitFor(() => expect(button).toBeEnabled());
   fireEvent.click(button);
   await screen.findByText(/Snapshot unavailable/);
   expect(save).toHaveBeenCalledTimes(1);

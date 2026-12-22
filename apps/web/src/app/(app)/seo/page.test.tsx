@@ -109,6 +109,7 @@ async function show(
   );
 }
 beforeEach(() => {
+  localStorage.clear();
   vi.clearAllMocks();
   m.listAudits.mockResolvedValue({
     audits: [],
@@ -144,8 +145,10 @@ describe("native SEO audit entry", () => {
     // One form under the title: no eyebrow, no single-step list around it.
     expect(screen.queryAllByRole("listitem")).toHaveLength(0);
     expect(screen.getByRole("form", { name: "Create audit" })).toBeVisible();
-    expect(screen.getByText(/requests a free page check/)).toBeVisible();
-    expect(screen.getAllByText(/free/)).toHaveLength(1);
+    expect(
+      screen.getByText(/read the public page to suggest settings/),
+    ).toBeVisible();
+    expect(screen.getByText(/Also run a free HTML check/)).not.toBeVisible();
     // One heading for the first run: the list's own title waits for a first audit.
     expect(screen.queryByRole("heading", { name: "Saved audits" })).toBeNull();
     expect(

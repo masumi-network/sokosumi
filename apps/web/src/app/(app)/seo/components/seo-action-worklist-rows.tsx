@@ -173,7 +173,11 @@ export function SeoWorklistRow({
                 <SeoSeverity severity={severity} labelled nested />
               ) : (
                 tip(
-                  t(`actions.kind.${action.kind}`),
+                  t(
+                    action.id.startsWith("gsc:query:")
+                      ? "actions.querySuggestion"
+                      : `actions.kind.${action.kind}`,
+                  ),
                   action.kind === "fix"
                     ? tooltips("actionKindFix")
                     : action.kind === "opportunity"

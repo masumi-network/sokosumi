@@ -346,6 +346,33 @@ const billingRun = {
   cost: null,
 };
 
+it("previews delivered text even without a PDF or settled billing", async () => {
+  read.mockResolvedValue({
+    ...counts,
+    billingTotal: 1,
+    billing: [
+      {
+        ...billingRun,
+        status: "unverified",
+        reportFormats: ["json", "markdown"],
+      },
+    ],
+  });
+  render(
+    await AdminSeoAlertsPage({
+      searchParams: Promise.resolve({ view: "billing" }),
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: /^Details/ }));
+  expect(
+    screen.getByRole("link", { name: "View full report" }),
+  ).toHaveAttribute(
+    "href",
+    "/api/admin/seo-alerts/new-run/report/markdown?view=1",
+  );
+  expect(screen.queryByRole("link", { name: "Download PDF" })).toBeNull();
+});
+
 it("shows each metered run's charge and our cost, with the split behind Details", async () => {
   read.mockResolvedValue({
     ...counts,
@@ -363,6 +390,7 @@ it("shows each metered run's charge and our cost, with the split behind Details"
       {
         ...billingRun,
         id: "done-run",
+        reportFormats: ["pdf", "markdown", "json"],
         taskId: "done",
         status: "settled",
         chargedCredits: 900,
@@ -417,7 +445,19 @@ it("shows each metered run's charge and our cost, with the split behind Details"
     "href",
     "/admin/tasks/canceled",
   );
+  expect(screen.queryByRole("link", { name: "View full report" })).toBeNull();
   fireEvent.click(done!);
+  for (const [name, path] of [
+    ["View full report", "pdf?view=1"],
+    ["Download PDF", "pdf"],
+    ["Markdown", "markdown"],
+    ["Raw data (JSON)", "json"],
+  ]) {
+    expect(screen.getByRole("link", { name })).toHaveAttribute(
+      "href",
+      "/api/admin/seo-alerts/done-run/report/" + path,
+    );
+  }
   expect(screen.getByText("$0.000014")).toBeVisible();
   expect(screen.getByText("Page recovery")).toBeVisible();
   expect(screen.getByText("2 recovered, 1 failed, 0 skipped")).toBeVisible();

@@ -1,4 +1,5 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
+import { seoKeywordDomains, seoKeywordGuidance } from "@sokosumi/utils";
 import {
   MEDIUM_DIFFICULTY_FROM,
   recommendedOrder,
@@ -16,7 +17,8 @@ function hasRankedIdeas(rows: Keyword[]) {
 }
 
 export function workspaceKeywordGroups(
-  workspace: Pick<ProjectSeoWorkspace, "observations" | "keywords">,
+  workspace: Pick<ProjectSeoWorkspace, "observations" | "keywords"> &
+    Partial<Pick<ProjectSeoWorkspace, "competitors" | "productCompetitors">>,
   rows = workspace.keywords,
 ) {
   const broad =
@@ -25,7 +27,7 @@ export function workspaceKeywordGroups(
         (page) => page.rankedKeywordIdeas,
       ),
     ) || hasRankedIdeas(workspace.keywords);
-  return keywordGroups(rows, broad);
+  return keywordGroups(rows, broad, seoKeywordDomains(workspace));
 }
 const compareText = (left: string, right: string) =>
   left < right ? -1 : left > right ? 1 : 0;
@@ -39,6 +41,7 @@ export const SEO_IDEA_SOURCES = ["gap", "opportunity"] as const;
 const CONVERSION_ORDER = { high: 0, medium: 1, low: 2 } as const;
 
 export type SeoKeywordGroup = {
+  guidance?: ReturnType<typeof seoKeywordGuidance>;
   /** Carries the row actions and the Search Console fallback: the tracked row of the group, else its first read. */
   lead: Keyword;
   /** One position read per device, mobile first; a read without a device stands alone. Empty for an idea. */
@@ -80,7 +83,11 @@ const chosen = (group: SeoKeywordGroup) => seoKeywordOwn(group.lead);
  * "ideas" the keywords a check only lists as a competitor gap or an opportunity.
  * Ideas with a high or medium conversion estimate lead their list.
  */
-export function keywordGroups(rows: Keyword[], broad = hasRankedIdeas(rows)) {
+export function keywordGroups(
+  rows: Keyword[],
+  broad = hasRankedIdeas(rows),
+  domains = seoKeywordDomains({ keywords: rows }),
+) {
   const members = new Map<string, Keyword[]>();
   for (const row of rows) {
     const key = JSON.stringify([
@@ -127,8 +134,16 @@ export function keywordGroups(rows: Keyword[], broad = hasRankedIdeas(rows)) {
     const best = ranks.length ? Math.min(...ranks) : null;
     // Rows come newest first: the first estimate is the newest. Its feature goes with it,
     // so a level never stands over the feature of another check.
-    const estimated = group.find((row) => row.conversion !== null);
+    const estimated = group.find((row) => row.conversion !== null || row.fit);
     return {
+      guidance: seoKeywordGuidance(
+        {
+          keyword: group[0].keyword,
+          fit: estimated?.fit,
+          intent: group.find((row) => row.intent)?.intent,
+        },
+        domains,
+      ),
       // The tracked row carries the saved choice the row actions change.
       lead: group.find((row) => row.saved) ?? reads[0] ?? group[0],
       reads,

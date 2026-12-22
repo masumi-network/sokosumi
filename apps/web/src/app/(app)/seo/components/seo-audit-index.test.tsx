@@ -11,6 +11,11 @@ import {
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
+
+vi.mock("@/lib/project-scope-list.client", () => ({
+  fetchScopeList: async () => ({ projects: [], nextCursor: null }),
+}));
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createFormats } from "@/i18n/time-format";
 import { createSeoAuditAction } from "@/lib/actions/seo/create-audit";
@@ -104,7 +109,10 @@ function show(
 }
 
 describe("SEO audit list", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+  });
 
   it("uses the only list heading to name the region containing the saved audits", () => {
     show([AUDIT], false);

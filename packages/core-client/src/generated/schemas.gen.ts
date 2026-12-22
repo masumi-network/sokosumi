@@ -285,6 +285,18 @@ export const AdminSeoAlertsSchema = {
                     hasTimeline: {
                         type: 'boolean'
                     },
+                    reportFormats: {
+                        type: 'array',
+                        items: {
+                            type: 'string',
+                            enum: [
+                                'pdf',
+                                'markdown',
+                                'json'
+                            ]
+                        },
+                        maxItems: 3
+                    },
                     experiment: {
                         type: 'object',
                         properties: {
@@ -60259,6 +60271,102 @@ export const ProjectSeoObservationSchema = {
                                     'reason'
                                 ]
                             },
+                            crawlerViews: {
+                                type: 'array',
+                                items: {
+                                    type: 'object',
+                                    properties: {
+                                        device: {
+                                            type: 'string',
+                                            enum: [
+                                                'mobile',
+                                                'desktop'
+                                            ]
+                                        },
+                                        html: {
+                                            type: [
+                                                'object',
+                                                'null'
+                                            ],
+                                            properties: {
+                                                title: {
+                                                    type: 'string',
+                                                    maxLength: 280
+                                                },
+                                                description: {
+                                                    type: 'string',
+                                                    maxLength: 280
+                                                },
+                                                h1: {
+                                                    type: 'string',
+                                                    maxLength: 280
+                                                },
+                                                words: {
+                                                    type: 'integer',
+                                                    minimum: 0
+                                                },
+                                                links: {
+                                                    type: 'integer',
+                                                    minimum: 0
+                                                }
+                                            },
+                                            required: [
+                                                'title',
+                                                'description',
+                                                'h1',
+                                                'words',
+                                                'links'
+                                            ]
+                                        },
+                                        rendered: {
+                                            type: [
+                                                'object',
+                                                'null'
+                                            ],
+                                            properties: {
+                                                title: {
+                                                    type: 'string',
+                                                    maxLength: 280
+                                                },
+                                                description: {
+                                                    type: 'string',
+                                                    maxLength: 280
+                                                },
+                                                h1: {
+                                                    type: 'string',
+                                                    maxLength: 280
+                                                },
+                                                words: {
+                                                    type: 'integer',
+                                                    minimum: 0
+                                                },
+                                                links: {
+                                                    type: 'integer',
+                                                    minimum: 0
+                                                }
+                                            },
+                                            required: [
+                                                'title',
+                                                'description',
+                                                'h1',
+                                                'words',
+                                                'links'
+                                            ]
+                                        },
+                                        settled: {
+                                            type: 'boolean'
+                                        }
+                                    },
+                                    required: [
+                                        'device',
+                                        'html',
+                                        'rendered',
+                                        'settled'
+                                    ]
+                                },
+                                minItems: 1,
+                                maxItems: 2
+                            },
                             trends: {
                                 type: 'object',
                                 properties: {
@@ -70798,6 +70906,45 @@ export const SeoBriefSuggestionSchema = {
                 'none',
                 null
             ]
+        },
+        role: {
+            type: 'string',
+            enum: [
+                'guide',
+                'product',
+                'pricing',
+                'support',
+                'comparison',
+                'other'
+            ]
+        },
+        objective: {
+            type: 'string',
+            enum: [
+                'sales',
+                'traffic',
+                'support'
+            ]
+        },
+        audience: {
+            type: 'string',
+            maxLength: 120
+        },
+        sitemapUrl: {
+            type: 'string',
+            maxLength: 2048,
+            format: 'uri'
+        },
+        primaryLocale: {
+            type: 'string'
+        },
+        locales: {
+            type: 'array',
+            items: {
+                type: 'string',
+                pattern: '^[a-z]{2}(-[A-Z]{2})?$'
+            },
+            maxItems: 12
         }
     },
     required: [

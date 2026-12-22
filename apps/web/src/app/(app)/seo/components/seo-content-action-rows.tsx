@@ -18,6 +18,7 @@ import {
 import { SeoAgentButton } from "./seo-agent-button";
 import type { contentPlanningIdeas } from "./seo-content-planning-model";
 import { seoKeywordBriefSite } from "./seo-keyword-map-model";
+import { keywordPromptKeys } from "./seo-keyword-recommendations";
 import { seoDifficultyBand } from "./seo-keyword-rows-model";
 import { seasonalIdeaTiming } from "./seo-seasonal-ideas-model";
 import {
@@ -176,6 +177,7 @@ export function SeoContentPlanRow({
 }) {
   const { ui, result, site, homeLabel } = useRowHelpers(model);
   const wizard = useOptionalNewTaskWizard();
+  const { brief, question } = keywordPromptKeys(idea.keyword);
   const band = seoDifficultyBand(idea.difficulty);
   const facts = {
     measured: idea.volume !== null && band ? "yes" : "no",
@@ -226,13 +228,13 @@ export function SeoContentPlanRow({
           </p>
         ) : null}
         <div className="flex flex-wrap items-center gap-2">
-          {wizard ? (
+          {wizard && brief ? (
             <Button
               type="button"
               size="sm"
               onClick={() => {
                 wizard.openNewTaskWizard({
-                  prompt: result("keywords.map.brief", facts),
+                  prompt: result(brief, facts),
                   projectId: model.data.projectId ?? null,
                 });
               }}
@@ -243,7 +245,7 @@ export function SeoContentPlanRow({
           ) : null}
           <SeoAgentButton
             onClick={() => {
-              model.openChat(result("keywords.map.question", facts));
+              model.openChat(result(question, facts));
             }}
           >
             {ui("keywords.map.ask")}

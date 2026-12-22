@@ -35,6 +35,7 @@ import {
   workspaceGatePath,
 } from "@/lib/workspace-gate";
 import { AccountNoticeToast } from "./account-notice-toast.client";
+import { ActivityProvider } from "./activity/activity-widget";
 import { AppMobileChrome } from "./app-mobile-chrome.client";
 import AppShellOverlays from "./app-shell-overlays";
 import {
@@ -337,9 +338,11 @@ export default async function AuthenticatedAppFrame({
                                     <SocialProviderAvailabilityProvider
                                       enabledProviders={enabledSocialProviders}
                                     >
-                                      <AppMobileChrome>
-                                        {children}
-                                      </AppMobileChrome>
+                                      <ActivityProvider>
+                                        <AppMobileChrome>
+                                          {children}
+                                        </AppMobileChrome>
+                                      </ActivityProvider>
                                     </SocialProviderAvailabilityProvider>
                                   </div>
                                 </main>

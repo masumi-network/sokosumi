@@ -9,7 +9,10 @@ import {
   projectSearchEvidence,
   type SearchEvidenceSource,
 } from "./project-seo-search-projection";
-import type { SearchDerived } from "./seo-derived-reads";
+import {
+  findDerivedOpportunity,
+  type SearchDerived,
+} from "./seo-derived-reads";
 
 type Entry = [keyword: string, countryCode: string, dates: string[]];
 
@@ -243,6 +246,62 @@ describe("projectSearchEvidence with seo-bot's derivation", () => {
       taskId: "task-1",
       createdAt: new Date("2026-12-01T00:00:00Z"),
     }) as ProjectSeoActionTask;
+
+  it("filters version 1 navigation from the workspace and action lookup, preserving metrics and alias links", async () => {
+    const saved = {
+      ...result,
+      rulesVersion: 1,
+      opportunities: [
+        { ...teapot, query: "rival" },
+        { ...kettle, query: "Rival alternatives" },
+      ],
+    };
+    const old = source(EARLIER, { observationId: EARLIER, result: saved });
+    const rows = [{ ...fixture.input.rows[0], query: "rival.example" }];
+    old.data.queries = { rows, truncated: false, rowLimit: 250 };
+    const latest = source(LATEST, { observationId: EARLIER, result: saved });
+    const output = projectSearchEvidence([latest, old], [], new Map());
+    expect(output.actions.map((item) => item.title)).toEqual([
+      'Compare alternatives for "Rival alternatives"',
+    ]);
+    expect(output.actions[0].evidence).toContain(kettle.evidence[0]);
+    expect(
+      projectSearchEvidence([old], [], new Map()).searchQueries?.rows[0].query,
+    ).toBe("rival.example");
+    const client = {
+      projectSeoDerivation: {
+        findUnique: async () => ({ result: saved, input: { rows } }),
+      },
+    } as never;
+    expect(
+      await findDerivedOpportunity(client, EARLIER, teapot.id),
+    ).toBeUndefined();
+    expect(
+      await findDerivedOpportunity(client, EARLIER, kettle.aliasIds[0]),
+    ).toMatchObject({
+      id: kettle.id,
+      aliasIds: kettle.aliasIds,
+      title: output.actions[0].title,
+    });
+  });
+
+  it("orders version 1 opportunities by intent before impressions", () => {
+    const saved = {
+      ...result,
+      rulesVersion: 1,
+      opportunities: [
+        { ...kettle, query: "Rival reviews" },
+        { ...teapot, query: "switch from Rival" },
+      ],
+    };
+    const { actions } = projectSearchEvidence(
+      [source(LATEST, { observationId: LATEST, result: saved })],
+      [],
+      new Map(),
+    );
+    expect(actions.map((a) => a.id)).toEqual([teapot.id, kettle.id]);
+    expect(actions[0].expectedEffect).toContain("transfers");
+  });
 
   it("shows seo-bot's 2 opportunities where Core's rules gave 6", () => {
     const legacy = projectSearchEvidence([source(LATEST)], [], new Map());

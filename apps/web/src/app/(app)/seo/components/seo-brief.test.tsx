@@ -84,7 +84,7 @@ it("shares only selected page IDs and their saved revision after the reader sees
   expect(screen.queryByText(fixture.constraints!)).toBeNull();
   expect(
     screen.getByText(
-      /public SEO task will show its URL, role and desired action/,
+      /people who can view the task will see each selected URL, page role and goal/,
     ),
   ).toBeVisible();
   expect(

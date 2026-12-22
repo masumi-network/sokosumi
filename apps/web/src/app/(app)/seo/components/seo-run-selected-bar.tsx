@@ -60,7 +60,7 @@ export function SeoRunSelectedBar({
   return (
     <div
       data-testid="seo-runs-selected-bar"
-      className="flex min-w-0 items-center gap-x-4 text-xs sm:ms-auto"
+      className="border-border flex min-w-0 grow items-center justify-between gap-x-4 border-t pt-3 text-xs @4xl:ms-auto @4xl:grow-0 @4xl:border-s @4xl:border-t-0 @4xl:py-1 @4xl:ps-6"
     >
       <p className="text-muted-foreground min-w-0">
         {model.invalidDates ? (
@@ -103,7 +103,10 @@ export function SeoRunSelectedBar({
             </span>
             {selectedSummaryParts.map((text) => (
               <span key={text} className="inline-flex items-center gap-x-3">
-                <span aria-hidden className="bg-border h-3 w-px" />
+                <span
+                  aria-hidden
+                  className="bg-border hidden h-3 w-px @4xl:block"
+                />
                 <span className="tabular-nums">{text}</span>
               </span>
             ))}

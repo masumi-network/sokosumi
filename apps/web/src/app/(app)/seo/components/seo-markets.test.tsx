@@ -36,7 +36,7 @@ it("explains a skipped comparison when the audit has no keyword rows", () => {
   expect(screen.getByText(/local business/i)).toBeDefined();
 });
 
-it("shows competitor estimates, the qualifying set, ask CTA, and keeps non-candidates folded", async () => {
+it("compares a qualifying market with the starting market and limits the CTA to candidates", async () => {
   const onAsk = vi.fn();
   const data = seoTestCheckedAudit();
   data.strategy = {
@@ -105,9 +105,7 @@ it("shows competitor estimates, the qualifying set, ask CTA, and keeps non-candi
   expect(screen.getByText(/Check local queries/).textContent).toContain(
     "Germany · German",
   );
-  expect(
-    screen.getByText("United States · English").closest("details")?.open,
-  ).toBe(false);
+  expect(within(candidate).getByText("United States · English")).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Ask agent" }));
   expect(onAsk).toHaveBeenCalledWith(
     expect.stringContaining("Germany · German"),

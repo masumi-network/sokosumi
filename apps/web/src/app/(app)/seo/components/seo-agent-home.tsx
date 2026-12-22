@@ -1,7 +1,7 @@
 "use client";
 
 import { Play, Radar, RefreshCw } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useNow, useTranslations } from "next-intl";
 import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -55,6 +55,7 @@ import {
   seoCheckRunning,
   seoRunAction,
   seoRunningCheck,
+  seoStarting,
 } from "./seo-setup-model";
 import { SEO_ROW_LIST_CLASS } from "./seo-shared";
 import { savedSeoStatistics, seoSearchTraffic } from "./seo-statistics-model";
@@ -159,6 +160,7 @@ function SeoAgentPanel({
   const checkRunning = seoCheckRunning(model.data);
   const inFlight = seoRunningCheck(model.data);
   const checkQueued = inFlight?.status === "requested";
+  const clock = useNow({ updateInterval: checkQueued ? 60_000 : undefined });
   // A check that ran during this visit: its end is news for a screen reader.
   const [checkSeen, setCheckSeen] = useState(checkRunning);
   if (checkRunning && !checkSeen) setCheckSeen(true);
@@ -405,7 +407,11 @@ function SeoAgentPanel({
           {inFlight?.needsAttention
             ? t("setup.checkAttentionBadge")
             : checkQueued
-              ? t("runs.queued")
+              ? t(
+                  seoStarting(inFlight, clock)
+                    ? "analysis.starting"
+                    : "runs.queued",
+                )
               : checkRunning
                 ? t("setup.checkRunningBadge")
                 : checkSeen

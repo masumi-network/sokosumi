@@ -2,7 +2,7 @@
 
 import type { ProjectSeoPage } from "@sokosumi/core-client";
 import { ChevronDown, Play } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -30,11 +30,15 @@ export function SeoSetupGoal({
   full: boolean;
 }) {
   const t = useTranslations("App.Seo");
+  const locale = useLocale();
   const advanced = useRef<HTMLButtonElement>(null);
   const goal = useSeoSetupGoal(model, page.id, full);
   const label = (action: string) =>
     t(`brief.actions.${action.replaceAll(" ", "_")}`);
-  const suggestion = model.setupGoalSuggestion;
+  const suggestion =
+    model.setupGoalSuggestion?.pageId === page.id
+      ? model.setupGoalSuggestion
+      : null;
   const canRun = model.data.availableActions.canRequestAnalysis;
   const collapsedSummary = goal.action
     ? t(goal.share ? "setup.goal.selected" : "setup.goal.private", {
@@ -45,6 +49,45 @@ export function SeoSetupGoal({
       : null;
   return (
     <div className="grid min-w-0 max-w-sm grid-cols-1 gap-3">
+      {model.inspectingPage ? (
+        <p role="status" className="text-muted-foreground text-sm">
+          {t("analysis.mapSearching")}
+        </p>
+      ) : suggestion &&
+        (suggestion.primaryLocale ||
+          suggestion.sitemapUrl ||
+          goal.suggested) ? (
+        <div className="space-y-0.5 text-sm">
+          <p className="font-medium">{t("setup.goal.detected")}</p>
+          <p className="text-muted-foreground">
+            {[
+              suggestion.primaryLocale &&
+                new Intl.DisplayNames([locale], { type: "language" }).of(
+                  suggestion.primaryLocale,
+                ),
+              suggestion.sitemapUrl && t("analysis.mapDetected"),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+          {suggestion.audience && !model.brief.data?.revision && (
+            <p className="break-words">{suggestion.audience}</p>
+          )}
+        </div>
+      ) : null}
+      {suggestion &&
+      model.brief.data &&
+      (suggestion.audience || suggestion.role || suggestion.objective) ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="link"
+          className="-ms-3 h-auto justify-self-start whitespace-normal text-start"
+          onClick={() => model.setDialog("brief")}
+        >
+          {t("setup.goal.reviewBrief")}
+        </Button>
+      ) : null}
       {!model.setupGoalAdvanced && collapsedSummary ? (
         <p className="text-muted-foreground text-sm">{collapsedSummary}</p>
       ) : null}
@@ -97,20 +140,6 @@ export function SeoSetupGoal({
                   ]}
                 />
               </SeoField>
-              {!goal.action && suggestion ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="h-auto min-h-8 max-w-full justify-self-start whitespace-normal"
-                  onClick={() => {
-                    goal.choose(suggestion);
-                    document.getElementById(ACTION_FIELD)?.focus();
-                  }}
-                >
-                  {t("setup.goal.suggested", { action: label(suggestion) })}
-                </Button>
-              ) : null}
               {canRun && full && goal.action ? (
                 <div className="flex items-start gap-2">
                   <Checkbox

@@ -168,6 +168,17 @@ describe("SEO check default market", () => {
       observations,
     }) as unknown as Parameters<typeof seoDefaultMarket>[0];
 
+  it("uses the page language and preserves regional choices", () => {
+    expect(
+      seoDefaultMarket(workspace([page("a", "https://example.co.uk/")]), "en"),
+    ).toEqual({ countryCode: "GB", languageCode: "en" });
+    expect(
+      seoDefaultMarket(workspace([page("a", "https://example.com/")]), "pt-BR"),
+    ).toEqual({ countryCode: "BR", languageCode: "pt" });
+    expect(
+      seoDefaultMarket(workspace([page("a", "https://example.com/")]), "de"),
+    ).toEqual({ countryCode: "DE", languageCode: "de" });
+  });
   it("takes the newest check's market, then the country of the page's domain, then US English", () => {
     expect(
       seoDefaultMarket(workspace([page("a", "https://example.com/")])),
@@ -256,14 +267,12 @@ describe("SEO analysis remembered options", () => {
     saveSeoAnalysisOptions(key, {
       countryCode: "GB",
       languageCode: "en",
-      includeGoogle: false,
     });
     // Typing an intermediate 1-char language code must not overwrite the saved valid market pair.
     saveSeoAnalysisOptions(key, { countryCode: "GB", languageCode: "f" });
     expect(readSeoAnalysisOptions(key)).toEqual({
       countryCode: "GB",
       languageCode: "en",
-      includeGoogle: false,
     });
     expect(readSeoAnalysisOptions(otherKey)).toBeUndefined();
 
@@ -274,13 +283,12 @@ describe("SEO analysis remembered options", () => {
       otherKey,
       JSON.stringify({
         countryCode: "ZZ",
-        languageCode: "fr",
         includeGoogle: false,
+        languageCode: "fr",
       }),
     );
     expect(readSeoAnalysisOptions(otherKey)).toEqual({
       languageCode: "fr",
-      includeGoogle: false,
     });
   });
 

@@ -8,6 +8,7 @@ import {
   ArchiveRestore,
   ChevronRight,
   Ellipsis,
+  Loader2,
   Plus,
   SearchCheck,
 } from "lucide-react";
@@ -52,6 +53,7 @@ import {
 } from "./seo-audit-onboarding";
 import { seoAuditRowState } from "./seo-audit-status";
 import { SeoDate } from "./seo-date";
+import { seoStarting } from "./seo-setup-model";
 import { SeoEmpty, SeoTooltip } from "./seo-shared";
 import { loadSeoWorkspace } from "./seo-workspace-entry";
 import { useCreateSeoAudit } from "./use-create-seo-audit";
@@ -125,7 +127,11 @@ export function SeoAuditIndex({
   const hasAudits = listed.length > 0 || Boolean(nextCursor);
   // The first run has one heading, beside the list menu; the card explains what to enter.
   const onboarding = !archived && !hasAudits && !searching && !cursor;
-  const form = useCreateSeoAudit(projectId, !archived && addOpen && hasAudits);
+  const form = useCreateSeoAudit(
+    projectId,
+    !archived && addOpen && hasAudits,
+    onboarding,
+  );
   const [pending, startRestore] = useTransition();
   const [restoreId, setRestoreId] = useState<string | null>(null);
   const [restoreError, setRestoreError] = useState<
@@ -414,10 +420,8 @@ function SeoAuditCheckStatus({
 }) {
   const t = useTranslations("App.Seo");
   // A running check turns late after its time limit, so the hydration-safe clock ticks each minute.
-  const state = seoAuditRowState(
-    audit,
-    useNow({ updateInterval: CHECK_CLOCK_TICK_MS }),
-  );
+  const now = useNow({ updateInterval: CHECK_CLOCK_TICK_MS });
+  const state = seoAuditRowState(audit, now);
   const check = audit.lastCheck;
   // Waits for the reader: a still badge, not the pulse of work.
   if (state === "attention")
@@ -441,13 +445,25 @@ function SeoAuditCheckStatus({
         nested={nested}
       >
         <span className="inline-flex">
-          <StatusBadge
-            tone={state === "queued" ? "neutral" : "working"}
-            live={state === "running"}
-            className={AUDIT_BADGE_CLASS}
-          >
-            {t(state === "queued" ? "runs.queued" : "setup.checkRunningBadge")}
-          </StatusBadge>
+          {state === "queued" && seoStarting(check, now) ? (
+            <span className="inline-flex items-center gap-1.5 text-sm">
+              <Loader2
+                aria-hidden
+                className="size-4 animate-spin motion-reduce:animate-none"
+              />
+              {t("analysis.starting")}
+            </span>
+          ) : (
+            <StatusBadge
+              tone={state === "queued" ? "neutral" : "working"}
+              live={state === "running"}
+              className={AUDIT_BADGE_CLASS}
+            >
+              {t(
+                state === "queued" ? "runs.queued" : "setup.checkRunningBadge",
+              )}
+            </StatusBadge>
+          )}
         </span>
       </SeoTooltip>
     );
