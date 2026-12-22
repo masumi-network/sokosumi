@@ -210,7 +210,10 @@ function launchCelebrationCopy(
 
   return {
     heading: `${AGENT_NAME} is on it.`,
-    intro: `${AGENT_NAME} makes your month now and posts on your strategy's schedule. Pause or change any post from the calendar.`,
+    intro:
+      overview.postingMode === "self"
+        ? `${AGENT_NAME} makes your month now. Each day's posts wait on your Today page for you to post.`
+        : `${AGENT_NAME} makes your month now and posts on your strategy's schedule. Pause or change any post from the calendar.`,
     statusBox: null,
     thisMonthValue: planningMonth
       ? liveProgress || production.state === "planning"

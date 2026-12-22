@@ -504,6 +504,8 @@ it("lets a founder launch without connecting by posting the first week himself",
   await press("Post them yourself");
   await press("Launch");
   expect(setPostingMode).toHaveBeenCalledWith("self");
+  expect(text()).toContain("Each day's posts wait on your Today page");
+  expect(text()).not.toContain("posts on your strategy's schedule");
 });
 
 it("skips checkout and opens Today straight away when approving strategy on an already-subscribed, already-connected restarted project", async () => {
