@@ -11,12 +11,12 @@ describe("cmo-v45", () => {
   const cmoV44 = getSokoBotVersion("cmo-v44");
   const cmoV45 = getSokoBotVersion("cmo-v45");
 
-  it("is cmo-v44, pause skill included, with Core's post fault checks, and no new hire starts on it yet", () => {
+  it("is cmo-v44, pause skill included, with Core's post fault checks, and new hires start on it", () => {
     expect(cmoV45.skills).toEqual(cmoV44.skills);
     expect(cmoV45.skills).toContain(CMO_PRODUCTION_PAUSE_SKILL);
     expect(cmoV45.systemPrompt).toBe(cmoV44.systemPrompt);
     expect(cmoV45.postFaultChecks).toBe(true);
-    expect(CMO_SOKO_BOT_VERSION_ID).not.toBe("cmo-v45");
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v45");
   });
 
   it("writes posts on its strong model instead of DeepSeek", () => {

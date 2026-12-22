@@ -63,37 +63,8 @@ export function isFrozenVersion(version: Pick<SokoBotVersion, "id">): boolean {
  * finding AND on any stale key left behind once a fix lands.
  */
 export const KNOWN_LIVE_CONTRACT_DRIFT: Readonly<Record<string, string>> = {
-  // Check 1b: cmo-v40 (`skillsOnDemand`) drops `read_writing_skill` in favor
-  // of `read_skill`; skillIndexSection currently bridges the alias.
-  // cmo-v41 is cmo-v40 with a dream that checks rules: the same four.
-  // cmo-v42 is now the live hire version and inherits those aliases.
-  "check1b:cmo-v42:systemPrompt:read_writing_skill":
-    "cmo-v42 inherits the writing skill aliases; skillIndexSection aliases read_writing_skill to read_skill",
-  "check1b:cmo-v42:skill:cmo-production-picked:read_writing_skill":
-    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v42",
-  "check1b:cmo-v42:skill:cmo-competitor-ads:read_writing_skill":
-    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v42",
-  "check1b:cmo-v42:skill:cmo-newsletter:read_writing_skill":
-    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v42",
-  // cmo-v43 is cmo-v42 with pictures from chat: the same four.
-  "check1b:cmo-v43:systemPrompt:read_writing_skill":
-    "cmo-v43 inherits the writing skill aliases; skillIndexSection aliases read_writing_skill to read_skill",
-  "check1b:cmo-v43:skill:cmo-production-picked:read_writing_skill":
-    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v43",
-  "check1b:cmo-v43:skill:cmo-competitor-ads:read_writing_skill":
-    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v43",
-  "check1b:cmo-v43:skill:cmo-newsletter:read_writing_skill":
-    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v43",
-  // cmo-v44 is cmo-v43 with the month's pause: the same four.
-  "check1b:cmo-v44:systemPrompt:read_writing_skill":
-    "cmo-v44 inherits the writing skill aliases; skillIndexSection aliases read_writing_skill to read_skill",
-  "check1b:cmo-v44:skill:cmo-production-picked:read_writing_skill":
-    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v44",
-  "check1b:cmo-v44:skill:cmo-competitor-ads:read_writing_skill":
-    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v44",
-  "check1b:cmo-v44:skill:cmo-newsletter:read_writing_skill":
-    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v44",
-  // cmo-v45 is cmo-v44 with Core's post fault checks: the same four.
+  // Check 1b: cmo-v45 (the live hire version) uses `read_skill` (`skillsOnDemand`);
+  // skillIndexSection bridges the shared skills' `read_writing_skill` alias.
   "check1b:cmo-v45:systemPrompt:read_writing_skill":
     "cmo-v45 inherits the writing skill aliases; skillIndexSection aliases read_writing_skill to read_skill",
   "check1b:cmo-v45:skill:cmo-production-picked:read_writing_skill":

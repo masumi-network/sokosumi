@@ -28,7 +28,7 @@ describe("cmo-v35", () => {
 
   it("stays frozen after cmo-v38 becomes the live CMO hire default with shared-room, email, and edited-video capabilities", () => {
     expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v42");
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v42");
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v45");
     expect(CMO_SOKO_BOT_VERSION_IDS).toContain("cmo-v35");
     expect(cmoV35.id).toBe("cmo-v35");
     expect(cmoV35.profile).toBe("cmo");
