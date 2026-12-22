@@ -238,6 +238,16 @@ export interface CmoSiteBuilderEmailProps {
   recipientName?: null | string;
 }
 
+/** The morning list for an owner who posts by hand; the action opens Today. */
+export interface CmoPostTodayEmailProps {
+  actionUrl: string;
+  businessName: string;
+  locale: string;
+  /** Today's posts in time order: network name, local time and title. */
+  posts: readonly { network: string; time: string; title: string }[];
+  recipientName?: null | string;
+}
+
 /** The weekly audit found approved changes on the site; the action opens the owner's SEO page. */
 export interface CmoChangesLiveEmailProps {
   actionUrl: string;

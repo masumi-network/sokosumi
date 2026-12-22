@@ -79,6 +79,7 @@ import {
   cmoSocialPostMedia,
 } from "@/services/cmo-media.service";
 import { listCmoMediaJobs } from "@/services/cmo-media-maker.service";
+import { cmoPostingMode } from "@/services/cmo-posting-mode.service";
 import type { CmoProductionCalendar } from "@/services/cmo-production.service";
 import {
   type CmoUpdateRecord,
@@ -352,6 +353,8 @@ export interface CmoOverview {
   connectChannelUrl: string;
   /** TikTok may be connected to this Cuso's Project (`socialProviderWorkspace`). */
   tiktokEnabled: boolean;
+  /** Who posts: the owner by hand, or Cuso on connected accounts. */
+  postingMode: "cuso" | "self";
   /** Ad providers with an active connection on Cuso's Project. */
   adProviders: string[];
   /** Google Analytics, Search Console and Shopify, as connected to Cuso. */
@@ -996,6 +999,7 @@ export async function getCmoOverview(
     connectChannelUrl: `${web}/social?projectId=${cuso.projectId}`,
     tiktokEnabled:
       socialProviderWorkspace(organizationSlug).tiktokEnabled === true,
+    postingMode: cmoPostingMode(project.cmoPostsByHandSince, channels),
     adProviders: [...new Set(adConnections.map((row) => row.provider))],
     measurement,
     production: production.status,
@@ -1844,6 +1848,7 @@ export async function getCmoOverviewShell(
     connectChannelUrl: `${web}/social?projectId=${cuso.projectId}`,
     tiktokEnabled:
       socialProviderWorkspace(organizationSlug).tiktokEnabled === true,
+    postingMode: cmoPostingMode(project.cmoPostsByHandSince, channels),
     adProviders: [...new Set(adConnections.map((row) => row.provider))],
     measurement,
     mailingListSize,

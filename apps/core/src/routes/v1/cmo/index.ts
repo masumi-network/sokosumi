@@ -44,6 +44,7 @@ import mountAddCmoCompetitorForProject from "./projects/[projectId]/competitors/
 import mountApproveCmoDraftForProject from "./projects/[projectId]/drafts/[postId]/approve/post.js";
 import mountDeclineCmoDraftForProject from "./projects/[projectId]/drafts/[postId]/decline/post.js";
 import mountEditCmoDraftForProject from "./projects/[projectId]/drafts/[postId]/patch.js";
+import mountSetCmoPostPostedForProject from "./projects/[projectId]/drafts/[postId]/posted/post.js";
 import mountReadCmoTikTokCreatorForDraft from "./projects/[projectId]/drafts/[postId]/tiktok/get.js";
 import mountSetCmoEmailAsksForProject from "./projects/[projectId]/email-asks/put.js";
 import mountGetCmoOverviewForProject from "./projects/[projectId]/get.js";
@@ -67,6 +68,7 @@ import mountGetCmoPictureImageForProject from "./projects/[projectId]/pictures/[
 import mountGetCmoPicturesForProject from "./projects/[projectId]/pictures/get.js";
 import mountChangeCmoPlanForProject from "./projects/[projectId]/plan/post.js";
 import mountOpenCmoCustomerPortalForProject from "./projects/[projectId]/portal/post.js";
+import mountSetCmoPostingModeForProject from "./projects/[projectId]/posting-mode/put.js";
 import mountClearCmoPresenterForProject from "./projects/[projectId]/presenter/delete.js";
 import mountSetCmoPresenterForProject from "./projects/[projectId]/presenter/put.js";
 import mountRestartCmoForProject from "./projects/[projectId]/restart/post.js";
@@ -218,6 +220,8 @@ mountCreateCmoStrategyShareForProject(app);
 mountStartCmoTopUpForProject(app);
 mountRevertCmoUpdateForProject(app);
 mountApproveCmoDraftForProject(app);
+mountSetCmoPostPostedForProject(app);
+mountSetCmoPostingModeForProject(app);
 mountReadCmoTikTokCreatorForDraft(app);
 mountDeclineCmoDraftForProject(app);
 mountEditCmoDraftForProject(app);

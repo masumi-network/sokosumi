@@ -36,6 +36,11 @@ const { approveDraftMock, declineDraftMock, editDraftMock, tikTokCreatorMock } =
     editDraftMock: vi.fn(),
   }));
 
+const { postedMock, postingModeMock } = vi.hoisted(() => ({
+  postedMock: vi.fn(),
+  postingModeMock: vi.fn(),
+}));
+
 const { archiveMock, hireMock, listMock, mayHireMock } = vi.hoisted(() => ({
   archiveMock: vi.fn(),
   hireMock: vi.fn(),
@@ -91,6 +96,11 @@ vi.mock("@/services/cmo-drafts.service", () => ({
   declineCmoDraft: declineDraftMock,
   editCmoDraft: editDraftMock,
   readCmoTikTokCreator: tikTokCreatorMock,
+}));
+vi.mock("@/services/cmo-posting-mode.service", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  setCmoPostPosted: postedMock,
+  setCmoPostingMode: postingModeMock,
 }));
 vi.mock("./chat-unread", () => ({
   chatUnread: async () => ({ chatUnreadCount: 0 }),
@@ -192,6 +202,7 @@ function overview() {
     upNext: [],
     connectChannelUrl: "http://web/social?projectId=project-1",
     tiktokEnabled: false,
+    postingMode: "cuso",
     adProviders: [],
     measurement: [],
     production: {
@@ -746,6 +757,51 @@ describe("CMO routes", () => {
       expect((await response.json()).data.drafts).toEqual([]);
     },
   );
+
+  it("marks a post the owner put up himself, with its link, and saves who posts", async () => {
+    postedMock.mockResolvedValue(undefined);
+    postingModeMock.mockResolvedValue(undefined);
+    const body = { posted: true, url: "https://x.com/acme/status/1" };
+    const posted = await createApp().request(
+      `/projects/${PROJECT_ID}/drafts/${REPORT_ID}/posted`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    );
+    expect(posted.status).toBe(200);
+    expect(postedMock).toHaveBeenCalledWith({
+      userId: "user-1",
+      projectId: PROJECT_ID,
+      postId: REPORT_ID,
+      ...body,
+    });
+    const mode = await createApp().request(
+      `/projects/${PROJECT_ID}/posting-mode`,
+      {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mode: "self" }),
+      },
+    );
+    expect(mode.status).toBe(200);
+    expect((await mode.json()).data.postingMode).toBe("cuso");
+    expect(postingModeMock).toHaveBeenCalledWith({
+      userId: "user-1",
+      projectId: PROJECT_ID,
+      mode: "self",
+    });
+    const unknown = await createApp().request(
+      `/projects/${PROJECT_ID}/posting-mode`,
+      {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mode: "nobody" }),
+      },
+    );
+    expect(unknown.status).toBe(422);
+  });
 
   it("refuses a draft that changed since it was shown", async () => {
     approveDraftMock.mockRejectedValue(

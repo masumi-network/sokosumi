@@ -51,6 +51,7 @@ const STAGES = {
   monthReady: { tone: "forYou", pose: "done" },
   newFromCuso: { tone: "forYou", pose: "friendly" },
   siteChanges: { tone: "forYou", pose: "pointing" },
+  postToday: { tone: "needsYou", pose: "pointing" },
 } as const;
 
 export type CmoStage = (typeof STAGES)[keyof typeof STAGES] & { pill: string };

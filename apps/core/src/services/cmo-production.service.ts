@@ -110,6 +110,7 @@ import {
 } from "@/services/cmo-month-review.service";
 import { cmoQuietDayShortfall } from "@/services/cmo-month-slots";
 import { cmoMonthByCore } from "@/services/cmo-plan-review.service";
+import { emailCmoPostsForToday } from "@/services/cmo-post-today-email.service";
 import { getCmoVideoSettings } from "@/services/cmo-presenter.service";
 import {
   readCmoSitePages,
@@ -513,6 +514,42 @@ export function cmoPartitionProductionPieces(
     }
   }
   return { active, parked, upcoming };
+}
+
+/**
+ * Whether the owner posts by hand: he chose to, and no social account is
+ * connected. The first connected account hands posting back to Cuso.
+ */
+export function cmoPostingByHand(
+  cuso: Pick<Cuso, "postsByHandSince">,
+  connected: ReadonlySet<string>,
+): boolean {
+  return Boolean(cuso.postsByHandSince) && connected.size === 0;
+}
+
+/**
+ * The plan as production reads it while the owner posts by hand: every social
+ * network of the plan is made like a manual one, so the next seven days get
+ * their words, pictures and videos without an account. Networks the owner
+ * turned off stay off and cost nothing.
+ */
+export function withPostsByHand(
+  plan: MarketingStrategyPlan,
+  byHand: boolean,
+): MarketingStrategyPlan {
+  if (!byHand) return plan;
+  const dismissed = new Set(
+    (plan.dismissedChannels ?? []).map((channel) => channel.toLowerCase()),
+  );
+  const manual = new Set(
+    (plan.manualChannels ?? []).map((channel) => channel.toLowerCase()),
+  );
+  for (const { channel } of [...plan.channels, ...plan.calendar]) {
+    const key = channel.toLowerCase();
+    if (!dismissed.has(key) && !isMarketingFilePiece({ channel: key }))
+      manual.add(key);
+  }
+  return { ...plan, manualChannels: [...manual] };
 }
 
 export function cmoProductionQueue(
@@ -1623,9 +1660,9 @@ export async function readCmoProduction(
       else unpublishedCopyIdsByParent.set(post.entry.videoOf, [post.entry.id]);
     }
   }
-  const strategy = withMarketingFiles(
-    withSocialPostCalendar(plan, posts),
-    files,
+  const strategy = withPostsByHand(
+    withMarketingFiles(withSocialPostCalendar(plan, posts), files),
+    cmoPostingByHand(cuso, connected),
   );
   const {
     active: pieces,
@@ -2852,6 +2889,13 @@ export async function syncCmoProduction(
       await retryOwedCmoScopes(cuso, now.getTime());
       await keepCmoSeo(cuso, now);
       await keepCmoCompetitors(cuso, now);
+      if (cuso.postsByHandSince) {
+        await emailCmoPostsForToday(
+          cuso,
+          await cmoConnectedChannels(cuso.projectId),
+          now,
+        ).catch(syncStepFailed(false, "post_today_email"));
+      }
       waitUntil(
         runAsBackgroundWork(() =>
           commercialStarts(async () => {

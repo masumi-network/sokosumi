@@ -406,7 +406,18 @@
       "needsYou": "Needs you",
       "monthReady": "Month ready",
       "newFromCuso": "New from Cuso",
-      "siteChanges": "Site changes"
+      "siteChanges": "Site changes",
+      "postToday": "To post today"
+    },
+    "postToday": {
+      "subject": "{businessName}: {count} posts to share today",
+      "subjectOne": "{businessName}: 1 post to share today",
+      "preview": "They are ready, pictures and videos included.",
+      "title": "{count} posts to share today",
+      "titleOne": "1 post to share today",
+      "body": "Your posts for today are ready on your Today page, pictures and videos included. Open each one, post it, then tick Posted. Connect an account any time and Cuso posts them for you.",
+      "button": "Open Today",
+      "footer": "You got this email because you post for {businessName} yourself."
     },
     "changesLive": {
       "subject": "{businessName}: {changeCount} approved changes are on your site",

@@ -11474,6 +11474,7 @@ export type MarketingStrategy = MarketingStrategyVersion & {
             why?: string;
             socialPostId?: string;
             notSent?: string;
+            postedBy?: 'owner';
             visual?: string;
             visualFileIds?: Array<string>;
             styleReferenceId?: string;
@@ -11693,6 +11694,7 @@ export type MarketingStrategy = MarketingStrategyVersion & {
                 why?: string;
                 socialPostId?: string;
                 notSent?: string;
+                postedBy?: 'owner';
                 visual?: string;
                 visualFileIds?: Array<string>;
                 styleReferenceId?: string;
@@ -11997,6 +11999,7 @@ export type MarketingStrategyRequest = {
             why?: string;
             socialPostId?: string;
             notSent?: string;
+            postedBy?: 'owner';
             visual?: string;
             visualFileIds?: Array<string>;
             styleReferenceId?: string;
@@ -12216,6 +12219,7 @@ export type MarketingStrategyRequest = {
                 why?: string;
                 socialPostId?: string;
                 notSent?: string;
+                postedBy?: 'owner';
                 visual?: string;
                 visualFileIds?: Array<string>;
                 styleReferenceId?: string;
@@ -14166,6 +14170,7 @@ export type SocialPost = {
             previousStatus?: 'DRAFT' | 'SCHEDULED' | 'NEEDS_APPROVAL';
             findings?: Array<string>;
         } | null;
+        postedBy?: 'owner';
     } | null;
     createdAt: Date;
     updatedAt: Date;
@@ -18415,6 +18420,7 @@ export type CmoPlan = {
         why?: string;
         socialPostId?: string;
         notSent?: string;
+        postedBy?: 'owner';
         visual?: string;
         visualFileIds?: Array<string>;
         styleReferenceId?: string;
@@ -18653,6 +18659,7 @@ export type CmoPlan = {
             why?: string;
             socialPostId?: string;
             notSent?: string;
+            postedBy?: 'owner';
             visual?: string;
             visualFileIds?: Array<string>;
             styleReferenceId?: string;
@@ -19522,6 +19529,10 @@ export type CmoOverview = {
      * TikTok may be connected to this Cuso's Project. Cuso plans no TikTok posts yet.
      */
     tiktokEnabled: boolean;
+    /**
+     * self: the owner chose to post by hand and no social account is connected; Core makes the posts and never sends them. cuso: Cuso posts on the connected accounts.
+     */
+    postingMode: 'cuso' | 'self';
     adProviders: Array<string>;
     /**
      * Where Cuso reads the funnel's numbers: Google Analytics, Search Console and Shopify.
@@ -20514,6 +20525,10 @@ export type CmoOverviewShell = {
      * TikTok may be connected to this Cuso's Project. Cuso plans no TikTok posts yet.
      */
     tiktokEnabled: boolean;
+    /**
+     * self: the owner chose to post by hand and no social account is connected; Core makes the posts and never sends them. cuso: Cuso posts on the connected accounts.
+     */
+    postingMode: 'cuso' | 'self';
     adProviders: Array<string>;
     /**
      * Where Cuso reads the funnel's numbers: Google Analytics, Search Console and Shopify.
@@ -21612,6 +21627,24 @@ export type CmoDraftRevision = {
      * The draft's revision as shown; a changed draft is refused.
      */
     revision: number;
+};
+
+export type CmoPostPosted = {
+    /**
+     * true: the owner put the post on its network himself. false: undo a mark the owner made.
+     */
+    posted: boolean;
+    /**
+     * The post's own link on its network, so Results can find it. Refused when it points at another site.
+     */
+    url?: string | null;
+};
+
+export type CmoPostingModeChoice = {
+    /**
+     * cuso: Cuso posts on connected accounts. self: the owner posts by hand; Core makes every post of the plan's networks for the next seven days and never sends them.
+     */
+    mode: 'cuso' | 'self';
 };
 
 export type CmoTikTokCreator = {
@@ -116756,6 +116789,202 @@ export type ApproveCmoDraftForProjectResponses = {
 };
 
 export type ApproveCmoDraftForProjectResponse = ApproveCmoDraftForProjectResponses[keyof ApproveCmoDraftForProjectResponses];
+
+export type SetCmoPostPostedForProjectData = {
+    body: CmoPostPosted;
+    path: {
+        projectId: string;
+        postId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/drafts/{postId}/posted';
+};
+
+export type SetCmoPostPostedForProjectErrors = {
+    /**
+     * The link is not on the post's network
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet, or no such post
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso sends this post, or it changed
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type SetCmoPostPostedForProjectError = SetCmoPostPostedForProjectErrors[keyof SetCmoPostPostedForProjectErrors];
+
+export type SetCmoPostPostedForProjectResponses = {
+    /**
+     * Post marked
+     */
+    200: {
+        data: CmoOverview;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type SetCmoPostPostedForProjectResponse = SetCmoPostPostedForProjectResponses[keyof SetCmoPostPostedForProjectResponses];
+
+export type SetCmoPostingModeForProjectData = {
+    body: CmoPostingModeChoice;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/posting-mode';
+};
+
+export type SetCmoPostingModeForProjectErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type SetCmoPostingModeForProjectError = SetCmoPostingModeForProjectErrors[keyof SetCmoPostingModeForProjectErrors];
+
+export type SetCmoPostingModeForProjectResponses = {
+    /**
+     * Posting mode saved
+     */
+    200: {
+        data: CmoOverview;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type SetCmoPostingModeForProjectResponse = SetCmoPostingModeForProjectResponses[keyof SetCmoPostingModeForProjectResponses];
 
 export type ReadCmoTikTokCreatorForDraftData = {
     body?: never;

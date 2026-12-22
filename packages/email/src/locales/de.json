@@ -406,7 +406,18 @@
       "needsYou": "Du bist dran",
       "monthReady": "Monat fertig",
       "newFromCuso": "Neu von Cuso",
-      "siteChanges": "Änderungen"
+      "siteChanges": "Änderungen",
+      "postToday": "Heute posten"
+    },
+    "postToday": {
+      "subject": "{businessName}: {count} Posts für heute",
+      "subjectOne": "{businessName}: 1 Post für heute",
+      "preview": "Sie sind fertig, mit Bildern und Videos.",
+      "title": "{count} Posts für heute",
+      "titleOne": "1 Post für heute",
+      "body": "Deine Posts für heute sind auf deiner Heute-Seite fertig, mit Bildern und Videos. Öffne jeden, poste ihn und hake Gepostet an. Verbinde jederzeit ein Konto, dann postet Cuso für dich.",
+      "button": "Heute öffnen",
+      "footer": "Du bekommst diese E-Mail, weil du für {businessName} selbst postest."
     },
     "changesLive": {
       "subject": "{businessName}: {changeCount} freigegebene Änderungen sind auf deiner Website",

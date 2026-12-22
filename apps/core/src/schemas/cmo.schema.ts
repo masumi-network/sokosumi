@@ -746,6 +746,35 @@ export const cmoDraftApproveSchema = cmoDraftRevisionSchema
   })
   .openapi("CmoDraftApprove");
 
+export const cmoPostPostedSchema = z
+  .object({
+    posted: z
+      .boolean()
+      .describe(
+        "true: the owner put the post on its network himself. false: undo a mark the owner made.",
+      ),
+    url: z
+      .string()
+      .trim()
+      .max(2000)
+      .nullable()
+      .optional()
+      .describe(
+        "The post's own link on its network, so Results can find it. Refused when it points at another site.",
+      ),
+  })
+  .openapi("CmoPostPosted");
+
+export const cmoPostingModeSchema = z
+  .object({
+    mode: z
+      .enum(["cuso", "self"])
+      .describe(
+        "cuso: Cuso posts on connected accounts. self: the owner posts by hand; Core makes every post of the plan's networks for the next seven days and never sends them.",
+      ),
+  })
+  .openapi("CmoPostingModeChoice");
+
 export const cmoTikTokCreatorSchema = z
   .object({
     creator_nickname: z.string(),
@@ -1439,6 +1468,11 @@ export const cmoOverviewSchema = z
       .boolean()
       .describe(
         "TikTok may be connected to this Cuso's Project. Cuso plans no TikTok posts yet.",
+      ),
+    postingMode: z
+      .enum(["cuso", "self"])
+      .describe(
+        "self: the owner chose to post by hand and no social account is connected; Core makes the posts and never sends them. cuso: Cuso posts on the connected accounts.",
       ),
     adProviders: z.array(z.string()),
     measurement: z

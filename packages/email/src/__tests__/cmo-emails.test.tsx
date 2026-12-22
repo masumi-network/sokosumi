@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   renderCmoMonthReadyEmail,
+  renderCmoPostTodayEmail,
   renderCusoAskEmail,
   renderCusoFixedReplyEmail,
   renderCusoLowCreditsEmail,
@@ -77,6 +78,22 @@ const STAGED: Staged[] = [
         cusoName: "Cuso",
         locale,
         readyCount: 42,
+      }),
+  },
+  {
+    name: "posts to share today",
+    pill: "To post today",
+    dot: YELLOW,
+    pose: "pointing",
+    render: (locale) =>
+      renderCmoPostTodayEmail({
+        actionUrl: `${APP}/?project=p-1`,
+        businessName: "acme.com",
+        locale,
+        posts: [
+          { network: "X", time: "12:20", title: "Why we ship on Fridays" },
+          { network: "Instagram", time: "18:30", title: "Behind the bar" },
+        ],
       }),
   },
   {

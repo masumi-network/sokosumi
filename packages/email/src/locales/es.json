@@ -406,7 +406,18 @@
       "needsYou": "Te toca",
       "monthReady": "Mes listo",
       "newFromCuso": "Nuevo de Cuso",
-      "siteChanges": "Cambios"
+      "siteChanges": "Cambios",
+      "postToday": "Para publicar hoy"
+    },
+    "postToday": {
+      "subject": "{businessName}: {count} publicaciones para hoy",
+      "subjectOne": "{businessName}: 1 publicación para hoy",
+      "preview": "Están listas, con imágenes y videos.",
+      "title": "{count} publicaciones para hoy",
+      "titleOne": "1 publicación para hoy",
+      "body": "Tus publicaciones de hoy están listas en tu página Hoy, con imágenes y videos. Abre cada una, publícala y marca Publicado. Conecta una cuenta cuando quieras y Cuso publica por ti.",
+      "button": "Abrir Hoy",
+      "footer": "Recibes este correo porque publicas tú mismo para {businessName}."
     },
     "changesLive": {
       "subject": "{businessName}: {changeCount} cambios aprobados ya están en tu sitio",

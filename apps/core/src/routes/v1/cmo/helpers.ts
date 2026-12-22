@@ -102,6 +102,7 @@ function mapShellFields(
     })),
     connectChannelUrl: overview.connectChannelUrl,
     tiktokEnabled: overview.tiktokEnabled,
+    postingMode: overview.postingMode,
     adProviders: overview.adProviders,
     measurement: overview.measurement,
     mailingListSize: overview.mailingListSize,
