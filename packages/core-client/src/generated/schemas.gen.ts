@@ -2984,6 +2984,16 @@ export const AdminCmoReviewQueueItemSchema = {
         status: {
             $ref: '#/components/schemas/SocialPostStatus'
         },
+        reviewFindings: {
+            type: [
+                'array',
+                'null'
+            ],
+            items: {
+                type: 'string'
+            },
+            description: 'What Studio\'s video reviewers still found when no cut passed. The post is held as a draft until it is approved or regenerated.'
+        },
         media: {
             type: 'array',
             items: {
@@ -3003,6 +3013,7 @@ export const AdminCmoReviewQueueItemSchema = {
         'firstComment',
         'scheduledAt',
         'status',
+        'reviewFindings',
         'media'
     ]
 } as const;
@@ -3092,7 +3103,8 @@ export const AdminCmoReviewHumanReviewSchema = {
             type: 'string',
             enum: [
                 'approved',
-                'regenerating'
+                'regenerating',
+                'flagged'
             ]
         },
         reviewerName: {
@@ -3125,6 +3137,14 @@ export const AdminCmoReviewHumanReviewSchema = {
                 'visual',
                 'both'
             ]
+        },
+        findings: {
+            type: 'array',
+            items: {
+                type: 'string',
+                maxLength: 400
+            },
+            maxItems: 8
         }
     },
     required: [
@@ -54832,7 +54852,8 @@ export const SocialPostSchema = {
                             type: 'string',
                             enum: [
                                 'approved',
-                                'regenerating'
+                                'regenerating',
+                                'flagged'
                             ]
                         },
                         reviewerName: {
@@ -54865,6 +54886,14 @@ export const SocialPostSchema = {
                                 'visual',
                                 'both'
                             ]
+                        },
+                        findings: {
+                            type: 'array',
+                            items: {
+                                type: 'string',
+                                maxLength: 400
+                            },
+                            maxItems: 8
                         }
                     },
                     required: [
@@ -84254,6 +84283,10 @@ export const CmoDraftSchema = {
             items: {
                 $ref: '#/components/schemas/CmoMediaItem'
             }
+        },
+        heldForReview: {
+            type: 'boolean',
+            description: 'Its video waits for a human reviewer (Alexa). It cannot be approved or posted until she approves it or a new video is made.'
         }
     },
     required: [
@@ -84264,7 +84297,8 @@ export const CmoDraftSchema = {
         'revision',
         'scheduledAt',
         'publishedUrl',
-        'media'
+        'media',
+        'heldForReview'
     ]
 } as const;
 

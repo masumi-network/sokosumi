@@ -1,5 +1,9 @@
 import type { Prisma } from "@sokosumi/database";
-import type { CmoCalendarEntry, SocialPostPlanning } from "@sokosumi/soko-bot";
+import {
+  type CmoCalendarEntry,
+  type SocialPostPlanning,
+  socialPostHumanReviewSchema,
+} from "@sokosumi/soko-bot";
 import {
   CMO_CHANNELS,
   clipSocialPostText,
@@ -14,6 +18,34 @@ import {
 import { conflict } from "@/helpers/error";
 
 export const CMO_MEDIA_HOLD_PREFIX = "Waiting for media. ";
+
+export const HELD_FOR_REVIEW_MESSAGE =
+  "Alexa is checking this video before it goes out.";
+
+/**
+ * A video no cut of which passed Studio's review waits for a person: its
+ * findings stay on `humanReview` until Alexa approves it or a new video is
+ * made, and until then nothing schedules, approves or publishes it.
+ */
+export function heldForHumanReview(planning: unknown): boolean {
+  return heldReviewFindings(planning) !== null;
+}
+
+/** What Studio's review still found in a held video; null when not held. */
+export function heldReviewFindings(planning: unknown): string[] | null {
+  const review = socialPostHumanReviewSchema.safeParse(
+    (planning as { humanReview?: unknown } | null)?.humanReview,
+  ).data;
+  return review?.findings?.length && review.status !== "approved"
+    ? review.findings
+    : null;
+}
+
+/** Refuses to schedule, approve or publish a held video. */
+export function requireNotHeldForReview(post: { planning: unknown }): void {
+  if (heldForHumanReview(post.planning))
+    throw conflict(HELD_FOR_REVIEW_MESSAGE);
+}
 
 interface ChannelFormat {
   image: boolean;

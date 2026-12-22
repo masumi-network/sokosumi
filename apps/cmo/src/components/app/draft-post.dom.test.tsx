@@ -41,9 +41,29 @@ function draft(patch: Partial<Draft> = {}): Draft {
         name: "studio-intro.mp4",
       },
     ],
+    heldForReview: false,
     ...patch,
   };
 }
+
+it.each(["NEEDS_APPROVAL", "DRAFT"])(
+  "says Alexa checks a held video, with nothing to press (%s)",
+  async (status) => {
+    await act(async () =>
+      root.render(
+        <DraftPost
+          actions={actions()}
+          draft={draft({ status, provider: "tiktok", heldForReview: true })}
+        />,
+      ),
+    );
+    expect(host.textContent).toContain(
+      "Alexa, our human CMO, is checking this video before it goes out.",
+    );
+    expect(host.textContent).not.toContain("Written, no time yet");
+    expect(host.querySelectorAll("button")).toHaveLength(0);
+  },
+);
 
 it("shows the same Berlin posting time on the approval card as Today", async () => {
   const scheduledAt = new Date("2035-12-13T15:00:00Z");

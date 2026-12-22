@@ -910,6 +910,7 @@ describe("CMO MCP wait semantics, deadline enforcement, and ADR 0077 authority b
           scheduledAt: null,
           publishedUrl: null,
           media: [],
+          heldForReview: false,
         },
       ],
       upNext: [

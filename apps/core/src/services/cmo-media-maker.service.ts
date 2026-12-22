@@ -17,6 +17,7 @@ import {
   type PictureKind,
   REFERENCE_KINDS,
   SOKO_BOT_VOICEOVER_VOICES,
+  type SocialPostHumanReview,
   socialPostPlanningSchema,
 } from "@sokosumi/soko-bot";
 import {
@@ -42,6 +43,7 @@ import {
   cmoPieceAttachments,
   cmoPieceFormat,
   cmoPieceMediaComplete,
+  heldForHumanReview,
   planningMetaOf,
   postWritten,
 } from "@/helpers/cmo-post-plan";
@@ -4985,6 +4987,10 @@ async function coAuthoredUpdate(
   if (!post || (!video && post.status === "SCHEDULED")) {
     return video ? "retry" : kept();
   }
+  if (video && outcome.reviewFindings?.length && post.status === "SCHEDULED") {
+    await unscheduleHeldVideo(post);
+    return "retry";
+  }
   if (!matchesCarousel(context, piece, post)) return "kept";
   // Words the owner wrote while the job ran are theirs, and stay.
   const current = post.text.trim();
@@ -5078,6 +5084,9 @@ async function coAuthoredUpdate(
     ...(updateCaption ? words : {}),
     coAuthoredPlanning: (text) => ({
       ...next,
+      ...(video
+        ? { humanReview: videoHumanReview(outcome, next.humanReview) }
+        : {}),
       ...(updateCaption ? { textAuthored: true } : {}),
       coAuthored: {
         ...stamp,
@@ -5085,6 +5094,48 @@ async function coAuthoredUpdate(
       },
     }),
   };
+}
+
+/**
+ * A video no cut of which passed review waits for a person: Alexa's queue
+ * shows the findings, and `schedule` leaves the post a draft until she
+ * approves or regenerates it. A video that passed clears an older hold.
+ */
+export function videoHumanReview(
+  outcome: Pick<PieceHarnessOutcome, "reviewFindings">,
+  current: SocialPostHumanReview | null | undefined,
+  now: Date = new Date(),
+): SocialPostHumanReview | null | undefined {
+  if (outcome.reviewFindings?.length)
+    return {
+      status: "flagged",
+      reviewerName: "Studio review",
+      reviewedAt: now.toISOString(),
+      findings: outcome.reviewFindings
+        .slice(0, 8)
+        .map((finding) => finding.slice(0, 400)),
+    };
+  return heldForHumanReview({ humanReview: current }) ? null : current;
+}
+
+/**
+ * A scheduled post whose new video waits for Alexa goes back to a draft
+ * first, so it never sits scheduled with a video nobody passed.
+ */
+export async function unscheduleHeldVideo(post: {
+  id: string;
+  revision: number;
+}): Promise<void> {
+  await prisma.socialPost.updateMany({
+    where: { id: post.id, revision: post.revision, status: "SCHEDULED" },
+    data: {
+      status: "DRAFT",
+      scheduledByUserId: null,
+      scheduledByCoworkerId: null,
+      nextAttemptAt: null,
+      revision: { increment: 1 },
+    },
+  });
 }
 
 async function readMediaPost(id: string) {
@@ -6315,7 +6366,12 @@ async function schedule(
 ): Promise<void> {
   const provider = post.provider.toLowerCase();
   const written = postWritten(post, planningMetaOf(post.planning));
-  if (!written || !context.connected.has(provider)) return;
+  if (
+    !written ||
+    !context.connected.has(provider) ||
+    heldForHumanReview(post.planning)
+  )
+    return;
   const activeConnections = await context.activeConnectionsFor();
   const activeIds = activeConnections.idsByProvider.get(provider);
   const hasActiveConnection = Boolean(

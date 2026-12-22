@@ -16,6 +16,7 @@ import {
 
 import {
   cmoPostMediaProblem,
+  heldReviewFindings,
   postWritten,
   requireCompleteCmoPostMedia,
 } from "@/helpers/cmo-post-plan";
@@ -335,6 +336,8 @@ export async function listAdminCmoReviewQueue(
       firstComment: row.firstComment ?? null,
       scheduledAt: row.scheduledAt,
       status: row.status,
+      // Studio's reviewers still saw these in the video: the post waits for her.
+      reviewFindings: heldReviewFindings(planning),
       media: mediaRefs.map((ref) => ({
         url: ref.fileUrl,
         mimeType: ref.mimeType,
@@ -647,6 +650,11 @@ export async function regenerateAdminCmoReviewPost(
       );
     }
 
+    const rawPlanning = asPlanningRecord(post.planning);
+    const parsedPlanning = parseSocialPostPlanning(post.planning);
+    // New words keep a held video held: only a new video or her approval
+    // lets it go out.
+    const heldFindings = regenVisual ? null : heldReviewFindings(post.planning);
     const humanReview: SocialPostHumanReview = {
       status: "regenerating",
       reviewerName: REVIEWER_NAME,
@@ -654,10 +662,9 @@ export async function regenerateAdminCmoReviewPost(
       note: trimmedNote ?? null,
       requestedRevision: post.revision + 1,
       requestedTarget: input.target,
+      ...(heldFindings ? { findings: heldFindings } : {}),
     };
 
-    const rawPlanning = asPlanningRecord(post.planning);
-    const parsedPlanning = parseSocialPostPlanning(post.planning);
     const nextRegenVersion = (parsedPlanning?.mediaRegenVersion ?? 0) + 1;
     if (regenVisual && nextRegenVersion > 20) {
       throw conflict("This post has reached its visual remake limit.");

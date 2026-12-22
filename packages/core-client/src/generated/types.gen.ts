@@ -597,6 +597,10 @@ export type AdminCmoReviewQueueItem = {
     firstComment: string | null;
     scheduledAt: Date | null;
     status: SocialPostStatus;
+    /**
+     * What Studio's video reviewers still found when no cut passed. The post is held as a draft until it is approved or regenerated.
+     */
+    reviewFindings: Array<string> | null;
     media: Array<AdminCmoReviewMediaItem>;
 };
 
@@ -631,13 +635,14 @@ export type AdminCmoReviewApproveResponse = {
 };
 
 export type AdminCmoReviewHumanReview = {
-    status: 'approved' | 'regenerating';
+    status: 'approved' | 'regenerating' | 'flagged';
     reviewerName: string;
     reviewedAt: string;
     note?: string | null;
     edited?: boolean;
     requestedRevision?: number;
     requestedTarget?: 'copy' | 'visual' | 'both';
+    findings?: Array<string>;
 };
 
 export type AdminCmoReviewRewriteResponse = {
@@ -13919,13 +13924,14 @@ export type SocialPost = {
         applyCreateOpId?: string;
         textAuthored?: boolean;
         humanReview?: {
-            status: 'approved' | 'regenerating';
+            status: 'approved' | 'regenerating' | 'flagged';
             reviewerName: string;
             reviewedAt: string;
             note?: string | null;
             edited?: boolean;
             requestedRevision?: number;
             requestedTarget?: 'copy' | 'visual' | 'both';
+            findings?: Array<string>;
         } | null;
     } | null;
     createdAt: Date;
@@ -19633,6 +19639,10 @@ export type CmoDraft = {
     scheduledAt: Date | null;
     publishedUrl: string | null;
     media: Array<CmoMediaItem>;
+    /**
+     * Its video waits for a human reviewer (Alexa). It cannot be approved or posted until she approves it or a new video is made.
+     */
+    heldForReview: boolean;
 };
 
 export type CmoMediaItem = {

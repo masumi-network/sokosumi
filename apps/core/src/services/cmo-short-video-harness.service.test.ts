@@ -68,6 +68,7 @@ import {
 import { VoiceoverRefusedError } from "@/lib/soko-bot/voiceover";
 import { planHeyGenClips } from "./cmo-short-video-audio.service";
 import {
+  clampBeatText,
   pickShortVideoClosing,
   runShortVideoPieceHarness,
   SHORT_VIDEO_HARNESS_INSTRUCTIONS,
@@ -597,13 +598,14 @@ describe("cmo-short-video-harness.service", () => {
         "render_short_video",
       ]);
     });
-    await expect(
-      runShortVideoPieceHarness({
-        ...input,
-        assets: { "site.png": png },
-        talkingCharacterVideo: Buffer.from("clip"),
-      }),
-    ).rejects.toMatchObject({ name: "CreativeHarnessRunError" });
+    const result = await runShortVideoPieceHarness({
+      ...input,
+      assets: { "site.png": png },
+      talkingCharacterVideo: Buffer.from("clip"),
+    });
+    expect(result.reviewFindings).toEqual([
+      expect.stringContaining("[motion p0]"),
+    ]);
   });
 
   it("authors script, rejects hook duplicating caption, renders beats, inspects contact sheet, and finalizes MP4", async () => {
@@ -864,6 +866,7 @@ describe("cmo-short-video-harness.service", () => {
       },
     );
     const errors: (string | undefined)[] = [];
+    let assignment = "";
     agentGenerateMock.mockImplementationOnce(async (cfg) => {
       await cfg.tools.draft_video_script.execute(draft);
       for (let cut = 1; cut <= 3; cut++) {
@@ -874,38 +877,42 @@ describe("cmo-short-video-harness.service", () => {
         // Looking at one cut twice counts once.
         await cfg.tools.inspect_visual.execute({ render: `cut-${cut}.mp4` });
         await cfg.tools.inspect_visual.execute({ render: `cut-${cut}.mp4` });
+        if (cut === 2 && maxUsd > 1)
+          assignment = JSON.stringify(
+            cfg.prepareStep({ stepNumber: 6 }).messages,
+          );
       }
     });
-    await expect(
-      runShortVideoPieceHarness({
-        ...input,
-        maxUsd,
-        brandCharacter: {
-          id: "mara",
-          name: "Mara",
-          role: "Founder",
-          vibe: "Direct",
-          voice: "Mara",
-          portraitPng: await tinyPng("#f4dabb"),
-        },
-        prepareVoiceover: async () => narration,
-        prepareAudioAndCharacter: prepare,
-        reviewFinalVideo: async () => ({
-          ...videoVerdict,
-          pass: false,
-          findings: [
-            {
-              severity: "p0",
-              category: "lip_sync",
-              timestampSec: 1.5,
-              detail: "Mouth closed",
-              fix: "Match the voice",
-            },
-          ],
-        }),
+    const held = await runShortVideoPieceHarness({
+      ...input,
+      maxUsd,
+      brandCharacter: {
+        id: "mara",
+        name: "Mara",
+        role: "Founder",
+        vibe: "Direct",
+        voice: "Mara",
+        portraitPng: await tinyPng("#f4dabb"),
+      },
+      prepareVoiceover: async () => narration,
+      prepareAudioAndCharacter: prepare,
+      reviewFinalVideo: async () => ({
+        ...videoVerdict,
+        pass: false,
+        findings: [
+          {
+            severity: "p0",
+            category: "lip_sync",
+            timestampSec: 1.5,
+            detail: "Mouth closed",
+            fix: "Match the voice",
+          },
+        ],
       }),
-    ).rejects.toThrow("lip_sync");
+    });
+    expect(held.reviewFindings).toEqual([expect.stringContaining("lip_sync")]);
     return {
+      assignment,
       errors,
       ordered,
       films: renderShortVideoBeatsMock.mock.calls.map(([args]) =>
@@ -915,7 +922,11 @@ describe("cmo-short-video-harness.service", () => {
   }
 
   it("orders the lip-sync clip a reviewer named again once, then asks for another shot", async () => {
-    const { errors, ordered, films } = await namedLipSync(2.2);
+    const { assignment, errors, ordered, films } = await namedLipSync(2.2);
+    // The repair step already says so, before a render is refused for it.
+    expect(assignment).toContain(
+      "refused the lip sync of Beat 1 twice, so the presenter cannot be in that beat again",
+    );
     expect(films).toEqual(["clip-1", "clip-2"]);
     expect(ordered).toBe(2);
     expect(errors).toEqual([
@@ -1090,7 +1101,7 @@ describe("cmo-short-video-harness.service", () => {
   });
 
   it.each(["sync", "gemini", "claude"] as const)(
-    "fails a cut with a %s p0 when there is no time to repair it",
+    "holds a cut with a %s p0 for a person when there is no time to repair it",
     async (reviewer) => {
       const issue = {
         severity: "p0" as const,
@@ -1121,22 +1132,21 @@ describe("cmo-short-video-harness.service", () => {
         expect(result.error).toContain(issue.fix);
         cfg.prepareStep({ stepNumber: 3 });
       });
-      await expect(
-        runShortVideoPieceHarness({
-          ...input,
-          timeoutMs: 80_000,
-          reviewFinalVideo: reviewer === "gemini" ? async () => verdict : false,
-          reviewCreative: reviewer === "claude" ? async () => verdict : false,
-        }),
-      ).rejects.toMatchObject({
-        name: "CreativeHarnessRunError",
-        message: expect.stringContaining(issue.detail),
+      const result = await runShortVideoPieceHarness({
+        ...input,
+        timeoutMs: 80_000,
+        reviewFinalVideo: reviewer === "gemini" ? async () => verdict : false,
+        reviewCreative: reviewer === "claude" ? async () => verdict : false,
       });
+      expect(result.reviewFindings).toEqual([
+        expect.stringContaining(issue.detail),
+      ]);
+      expect(result.manifest.reviewFindings).toEqual(result.reviewFindings);
     },
   );
 
   it.each(["timeout", "step limit", "render limit"])(
-    "never auto-finalizes a cut with an open director p0 at the %s",
+    "holds a cut with an open director p0 for a person at the %s",
     async (limit) => {
       const { input, draft } = await shortVideoFixture();
       agentGenerateMock.mockImplementationOnce(async (cfg) => {
@@ -1149,28 +1159,88 @@ describe("cmo-short-video-harness.service", () => {
           throw new DOMException("Timed out", "TimeoutError");
         if (limit === "render limit") cfg.prepareStep({ stepNumber: 7 });
       });
-      await expect(
-        runShortVideoPieceHarness({
-          ...input,
-          reviewCreative: async () => ({
-            modelId: "claude",
-            pass: false,
-            summary: "Illegible",
-            craftScore: 3,
-            findings: [
-              {
-                severity: "p0",
-                category: "readability",
-                detail: "Clipped text",
-                fix: "Enlarge",
-              },
-            ],
-            costUsd: 0.01,
-          }),
+      const result = await runShortVideoPieceHarness({
+        ...input,
+        reviewCreative: async () => ({
+          modelId: "claude",
+          pass: false,
+          summary: "Illegible",
+          craftScore: 3,
+          findings: [
+            {
+              severity: "p0",
+              category: "readability",
+              detail: "Clipped text",
+              fix: "Enlarge",
+            },
+          ],
+          costUsd: 0.01,
         }),
-      ).rejects.toMatchObject({ name: "CreativeHarnessRunError" });
+      });
+      expect(result.reviewFindings).toEqual([
+        expect.stringContaining("Clipped text"),
+      ]);
     },
   );
+
+  it("holds the cut with the fewest findings, a viewer-visible fault counting most", async () => {
+    const { input, draft } = await shortVideoFixture();
+    const p0 = (category: string, detail: string) => ({
+      severity: "p0" as const,
+      category,
+      detail,
+      fix: "Fix it",
+    });
+    const verdicts = [
+      [p0("readability", "Clipped text")],
+      [p0("hook_strength", "Flat hook"), p0("pacing", "Slow middle")],
+      [p0("readability", "Clipped text"), p0("hook_strength", "Flat hook")],
+    ];
+    let cutIndex = 0;
+    renderShortVideoBeatsMock.mockImplementation(async ({ beats }) => ({
+      mp4: Buffer.from(`mp4-${++cutIndex}`),
+      posterPng: await tinyPng("#101010"),
+      contactSheetPng: await tinyPng("#101010"),
+      durationSeconds: 12,
+      beats,
+      audioSyncAudit: { beats: [], findings: [] },
+    }));
+    agentGenerateMock.mockImplementationOnce(async (cfg) => {
+      await cfg.tools.draft_video_script.execute(draft);
+      for (let cut = 1; cut <= 3; cut++) {
+        await cfg.tools.render_short_video.execute({ review: "Repair" });
+        await cfg.tools.inspect_visual.execute({ render: `cut-${cut}.mp4` });
+      }
+      cfg.prepareStep({ stepNumber: 7 });
+    });
+    let review = 0;
+    const result = await runShortVideoPieceHarness({
+      ...input,
+      reviewCreative: async () => ({
+        modelId: "claude",
+        pass: false,
+        summary: "Not yet",
+        craftScore: 4,
+        findings: verdicts[review++]!,
+        costUsd: 0.01,
+      }),
+    });
+    expect(result.mp4).toEqual(Buffer.from("mp4-2"));
+    expect(result.reviewFindings).toEqual([
+      expect.stringContaining("Flat hook"),
+      expect.stringContaining("Slow middle"),
+    ]);
+  });
+
+  it("cuts on-screen words over a beat's limit at a word instead of refusing the call", () => {
+    expect(
+      clampBeatText(
+        "Glance at the next point, then say it out loud with confidence",
+        54,
+      ),
+    ).toBe("Glance at the next point, then say it out loud with");
+    expect(clampBeatText("Short hook", 54)).toBe("Short hook");
+  });
 
   it.each([
     { craftScore: 7, category: "hook_strength", ships: true },
@@ -1208,27 +1278,17 @@ describe("cmo-short-video-harness.service", () => {
           costUsd: 0.01,
         }),
       });
-      if (!ships) {
-        await expect(run).rejects.toMatchObject({
-          name: "CreativeHarnessRunError",
-          diagnostics: {
-            rendersCount: 3,
-            craftScore,
-            bestCraftScore: null,
-            blockingIssues: [
-              expect.stringContaining(
-                `[claude director p0 ${category}] The spoken opening is flat`,
-              ),
-            ],
-            timeline: expect.arrayContaining([
-              expect.stringMatching(/^in step \d+s$/),
-            ]),
-          },
-        });
-        return;
-      }
       const result = await run;
       expect(result.mp4).toEqual(Buffer.from("mp4"));
+      if (!ships) {
+        expect(result.reviewFindings).toEqual([
+          expect.stringContaining(
+            `[claude director p0 ${category}] The spoken opening is flat`,
+          ),
+        ]);
+        return;
+      }
+      expect(result.reviewFindings).toBeUndefined();
       expect(result.manifest.review).toContain(`craft ${craftScore}/10`);
     },
   );
@@ -1951,11 +2011,12 @@ describe("cmo-short-video-harness.service", () => {
     }
     const REVIEW_MS = 30_000;
 
-    it("stops before a repair render that would leave no time for review", async () => {
+    it("stops before a repair render that would leave no time for review, and holds the cut for a person", async () => {
       const { run } = await repairWith(96_000);
-      await expect(run).rejects.toMatchObject({
-        name: "CreativeHarnessRunError",
-        message: expect.stringContaining("ran out of time to repair p0"),
+      await expect(run).resolves.toMatchObject({
+        reviewFindings: [
+          expect.stringContaining("site_capture body text illegible"),
+        ],
       });
       expect(renderShortVideoBeatsMock).toHaveBeenCalledTimes(1);
     });

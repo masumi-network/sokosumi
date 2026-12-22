@@ -2069,6 +2069,7 @@ async function storePieceHarnessOutcome(
     hookLine: piece.hookLine,
     crossPostCaptions: piece.crossPostCaptions,
     ...(piece.video ? { video: piece.video } : {}),
+    ...(piece.reviewFindings ? { reviewFindings: piece.reviewFindings } : {}),
     seedCaption,
     extraSlides,
     visibleText:
@@ -2924,6 +2925,9 @@ export async function createShortVideoHarnessJob(
             },
             frames: [],
             visibleText: result.visibleText,
+            ...(result.reviewFindings
+              ? { reviewFindings: result.reviewFindings }
+              : {}),
           },
           input.seedCaption?.trim() || null,
           token,
@@ -2949,10 +2953,11 @@ export async function createShortVideoHarnessJob(
         const meteredCredits = Math.ceil(
           result.totalUsd * getEnv().SOKO_BOT_CREDITS_PER_USD,
         );
-        const settledCredits = Math.min(
-          maxCreditsQuote,
-          Math.max(1, meteredCredits),
-        );
+        // A held cut is free, as a failed run was: the owner never pays for
+        // a video no review passed, even once Alexa lets it out.
+        const settledCredits = result.reviewFindings
+          ? 0
+          : Math.min(maxCreditsQuote, Math.max(1, meteredCredits));
         const delivered = await insertAsset({
           settlement: null,
           isRender: false,
@@ -2999,6 +3004,24 @@ export async function createShortVideoHarnessJob(
             { failure: messageSafeErrorFields(publishError) },
           );
         });
+        if (result.reviewFindings) {
+          emitCoreWarning(
+            {
+              operation: "short_video_harness_held",
+              imageJobs: [{ id: job.id }],
+            },
+            {
+              message: "Short video held for human review",
+              why: "No cut passed review, so the least flawed one was delivered",
+              fix: "Its post stays a draft in the Alexa review queue until a reviewer approves or regenerates it.",
+            },
+            {
+              findings: result.reviewFindings
+                .slice(0, 4)
+                .map((finding) => finding.slice(0, 200)),
+            },
+          );
+        }
         nudgeCmoMonth(job.id, { harnessChain });
       } catch (error) {
         emitCoreWarning(

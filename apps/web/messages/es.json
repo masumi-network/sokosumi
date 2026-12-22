@@ -9218,6 +9218,7 @@
         "description": "Control de calidad humano rápido sobre las próximas publicaciones de CMO en cada espacio activo.",
         "alexaAlt": "Alexa, CMO",
         "loadFailed": "No se pudo cargar la cola de revisión de CMO. Intenta recargar.",
+        "heldFindings": "Sin programar. La revisión del vídeo aún encontró:",
         "approveFailed": "No se pudo aprobar esta publicación. Inténtalo de nuevo.",
         "rewriteFailed": "No se pudo guardar tu reescritura. Inténtalo de nuevo.",
         "rewriteEmptyError": "Escribe texto antes de guardar.",

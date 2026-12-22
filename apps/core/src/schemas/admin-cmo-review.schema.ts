@@ -73,6 +73,10 @@ export const adminCmoReviewQueueItemSchema = z
     firstComment: z.string().nullable(),
     scheduledAt: dateTimeSchema.nullable(),
     status: socialPostStatusSchema,
+    reviewFindings: z.array(z.string()).nullable().openapi({
+      description:
+        "What Studio's video reviewers still found when no cut passed. The post is held as a draft until it is approved or regenerated.",
+    }),
     media: z.array(adminCmoReviewMediaItemSchema),
   })
   .openapi("AdminCmoReviewQueueItem");

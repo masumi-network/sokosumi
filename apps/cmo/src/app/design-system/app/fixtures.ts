@@ -130,6 +130,7 @@ const WAITING_DRAFT: CmoOverview["drafts"][number] = {
   scheduledAt: null,
   publishedUrl: null,
   media: [{ kind: "image", url: PICTURE, name: "test-stand.jpg" }],
+  heldForReview: false,
 };
 
 /**
@@ -145,6 +146,16 @@ const TIKTOK_DRAFT: CmoOverview["drafts"][number] = {
   scheduledAt: new Date(Date.now() + 2 * 24 * 60 * 60 * 1_000),
   publishedUrl: null,
   media: [{ kind: "image", url: PICTURE, name: "test-burn.jpg" }],
+  heldForReview: false,
+};
+
+/** A TikTok video no review passed: Alexa checks it before anyone can post it. */
+const HELD_DRAFT: CmoOverview["drafts"][number] = {
+  ...TIKTOK_DRAFT,
+  id: "d3",
+  text: "What a full burn sounds like from two metres away.",
+  media: [{ kind: "image", url: PICTURE, name: "full-burn.jpg" }],
+  heldForReview: true,
 };
 
 export const overview: CmoOverview = cmoOverview({
@@ -461,7 +472,7 @@ export const overview: CmoOverview = cmoOverview({
       media: [],
     },
   ],
-  drafts: [WAITING_DRAFT, TIKTOK_DRAFT],
+  drafts: [WAITING_DRAFT, TIKTOK_DRAFT, HELD_DRAFT],
   tiktokEnabled: true,
   measurement: [
     {

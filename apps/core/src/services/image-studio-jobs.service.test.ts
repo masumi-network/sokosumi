@@ -1127,6 +1127,27 @@ describe("image studio job submission", () => {
       },
     );
 
+    it("delivers a held video for Alexa without charging Studio credits", async () => {
+      jobCreateMock.mockImplementation(({ data }) => jobRow(data));
+      runShortVideoHarnessMock.mockResolvedValueOnce({
+        script: { caption: "New book.", hook: "New", voiceover: "Read it." },
+        visibleText: [],
+        mp4: Buffer.from("mp4"),
+        posterPng: Buffer.from("poster"),
+        contactSheetPng: Buffer.from("sheet"),
+        manifest: { width: 1080, height: 1920 },
+        totalUsd: 1.4,
+        settledUsd: 1.4,
+        durationSeconds: 14,
+        reviewFindings: ["[gemini video p0 @9.4s visual_glitch] Frozen"],
+      });
+      expectCoreLog("warn", "Short video held for human review", 1);
+      await createShortVideoHarnessJob(videoInput);
+      await Promise.all(waitUntilMock.mock.calls.map(([work]) => work));
+      expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
+      expect(prisma.projectImageAsset.create).toHaveBeenCalled();
+    });
+
     it("fails a video with unresolved review defects without charging Studio credits", async () => {
       jobCreateMock.mockImplementation(({ data }) => jobRow(data));
       runShortVideoHarnessMock.mockRejectedValueOnce(

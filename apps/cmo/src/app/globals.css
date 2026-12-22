@@ -6552,10 +6552,15 @@ button.cal-card:disabled {
 }
 
 /* A line that says who Alexa is, once, in the Calendar's header. */
-.alexa-loop-note {
+.alexa-loop-note,
+.alexa-held-note {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+.card .cf.alexa-held-note {
+  flex-wrap: nowrap;
 }
 
 .alexa-note b {

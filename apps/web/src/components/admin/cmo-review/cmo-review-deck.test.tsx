@@ -40,6 +40,7 @@ const POST_1 = {
   firstComment: null,
   scheduledAt: new Date("2026-12-16T10:00:00.000Z"),
   status: "SCHEDULED" as const,
+  reviewFindings: null as string[] | null,
   media: [],
 };
 
@@ -55,6 +56,7 @@ const POST_2 = {
   firstComment: null,
   scheduledAt: null,
   status: "DRAFT" as const,
+  reviewFindings: null as string[] | null,
   media: [],
 };
 
@@ -92,6 +94,21 @@ describe("CmoReviewDeck", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("shows what the video review still found on a held post", () => {
+    renderDeck([
+      {
+        ...POST_2,
+        reviewFindings: [
+          "[gemini video p0 @9.4s visual_glitch] Beat 4 shows a frozen photo.",
+        ],
+      },
+    ]);
+    screen.getByText("Not scheduled. The video review still found:");
+    screen.getByText(
+      "[gemini video p0 @9.4s visual_glitch] Beat 4 shows a frozen photo.",
+    );
   });
 
   it("approves the active card and advances to the next card", async () => {

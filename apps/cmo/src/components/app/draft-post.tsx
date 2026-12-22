@@ -89,6 +89,22 @@ function DraftTime({
   );
 }
 
+const SENT = new Set(["PUBLISHING", "PUBLISHED", "CANCELED", "FAILED"]);
+
+/** Alexa checks a video no review passed: nothing to press until she has. */
+function HeldForAlexa() {
+  return (
+    <p className="cf note alexa-held-note" role="status">
+      <span className="alexa-badge-face" aria-hidden="true">
+        <img src="/images/alexa.jpg" alt="" loading="lazy" />
+      </span>
+      <span>
+        Alexa, our human CMO, is checking this video before it goes out.
+      </span>
+    </p>
+  );
+}
+
 /** Where the post stands, in words beside a small mark. */
 function DraftState({
   draft,
@@ -100,6 +116,9 @@ function DraftState({
   timeZone: string | undefined;
 }) {
   const at = draft.scheduledAt ? new Date(draft.scheduledAt) : null;
+  if (draft.heldForReview && !SENT.has(draft.status)) {
+    return <span className="state">With Alexa</span>;
+  }
   switch (draft.status) {
     case "NEEDS_APPROVAL":
       return (
@@ -511,6 +530,8 @@ export function DraftPost({
             {changed ? "Discard and reload" : "Cancel"}
           </button>
         </div>
+      ) : draft.heldForReview && !SENT.has(draft.status) ? (
+        <HeldForAlexa />
       ) : waiting && !canApprove ? (
         <p className="cf note">An owner or admin must approve this post.</p>
       ) : waiting ? (

@@ -89,7 +89,7 @@ it("opens on Today: the greeting, the month, the week, what needs the owner befo
     (row) => row.textContent,
   );
   const waiting = overview.drafts.filter(
-    (draft) => draft.status === "NEEDS_APPROVAL",
+    (draft) => draft.status === "NEEDS_APPROVAL" && !draft.heldForReview,
   ).length;
   expect(needs).toContain(
     waiting === 1 ? "1 post needs approval" : `${waiting} posts need approval`,
