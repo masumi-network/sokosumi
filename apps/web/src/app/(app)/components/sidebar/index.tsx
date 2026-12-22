@@ -9,7 +9,7 @@ import {
   SidebarFooter,
 } from "@/components/ui/sidebar";
 import { SIDEBAR_PROJECT_SCOPED_CLASS } from "@/components/ui/sidebar-classes";
-import type { NavMailbox } from "@/lib/services/mailbox.service";
+import type { MailboxNavigation } from "@/lib/services/mailbox.service";
 import type { CreditUsage } from "@/lib/types/credit";
 
 import type { CreditWalletScope } from "./components/account-summary-types";
@@ -90,7 +90,7 @@ interface SidebarProps {
   newsletterEnabled: boolean;
   companyManage: boolean;
   omiBetaEnabled?: boolean;
-  mailboxes?: NavMailbox[];
+  mailboxes?: MailboxNavigation;
 }
 
 export default function Sidebar({

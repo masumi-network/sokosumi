@@ -6489,7 +6489,8 @@
           "agentsNav": "Agentes",
           "omi": "Omi",
           "beta": "Beta",
-          "mailboxes": "Buzones"
+          "mailboxes": "Buzones",
+          "allMailboxes": "Todos los buzones"
         },
         "SeatRequired": {
           "title": "Se requiere un Seat asignado",

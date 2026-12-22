@@ -21,7 +21,7 @@ import {
   SIDEBAR_ROW_LABEL_CLASS,
   SIDEBAR_ROW_LINK_CLASS,
 } from "@/components/ui/sidebar-classes";
-import type { NavMailbox } from "@/lib/services/mailbox.service";
+import type { MailboxNavigation } from "@/lib/services/mailbox.service";
 import { cn } from "@/lib/utils";
 import { CalendarSidebarSlot } from "./calendar-sidebar-slot";
 import { useMarkFeatureSeen } from "./feature-badges";
@@ -91,15 +91,15 @@ export default function MenuItems({
   newsletterEnabled = false,
   companyManage = false,
   omiBetaEnabled = false,
-  mailboxes = [],
+  mailboxes,
 }: {
   newsletterEnabled?: boolean;
   /** The reader owns or administers the organization: the Company rows that are theirs show. */
   companyManage?: boolean;
   /** Patrick-only Omi voice capture beta visibility. */
   omiBetaEnabled?: boolean;
-  /** The Mailboxes the reader can open in this workspace. */
-  mailboxes?: readonly NavMailbox[];
+  /** The Mailboxes the reader can open or manage in this workspace. */
+  mailboxes?: MailboxNavigation;
 } = {}) {
   return (
     <Suspense fallback={null}>
@@ -122,7 +122,7 @@ function ScopedMenuItems({
   newsletterEnabled: boolean;
   companyManage: boolean;
   omiBetaEnabled: boolean;
-  mailboxes: readonly NavMailbox[];
+  mailboxes?: MailboxNavigation;
 }) {
   const { hrefFor } = useProjectScope();
   const t = useTranslations("App.Sidebar.Content.MenuItems");
@@ -197,7 +197,7 @@ function ScopedMenuItems({
 
   const sections = groupDestinationsForDisplay(
     group === "mailboxes"
-      ? mailboxRows(mailboxes)
+      ? mailboxRows(mailboxes, isMobile)
       : visibleSidebarDestinations(
           { newsletterEnabled, companyManage, omiBetaEnabled },
           isMobile,
