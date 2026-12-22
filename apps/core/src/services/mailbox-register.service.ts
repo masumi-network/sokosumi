@@ -101,6 +101,15 @@ async function throughWindow<T>(call: () => Promise<T>): Promise<T> {
   return call();
 }
 
+/** An address's local part without case, plus tag or separators, so `c.uso+x` reads as `cuso`. */
+function bareLocalPart(address: string): string {
+  return address
+    .slice(0, address.lastIndexOf("@"))
+    .toLowerCase()
+    .replace(/\+.*$/, "")
+    .replace(/[^a-z0-9]/g, "");
+}
+
 /**
  * Resend's own answer for the inbox, checked: address, forwarding, agent
  * settings and whether it already holds mail.
@@ -116,7 +125,11 @@ async function inspectInbox(
   const local = address.slice(0, at);
   if (at < 1 || address.slice(at + 1) !== env.MAILBOX_DOMAIN)
     refuse("The inbox's address is not on MAILBOX_DOMAIN");
-  if (address === env.CUSO_EMAIL_FROM?.toLowerCase() || local === "cuso")
+  // Unicode look-alikes of a refused name cannot be listed, so none pass.
+  if (!/^[\x21-\x7e]+$/.test(local))
+    refuse("The inbox's address is not plain ASCII");
+  const bare = bareLocalPart(address);
+  if (bare === "cuso" || bare === bareLocalPart(env.CUSO_EMAIL_FROM ?? ""))
     refuse("That is Cuso's address");
   const isReserved = RESERVED_MAILBOX_LOCAL_PARTS.has(local);
   if (isReserved && !input.allowReserved?.trim())
@@ -171,7 +184,8 @@ export async function planMailboxRegistration(
   if (!input.reason.trim()) refuse("--reason is required");
   if (!MAILBOX_ACCESS.includes(input.memberAccess))
     refuse("--access must be read or reply");
-  if (input.inboxId === env.CUSO_EMAIL_INBOX_ID) refuse("That is Cuso's inbox");
+  if (input.inboxId.toLowerCase() === env.CUSO_EMAIL_INBOX_ID.toLowerCase())
+    refuse("That is Cuso's inbox");
 
   const { address, displayName, hasHistory, isReserved } = await inspectInbox(
     input,
