@@ -29,6 +29,7 @@ User registers, gives their domain, and the agent builds and runs the marketing 
 - Creates and posts content
 - Runs ads (Google + Meta)
 - Handles website SEO
+- Writes and sends newsletters
 - Generates images and graphics
 
 ### Primary users
