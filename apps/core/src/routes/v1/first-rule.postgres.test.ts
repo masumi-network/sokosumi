@@ -587,6 +587,7 @@ const NAMED_AS_GENERIC = [
   "actionId",
   "adConnectionId",
   "assetId",
+  "attachmentId",
   "batchId",
   "campaignId",
   "caseId",

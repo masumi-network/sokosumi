@@ -31202,6 +31202,48 @@ export const MailboxThreadEmailSchema = {
             ],
             description: 'Who sent this reply from the app; null for any other email, or once that person\'s account is deleted.'
         },
+        hasHtml: {
+            type: 'boolean',
+            description: 'The email has a formatted version, read on its own.'
+        },
+        attachments: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    id: {
+                        type: 'string'
+                    },
+                    filename: {
+                        type: 'string',
+                        description: 'The name it is saved under.'
+                    },
+                    size: {
+                        type: [
+                            'integer',
+                            'null'
+                        ]
+                    },
+                    contentType: {
+                        type: 'string'
+                    }
+                },
+                required: [
+                    'id',
+                    'filename',
+                    'size',
+                    'contentType'
+                ]
+            },
+            description: 'Files that can be downloaded, inline images included.'
+        },
+        attachmentsLeftOut: {
+            type: 'array',
+            items: {
+                type: 'string'
+            },
+            description: 'Names of the files that cannot be downloaded.'
+        },
         truncated: {
             type: 'boolean',
             description: 'Some field of the email was too long and is cut.'
@@ -31219,6 +31261,27 @@ export const MailboxThreadEmailSchema = {
         'receivedAt',
         'guard',
         'sentByName',
+        'hasHtml',
+        'attachments',
+        'attachmentsLeftOut',
+        'truncated'
+    ]
+} as const;
+
+export const MailboxEmailHtmlSchema = {
+    type: 'object',
+    properties: {
+        html: {
+            type: 'string',
+            description: 'As the sender wrote it. Untrusted: clean it and render it only in a sandboxed frame.'
+        },
+        truncated: {
+            type: 'boolean',
+            description: 'The HTML was too long and is cut.'
+        }
+    },
+    required: [
+        'html',
         'truncated'
     ]
 } as const;

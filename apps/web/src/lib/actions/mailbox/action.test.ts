@@ -7,6 +7,7 @@ const service = vi.hoisted(() => ({
   setMember: vi.fn(),
   removeMember: vi.fn(),
   setSharedWithEveryone: vi.fn(),
+  emailHtml: vi.fn(),
   replyTarget: vi.fn(),
   reply: vi.fn(),
 }));
@@ -21,6 +22,7 @@ vi.mock("@/middleware/auth-middleware", () => ({
 }));
 
 import {
+  getMailboxEmailHtmlAction,
   getMailboxReplyTargetAction,
   removeMailboxMemberAction,
   sendMailboxReplyAction,
@@ -29,6 +31,37 @@ import {
 } from "./action";
 
 const mailboxId = "0193a5b0-0000-7000-8000-0000000000a1";
+
+describe("getMailboxEmailHtmlAction", () => {
+  const email = { mailboxId, threadId: "th", emailId: "e1" };
+
+  it("returns the email's HTML, or Core's refusal", async () => {
+    const value = { html: "<b>Hi</b>", truncated: false };
+    service.emailHtml.mockResolvedValueOnce(value);
+    await expect(getMailboxEmailHtmlAction(email)).resolves.toEqual({
+      ok: true,
+      value,
+    });
+    expect(service.emailHtml).toHaveBeenCalledWith(mailboxId, "th", "e1");
+    service.emailHtml.mockRejectedValueOnce(
+      new CoreApiRequestError("gone", { status: 404 }),
+    );
+    await expect(getMailboxEmailHtmlAction(email)).resolves.toMatchObject({
+      ok: false,
+      error: { code: "NOT_FOUND" },
+    });
+  });
+
+  it("refuses an id that is not one path segment before calling Core", async () => {
+    service.emailHtml.mockClear();
+    const result = await getMailboxEmailHtmlAction({
+      ...email,
+      emailId: "../e1",
+    });
+    expect(result.ok).toBe(false);
+    expect(service.emailHtml).not.toHaveBeenCalled();
+  });
+});
 
 describe("Mailbox roster actions", () => {
   beforeEach(() => {

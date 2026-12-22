@@ -5,6 +5,7 @@ import {
   connectAdminMailbox as coreConnectAdminMailbox,
   deleteMailboxesByIdMembersByUserId as coreDeleteMailboxesByIdMembersByUserId,
   disconnectAdminMailbox as coreDisconnectAdminMailbox,
+  getMailboxesByIdThreadsByThreadIdEmailsByEmailIdHtml as coreGetMailboxEmailHtml,
   getMailboxes as coreGetMailboxes,
   getMailboxesAvailability as coreGetMailboxesAvailability,
   getMailboxesByIdMembers as coreGetMailboxesByIdMembers,
@@ -104,6 +105,18 @@ export function createMailboxesClient(getClient: GetCoreClient) {
             cache: "no-store",
           }),
         "Failed to load Mailbox thread",
+      );
+    },
+    getMailboxEmailHtml(id: string, threadId: string, emailId: string) {
+      return executeCoreOperation(
+        getClient,
+        (client) =>
+          coreGetMailboxEmailHtml({
+            client,
+            path: { id, threadId, emailId },
+            cache: "no-store",
+          }),
+        "Failed to load the formatted email",
       );
     },
     getMailboxReplyTarget(id: string, threadId: string, emailId: string) {

@@ -1,14 +1,22 @@
 import { waitUntil } from "@vercel/functions";
 
 import {
+  getInboxThreadMessage,
   listInboxThreadMessages,
   listInboxThreads,
   type ResendInboxMessagePage,
+  streamReceivedEmailAttachment,
 } from "@/clients/email.client";
 import { serviceUnavailable, tooManyRequests } from "@/helpers/error";
+import { CUSO_EMAIL_ATTACHMENT_MAX_BYTES } from "@/lib/cuso-email/attachments";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning, runAsBackgroundWork } from "@/lib/evlog";
 import type { MailboxCaller } from "@/lib/mailbox/access";
+import {
+  MAILBOX_ATTACHMENTS_READ,
+  type MailboxAttachment,
+  pickMailboxAttachments,
+} from "@/lib/mailbox/attachments";
 import {
   type CachedValue,
   MAILBOX_THREAD_FRESH_MS,
@@ -23,7 +31,10 @@ import {
   MAILBOXES_PER_WORKSPACE,
   type MailboxAccess,
 } from "@/lib/mailbox/config";
-import { takeMailboxResendSlot } from "@/lib/mailbox/limits";
+import {
+  takeMailboxResendSlot,
+  waitForMailboxResendSlot,
+} from "@/lib/mailbox/limits";
 import {
   PENDING_REPLY_PREFIX,
   REPLY_DRAFT_PREFIX,
@@ -91,8 +102,8 @@ export interface MailboxThreadPage {
 
 const THREAD_PAGE = 20;
 
-async function takeSlotOr429() {
-  if (!(await takeMailboxResendSlot()))
+async function takeSlotOr429(take = takeMailboxResendSlot) {
+  if (!(await take()))
     throw tooManyRequests("Mailbox reads are busy; try again shortly", {
       retryAfterSeconds: 1,
       reportToSentry: false,
@@ -282,6 +293,11 @@ export interface MailboxThreadEmail {
   guard: string | null;
   /** Who sent a reply from the app; null for any other email. */
   sentByName: string | null;
+  /** It has a formatted version, read on its own by `readMailboxEmailHtml`. */
+  hasHtml: boolean;
+  attachments: MailboxAttachment[];
+  /** Names of the files that cannot be downloaded. */
+  attachmentsLeftOut: string[];
   /** Some field was too long and is cut. */
   truncated: boolean;
 }
@@ -366,6 +382,9 @@ function boundedEmail(
       .slice(0, EMAIL_HEADER_ADDRESSES)
       .map((value) => cut(value, EMAIL_HEADER_CHARS));
   };
+  const { attachments, leftOut } = pickMailboxAttachments(email);
+  if ((email.attachments?.length ?? 0) > MAILBOX_ATTACHMENTS_READ)
+    truncated = true;
   return {
     id: email.id,
     direction: email.direction,
@@ -379,6 +398,9 @@ function boundedEmail(
       ? cut(email.text, EMAIL_TEXT_CHARS)
       : htmlToText(cut(email.html ?? "", EMAIL_TEXT_CHARS)),
     receivedAt: email.received_at,
+    hasHtml: Boolean(email.html?.trim()),
+    attachments,
+    attachmentsLeftOut: leftOut,
     truncated,
   };
 }
@@ -489,6 +511,94 @@ export async function readMailboxThread(
         : [],
     nextCursor: page.nextCursor,
   };
+}
+
+/** A click, not a poll: it waits for the next second instead of failing. */
+const takeClickSlot = () => takeSlotOr429(() => waitForMailboxResendSlot(2));
+
+/** What Resend answers for a click, or null when it does not know it. */
+async function clickRead<T>(
+  mailboxId: string,
+  read: () => Promise<T>,
+): Promise<T | null> {
+  try {
+    return await coldRead(mailboxId, async () => {
+      await takeClickSlot();
+      return read();
+    });
+  } catch (error) {
+    if (isNotFound(error)) return null;
+    throw error;
+  }
+}
+
+/** One email, asked for through the Mailbox's own inbox and thread, which proves it is there (spec T2). */
+function readInboxEmail(
+  mailbox: { id: string; resendInboxId: string },
+  threadId: string,
+  emailId: string,
+) {
+  return clickRead(mailbox.id, () =>
+    getInboxThreadMessage({
+      inboxId: mailbox.resendInboxId,
+      threadId,
+      emailId,
+    }),
+  );
+}
+
+/** Under Vercel's 4.5 MB response limit even at JSON's six bytes per character. */
+const EMAIL_HTML_CHARS = 500_000;
+
+/**
+ * The HTML exactly as the sender wrote it: untrusted, so whoever renders it
+ * must clean and sandbox it (spec T10). Null when the thread has no such email.
+ */
+export async function readMailboxEmailHtml(
+  mailbox: { id: string; resendInboxId: string },
+  threadId: string,
+  emailId: string,
+): Promise<{ html: string; truncated: boolean } | null> {
+  const email = await readInboxEmail(mailbox, threadId, emailId);
+  if (!email) return null;
+  const html = email.html ?? "";
+  return {
+    html: html.slice(0, EMAIL_HTML_CHARS).toWellFormed(),
+    truncated: html.length > EMAIL_HTML_CHARS,
+  };
+}
+
+/**
+ * One attachment as a live download, or null when this inbox's thread has no
+ * such email, the email no such file, or the rules leave it out (spec T9).
+ * The caller owns the signal: aborting it closes the download.
+ */
+export async function openMailboxAttachment(
+  mailbox: { id: string; resendInboxId: string },
+  input: {
+    threadId: string;
+    emailId: string;
+    attachmentId: string;
+    signal: AbortSignal;
+  },
+): Promise<{ file: MailboxAttachment; body: Response["body"] } | null> {
+  const { threadId, emailId, attachmentId, signal } = input;
+  const email = await readInboxEmail(mailbox, threadId, emailId);
+  const file =
+    email &&
+    pickMailboxAttachments(email).attachments.find(
+      ({ id }) => id === attachmentId,
+    );
+  if (!file) return null;
+  const response = await clickRead(mailbox.id, () =>
+    streamReceivedEmailAttachment({
+      emailId,
+      attachmentId,
+      maxBytes: CUSO_EMAIL_ATTACHMENT_MAX_BYTES,
+      signal,
+    }),
+  );
+  return response && { file, body: response.body };
 }
 
 export function isNotFound(error: unknown): boolean {

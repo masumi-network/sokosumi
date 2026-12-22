@@ -8390,7 +8390,38 @@ export type MailboxThreadEmail = {
      */
     sentByName: string | null;
     /**
+     * The email has a formatted version, read on its own.
+     */
+    hasHtml: boolean;
+    /**
+     * Files that can be downloaded, inline images included.
+     */
+    attachments: Array<{
+        id: string;
+        /**
+         * The name it is saved under.
+         */
+        filename: string;
+        size: number | null;
+        contentType: string;
+    }>;
+    /**
+     * Names of the files that cannot be downloaded.
+     */
+    attachmentsLeftOut: Array<string>;
+    /**
      * Some field of the email was too long and is cut.
+     */
+    truncated: boolean;
+};
+
+export type MailboxEmailHtml = {
+    /**
+     * As the sender wrote it. Untrusted: clean it and render it only in a sandboxed frame.
+     */
+    html: string;
+    /**
+     * The HTML was too long and is cut.
      */
     truncated: boolean;
 };
@@ -66090,6 +66121,184 @@ export type GetMailboxesByIdThreadsByThreadIdResponses = {
 };
 
 export type GetMailboxesByIdThreadsByThreadIdResponse = GetMailboxesByIdThreadsByThreadIdResponses[keyof GetMailboxesByIdThreadsByThreadIdResponses];
+
+export type GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdHtmlData = {
+    body?: never;
+    path: {
+        id: string;
+        threadId: string;
+        emailId: string;
+    };
+    query?: never;
+    url: '/mailboxes/{id}/threads/{threadId}/emails/{emailId}/html';
+};
+
+export type GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdHtmlErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Too Many Requests
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Resend failed; try again shortly
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdHtmlError = GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdHtmlErrors[keyof GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdHtmlErrors];
+
+export type GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdHtmlResponses = {
+    /**
+     * Email HTML
+     */
+    200: {
+        data: MailboxEmailHtml;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdHtmlResponse = GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdHtmlResponses[keyof GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdHtmlResponses];
+
+export type GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdAttachmentsByAttachmentIdData = {
+    body?: never;
+    path: {
+        id: string;
+        threadId: string;
+        emailId: string;
+        attachmentId: string;
+    };
+    query?: never;
+    url: '/mailboxes/{id}/threads/{threadId}/emails/{emailId}/attachments/{attachmentId}';
+};
+
+export type GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdAttachmentsByAttachmentIdErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Too Many Requests
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Resend failed; try again shortly
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdAttachmentsByAttachmentIdError = GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdAttachmentsByAttachmentIdErrors[keyof GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdAttachmentsByAttachmentIdErrors];
+
+export type GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdAttachmentsByAttachmentIdResponses = {
+    /**
+     * Attachment bytes
+     */
+    200: Blob | File;
+};
+
+export type GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdAttachmentsByAttachmentIdResponse = GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdAttachmentsByAttachmentIdResponses[keyof GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdAttachmentsByAttachmentIdResponses];
 
 export type GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdReplyTargetData = {
     body?: never;

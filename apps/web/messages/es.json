@@ -18745,6 +18745,16 @@
       "sentBy": "Enviado por {name}",
       "replyUnlisted": "La respuesta que {name} envió el {time} ya ha salido. Resend todavía no la muestra en este hilo.",
       "replyUnconfirmed": "{name} envió una respuesta el {time}, pero no se confirmó. Puede que haya salido o puede que no.",
+      "attachments": "Archivos adjuntos",
+      "attachmentsLeftOut": "No disponibles para descargar:",
+      "Formatted": {
+        "show": "Mostrar con formato",
+        "hide": "Mostrar solo texto",
+        "title": "Correo con formato",
+        "imagesBlocked": "Las imágenes de internet no se cargan, así el remitente no puede ver que abriste este correo.",
+        "truncated": "Este correo es demasiado largo para mostrarlo completo.",
+        "failed": "No se pudo cargar el correo con formato. Inténtalo de nuevo."
+      },
       "Reply": {
         "open": "Responder",
         "to": "Para",
