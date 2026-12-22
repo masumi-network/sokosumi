@@ -6466,7 +6466,8 @@
             "records": "Archivos",
             "company": "Empresa",
             "marketing": "Marketing",
-            "calendar": "Calendario"
+            "calendar": "Calendario",
+            "mailboxes": "Buzones"
           },
           "subGroups": {
             "create": "Crear",
