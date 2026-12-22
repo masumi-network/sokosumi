@@ -34,6 +34,8 @@ import { recheckOperator } from "./context";
 
 const suffix = randomUUID();
 const INBOX_ID = `inbox-${suffix}`;
+/** What Resend answers for the inbox: the new team's mail after a reconnect. */
+const MAIL = "Mail of the inbox";
 const ADDRESS = `sales-${suffix}@cmo.test`;
 
 /** Runs while a request waits on Resend. */
@@ -64,12 +66,44 @@ vi.mock("@/clients/email.client", async (importOriginal) => ({
   getInboxAgent: async () => ({ instructions: null, tone: null, actions: [] }),
   listInboxThreads: async () => {
     await resend.onThreads();
-    return { data: [{ id: "t" }], has_more: false };
+    return {
+      data: [
+        {
+          id: "t",
+          subject: MAIL,
+          from: "ann@customer.test",
+          received_at: "2026-12-22T10:00:00Z",
+          email_count: 1,
+        },
+      ],
+      has_more: false,
+    };
+  },
+  listInboxThreadMessages: async () => {
+    await resend.onThreads();
+    return {
+      data: [
+        {
+          id: "email",
+          direction: "inbound",
+          from: "ann@customer.test",
+          to: [],
+          cc: [],
+          reply_to: [],
+          subject: MAIL,
+          text: MAIL,
+          html: "",
+          received_at: "2026-12-22T10:00:00Z",
+        },
+      ],
+      has_more: false,
+    };
   },
 }));
 vi.mock("@/lib/mailbox/limits", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/mailbox/limits")>()),
   waitForMailboxResendSlot: async () => true,
+  takeMailboxResendSlot: async () => true,
 }));
 vi.mock("@/helpers/background-email", () => ({
   sendEmailInBackground: vi.fn(),
@@ -453,6 +487,56 @@ describe.skipIf(!enabled)("connecting an inbox", () => {
       0,
     );
   });
+
+  it.each([
+    ["thread list", "/threads"],
+    ["next page of the thread list", "/threads?cursor=t0"],
+    ["thread", "/threads/t"],
+    ["next page of a thread", "/threads/t?cursor=e0"],
+  ])(
+    "gives the former workspace no %s it was still reading when the inbox moved",
+    async (_case, path) => {
+      const id = await connected();
+      const reader = credentials.refused["a user's session"];
+      if (!reader || !("cookie" in reader)) throw new Error("No reader");
+      const read = () =>
+        app.request(`${ORIGIN}/v1/mailboxes/${id}${path}`, {
+          headers: {
+            origin: ORIGIN,
+            cookie: reader.cookie,
+            "x-organization-slug": `admin-mailbox-${suffix}`,
+          },
+        });
+      const before = await read();
+      expect(before.status).toBe(200);
+      expect(await before.text()).toContain(MAIL);
+
+      const organizationId = await otherOrganization();
+      const admin = { cookie: credentials.adminCookie };
+      let moved = false;
+      resend.onThreads = async () => {
+        if (moved) return;
+        moved = true;
+        expect((await disconnect(admin, id)).status).toBe(204);
+        const check = await post(admin, "/check", { organizationId });
+        const { data } = (await check.json()) as {
+          data: { confirmation: string };
+        };
+        const connect = await post(admin, "", {
+          organizationId,
+          confirmation: data.confirmation,
+        });
+        expect(connect.status).toBe(201);
+      };
+      onTestFinished(() => {
+        resend.onThreads = async () => {};
+      });
+      const response = await read();
+      expect(moved).toBe(true);
+      expect(response.status).toBe(404);
+      expect(await response.text()).not.toContain(MAIL);
+    },
+  );
 
   it("lists a connected Mailbox, also one whose organization is gone", async () => {
     const id = await connected();

@@ -39,3 +39,22 @@ export async function requireReadableMailbox(
     mailbox: { ...mailbox, resendInboxId: mailbox.resendInboxId },
   };
 }
+
+/**
+ * Reads mail through a Mailbox's inbox for a caller who may, before and after.
+ * The read can wait on Resend, and meanwhile an admin may disconnect the
+ * inbox and connect it to another workspace, or the caller may lose access:
+ * the answer could then hold the new team's mail. Nothing may be awaited
+ * between this and the response.
+ */
+export async function readThroughMailbox<T>(
+  c: Context<EnvVariables>,
+  mailboxId: string,
+  read: (mailbox: { id: string; resendInboxId: string }) => Promise<T>,
+): Promise<T> {
+  const { mailbox } = await requireReadableMailbox(c, mailboxId);
+  const mail = await read(mailbox);
+  const { mailbox: now } = await requireReadableMailbox(c, mailboxId);
+  if (now.resendInboxId !== mailbox.resendInboxId) throw notFound("Not Found");
+  return mail;
+}
