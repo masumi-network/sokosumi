@@ -479,8 +479,7 @@ export async function removeInboxThreadLabel(input: {
   if (error) throwResendError(error);
 }
 
-// Mailbox inboxes (docs/features/mailboxes). Unused until ticket 02, which
-// reads their payloads against the ticket 01 owner check.
+// Mailbox inboxes (docs/features/mailboxes).
 
 let mailboxResendClient: Resend | null = null;
 
