@@ -51,7 +51,7 @@ export function fakeResendSdk(fake: FakeMailboxResend) {
   return {
     Resend: class {
       inboxes = {
-        get: sdk(fake.getInbox),
+        get: (id: string) => sdk(fake.getInbox)(id),
         list: sdk(fake.listInboxes),
         agent: { get: sdk(fake.getInboxAgent) },
         create: (input: unknown, { signal }: { signal: AbortSignal }) =>

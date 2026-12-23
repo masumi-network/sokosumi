@@ -151,11 +151,17 @@ export type ResendInbox = NonNullable<
   Awaited<ReturnType<Resend["inboxes"]["get"]>>["data"]
 >;
 
+const INBOX_READ_TIMEOUT_MS = 10_000;
+
 export function getInbox(
   idOrEmail: string,
   patience: Patience,
 ): Promise<ResendInbox> {
-  return ask("inbox get", patience, () => resend().inboxes.get(idOrEmail));
+  return ask("inbox get", patience, () =>
+    resend().inboxes.get(idOrEmail, {
+      signal: AbortSignal.timeout(INBOX_READ_TIMEOUT_MS),
+    }),
+  );
 }
 
 /** One page of the Resend team's inboxes; the caller pages with `after`. */

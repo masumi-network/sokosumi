@@ -66,12 +66,7 @@ type DeliveryEvent = z.infer<typeof deliveryEventSchema>;
 /** What happened to an inbox itself, not to its mail. */
 const inboxEventSchema = z.object({
   type: z.enum(["inbox.deleted", "inbox.updated"]),
-  data: z
-    .object({
-      inbox_id: z.string().min(1),
-      inbox: z.object({ id: z.string() }).nullish(),
-    })
-    .refine(({ inbox_id: id, inbox }) => !inbox || inbox.id === id),
+  data: z.object({ inbox_id: z.string().min(1) }),
 });
 
 const INBOX_EMAIL_EVENTS = new Set<string>(eventSchema.shape.type.options);

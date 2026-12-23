@@ -1,10 +1,17 @@
 import { domainToASCII } from "node:url";
 
-/** What a Mailbox is called: the name recipients see, else the inbox's own. */
+/**
+ * What a Mailbox is called: the name recipients see, else the inbox's own,
+ * else "". A name with a NUL or a lone surrogate, which PostgreSQL refuses,
+ * counts as none.
+ */
 export const inboxDisplayName = (inbox: {
   from_name?: string | null;
   name?: string | null;
-}) => inbox.from_name?.trim() || inbox.name?.trim() || "";
+}) =>
+  [inbox.from_name, inbox.name]
+    .map((name) => name?.trim())
+    .find((name) => name && !/[\0\p{Cs}]/u.test(name)) ?? "";
 
 /** RFC 5322 dot-atom of atext: no quoted local part, no leading, trailing or doubled dot. */
 const ATEXT = "[A-Za-z0-9!#$%&'*+\\-/=?^_`{|}~]";

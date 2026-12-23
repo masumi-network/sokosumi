@@ -75,7 +75,7 @@ The handler applies the caps and limits of T4, reads the email, downloads the ra
 
 `inbox.deleted` comes when an inbox is deleted. For a live Mailbox Core clears its cached mail and logs a warning for the admins; the inbox of a close, Cuso's and unknown ones are ignored. The Mailbox is never closed by itself, since a close retires the address for good: an admin disconnects it to use the address again with a new inbox, or closes it. Without the event nobody is warned, but the page still finds out from Resend's 404 once the cached list is gone.
 
-`inbox.updated` comes when an inbox's settings change. Core takes only the inbox id from it and reads the inbox from Resend while it holds the Mailbox's row, so a late, repeated or simultaneous event never brings an older name back. A live Mailbox gets that name as connecting does: `from_name`, else `name`. It shows on the next load. While the inbox has a `receiving_address`, Core also warns the admins that it forwards its mail, which connecting refuses (T6a); it changes nothing in Resend. A failed read, or a full Resend window, answers 503 so Resend sends the event again; an inbox Resend no longer has is left to `inbox.deleted`. Cuso's inbox, unknown ones and Mailboxes that are not live are ignored without asking Resend. An event that names two different inboxes is logged and dropped.
+`inbox.updated` comes when an inbox's settings change. Core takes only the inbox id from it, reads the inbox from Resend with a 10-second limit and no lock, and saves the name only while the Mailbox still has the name it had before the read; otherwise it answers 503 and Resend's retry reads both again. So neither a late event nor two at once bring an older name back, and no send waits for Resend's answer. A live Mailbox gets the name as connecting does: `from_name`, else `name`. It shows on the next load. While the inbox has a `receiving_address`, Core also warns the admins that it forwards its mail, which connecting refuses (T6a); it changes nothing in Resend. A failed read, or a full Resend window, answers 503 so Resend sends the event again; an inbox Resend no longer has is left to `inbox.deleted`. Cuso's inbox, unknown ones and Mailboxes that are not live are ignored without asking Resend. A name PostgreSQL cannot store counts as none, and without any the old name stays.
 
 ### Provisioning
 
@@ -121,7 +121,7 @@ Every received email that no loop guard caught has its own Reply, on every page;
 - A thread moved to spam or trash in Resend keeps its unread count for anyone who had not read it. To clear it, move it back to the inbox or archive in Resend, and each such person opens it here.
 - Mail without a row never shows as unread. Badges can be 60 seconds late. Auto-replies recorded without loop guards (sender limit, Resend failure, unparseable `From`) do count as unread.
 - Within a minute of reconnecting an inbox, mail can skip the sender check. Cautions do not carry over to the new Mailbox.
-- Nothing compares a Mailbox's name with Resend's: a rename made before `inbox.updated` was on the webhook, or while the inbox was being connected, shows only after the next change of the inbox's settings.
+- Nothing compares a Mailbox's name with Resend's: a rename made before `inbox.updated` was on the webhook, or while the inbox was being connected, shows only after the next change of the inbox's settings. A name changed from A to B and back to A while one event is handled can end as B until then.
 - During a close: an admin demoted after the last check does not stop the delete; a read in flight can leave a cached copy and a reply its draft row; cached reply recipients expire within 10 minutes.
 - A reply Resend took whose transaction failed is not recorded if the Mailbox was closed or disconnected meanwhile.
 - A second email in a thread that is already unread changes no count, so an open page shows it on the next focus.
@@ -150,7 +150,7 @@ Tests use a fake Resend. Not checked live:
   - It fires for a reply, a new email, a forward and a sent draft from the dashboard, once per email and not per recipient, and only after the email is accepted.
   - A failure event's `from` is the inbox's address (else nothing pauses).
 - `inbox.deleted` carries `data.inbox_id` as documented, and getting a deleted inbox or listing its threads answers 404.
-- `inbox.updated` fires for a rename in the dashboard and through the API, with `data.inbox_id` and, when it carries the inbox, the same `data.inbox.id` (else the event is logged and the old name stays), and reading the inbox then already answers the new name. It also fires when forwarding is switched on (else nobody is warned).
+- `inbox.updated` fires for a rename in the dashboard and through the API, with `data.inbox_id` (else the event is logged and the old name stays), and reading the inbox then already answers the new name. It also fires when forwarding is switched on (else nobody is warned).
 - Listing `folders=inbox,archive` returns both in one order, newest first, and pages with one cursor.
 - Production `CUSO_EMAIL_INBOX_ID` equals the id of `cuso@cmo.xyz`.
 

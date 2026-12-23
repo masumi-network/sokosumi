@@ -3,6 +3,7 @@
  * RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… pnpm --filter core test src/services/mailbox-close.postgres.test.ts
  */
 import { randomUUID } from "node:crypto";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { forbidden } from "@/helpers/error";
@@ -309,6 +310,11 @@ describe.skipIf(!enabled)("closing a Mailbox", () => {
     ["the sender name", { from_name: "Ada from Sales" }, "Ada from Sales"],
     ["the inbox name without one", { from_name: null }, "Internal"],
     ["the old name when Resend has none", { name: "", from_name: "" }, "Sales"],
+    [
+      "the old name when PostgreSQL would refuse the new one",
+      { name: "\u0000", from_name: "Ada\u0000" },
+      "Sales",
+    ],
   ])(
     "follows a rename in Resend and changes nothing else: %s",
     async (_, fields, displayName) => {
@@ -334,11 +340,12 @@ describe.skipIf(!enabled)("closing a Mailbox", () => {
     });
     const older = followMailboxInbox(mailbox.inboxId);
     await reading.promise;
+    // A send takes this lock, so it must not wait for Resend's answer.
+    await prisma.$queryRaw`SELECT "id" FROM ${sharedTable("mailbox")} WHERE "id" = ${mailbox.id}::uuid FOR SHARE NOWAIT`;
     // Renamed again while Resend's answer to the first event is on its way.
-    const newer = followMailboxInbox(mailbox.inboxId);
-    await Promise.race([newer, new Promise((done) => setTimeout(done, 300))]);
+    await followMailboxInbox(mailbox.inboxId);
     answer.resolve({ id: mailbox.inboxId, from_name: "Older" });
-    await Promise.all([older, newer]);
+    await expect(older).rejects.toThrow("changed during a rename");
     expect(await mailbox.row()).toMatchObject({ displayName: "Newest" });
     // Resend repeats the older event.
     await followMailboxInbox(mailbox.inboxId);
@@ -348,7 +355,6 @@ describe.skipIf(!enabled)("closing a Mailbox", () => {
   it.each([
     ["fails", () => resend.getInbox.mockRejectedValue(failure(500))],
     ["is over its window", () => resend.slot.mockResolvedValue(false)],
-    ["answers another inbox", () => inResend("another", {})],
   ])(
     "keeps the name and throws for a retry when Resend %s",
     async (_, arrange) => {

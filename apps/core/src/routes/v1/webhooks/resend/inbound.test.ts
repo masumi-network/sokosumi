@@ -612,7 +612,7 @@ describe("an inbox renamed in Resend", () => {
 
   it.each([
     ["as documented", {}],
-    ["with names of an unknown shape", { name: 7, from_name: undefined }],
+    ["with an inbox of an unknown shape", { id: 7, name: 7 }],
     ["without the inbox", null],
   ])("passes on only the inbox id, %s", async (_, inbox) => {
     const body = updated(MAILBOX_INBOX_ID, inbox);
@@ -634,15 +634,12 @@ describe("an inbox renamed in Resend", () => {
     expect((await deliver(updated())).status).toBe(503);
   });
 
-  it.each([
-    ["names two inboxes", updated(MAILBOX_INBOX_ID, { id: "another" })],
-    ["names no inbox", updated("")],
-  ])("answers 200 and changes nothing when it %s", async (_, body) => {
+  it("answers 200 and changes nothing when it names no inbox", async () => {
     expectCoreLog(
       "error",
       "Ignored an inbox.updated event that does not parse",
     );
-    expect((await deliver(body)).status).toBe(200);
+    expect((await deliver(updated(""))).status).toBe(200);
     expect(m.inboxUpdated).not.toHaveBeenCalled();
   });
 });

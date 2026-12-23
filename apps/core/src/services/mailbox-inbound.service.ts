@@ -432,47 +432,44 @@ export async function reportDeletedMailboxInbox(
 /**
  * Gives a live Mailbox the name its inbox has in Resend now, and warns the
  * platform admins while the inbox forwards its mail, which connecting refuses
- * (spec T6a). It reads Resend with the row locked, so neither a late event nor
- * two at once can bring an older name back. A failed read throws.
+ * (spec T6a). No lock is held while Resend answers, since a send needs the
+ * row; the name is saved only over the one read before asking, so a slow
+ * answer never replaces a newer name. Throws when Resend should send the event
+ * again.
  */
 export async function followMailboxInbox(
   inboxId: string,
 ): Promise<"not_mailbox" | "gone" | "followed"> {
-  const followed = await prisma
-    .$transaction(async (tx) => {
+  const where = { resendInboxId: inboxId, ...LIVE_MAILBOX_WHERE };
+  const mailbox = await prisma.mailbox.findFirst({
+    where,
+    select: { id: true, workspaceId: true, displayName: true },
+  });
+  if (!mailbox) return "not_mailbox";
+  const inbox = await getInbox(inboxId, NO_WAIT).catch((error: unknown) => {
+    // Deleted meanwhile, which has its own event.
+    if (isMailboxResendFailure(error, "gone")) return null;
+    throw error;
+  });
+  if (!inbox) return "gone";
+  const displayName = inboxDisplayName(inbox);
+  if (displayName && displayName !== mailbox.displayName) {
+    const { count } = await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT set_config('lock_timeout', ${LOCK_TIMEOUT}, true)`;
-      const where = { resendInboxId: inboxId, ...LIVE_MAILBOX_WHERE };
-      // A no-op update locks the row and waits for a send on its way.
-      const { count } = await tx.mailbox.updateMany({
-        where,
-        data: { state: MAILBOX_STATE.ACTIVE },
+      return tx.mailbox.updateMany({
+        where: { ...where, id: mailbox.id, displayName: mailbox.displayName },
+        data: { displayName },
       });
-      if (count === 0) return null;
-      const inbox = await getInbox(inboxId, NO_WAIT);
-      if (inbox.id !== inboxId)
-        throw new Error("Resend answered with another inbox");
-      const displayName = inboxDisplayName(inbox);
-      if (displayName)
-        await tx.mailbox.updateMany({ where, data: { displayName } });
-      const mailbox = await tx.mailbox.findFirst({
-        where,
-        select: { id: true, workspaceId: true },
-      });
-      return mailbox && { ...mailbox, forwards: !!inbox.receiving_address };
-    }, RECORD_TRANSACTION)
-    .catch((error: unknown) => {
-      // Deleted meanwhile, which has its own event.
-      if (isMailboxResendFailure(error, "gone")) return "gone" as const;
-      throw error;
-    });
-  if (!followed) return "not_mailbox";
-  if (followed === "gone") return followed;
-  if (followed.forwards)
+    }, RECORD_TRANSACTION);
+    // Changed since it was read: Resend's retry reads both again.
+    if (count === 0) throw new Error("The Mailbox changed during a rename");
+  }
+  if (inbox.receiving_address)
     recordCoreWarning(
       {
         operation: "mailbox_inbox_updated",
-        mailboxId: followed.id,
-        workspaceId: followed.workspaceId,
+        mailboxId: mailbox.id,
+        workspaceId: mailbox.workspaceId,
       },
       {
         message: "A Mailbox's inbox forwards its mail",
