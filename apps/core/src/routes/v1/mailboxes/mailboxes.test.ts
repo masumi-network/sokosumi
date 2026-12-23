@@ -792,40 +792,19 @@ describe("Mailbox threads", () => {
     },
   );
 
-  it.each(["", "&folder=sent"])(
-    "answers a fresh page one, not the cached one, once a cursor is dead (%s)",
-    async (folder) => {
-      for (const mailbox of mocks.mailboxes) mailbox.rosterAccess = "reply";
-      const [thread] = (await mocks.listInboxThreads()).data;
-      const app = createApp(session);
-      const read = async (query: string) =>
-        (await (await app.request(`/${MAILBOX_ID}/threads?${query}`)).json())
-          .data;
-      // Page one is warm and ends at a thread that then moves away.
-      mocks.listInboxThreads.mockResolvedValue({
-        has_more: true,
-        data: [{ ...thread, id: "thread-moved" }],
-      });
-      expect((await read(folder)).nextCursor).toBe("thread-moved");
-      mocks.listInboxThreads.mockImplementation(
-        async ({ after }: { after?: string }) => {
-          if (after)
-            throw Object.assign(new Error("Not found"), { statusCode: 404 });
-          return { has_more: true, data: [{ ...thread, id: "thread-new" }] };
-        },
-      );
-      const fresh = {
-        nextCursor: "thread-new",
-        threads: [{ id: "thread-new" }],
-      };
-      expect(await read(`cursor=thread-moved${folder}`)).toMatchObject(fresh);
-      // The dead cursor is gone from the cache too.
-      const calls = mocks.listInboxThreads.mock.calls.length;
-      expect(await read(folder)).toMatchObject(fresh);
-      expect(mocks.listInboxThreads).toHaveBeenCalledTimes(calls);
-      expect(mocks.getInbox).not.toHaveBeenCalled();
-    },
-  );
+  it("answers a dead cursor 503 while Resend still has the inbox", async () => {
+    expectCoreLog("warn", "Could not refresh a Mailbox from Resend");
+    mocks.listInboxThreads.mockRejectedValue(
+      Object.assign(new Error("Not found"), { statusCode: 404 }),
+    );
+    const response = await createApp(session).request(
+      `/${MAILBOX_ID}/threads?cursor=thread-moved`,
+    );
+    expect(response.status).toBe(503);
+    expect(mocks.getInbox).toHaveBeenCalledExactlyOnceWith(INBOX_ID);
+    expect(mocks.listInboxThreads).toHaveBeenCalledOnce();
+    expect(mocks.captureException).not.toHaveBeenCalled();
+  });
 
   it("says the inbox was deleted behind a dead cursor, whatever is cached", async () => {
     const app = createApp(session);
