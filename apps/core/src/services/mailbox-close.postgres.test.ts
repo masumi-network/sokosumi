@@ -296,51 +296,93 @@ describe.skipIf(!enabled)("closing a Mailbox", () => {
     );
   });
 
-  it("follows an inbox renamed in Resend, and nothing else changes", async () => {
-    const mailbox = await fixture();
-    const untouched = await mailbox.neighbor();
-    const before = await mailbox.row();
-    const rename = {
-      inboxId: mailbox.inboxId,
-      displayName: "Ada from Sales",
-      forwarding: false,
-    };
-    for (let delivery = 0; delivery < 2; delivery += 1)
-      expect(await followMailboxInbox(rename)).toBe("followed");
-    expect(await mailbox.row()).toEqual({
-      ...before,
-      displayName: "Ada from Sales",
+  const inResend = (inboxId: string, fields: object) =>
+    resend.getInbox.mockResolvedValue({
+      id: inboxId,
+      name: "Internal",
+      from_name: "Sales",
+      receiving_address: null,
+      ...fields,
     });
-    await untouched();
-    expect(await followMailboxInbox({ ...rename, inboxId: "unknown" })).toBe(
-      "not_mailbox",
-    );
+
+  it.each([
+    ["the sender name", { from_name: "Ada from Sales" }, "Ada from Sales"],
+    ["the inbox name without one", { from_name: null }, "Internal"],
+    ["the old name when Resend has none", { name: "", from_name: "" }, "Sales"],
+  ])(
+    "follows a rename in Resend and changes nothing else: %s",
+    async (_, fields, displayName) => {
+      const mailbox = await fixture();
+      const untouched = await mailbox.neighbor();
+      const before = await mailbox.row();
+      inResend(mailbox.inboxId, fields);
+      for (let delivery = 0; delivery < 2; delivery += 1)
+        expect(await followMailboxInbox(mailbox.inboxId)).toBe("followed");
+      expect(await mailbox.row()).toEqual({ ...before, displayName });
+      await untouched();
+    },
+  );
+
+  it("keeps the newest name when an older rename event is handled at the same time or late", async () => {
+    const mailbox = await fixture();
+    inResend(mailbox.inboxId, { from_name: "Newest" });
+    const reading = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<object>();
+    resend.getInbox.mockImplementationOnce(() => {
+      reading.resolve();
+      return answer.promise;
+    });
+    const older = followMailboxInbox(mailbox.inboxId);
+    await reading.promise;
+    // Renamed again while Resend's answer to the first event is on its way.
+    const newer = followMailboxInbox(mailbox.inboxId);
+    await Promise.race([newer, new Promise((done) => setTimeout(done, 300))]);
+    answer.resolve({ id: mailbox.inboxId, from_name: "Older" });
+    await Promise.all([older, newer]);
+    expect(await mailbox.row()).toMatchObject({ displayName: "Newest" });
+    // Resend repeats the older event.
+    await followMailboxInbox(mailbox.inboxId);
+    expect(await mailbox.row()).toMatchObject({ displayName: "Newest" });
+  });
+
+  it.each([
+    ["fails", () => resend.getInbox.mockRejectedValue(failure(500))],
+    ["is over its window", () => resend.slot.mockResolvedValue(false)],
+    ["answers another inbox", () => inResend("another", {})],
+  ])(
+    "keeps the name and throws for a retry when Resend %s",
+    async (_, arrange) => {
+      const mailbox = await fixture();
+      const before = await mailbox.row();
+      arrange();
+      await expect(followMailboxInbox(mailbox.inboxId)).rejects.toThrow();
+      expect(await mailbox.row()).toEqual(before);
+    },
+  );
+
+  it("asks for no retry when the renamed inbox is gone", async () => {
+    const mailbox = await fixture();
+    resend.getInbox.mockRejectedValue(failure(404));
+    expect(await followMailboxInbox(mailbox.inboxId)).toBe("gone");
   });
 
   it("warns the admins when forwarding is on in Resend", async () => {
     const mailbox = await fixture();
     const before = await mailbox.row();
+    inResend(mailbox.inboxId, { receiving_address: "x@in.test" });
     expectCoreLog("warn", "A Mailbox's inbox forwards its mail");
-    await followMailboxInbox({
-      inboxId: mailbox.inboxId,
-      displayName: "Sales",
-      forwarding: true,
-    });
+    await followMailboxInbox(mailbox.inboxId);
     expect(await mailbox.row()).toEqual(before);
   });
 
-  it("leaves the name of a closed Mailbox alone", async () => {
+  it("asks Resend nothing for an unknown inbox or a closing Mailbox", async () => {
     const mailbox = await fixture();
     resend.deleteInbox.mockRejectedValue(failure(500));
     expectCoreLog("warn", UNFINISHED);
     await mailbox.close().catch(() => {});
-    expect(
-      await followMailboxInbox({
-        inboxId: mailbox.inboxId,
-        displayName: "Late",
-        forwarding: true,
-      }),
-    ).toBe("not_mailbox");
+    for (const inboxId of [mailbox.inboxId, "inbox-unknown"])
+      expect(await followMailboxInbox(inboxId)).toBe("not_mailbox");
+    expect(resend.getInbox).not.toHaveBeenCalled();
     expect(await mailbox.row()).toMatchObject({ displayName: "Sales" });
   });
 

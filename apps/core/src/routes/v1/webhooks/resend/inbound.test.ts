@@ -113,6 +113,7 @@ beforeEach(() => {
   m.dispatch.mockReset().mockResolvedValue("not_mailbox");
   m.sent.mockReset().mockResolvedValue("recorded");
   m.inboxDeleted.mockReset().mockResolvedValue("reported");
+  m.inboxUpdated.mockReset().mockResolvedValue("followed");
   m.delivery.mockReset().mockResolvedValue("not_mailbox");
 });
 
@@ -589,24 +590,19 @@ describe("an inbox deleted in Resend", () => {
 
 describe("an inbox renamed in Resend", () => {
   // As documented at resend.com/docs/webhooks/inboxes/updated.
-  const updated = (inbox: object = {}, inboxId = MAILBOX_INBOX_ID) => ({
+  const updated = (inboxId = MAILBOX_INBOX_ID, inbox: object | null = {}) => ({
     type: "inbox.updated",
     created_at: "2026-12-23T10:00:00.000Z",
     data: {
       source: "dashboard",
       inbox_id: inboxId,
-      inbox: {
+      inbox: inbox && {
         object: "inbox",
         id: inboxId,
         name: "Customer Support",
         email_address: "support@cmo.test",
-        domain_id: "d91cd9bd-1176-453e-8fc1-35364d380206",
         receiving_address: null,
         from_name: "Ada from Support",
-        unread: 3,
-        drafts: 2,
-        last_received: null,
-        created_at: "2026-09-01T09:30:00.000Z",
         updated_at: "2026-12-23T10:00:00.000Z",
         ...inbox,
       },
@@ -615,63 +611,38 @@ describe("an inbox renamed in Resend", () => {
   const deliver = (body: object) => app().request(URL, signedRequest(body));
 
   it.each([
-    ["the sender name", {}, "Ada from Support", false],
-    [
-      "the inbox name without one",
-      { from_name: null },
-      "Customer Support",
-      false,
-    ],
-    [
-      "the inbox name for a blank one",
-      { from_name: " " },
-      "Customer Support",
-      false,
-    ],
-    [
-      "forwarding",
-      { receiving_address: "x@in.test" },
-      "Ada from Support",
-      true,
-    ],
-    ["no odd forwarding", { receiving_address: 7 }, "Ada from Support", false],
-  ])("passes on %s", async (_, inbox, displayName, forwarding) => {
-    expect((await deliver(updated(inbox))).status).toBe(200);
-    expect(m.inboxUpdated).toHaveBeenCalledExactlyOnceWith({
-      inboxId: MAILBOX_INBOX_ID,
-      displayName,
-      forwarding,
-    });
+    ["as documented", {}],
+    ["with names of an unknown shape", { name: 7, from_name: undefined }],
+    ["without the inbox", null],
+  ])("passes on only the inbox id, %s", async (_, inbox) => {
+    const body = updated(MAILBOX_INBOX_ID, inbox);
+    expect((await deliver(body)).status).toBe(200);
+    expect(m.inboxUpdated).toHaveBeenCalledExactlyOnceWith(MAILBOX_INBOX_ID);
     expect(m.dispatch).not.toHaveBeenCalled();
     expect(m.inboxDeleted).not.toHaveBeenCalled();
   });
 
-  it("is ignored for Cuso's inbox and for one that no longer exists", async () => {
-    expect((await deliver(updated({}, CUSO_INBOX_ID))).status).toBe(200);
-    const gone = { inbox_id: MAILBOX_INBOX_ID, source: "api" };
-    expect((await deliver({ ...updated(), data: gone })).status).toBe(200);
+  it("is ignored for Cuso's inbox", async () => {
+    expect((await deliver(updated(CUSO_INBOX_ID))).status).toBe(200);
     expect(m.inboxUpdated).not.toHaveBeenCalled();
     expect(m.handle).not.toHaveBeenCalled();
   });
 
-  it("is asked for again when the database does not answer", async () => {
+  it("is asked for again when the name could not be read or saved", async () => {
     expectCoreLog("warn", "Could not handle an inbox.updated event yet");
-    m.inboxUpdated.mockRejectedValue(new Error("connection refused"));
+    m.inboxUpdated.mockRejectedValue(new Error("Resend inbox get failed"));
     expect((await deliver(updated())).status).toBe(503);
   });
 
   it.each([
-    ["no name", { name: undefined }],
-    ["a blank name", { name: " " }],
-    ["no from_name", { from_name: undefined }],
-    // PostgreSQL refuses it, so Resend would retry for a day.
-    ["a NUL in the name", { from_name: "Ada\u0000" }],
-  ])("answers 200 and keeps the old name for %s", async (_, inbox) => {
+    ["names two inboxes", updated(MAILBOX_INBOX_ID, { id: "another" })],
+    ["names no inbox", updated("")],
+  ])("answers 200 and changes nothing when it %s", async (_, body) => {
     expectCoreLog(
       "error",
       "Ignored an inbox.updated event that does not parse",
     );
-    expect((await deliver(updated(inbox))).status).toBe(200);
+    expect((await deliver(body)).status).toBe(200);
     expect(m.inboxUpdated).not.toHaveBeenCalled();
   });
 });
