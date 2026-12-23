@@ -82,7 +82,7 @@ When extracting thread state, keep request generations and send feedback in the 
 
 The room's realtime handler routes, it does not transform. `useChatRoomRealtime` owns the transport and keeps `onMessage` in a ref written on every render, so the handler reads props and state directly; a ref that only mirrors a value for that handler is redundant. Keep the unread thread count bump above the coworker streaming guard. A tombstone or field patch reaches the room rows through `updateLoadedRoomMessage` and the thread through one `updateRow` reducer action carrying the pure row update, with `deletedAt` captured in the handler. Test each event shape by calling the `onMessage` the harness captured, never by matching `rooms-client.tsx` source text, and check that removing the routing fails the test.
 
-Moving a retained `Map` to another function can change its Network cache inventory ID. Move its existing classification to the new ID and verify with `NETWORK_CACHE_INVENTORY=1 pnpm --filter web exec vitest run src/lib/network/network-cache-inventory.test.ts --passWithNoTests=false`.
+Moving a retained `Map` to another function can change its Network cache inventory ID. Move its existing classification to the new ID and verify with `pnpm --filter web exec vitest run src/lib/network/network-cache-inventory.test.ts --passWithNoTests=false`.
 
 An effect may need to react to a successful fetch even when React Query's structural sharing keeps the data reference stable. Keep `dataUpdatedAt` as the trigger when a refresh must retry a side effect, and test two fetch results that share the same data reference.
 

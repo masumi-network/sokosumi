@@ -1480,10 +1480,6 @@ const SCRATCH: Record<string, string> = {
 const isScratch = (id: string) =>
   Object.keys(SCRATCH).some((name) => id.startsWith(`${name}#`));
 
-// Before the cutover the list is the Network switch's to-do list, not a merge
-// gate: pull requests only print the gaps; the nightly
-// network-cache-inventory workflow sets NETWORK_CACHE_INVENTORY=1 to fail on them.
-const EXACT = process.env.NETWORK_CACHE_INVENTORY === "1";
 const NOTE_CAP = 20;
 
 function inventoryLines(problems: ReturnType<typeof reviewProblems>) {
@@ -1527,20 +1523,11 @@ describe("exact cache-site inventory", () => {
       );
     }
     const problems = reviewProblems(live, checked);
-    if (EXACT) {
-      expect(problems, inventoryFailure(problems)).toEqual({
-        missing: [],
-        stale: [],
-        duplicate: [],
-      });
-    } else {
-      const lines = inventoryLines(problems);
-      if (lines.length > 0) {
-        console.log(
-          `Network cache inventory (not a merge gate; NETWORK_CACHE_INVENTORY=1 enforces it):\n${lines.join("\n")}`,
-        );
-      }
-    }
+    expect(problems, inventoryFailure(problems)).toEqual({
+      missing: [],
+      stale: [],
+      duplicate: [],
+    });
     for (const site of live) {
       expect(site.retained).not.toBe("");
       expect(site.requestSource).not.toBe("");

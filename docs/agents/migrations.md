@@ -40,6 +40,10 @@ END IF; END $cross$;
 RESET lock_timeout;
 ```
 
+## Times in SQL
+
+Prisma stores UTC in `timestamp` columns. In hand-written SQL that stores the current time, write `CURRENT_TIMESTAMP AT TIME ZONE 'UTC'`: a bare `now()` stores the session's local time. No check covers this.
+
 ## Network triggers
 
 A SQL-only `pnpm prisma:migrate:dev network --name update_trigger` supplies this wrapper. For mixed changes append it after the table DDL. Keep schema names in the stored function body explicit. Test the trigger on each Network.
