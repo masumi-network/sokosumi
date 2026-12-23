@@ -7,10 +7,13 @@ import {
   reserveMailboxDraftSend,
 } from "@/clients/mailbox-resend.client";
 import { unprocessableEntity } from "@/helpers/error";
+import prisma from "@/lib/db/prisma";
 import { parseExactSender } from "@/lib/mailbox/address";
 import { mailboxComposeCap } from "@/lib/mailbox/limits";
+import { domainTakesMail } from "@/lib/mailbox/recipient-domain";
 import { NEW_EMAIL_THREAD } from "@/lib/mailbox/reply-draft";
 
+import { requireComposeNotPaused } from "./mailbox-delivery.service";
 import {
   type MailboxSendInput,
   REPLY,
@@ -43,6 +46,9 @@ export async function sendNewMailboxEmail(
     content: [to.address, subject, text],
     cap: mailboxComposeCap,
     prepare: async (idempotencyKey, keptDraftId) => {
+      await requireComposeNotPaused(prisma, mailbox.id);
+      if (!keptDraftId && !(await domainTakesMail(to.domain)))
+        throw recipientInvalid();
       const draftId =
         keptDraftId ??
         (
@@ -74,5 +80,6 @@ export async function sendNewMailboxEmail(
         discard,
       };
     },
+    recheck: (tx) => requireComposeNotPaused(tx, mailbox.id),
   });
 }

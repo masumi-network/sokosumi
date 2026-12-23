@@ -36,8 +36,18 @@ const mocks = vi.hoisted(() => ({
   composeEnabled: true,
   takeSlot: vi.fn(),
   findSession: vi.fn(),
+  resolveMx: vi.fn(),
+  resolveAddress: vi.fn(),
 }));
 
+vi.mock("node:dns/promises", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("node:dns/promises")>()),
+  Resolver: class {
+    resolveMx = mocks.resolveMx;
+    resolve4 = mocks.resolveAddress;
+    resolve6 = mocks.resolveAddress;
+  },
+}));
 vi.mock("@/config/env", () => ({
   getEnv: () => ({
     MAILBOX_DOMAIN: "cmo.test",
@@ -51,6 +61,8 @@ vi.mock("@/lib/db/prisma", () => {
       if (typeof want !== "object" || want === null) return value === want;
       if ("startsWith" in want)
         return String(value).startsWith(String(want.startsWith));
+      if ("in" in want) return (want.in as unknown[]).includes(value);
+      if ("gt" in want) return Number(value) > Number(want.gt);
       return value !== null;
     });
   const find = (where: Record<string, unknown>) =>
@@ -251,6 +263,10 @@ beforeEach(() => {
   mocks.takeSlot.mockReset().mockResolvedValue(true);
   mocks.findSession.mockReset().mockResolvedValue({ user: { banned: false } });
   mocks.replyFromMailbox.mockReset().mockResolvedValue({ id: "sent-1" });
+  mocks.resolveMx
+    .mockReset()
+    .mockResolvedValue([{ exchange: "mx.test", priority: 1 }]);
+  mocks.resolveAddress.mockReset().mockResolvedValue([]);
   mocks.composeEnabled = true;
   mocks.createDraft.mockReset().mockResolvedValue({ id: "resend-draft-1" });
   mocks.sendDraft.mockReset().mockResolvedValue({ id: "sent-1" });
@@ -909,6 +925,91 @@ describe("a new email from a Mailbox", () => {
     expect(refused.status).toBe(422);
     expect((await refused.json()).kind).toBe("mailbox_recipient_invalid");
     expect(mocks.emails.size).toBe(0);
+  });
+
+  /** `count` earlier emails of the Mailbox that failed, `daysAgo`. */
+  function failedEmails(problem: string, count: number, daysAgo = 1) {
+    for (let index = 0; index < count; index += 1) {
+      const id = `${problem}-${daysAgo}-${index}`;
+      mocks.emails.set(id, {
+        id,
+        mailboxId: MAILBOX_ID,
+        resendEmailId: id,
+        resendThreadId: "draft:new",
+        direction: "outbound",
+        deliveryProblem: problem,
+        deliveryProblemAt: new Date(Date.now() - daysAgo * 24 * 3_600_000),
+      });
+    }
+  }
+
+  it.each([
+    ["complained", 1],
+    ["bounced", 3],
+  ])("pauses after %s x %i, while replies go on", async (problem, count) => {
+    failedEmails(problem, count);
+    const paused = await compose();
+    expect(paused.status).toBe(409);
+    expect((await paused.json()).kind).toBe("mailbox_compose_paused");
+    expect(mocks.createDraft).not.toHaveBeenCalled();
+    expect(mocks.emails.size).toBe(count);
+    expect((await reply(fresh())).status).toBe(201);
+  });
+
+  it("does not pause below the limits, nor for older or lighter problems", async () => {
+    failedEmails("bounced", 2);
+    failedEmails("bounced", 1, 8);
+    failedEmails("complained", 1, 8);
+    failedEmails("suppressed", 5);
+    failedEmails("failed", 5);
+    expect((await compose()).status).toBe(201);
+  });
+
+  it("sends nothing when the pause begins right before the send", async () => {
+    mocks.createDraft.mockImplementationOnce(async () => {
+      failedEmails("complained", 1);
+      return { id: "resend-draft-1" };
+    });
+    expect((await compose()).status).toBe(409);
+    expect(mocks.sendDraft).not.toHaveBeenCalled();
+    expect(mocks.deleteDraft).toHaveBeenCalledTimes(1);
+  });
+
+  it("still confirms an email that was out before the pause", async () => {
+    await compose();
+    failedEmails("complained", 1);
+    expect((await compose()).status).toBe(201);
+    expect(mocks.sendDraft).toHaveBeenCalledTimes(1);
+  });
+
+  const dnsError = (code: string) => Object.assign(new Error(code), { code });
+
+  it("refuses a domain that takes no mail", async () => {
+    for (const setUp of [
+      () => {
+        mocks.resolveMx.mockRejectedValueOnce(dnsError("ENOTFOUND"));
+        mocks.resolveAddress.mockRejectedValue(dnsError("ENOTFOUND"));
+      },
+      // RFC 7505: the domain says so itself.
+      () =>
+        mocks.resolveMx.mockResolvedValueOnce([{ exchange: "", priority: 0 }]),
+    ]) {
+      setUp();
+      const refused = await compose(fresh());
+      expect(refused.status).toBe(422);
+      expect((await refused.json()).kind).toBe("mailbox_recipient_invalid");
+    }
+    expect(mocks.createDraft).not.toHaveBeenCalled();
+  });
+
+  it("writes to a domain with only an address, and when DNS fails", async () => {
+    mocks.resolveMx.mockRejectedValueOnce(dnsError("ENODATA"));
+    mocks.resolveAddress
+      .mockResolvedValueOnce(["192.0.2.1"])
+      .mockRejectedValueOnce(dnsError("ENODATA"));
+    expect((await compose(fresh())).status).toBe(201);
+    mocks.resolveMx.mockRejectedValueOnce(dnsError("ETIMEOUT"));
+    expect((await compose(fresh())).status).toBe(201);
   });
 
   it.each<[string, string, number, string]>([

@@ -33,7 +33,11 @@ async function write() {
   const user = userEvent.setup();
   render(
     <NextIntlClientProvider locale="en" messages={en}>
-      <MailboxCompose mailboxId="mb" from="Sales <sales@cmo.xyz>" />
+      <MailboxCompose
+        mailboxId="mb"
+        from="Sales <sales@cmo.xyz>"
+        isPaused={false}
+      />
     </NextIntlClientProvider>,
   );
   expect(button(copy.send)).toBeDisabled();
@@ -75,6 +79,7 @@ describe("MailboxCompose", () => {
     ["busy", { status: 429 }],
     ["gone", { status: 404 }],
     ["draftChanged", { status: 409, kind: "mailbox_draft_changed" }],
+    ["paused", { status: 409, kind: "mailbox_compose_paused" }],
   ] as const)("says %s and keeps the text", async (notice, error) => {
     const user = await write();
     refuse(error);

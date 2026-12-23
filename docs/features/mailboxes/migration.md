@@ -38,3 +38,14 @@ ALTER TABLE shared."mailbox" DROP COLUMN IF EXISTS "sharedWithEveryoneAt", DROP 
 ```
 
 Then mark it rolled back and deploy again. Code from before it ignores all of this, so roll back the application, not the schema. The trigger stamps every sharing, also one that older code switches on.
+
+## Delivery problems
+
+`20261223115050_mailbox_delivery_problem` adds the nullable `mailbox_email."deliveryProblem"` and `"deliveryProblemAt"`, the check `mailbox_email_delivery_problem_check` and the partial index `mailbox_email_delivery_problem_idx`. Building the index blocks writes to `mailbox_email` while it runs. After a failure, undo what was applied, mark it rolled back and deploy again:
+
+```sql
+DROP INDEX IF EXISTS shared."mailbox_email_delivery_problem_idx";
+ALTER TABLE shared."mailbox_email" DROP COLUMN IF EXISTS "deliveryProblem", DROP COLUMN IF EXISTS "deliveryProblemAt";
+```
+
+Code from before it ignores the columns, so roll back the application, not the schema.

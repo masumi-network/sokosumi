@@ -491,8 +491,27 @@ describe("Mailbox routes: the roster is the only read grant", () => {
           sharedWithEveryone: false,
           unreadThreadCount: 2,
           canCompose: true,
+          composePause: null,
         },
       ],
+    });
+    const reportedAt = new Date();
+    mocks.mailboxEmailFindMany.mockResolvedValueOnce([
+      {
+        mailboxId: MAILBOX_ID,
+        deliveryProblem: "complained",
+        deliveryProblemAt: reportedAt,
+      },
+    ]);
+    const paused = await (await createApp(session).request("/")).json();
+    expect(paused.data.mailboxes[0]).toMatchObject({
+      canCompose: true,
+      composePause: {
+        reason: "complained",
+        until: new Date(
+          reportedAt.getTime() + 7 * 24 * 3_600_000,
+        ).toISOString(),
+      },
     });
     mocks.person.mockResolvedValue(person("owner"));
     const manager = await (await createApp(session).request("/")).json();
@@ -821,6 +840,7 @@ describe("Mailbox reads: bounds and failures", () => {
       id: "row-1",
       resendEmailId: "email-1",
       guard: null,
+      deliveryProblem: "bounced",
       receivedAt: sentAt,
       sentBy: { name: "Bea" },
     };
@@ -846,7 +866,10 @@ describe("Mailbox reads: bounds and failures", () => {
 
     resendThread([{}, { direction: "outbound" }]);
     expect((await readPage()).body.data).toMatchObject({
-      emails: [{ id: "email-0" }, { id: "email-1", sentByName: "Bea" }],
+      emails: [
+        { id: "email-0", deliveryProblem: null },
+        { id: "email-1", sentByName: "Bea", deliveryProblem: "bounced" },
+      ],
       unlisted: [],
     });
   });

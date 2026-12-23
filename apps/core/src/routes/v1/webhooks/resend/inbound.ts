@@ -13,8 +13,10 @@ import {
 } from "@/lib/cuso-email/redis";
 import { recordCoreError, recordCoreWarning } from "@/lib/evlog";
 import { defaultValidationHook } from "@/lib/hono";
+import type { MailboxDeliveryProblem } from "@/lib/mailbox/config";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { handleCusoInboundEmail } from "@/services/cuso-email-inbound.service";
+import { recordMailboxDeliveryProblem } from "@/services/mailbox-delivery.service";
 import { dispatchMailboxInboundEmail } from "@/services/mailbox-inbound.service";
 
 const eventSchema = z.object({
@@ -36,6 +38,40 @@ const eventSchema = z.object({
   }),
 });
 
+/** What became of an email anyone on the Resend account sent. */
+const deliveryEventSchema = z.object({
+  type: z.enum([
+    "email.bounced",
+    "email.complained",
+    "email.failed",
+    "email.suppressed",
+  ]),
+  created_at: z.iso.datetime({ offset: true }),
+  data: z.object({
+    email_id: z.string().min(1),
+    from: z.string(),
+    bounce: z.object({ type: z.string(), subType: z.string() }).optional(),
+  }),
+});
+type DeliveryEvent = z.infer<typeof deliveryEventSchema>;
+
+const DELIVERY_EVENTS = new Set<string>(deliveryEventSchema.shape.type.options);
+
+function deliveryProblem({
+  type,
+  data,
+}: DeliveryEvent): MailboxDeliveryProblem {
+  if (type === "email.complained") return "complained";
+  if (type === "email.failed") return "failed";
+  if (type === "email.suppressed" || data.bounce?.subType === "Suppressed")
+    return "suppressed";
+  // A full inbox, say: it did not arrive, but the address is not a bad one.
+  // Resend's docs name this type both ways.
+  return data.bounce?.type === "Transient" || data.bounce?.type === "Temporary"
+    ? "failed"
+    : "bounced";
+}
+
 /** Resend retries for about 28 hours; an event older than a day is on its last. */
 const LAST_ATTEMPT_AFTER_MS = 24 * 3_600_000;
 
@@ -45,7 +81,7 @@ const route = createRoute({
   tags: ["Webhooks"],
   security: [],
   description:
-    "Receive an email to a Resend Inbox: Cuso's (ADR 0094) or, later, a Mailbox's. Without RESEND_INBOUND_WEBHOOK_SECRET it answers 200 received: false and reads nothing, so Resend keeps the webhook enabled. Otherwise it first verifies the raw body with the secret and the svix-id, svix-timestamp and svix-signature headers (401 on failure), and answers 200 for other events and outbound emails. It then routes `inbox.email.received` by inbox id, first match terminal: CUSO_EMAIL_INBOX_ID always goes to Cuso, handled before answering, or answered received: false while CUSO_EMAIL_FROM is unset; no Mailbox lookup runs for it. Every other inbox goes to the Mailbox handler (ADR 0098): a live Mailbox's email is capped, checked and recorded, any other inbox is dropped, and a limit, Resend or Redis failure still answers 200. Answers 503 only for a temporary failure, so Resend retries it; every other outcome answers 200.",
+    "Receive an email to a Resend Inbox: Cuso's (ADR 0094) or, later, a Mailbox's. Without RESEND_INBOUND_WEBHOOK_SECRET it answers 200 received: false and reads nothing, so Resend keeps the webhook enabled. Otherwise it first verifies the raw body with the secret and the svix-id, svix-timestamp and svix-signature headers (401 on failure), and answers 200 for other events and outbound emails. It then routes `inbox.email.received` by inbox id, first match terminal: CUSO_EMAIL_INBOX_ID always goes to Cuso, handled before answering, or answered received: false while CUSO_EMAIL_FROM is unset; no Mailbox lookup runs for it. Every other inbox goes to the Mailbox handler (ADR 0098): a live Mailbox's email is capped, checked and recorded, any other inbox is dropped, and a limit, Resend or Redis failure still answers 200. `email.bounced`, `email.complained`, `email.suppressed` and `email.failed` are noted on the email a live Mailbox sent and ignored for all other mail; one under two minutes old that names no email Core knows yet answers 503. Answers 503 only for a temporary failure, so Resend retries it; every other outcome answers 200.",
   responses: {
     200: jsonSuccessResponse(z.object({ received: z.boolean() }), "Received"),
     401: jsonErrorResponse("Invalid webhook signature"),
@@ -102,6 +138,40 @@ app.openapi(route, async (c) => {
     throw unauthorized("Invalid inbound email webhook signature");
   }
 
+  if (payload && DELIVERY_EVENTS.has(payload.type)) {
+    const event = deliveryEventSchema.safeParse(payload);
+    if (!event.success) {
+      // A retry cannot fix it, so Resend gets its 200.
+      recordCoreError(
+        { operation: "mailbox_delivery" },
+        {
+          message: "Ignored an email delivery event that does not parse",
+          why: `Resend sent an ${payload.type} payload Core does not know`,
+          fix: "Compare the event in Resend's webhook log with deliveryEventSchema in this route.",
+        },
+      );
+      return ok(c, { received: true });
+    }
+    const outcome = await recordMailboxDeliveryProblem({
+      emailId: event.data.data.email_id,
+      from: event.data.data.from,
+      problem: deliveryProblem(event.data),
+      createdAt: new Date(event.data.created_at),
+    }).catch((error: unknown) => {
+      recordCoreWarning(
+        { operation: "mailbox_delivery" },
+        {
+          message: "Could not record a Mailbox delivery problem yet",
+          why: "The database did not answer",
+          fix: "None needed: Resend retries the webhook for about a day.",
+        },
+        { failure: messageSafeErrorFields(error) },
+      );
+      return retryLater();
+    });
+    if (outcome === "early") retryLater();
+    return ok(c, { received: true });
+  }
   if (payload?.type !== "inbox.email.received")
     return ok(c, { received: true });
   const parsed = eventSchema.safeParse(payload);

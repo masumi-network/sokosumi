@@ -65,9 +65,11 @@ export const CORE_API_ERROR_KINDS = {
   INSUFFICIENT_SCOPE: "insufficient_scope",
   /** The feature is available on Mainnet only, not Preprod. */
   MAINNET_ONLY_FEATURE: "mainnet_only_feature",
+  /** New emails from the Mailbox are paused after a spam report or failed addresses; replies go on. */
+  MAILBOX_COMPOSE_PAUSED: "mailbox_compose_paused",
   /** The draft was sent, or may have been, with another text or recipient. */
   MAILBOX_DRAFT_CHANGED: "mailbox_draft_changed",
-  /** Not one plain email address, or Resend refuses to send to it. */
+  /** Not one plain email address, or it takes no mail, or Resend refuses to send to it. */
   MAILBOX_RECIPIENT_INVALID: "mailbox_recipient_invalid",
   /** An earlier reply of the person in the thread, or new email, may be out; `unresolvedReplyId` names it. */
   MAILBOX_REPLY_UNRESOLVED: "mailbox_reply_unresolved",

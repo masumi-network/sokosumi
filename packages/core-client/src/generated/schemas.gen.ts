@@ -31137,7 +31137,32 @@ export const MailboxSchema = {
         },
         canCompose: {
             type: 'boolean',
-            description: 'The caller may write a new email from it.'
+            description: 'The caller may write new emails from it, once composePause is null.'
+        },
+        composePause: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                reason: {
+                    type: 'string',
+                    enum: [
+                        'complained',
+                        'bounced'
+                    ]
+                },
+                until: {
+                    type: 'string',
+                    format: 'date-time',
+                    description: 'When it ends by itself.'
+                }
+            },
+            required: [
+                'reason',
+                'until'
+            ],
+            description: 'New emails are paused after 1 spam report (complained) or 3 failed addresses (bounced) in 7 days; replies go on. Null for those who may not write them.'
         },
         unreadThreadCount: {
             type: [
@@ -31154,6 +31179,7 @@ export const MailboxSchema = {
         'access',
         'sharedWithEveryone',
         'canCompose',
+        'composePause',
         'unreadThreadCount'
     ]
 } as const;
@@ -31343,6 +31369,20 @@ export const MailboxThreadEmailSchema = {
             ],
             description: 'Who sent this reply from the app; null for any other email, or once that person\'s account is deleted.'
         },
+        deliveryProblem: {
+            type: [
+                'string',
+                'null'
+            ],
+            enum: [
+                'failed',
+                'suppressed',
+                'bounced',
+                'complained',
+                null
+            ],
+            description: 'Why an email sent from the app failed: failed, suppressed (the address is blocked after an earlier failure), bounced (refused for good) or complained (reported as spam). Null when no failure is known.'
+        },
         hasHtml: {
             type: 'boolean',
             description: 'The email has a formatted version, read on its own.'
@@ -31402,6 +31442,7 @@ export const MailboxThreadEmailSchema = {
         'receivedAt',
         'guard',
         'sentByName',
+        'deliveryProblem',
         'hasHtml',
         'attachments',
         'attachmentsLeftOut',

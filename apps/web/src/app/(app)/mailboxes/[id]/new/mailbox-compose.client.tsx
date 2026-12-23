@@ -38,6 +38,7 @@ type Notice =
   | "recipientInvalid"
   | "draftChanged"
   | "unresolved"
+  | "paused"
   | "busy"
   | "gone"
   | "invalid"
@@ -50,6 +51,8 @@ function noticeFor(error: { kind?: string; status?: number }): Notice {
     return "draftChanged";
   if (error.kind === CORE_API_ERROR_KINDS.MAILBOX_REPLY_UNRESOLVED)
     return "unresolved";
+  if (error.kind === CORE_API_ERROR_KINDS.MAILBOX_COMPOSE_PAUSED)
+    return "paused";
   if (error.status === 429) return "busy";
   if (error.status === 403 || error.status === 404) return "gone";
   if (error.status === 422) return "invalid";
@@ -64,9 +67,12 @@ function noticeFor(error: { kind?: string; status?: number }): Notice {
 export function MailboxCompose({
   mailboxId,
   from,
+  isPaused,
 }: {
   mailboxId: string;
   from: string;
+  /** The Mailbox sends no new email now; the page says why. */
+  isPaused: boolean;
 }) {
   const t = useTranslations("App.Mailboxes.Compose");
   const router = useRouter();
@@ -95,7 +101,7 @@ export function MailboxCompose({
   }
 
   function handleSend() {
-    if (isPending || !isComplete) return;
+    if (isPending || isPaused || !isComplete) return;
     startTransition(async () => {
       setNotice(null);
       const result = await sendMailboxEmailAction({
@@ -199,7 +205,7 @@ export function MailboxCompose({
               next === "sendAnyway" ? undefined : "Meta+Enter Control+Enter"
             }
             loading={isPending}
-            disabled={!isComplete}
+            disabled={isPaused || !isComplete}
           >
             {t(next)}
           </Button>

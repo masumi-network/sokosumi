@@ -3144,7 +3144,20 @@ export const getMailboxesAvailabilityResponseTransformer = async (data: any): Pr
     return data;
 };
 
+const mailboxSchemaResponseTransformer = (data: any) => {
+    if (data.composePause) {
+        data.composePause.until = new Date(data.composePause.until);
+    }
+    return data;
+};
+
+const mailboxListSchemaResponseTransformer = (data: any) => {
+    data.mailboxes = data.mailboxes.map((item: any) => mailboxSchemaResponseTransformer(item));
+    return data;
+};
+
 export const getMailboxesResponseTransformer = async (data: any): Promise<GetMailboxesResponse> => {
+    data.data = mailboxListSchemaResponseTransformer(data.data);
     data.meta.timestamp = new Date(data.meta.timestamp);
     return data;
 };

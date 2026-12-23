@@ -8381,9 +8381,19 @@ export type Mailbox = {
      */
     sharedWithEveryone: boolean;
     /**
-     * The caller may write a new email from it.
+     * The caller may write new emails from it, once composePause is null.
      */
     canCompose: boolean;
+    /**
+     * New emails are paused after 1 spam report (complained) or 3 failed addresses (bounced) in 7 days; replies go on. Null for those who may not write them.
+     */
+    composePause: {
+        reason: 'complained' | 'bounced';
+        /**
+         * When it ends by itself.
+         */
+        until: Date;
+    } | null;
     /**
      * Threads with incoming mail the caller has not read since they got access, automatic mail aside; counting stops at 100; null when they cannot read the Mailbox.
      */
@@ -8454,6 +8464,10 @@ export type MailboxThreadEmail = {
      * Who sent this reply from the app; null for any other email, or once that person's account is deleted.
      */
     sentByName: string | null;
+    /**
+     * Why an email sent from the app failed: failed, suppressed (the address is blocked after an earlier failure), bounced (refused for good) or complained (reported as spam). Null when no failure is known.
+     */
+    deliveryProblem: 'failed' | 'suppressed' | 'bounced' | 'complained' | null;
     /**
      * The email has a formatted version, read on its own.
      */
@@ -66949,7 +66963,7 @@ export type PostMailboxesByIdEmailsErrors = {
         };
     };
     /**
-     * The draft changed, or an earlier email is unconfirmed
+     * The draft changed, an earlier email is unconfirmed, or new emails are paused
      */
     409: MailboxReplyConflict;
     /**

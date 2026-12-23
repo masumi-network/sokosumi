@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/tabs-classes";
 import { mailboxService } from "@/lib/services/mailbox.service";
 import { cn } from "@/lib/utils";
+import { ComposePause } from "./compose-pause";
 
 // Wait for the gate and the roster before rendering (ADR 0098).
 export const instant = false;
@@ -100,10 +101,15 @@ export default async function MailboxPage({
               </Link>
             ))}
           </nav>
-          <Button asChild variant="primary">
-            <Link href={`/mailboxes/${id}/new`}>{t("newEmail")}</Link>
-          </Button>
+          {mailbox.composePause ? null : (
+            <Button asChild variant="primary">
+              <Link href={`/mailboxes/${id}/new`}>{t("newEmail")}</Link>
+            </Button>
+          )}
         </div>
+      ) : null}
+      {mailbox.composePause ? (
+        <ComposePause pause={mailbox.composePause} />
       ) : null}
       {page.threads.length === 0 ? (
         <p className="text-muted-foreground text-sm">

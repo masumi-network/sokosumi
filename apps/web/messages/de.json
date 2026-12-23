@@ -18806,6 +18806,7 @@
         "recipientInvalid": "Diese Adresse kann keine E-Mails empfangen. Prüfe „An“. Dort steht genau eine Adresse, ohne Namen.",
         "draftChanged": "Eine frühere Fassung dieser E-Mail ist vielleicht schon raus. Prüfe „Gesendet“. Um etwas anderes zu senden, verwirf diese E-Mail und schreib eine neue.",
         "unresolved": "Eine frühere neue E-Mail von dir wurde nicht bestätigt und ist vielleicht schon raus. Prüfe „Gesendet“ und sende diese nur, wenn du sie noch senden willst.",
+        "paused": "Neue E-Mails aus diesem Postfach sind gerade pausiert. Dein Text bleibt hier stehen, damit du ihn kopieren kannst.",
         "busy": "Gerade gibt es zu viele neue E-Mails. Dein Text bleibt erhalten. Versuche es später erneut.",
         "gone": "Du kannst aus diesem Postfach keine neuen E-Mails mehr schreiben. Dein Text bleibt hier stehen, damit du ihn kopieren kannst.",
         "invalid": "Der Betreff oder die Nachricht ist leer oder zu lang.",
@@ -18816,6 +18817,18 @@
           "keep": "Weiterschreiben",
           "confirm": "Verwerfen"
         }
+      },
+      "ComposePause": {
+        "title": "Neue E-Mails sind pausiert",
+        "complained": "Jemand hat eine E-Mail aus diesem Postfach als Spam gemeldet.",
+        "bounced": "Mindestens 3 E-Mails aus diesem Postfach gingen an Adressen, die nicht funktionieren.",
+        "until": "Ab {time} kannst du wieder neue E-Mails schreiben, wenn nicht weitere fehlschlagen. Antworten kannst du weiterhin."
+      },
+      "DeliveryProblem": {
+        "failed": "Diese E-Mail ist nicht angekommen.",
+        "suppressed": "Diese E-Mail wurde nicht gesendet. Eine frühere E-Mail an diese Adresse ist fehlgeschlagen oder wurde als Spam gemeldet, deshalb ist die Adresse gesperrt.",
+        "bounced": "Diese E-Mail ist nicht angekommen. Der Mailserver des Empfängers hat sie abgelehnt. Prüfe die Adresse.",
+        "complained": "Der Empfänger hat diese E-Mail als Spam gemeldet."
       },
       "Reply": {
         "open": "Antworten",

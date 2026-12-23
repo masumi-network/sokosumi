@@ -1,12 +1,12 @@
 # Write a new email from a Mailbox: plan
 
-Item 957. Status: **first version built, off until the live check** (tickets 01 and 02). Ticket 03 is the next PR. Extends the [Mailboxes spec](./spec.md) and [ADR 0098](../../adr/0098-mailboxes-are-resend-inboxes-with-a-core-roster.md). Resend facts come from its public docs, read 2026-12-23, and its SDK types; the API was not called.
+Item 957. Status: **built, off until the live check** (tickets 01 to 03; ticket 04 is next). Extends the [Mailboxes spec](./spec.md) and [ADR 0098](../../adr/0098-mailboxes-are-resend-inboxes-with-a-core-roster.md). Resend facts come from its public docs, read 2026-12-23, and its SDK types; the API was not called.
 
 ## Owner decision (2026-12-23)
 
 "Just make it a simple compose, we can email everybody we want." So there is no recipient restriction, no consent or approval step, and no notice about consent on the page. The other recommendations stand: same Resend account and address, everyone who can reply may write, the caps below, one recipient, plain text, no Cc, Bcc, saved drafts or attachments, and a normal page.
 
-**Known risk, accepted.** Resend's [Acceptable Use Policy](https://resend.com/legal/acceptable-use) does not allow cold email, and its [FAQ](https://resend.com/docs/knowledge-base/does-resend-approve-use-cases) grants no exceptions. The account must stay under a **4% bounce rate** and a **0.08% complaint rate**, and above either Resend may shut it down. Cuso, notifications, billing mail and newsletters use the same account. An address that bounces or complains is blocked for the whole account, so that person also stops getting our notifications. What limits this: the caps, the off switch and, from ticket 03, the automatic pause.
+**Known risk, accepted.** Resend's [Acceptable Use Policy](https://resend.com/legal/acceptable-use) does not allow cold email, and its [FAQ](https://resend.com/docs/knowledge-base/does-resend-approve-use-cases) grants no exceptions. The account must stay under a **4% bounce rate** and a **0.08% complaint rate**, and above either Resend may shut it down. Cuso, notifications, billing mail and newsletters use the same account. An address that bounces or complains is blocked for the whole account, so that person also stops getting our notifications. What limits this: the caps, the off switch and the automatic pause.
 
 ## Problem and solution
 
@@ -16,14 +16,14 @@ Someone who may reply from a Mailbox gets a **New email** button. They enter one
 
 ## Smallest first version, and later
 
-|               | First version                                                    | Later, in this order                                             |
-| ------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Recipients    | One `To` address                                                 | Several `To`, `Cc`, `Bcc`, **together with reply-all**           |
-| Text          | Plain text, subject required                                     | Formatting, signature                                            |
-| Drafts        | Text stays on the open page only; a warning before leaving       | Drafts saved in Resend, shared by the Mailbox                    |
-| Attachments   | None                                                             | Up to 5 files, 10 MiB each, after the malware question (spec Q6) |
-| After sending | Sent list, "Sent by"; bounce and complaint notice with ticket 03 | Follow-up on an unanswered email, undo send, scheduled send      |
-| Safety        | Caps and off switch; automatic pause with ticket 03              | Per-Mailbox switch or a separate access level                    |
+|               | First version                                                   | Later, in this order                                             |
+| ------------- | --------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Recipients    | One `To` address                                                | Several `To`, `Cc`, `Bcc`, **together with reply-all**           |
+| Text          | Plain text, subject required                                    | Formatting, signature                                            |
+| Drafts        | Text stays on the open page only; a warning before leaving      | Drafts saved in Resend, shared by the Mailbox                    |
+| Attachments   | None                                                            | Up to 5 files, 10 MiB each, after the malware question (spec Q6) |
+| After sending | Sent list, "Sent by"; bounce and complaint notice in the thread | Follow-up on an unanswered email, undo send, scheduled send      |
+| Safety        | Caps, off switch and automatic pause                            | Per-Mailbox switch or a separate access level                    |
 
 Not planned: address book or autocomplete (Core stores no outside address), bulk send, templates, tracking opens or clicks, bot, CLI or MCP sending, the Apple app.
 
@@ -66,7 +66,9 @@ Gmail's order is kept: Compose, To, Subject, message, Send. What differs is the 
 
 Hours and days are fixed clock windows (UTC), so up to twice an hourly cap can go out around a full hour. A retry of the same email counts once per window, and the caps are checked again right before the send. Reply caps stay separate, so a full compose cap never blocks answering a customer. When several recipients arrive later, each recipient counts, as in Resend's own quota.
 
-**Bounces and complaints (ticket 03).** The thread and the Sent list say in plain words that the email did not arrive, or that the recipient marked it as spam. New emails from a Mailbox **pause automatically** after 1 complaint or 3 permanent bounces within 7 days. The pause ends by itself as those events age out; replies keep working.
+**Bounces and complaints.** The thread says in plain words that the email did not arrive, or that the recipient marked it as spam. The Sent list cannot: Resend's thread list names no email ids and its delivery events name no thread. New emails from a Mailbox **pause automatically** after 1 complaint or 3 permanent bounces within 7 days. Replies that bounce or are reported count too. A temporary bounce, such as a full inbox, and an address Resend already blocks show in the thread but do not count. The pause ends by itself as those events age out; replies keep working. While it lasts, the Mailbox page shows the reason and the end instead of **New email**, and a text someone is writing stays on its page.
+
+**Dead domains.** A domain without a mail server and without an address, or one that says it takes no mail, is refused before anything is sent. If DNS fails, the email goes on.
 
 **Replies to a composed email.** Resend sets the threading headers and groups the answer into the same thread. The existing webhook records it, and unread state works unchanged. A person who starts a fresh email instead of answering gets a new thread. In the first version an unanswered email cannot be followed up from its thread, since the reply form only answers received mail; people write a new email. Out-of-office answers are allowed, because the sender wants to know. They show in the thread without marking it unread.
 
@@ -91,9 +93,9 @@ Cuso already starts threads with the same draft-then-send pair (`startInboxThrea
 **Data.** Core still stores no subject, text or outside address.
 
 - _Sending needs no migration._ It reuses the `mailbox_email` draft states. `resendThreadId` is required and unknown at send time, so compose rows hold the marker `draft:new`. No real Resend id contains a colon, so no thread route can reach it. "Sent by" is matched by email id and keeps working.
-- _Bounces need one small migration_ (ticket 03, needs the owner's approval) on `mailbox_email`: nullable `deliveryProblem` (`bounced`, `complained`, `suppressed`, `failed`, with a check) and nullable `deliveryProblemAt`. No backfill. The pause is a count over these columns, so it needs no state of its own.
+- _Bounces need one small migration_ (`20261223115050_mailbox_delivery_problem`) on `mailbox_email`: nullable `deliveryProblem` (`bounced`, `complained`, `suppressed`, `failed`, with a check), nullable `deliveryProblemAt` and a partial index over both. No backfill. The pause is a count over these columns, so it needs no state of its own.
 
-**Webhook (ticket 03).** The existing inbound webhook also accepts `email.bounced`, `email.complained`, `email.suppressed` and `email.failed`. Someone must add these events to it in Resend's dashboard. They arrive for the whole account, so Core finds the Mailbox by the `from` address, then the row by email id, and drops the rest. An event can arrive before Core saved the email id. Only for a Mailbox address and an event under two minutes old, Core answers 503 so Resend retries (after 5 seconds, then 5 minutes). It never does so for longer, because repeated failures would disable the webhook Cuso needs (T15).
+**Webhook.** The existing inbound webhook also accepts `email.bounced`, `email.complained`, `email.suppressed` and `email.failed`. Someone must add these events to it in Resend's dashboard; until then nothing pauses. They arrive for the whole account, so Core finds the Mailbox by the `from` address, then the row by email id, and drops the rest. An email keeps its gravest problem, so repeated and late events change nothing. An event can arrive before Core saved the email id. Only for a Mailbox address and an event under two minutes old, Core answers 503 so Resend retries (after 5 seconds, then 5 minutes). It never does so for longer, because repeated failures would disable the webhook Cuso needs (T15).
 
 **API.** `POST /v1/mailboxes/{id}/emails` with `{ to: [one address], subject, text, draftId, unresolvedReplyId? }`, and `GET /v1/mailboxes/{id}/threads?folder=sent`. `to` is a list so that later versions only raise its limit. Both are `no-store` and off the CLI and MCP. A send waits on Resend, so it will not meet the 300 ms target; replies do not either.
 
@@ -101,7 +103,7 @@ Cuso already starts threads with the same draft-then-send pair (`startInboxThrea
 
 | #   | Threat                                                                  | Guard                                                                                            |
 | --- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| T17 | Outreach or a hijacked account gets the shared Resend account suspended | Caps, off switch, sender recorded; automatic pause with ticket 03. Accepted by the owner         |
+| T17 | Outreach or a hijacked account gets the shared Resend account suspended | Caps, off switch, sender recorded; automatic pause. Accepted by the owner                        |
 | T18 | Mail loops with Cuso or between Mailboxes                               | A Mailbox never answers by itself, and a person sends every email                                |
 | T19 | Injected headers or hidden recipients                                   | One strictly parsed address; no line breaks in the subject; no custom headers                    |
 | T20 | The same email goes out twice                                           | One Resend draft per email, its id saved before the send                                         |
@@ -110,7 +112,7 @@ Cuso already starts threads with the same draft-then-send pair (`startInboxThrea
 
 ### Tests
 
-Test behavior at the seams that exist: the Core route with the fake Resend SDK, the service against Postgres, the webhook route, and the Web page with its action. The reply tests are the model. Cover: refused recipients, each cap, access lost during the send, an unclear send that did or did not go out, a retry after 24 hours, a parallel send, and with ticket 03 events that arrive early, twice or for foreign mail, the pause starting and ending, and no content in logs.
+Test behavior at the seams that exist: the Core route with the fake Resend SDK, the service against Postgres, the webhook route, and the Web page with its action. The reply tests are the model. Cover: refused recipients, each cap, access lost during the send, an unclear send that did or did not go out, a retry after 24 hours, a parallel send, events that arrive early, twice or for foreign mail, the pause starting and ending, and no content in logs.
 
 ## Tickets
 
@@ -138,17 +140,17 @@ Test behavior at the seams that exist: the Core route with the fake Resend SDK, 
 ### 03: Show failed delivery and pause risky Mailboxes
 
 **Builds:** the team sees when an email bounced, was blocked or was reported as spam, and the Mailbox pauses new emails after too many.
-**Blocked by:** 01 merged, and the owner's approval of the migration.
+**Status:** built. The Sent list does not mark a failed email (see Rules).
 
-- [ ] Migration with lock timeout, plus the network deploy and baseline, SQL parity and cache-inventory tests
-- [ ] Events are matched to the right Mailbox email; other mail is ignored; Cuso's path is unchanged
-- [ ] The pause starts and ends as described, says why on the page, and never blocks replies
-- [ ] A domain that cannot receive mail (no MX or address record) is refused before sending; a DNS failure does not block
+- [x] Migration with lock timeout, plus the network deploy and baseline, SQL parity and cache-inventory tests
+- [x] Events are matched to the right Mailbox email; other mail is ignored; Cuso's path is unchanged
+- [x] The pause starts and ends as described, says why on the page, and never blocks replies
+- [x] A domain that cannot receive mail (no MX or address record) is refused before sending; a DNS failure does not block
 
 ### 04: Check with real Resend, then switch on
 
 **Builds:** a recorded check from a sandbox inbox, then compose is on in production.
-**Blocked by:** 01 and 02; the last check below needs 03. Needs the owner's permission to call Resend, and someone to add the four webhook events.
+**Blocked by:** nothing in the code. Needs the owner's permission to call Resend, and someone to add the four webhook events.
 
 - [ ] The id Send Draft returns is the id the thread lists
 - [ ] An answer from Gmail and from Outlook lands in the same thread and moves it from Sent to Inbox

@@ -19,7 +19,7 @@ const route = createRoute({
   path: "/{id}/emails",
   tags: ["Mailboxes"],
   description:
-    "Write a new plain-text email to one address, from the Mailbox's address. Repeating a draftId sends once; with another text, subject or recipient it is 409. While an earlier new email of the caller is unconfirmed, another one is 409 with its unresolvedReplyId; send that back to go on. 422 with kind mailbox_recipient_invalid when the address takes no email. Only for people who reply from the Mailbox; readers get 403. 404 while MAILBOX_COMPOSE_ENABLED is off. 429 with Retry-After while another email of the caller is being sent, over the hourly and daily caps, or when Resend is busy. After a 503 the email may be out: repeat the same request.",
+    "Write a new plain-text email to one address, from the Mailbox's address. Repeating a draftId sends once; with another text, subject or recipient it is 409. While an earlier new email of the caller is unconfirmed, another one is 409 with its unresolvedReplyId; send that back to go on. 422 with kind mailbox_recipient_invalid when the address or its domain takes no email. 409 with kind mailbox_compose_paused while spam reports or failed addresses pause new emails. Only for people who reply from the Mailbox; readers get 403. 404 while MAILBOX_COMPOSE_ENABLED is off. 429 with Retry-After while another email of the caller is being sent, over the hourly and daily caps, or when Resend is busy. After a 503 the email may be out: repeat the same request.",
   request: {
     params: mailboxIdParamsSchema,
     body: {
@@ -33,7 +33,8 @@ const route = createRoute({
     403: jsonErrorResponse("Forbidden"),
     404: jsonErrorResponse("Not Found"),
     409: {
-      description: "The draft changed, or an earlier email is unconfirmed",
+      description:
+        "The draft changed, an earlier email is unconfirmed, or new emails are paused",
       content: { "application/json": { schema: mailboxReplyConflictSchema } },
     },
     422: jsonErrorResponse("Unprocessable Entity"),

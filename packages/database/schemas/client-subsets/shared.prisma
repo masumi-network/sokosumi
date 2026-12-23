@@ -1959,6 +1959,11 @@ model MailboxEmail {
   guard          String?
   sentByUserId   String?
   receivedAt     DateTime
+  /// Why an email we sent failed: `failed`, `suppressed`, `bounced` or
+  /// `complained` (SQL CHECK `mailbox_email_delivery_problem_check`), from
+  /// Resend's events. Null: none known. Set together with its time.
+  deliveryProblem   String?
+  deliveryProblemAt DateTime?
 
   mailbox Mailbox @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
   sentBy  User?   @relation("MailboxEmailSentBy", fields: [sentByUserId], references: [id], onDelete: SetNull)
@@ -1967,6 +1972,7 @@ model MailboxEmail {
   @@index([mailboxId, resendThreadId])
   @@index([mailboxId, resendThreadId, receivedAt], map: "mailbox_email_unread_idx", where: { direction: "inbound", guard: null })
   @@index([sentByUserId])
+  @@index([mailboxId, deliveryProblemAt], map: "mailbox_email_delivery_problem_idx", where: { deliveryProblem: { not: null } })
   @@map("mailbox_email")
 }
 

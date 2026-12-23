@@ -57,13 +57,23 @@ vi.mock("./[id]/threads/[threadId]/mark-thread-read.client", () => ({
   MarkThreadRead: ({ through }: { through: string }) => <p>read {through}</p>,
 }));
 vi.mock("./[id]/new/mailbox-compose.client", () => ({
-  MailboxCompose: ({ from }: { from: string }) => <p>compose {from}</p>,
+  MailboxCompose: ({ from, isPaused }: { from: string; isPaused: boolean }) => (
+    <p>
+      compose{isPaused ? " paused" : null} {from}
+    </p>
+  ),
 }));
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
 vi.mock("next/server", () => ({ connection: async () => {} }));
 vi.mock("next-intl/server", () => ({
   getTranslations: async () => (key: string) => key,
   getFormatter: async () => ({ dateTime: () => "when" }),
+}));
+// An async Server Component, which this renderer cannot draw.
+vi.mock("./[id]/compose-pause", () => ({
+  ComposePause: ({ pause }: { pause: { reason: string } }) => (
+    <p>paused: {pause.reason}</p>
+  ),
 }));
 vi.mock("@/lib/services/mailbox.service", () => ({ mailboxService: service }));
 
@@ -180,6 +190,29 @@ describe("Mailbox pages", () => {
     );
     render(await NewMailboxEmailPage(newProps));
     expect(screen.getByText("compose Team <team@cmo.xyz>")).toBeInTheDocument();
+  });
+
+  it("says why new emails are paused and keeps Sent and a started text", async () => {
+    service.threads.mockResolvedValue({ threads: [], nextCursor: null });
+    service.list.mockResolvedValue({
+      mailboxes: [
+        {
+          ...MAILBOX,
+          canCompose: true,
+          composePause: { reason: "bounced", until: new Date() },
+        },
+      ],
+    });
+    const { unmount } = render(await MailboxPage(mailboxProps()));
+    expect(screen.getByText("paused: bounced")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "newEmail" })).toBeNull();
+    expect(screen.getByRole("link", { name: "sent" })).toBeInTheDocument();
+    unmount();
+    render(
+      await NewMailboxEmailPage({ params: Promise.resolve({ id: "mb-1" }) }),
+    );
+    expect(screen.getByText("paused: bounced")).toBeInTheDocument();
+    expect(screen.getByText(/^compose paused/)).toBeInTheDocument();
   });
 
   it("links managers, and only them, to each Mailbox's members", async () => {
@@ -510,7 +543,13 @@ describe("Mailbox pages", () => {
       emails: [
         { ...email, id: "e1" },
         { ...email, id: "e2", guard: "auto_reply" },
-        { ...email, id: "e3", direction: "outbound", sentByName: "Bea" },
+        {
+          ...email,
+          id: "e3",
+          direction: "outbound",
+          sentByName: "Bea",
+          deliveryProblem: "bounced",
+        },
       ],
       unlisted: [
         {
@@ -533,6 +572,8 @@ describe("Mailbox pages", () => {
     expect(screen.getByText("replyUnlisted")).toBeInTheDocument();
     expect(screen.getByText("replyUnconfirmed")).toBeInTheDocument();
     expect(screen.getAllByText("sentBy")).toHaveLength(1);
+    expect(screen.getAllByText(/^DeliveryProblem\./)).toHaveLength(1);
+    expect(screen.getByText("DeliveryProblem.bounced")).toBeInTheDocument();
     reader.unmount();
 
     service.list.mockResolvedValue({
