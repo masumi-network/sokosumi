@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { getTranslations } from "next-intl/server";
 
 import { mailboxService } from "@/lib/services/mailbox.service";
+import { ComposePause } from "../compose-pause";
 import { MailboxCompose } from "./mailbox-compose.client";
 
 // Wait for the gate and the roster before rendering (ADR 0098).
@@ -35,6 +36,11 @@ export default async function NewMailboxEmailPage({
   return (
     <>
       <h1 className="text-2xl font-light tracking-tight">{t("newEmail")}</h1>
+      {mailbox.composePause ? (
+        <ComposePause pause={mailbox.composePause} />
+      ) : null}
+      {/* It stays while paused, and can send: this page may be older than the
+          pause's start or end, so only Core refuses. */}
       <MailboxCompose
         mailboxId={id}
         from={`${mailbox.displayName} <${mailbox.address}>`}

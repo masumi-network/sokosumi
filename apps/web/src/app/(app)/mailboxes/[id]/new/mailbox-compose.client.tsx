@@ -38,6 +38,7 @@ type Notice =
   | "recipientInvalid"
   | "draftChanged"
   | "unresolved"
+  | "paused"
   | "busy"
   | "gone"
   | "invalid"
@@ -50,6 +51,8 @@ function noticeFor(error: { kind?: string; status?: number }): Notice {
     return "draftChanged";
   if (error.kind === CORE_API_ERROR_KINDS.MAILBOX_REPLY_UNRESOLVED)
     return "unresolved";
+  if (error.kind === CORE_API_ERROR_KINDS.MAILBOX_COMPOSE_PAUSED)
+    return "paused";
   if (error.status === 429) return "busy";
   if (error.status === 403 || error.status === 404) return "gone";
   if (error.status === 422) return "invalid";
@@ -121,6 +124,8 @@ export function MailboxCompose({
         setUnresolvedReplyId(result?.error.unresolvedReplyId);
       }
       setNotice(reason);
+      // The page then says why and until when; the text stays.
+      if (reason === "paused") router.refresh();
     });
   }
 

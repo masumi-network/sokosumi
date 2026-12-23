@@ -36,6 +36,15 @@ vi.mock("@/lib/image-studio/short-video-harness-renderer", async (orig) => {
   };
 });
 
+// The real one downloads ffmpeg on Linux. The footage here is not a video, so
+// it could not be read either way.
+vi.mock("@/lib/ffmpeg", async (orig) => ({
+  ...(await orig<typeof import("@/lib/ffmpeg")>()),
+  readFfmpegLog: vi.fn(async () => {
+    throw new Error("Not a video");
+  }),
+}));
+
 vi.mock("ai", async (orig) => {
   const actual = await orig<typeof import("ai")>();
   class MockToolLoopAgent {
