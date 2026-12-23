@@ -39,10 +39,10 @@ export default async function NewMailboxEmailPage({
       {mailbox.composePause ? (
         <ComposePause pause={mailbox.composePause} />
       ) : null}
-      {/* It stays while paused: a pause can begin while someone writes. */}
+      {/* It stays while paused, and can send: this page may be older than the
+          pause's start or end, so only Core refuses. */}
       <MailboxCompose
         mailboxId={id}
-        isPaused={Boolean(mailbox.composePause)}
         from={`${mailbox.displayName} <${mailbox.address}>`}
       />
     </>

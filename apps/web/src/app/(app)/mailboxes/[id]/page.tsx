@@ -104,11 +104,10 @@ export default async function MailboxPage({
               </Link>
             ))}
           </nav>
-          {mailbox.composePause ? null : (
-            <Button asChild variant="primary">
-              <Link href={`/mailboxes/${id}/new`}>{t("newEmail")}</Link>
-            </Button>
-          )}
+          {/* Also while paused: a page kept open would hide it for too long. */}
+          <Button asChild variant="primary">
+            <Link href={`/mailboxes/${id}/new`}>{t("newEmail")}</Link>
+          </Button>
         </div>
       ) : null}
       {mailbox.composePause ? (

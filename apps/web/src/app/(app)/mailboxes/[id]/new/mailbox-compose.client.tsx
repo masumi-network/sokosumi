@@ -67,12 +67,9 @@ function noticeFor(error: { kind?: string; status?: number }): Notice {
 export function MailboxCompose({
   mailboxId,
   from,
-  isPaused,
 }: {
   mailboxId: string;
   from: string;
-  /** The Mailbox sends no new email now; the page says why. */
-  isPaused: boolean;
 }) {
   const t = useTranslations("App.Mailboxes.Compose");
   const router = useRouter();
@@ -101,7 +98,7 @@ export function MailboxCompose({
   }
 
   function handleSend() {
-    if (isPending || isPaused || !isComplete) return;
+    if (isPending || !isComplete) return;
     startTransition(async () => {
       setNotice(null);
       const result = await sendMailboxEmailAction({
@@ -127,6 +124,8 @@ export function MailboxCompose({
         setUnresolvedReplyId(result?.error.unresolvedReplyId);
       }
       setNotice(reason);
+      // The page then says why and until when; the text stays.
+      if (reason === "paused") router.refresh();
     });
   }
 
@@ -205,7 +204,7 @@ export function MailboxCompose({
               next === "sendAnyway" ? undefined : "Meta+Enter Control+Enter"
             }
             loading={isPending}
-            disabled={isPaused || !isComplete}
+            disabled={!isComplete}
           >
             {t(next)}
           </Button>

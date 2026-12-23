@@ -64,11 +64,7 @@ vi.mock("./[id]/threads/[threadId]/mark-thread-read.client", () => ({
   MarkThreadRead: ({ through }: { through: string }) => <p>read {through}</p>,
 }));
 vi.mock("./[id]/new/mailbox-compose.client", () => ({
-  MailboxCompose: ({ from, isPaused }: { from: string; isPaused: boolean }) => (
-    <p>
-      compose{isPaused ? " paused" : null} {from}
-    </p>
-  ),
+  MailboxCompose: ({ from }: { from: string }) => <p>compose {from}</p>,
 }));
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
 vi.mock("next/server", () => ({ connection: async () => {} }));
@@ -205,7 +201,7 @@ describe("Mailbox pages", () => {
     expect(screen.getByText("compose Team <team@cmo.xyz>")).toBeInTheDocument();
   });
 
-  it("says why new emails are paused and keeps Sent and a started text", async () => {
+  it("says why new emails are paused and still opens the form", async () => {
     service.threads.mockResolvedValue({ threads: [], nextCursor: null });
     service.list.mockResolvedValue({
       mailboxes: [
@@ -218,14 +214,14 @@ describe("Mailbox pages", () => {
     });
     const { unmount } = render(await MailboxPage(mailboxProps()));
     expect(screen.getByText("paused: bounced")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "newEmail" })).toBeNull();
+    expect(screen.getByRole("link", { name: "newEmail" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "sent" })).toBeInTheDocument();
     unmount();
     render(
       await NewMailboxEmailPage({ params: Promise.resolve({ id: "mb-1" }) }),
     );
     expect(screen.getByText("paused: bounced")).toBeInTheDocument();
-    expect(screen.getByText(/^compose paused/)).toBeInTheDocument();
+    expect(screen.getByText(/^compose /)).toBeInTheDocument();
   });
 
   it("links managers, and only them, to each Mailbox's members", async () => {
