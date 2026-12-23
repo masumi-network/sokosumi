@@ -132,6 +132,7 @@ const replySchema = emailSchema.extend({
   text: z.string().trim().min(1).max(50_000),
   draftId: z.uuid(),
   unresolvedReplyId: z.uuid().optional(),
+  shownIds: z.array(resendId).max(1_000).optional(),
 });
 const newEmailSchema = replySchema
   .pick({ mailboxId: true, text: true, draftId: true, unresolvedReplyId: true })
@@ -142,6 +143,7 @@ const newEmailSchema = replySchema
 const conflictDetails = z.object({
   recipients: z.array(z.string()).optional(),
   unresolvedReplyId: z.string().optional(),
+  answerIds: z.array(z.string()).optional(),
 });
 
 const threadReadSchema = emailSchema
@@ -224,7 +226,7 @@ function sendFailure(error: unknown) {
   );
 }
 
-/** Sends one reply. A conflict names the new recipients or the unconfirmed earlier reply. */
+/** Sends one reply. A conflict names the new recipients, the unconfirmed earlier reply or the answers of others. */
 export const sendMailboxReplyAction = withSession<
   SendMailboxReplyRequest,
   ActionResultDto<

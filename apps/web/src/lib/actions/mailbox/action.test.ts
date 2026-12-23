@@ -233,6 +233,28 @@ describe("Mailbox reply actions", () => {
     });
   });
 
+  it("hands on the answers of others, and what was shown to Core", async () => {
+    const answerIds = ["0193a5b0-0000-7000-8000-0000000000f1"];
+    service.reply.mockRejectedValueOnce(
+      new CoreApiRequestError("answered", {
+        status: 409,
+        kind: "mailbox_thread_answered",
+        details: { answerIds },
+      }),
+    );
+    await expect(
+      sendMailboxReplyAction({ ...reply, shownIds: ["e-1"] }),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: { kind: "mailbox_thread_answered", answerIds },
+    });
+    expect(service.reply.mock.calls[0]?.[2]).toMatchObject({
+      shownIds: ["e-1"],
+    });
+    // The thread shows the other answer.
+    expect(revalidatePath).toHaveBeenCalledWith("/mailboxes", "layout");
+  });
+
   it("refuses an id that is not one path segment before calling Core", async () => {
     const bad = { emailId: "../x" };
     expect((await sendMailboxReplyAction({ ...reply, ...bad })).ok).toBe(false);

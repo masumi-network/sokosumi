@@ -19,13 +19,13 @@ const copy = en.App.Mailboxes.Reply;
 
 const BOX = "team@cmo.xyz";
 
-function tree(emailId = "e1", listedEmailIds = ["e1"], addressed = [BOX]) {
+function tree(emailId = "e1", listedIds = ["e1"], addressed = [BOX]) {
   return (
     <NextIntlClientProvider locale="en" messages={en}>
       <MailboxReply
         email={{ mailboxId: "mb", threadId: "th", emailId, addressed }}
         mailboxAddress={BOX}
-        listedEmailIds={listedEmailIds}
+        listedIds={listedIds}
       />
     </NextIntlClientProvider>
   );
@@ -66,6 +66,7 @@ describe("MailboxReply", () => {
       expectedRecipients: [ANN],
       text: "Hi",
       draftId: expect.any(String),
+      shownIds: ["e1"],
     });
     expect(screen.queryByLabelText(copy.label)).toBeNull();
   });
@@ -161,6 +162,58 @@ describe("MailboxReply", () => {
       unresolvedReplyId: "earlier",
     });
     expect(new Set(drafts()).size).toBe(2);
+  });
+
+  it("warns once about an answer that came after the form opened", async () => {
+    const user = await open();
+    await user.type(await screen.findByLabelText(copy.label), "Hi");
+    // The page refreshed on focus meanwhile and lists the other answer.
+    user.rerender(tree("e1", ["e1", "other"]));
+    mocks.send.mockResolvedValueOnce({
+      ok: false,
+      error: {
+        code: "BAD_INPUT",
+        kind: "mailbox_thread_answered",
+        status: 409,
+        answerIds: ["answer-row"],
+      },
+    });
+    await user.click(sendButton());
+    expect(await screen.findByRole("alert")).toHaveTextContent(copy.answered);
+    expect(mocks.send.mock.calls[0]?.[0].shownIds).toEqual(["e1"]);
+    const field = screen.getByLabelText(copy.label);
+    expect(field).toHaveValue("Hi");
+    await user.type(field, " Ann");
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    expect(mocks.send).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole("button", { name: copy.sendAnyway }));
+    expect(mocks.send.mock.calls[1]?.[0]).toMatchObject({
+      text: "Hi Ann",
+      shownIds: ["e1", "answer-row"],
+    });
+    expect(new Set(drafts()).size).toBe(1);
+  });
+
+  it("keeps the text of a reply that may be out locked past that warning", async () => {
+    const user = await open();
+    await user.type(await screen.findByLabelText(copy.label), "Hi");
+    mocks.send
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({
+        ok: false,
+        error: {
+          code: "BAD_INPUT",
+          kind: "mailbox_thread_answered",
+          status: 409,
+          answerIds: ["answer-row"],
+        },
+      });
+    await user.click(sendButton());
+    await user.click(
+      await screen.findByRole("button", { name: copy.sendAgain }),
+    );
+    await screen.findByRole("button", { name: copy.sendAnyway });
+    expect(screen.getByLabelText(copy.label)).toHaveAttribute("readonly");
   });
 
   it("says so when the email takes no reply any more, and keeps the text", async () => {

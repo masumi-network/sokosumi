@@ -308,6 +308,12 @@ describe("reply from a Mailbox", () => {
     expect(JSON.stringify(coreLogEvents())).not.toContain("canary");
   });
 
+  it("takes the ids of what the sender was shown", async () => {
+    const shownIds = ["email-1", crypto.randomUUID()];
+    expect((await reply({ shownIds })).status).toBe(201);
+    expect((await reply({ shownIds: ["../x"] })).status).toBe(422);
+  });
+
   it("drops the thread's cached copies once the reply is out", async () => {
     mocks.redis.set(`mailbox-threads:${MAILBOX_ID}`, "{}");
     mocks.redis.set(`mailbox-thread:v3:${MAILBOX_ID}:thread-1`, "{}");

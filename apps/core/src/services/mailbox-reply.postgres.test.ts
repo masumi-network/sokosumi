@@ -159,7 +159,11 @@ async function replyFixture() {
       text: "Hi",
       draftId: randomUUID(),
     });
-  const send = (draftId: string = randomUUID(), seen: string = ANN) =>
+  const send = (
+    draftId: string = randomUUID(),
+    seen: string = ANN,
+    shownIds?: string[],
+  ) =>
     sendMailboxReply({
       ...from,
       threadId: "thread-1",
@@ -167,6 +171,7 @@ async function replyFixture() {
       expectedRecipients: [seen],
       text: "Hi",
       draftId,
+      shownIds,
     });
   return { user, organization, mailbox, send, compose };
 }
@@ -484,6 +489,123 @@ describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
     expect(await rowsOf(mailbox.id, "sent-1")).toMatchObject([
       { sentByUserId: user.id },
     ]);
+  });
+
+  describe("when someone else answered the thread", () => {
+    const ASKED_AT = Date.now() - 600_000;
+    const answered = (ids: unknown = [expect.any(String)]) => ({
+      status: 409,
+      cause: {
+        kind: "mailbox_thread_answered",
+        extensions: { answerIds: ids },
+      },
+    });
+
+    /** The Mailbox, a teammate, and the email everyone answers. */
+    async function askedFixture() {
+      const fixture = await replyFixture();
+      const teammate = await prisma.user.create({
+        data: {
+          name: "Bea",
+          email: `bea-${randomUUID()}@listed.test`,
+          emailVerified: true,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      });
+      onTestFinished(async () => {
+        await prisma.user.deleteMany({ where: { id: teammate.id } });
+      });
+      const add = (
+        resendEmailId: string,
+        sentByUserId: string | null,
+        row: Partial<Prisma.MailboxEmailUncheckedCreateInput> = {},
+      ) =>
+        prisma.mailboxEmail.create({
+          data: {
+            mailboxId: fixture.mailbox.id,
+            resendEmailId,
+            resendThreadId: "thread-1",
+            direction: "outbound",
+            senderCheck: "unchecked",
+            sentByUserId,
+            receivedAt: new Date(),
+            ...row,
+          },
+        });
+      await add("email-1", null, {
+        direction: "inbound",
+        receivedAt: new Date(ASKED_AT),
+      });
+      return { ...fixture, teammate, add };
+    }
+
+    it("stops once for an answer from Resend, and keeps no draft row", async () => {
+      const { mailbox, send } = await askedFixture();
+      await sentEvent(mailbox, "outside-1");
+      const [row] = await rowsOf(mailbox.id, "outside-1");
+      const draftId = randomUUID();
+      await expect(send(draftId, ANN, ["email-1"])).rejects.toMatchObject(
+        answered([row?.id]),
+      );
+      expect(mocks.replyFromMailbox).not.toHaveBeenCalled();
+      expect(
+        await prisma.mailboxEmail.count({ where: { mailboxId: mailbox.id } }),
+      ).toBe(2);
+      expect(await send(draftId, ANN, ["email-1", row?.id ?? ""])).toEqual({
+        emailId: "sent-1",
+      });
+    });
+
+    it.each([
+      ["sent", "bea-1"],
+      ["still on its way", "draft:pending:hash"],
+    ])("stops for a teammate's reply that is %s", async (_case, emailId) => {
+      const { teammate, add, send } = await askedFixture();
+      const { id } = await add(emailId, teammate.id);
+      await expect(send(randomUUID(), ANN, ["email-1"])).rejects.toMatchObject(
+        answered([id]),
+      );
+      expect(mocks.replyFromMailbox).not.toHaveBeenCalled();
+    });
+
+    it("goes on past answers that were shown, are older or are the person's own", async () => {
+      const { user, teammate, add, send } = await askedFixture();
+      await add("shown-1", null);
+      await add("own-1", user.id);
+      await add("older-1", null, { receivedAt: new Date(ASKED_AT - 1_000) });
+      await add("elsewhere-1", null, { resendThreadId: "thread-2" });
+      await add("draft:sent:hash:shown-1", teammate.id);
+      expect(await send(randomUUID(), ANN, ["email-1", "shown-1"])).toEqual({
+        emailId: "sent-1",
+      });
+    });
+
+    it("sends as before for a page that names nothing it showed", async () => {
+      const { add, send } = await askedFixture();
+      await add("outside-1", null);
+      expect(await send()).toEqual({ emailId: "sent-1" });
+    });
+
+    it("repeats an unconfirmed reply past its own nameless email, not past a teammate's", async () => {
+      expectCoreLog("warn", "A Mailbox reply was not confirmed");
+      const { mailbox, teammate, add, send } = await askedFixture();
+      const draftId = randomUUID();
+      mocks.slot.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+      mocks.replyFromMailbox.mockRejectedValueOnce(new Error("timed out"));
+      await expect(send(draftId, ANN, ["email-1"])).rejects.toMatchObject({
+        status: 503,
+      });
+      // It was out after all, and Resend's event names nobody.
+      await sentEvent(mailbox, "sent-1");
+      const { id } = await add("bea-1", teammate.id);
+      await expect(send(draftId, ANN, ["email-1"])).rejects.toMatchObject(
+        answered([id]),
+      );
+      expect(await send(draftId, ANN, ["email-1", id])).toEqual({
+        emailId: "sent-1",
+      });
+    });
   });
 
   it("brings no row back when a close purged the Mailbox after the rollback", async () => {

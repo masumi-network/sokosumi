@@ -44,14 +44,15 @@ interface AnsweredEmail {
 interface MailboxReplyProps {
   email: AnsweredEmail;
   mailboxAddress: string;
-  /** The emails the thread shows, to know when it lists a sent reply. */
-  listedEmailIds: string[];
+  /** The emails and unlisted replies the thread shows. */
+  listedIds: string[];
 }
 
 type Notice =
   | "recipientsChanged"
   | "draftChanged"
   | "unresolved"
+  | "answered"
   | "busy"
   | "gone"
   | "none"
@@ -67,6 +68,8 @@ function noticeFor(error: { kind?: string; status?: number }): Notice {
     return "draftChanged";
   if (error.kind === CORE_API_ERROR_KINDS.MAILBOX_REPLY_UNRESOLVED)
     return "unresolved";
+  if (error.kind === CORE_API_ERROR_KINDS.MAILBOX_THREAD_ANSWERED)
+    return "answered";
   if (error.kind === CORE_API_ERROR_KINDS.MAILBOX_EMAIL_TAKES_NO_REPLY)
     return "takesNoReply";
   if (error.status === 429) return "busy";
@@ -92,12 +95,19 @@ interface Draft {
   /** One id per draft: Core sends a repeated one once. */
   id: string;
   /**
-   * What the button does next. `sendAgain`: it may be out, so only the same
-   * text goes again. `sendAnyway`: past `unresolvedReplyId`, an earlier reply
-   * that may be out. `null`: the email takes no reply any more.
+   * What the button does next. `sendAgain`: it may be out. `sendAnyway`: past
+   * `unresolvedReplyId`, an earlier reply that may be out, or past the answer
+   * of someone else. `null`: the email takes no reply any more.
    */
   next: "send" | "sendAgain" | "sendAnyway" | null;
+  /** It may be out, so only the same text goes again. */
+  isTextLocked?: boolean;
   unresolvedReplyId?: string;
+  /**
+   * What the thread showed when the form opened, and the answers warned about
+   * since. Not what a refresh adds meanwhile: nobody may have looked.
+   */
+  shownIds: string[];
 }
 
 /**
@@ -108,7 +118,7 @@ interface Draft {
 export function MailboxReply({
   email,
   mailboxAddress,
-  listedEmailIds,
+  listedIds,
 }: MailboxReplyProps) {
   const t = useTranslations("App.Mailboxes.Reply");
   const id = useId();
@@ -136,6 +146,7 @@ export function MailboxReply({
         text: "",
         id: crypto.randomUUID(),
         next: "send",
+        shownIds: listedIds,
       });
     });
   }
@@ -175,6 +186,7 @@ export function MailboxReply({
         text: draft.text,
         draftId: draft.id,
         unresolvedReplyId: draft.unresolvedReplyId,
+        shownIds: draft.shownIds,
       }).catch(() => null);
       if (result?.ok) {
         toast.success(t("sent"));
@@ -187,7 +199,8 @@ export function MailboxReply({
           ...draft,
           target: { ...draft.target, recipients: result.error.recipients },
         });
-      if (next === "unconfirmed") setDraft({ ...draft, next: "sendAgain" });
+      if (next === "unconfirmed")
+        setDraft({ ...draft, next: "sendAgain", isTextLocked: true });
       if (next === "takesNoReply") setDraft({ ...draft, next: null });
       // Told to check the thread first; the next send names what it goes past.
       if (next === "unresolved")
@@ -195,7 +208,14 @@ export function MailboxReply({
           ...draft,
           id: crypto.randomUUID(),
           next: "sendAnyway",
+          isTextLocked: false,
           unresolvedReplyId: result?.error.unresolvedReplyId,
+        });
+      if (next === "answered")
+        setDraft({
+          ...draft,
+          next: "sendAnyway",
+          shownIds: [...draft.shownIds, ...(result?.error.answerIds ?? [])],
         });
       setNotice(next);
     });
@@ -209,7 +229,7 @@ export function MailboxReply({
 
   // Shown until the thread lists them itself.
   const sentReplies = sent.filter(
-    ({ emailId }) => !listedEmailIds.includes(emailId),
+    ({ emailId }) => !listedIds.includes(emailId),
   );
   return (
     <>
@@ -294,7 +314,7 @@ export function MailboxReply({
             maxLength={50_000}
             rows={6}
             value={text}
-            readOnly={next === "sendAgain" || !next}
+            readOnly={current.isTextLocked || !next}
             onChange={(event) =>
               setDraft({ ...current, text: event.target.value })
             }

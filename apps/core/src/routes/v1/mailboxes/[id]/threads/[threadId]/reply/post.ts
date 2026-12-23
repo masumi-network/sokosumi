@@ -17,7 +17,7 @@ const route = createRoute({
   path: "/{id}/threads/{threadId}/reply",
   tags: ["Mailboxes"],
   description:
-    "Answer one received email in plain text, from the Mailbox's address and in its thread. It goes only to the recipients the reply target names: 409 with the new ones when expectedRecipients differs, 422 with kind mailbox_email_takes_no_reply when the email takes no reply. Repeating a draftId sends once; with another text or recipient it is 409. While an earlier reply of the caller in the thread is unconfirmed, a new one is 409 with its unresolvedReplyId; send that back to go on. Only for people who reply from the Mailbox; readers get 403. 429 with Retry-After while another reply of the caller is being sent, over the hourly caps, or when Resend is busy. After a 503 the reply may be out: repeat the same request.",
+    "Answer one received email in plain text, from the Mailbox's address and in its thread. It goes only to the recipients the reply target names: 409 with the new ones when expectedRecipients differs, 422 with kind mailbox_email_takes_no_reply when the email takes no reply. Repeating a draftId sends once; with another text or recipient it is 409. While an earlier reply of the caller in the thread is unconfirmed, a new one is 409 with its unresolvedReplyId; send that back to go on. When someone else answered the thread since that email, in Resend or in the app, or is answering it, and shownIds does not name it, 409 with kind mailbox_thread_answered and the answerIds; add them to shownIds to go on. Only for people who reply from the Mailbox; readers get 403. 429 with Retry-After while another reply of the caller is being sent, over the hourly caps, or when Resend is busy. After a 503 the reply may be out: repeat the same request.",
   request: {
     params: mailboxThreadParamsSchema,
     body: {
@@ -31,7 +31,8 @@ const route = createRoute({
     403: jsonErrorResponse("Forbidden"),
     404: jsonErrorResponse("Not Found"),
     409: {
-      description: "The recipients or the draft changed",
+      description:
+        "The recipients or the draft changed, or an answer may already be out",
       content: { "application/json": { schema: mailboxReplyConflictSchema } },
     },
     422: jsonErrorResponse("Unprocessable Entity"),
@@ -56,6 +57,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       text: body.text,
       draftId: body.draftId,
       unresolvedReplyId: body.unresolvedReplyId,
+      shownIds: body.shownIds,
     });
     return created(c, mailboxReplySentSchema.parse(sent));
   });

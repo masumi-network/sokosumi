@@ -46,8 +46,16 @@ vi.mock("./[id]/members/mailbox-sharing.client", () => ({
   MailboxSharing: () => <p>sharing</p>,
 }));
 vi.mock("./[id]/threads/[threadId]/mailbox-reply.client", () => ({
-  MailboxReply: ({ email }: { email: { emailId: string } }) => (
-    <p data-testid="reply">{`reply ${email.emailId}`}</p>
+  MailboxReply: ({
+    email,
+    listedIds,
+  }: {
+    email: { emailId: string };
+    listedIds: string[];
+  }) => (
+    <p data-testid="reply" data-listed={listedIds?.join()}>
+      {`reply ${email.emailId}`}
+    </p>
   ),
 }));
 vi.mock("./[id]/threads/[threadId]/mailbox-email-body.client", () => ({
@@ -843,7 +851,11 @@ describe("Mailbox pages", () => {
     });
     render(await MailboxThreadPage(threadProps()));
     expect(screen.getAllByText(/^reply /)).toHaveLength(1);
-    expect(screen.getByText("reply e1")).toBeInTheDocument();
+    // Replies known only by a line below the emails count as shown too.
+    expect(screen.getByText("reply e1")).toHaveAttribute(
+      "data-listed",
+      "e1,e2,e3,r1,r2",
+    );
   });
 
   it("pages a thread by cursor, on to newer emails and back to the first", async () => {

@@ -192,6 +192,45 @@ export async function threadReplies(
 }
 
 /**
+ * Answers of others since the email being answered: sent in Resend or the app,
+ * or a teammate's reply that may still be on its way. A repeated draft can meet
+ * its own email before anyone is named on it, so `isRepeat` skips the nameless.
+ */
+export async function answersByOthers(
+  db: Pick<Prisma.TransactionClient, "mailboxEmail">,
+  thread: { mailboxId: string; resendThreadId: string },
+  input: { emailId: string; userId: string; isRepeat: boolean },
+): Promise<{ id: string; resendEmailId: string }[]> {
+  const answered = await db.mailboxEmail.findFirst({
+    where: { mailboxId: thread.mailboxId, resendEmailId: input.emailId },
+    select: { receivedAt: true },
+  });
+  return db.mailboxEmail.findMany({
+    where: {
+      ...thread,
+      direction: "outbound",
+      // Mail from before the Mailbox has no row: then every answer counts.
+      ...(answered && { receivedAt: { gte: answered.receivedAt } }),
+      AND: [
+        {
+          OR: [
+            { sentByUserId: { not: input.userId } },
+            ...(input.isRepeat ? [] : [{ sentByUserId: null }]),
+          ],
+        },
+        {
+          OR: [
+            { resendEmailId: { startsWith: PENDING_REPLY_PREFIX } },
+            { NOT: { resendEmailId: { startsWith: REPLY_DRAFT_PREFIX } } },
+          ],
+        },
+      ],
+    },
+    select: { id: true, resendEmailId: true },
+  });
+}
+
+/**
  * The person's own unknown replies in the thread, newest first. Sending past
  * one goes past the older ones too, so several never block in turns.
  */

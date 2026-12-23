@@ -296,6 +296,13 @@ export const postMailboxReplySchema = z
       .describe(
         "From a mailbox_reply_unresolved conflict: the person checked the thread and sends this reply anyway.",
       ),
+    shownIds: z
+      .array(resendIdSchema)
+      .max(1_000)
+      .optional()
+      .describe(
+        "The ids of the emails and unlisted replies the sender was shown, plus the answerIds of a mailbox_thread_answered conflict they send past. Without it, nothing warns of another answer.",
+      ),
   })
   .openapi("PostMailboxReply");
 
@@ -342,6 +349,12 @@ export const mailboxReplyConflictSchema = errorResponseWithExtensionsSchema(
       .optional()
       .describe(
         "With kind mailbox_reply_unresolved: the earlier reply that may be out.",
+      ),
+    answerIds: z
+      .array(z.string())
+      .optional()
+      .describe(
+        "With kind mailbox_thread_answered: the answers of others that shownIds did not name.",
       ),
   },
   "MailboxReplyConflict",

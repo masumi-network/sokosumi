@@ -8541,6 +8541,10 @@ export type MailboxReplyConflict = {
      * With kind mailbox_reply_unresolved: the earlier reply that may be out.
      */
     unresolvedReplyId?: string;
+    /**
+     * With kind mailbox_thread_answered: the answers of others that shownIds did not name.
+     */
+    answerIds?: Array<string>;
     meta: {
         timestamp: Date;
         requestId: string;
@@ -8564,6 +8568,10 @@ export type PostMailboxReply = {
      * From a mailbox_reply_unresolved conflict: the person checked the thread and sends this reply anyway.
      */
     unresolvedReplyId?: string;
+    /**
+     * The ids of the emails and unlisted replies the sender was shown, plus the answerIds of a mailbox_thread_answered conflict they send past. Without it, nothing warns of another answer.
+     */
+    shownIds?: Array<string>;
 };
 
 export type PostMailboxEmail = {
@@ -66847,7 +66855,7 @@ export type PostMailboxesByIdThreadsByThreadIdReplyErrors = {
         };
     };
     /**
-     * The recipients or the draft changed
+     * The recipients or the draft changed, or an answer may already be out
      */
     409: MailboxReplyConflict;
     /**
