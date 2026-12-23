@@ -125,4 +125,6 @@ For a concurrent build, omit `lock_timeout` because it can cancel the build and 
 
 ## CI checks on migration text
 
+`src/helpers/migration-utc-timestamp.test.ts` fails a new migration that writes `now()`, `CURRENT_TIMESTAMP` or `clock_timestamp()` without `AT TIME ZONE 'UTC'`: a `timestamp` column would get the session's local time. It skips `CREATE TABLE` defaults, which Prisma writes, and lines naming `timestamptz`. For another `timestamptz` target, add `-- utc: not needed, <reason>` on its own line.
+
 `src/types/__tests__/partial-unique-schema-coverage.test.ts` replays migration SQL with a regex, so it misses an index renamed inside a `DO` block or loop. Add a literal `ALTER INDEX "<old>" RENAME TO "<new>"` for each such rename.

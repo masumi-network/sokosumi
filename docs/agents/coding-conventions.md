@@ -71,6 +71,7 @@ This file holds what every change needs. Whether you write or review a change, a
 ## Bug fixes
 
 - **A shared behavior covers every peer.** When a change gives a group of peers (rail icons, tabs, rows) a new behavior, apply it to every peer or name the exception in a test. `global-rail.client.test.tsx` checks that Chats reopens the last chat after another section and a reload.
+- **Authorize where you use the answer.** Decide access in the same statement, or under lock in the same transaction, as the read or write it allows. Around an external call, recheck at dispatch and document the window that remains, as `closeMailbox` does.
 - **Fix the caller that causes it.** When a fix would guard an error that is already guarded once, find the caller that produces it and fix it there. Choose the narrowest place that removes the cause; central logic stays as it is, and every other caller keeps its current behaviour.
 
 ## Additional Rules
