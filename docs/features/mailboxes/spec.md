@@ -46,7 +46,7 @@ A person **reads** only when all hold: their own browser session (no impersonati
 | T10 | Script or tracking in HTML mail. | Plain text by default. "Show formatted" cleans with DOMPurify plus CSS rules in the browser and renders in a sandboxed iframe without scripts, with a `default-src 'none'` CSP. Real-browser tests assert no network requests. |
 | T11 | A reply reaches someone the sender did not see. | One target from the raw headers: one `Reply-To` address, else one `From` address; anything ambiguous, loop-guard mail or a recipient on the Mailbox's domain is refused. The person sees it first; a changed target answers 409. No `cc`, `bcc` or reply-all. |
 | T12 | Another credential gets in. | API keys, OAuth and MCP tokens, Coworkers, bot turns and impersonation are refused. The group is off the agent surface; an import-boundary test keeps it out of Soko Bot code. |
-| T13 | Mail survives closing or deletion. | Close deletes the inbox, rows and caches. Resend keeps received mail for a period it does not document, and the close confirm says so. A deleted Workspace stops routing and access at once; its Mailboxes wait for an admin to close or disconnect. |
+| T13 | Mail survives closing or deletion. | Close deletes the inbox, the email and read rows, and the cached threads; cached reply targets expire on their own within 10 minutes. Resend keeps received mail for a period it does not document, and the close confirm says so. A deleted Workspace ends access at once. Routing can treat its Mailbox as live for up to a minute, but the write rechecks the row and records nothing. Its Mailboxes wait for an admin to close or disconnect. |
 | T14 | Spam from `cmo.xyz`. | Replies only answer inbound mail; 30 per person and 60 per Mailbox an hour; every reply records who sent it. |
 | T15 | Cuso breaks, or a flood disables the shared webhook. | Cuso's inbox id is matched first. The Mailbox handler answers 5xx only when Postgres fails. |
 | T16 | Mail content in logs or error reports. | Ids, outcomes, limit names, statuses and error classes only. No Sentry bodies; session replay blocks Mailbox pages. |
@@ -63,7 +63,7 @@ Four shared-schema tables, described in `packages/database/prisma/mailbox.prisma
 
 ### Webhook routing
 
-`/v1/webhooks/resend/inbound`, after the signature check, by `inbox_id`: Cuso's configured id goes to Cuso's path even while his email is off; a live Mailbox to the Mailbox handler; a Mailbox that is not live answers 200 `closed`; anything else is dropped. The inbox-id lookup is cached for a minute and the write re-reads the row.
+`/v1/webhooks/resend/inbound`, after the signature check, by `inbox_id`: Cuso's configured id goes to Cuso's path even while his email is off; a live Mailbox to the Mailbox handler; a Mailbox that is not live is logged `closed` and nothing is recorded; anything else is dropped. Both answer 200 `received: true`. The inbox-id lookup is cached for a minute and the write re-reads the row.
 
 The handler applies the caps and limits of T4, reads the email, downloads the raw MIME (two at once per instance), runs loop guards and DKIM, and upserts the row. A full Resend window or a Resend failure records `unchecked`. With Redis down nothing is written. The mail still shows, read from Resend.
 
@@ -71,8 +71,8 @@ The handler applies the caps and limits of T4, reads the email, downloads the ra
 
 - **Connect** takes an inbox that exists in Resend (T6a).
 - **Create**: a `PROVISIONING` row claims the address, then Core asks Resend once. An address Resend already has is refused; connect it instead. A lost answer, or a new inbox that fails the checks, leaves the claim: nobody can read it, and an operator releases it with `mailbox-register.mts --reconcile <mailboxId> --reason "<why>"`, then connects the inbox if there is one. Core never deletes an inbox here.
-- **Disconnect** ends access at once, deletes the roster and read state, and frees address and inbox. Resend keeps both inbox and mail.
-- **Close** is final: access ends, then the Resend inbox, the email and read rows and caches are deleted. If a step fails the Mailbox stays `CLOSING`, unreadable, until an admin closes it again.
+- **Disconnect** ends access at once, deletes the roster and read state, and frees address and inbox. Core keeps the email rows and the closed Mailbox row as the audit record; cached content ages out within 10 minutes. Resend keeps both inbox and mail.
+- **Close** is final: access ends, then the Resend inbox, the email and read rows and the cached threads are deleted. Cached reply targets expire on their own within 10 minutes. If a step fails the Mailbox stays `CLOSING`, unreadable, until an admin closes it again.
 
 `/sync/mailboxes` (every 5 minutes) only warns about unfinished creates and closes. It never creates, adopts or deletes.
 
