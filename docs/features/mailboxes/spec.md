@@ -50,7 +50,7 @@ A person **reads** only when all hold: their own browser session (no impersonati
 | T12 | Another credential gets in.                                         | API keys, OAuth and MCP tokens, Coworkers, bot turns and impersonation are refused. The group is off the agent surface; an import-boundary test keeps it out of Soko Bot code.                                                                                                                                                                                                                                                                    |
 | T13 | Mail survives closing or deletion.                                  | Close deletes the inbox, the email and read rows, and the cached threads; cached reply targets expire on their own within 10 minutes. Resend keeps received mail for a period it does not document, and the close confirm says so. A deleted Workspace ends access at once. Routing can treat its Mailbox as live for up to a minute, but the write rechecks the row and records nothing. Its Mailboxes wait for an admin to close or disconnect. |
 | T14 | Spam from `cmo.xyz`.                                                | Replies only answer inbound mail; 30 per person and 60 per Mailbox an hour. New emails may go to anyone (owner decision): 10 an hour and 20 a day per person, 30 a day per Mailbox, 100 a day in total, the switch `MAILBOX_COMPOSE_ENABLED`, and a pause after spam reports or failed addresses. Every email records who sent it.                                                                                                                |
-| T15 | Cuso breaks, or a flood disables the shared webhook.                | Cuso's inbox id is matched first. The Mailbox handler answers 5xx only when Postgres fails, while a send holds the Mailbox for over 5 seconds, or for two minutes on a delivery event whose email Core may not have saved yet.                                                                                                                                                                                                                    |
+| T15 | Cuso breaks, or a flood disables the shared webhook.                | Cuso's inbox id is matched first. The Mailbox handler answers 5xx only when Postgres fails, while a send holds the Mailbox for over 5 seconds, for two minutes on a delivery event whose email Core may not have saved yet, or while Resend cannot tell the folder of a moved thread.                                                                                                                                                             |
 | T16 | Mail content in logs or error reports.                              | Ids, outcomes, limit names, statuses and error classes only. No Sentry bodies; session replay blocks Mailbox pages.                                                                                                                                                                                                                                                                                                                               |
 
 ## 2. How it works
@@ -67,7 +67,7 @@ Four shared-schema tables, described in `packages/database/prisma/mailbox.prisma
 
 `/v1/webhooks/resend/inbound`, after the signature check, by `inbox_id`: Cuso's configured id goes to Cuso's path even while his email is off; a live Mailbox to the Mailbox handler; a Mailbox that is not live is logged `closed` and nothing is recorded; anything else is dropped. Both answer 200 `received: true`. The inbox-id lookup is cached for a minute and the write re-reads the row.
 
-The handler applies the caps and limits of T4, reads the email, downloads the raw MIME (two at once per instance), runs loop guards and DKIM, and upserts the row. A full Resend window or a Resend failure records `unchecked`. With Redis down nothing is written. The mail still shows, read from Resend.
+The handler applies the caps and limits of T4, reads the email, downloads the raw MIME (two at once per instance), runs loop guards and DKIM, upserts the row, and reads the thread's folder. A full Resend window or a Resend failure records `unchecked`. With Redis down nothing is written. The mail still shows, read from Resend.
 
 `email.bounced`, `email.complained`, `email.suppressed` and `email.failed` come to the same route for every email of the Resend account. Core finds the live Mailbox by `from` and its sent email by id, keeps the gravest problem on that row, with a keyed hash of the recipient instead of the address, and drops everything else.
 
@@ -75,7 +75,7 @@ The handler applies the caps and limits of T4, reads the email, downloads the ra
 
 `inbox.deleted` comes when an inbox is deleted. For a live Mailbox Core clears its cached mail and logs a warning for the admins; the inbox of a close, Cuso's and unknown ones are ignored. The Mailbox is never closed by itself, since a close retires the address for good: an admin disconnects it to use the address again with a new inbox, or closes it. Without the event nobody is warned, but the page still finds out from Resend's 404 once the cached list is gone.
 
-`inbox.thread.folder.updated` comes when a thread changes folder in Resend, by hand or by itself. For a live Mailbox Core marks the thread's received emails while it is in spam or trash, so they stop counting as unread, and unmarks them once it is back; what each person had read stays. It goes by the folder the thread has when Resend sends the event. A new email whose event says its thread is in spam or trash is recorded that way. The mark takes the `guard` column, below a loop guard's reason, and never stops a reply. Archived threads stay in the list and keep counting (owner decision, 2026-12-23).
+`inbox.thread.folder.updated` comes when a thread changes folder in Resend, by hand or by itself. For a live Mailbox Core marks the thread's received emails while it is in spam or trash, so they stop counting as unread, and unmarks them once it is back; what each person had read stays. Events can come late, twice and in any order, so Core does not go by the folder they name: it locks the Mailbox, asks Resend for the thread's folder now, and writes that. It does the same after recording a received email, whose thread may have moved before the row existed or arrived as spam. A move Resend cannot confirm answers 503 and comes again; a received email whose folder cannot be read counts as unread. The mark takes the `guard` column, below a loop guard's reason, and never stops a reply. Archived threads stay in the list and keep counting (owner decision, 2026-12-23).
 
 ### Provisioning
 
@@ -116,7 +116,7 @@ Every received email that no loop guard caught has its own Reply, on every page;
 
 - A request already handed to Resend may complete after access is revoked. A download already started continues.
 - If a webhook attempt dies after a retry was answered 200, that email gets no row. Nothing sweeps for it.
-- Threads already in spam or trash when `inbox.thread.folder.updated` was switched on keep their count until someone moves them to the inbox and back. The same goes for one missed event. A folder event that arrives after a later one of the same thread, or is replayed by hand, applies its older folder until the next move.
+- Threads already in spam or trash when `inbox.thread.folder.updated` was switched on keep their count until someone moves them to the inbox and back. The same goes for a missed event, and for mail that arrives in spam or trash, or whose thread moves there before its row exists, while Core cannot read the folder.
 - Reading a thread in Resend does not mark it read here: Resend has no event for it.
 - Mail without a row never shows as unread. Badges can be 60 seconds late. Auto-replies recorded without loop guards (sender limit, Resend failure, unparseable `From`) do count as unread.
 - Within a minute of reconnecting an inbox, mail can skip the sender check. Cautions do not carry over to the new Mailbox.
@@ -149,11 +149,11 @@ Tests use a fake Resend. Not checked live:
   - A failure event's `from` is the inbox's address (else nothing pauses).
 - `inbox.deleted` carries `data.inbox_id` as documented, and getting a deleted inbox or listing its threads answers 404.
 - **Before `inbox.thread.folder.updated` is added to the webhook**, on a sandbox inbox:
-  - `data` holds `inbox_id` and `thread_id` as non-empty strings, `to` is `inbox`, `archive`, `spam` or `trash`, and `thread`, when there is one, has a `folder` that is one of these or `sent` (else the event is logged and changes nothing).
-  - `thread.folder` is the folder at the time of sending, and `thread` is absent only once the thread is deleted; then `to` decides.
+  - `data` holds `inbox_id` and `thread_id` as non-empty strings, `to` is `inbox`, `archive`, `spam` or `trash`, and `thread.id`, when there is a `thread`, equals `thread_id` (else the event is logged and changes nothing).
+  - Getting a thread right after the event answers its new folder, and 404 only once it is deleted for good.
   - `thread_id` equals the one of `inbox.email.received` (else nothing is marked and the count stays).
   - It fires for every way to move a thread: the dashboard, the API, deleting it, the inbox agent, and Resend itself, such as new mail that brings an archived or trashed thread back to the inbox (else that thread's older mail stays uncounted).
-  - `inbox.email.received` comes for mail Resend files as spam on arrival and names the folder in `thread.folder` (without it the mail counts until a folder event).
+  - `inbox.email.received` comes for mail Resend files as spam on arrival and getting its thread then answers `spam` (else the mail counts until a folder event).
 - Listing `folders=inbox,archive` returns both in one order, newest first, and pages with one cursor.
 - Production `CUSO_EMAIL_INBOX_ID` equals the id of `cuso@cmo.xyz`.
 

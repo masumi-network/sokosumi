@@ -9,6 +9,7 @@ export interface FakeMailboxResend {
   getInboxAgent?: Fake;
   listInboxes?: Fake;
   listInboxThreads?: Fake;
+  getInboxThread?: Fake;
   listInboxThreadMessages?: Fake;
   getInboxThreadMessage?: Fake;
   /** Gets the inbox and the request's signal. */
@@ -67,6 +68,7 @@ export function fakeResendSdk(fake: FakeMailboxResend) {
         },
         threads: {
           list: sdk(fake.listInboxThreads),
+          get: (input: unknown) => sdk(fake.getInboxThread)(input),
           emails: {
             get: sdk(fake.getInboxThreadMessage),
             list: sdk(fake.listInboxThreadMessages),

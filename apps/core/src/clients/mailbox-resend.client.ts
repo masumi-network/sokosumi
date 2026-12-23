@@ -227,6 +227,21 @@ export function listInboxThreads(
   );
 }
 
+/** Short enough to run while its caller holds the Mailbox. */
+const THREAD_GET_TIMEOUT_MS = 3_000;
+
+/** The thread as it is now, its folder included. */
+export function getInboxThread(
+  input: Parameters<Resend["inboxes"]["threads"]["get"]>[0],
+  patience: Patience,
+) {
+  return ask("inbox thread get", patience, () =>
+    resend().inboxes.threads.get(input, {
+      signal: AbortSignal.timeout(THREAD_GET_TIMEOUT_MS),
+    }),
+  );
+}
+
 export type ResendInboxMessagePage = NonNullable<
   Awaited<ReturnType<Resend["inboxes"]["threads"]["emails"]["list"]>>["data"]
 >;

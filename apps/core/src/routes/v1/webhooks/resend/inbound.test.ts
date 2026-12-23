@@ -602,12 +602,12 @@ describe("a thread moved in Resend", () => {
       ...data,
     },
   });
-  const now = (folder: string) => ({
+  const now = (id: unknown = RESEND_THREAD_ID) => ({
     thread: {
       object: "inbox_thread",
-      id: RESEND_THREAD_ID,
+      id,
       subject: "Hi",
-      folder,
+      folder: "trash",
       labels: [],
       read: false,
     },
@@ -615,18 +615,16 @@ describe("a thread moved in Resend", () => {
   const deliver = (body: object) => app().request(URL, signedRequest(body));
 
   it.each([
-    ["trash", moved(now("trash")), true],
-    ["spam", moved({ to: "spam", ...now("spam") }), true],
-    ["archive", moved({ to: "archive", ...now("archive") }), false],
-    ["the inbox", moved({ from: "spam", to: "inbox", ...now("inbox") }), false],
-    ["trash and deleted since", moved(), true],
-    ["trash and back since", moved(now("inbox")), false],
-  ])("to %s says whether its mail counts", async (_case, body, hidden) => {
+    ["trash", moved(now())],
+    ["spam", moved({ to: "spam", ...now() })],
+    ["archive", moved({ to: "archive", ...now() })],
+    ["the inbox", moved({ from: "spam", to: "inbox", ...now() })],
+    ["trash and deleted since", moved()],
+  ])("to %s has its folder looked up", async (_case, body) => {
     expect((await deliver(body)).status).toBe(200);
     expect(m.threadMoved).toHaveBeenCalledExactlyOnceWith({
       inboxId: MAILBOX_INBOX_ID,
       threadId: RESEND_THREAD_ID,
-      hidden,
     });
     expect(m.dispatch).not.toHaveBeenCalled();
     expect(m.handle).not.toHaveBeenCalled();
@@ -648,35 +646,14 @@ describe("a thread moved in Resend", () => {
 
   it.each([
     ["a folder Core does not know", { to: "snoozed" }],
-    ["a thread in one", now("snoozed")],
+    ["sent, where no thread can be moved", { to: "sent" }],
+    ["another thread inside", now("another-thread")],
+    ["a thread without an id", now(null)],
     ["no thread id", { thread_id: undefined }],
   ])("changes nothing with %s", async (_case, data) => {
     expectCoreLog("error", "Ignored a moved thread event that does not parse");
     expect((await deliver(moved(data))).status).toBe(200);
     expect(m.threadMoved).not.toHaveBeenCalled();
-  });
-});
-
-describe("mail that arrives in a folder", () => {
-  it.each([
-    ["spam", { folder: "spam" }, true],
-    ["trash", { folder: "trash" }, true],
-    ["the inbox", { folder: "inbox" }, false],
-    ["the archive", { folder: "archive" }, false],
-    ["a folder Core does not know", { folder: "snoozed" }, false],
-    ["none it names", undefined, false],
-    ["a thread that does not parse", "gone", false],
-  ])("%s is recorded, and hidden or not", async (_case, thread, hidden) => {
-    const response = await app().request(
-      URL,
-      signedRequest(
-        inboxEmailReceivedEvent({ inbox_id: MAILBOX_INBOX_ID, thread }),
-      ),
-    );
-    expect(response.status).toBe(200);
-    expect(m.dispatch).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ hidden }),
-    );
   });
 });
 

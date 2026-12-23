@@ -1,7 +1,9 @@
 import type { ReceivedEmail } from "@/clients/email.client";
 import {
+  getInboxThread,
   getMailboxReceivedEmail,
   isMailboxResendFailure,
+  MailboxResendError,
   type Patience,
   readMailboxRawEmail,
 } from "@/clients/mailbox-resend.client";
@@ -37,8 +39,6 @@ export interface MailboxInboundEvent {
   emailId: string;
   /** The event's `data.email.from`, when Resend sent it. */
   from: string | null;
-  /** Its thread was in spam or trash when Resend sent the event. */
-  hidden: boolean;
   svixId: string;
   createdAt: Date;
 }
@@ -209,7 +209,6 @@ async function handle(
       resendThreadId: event.threadId,
       senderCheck,
       guard,
-      hidden: event.hidden,
       receivedAt: event.createdAt,
     });
     logOutcome({
@@ -218,11 +217,18 @@ async function handle(
       senderCheck,
       reason,
     });
-    if (written)
-      await invalidateMailboxThreadCaches(mailbox.id, event.threadId).catch(
-        () => {},
-      );
-    return written ? "recorded" : "closed";
+    if (!written) return "closed";
+    // A thread can move before its email is recorded, or arrive as spam.
+    if (guard === null)
+      await syncThreadFolder(event).catch((error: unknown) => {
+        if (!(error instanceof MailboxResendError)) throw error;
+        // The email counts as unread, as if its thread were in the inbox.
+        tryUseLogger()?.set({ mailboxThreadFolder: error.failure });
+      });
+    await invalidateMailboxThreadCaches(mailbox.id, event.threadId).catch(
+      () => {},
+    );
+    return "recorded";
   };
 
   const senderOver = async (from: string | null | undefined) => {
@@ -309,20 +315,15 @@ async function handle(
  * Inserts or upgrades the email's row while its Mailbox is live, in one
  * transaction that locks the Mailbox row. A checked verdict is never
  * replaced by `unchecked`, and a row never moves to another Mailbox. False
- * when the Mailbox is no longer live: nothing is written. `hidden` counts for a
- * new row only: later, just a move of its thread changes that.
+ * when the Mailbox is no longer live: nothing is written.
  */
-export async function recordMailboxEmail({
-  hidden,
-  ...input
-}: {
+export async function recordMailboxEmail(input: {
   mailboxId: string;
   resendEmailId: string;
   resendThreadId: string;
   senderCheck: MailboxSenderCheck;
   /** Why no person wrote it, or null. */
   guard: string | null;
-  hidden: boolean;
   receivedAt: Date;
 }): Promise<boolean> {
   return prisma.$transaction(async (tx) => {
@@ -333,13 +334,7 @@ export async function recordMailboxEmail({
     });
     if (count === 0) return false;
     await tx.mailboxEmail.createMany({
-      data: [
-        {
-          ...input,
-          guard: input.guard ?? (hidden ? HIDDEN_THREAD_GUARD : null),
-          direction: "inbound",
-        },
-      ],
+      data: [{ ...input, direction: "inbound" }],
       skipDuplicates: true,
     });
     if (input.senderCheck !== "unchecked")
@@ -351,6 +346,7 @@ export async function recordMailboxEmail({
         },
         data: {
           senderCheck: input.senderCheck,
+          // Null must not undo `HIDDEN_THREAD_GUARD`.
           ...(input.guard && { guard: input.guard }),
         },
       });
@@ -416,36 +412,71 @@ export async function recordMailboxSentEmail(
 }
 
 /**
- * Follows a thread that moved in Resend: in spam or trash its mail stops
- * counting as unread, since no list shows it, and counts again once it is back.
- * What each person had read stays, and so does a loop guard's reason.
+ * Marks a thread's received emails while Resend has it in spam or trash, so
+ * they stop counting as unread (no list shows them), and unmarks them in any
+ * other folder. What each person had read stays, and so does a loop guard's
+ * reason. Null without a live Mailbox for the inbox.
+ *
+ * Events come late, twice and in any order, so none is believed: the folder is
+ * read from Resend while the Mailbox is locked. Whoever writes last also read
+ * last, and any later move sends another event.
+ */
+async function syncThreadFolder({
+  inboxId,
+  threadId,
+}: {
+  inboxId: string;
+  threadId: string;
+}): Promise<{ id: string } | null> {
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('lock_timeout', ${LOCK_TIMEOUT}, true)`;
+    // Not from the route cache: an inbox can move to another Mailbox.
+    const where = { resendInboxId: inboxId, ...LIVE_MAILBOX_WHERE };
+    const { count } = await tx.mailbox.updateMany({
+      where,
+      data: { state: MAILBOX_STATE.ACTIVE },
+    });
+    if (count === 0) return null;
+    const live = await tx.mailbox.findFirst({ where, select: { id: true } });
+    if (!live) return null;
+    const { folder } = await getInboxThread({ inboxId, threadId }, NO_WAIT);
+    const hidden = folder === "spam" || folder === "trash";
+    await tx.mailboxEmail.updateMany({
+      where: {
+        mailboxId: live.id,
+        resendThreadId: threadId,
+        direction: "inbound",
+        guard: hidden ? null : HIDDEN_THREAD_GUARD,
+      },
+      data: { guard: hidden ? HIDDEN_THREAD_GUARD : null },
+    });
+    return live;
+  }, RECORD_TRANSACTION);
+}
+
+/**
+ * Follows a thread that moved in Resend. Throws while Resend or Postgres does
+ * not answer, so the event comes again.
  */
 export async function recordMailboxThreadMove(event: {
   inboxId: string;
   threadId: string;
-  /** The thread is in spam or trash now. */
-  hidden: boolean;
-}): Promise<"not_mailbox" | "recorded"> {
-  const { threadId, hidden } = event;
-  // Not from the route cache: an inbox can move to another Mailbox.
-  const mailbox = await prisma.mailbox.findFirst({
-    where: { resendInboxId: event.inboxId, ...LIVE_MAILBOX_WHERE },
-    select: { id: true },
-  });
+}): Promise<"not_mailbox" | "recorded" | "gone"> {
+  let mailbox: { id: string } | null;
+  try {
+    mailbox = await syncThreadFolder(event);
+  } catch (error) {
+    // Deleted for good since: nothing to follow.
+    if (isMailboxResendFailure(error, "gone")) return "gone";
+    throw error;
+  }
   if (!mailbox) return "not_mailbox";
-  await prisma.mailboxEmail.updateMany({
-    where: {
-      mailboxId: mailbox.id,
-      resendThreadId: threadId,
-      direction: "inbound",
-      guard: hidden ? null : HIDDEN_THREAD_GUARD,
-    },
-    data: { guard: hidden ? HIDDEN_THREAD_GUARD : null },
-  });
   tryUseLogger()?.set({
-    mailboxThreadMove: { mailboxId: mailbox.id, threadId, hidden },
+    mailboxThreadMove: { mailboxId: mailbox.id, threadId: event.threadId },
   });
-  await invalidateMailboxThreadCaches(mailbox.id, threadId).catch(() => {});
+  await invalidateMailboxThreadCaches(mailbox.id, event.threadId).catch(
+    () => {},
+  );
   return "recorded";
 }
 

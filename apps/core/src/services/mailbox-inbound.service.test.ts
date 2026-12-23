@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CusoEmailRetryLater } from "@/lib/cuso-email/failure";
-import { HIDDEN_THREAD_GUARD } from "@/lib/mailbox/config";
 import {
   MAILBOX_INBOUND_CAPS,
   MAILBOX_SENDER_LIMITS,
@@ -113,7 +112,6 @@ function event(
     threadId: "thread-1",
     emailId: `email-${Math.random()}`,
     from: `Ann <${CANARY_ADDRESS}>`,
-    hidden: false,
     svixId: `msg_${Math.random()}`,
     createdAt: new Date("2026-12-20T10:00:00Z"),
     ...overrides,
@@ -305,22 +303,6 @@ describe("Mailbox sender check", () => {
     await dispatchMailboxInboundEmail(event());
     expect(mocks.createMany.mock.calls[0]?.[0].data[0].guard).toBe(guard);
   });
-
-  it.each([
-    ["with its own reason", {}, HIDDEN_THREAD_GUARD],
-    [
-      "but a loop guard's reason first",
-      { "Auto-Submitted": "auto-replied" },
-      "auto_reply",
-    ],
-  ])(
-    "hides mail that arrives in spam or trash, %s",
-    async (_case, headers, guard) => {
-      mocks.getReceivedEmail.mockResolvedValue({ ...receivedEmail(), headers });
-      await dispatchMailboxInboundEmail(event({ hidden: true }));
-      expect(mocks.createMany.mock.calls[0]?.[0].data[0].guard).toBe(guard);
-    },
-  );
 
   it("records mail from the Mailbox itself as own_address", async () => {
     mocks.getReceivedEmail.mockResolvedValue(receivedEmail("sales@cmo.test"));
