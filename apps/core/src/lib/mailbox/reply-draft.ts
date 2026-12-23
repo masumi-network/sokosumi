@@ -75,7 +75,8 @@ export function replyDraftRowId(draft: ReplyDraft): string {
 
 /**
  * The `resendThreadId` of a new email's rows: Resend names no thread when it
- * takes one. No Resend id has a colon, so no thread read ever finds it.
+ * takes one. No Resend id has a colon, so no thread read ever finds it. The
+ * sent event then gives the email's own row its real thread.
  */
 export const NEW_EMAIL_THREAD = "draft:new";
 
@@ -128,6 +129,16 @@ export async function recordSentReply(
     ],
     skipDuplicates: true,
   });
+  // Resend's sent event can come first; it names nobody.
+  if (draft.sentByUserId)
+    await db.mailboxEmail.updateMany({
+      where: {
+        mailboxId: draft.mailboxId,
+        resendEmailId: email.id,
+        sentByUserId: null,
+      },
+      data: { sentByUserId: draft.sentByUserId },
+    });
   const { hash } = parseReplyDraft(draft.resendEmailId);
   await db.mailboxEmail.updateMany({
     where: { id: draft.id, resendEmailId: draft.resendEmailId },

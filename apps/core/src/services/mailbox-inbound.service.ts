@@ -22,7 +22,10 @@ import {
   type MailboxSenderCheck,
 } from "@/lib/mailbox/config";
 import { mailboxInboundCap, mailboxSenderLimit } from "@/lib/mailbox/limits";
+import { NEW_EMAIL_THREAD } from "@/lib/mailbox/reply-draft";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+
+import { LOCK_TIMEOUT, RECORD_TRANSACTION } from "./mailbox-delivery.service";
 
 export interface MailboxInboundEvent {
   inboxId: string;
@@ -331,4 +334,60 @@ export async function recordMailboxEmail(input: {
       });
     return true;
   });
+}
+
+/**
+ * Records an email that left a Mailbox's inbox. Resend sends this event for
+ * the app's own emails too and never says who sent one, so the row names
+ * nobody; `recordSentReply` names the person, whichever comes first. It takes
+ * no cap and no Resend call: only people with the inbox can cause it.
+ */
+export async function recordMailboxSentEmail(
+  event: Pick<
+    MailboxInboundEvent,
+    "inboxId" | "threadId" | "emailId" | "createdAt"
+  >,
+): Promise<"not_mailbox" | "closed" | "recorded"> {
+  const mailbox = await routeInbox(event.inboxId);
+  if (!mailbox) return "not_mailbox";
+  const email = { mailboxId: mailbox.id, resendEmailId: event.emailId };
+  const written = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('lock_timeout', ${LOCK_TIMEOUT}, true)`;
+    // A no-op update waits for a send on its way and holds off a close.
+    const { count } = await tx.mailbox.updateMany({
+      where: { id: mailbox.id, ...LIVE_MAILBOX_WHERE },
+      data: { state: MAILBOX_STATE.ACTIVE },
+    });
+    if (count === 0) return false;
+    await tx.mailboxEmail.createMany({
+      data: [
+        {
+          ...email,
+          resendThreadId: event.threadId,
+          direction: "outbound",
+          senderCheck: "unchecked",
+          receivedAt: event.createdAt,
+        },
+      ],
+      skipDuplicates: true,
+    });
+    // The app did not know the thread of its new email.
+    await tx.mailboxEmail.updateMany({
+      where: { ...email, resendThreadId: NEW_EMAIL_THREAD },
+      data: { resendThreadId: event.threadId },
+    });
+    return true;
+  }, RECORD_TRANSACTION);
+  tryUseLogger()?.set({
+    mailboxSent: {
+      mailboxId: mailbox.id,
+      emailId: event.emailId,
+      outcome: written ? "recorded" : "closed",
+    },
+  });
+  if (!written) return "closed";
+  await invalidateMailboxThreadCaches(mailbox.id, event.threadId).catch(
+    () => {},
+  );
+  return "recorded";
 }

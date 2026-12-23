@@ -8,6 +8,7 @@ import {
 import {
   dispatchMailboxInboundEmail,
   type MailboxInboundEvent,
+  recordMailboxSentEmail,
   resetMailboxRouteCache,
 } from "./mailbox-inbound.service";
 
@@ -36,6 +37,7 @@ vi.mock("@/lib/db/prisma", () => ({
     mailbox: { findUnique: mocks.mailboxFindUnique },
     $transaction: async (run: (tx: unknown) => unknown) =>
       run({
+        $executeRaw: async () => 0,
         mailbox: { updateMany: mocks.lockUpdateMany },
         mailboxEmail: {
           createMany: mocks.createMany,
@@ -224,6 +226,43 @@ describe("Mailbox webhook routing", () => {
     await expect(dispatchMailboxInboundEmail(failing)).rejects.toThrow();
     expect(mocks.releaseDelivery).toHaveBeenCalledWith(failing.svixId);
     expect(mocks.finishDelivery).not.toHaveBeenCalled();
+  });
+});
+
+describe("an email sent from a Mailbox's inbox", () => {
+  const sent = {
+    inboxId: "inbox-a",
+    threadId: "thread-1",
+    emailId: "sent-1",
+    createdAt: new Date("2026-12-20T10:00:00Z"),
+  };
+
+  it("is recorded without spending the inbound cap or a Resend call", async () => {
+    mocks.redisDown = true;
+    mocks.windowLimit = 0;
+    expect(await recordMailboxSentEmail(sent)).toBe("recorded");
+    expect(mocks.counts.size).toBe(0);
+    expect(mocks.windowCount).toBe(0);
+    expect(mocks.getReceivedEmail).not.toHaveBeenCalled();
+    expect(mocks.invalidate).toHaveBeenCalledExactlyOnceWith(
+      MAILBOX_ID,
+      "thread-1",
+    );
+  });
+
+  it("is recorded although the caches cannot be cleared", async () => {
+    mocks.invalidate.mockRejectedValue(new Error("down"));
+    expect(await recordMailboxSentEmail(sent)).toBe("recorded");
+  });
+
+  it("is dropped when no live Mailbox owns the inbox", async () => {
+    mocks.lockUpdateMany.mockResolvedValue({ count: 0 });
+    expect(await recordMailboxSentEmail(sent)).toBe("closed");
+    resetMailboxRouteCache();
+    mocks.mailboxFindUnique.mockResolvedValue(null);
+    expect(await recordMailboxSentEmail(sent)).toBe("not_mailbox");
+    expect(mocks.createMany).not.toHaveBeenCalled();
+    expect(mocks.invalidate).not.toHaveBeenCalled();
   });
 });
 

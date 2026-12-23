@@ -11,6 +11,7 @@ import { closeMailbox } from "./mailbox-close.service";
 import { sendNewMailboxEmail } from "./mailbox-compose.service";
 import { recordMailboxDeliveryProblem } from "./mailbox-delivery.service";
 import { disconnectMailbox } from "./mailbox-disconnect.service";
+import { recordMailboxSentEmail } from "./mailbox-inbound.service";
 import { readMailboxThread } from "./mailbox-read.service";
 import { sendMailboxReply } from "./mailbox-reply.service";
 
@@ -370,6 +371,98 @@ describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
         where: { mailboxId: mailbox.id, resendEmailId: "sent-1" },
       }),
     ).toBe(1);
+  });
+
+  /** Resend's `inbox.email.sent`, which also comes for the app's own emails. */
+  const sentEvent = (
+    mailbox: { resendInboxId: string | null },
+    emailId: string,
+    threadId = "thread-1",
+  ) =>
+    recordMailboxSentEmail({
+      inboxId: mailbox.resendInboxId ?? "",
+      threadId,
+      emailId,
+      createdAt: new Date(),
+    });
+  const rowsOf = (mailboxId: string, resendEmailId: string) =>
+    prisma.mailboxEmail.findMany({ where: { mailboxId, resendEmailId } });
+
+  it("records an email sent in Resend once, without a person", async () => {
+    const { user, mailbox } = await replyFixture();
+    await Promise.all([
+      sentEvent(mailbox, "outside-1"),
+      sentEvent(mailbox, "outside-1"),
+    ]);
+    expect(await rowsOf(mailbox.id, "outside-1")).toMatchObject([
+      {
+        resendThreadId: "thread-1",
+        direction: "outbound",
+        senderCheck: "unchecked",
+        guard: null,
+        sentByUserId: null,
+      },
+    ]);
+    await disconnectMailbox(
+      { mailboxId: mailbox.id, reason: "test", operatorUserId: user.id },
+      async () => {},
+    );
+    // Its inbox is still routed for a minute: the write itself must refuse.
+    expect(await sentEvent(mailbox, "outside-2")).toBe("closed");
+    expect(await rowsOf(mailbox.id, "outside-2")).toEqual([]);
+  });
+
+  it("pauses new emails after a spam report on one sent in Resend", async () => {
+    const { mailbox, compose } = await replyFixture();
+    await sentEvent(mailbox, "outside-1");
+    expect(
+      await recordMailboxDeliveryProblem({
+        emailId: "outside-1",
+        from: mailbox.address,
+        to: ANN,
+        problem: "complained",
+        createdAt: new Date(),
+      }),
+    ).toBe("recorded");
+    await expect(compose()).rejects.toMatchObject({ status: 409 });
+    expect(mocks.sendDraft).not.toHaveBeenCalled();
+  });
+
+  it.each(["before", "after"])(
+    "keeps person and thread of a new email whose event comes %s its row",
+    async (order) => {
+      const { user, mailbox, compose } = await replyFixture();
+      if (order === "before")
+        rollBackSend(() => sentEvent(mailbox, "sent-1", "thread-new"));
+      expect(await compose()).toEqual({ emailId: "sent-1" });
+      if (order === "after") await sentEvent(mailbox, "sent-1", "thread-new");
+      expect(await rowsOf(mailbox.id, "sent-1")).toMatchObject([
+        {
+          resendThreadId: "thread-new",
+          direction: "outbound",
+          sentByUserId: user.id,
+        },
+      ]);
+    },
+  );
+
+  it("waits for a reply on its way and keeps who sent it", async () => {
+    const { user, mailbox, send } = await replyFixture();
+    let finish: (sent: { id: string }) => void = () => {};
+    mocks.replyFromMailbox.mockImplementationOnce(
+      () => new Promise((resolve) => (finish = resolve)),
+    );
+    const reply = send();
+    await vi.waitFor(() => expect(mocks.replyFromMailbox).toHaveBeenCalled(), {
+      timeout: 4_000,
+    });
+    const event = sentEvent(mailbox, "sent-1");
+    await pause(400);
+    finish({ id: "sent-1" });
+    await Promise.all([reply, event]);
+    expect(await rowsOf(mailbox.id, "sent-1")).toMatchObject([
+      { sentByUserId: user.id },
+    ]);
   });
 
   it("brings no row back when a close purged the Mailbox after the rollback", async () => {

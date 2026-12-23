@@ -40,8 +40,8 @@ export type MailboxDeliveryOutcome =
 const EARLY_EVENT_MS = 2 * 60_000;
 
 /** A send holds the Mailbox for up to 45 s: past this wait, Resend asks again. */
-const LOCK_TIMEOUT = "5s";
-const RECORD_TRANSACTION = { maxWait: 5_000, timeout: 10_000 };
+export const LOCK_TIMEOUT = "5s";
+export const RECORD_TRANSACTION = { maxWait: 5_000, timeout: 10_000 };
 
 /** The address alone: a Mailbox's name may hold what the parser refuses. */
 const addressOf = (value: string) =>

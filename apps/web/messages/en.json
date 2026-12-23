@@ -18779,7 +18779,7 @@
       "manageMembersOf": "Members of {name}",
       "sentByUs": "Sent by us",
       "received": "Received",
-      "authorUnknown": "Author not recorded",
+      "authorUnknown": "Sent in Resend, or by a deleted account",
       "asMailbox": "as {mailbox}",
       "recipients": "Recipients",
       "recipientsWithCc": "Recipients ({count} in Cc)",

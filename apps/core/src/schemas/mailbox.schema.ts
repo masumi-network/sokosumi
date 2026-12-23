@@ -130,7 +130,7 @@ export const mailboxThreadEmailSchema = z
       .enum(MAILBOX_DELIVERY_PROBLEMS)
       .nullable()
       .describe(
-        "Why an email sent from the app failed: failed, suppressed (the address is blocked after an earlier failure), bounced (refused for good) or complained (reported as spam). Null when no failure is known.",
+        "Why an email sent from the Mailbox failed: failed, suppressed (the address is blocked after an earlier failure), bounced (refused for good) or complained (reported as spam). Null when no failure is known.",
       ),
     sentByUserId: z
       .string()

@@ -8465,7 +8465,7 @@ export type MailboxThreadEmail = {
      */
     sentByName: string | null;
     /**
-     * Why an email sent from the app failed: failed, suppressed (the address is blocked after an earlier failure), bounced (refused for good) or complained (reported as spam). Null when no failure is known.
+     * Why an email sent from the Mailbox failed: failed, suppressed (the address is blocked after an earlier failure), bounced (refused for good) or complained (reported as spam). Null when no failure is known.
      */
     deliveryProblem: 'failed' | 'suppressed' | 'bounced' | 'complained' | null;
     /**
