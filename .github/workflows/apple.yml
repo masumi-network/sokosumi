@@ -124,7 +124,6 @@ jobs:
       # fetches afresh. `-skipPackageUpdates` stops xcodebuild re-fetching
       # every remote (~40s) when the restored checkouts already match.
       - name: Restore Swift package checkouts
-        id: spm-cache
         uses: actions/cache/restore@v6
         with:
           path: ${{ runner.temp }}/SourcePackages
@@ -137,7 +136,6 @@ jobs:
       # swift-build deletes that directory after the build unless
       # COMPILATION_CACHE_KEEP_CAS_DIRECTORY=YES (cleanupCompilationCache).
       - name: Restore Xcode compilation cache
-        id: cas-cache
         uses: actions/cache/restore@v6
         with:
           path: ${{ runner.temp }}/CompilationCache
