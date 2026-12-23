@@ -1,16 +1,5 @@
-/**
- * Mail clients wrap lines anew, so any white space counts as one space, and a
- * curly apostrophe counts as a straight one.
- */
-const words = (text: string) =>
-  text.replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
-
-/**
- * Apple Mail's quoted "On <date>, Ann <ann@…> wrote:", also in German and
- * Spanish.
- */
-const APPLE_INTRO =
-  /^\s*>\s*(On|Am|El)\s.*\d.*\s(wrote|schrieb|escribió).*<[^<>\s]+@[^<>\s]+>:\s*$/;
+/** Mail clients wrap lines anew, so any white space counts as one space. */
+const words = (text: string) => text.replace(/\s+/g, " ").trim();
 
 /** Takes off the one quote mark a reply adds, when it marks every line. */
 const unmarked = (lines: string[]) =>
@@ -50,27 +39,11 @@ export function splitQuotedText(
 ): { text: string; quoted: string | null } {
   const lines = text.split(/\r?\n/);
   const start = historyStart(lines);
-  const own = lines.slice(0, start ?? 0).join("\n");
-  if (start === null || !own.trim()) return { text, quoted: null };
-  const isEarlier = (from: number) => {
-    const quote = words(unmarked(lines.slice(from)).join("\n"));
-    return earlierTexts.some((earlier) => words(earlier) === quote);
-  };
-  let from = start;
-  if (!isEarlier(from)) {
-    // Apple Mail quotes its introducing line too. That line stays visible.
-    const intro = lines.findIndex(
-      (line, index) => index >= start && line.replace(/^[\s>]+/, "") !== "",
-    );
-    // Only inside a quote that runs to the end: never in unmarked text.
-    const marked = lines.slice(start).every((line) => /^\s*(>|$)/.test(line));
-    if (!marked || !APPLE_INTRO.test(lines[intro] ?? ""))
-      return { text, quoted: null };
-    from = intro + 1;
-    if (!isEarlier(from)) return { text, quoted: null };
-  }
-  return {
-    text: lines.slice(0, from).join("\n").trimEnd(),
-    quoted: lines.slice(from).join("\n"),
-  };
+  if (start === null) return { text, quoted: null };
+  const quoted = lines.slice(start);
+  const quote = words(unmarked(quoted).join("\n"));
+  const own = lines.slice(0, start).join("\n").trimEnd();
+  if (!own || !earlierTexts.some((earlier) => words(earlier) === quote))
+    return { text, quoted: null };
+  return { text: own, quoted: quoted.join("\n") };
 }
