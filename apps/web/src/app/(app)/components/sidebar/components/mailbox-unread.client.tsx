@@ -44,6 +44,8 @@ async function readUnreadCounts(): Promise<UnreadCounts> {
 
 const MailboxUnreadContext = createContext<{
   counts: UnreadCounts;
+  /** The counts were asked for since the page loaded, so an absent Mailbox is one the reader lost. */
+  polled: boolean;
   refresh: () => void;
 } | null>(null);
 
@@ -58,7 +60,7 @@ export function MailboxUnreadProvider({
   children: ReactNode;
 }) {
   const initial = unreadCounts(mailboxes.openable);
-  const { data, refetch } = useScopedQuery({
+  const { data, refetch, isFetchedAfterMount } = useScopedQuery({
     scope,
     queryKey: ["mailbox-unread"],
     queryFn: readUnreadCounts,
@@ -70,7 +72,11 @@ export function MailboxUnreadProvider({
   });
   return (
     <MailboxUnreadContext
-      value={{ counts: data ?? initial, refresh: () => void refetch() }}
+      value={{
+        counts: data ?? initial,
+        polled: isFetchedAfterMount,
+        refresh: () => void refetch(),
+      }}
     >
       {children}
     </MailboxUnreadContext>
@@ -107,7 +113,11 @@ export function MailboxPageUnreadCount({
   count: number;
 }) {
   const context = use(MailboxUnreadContext);
-  return <MailboxUnreadCount count={context?.counts[mailboxId] ?? count} />;
+  return (
+    <MailboxUnreadCount
+      count={context?.counts[mailboxId] ?? (context?.polled ? 0 : count)}
+    />
+  );
 }
 
 /** A Mailbox's unread threads: the muted number a chat row draws, and the words for it. */

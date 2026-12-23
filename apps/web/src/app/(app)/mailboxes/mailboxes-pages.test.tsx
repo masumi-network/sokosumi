@@ -65,6 +65,7 @@ vi.mock("next-intl/server", () => ({
 vi.mock("@/lib/services/mailbox.service", () => ({ mailboxService: service }));
 
 import { MailboxUnreadProvider } from "@/app/components/sidebar/components/mailbox-unread.client";
+import { CoreApiRequestError } from "@/lib/clients/core.browser.client";
 import MailboxMembersPage from "./[id]/members/page";
 import MailboxPage, { generateMetadata as mailboxMetadata } from "./[id]/page";
 import MailboxThreadPage, {
@@ -229,13 +230,28 @@ describe("Mailbox pages", () => {
     expect(screen.getAllByText(/unreadMailThreads/)).toHaveLength(1);
   });
 
-  it("shows the count the navigation polled, not the one the page was sent", async () => {
+  it.each([
+    [
+      "the count the navigation polled",
+      () =>
+        getMailboxes.mockResolvedValue({
+          data: { mailboxes: [{ id: "mb-1", unreadThreadCount: 7 }] },
+        }),
+      "7",
+    ],
+    [
+      "no count once the reader lost their last Mailbox",
+      () =>
+        getMailboxes.mockRejectedValue(
+          new CoreApiRequestError("none", { status: 404 }),
+        ),
+      null,
+    ],
+  ])("shows %s, not what the page was sent", async (_case, answer, shown) => {
     service.list.mockResolvedValue({
       mailboxes: [{ ...MAILBOX, unreadThreadCount: 1 }],
     });
-    getMailboxes.mockResolvedValue({
-      data: { mailboxes: [{ id: "mb-1", unreadThreadCount: 7 }] },
-    });
+    answer();
     vi.useFakeTimers();
     onTestFinished(() => void vi.useRealTimers());
     const page = await MailboxesPage();
@@ -257,7 +273,8 @@ describe("Mailbox pages", () => {
     const row = screen.getByRole("link", { name: /Team/ });
     expect(row).toHaveTextContent("1");
     await act(() => vi.advanceTimersByTimeAsync(60_010));
-    expect(row).toHaveTextContent("7");
+    if (shown) expect(row).toHaveTextContent(shown);
+    else expect(row).not.toHaveTextContent(/unreadMailThreads/);
   });
 
   it("draws an unread thread bold, and says so", async () => {

@@ -508,6 +508,22 @@ describe.skipIf(!enabled)("Mailbox unread state", () => {
     expect(await as(ann).counts()).toEqual({ sales: 1 });
   });
 
+  it("stamps in UTC, whatever time zone the session has", async () => {
+    const id = randomUUID();
+    // A Core from before the migration writes neither timestamp.
+    const [row] = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SET LOCAL timezone = 'Europe/Berlin'`;
+      await tx.$executeRaw`INSERT INTO shared."mailbox" ("id", "address", "displayName", "state") VALUES (${id}::uuid, ${`${id}@cmo.test`}, 'Berlin', 'ACTIVE')`;
+      await tx.$executeRaw`UPDATE shared."mailbox" SET "sharedWithEveryone" = true WHERE "id" = ${id}::uuid`;
+      return tx.mailbox.findMany({ where: { id } });
+    });
+    onTestFinished(async () => {
+      await prisma.mailbox.deleteMany({ where: { id } });
+    });
+    for (const stamp of [row?.unreadSince, row?.sharedWithEveryoneAt])
+      expect(Math.abs(Date.now() - Number(stamp))).toBeLessThan(60_000);
+  });
+
   it("stops counting past what the badge shows", async () => {
     const { sales, person, onRoster, as } = await fixture();
     const ann = await person();

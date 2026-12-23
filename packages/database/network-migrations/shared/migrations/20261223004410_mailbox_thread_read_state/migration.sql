@@ -2,10 +2,11 @@
 SET lock_timeout = '5s';
 
 -- Every existing Mailbox gets the time of this migration as "unreadSince", so
--- no earlier mail turns unread.
+-- no earlier mail turns unread. In UTC like every time Prisma writes: plain
+-- CURRENT_TIMESTAMP would store the session's local time.
 ALTER TABLE "mailbox"
     ADD COLUMN "sharedWithEveryoneAt" TIMESTAMP(3),
-    ADD COLUMN "unreadSince" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+    ADD COLUMN "unreadSince" TIMESTAMP(3) NOT NULL DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC');
 
 -- CreateTable
 CREATE TABLE "mailbox_thread_read_state" (

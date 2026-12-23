@@ -1904,8 +1904,8 @@ model Mailbox {
   /// `mailbox_shared_with_everyone_at` sets it; never write it.
   sharedWithEveryoneAt DateTime?
   /// Mail before this is unread for nobody: when unread state shipped, or the
-  /// Mailbox's creation if later.
-  unreadSince          DateTime  @default(now())
+  /// Mailbox's creation if later. UTC by the database: older code leaves it out.
+  unreadSince          DateTime  @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC'::text)"))
   createdAt            DateTime  @default(now())
   closedAt             DateTime?
 
