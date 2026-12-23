@@ -91,15 +91,22 @@ vi.mock("@/services/mailbox-unread.service", () => ({
   unreadThreads: mocks.unreadThreads,
   markMailboxThreadRead: mocks.markRead,
 }));
-vi.mock("@/clients/email.client", () => ({
-  listInboxThreads: mocks.listInboxThreads,
-  listInboxThreadMessages: mocks.listInboxThreadMessages,
-  getInboxThreadMessage: mocks.getInboxThreadMessage,
-  streamReceivedEmailAttachment: mocks.streamAttachment,
+vi.mock("resend", async () =>
+  (await import("@/test-fixtures/mailbox-resend")).fakeResendSdk({
+    listInboxThreads: mocks.listInboxThreads,
+    listInboxThreadMessages: mocks.listInboxThreadMessages,
+    getInboxThreadMessage: mocks.getInboxThreadMessage,
+  }),
+);
+vi.mock("@sokosumi/net", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sokosumi/net")>()),
+  ...(await import("@/test-fixtures/mailbox-resend")).fakeResendDownloads({
+    attachment: mocks.streamAttachment,
+  }),
 }));
-vi.mock("@/lib/mailbox/limits", () => ({
+vi.mock("@/lib/mailbox/resend-window", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/mailbox/resend-window")>()),
   takeMailboxResendSlot: mocks.takeSlot,
-  waitForMailboxResendSlot: mocks.takeSlot,
 }));
 vi.mock("@/lib/redis", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/redis")>()),

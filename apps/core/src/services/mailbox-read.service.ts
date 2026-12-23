@@ -2,11 +2,13 @@ import { waitUntil } from "@vercel/functions";
 
 import {
   getInboxThreadMessage,
+  isMailboxResendFailure,
   listInboxThreadMessages,
   listInboxThreads,
+  type Patience,
   type ResendInboxMessagePage,
   streamReceivedEmailAttachment,
-} from "@/clients/email.client";
+} from "@/clients/mailbox-resend.client";
 import { notFound, serviceUnavailable, tooManyRequests } from "@/helpers/error";
 import { CUSO_EMAIL_ATTACHMENT_MAX_BYTES } from "@/lib/cuso-email/attachments";
 import prisma from "@/lib/db/prisma";
@@ -31,10 +33,6 @@ import {
   MAILBOXES_PER_WORKSPACE,
   type MailboxAccess,
 } from "@/lib/mailbox/config";
-import {
-  takeMailboxResendSlot,
-  waitForMailboxResendSlot,
-} from "@/lib/mailbox/limits";
 import {
   PENDING_REPLY_PREFIX,
   REPLY_DRAFT_PREFIX,
@@ -121,13 +119,10 @@ export interface MailboxThreadPage {
 
 const THREAD_PAGE = 20;
 
-async function takeSlotOr429(take = takeMailboxResendSlot) {
-  if (!(await take()))
-    throw tooManyRequests("Mailbox reads are busy; try again shortly", {
-      retryAfterSeconds: 1,
-      reportToSentry: false,
-    });
-}
+/** A list or thread is polled: it answers 429 rather than wait for the window. */
+const POLL: Patience = { waitSeconds: 0 };
+/** A click, not a poll: it waits for the next second instead of failing. */
+const CLICK: Patience = { waitSeconds: 2 };
 
 function warnRead(mailboxId: string, error: unknown) {
   recordCoreWarning(
@@ -141,23 +136,30 @@ function warnRead(mailboxId: string, error: unknown) {
   );
 }
 
-function isRetryLater(error: unknown): boolean {
-  return error instanceof Error && "status" in error && error.status === 429;
-}
+/** Core's own limits were full: Resend did not fail. */
+const isBusy = (error: unknown) =>
+  isMailboxResendFailure(error, "busy", "downloads-busy");
+const isGone = (error: unknown) => isMailboxResendFailure(error, "gone");
 
 /**
  * A cold read Resend failed: logged without content and answered 503, an
- * expected failure that never reaches Sentry (spec T16). A 429 from the
- * window and a 404 pass through.
+ * expected failure that never reaches Sentry (spec T16). A full window
+ * answers 429, and `gone` passes through.
  */
-export async function coldRead<T>(
+async function coldRead<T>(
   mailboxId: string,
   run: () => Promise<T>,
+  busyMessage = "Mailbox reads are busy; try again shortly",
 ): Promise<T> {
   try {
     return await run();
   } catch (error) {
-    if (isRetryLater(error) || isNotFound(error)) throw error;
+    if (isGone(error)) throw error;
+    if (isBusy(error))
+      throw tooManyRequests(busyMessage, {
+        retryAfterSeconds: 1,
+        reportToSentry: false,
+      });
     warnRead(mailboxId, error);
     throw serviceUnavailable("Could not read this Mailbox; try again shortly", {
       retryAfterSeconds: 5,
@@ -185,7 +187,6 @@ async function cachedRead<T>(input: {
   const write =
     input.write ?? ((value: T) => writeCachedValue(input.key, value));
   const refresh = async () => {
-    await takeSlotOr429();
     const value = await input.load();
     if (value !== null) await write(value).catch(() => {});
     return value;
@@ -194,8 +195,8 @@ async function cachedRead<T>(input: {
     try {
       return (await refresh()) ?? cached.value;
     } catch (error) {
-      if (isNotFound(error)) throw error;
-      if (!isRetryLater(error)) warnRead(input.mailboxId, error);
+      if (isGone(error)) throw error;
+      if (!isBusy(error)) warnRead(input.mailboxId, error);
       return cached.value;
     }
   }
@@ -203,7 +204,7 @@ async function cachedRead<T>(input: {
     if (Date.now() - cached.at > input.freshMs) {
       const background = runAsBackgroundWork(() =>
         refresh().catch((error: unknown) => {
-          if (isRetryLater(error)) return;
+          if (isBusy(error)) return;
           warnRead(input.mailboxId, error);
         }),
       );
@@ -255,11 +256,14 @@ export async function listMailboxThreads(
   cursor: string | undefined,
 ): Promise<MailboxThreadPage> {
   const load = async (): Promise<ProviderThreadPage> => {
-    const page = await listInboxThreads({
-      inboxId: mailbox.resendInboxId,
-      limit: THREAD_PAGE,
-      ...(cursor ? { after: cursor } : {}),
-    });
+    const page = await listInboxThreads(
+      {
+        inboxId: mailbox.resendInboxId,
+        limit: THREAD_PAGE,
+        ...(cursor ? { after: cursor } : {}),
+      },
+      POLL,
+    );
     const threads: ProviderThread[] = page.data.map((thread) => ({
       id: thread.id,
       subject: thread.subject,
@@ -273,7 +277,7 @@ export async function listMailboxThreads(
     };
   };
   const page = cursor
-    ? await coldRead(mailbox.id, () => takeSlotOr429().then(load))
+    ? await coldRead(mailbox.id, load)
     : await cachedRead({
         key: threadListCacheKey(mailbox.id),
         freshMs: MAILBOX_THREAD_LIST_FRESH_MS,
@@ -446,12 +450,15 @@ export async function readMailboxThread(
   cursor: string | undefined,
 ): Promise<MailboxThreadEmailPage | null> {
   const load = async (): Promise<ProviderEmailPage | null> => {
-    const result = await listInboxThreadMessages({
-      inboxId: mailbox.resendInboxId,
-      threadId,
-      limit: THREAD_EMAIL_PAGE,
-      ...(cursor ? { after: cursor } : {}),
-    });
+    const result = await listInboxThreadMessages(
+      {
+        inboxId: mailbox.resendInboxId,
+        threadId,
+        limit: THREAD_EMAIL_PAGE,
+        ...(cursor ? { after: cursor } : {}),
+      },
+      POLL,
+    );
     const emails: ProviderEmailPage["emails"] = [];
     let bytes = 0;
     for (const message of result.data) {
@@ -473,7 +480,7 @@ export async function readMailboxThread(
   let page: ProviderEmailPage | null;
   try {
     page = cursor
-      ? await coldRead(mailbox.id, () => takeSlotOr429().then(load))
+      ? await coldRead(mailbox.id, load)
       : await cachedRead({
           key: threadCacheKey(mailbox.id, threadId),
           freshMs: MAILBOX_THREAD_FRESH_MS,
@@ -490,7 +497,7 @@ export async function readMailboxThread(
           load,
         });
   } catch (error) {
-    if (isNotFound(error)) return null;
+    if (isGone(error)) return null;
     throw error;
   }
   if (!page) return null;
@@ -546,21 +553,14 @@ export async function readMailboxThread(
   };
 }
 
-/** A click, not a poll: it waits for the next second instead of failing. */
-const takeClickSlot = () => takeSlotOr429(() => waitForMailboxResendSlot(2));
-
-/** What Resend answers for a click, or null when it does not know it. */
-async function clickRead<T>(
-  mailboxId: string,
-  read: () => Promise<T>,
+/** {@link coldRead}, or null when Resend does not know it. */
+export async function coldReadOrNull<T>(
+  ...args: Parameters<typeof coldRead<T>>
 ): Promise<T | null> {
   try {
-    return await coldRead(mailboxId, async () => {
-      await takeClickSlot();
-      return read();
-    });
+    return await coldRead(...args);
   } catch (error) {
-    if (isNotFound(error)) return null;
+    if (isGone(error)) return null;
     throw error;
   }
 }
@@ -571,12 +571,11 @@ function readInboxEmail(
   threadId: string,
   emailId: string,
 ) {
-  return clickRead(mailbox.id, () =>
-    getInboxThreadMessage({
-      inboxId: mailbox.resendInboxId,
-      threadId,
-      emailId,
-    }),
+  return coldReadOrNull(mailbox.id, () =>
+    getInboxThreadMessage(
+      { inboxId: mailbox.resendInboxId, threadId, emailId },
+      CLICK,
+    ),
   );
 }
 
@@ -623,22 +622,16 @@ export async function openMailboxAttachment(
       ({ id }) => id === attachmentId,
     );
   if (!file) return null;
-  const response = await clickRead(mailbox.id, () =>
-    streamReceivedEmailAttachment({
-      emailId,
-      attachmentId,
-      maxBytes: CUSO_EMAIL_ATTACHMENT_MAX_BYTES,
-      signal,
-    }),
+  const response = await coldReadOrNull(mailbox.id, () =>
+    streamReceivedEmailAttachment(
+      {
+        emailId,
+        attachmentId,
+        maxBytes: CUSO_EMAIL_ATTACHMENT_MAX_BYTES,
+        signal,
+      },
+      CLICK,
+    ),
   );
   return response && { file, body: response.body };
-}
-
-export function isNotFound(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "statusCode" in error &&
-    error.statusCode === 404
-  );
 }

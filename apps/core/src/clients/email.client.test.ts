@@ -12,13 +12,9 @@ const {
   emailsCancelMock,
   receivingGetMock,
   receivingAttachmentsListMock,
-  receivingAttachmentGetMock,
-  streamFetchMock,
   batchSendMock,
   resendConstructorMock,
 } = vi.hoisted(() => ({
-  receivingAttachmentGetMock: vi.fn(),
-  streamFetchMock: vi.fn(),
   emailsSendMock: vi.fn(),
   emailsCancelMock: vi.fn(),
   receivingGetMock: vi.fn(),
@@ -43,8 +39,6 @@ vi.mock("resend", () => ({
           attachments: {
             list: (...listArgs: unknown[]) =>
               receivingAttachmentsListMock(...listArgs),
-            get: (...getArgs: unknown[]) =>
-              receivingAttachmentGetMock(...getArgs),
           },
         },
       },
@@ -65,11 +59,6 @@ vi.mock("resend", () => ({
       },
     };
   },
-}));
-
-vi.mock("@sokosumi/net", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@sokosumi/net")>()),
-  ssrfSafeStreamFetch: streamFetchMock,
 }));
 
 vi.mock("@/config/env", () => ({
@@ -831,57 +820,5 @@ describe("listInboxThreadEmails pages", () => {
       limit: 100,
       after: "b",
     });
-  });
-});
-
-describe("streamReceivedEmailAttachment", () => {
-  beforeEach(() => {
-    vi.resetModules();
-    vi.clearAllMocks();
-    receivingAttachmentGetMock.mockResolvedValue({
-      data: { id: "att_1", download_url: "https://files.resend.example/a?s=x" },
-      error: null,
-    });
-  });
-
-  it("streams the attachment from its signed URL under the byte cap", async () => {
-    const live = new Response("file bytes");
-    streamFetchMock.mockResolvedValue(live);
-    const signal = new AbortController().signal;
-    const { streamReceivedEmailAttachment } = await import("./email.client");
-
-    const response = await streamReceivedEmailAttachment({
-      emailId: RECEIVED_EMAIL_ID,
-      attachmentId: "att_1",
-      maxBytes: 1024,
-      signal,
-    });
-
-    expect(response).toBe(live);
-    expect(receivingAttachmentGetMock).toHaveBeenCalledWith({
-      emailId: RECEIVED_EMAIL_ID,
-      id: "att_1",
-    });
-    expect(streamFetchMock).toHaveBeenCalledWith(
-      "https://files.resend.example/a?s=x",
-      { maxResponseBytes: 1024, signal },
-    );
-  });
-
-  it("closes the download and throws when the file host refuses", async () => {
-    const refused = new Response("gone", { status: 403 });
-    const cancel = vi.spyOn(refused.body as ReadableStream, "cancel");
-    streamFetchMock.mockResolvedValue(refused);
-    const { streamReceivedEmailAttachment } = await import("./email.client");
-
-    await expect(
-      streamReceivedEmailAttachment({
-        emailId: RECEIVED_EMAIL_ID,
-        attachmentId: "att_1",
-        maxBytes: 1024,
-        signal: new AbortController().signal,
-      }),
-    ).rejects.toMatchObject({ statusCode: 403 });
-    expect(cancel).toHaveBeenCalledOnce();
   });
 });

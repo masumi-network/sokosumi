@@ -41,35 +41,37 @@ const resend = vi.hoisted(() => ({
   agent: {} as object,
   threads: [] as { id: string; folder: string }[],
 }));
-vi.mock("@/clients/email.client", () => ({
-  createInbox: resend.create,
-  getInbox: async (id: string) => ({
-    id,
-    email_address: resend.inboxes.get(id),
-    name: "Sales",
-    from_name: "Sales",
-    receiving_address: null,
-    ...resend.read,
+vi.mock("resend", async () =>
+  (await import("@/test-fixtures/mailbox-resend")).fakeResendSdk({
+    createInbox: resend.create,
+    getInbox: async (id: string) => ({
+      id,
+      email_address: resend.inboxes.get(id),
+      name: "Sales",
+      from_name: "Sales",
+      receiving_address: null,
+      ...resend.read,
+    }),
+    getInboxAgent: async () => ({
+      instructions: null,
+      tone: null,
+      actions: [],
+      ...resend.agent,
+    }),
+    // As documented: without `folders`, only the Inbox folder.
+    listInboxThreads: async ({
+      folders = ["inbox"],
+    }: {
+      folders?: string[];
+    }) => ({
+      data: resend.threads.filter(({ folder }) => folders.includes(folder)),
+      has_more: false,
+    }),
   }),
-  getInboxAgent: async () => ({
-    instructions: null,
-    tone: null,
-    actions: [],
-    ...resend.agent,
-  }),
-  // As documented: without `folders`, only the Inbox folder.
-  listInboxThreads: async ({
-    folders = ["inbox"],
-  }: {
-    folders?: string[];
-  }) => ({
-    data: resend.threads.filter(({ folder }) => folders.includes(folder)),
-    has_more: false,
-  }),
-}));
-vi.mock("@/lib/mailbox/limits", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/mailbox/limits")>()),
-  waitForMailboxResendSlot: resend.slot,
+);
+vi.mock("@/lib/mailbox/resend-window", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/mailbox/resend-window")>()),
+  takeMailboxResendSlot: resend.slot,
 }));
 
 const failure = (statusCode: number | null) =>

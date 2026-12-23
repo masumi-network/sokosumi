@@ -1,6 +1,5 @@
 import { countOnce } from "@/lib/cuso-email/redis";
 import { parseSingleSender } from "@/lib/mailbox/address";
-import { incrementRedisRateLimit } from "@/lib/redis-rate-limit";
 
 const HOUR_SECONDS = 3_600;
 
@@ -99,57 +98,4 @@ export async function mailboxReplyCap(input: {
     if (count > MAILBOX_REPLY_CAPS[name]) return name;
   }
   return null;
-}
-
-/** Mailbox calls to Resend per second, across every Core instance (spec "Resend budget"). */
-export const MAILBOX_RESEND_PER_SECOND = 3;
-
-/**
- * Takes one request from the Mailbox Resend window without waiting: every
- * SDK call, page and retry takes one. False when the second is full or Redis
- * does not answer (the window fails closed).
- */
-export async function takeMailboxResendSlot(
-  now = Date.now(),
-): Promise<boolean> {
-  const second = Math.floor(now / 1_000);
-  const count = await incrementRedisRateLimit(
-    `mailbox-resend-window:${second}`,
-    2,
-  );
-  return typeof count === "number" && count <= MAILBOX_RESEND_PER_SECOND;
-}
-
-/**
- * Waits for a slot into the next seconds, for the operator script and for a
- * reply, which needs more calls than one second allows. False after `seconds`
- * full seconds.
- */
-export async function waitForMailboxResendSlot(seconds = 5): Promise<boolean> {
-  for (let attempt = 0; attempt < seconds; attempt += 1) {
-    if (await takeMailboxResendSlot()) return true;
-    await new Promise((resolve) =>
-      setTimeout(resolve, 1_000 - (Date.now() % 1_000)),
-    );
-  }
-  return false;
-}
-
-const RAW_DOWNLOADS_PER_INSTANCE = 2;
-let rawDownloadsRunning = 0;
-
-/**
- * Runs a raw MIME download when fewer than two run on this instance, or
- * returns null without running it.
- */
-export async function withRawDownloadSlot<T>(
-  run: () => Promise<T>,
-): Promise<T | null> {
-  if (rawDownloadsRunning >= RAW_DOWNLOADS_PER_INSTANCE) return null;
-  rawDownloadsRunning += 1;
-  try {
-    return await run();
-  } finally {
-    rawDownloadsRunning -= 1;
-  }
 }

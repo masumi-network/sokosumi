@@ -85,15 +85,22 @@ vi.mock("@/lib/db/prisma", () => {
     },
   };
 });
-vi.mock("@/clients/email.client", () => ({
-  getInboxThreadMessage: mocks.getInboxThreadMessage,
-  getMailboxReceivedEmail: mocks.getMailboxReceivedEmail,
-  downloadMailboxReceivedEmailRaw: mocks.downloadRaw,
-  replyFromMailbox: mocks.replyFromMailbox,
+vi.mock("resend", async () =>
+  (await import("@/test-fixtures/mailbox-resend")).fakeResendSdk({
+    getInboxThreadMessage: mocks.getInboxThreadMessage,
+    getReceivedEmail: mocks.getMailboxReceivedEmail,
+    reply: mocks.replyFromMailbox,
+  }),
+);
+vi.mock("@sokosumi/net", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sokosumi/net")>()),
+  ...(await import("@/test-fixtures/mailbox-resend")).fakeResendDownloads({
+    raw: mocks.downloadRaw,
+  }),
 }));
-vi.mock("@/lib/mailbox/limits", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/mailbox/limits")>()),
-  waitForMailboxResendSlot: mocks.takeSlot,
+vi.mock("@/lib/mailbox/resend-window", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/mailbox/resend-window")>()),
+  takeMailboxResendSlot: mocks.takeSlot,
 }));
 /** One Redis in memory; its scripts run for real in `redis-scripts.test.ts`. */
 vi.mock("@/lib/redis", async (importOriginal) => ({
