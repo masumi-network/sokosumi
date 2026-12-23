@@ -284,7 +284,6 @@ export function AgentList({ initialPage }: AgentListProps) {
             containerClassName={cn("space-y-0", searchResultsClass(rowsStale))}
             tableHeaderClassName="bg-card-background"
             showPagination={false}
-            enableRowSelection={false}
             disableHover
             manualSorting
             sorting={sorting}

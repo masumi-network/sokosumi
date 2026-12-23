@@ -23,13 +23,11 @@ import type { DataTableFeatures } from "./data-table-features";
 
 interface DataTablePaginationProps<TData extends RowData> {
   table: ReactTable<DataTableFeatures, TData>;
-  enableRowSelection?: boolean;
   showRowsPerPage?: boolean;
 }
 
 export default function DataTablePagination<TData extends RowData>({
   table,
-  enableRowSelection = true,
   showRowsPerPage = true,
 }: DataTablePaginationProps<TData>) {
   const t = useTranslations("Components.DataTable.Pagination");
@@ -38,14 +36,7 @@ export default function DataTablePagination<TData extends RowData>({
   const currentPage = Math.min(pageIndex + 1, totalPages);
 
   return (
-    <div className="flex items-center justify-between px-2">
-      <div className="text-muted-foreground flex-1 text-sm">
-        {enableRowSelection &&
-          t("rowsSelected", {
-            selected: table.getFilteredSelectedRowModel().rows.length,
-            total: table.getFilteredRowModel().rows.length,
-          })}
-      </div>
+    <div className="flex items-center justify-end px-2">
       <div className="flex items-center space-x-6 lg:space-x-8">
         {showRowsPerPage && (
           <div className="flex items-center space-x-2">

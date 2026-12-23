@@ -311,7 +311,6 @@ export function ContractsTable({
         tableHeaderClassName="bg-card-background"
         showPagination={contracts.length > 10}
         showRowsPerPage={false}
-        enableRowSelection={false}
         initialPageSize={10}
       />
     </div>
