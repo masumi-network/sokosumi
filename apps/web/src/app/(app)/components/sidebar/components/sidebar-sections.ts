@@ -33,6 +33,7 @@ import { TASK_SCHEDULES_PATH } from "@/app/tasks/utils/task-schedule-view";
 import type { MailboxNavigation } from "@/lib/services/mailbox.service";
 import { SOKO_BOT_ROUTE, SOKO_BOTS_ROUTE } from "@/lib/soko-bot/constants";
 import { isPathActive } from "@/lib/utils/is-path-active";
+import { mailboxNames } from "@/lib/utils/mailbox-names";
 
 interface MenuItemConfig {
   key: string;
@@ -66,6 +67,8 @@ export interface NavDestination extends MenuItemConfig {
   group: NavGroup;
   /** A name shown as it is, for a row that is data: a Mailbox. */
   label?: string;
+  /** A second line under `label`: a named Mailbox's address. */
+  detail?: string;
   /** Unread threads of the Mailbox the row opens. */
   unreadThreadCount?: number;
   /** Optional sub-group heading within the section (e.g. Marketing). */
@@ -384,15 +387,19 @@ export function mailboxRows(
   isMobile: boolean,
 ): NavDestination[] {
   const rows = (mailboxes?.openable ?? []).map(
-    ({ id, displayName, unreadThreadCount }): NavDestination => ({
-      key: id,
-      href: `/mailboxes/${id}`,
-      label: displayName,
-      unreadThreadCount,
-      labelKey: "mailboxes",
-      Icon: Mail,
-      group: "mailboxes",
-    }),
+    ({ id, unreadThreadCount, ...mailbox }): NavDestination => {
+      const { name, detail } = mailboxNames(mailbox);
+      return {
+        key: id,
+        href: `/mailboxes/${id}`,
+        label: name,
+        detail,
+        unreadThreadCount,
+        labelKey: "mailboxes",
+        Icon: Mail,
+        group: "mailboxes",
+      };
+    },
   );
   if (!isMobile || !mailboxes?.manages) return rows;
   return [

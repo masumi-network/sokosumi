@@ -134,7 +134,13 @@ describe("Mailbox pages", () => {
     service.list.mockResolvedValue({
       mailboxes: [
         MAILBOX,
-        { ...MAILBOX, id: "mb-2", displayName: "Other", access: null },
+        {
+          ...MAILBOX,
+          id: "mb-2",
+          displayName: "Other",
+          address: "other@mail.test",
+          access: null,
+        },
       ],
     });
     render(await MailboxesPage());
@@ -222,11 +228,18 @@ describe("Mailbox pages", () => {
     service.list.mockResolvedValue({
       mailboxes: [
         { ...MAILBOX, unreadThreadCount: 4 },
-        { ...MAILBOX, id: "mb-2", displayName: "Quiet", unreadThreadCount: 0 },
+        {
+          ...MAILBOX,
+          id: "mb-2",
+          displayName: "Quiet",
+          address: "quiet@mail.test",
+          unreadThreadCount: 0,
+        },
         {
           ...MAILBOX,
           id: "mb-3",
           displayName: "Other",
+          address: "other@mail.test",
           access: null,
           unreadThreadCount: null,
         },
@@ -268,7 +281,12 @@ describe("Mailbox pages", () => {
           scope={{ userId: "user-1", organizationId: "org-1" }}
           mailboxes={{
             openable: [
-              { id: "mb-1", displayName: "Team", unreadThreadCount: 1 },
+              {
+                id: "mb-1",
+                displayName: "Team",
+                address: "team@mail.test",
+                unreadThreadCount: 1,
+              },
             ],
             manages: false,
           }}
@@ -659,7 +677,12 @@ describe("Mailbox pages", () => {
           scope={{ userId: "user-1", organizationId: "org-1" }}
           mailboxes={{
             openable: [
-              { id: "mb-1", displayName: "Team", unreadThreadCount: 1 },
+              {
+                id: "mb-1",
+                displayName: "Team",
+                address: "team@mail.test",
+                unreadThreadCount: 1,
+              },
             ],
             manages: false,
           }}

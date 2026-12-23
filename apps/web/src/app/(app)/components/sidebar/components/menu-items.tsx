@@ -145,6 +145,7 @@ function ScopedMenuItems({
   function renderItem(destination: NavDestination) {
     const { key, href, labelKey, Icon, feature, betaBadge, prefetchContent } =
       destination;
+    const { detail } = destination;
     const label = destination.label ?? t(labelKey);
     const isActive =
       destinationIsActive(destination, navPathname, searchParams) ||
@@ -153,7 +154,7 @@ function ScopedMenuItems({
 
     return (
       <SidebarMenuItem key={key}>
-        <SidebarMenuButton asChild isActive={isActive}>
+        <SidebarMenuButton asChild isActive={isActive} lines={detail ? 2 : 1}>
           <SheetClose asChild>
             <RestingIntentLink
               href={target}
@@ -190,8 +191,23 @@ function ScopedMenuItems({
                     </span>
                     <span className="sr-only">, {t("beta")}</span>
                   </>
+                ) : detail ? (
+                  <span className="flex min-w-0 flex-col">
+                    <span className="truncate leading-tight" title={label}>
+                      {label}
+                    </span>
+                    <span className="sr-only">, </span>
+                    <span
+                      className="text-muted-foreground truncate text-xs"
+                      title={detail}
+                    >
+                      {detail}
+                    </span>
+                  </span>
                 ) : (
-                  <span className="min-w-0 truncate">{label}</span>
+                  <span className="min-w-0 truncate" title={destination.label}>
+                    {label}
+                  </span>
                 )}
                 <MailboxUnreadCount
                   count={destination.unreadThreadCount ?? 0}
