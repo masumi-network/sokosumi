@@ -160,7 +160,7 @@ _Avoid_: Brand profile, business profile, brand guidelines (that is a Project's 
 
 **Email thread**:
 A first mail to or from Cuso and every reply that follows it, in both directions. In his shared room it is one top-level message with its replies, marked "by email". Nothing in it counts as approval ([ADR 0093](docs/adr/0093-cuso-answers-email-through-his-chat-room.md), [ADR 0094](docs/adr/0094-cuso-email-threads-live-in-resend-inboxes.md)).
-_Avoid_: Email conversation, inbox, mail chat, email channel (email is how it arrives, not a room)
+_Avoid_: Email conversation, inbox, mail chat, email channel (email is how it arrives, not a room), Mailbox thread (that is a team Mailbox's)
 
 ### Tasks
 
@@ -544,6 +544,20 @@ _Avoid_: Project balance (it also includes the pool), project budget, project wa
 **Personal credits**:
 Credits owned by a User with no Organization. Spent only in a personal workspace.
 _Avoid_: Account credits, default credits, treating these as spendable in an organization workspace
+
+### Mailboxes
+
+**Mailbox**:
+A shared email address of an Organization workspace on `cmo.xyz`, such as `acme-sales@cmo.xyz`, whose mail its roster, or every verified member when it is shared, reads in the app. Distinct from Cuso's address, and from a person's own Gmail or Outlook that a Soko Bot connects to.
+_Avoid_: Inbox (that is the Resend object behind it), shared inbox, team email, email channel
+
+**Mailbox thread**:
+A first email to a Mailbox and every email after it in the same conversation, both directions, shown as one item in the Mailbox. Never a chat message.
+_Avoid_: Email thread (that is Cuso's), Thread (that is a chat reply chain), conversation, ticket
+
+**Mailbox roster**:
+The people named to read a Mailbox, each with the access **Read** or **Read and reply**. Being a Workspace member, owner or admin does not put someone on it. A Mailbox shared with everyone in the Organization is read and replied to without it.
+_Avoid_: Mailbox members (when meaning the Workspace's members), subscribers, assignees
 
 ### Chat rooms
 
