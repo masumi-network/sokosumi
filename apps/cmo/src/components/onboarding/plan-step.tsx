@@ -24,7 +24,6 @@ import {
   Checklist,
   type ChecklistItem,
   EXAMPLE_PLANNING_PHASES,
-  INITIAL_PLANNING_PHASES,
   PLANNING_PHASES,
   useElapsed,
   workNow,
@@ -170,9 +169,8 @@ export function planningChecklist(
   strategyShort: CmoOverview["strategyShort"] = null,
   calendarIncomplete?: boolean,
 ): ChecklistItem[] {
-  const phases = !strategy
-    ? INITIAL_PLANNING_PHASES
-    : calendarIsExamples(strategy)
+  const phases =
+    !strategy || calendarIsExamples(strategy)
       ? EXAMPLE_PLANNING_PHASES
       : PLANNING_PHASES;
   const hasCalendarDone = calendarComplete(

@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   EXAMPLE_PLANNING_PHASES,
   elapsedLabel,
-  INITIAL_PLANNING_PHASES,
   PLANNING_PHASES,
   RESEARCH_PHASES,
   type WorkPhase,
@@ -35,9 +34,6 @@ describe("workChecklist", () => {
     expect(
       states([step("other", "done")], true, EXAMPLE_PLANNING_PHASES),
     ).toEqual(["working", "next", "next"]);
-    expect(
-      states([step("other", "done")], true, INITIAL_PLANNING_PHASES),
-    ).toEqual(["working", "next", "next"]);
   });
 
   it("keeps the planning first phase done once strategy writing starts even if other steps run later", () => {
@@ -65,12 +61,7 @@ describe("workChecklist", () => {
     ]);
   });
 
-  it("defines three paced phases for initial, full-month, and example-only strategy waits", () => {
-    expect(INITIAL_PLANNING_PHASES.map((phase) => phase.label)).toEqual([
-      "Reviewing your brand and channels",
-      "Writing your strategy and example posts",
-      "Final checks against your brand",
-    ]);
+  it("defines three paced phases for full-month and example-only strategy waits", () => {
     expect(PLANNING_PHASES.map((phase) => phase.label)).toEqual([
       "Reviewing your brand and channels",
       "Writing your four-week strategy",
