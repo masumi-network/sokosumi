@@ -31263,7 +31263,7 @@ export const MailboxThreadSchema = {
                 'null'
             ],
             format: 'date-time',
-            description: 'The caller\'s newest unread email on this page, to post to the read route once it is shown; null when the page has none.'
+            description: 'The caller\'s newest unread email on this page, to post to the read route once it is shown; null when the page has none, or when older mail on an earlier page is still unread.'
         }
     },
     required: [

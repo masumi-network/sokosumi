@@ -30,6 +30,12 @@ it("tries a few times with growing pauses, even when each failure mounts it anew
   expect(last.result.current).toBe(false);
   last.unmount();
 
+  // Another page has its own tries.
+  window.history.pushState(null, "", "/mailboxes/other?cursor=1");
+  const other = fail();
+  expect(other.result.current).toBe(true);
+  other.unmount();
+
   vi.advanceTimersByTime(MAILBOX_RETRY_FORGET_MS + 1);
   const later = fail();
   expect(later.result.current).toBe(true);

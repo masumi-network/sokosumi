@@ -46,8 +46,8 @@ vi.mock("./[id]/members/mailbox-sharing.client", () => ({
   MailboxSharing: () => <p>sharing</p>,
 }));
 vi.mock("./[id]/threads/[threadId]/mailbox-reply.client", () => ({
-  MailboxReply: ({ email }: { email: { emailId: string } }) => (
-    <li>reply {email.emailId}</li>
+  MailboxReply: ({ email }: { email: { emailId: string } | null }) => (
+    <li data-testid="reply">{email ? `reply ${email.emailId}` : null}</li>
   ),
 }));
 vi.mock("./[id]/threads/[threadId]/mailbox-email-body.client", () => ({
@@ -615,6 +615,32 @@ describe("Mailbox pages", () => {
       last.unmount();
       await show(emails, "e4");
       expect(screen.queryByText(/^reply /)).toBeNull();
+    });
+
+    it("skips an email that names two reply addresses, which Core refuses", async () => {
+      service.list.mockResolvedValue({
+        mailboxes: [{ ...MAILBOX, access: "reply" }],
+      });
+      await show([
+        email("e1", { replyTo: ["one@example.com"] }),
+        email("e2", { replyTo: ["one@example.com", "two@example.com"] }),
+      ]);
+      expect(screen.getByText("reply e1")).toBeInTheDocument();
+    });
+
+    it("keeps the reply form mounted when new mail adds a page", async () => {
+      service.list.mockResolvedValue({
+        mailboxes: [{ ...MAILBOX, access: "reply" }],
+      });
+      const view = await show([email("e1")]);
+      const form = screen.getByTestId("reply");
+      service.thread.mockResolvedValue({
+        emails: [email("e1")],
+        unlisted: [],
+        nextCursor: "e1",
+      });
+      view.rerender(await MailboxThreadPage(threadProps()));
+      expect(screen.getByTestId("reply")).toBe(form);
     });
   });
 

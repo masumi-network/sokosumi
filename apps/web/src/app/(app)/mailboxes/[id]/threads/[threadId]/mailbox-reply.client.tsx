@@ -42,7 +42,8 @@ interface AnsweredEmail {
 }
 
 interface MailboxReplyProps {
-  email: AnsweredEmail;
+  /** Null when this page has none to answer; an open draft stays. */
+  email: AnsweredEmail | null;
   mailboxAddress: string;
   /** The emails the thread shows, to know when it lists a sent reply. */
   listedEmailIds: string[];
@@ -76,9 +77,14 @@ function noticeFor(error: { kind?: string; status?: number }): Notice {
   return "unconfirmed";
 }
 
-/** The address in `Ann <ann@example.com>`, to compare it. */
+/**
+ * The address in `Ann <ann@example.com>`, to compare it. As in Core, only the
+ * domain ignores case: `Ann@` and `ann@` may be two people.
+ */
 function bareAddress(value: string): string {
-  return (/<([^<>]+)>\s*$/.exec(value)?.[1] ?? value).trim().toLowerCase();
+  return (/<([^<>]+)>\s*$/.exec(value)?.[1] ?? value)
+    .trim()
+    .replace(/@[^@]*$/, (domain) => domain.toLowerCase());
 }
 
 interface Draft {
@@ -119,6 +125,7 @@ export function MailboxReply({
   const [hasClosed, setHasClosed] = useState(false);
 
   function handleOpen() {
+    if (!email) return;
     startOpening(async () => {
       setNotice(null);
       const { mailboxId, threadId, emailId } = email;
@@ -227,24 +234,26 @@ export function MailboxReply({
           text={draft.text}
         />
       ) : (
-        <li className={cn(HOLDER_ITEM_CLASS, "p-4")}>
-          {draft ? (
-            renderForm(draft)
-          ) : (
-            <div className="flex flex-col items-start gap-2">
-              <Button
-                size="sm"
-                // The form that had the focus is gone.
-                autoFocus={hasClosed}
-                loading={isOpening}
-                onClick={handleOpen}
-              >
-                {t("open")}
-              </Button>
-              {alert}
-            </div>
-          )}
-        </li>
+        (draft || email) && (
+          <li className={cn(HOLDER_ITEM_CLASS, "p-4")}>
+            {draft ? (
+              renderForm(draft)
+            ) : (
+              <div className="flex flex-col items-start gap-2">
+                <Button
+                  size="sm"
+                  // The form that had the focus is gone.
+                  autoFocus={hasClosed}
+                  loading={isOpening}
+                  onClick={handleOpen}
+                >
+                  {t("open")}
+                </Button>
+                {alert}
+              </div>
+            )}
+          </li>
+        )
       )}
     </>
   );
@@ -252,11 +261,11 @@ export function MailboxReply({
   function renderForm(current: Draft) {
     const { email: answered, target, text, next } = current;
     const recipient = target.recipients.join(", ");
-    const reached = new Set(
-      [mailboxAddress, ...target.recipients].map(bareAddress),
-    );
+    const reached = new Set(target.recipients.map(bareAddress));
     const leftOff = answered.addressed.filter((address) => {
       const bare = bareAddress(address);
+      // The Mailbox's own address is ours, so its case never matters.
+      if (bare.toLowerCase() === mailboxAddress.toLowerCase()) return false;
       return !reached.has(bare) && reached.add(bare);
     });
     return (

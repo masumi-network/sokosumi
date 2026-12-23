@@ -1,8 +1,11 @@
-/** Shorter history stays visible: a few characters match by chance. */
-const MIN_QUOTE_CHARS = 40;
+/** Mail clients wrap lines anew, so any white space counts as one space. */
+const words = (text: string) => text.replace(/\s+/g, " ").trim();
 
-/** Mail clients wrap and prefix quoted lines anew, so only the characters count. */
-const characters = (text: string) => text.replace(/[\s>]+/g, "");
+/** Takes off the one quote mark a reply adds, when it marks every line. */
+const unmarked = (lines: string[]) =>
+  lines.every((line) => /^\s*(>|$)/.test(line))
+    ? lines.map((line) => line.replace(/^\s*>/, ""))
+    : lines;
 
 const HEADER_LINE =
   /^\W{0,2}(from|sent|date|to|cc|subject|von|gesendet|datum|an|betreff|de|enviado( el)?|fecha|para|asunto)\W{0,2}:/i;
@@ -25,9 +28,10 @@ function historyStart(lines: string[]): number | null {
 
 /**
  * Splits off the history a reply repeats at its end. A quote is only a claim
- * by the sender, so it counts as history only when an earlier email of the
- * thread says the same, word for word. Anything else stays in `text`: an answer
- * between the quoted lines, a changed quote, or mail the thread does not show.
+ * by the sender, so it counts as history only when it is one whole earlier
+ * email of the thread, word for word. Anything else stays in `text`: an answer
+ * between the quoted lines, a changed or shortened quote, or mail the thread
+ * does not show.
  */
 export function splitQuotedText(
   text: string,
@@ -36,14 +40,10 @@ export function splitQuotedText(
   const lines = text.split(/\r?\n/);
   const start = historyStart(lines);
   if (start === null) return { text, quoted: null };
-  const quoted = lines.slice(start).join("\n");
-  const quote = characters(quoted);
+  const quoted = lines.slice(start);
+  const quote = words(unmarked(quoted).join("\n"));
   const own = lines.slice(0, start).join("\n").trimEnd();
-  if (
-    !own ||
-    quote.length < MIN_QUOTE_CHARS ||
-    !earlierTexts.some((earlier) => characters(earlier).includes(quote))
-  )
+  if (!own || !earlierTexts.some((earlier) => words(earlier) === quote))
     return { text, quoted: null };
-  return { text: own, quoted };
+  return { text: own, quoted: quoted.join("\n") };
 }

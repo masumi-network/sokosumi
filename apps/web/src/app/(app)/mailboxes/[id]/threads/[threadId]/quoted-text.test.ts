@@ -21,9 +21,9 @@ describe("splitQuotedText", () => {
     });
   });
 
-  it("knows a quote its mail client wrapped anew and nested", () => {
-    const second = `Here it is.\n\n${INTRO}\n${quote(FIRST)}`;
-    const wrapped = quote(second).replace("forty chairs", "forty\n> > chairs");
+  it("knows a quote its mail client wrapped anew, and one inside another", () => {
+    const second = `Here it is, as you\nasked.\n\n${INTRO}\n${quote(FIRST)}`;
+    const wrapped = quote(second).replace("as you\n> asked", "as\n> you asked");
     expect(
       splitQuotedText(`Great!\n${wrapped}`, [FIRST, second]),
     ).toMatchObject({ text: "Great!", quoted: wrapped });
@@ -64,7 +64,7 @@ describe("splitQuotedText", () => {
       `Hi\n${quote("A forwarded note about something else, long enough to count.")}`,
     ],
     ["an email that is nothing but a quote", quote(FIRST)],
-    ["a quote too short to tell", `Hi\n${quote("Ann")}`],
+    ["a part of an earlier email", `Hi\n${quote("Thanks,\nAnn")}`],
     [
       "new text in Outlook history",
       `Hi\n\nFrom: Ann\nSent: Monday\nSubject: Offer\n\nMy answer is inside.\n${FIRST}`,
@@ -74,5 +74,22 @@ describe("splitQuotedText", () => {
     ["an empty email", ""],
   ])("keeps all of %s visible", (_name, text) => {
     expect(splitQuotedText(text, [FIRST])).toEqual({ text, quoted: null });
+  });
+
+  const RULE =
+    "Alert the whole team at once when the balance is > $5000 today.";
+  it.each([
+    ["drops a mark inside a line", RULE, RULE.replace("> ", "")],
+    [
+      "drops a mark that starts a line",
+      RULE.replace(" >", "\n>"),
+      RULE.replace("> ", ""),
+    ],
+    ["joins two words", RULE, RULE.replace("at once", "atonce")],
+    ["cuts a number", `${RULE.slice(0, -7)}.50`, RULE.slice(0, -7)],
+    ["cuts how a line starts", `Do not ${RULE}`, RULE],
+  ])("keeps a quote that %s visible", (_name, earlier, changed) => {
+    const text = `Update:\n${quote(changed)}`;
+    expect(splitQuotedText(text, [earlier])).toEqual({ text, quoted: null });
   });
 });

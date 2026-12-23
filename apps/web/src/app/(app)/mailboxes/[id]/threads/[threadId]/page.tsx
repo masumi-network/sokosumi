@@ -78,7 +78,11 @@ export default async function MailboxThreadPage({
   const replyable =
     mailbox?.access === "reply" && !thread.nextCursor
       ? thread.emails.findLast(
-          (email) => email.direction === "inbound" && !email.guard,
+          (email) =>
+            email.direction === "inbound" &&
+            !email.guard &&
+            // Two reply addresses are ambiguous: Core refuses them (spec T11).
+            email.replyTo.length <= 1,
         )
       : undefined;
   const lastIndex = thread.emails.length - 1;
@@ -255,15 +259,20 @@ export default async function MailboxThreadPage({
             </ThreadEmail>
           );
         })}
-        {mailbox && replyable ? (
+        {/* Mounted without an email too: a refresh that adds a page must not drop a draft. */}
+        {mailbox ? (
           <MailboxReply
             mailboxAddress={mailbox.address}
-            email={{
-              mailboxId: id,
-              threadId,
-              emailId: replyable.id,
-              addressed: [...replyable.to, ...replyable.cc],
-            }}
+            email={
+              replyable
+                ? {
+                    mailboxId: id,
+                    threadId,
+                    emailId: replyable.id,
+                    addressed: [...replyable.to, ...replyable.cc],
+                  }
+                : null
+            }
             listedEmailIds={thread.emails.map((email) => email.id)}
           />
         ) : null}

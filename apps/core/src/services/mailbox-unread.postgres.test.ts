@@ -56,9 +56,13 @@ vi.mock("resend", async () =>
     listInboxThreadMessages: async ({
       inboxId,
       threadId,
+      limit = 50,
+      after,
     }: {
       inboxId: string;
       threadId: string;
+      limit?: number;
+      after?: string;
     }) => {
       const { default: db } = await import("@/lib/db/prisma");
       const rows = await db.mailboxEmail.findMany({
@@ -68,9 +72,10 @@ vi.mock("resend", async () =>
         },
         orderBy: { receivedAt: "asc" },
       });
+      const from = rows.findIndex((row) => row.resendEmailId === after) + 1;
       return {
-        has_more: false,
-        data: rows.map((row) => ({
+        has_more: rows.length > from + limit,
+        data: rows.slice(from, from + limit).map((row) => ({
           id: row.resendEmailId,
           direction: row.direction,
           from: "ann@customer.test",
@@ -259,9 +264,9 @@ async function fixture() {
         );
       },
       /** What Web does: read the thread, then mark what it was shown. */
-      async open(threadId = "one", mailboxId = sales) {
+      async open(threadId = "one", mailboxId = sales, cursor = "") {
         const { unreadThrough } = await get(
-          `/${mailboxId}/threads/${threadId}`,
+          `/${mailboxId}/threads/${threadId}${cursor && `?cursor=${cursor}`}`,
         );
         if (unreadThrough === null) return null;
         const response = await read(mailboxId, threadId, unreadThrough);
@@ -376,6 +381,24 @@ describe.skipIf(!enabled)("Mailbox unread state", () => {
     await as(ann).open();
     // An older page answering late does not make it unread again.
     await as(ann).read(sales, "one", at(1).toISOString());
+    expect(await as(ann).counts()).toMatchObject({ sales: 0 });
+  });
+
+  it("reads a later page only once the mail before it was shown", async () => {
+    const { sales, person, onRoster, mail, as } = await fixture();
+    const ann = await person();
+    await onRoster(ann);
+    const mails = [];
+    for (let index = 0; index < 51; index += 1)
+      mails.push(await mail(1 + index));
+    const cursor = mails[49]?.resendEmailId;
+    // A saved link to page two: page one was never shown.
+    expect(await as(ann).open("one", sales, cursor)).toBeNull();
+    expect(await as(ann).emails()).toEqual(Array(50).fill("unread"));
+
+    expect(await as(ann).open()).toBe(at(50).toISOString());
+    expect(await as(ann).counts()).toMatchObject({ sales: 1 });
+    expect(await as(ann).open("one", sales, cursor)).toBe(at(51).toISOString());
     expect(await as(ann).counts()).toMatchObject({ sales: 0 });
   });
 

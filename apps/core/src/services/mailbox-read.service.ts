@@ -522,6 +522,26 @@ export async function readMailboxThread(
     readUntil !== null &&
     (recorded.get(email.id)?.receivedAt.getTime() ??
       Date.parse(email.receivedAt)) <= readUntil.getTime();
+
+  // The read mark covers all mail before it. Only a cursor can skip unread
+  // mail; older than the oldest unread here, it is on an earlier page.
+  const skipsUnread =
+    cursor !== undefined &&
+    readUntil !== null &&
+    unreadTimes.size > 0 &&
+    (await prisma.mailboxEmail.findFirst({
+      where: {
+        mailboxId: mailbox.id,
+        resendThreadId: threadId,
+        direction: "inbound",
+        guard: null,
+        receivedAt: {
+          gt: readUntil,
+          lt: new Date(Math.min(...unreadTimes.values())),
+        },
+      },
+      select: { id: true },
+    })) !== null;
   const missing = replies.filter(
     ({ emailId }) => emailId === null || !recorded.has(emailId),
   );
@@ -562,7 +582,7 @@ export async function readMailboxThread(
         : [],
     nextCursor: page.nextCursor,
     unreadThrough:
-      unreadTimes.size > 0
+      unreadTimes.size > 0 && !skipsUnread
         ? new Date(Math.max(...unreadTimes.values())).toISOString()
         : null,
   };
