@@ -132,6 +132,8 @@ const replySchema = emailSchema.extend({
   text: z.string().trim().min(1).max(50_000),
   draftId: z.uuid(),
   unresolvedReplyId: z.uuid().optional(),
+  shownIds: z.array(resendId).max(1_000).optional(),
+  answersKey: z.string().max(64).optional(),
 });
 const newEmailSchema = replySchema
   .pick({ mailboxId: true, text: true, draftId: true, unresolvedReplyId: true })
@@ -142,6 +144,7 @@ const newEmailSchema = replySchema
 const conflictDetails = z.object({
   recipients: z.array(z.string()).optional(),
   unresolvedReplyId: z.string().optional(),
+  answersKey: z.string().optional(),
 });
 
 const threadReadSchema = emailSchema
@@ -224,7 +227,19 @@ function sendFailure(error: unknown) {
   );
 }
 
-/** Sends one reply. A conflict names the new recipients or the unconfirmed earlier reply. */
+/**
+ * A Core deployed before this Web refuses the whole request over a field it
+ * does not know, before it sends anything.
+ */
+function isOlderCore(error: unknown) {
+  return (
+    error instanceof CoreApiRequestError &&
+    error.status === 422 &&
+    /^Unrecognized key.*"shownIds"/.test(error.message)
+  );
+}
+
+/** Sends one reply. A conflict names the new recipients, the unconfirmed earlier reply or the answers of others. */
 export const sendMailboxReplyAction = withSession<
   SendMailboxReplyRequest,
   ActionResultDto<
@@ -237,13 +252,17 @@ export const sendMailboxReplyAction = withSession<
     return toActionResult(
       err({ code: CommonErrorCode.BAD_INPUT, status: 422 }),
     );
-  const { mailboxId, threadId, emailId, ...reply } = parsed.data;
+  const { mailboxId, threadId, emailId, shownIds, answersKey, ...draft } =
+    parsed.data;
+  const reply = { ...draft, inReplyToEmailId: emailId };
   let sent: MailboxReplySent;
   try {
-    sent = await mailboxService.reply(mailboxId, threadId, {
-      ...reply,
-      inReplyToEmailId: emailId,
-    });
+    sent = await mailboxService
+      .reply(mailboxId, threadId, { ...reply, shownIds, answersKey })
+      .catch((error: unknown) => {
+        if (!isOlderCore(error)) throw error;
+        return mailboxService.reply(mailboxId, threadId, reply);
+      });
   } catch (error) {
     return sendFailure(error);
   }

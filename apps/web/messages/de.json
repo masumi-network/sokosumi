@@ -18863,6 +18863,8 @@
         "sent": "Antwort gesendet.",
         "recipientsChanged": "Die Antwort ginge jetzt an jemand anderen. Prüfe „An“ und sende dann erneut.",
         "draftChanged": "Eine frühere Fassung dieser Antwort ist vielleicht schon raus. Prüfe den Thread. Um etwas anderes zu senden, brich ab und antworte neu.",
+        "answered": "Jemand anderes hat in diesem Thread schon geantwortet oder sendet gerade eine Antwort. Prüfe den Thread und sende deine nur, wenn du sie noch senden willst.",
+        "answeredOrOwn": "In diesem Thread gibt es eine neue Antwort. Sie kann deine eigene, noch nicht bestätigte sein oder von jemand anderem. Prüfe den Thread. Ist deine schon raus, wird sie nicht doppelt gesendet.",
         "unresolved": "Eine frühere Antwort von dir in diesem Thread wurde nicht bestätigt und ist vielleicht schon raus. Prüfe den Thread und sende diese nur, wenn du sie noch senden willst.",
         "busy": "Gerade gibt es zu viele Antworten. Dein Text bleibt erhalten. Versuche es später erneut.",
         "gone": "Du kannst aus diesem Postfach nicht mehr antworten, oder die E-Mail ist nicht mehr da.",

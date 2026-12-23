@@ -31548,6 +31548,10 @@ export const MailboxReplyConflictSchema = {
             type: 'string',
             description: 'With kind mailbox_reply_unresolved: the earlier reply that may be out.'
         },
+        answersKey: {
+            type: 'string',
+            description: 'With kind mailbox_thread_answered: stands for the answers of others that shownIds did not name.'
+        },
         meta: {
             type: 'object',
             properties: {
@@ -31616,6 +31620,20 @@ export const PostMailboxReplySchema = {
             type: 'string',
             format: 'uuid',
             description: 'From a mailbox_reply_unresolved conflict: the person checked the thread and sends this reply anyway.'
+        },
+        shownIds: {
+            type: 'array',
+            items: {
+                type: 'string',
+                pattern: '^[A-Za-z0-9_-]{1,200}$'
+            },
+            maxItems: 1000,
+            description: 'The ids of the emails and unlisted replies the sender was shown. Without it, nothing warns of another answer.'
+        },
+        answersKey: {
+            type: 'string',
+            maxLength: 64,
+            description: 'From a mailbox_thread_answered conflict: the person checked the thread and sends past exactly those answers.'
         }
     },
     required: [

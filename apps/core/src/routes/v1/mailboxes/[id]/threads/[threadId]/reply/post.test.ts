@@ -308,6 +308,21 @@ describe("reply from a Mailbox", () => {
     expect(JSON.stringify(coreLogEvents())).not.toContain("canary");
   });
 
+  it("takes the ids of what the sender was shown", async () => {
+    const shownIds = ["email-1", crypto.randomUUID()];
+    expect((await reply({ shownIds })).status).toBe(201);
+    expect((await reply({ shownIds: ["../x"] })).status).toBe(422);
+  });
+
+  it("names a field it does not know, so a newer Web can leave it out", async () => {
+    const refused = await reply({ newerField: [] });
+    expect(refused.status).toBe(422);
+    // `sendMailboxReplyAction` in Web matches these words.
+    expect((await refused.json()).message).toBe(
+      'Unrecognized key: "newerField"',
+    );
+  });
+
   it("drops the thread's cached copies once the reply is out", async () => {
     mocks.redis.set(`mailbox-threads:${MAILBOX_ID}`, "{}");
     mocks.redis.set(`mailbox-thread:v3:${MAILBOX_ID}:thread-1`, "{}");

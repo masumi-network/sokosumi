@@ -18863,6 +18863,8 @@
         "sent": "Respuesta enviada.",
         "recipientsChanged": "La respuesta iría ahora a otra persona. Revisa “Para” y vuelve a enviarla.",
         "draftChanged": "Puede que una versión anterior de esta respuesta ya haya salido. Revisa el hilo. Para enviar otra cosa, cancela y vuelve a responder.",
+        "answered": "Otra persona ya respondió en este hilo o está enviando una respuesta ahora mismo. Revisa el hilo y envía la tuya solo si todavía quieres hacerlo.",
+        "answeredOrOwn": "Hay una respuesta nueva en este hilo. Puede ser la tuya, que no se confirmó, o la de otra persona. Revisa el hilo. Si la tuya ya salió, no se enviará dos veces.",
         "unresolved": "Una respuesta anterior tuya en este hilo no se confirmó y puede que ya haya salido. Revisa el hilo y envía esta solo si todavía quieres hacerlo.",
         "busy": "Hay demasiadas respuestas en este momento. Tu texto se conserva. Inténtalo más tarde.",
         "gone": "Ya no puedes responder desde este buzón, o el correo ya no está.",

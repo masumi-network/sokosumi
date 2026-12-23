@@ -37,6 +37,8 @@ import { MAILBOX_STATE } from "@/lib/mailbox/config";
 import { mailboxReplyCap } from "@/lib/mailbox/limits";
 import {
   abandonedReply,
+  answersByOthers,
+  answersKeyOf,
   parseReplyDraft,
   pendingReplies,
   pendingReply,
@@ -154,6 +156,10 @@ export interface MailboxReplyInput extends MailboxSendInput {
   emailId: string;
   /** Everyone the person saw the reply would reach. */
   expectedRecipients: string[];
+  /** The emails and unlisted replies the person was shown; unset by an older page. */
+  shownIds?: string[];
+  /** The answers the person was warned about and sends past. */
+  answersKey?: string;
 }
 
 function takesNoReply() {
@@ -216,6 +222,31 @@ async function requireSeenRecipient(input: MailboxReplyInput): Promise<string> {
   return recipient;
 }
 
+/** Stops a second answer to the thread, unless the person was shown the first (spec, Replies). */
+async function requireNoUnseenAnswer(
+  tx: Prisma.TransactionClient,
+  input: MailboxReplyInput,
+): Promise<void> {
+  const { mailbox, caller, threadId, emailId, shownIds } = input;
+  if (!shownIds) return;
+  const answers = await answersByOthers(
+    tx,
+    { mailboxId: mailbox.id, resendThreadId: threadId },
+    { emailId, userId: caller.userId },
+  );
+  const shown = new Set(shownIds);
+  const unseen = answers.filter(
+    ({ id, resendEmailId }) => !shown.has(id) && !shown.has(resendEmailId),
+  );
+  if (unseen.length === 0) return;
+  const answersKey = answersKeyOf(unseen);
+  if (answersKey !== input.answersKey)
+    throw conflict("Someone else answered this thread", {
+      kind: CORE_API_ERROR_KINDS.MAILBOX_THREAD_ANSWERED,
+      extensions: { answersKey },
+    });
+}
+
 /** Sends one reply, and only to who the person saw. */
 export async function sendMailboxReply(
   input: MailboxReplyInput,
@@ -250,6 +281,7 @@ export async function sendMailboxReply(
     },
     recheck: async (tx) => {
       if (await isGuarded(tx, mailbox.id, emailId)) throw takesNoReply();
+      await requireNoUnseenAnswer(tx, input);
     },
   });
 }

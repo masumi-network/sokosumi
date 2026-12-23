@@ -90,6 +90,8 @@ Mailbox calls share a ceiling of 3 of Resend's 10 requests a second (Q5). When f
 
 Plain text from the Mailbox's address, in the thread, with `X-Auto-Response-Suppress` and no `Auto-Submitted`. One `draftId` sends once. If Resend gives no clear answer in 15 seconds the reply stays unconfirmed: the same draft can be retried for 23 hours, and a new one needs "Send anyway". Under the locks, right before a reply or new email goes out, Core checks the session row, the access and the caps again; if Redis is down, nothing goes out.
 
+A reply stops once when someone else answered since the email it answers, in Resend or in the app, or has a reply on its way, and the person was not shown it: the form sends the ids the thread listed when it opened, and Core compares them with its rows under the same locks. The 409 carries a key for those answers, the page shows them, the text stays, and "Send anyway" sends the key back, which goes past exactly those. The person's own replies never warn, except that an unconfirmed one can come back from Resend without a name; repeating it then asks first and still sends once.
+
 ### New emails
 
 Off until `MAILBOX_COMPOSE_ENABLED=true`; the list's `canCompose` then says who may write, the same people who may reply. One plain address, a subject and plain text, from the Mailbox's address. Core commits a pending row, creates a Resend draft, saves its id in the row and sends that draft; every retry sends the same draft, and Resend refuses to send one twice. The row's thread is `draft:new`, since Resend returns no thread id; the sent event adds it to the email's own row. An unconfirmed new email needs "Send anyway" before the person's next one; it never blocks replies. A domain that takes no mail is refused.
@@ -115,6 +117,7 @@ Every received email that no loop guard caught has its own Reply, on every page;
 - During a close: an admin demoted after the last check does not stop the delete; a read in flight can leave a cached copy and a reply its draft row; cached reply recipients expire within 10 minutes.
 - A reply Resend took whose transaction failed is not recorded if the Mailbox was closed or disconnected meanwhile.
 - A second email in a thread that is already unread changes no count, so an open page shows it on the next focus.
+- The warning about another answer knows an email sent in Resend only once its sent event arrived. Two people who send at the same moment can both be warned. A teammate's reply on its way warns before the page shows it, and again once it is out.
 - An unconfirmed reply does not settle from the thread list. An unconfirmed new email shows nowhere; its sender is warned at the next one. A crash during a send can leave an unsent draft in Resend.
 - A failed email is named in its thread, not in the Sent list. Gmail reports few spam complaints, so the pause misses some. A failure is lost if Core still does not know its email after two minutes. An email sent in Resend to several people counts as one address, its first, with its gravest problem: three bad addresses on it do not pause, one spam report does. An unconfirmed email that did go out reads "Sent in Resend" until its sender repeats it.
 - Core buffers one Resend page (up to 50 emails) before cutting it; bound this before general traffic. `htmlToText` is quadratic on hostile HTML, so input is cut to 100,000 characters.
