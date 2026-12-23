@@ -71,7 +71,15 @@ export async function mailboxSenderLimit(input: {
   return { over: null, validSender: sender !== null };
 }
 
-/** Replies per hour (spec T14). A retry of one draft counts once. */
+/**
+ * The current hour or day in a cap's key, and so in its once-per-draft marker:
+ * a draft refused in one window counts again in the one it goes out in.
+ */
+function inWindow(key: string, windowSeconds: number): string {
+  return `${key}:${Math.floor(Date.now() / 1_000 / windowSeconds)}`;
+}
+
+/** Replies per clock hour (spec T14). A draft counts once in each hour it is tried. */
 export const MAILBOX_REPLY_CAPS = { person: 30, mailbox: 60 } as const;
 
 /**
@@ -90,12 +98,50 @@ export async function mailboxReplyCap(input: {
   ];
   for (const [name, key] of caps) {
     const count = await countOnce({
-      key,
+      key: inWindow(key, HOUR_SECONDS),
       windowSeconds: HOUR_SECONDS,
       once: `${input.mailboxId}:${input.userId}:${input.draftId}`,
       cap: MAILBOX_REPLY_CAPS[name],
     });
     if (count > MAILBOX_REPLY_CAPS[name]) return name;
+  }
+  return null;
+}
+
+/** New emails per clock hour and UTC day (spec T14). A draft counts once in each it is tried. */
+export const MAILBOX_COMPOSE_CAPS = {
+  "person-hour": 10,
+  "person-day": 20,
+  "mailbox-day": 30,
+  "all-day": 100,
+} as const;
+
+/**
+ * Counts a new email against its caps. The first cap it exceeds and how long
+ * that lasts at most, or null. Throws when Redis cannot count; the caller
+ * sends nothing.
+ */
+export async function mailboxComposeCap(input: {
+  mailboxId: string;
+  userId: string;
+  draftId: string;
+}): Promise<{ name: string; retryAfterSeconds: number } | null> {
+  const { mailboxId, userId, draftId } = input;
+  const caps: [keyof typeof MAILBOX_COMPOSE_CAPS, string, number][] = [
+    ["person-hour", userId, HOUR_SECONDS],
+    ["person-day", userId, 24 * HOUR_SECONDS],
+    ["mailbox-day", mailboxId, 24 * HOUR_SECONDS],
+    ["all-day", "all", 24 * HOUR_SECONDS],
+  ];
+  for (const [name, subject, windowSeconds] of caps) {
+    const cap = MAILBOX_COMPOSE_CAPS[name];
+    const count = await countOnce({
+      key: inWindow(`mailbox-compose:${name}:${subject}`, windowSeconds),
+      windowSeconds,
+      once: `${mailboxId}:${userId}:${draftId}`,
+      cap,
+    });
+    if (count > cap) return { name, retryAfterSeconds: windowSeconds };
   }
   return null;
 }

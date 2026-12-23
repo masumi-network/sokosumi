@@ -8381,6 +8381,10 @@ export type Mailbox = {
      */
     sharedWithEveryone: boolean;
     /**
+     * The caller may write a new email from it.
+     */
+    canCompose: boolean;
+    /**
      * Threads with incoming mail the caller has not read since they got access, automatic mail aside; counting stops at 100; null when they cannot read the Mailbox.
      */
     unreadThreadCount: number | null;
@@ -8395,6 +8399,10 @@ export type MailboxThreadSummary = {
     id: string;
     subject: string;
     from: string;
+    /**
+     * The recipients of the thread's newest email.
+     */
+    to: Array<string>;
     receivedAt: string;
     emailCount: number;
     /**
@@ -8540,6 +8548,23 @@ export type PostMailboxReply = {
     draftId: string;
     /**
      * From a mailbox_reply_unresolved conflict: the person checked the thread and sends this reply anyway.
+     */
+    unresolvedReplyId?: string;
+};
+
+export type PostMailboxEmail = {
+    /**
+     * One plain address, without a name.
+     */
+    to: Array<string>;
+    subject: string;
+    text: string;
+    /**
+     * One per email: repeating the request sends it once.
+     */
+    draftId: string;
+    /**
+     * From a mailbox_reply_unresolved conflict: the person sends this email although an earlier one may be out.
      */
     unresolvedReplyId?: string;
 };
@@ -66269,6 +66294,10 @@ export type GetMailboxesByIdThreadsData = {
     };
     query?: {
         cursor?: string;
+        /**
+         * sent: the threads nobody has answered yet.
+         */
+        folder?: 'inbox' | 'sent';
     };
     url: '/mailboxes/{id}/threads';
 };
@@ -66278,6 +66307,21 @@ export type GetMailboxesByIdThreadsErrors = {
      * Unauthorized
      */
     401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
         error: string;
         message: string;
         kind?: string;
@@ -66856,6 +66900,130 @@ export type PostMailboxesByIdThreadsByThreadIdReplyResponses = {
 };
 
 export type PostMailboxesByIdThreadsByThreadIdReplyResponse = PostMailboxesByIdThreadsByThreadIdReplyResponses[keyof PostMailboxesByIdThreadsByThreadIdReplyResponses];
+
+export type PostMailboxesByIdEmailsData = {
+    body: PostMailboxEmail;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/mailboxes/{id}/emails';
+};
+
+export type PostMailboxesByIdEmailsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The draft changed, or an earlier email is unconfirmed
+     */
+    409: MailboxReplyConflict;
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Too Many Requests
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not confirmed; repeat the same request
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostMailboxesByIdEmailsError = PostMailboxesByIdEmailsErrors[keyof PostMailboxesByIdEmailsErrors];
+
+export type PostMailboxesByIdEmailsResponses = {
+    /**
+     * Email sent
+     */
+    201: {
+        data: MailboxReplySent;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostMailboxesByIdEmailsResponse = PostMailboxesByIdEmailsResponses[keyof PostMailboxesByIdEmailsResponses];
 
 export type PostMailboxesByIdThreadsByThreadIdReadData = {
     body: PostMailboxThreadRead;

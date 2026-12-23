@@ -133,6 +133,12 @@ const replySchema = emailSchema.extend({
   draftId: z.uuid(),
   unresolvedReplyId: z.uuid().optional(),
 });
+const newEmailSchema = replySchema
+  .pick({ mailboxId: true, text: true, draftId: true, unresolvedReplyId: true })
+  .extend({
+    to: z.string().trim().min(1).max(320),
+    subject: z.string().trim().min(1).max(2_000),
+  });
 const conflictDetails = z.object({
   recipients: z.array(z.string()).optional(),
   unresolvedReplyId: z.string().optional(),
@@ -201,6 +207,23 @@ export const getMailboxReplyTargetAction = withSession<
 type SendMailboxReplyRequest = AuthenticatedRequest &
   z.infer<typeof replySchema>;
 
+/** What a refused or unclear send tells the form. */
+function sendFailure(error: unknown) {
+  const isCoreError = error instanceof CoreApiRequestError;
+  const status = isCoreError ? error.status : undefined;
+  // The Mailbox shows what is known of an email that may be out.
+  if (status === undefined || status === 409 || status >= 500)
+    revalidatePath("/mailboxes", "layout");
+  const details = conflictDetails.safeParse(isCoreError ? error.details : null);
+  return toActionResult(
+    err({
+      ...toCoreApiActionError(error),
+      ...(status && { status }),
+      ...(details.success && details.data),
+    }),
+  );
+}
+
 /** Sends one reply. A conflict names the new recipients or the unconfirmed earlier reply. */
 export const sendMailboxReplyAction = withSession<
   SendMailboxReplyRequest,
@@ -222,22 +245,31 @@ export const sendMailboxReplyAction = withSession<
       inReplyToEmailId: emailId,
     });
   } catch (error) {
-    const isCoreError = error instanceof CoreApiRequestError;
-    const status = isCoreError ? error.status : undefined;
-    // The thread shows what is known of a reply that may be out.
-    if (status === undefined || status === 409 || status >= 500)
-      revalidatePath("/mailboxes", "layout");
-    const details = conflictDetails.safeParse(
-      isCoreError ? error.details : null,
-    );
-    return toActionResult(
-      err({
-        ...toCoreApiActionError(error),
-        ...(status && { status }),
-        ...(details.success && details.data),
-      }),
-    );
+    return sendFailure(error);
   }
   revalidatePath("/mailboxes", "layout");
   return toActionResult(ok(sent));
+});
+
+type SendMailboxEmailRequest = AuthenticatedRequest &
+  z.infer<typeof newEmailSchema>;
+
+/** Sends one new email to one address. A conflict names the unconfirmed earlier one. */
+export const sendMailboxEmailAction = withSession<
+  SendMailboxEmailRequest,
+  ActionResultDto<{ sent: true }, ActionError & z.infer<typeof conflictDetails>>
+>(async (params) => {
+  const parsed = newEmailSchema.safeParse(params);
+  if (!parsed.success)
+    return toActionResult(
+      err({ code: CommonErrorCode.BAD_INPUT, status: 422 }),
+    );
+  const { mailboxId, to, ...email } = parsed.data;
+  try {
+    await mailboxService.sendNew(mailboxId, { ...email, to: [to] });
+  } catch (error) {
+    return sendFailure(error);
+  }
+  revalidatePath("/mailboxes", "layout");
+  return toActionResult(ok({ sent: true }));
 });

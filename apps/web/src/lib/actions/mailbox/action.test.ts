@@ -11,6 +11,7 @@ const service = vi.hoisted(() => ({
   replyTarget: vi.fn(),
   markThreadRead: vi.fn(),
   reply: vi.fn(),
+  sendNew: vi.fn(),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/services/mailbox.service", () => ({ mailboxService: service }));
@@ -27,6 +28,7 @@ import {
   getMailboxReplyTargetAction,
   markMailboxThreadReadAction,
   removeMailboxMemberAction,
+  sendMailboxEmailAction,
   sendMailboxReplyAction,
   setMailboxMembersAction,
   setMailboxSharedWithEveryoneAction,
@@ -175,12 +177,13 @@ describe("Mailbox reply actions", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    service.reply.mockResolvedValue(undefined);
+    service.reply.mockResolvedValue({ emailId: "sent-1" });
   });
 
   it("sends exactly the draft and refreshes the thread", async () => {
     await expect(sendMailboxReplyAction(reply)).resolves.toMatchObject({
       ok: true,
+      value: { emailId: "sent-1" },
     });
     expect(service.reply).toHaveBeenCalledWith(mailboxId, "th-1", {
       inReplyToEmailId: "e-1",
@@ -238,5 +241,37 @@ describe("Mailbox reply actions", () => {
     );
     expect(service.reply).not.toHaveBeenCalled();
     expect(service.replyTarget).not.toHaveBeenCalled();
+  });
+});
+
+describe("sendMailboxEmailAction", () => {
+  const email = {
+    mailboxId,
+    to: " ann@example.com ",
+    subject: "Hello",
+    text: "Hi",
+    draftId: "0193a5b0-0000-7000-8000-0000000000d1",
+  };
+
+  it("sends to the one address and hands on a refused one", async () => {
+    await expect(sendMailboxEmailAction(email)).resolves.toMatchObject({
+      ok: true,
+    });
+    expect(service.sendNew).toHaveBeenCalledWith(mailboxId, {
+      to: ["ann@example.com"],
+      subject: "Hello",
+      text: "Hi",
+      draftId: email.draftId,
+    });
+    service.sendNew.mockRejectedValueOnce(
+      new CoreApiRequestError("refused", {
+        status: 422,
+        kind: "mailbox_recipient_invalid",
+      }),
+    );
+    await expect(sendMailboxEmailAction(email)).resolves.toMatchObject({
+      ok: false,
+      error: { status: 422, kind: "mailbox_recipient_invalid" },
+    });
   });
 });

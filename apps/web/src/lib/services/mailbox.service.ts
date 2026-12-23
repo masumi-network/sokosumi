@@ -8,6 +8,7 @@ import type {
   MailboxReplyTarget,
   MailboxThread,
   MailboxThreadPage,
+  PostMailboxEmail,
   PostMailboxReply,
 } from "@sokosumi/core-client";
 import { cache } from "react";
@@ -91,8 +92,12 @@ export const mailboxService = {
     return unlessGone(coreClient.getMailboxes());
   },
 
-  threads(id: string, cursor?: string): Promise<MailboxThreadPage | null> {
-    return unlessGone(coreClient.getMailboxThreads(id, cursor));
+  threads(
+    id: string,
+    cursor?: string,
+    folder?: "inbox" | "sent",
+  ): Promise<MailboxThreadPage | null> {
+    return unlessGone(coreClient.getMailboxThreads(id, cursor, folder));
   },
 
   thread(
@@ -126,6 +131,10 @@ export const mailboxService = {
     reply: PostMailboxReply,
   ): Promise<MailboxReplySent> {
     return (await coreClient.postMailboxReply(id, threadId, reply)).data;
+  },
+
+  async sendNew(id: string, email: PostMailboxEmail): Promise<void> {
+    await coreClient.postMailboxEmail(id, email);
   },
 
   /** `through` is the `unreadThrough` of the thread as it was shown. */
