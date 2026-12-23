@@ -30,11 +30,7 @@ import {
 
 // These parser exports are part of the contact capture interface.
 export {
-  cleanPersonName,
   type MailAddress,
-  type ParsedAttendee,
-  type ParsedEvent,
-  parseAddresses,
   parseEvent,
 } from "./capture-provider";
 

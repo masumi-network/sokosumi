@@ -113,7 +113,6 @@ export {
   type SeoIndexedPage,
   seoIndexAssessmentSchema,
   seoIndexedPageSchema,
-  seoIndexStatusSchema,
   seoIndexTriageSchema,
 } from "./project-seo-index.schema";
 export {
@@ -123,8 +122,6 @@ export {
 export {
   SEO_MAX_PAGES,
   seoIdSchema,
-  seoPageSchema,
-  seoScopeSchema,
   seoUrlSchema,
 } from "./seo-page.schema";
 

@@ -57,8 +57,6 @@ export const RECONNECT_SENSITIVE_POST_STATUSES: readonly SocialPostStatus[] = [
   "MISSED",
 ];
 
-export type { ProjectSocialConnectionSummary };
-
 export type InitiateProjectSocialConnectionInput = {
   projectId: string;
   workspaceId: string;

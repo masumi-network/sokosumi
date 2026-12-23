@@ -73,9 +73,9 @@ import {
   clampBeatText,
   pickShortVideoClosing,
   runShortVideoPieceHarness,
-  SHORT_VIDEO_HARNESS_INSTRUCTIONS,
   type ShortVideoHarnessInput,
   type ShortVideoScript,
+  shortVideoInstructions,
 } from "./cmo-short-video-harness.service";
 
 async function tinyPng(color: string): Promise<Buffer> {
@@ -157,11 +157,11 @@ describe("cmo-short-video-harness.service", () => {
   });
 
   it("keeps instructions free of em dashes and enforces safe-zone rules", () => {
-    expect(SHORT_VIDEO_HARNESS_INSTRUCTIONS).not.toMatch(/[—–]/);
-    expect(SHORT_VIDEO_HARNESS_INSTRUCTIONS).not.toContain("plain-English");
-    expect(SHORT_VIDEO_HARNESS_INSTRUCTIONS).toContain("website_video_clip");
-    expect(SHORT_VIDEO_HARNESS_INSTRUCTIONS).toContain("studio_scene");
-    expect(SHORT_VIDEO_HARNESS_INSTRUCTIONS).toContain("inspect_visual");
+    expect(shortVideoInstructions()).not.toMatch(/[—–]/);
+    expect(shortVideoInstructions()).not.toContain("plain-English");
+    expect(shortVideoInstructions()).toContain("website_video_clip");
+    expect(shortVideoInstructions()).toContain("studio_scene");
+    expect(shortVideoInstructions()).toContain("inspect_visual");
   });
 
   it.each([

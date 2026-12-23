@@ -2548,4 +2548,3 @@ export const searchReviewSchema = performanceSchema.extend({
     }),
   ),
 });
-export type SearchReview = z.infer<typeof searchReviewSchema>;
