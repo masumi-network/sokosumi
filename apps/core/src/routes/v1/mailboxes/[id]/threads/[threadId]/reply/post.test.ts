@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { errorHandler } from "@/helpers/error-handler";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
-import { HIDDEN_THREAD_GUARD } from "@/lib/mailbox/config";
 import type { AuthenticationContext } from "@/middleware/auth";
 import { coreLogEvents, expectCoreLog } from "@/test/core-log";
 
@@ -459,18 +458,13 @@ describe("reply from a Mailbox", () => {
 });
 
 describe("mail no person wrote, by the webhook's record", () => {
-  const guard = (reason = "auto_reply") =>
+  const guard = () =>
     mocks.emails.set("row-1", {
       id: "row-1",
       mailboxId: MAILBOX_ID,
       resendEmailId: "email-1",
-      guard: reason,
+      guard: "auto_reply",
     });
-
-  it("still takes one while its thread is in spam or trash", async () => {
-    guard(HIDDEN_THREAD_GUARD);
-    expect((await reply()).status).toBe(201);
-  });
 
   it("takes no reply, even once its target is cached", async () => {
     await createApp().request(TARGET);

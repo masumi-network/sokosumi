@@ -24,7 +24,6 @@ const m = vi.hoisted(() => ({
   dispatch: vi.fn(),
   sent: vi.fn(),
   inboxDeleted: vi.fn(),
-  threadMoved: vi.fn(),
   delivery: vi.fn(),
 }));
 
@@ -56,7 +55,6 @@ vi.mock("@/services/cuso-email-inbound.service", () => ({
 vi.mock("@/services/mailbox-inbound.service", () => ({
   dispatchMailboxInboundEmail: m.dispatch,
   recordMailboxSentEmail: m.sent,
-  recordMailboxThreadMove: m.threadMoved,
   reportDeletedMailboxInbox: m.inboxDeleted,
 }));
 vi.mock("@/services/mailbox-delivery.service", () => ({
@@ -113,7 +111,6 @@ beforeEach(() => {
   m.dispatch.mockReset().mockResolvedValue("not_mailbox");
   m.sent.mockReset().mockResolvedValue("recorded");
   m.inboxDeleted.mockReset().mockResolvedValue("reported");
-  m.threadMoved.mockReset().mockResolvedValue("recorded");
   m.delivery.mockReset().mockResolvedValue("not_mailbox");
 });
 
@@ -585,75 +582,6 @@ describe("an inbox deleted in Resend", () => {
     );
     expect((await deliver(deleted(""))).status).toBe(200);
     expect(m.inboxDeleted).not.toHaveBeenCalled();
-  });
-});
-
-describe("a thread moved in Resend", () => {
-  // As documented at resend.com/docs/webhooks/inboxes/thread-folder-updated.
-  const moved = (data: object = {}) => ({
-    type: "inbox.thread.folder.updated",
-    created_at: "2026-12-23T10:00:00.000Z",
-    data: {
-      from: "inbox",
-      to: "trash",
-      source: "dashboard",
-      inbox_id: MAILBOX_INBOX_ID,
-      thread_id: RESEND_THREAD_ID,
-      ...data,
-    },
-  });
-  const now = (id: unknown = RESEND_THREAD_ID) => ({
-    thread: {
-      object: "inbox_thread",
-      id,
-      subject: "Hi",
-      folder: "trash",
-      labels: [],
-      read: false,
-    },
-  });
-  const deliver = (body: object) => app().request(URL, signedRequest(body));
-
-  it.each([
-    ["trash", moved(now())],
-    ["spam", moved({ to: "spam", ...now() })],
-    ["archive", moved({ to: "archive", ...now() })],
-    ["the inbox", moved({ from: "spam", to: "inbox", ...now() })],
-    ["trash and deleted since", moved()],
-  ])("to %s has its folder looked up", async (_case, body) => {
-    expect((await deliver(body)).status).toBe(200);
-    expect(m.threadMoved).toHaveBeenCalledExactlyOnceWith({
-      inboxId: MAILBOX_INBOX_ID,
-      threadId: RESEND_THREAD_ID,
-    });
-    expect(m.dispatch).not.toHaveBeenCalled();
-    expect(m.handle).not.toHaveBeenCalled();
-  });
-
-  it("is ignored for Cuso's inbox", async () => {
-    expect((await deliver(moved({ inbox_id: CUSO_INBOX_ID }))).status).toBe(
-      200,
-    );
-    expect(m.threadMoved).not.toHaveBeenCalled();
-    expect(m.handle).not.toHaveBeenCalled();
-  });
-
-  it("is asked for again when the database does not answer", async () => {
-    expectCoreLog("warn", "Could not record a moved Mailbox thread yet");
-    m.threadMoved.mockRejectedValue(new Error("connection refused"));
-    expect((await deliver(moved())).status).toBe(503);
-  });
-
-  it.each([
-    ["a folder Core does not know", { to: "snoozed" }],
-    ["sent, where no thread can be moved", { to: "sent" }],
-    ["another thread inside", now("another-thread")],
-    ["a thread without an id", now(null)],
-    ["no thread id", { thread_id: undefined }],
-  ])("changes nothing with %s", async (_case, data) => {
-    expectCoreLog("error", "Ignored a moved thread event that does not parse");
-    expect((await deliver(moved(data))).status).toBe(200);
-    expect(m.threadMoved).not.toHaveBeenCalled();
   });
 });
 

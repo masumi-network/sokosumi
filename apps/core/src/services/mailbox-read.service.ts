@@ -33,7 +33,6 @@ import {
   writeCachedValue,
 } from "@/lib/mailbox/cache";
 import {
-  loopGuardOf,
   MAILBOXES_PER_WORKSPACE,
   type MailboxAccess,
   type MailboxDeliveryProblem,
@@ -598,7 +597,7 @@ export async function readMailboxThread(
   ]);
   const newestUnread = unread?.get(threadId);
   const recorded = new Map(rows.map((row) => [row.resendEmailId, row]));
-  // As in `unreadEmails`: recorded, inbound and without any guard.
+  // As in `unreadEmails`: recorded, inbound and past the loop guards.
   const isUnread = (emailId: string) => {
     const row = recorded.get(emailId);
     return (
@@ -627,7 +626,7 @@ export async function readMailboxThread(
     emails: page.emails
       .map((email) => ({
         ...email,
-        guard: loopGuardOf(recorded.get(email.id)?.guard),
+        guard: recorded.get(email.id)?.guard ?? null,
         sentByName: recorded.get(email.id)?.sentBy?.name ?? null,
         // The SQL CHECK holds it to these values.
         deliveryProblem: (recorded.get(email.id)?.deliveryProblem ??

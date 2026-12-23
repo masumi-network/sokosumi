@@ -33,7 +33,7 @@ import {
   replyTargetCacheKey,
   writeCachedValue,
 } from "@/lib/mailbox/cache";
-import { loopGuardOf, MAILBOX_STATE } from "@/lib/mailbox/config";
+import { MAILBOX_STATE } from "@/lib/mailbox/config";
 import { mailboxReplyCap } from "@/lib/mailbox/limits";
 import {
   abandonedReply,
@@ -73,10 +73,10 @@ async function isGuarded(
   resendEmailId: string,
 ): Promise<boolean> {
   const row = await db.mailboxEmail.findFirst({
-    where: { mailboxId, resendEmailId },
-    select: { guard: true },
+    where: { mailboxId, resendEmailId, guard: { not: null } },
+    select: { id: true },
   });
-  return loopGuardOf(row?.guard) !== null;
+  return row !== null;
 }
 
 /**

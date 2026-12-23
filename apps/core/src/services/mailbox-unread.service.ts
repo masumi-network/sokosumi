@@ -11,9 +11,8 @@ export const UNREAD_COUNT_LIMIT = 100;
 
 /**
  * The one unread rule, as FROM and WHERE beside a `readableMailboxes` row `b`:
- * `e` is a recorded inbound email without a guard (a loop guard's, or that its
- * thread is in spam or trash), newer than what the person read of its thread
- * and than the start of their access. An email
+ * `e` is a recorded inbound email the loop guards let through, newer than what
+ * the person read of its thread and than the start of their access. An email
  * without a row never counts, so neither does mail over a cap (spec T15).
  * The two `…_unread_idx` indexes hold every column it reads, in one order: a
  * merge of two index-only scans.

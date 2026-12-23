@@ -1,9 +1,7 @@
 import type { ReceivedEmail } from "@/clients/email.client";
 import {
-  getInboxThread,
   getMailboxReceivedEmail,
   isMailboxResendFailure,
-  MailboxResendError,
   type Patience,
   readMailboxRawEmail,
 } from "@/clients/mailbox-resend.client";
@@ -22,7 +20,6 @@ import {
   invalidateMailboxThreadCaches,
 } from "@/lib/mailbox/cache";
 import {
-  HIDDEN_THREAD_GUARD,
   LIVE_MAILBOX_WHERE,
   MAILBOX_STATE,
   type MailboxSenderCheck,
@@ -217,18 +214,11 @@ async function handle(
       senderCheck,
       reason,
     });
-    if (!written) return "closed";
-    // A thread can move before its email is recorded, or arrive as spam.
-    if (guard === null)
-      await syncThreadFolder(event).catch((error: unknown) => {
-        if (!(error instanceof MailboxResendError)) throw error;
-        // The email counts as unread, as if its thread were in the inbox.
-        tryUseLogger()?.set({ mailboxThreadFolder: error.failure });
-      });
-    await invalidateMailboxThreadCaches(mailbox.id, event.threadId).catch(
-      () => {},
-    );
-    return "recorded";
+    if (written)
+      await invalidateMailboxThreadCaches(mailbox.id, event.threadId).catch(
+        () => {},
+      );
+    return written ? "recorded" : "closed";
   };
 
   const senderOver = async (from: string | null | undefined) => {
@@ -322,7 +312,6 @@ export async function recordMailboxEmail(input: {
   resendEmailId: string;
   resendThreadId: string;
   senderCheck: MailboxSenderCheck;
-  /** Why no person wrote it, or null. */
   guard: string | null;
   receivedAt: Date;
 }): Promise<boolean> {
@@ -344,11 +333,7 @@ export async function recordMailboxEmail(input: {
           resendEmailId: input.resendEmailId,
           senderCheck: "unchecked",
         },
-        data: {
-          senderCheck: input.senderCheck,
-          // Null must not undo `HIDDEN_THREAD_GUARD`.
-          ...(input.guard && { guard: input.guard }),
-        },
+        data: { senderCheck: input.senderCheck, guard: input.guard },
       });
     return true;
   });
@@ -409,75 +394,6 @@ export async function recordMailboxSentEmail(
   if (mailbox)
     await invalidateMailboxThreadCaches(mailbox.id, threadId).catch(() => {});
   return outcome;
-}
-
-/**
- * Marks a thread's received emails while Resend has it in spam or trash, so
- * they stop counting as unread (no list shows them), and unmarks them in any
- * other folder. What each person had read stays, and so does a loop guard's
- * reason. Null without a live Mailbox for the inbox.
- *
- * Events come late, twice and in any order, so none is believed: the folder is
- * read from Resend while the Mailbox is locked. Whoever writes last also read
- * last, and any later move sends another event.
- */
-async function syncThreadFolder({
-  inboxId,
-  threadId,
-}: {
-  inboxId: string;
-  threadId: string;
-}): Promise<{ id: string } | null> {
-  return prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT set_config('lock_timeout', ${LOCK_TIMEOUT}, true)`;
-    // Not from the route cache: an inbox can move to another Mailbox.
-    const where = { resendInboxId: inboxId, ...LIVE_MAILBOX_WHERE };
-    const { count } = await tx.mailbox.updateMany({
-      where,
-      data: { state: MAILBOX_STATE.ACTIVE },
-    });
-    if (count === 0) return null;
-    const live = await tx.mailbox.findFirst({ where, select: { id: true } });
-    if (!live) return null;
-    const { folder } = await getInboxThread({ inboxId, threadId }, NO_WAIT);
-    const hidden = folder === "spam" || folder === "trash";
-    await tx.mailboxEmail.updateMany({
-      where: {
-        mailboxId: live.id,
-        resendThreadId: threadId,
-        direction: "inbound",
-        guard: hidden ? null : HIDDEN_THREAD_GUARD,
-      },
-      data: { guard: hidden ? HIDDEN_THREAD_GUARD : null },
-    });
-    return live;
-  }, RECORD_TRANSACTION);
-}
-
-/**
- * Follows a thread that moved in Resend. Throws while Resend or Postgres does
- * not answer, so the event comes again.
- */
-export async function recordMailboxThreadMove(event: {
-  inboxId: string;
-  threadId: string;
-}): Promise<"not_mailbox" | "recorded" | "gone"> {
-  let mailbox: { id: string } | null;
-  try {
-    mailbox = await syncThreadFolder(event);
-  } catch (error) {
-    // Deleted for good since: nothing to follow.
-    if (isMailboxResendFailure(error, "gone")) return "gone";
-    throw error;
-  }
-  if (!mailbox) return "not_mailbox";
-  tryUseLogger()?.set({
-    mailboxThreadMove: { mailboxId: mailbox.id, threadId: event.threadId },
-  });
-  await invalidateMailboxThreadCaches(mailbox.id, event.threadId).catch(
-    () => {},
-  );
-  return "recorded";
 }
 
 /**

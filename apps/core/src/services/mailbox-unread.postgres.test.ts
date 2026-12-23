@@ -4,18 +4,13 @@
  * RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… pnpm --filter core test src/services/mailbox-unread.postgres.test.ts
  */
 import { randomUUID } from "node:crypto";
-import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { errorHandler } from "@/helpers/error-handler";
 import prisma from "@/lib/db/prisma";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { resolveMailboxCaller } from "@/lib/mailbox/access";
 import mailboxRoutes from "@/routes/v1/mailboxes/index";
-import {
-  dispatchMailboxInboundEmail,
-  recordMailboxEmail,
-  recordMailboxThreadMove,
-} from "./mailbox-inbound.service";
 import { listMailboxes } from "./mailbox-read.service";
 import {
   removeMailboxMember,
@@ -45,26 +40,6 @@ vi.mock("@/lib/mailbox/resend-window", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/mailbox/resend-window")>()),
   takeMailboxResendSlot: async () => true,
 }));
-/** Resend's side of sales: each thread's folder now, and what happens meanwhile. */
-const resend = vi.hoisted(() => ({
-  folders: new Map<string, string>(),
-  /** Runs once, after the thread was read and before Core gets the answer. */
-  afterThreadRead: undefined as (() => Promise<unknown>) | undefined,
-  /** Runs while Core checks an arriving email, before its row exists. */
-  whileChecking: undefined as (() => Promise<unknown>) | undefined,
-  threadStatus: 200,
-}));
-beforeEach(() => {
-  resend.folders.clear();
-  resend.afterThreadRead = undefined;
-  resend.whileChecking = undefined;
-  resend.threadStatus = 200;
-});
-vi.mock("@/lib/mailbox/limits", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/mailbox/limits")>()),
-  mailboxInboundCap: async () => null,
-  mailboxSenderLimit: async () => ({ over: null, validSender: true }),
-}));
 vi.mock("resend", async () =>
   (await import("@/test-fixtures/mailbox-resend")).fakeResendSdk({
     listInboxThreads: async () => ({
@@ -77,27 +52,6 @@ vi.mock("resend", async () =>
         email_count: 1,
       })),
     }),
-    getInboxThread: async ({ threadId }: { threadId: string }) => {
-      if (resend.threadStatus !== 200)
-        throw Object.assign(new Error("no"), {
-          statusCode: resend.threadStatus,
-        });
-      const folder = resend.folders.get(threadId) ?? "inbox";
-      const after = resend.afterThreadRead;
-      resend.afterThreadRead = undefined;
-      await after?.();
-      return { id: threadId, folder };
-    },
-    getReceivedEmail: async (id: string) => {
-      await resend.whileChecking?.();
-      return {
-        id,
-        from: "ann@customer.test",
-        subject: "Hi",
-        headers: {},
-        rawDownloadUrl: null,
-      };
-    },
     // What Core recorded of the thread. Resend's own time is a little earlier.
     listInboxThreadMessages: async ({
       inboxId,
@@ -284,7 +238,6 @@ async function fixture() {
         body: JSON.stringify({ through }),
       });
     return {
-      get,
       /** The unread count of each Mailbox, or the refusal's status. */
       async counts() {
         const list = await get("/");
@@ -331,26 +284,6 @@ async function fixture() {
     };
   }
 
-  const inboxId = `sales-${suffix}`;
-  /** The folder event of a thread of sales reaches Core. */
-  const event = (threadId = "one") =>
-    recordMailboxThreadMove({ inboxId, threadId });
-  /** Someone moves a thread of sales in Resend, and its event comes at once. */
-  function move(folder: string, threadId = "one") {
-    resend.folders.set(threadId, folder);
-    return event(threadId);
-  }
-  /** An email reaches sales through the webhook. */
-  const arrive = (threadId = "one") =>
-    dispatchMailboxInboundEmail({
-      inboxId,
-      threadId,
-      emailId: randomUUID(),
-      from: "ann@customer.test",
-      svixId: randomUUID(),
-      createdAt: at(1),
-    });
-
   async function callerOf(userId: string) {
     const caller = await resolveMailboxCaller(...contexts(userId));
     if (!caller) throw new Error("They read or manage a Mailbox");
@@ -368,9 +301,6 @@ async function fixture() {
     onRoster,
     share,
     mail,
-    event,
-    move,
-    arrive,
     as,
     callerOf,
     manager,
@@ -420,171 +350,6 @@ describe.skipIf(!enabled)("Mailbox unread state", () => {
     await mail(3, { thread: "two", guard: "bounce" });
     expect(await as(ann).counts()).toEqual({ sales: 0, press: 0 });
     expect(await as(ann).open()).toBeNull();
-  });
-
-  it.each(["spam", "trash"])(
-    "stops counting a thread moved to %s, until it comes back",
-    async (folder) => {
-      const { press, person, onRoster, mail, move, as } = await fixture();
-      const [ann, ben] = [await person(), await person()];
-      await onRoster(ann);
-      await onRoster(ben);
-      await mail(1);
-      await mail(1, { thread: "two" });
-      await mail(1, { mailboxId: press });
-      await as(ben).open();
-      await mail(2);
-      await mail(3, { guard: "auto_submitted" });
-
-      expect(await move(folder)).toBe("recorded");
-      // Resend can send an event twice.
-      await move(folder);
-      expect(await as(ann).counts()).toEqual({ sales: 1, press: 1 });
-      expect(await as(ann).unread()).toEqual(["two"]);
-      expect(await as(ann).emails()).toEqual([false, false, false]);
-
-      await move("inbox");
-      expect(await as(ann).counts()).toEqual({ sales: 2, press: 1 });
-      expect(await as(ann).emails()).toEqual([true, true, false]);
-      // What each person had read still holds.
-      expect(await as(ben).emails()).toEqual([false, true, false]);
-    },
-  );
-
-  it("keeps counting an archived thread", async () => {
-    const { person, onRoster, mail, move, as } = await fixture();
-    const ann = await person();
-    await onRoster(ann);
-    await mail(1);
-    await move("archive");
-    expect(await as(ann).counts()).toMatchObject({ sales: 1 });
-  });
-
-  it.each([
-    ["to trash, for a new thread", "inbox", "trash", 0],
-    ["to trash and back, for a new thread", "trash", "inbox", 1],
-  ])(
-    "follows a move %s, whose event overtakes the email's own row",
-    async (_case, before, after, sales) => {
-      const { person, onRoster, move, arrive, as } = await fixture();
-      const ann = await person();
-      await onRoster(ann);
-      resend.folders.set("one", before);
-      resend.whileChecking = () => move(after);
-      expect(await arrive()).toBe("recorded");
-      expect(await as(ann).counts()).toMatchObject({ sales });
-    },
-  );
-
-  it("does not count mail that arrives in spam", async () => {
-    const { person, onRoster, arrive, as } = await fixture();
-    const ann = await person();
-    await onRoster(ann);
-    resend.folders.set("one", "spam");
-    await arrive();
-    expect(await as(ann).counts()).toMatchObject({ sales: 0 });
-  });
-
-  it.each([
-    ["to trash", "inbox", 1],
-    ["back to the inbox", "trash", 0],
-  ])(
-    "is not undone by the late retry of an older move %s",
-    async (_case, now, sales) => {
-      const { person, onRoster, mail, event, move, as } = await fixture();
-      const ann = await person();
-      await onRoster(ann);
-      await mail(1);
-      await move(now === "inbox" ? "trash" : "inbox");
-      await move(now);
-      await event();
-      expect(await as(ann).counts()).toMatchObject({ sales });
-    },
-  );
-
-  it("ends at the newest folder when a thread moves while Core reads it", async () => {
-    const { person, onRoster, mail, move, as } = await fixture();
-    const ann = await person();
-    await onRoster(ann);
-    await mail(1);
-    let second: Promise<unknown> = Promise.resolve();
-    resend.afterThreadRead = async () => {
-      second = move("inbox");
-      await new Promise((resolve) => setTimeout(resolve, 300));
-    };
-    await move("trash");
-    await second;
-    expect(await as(ann).counts()).toMatchObject({ sales: 1 });
-  });
-
-  it.each([500, 404])(
-    "changes nothing while Resend answers %i",
-    async (status) => {
-      const { person, onRoster, mail, move, arrive, as } = await fixture();
-      const ann = await person();
-      await onRoster(ann);
-      await mail(1, { thread: "two" });
-      await move("trash", "two");
-      resend.threadStatus = status;
-      if (status === 404) expect(await move("inbox", "two")).toBe("gone");
-      else await expect(move("inbox", "two")).rejects.toThrow();
-      // An email is recorded all the same, and counts.
-      expect(await arrive()).toBe("recorded");
-      expect(await as(ann).counts()).toMatchObject({ sales: 1 });
-    },
-  );
-
-  it("keeps a hidden email hidden through a late sender check", async () => {
-    const { sales, person, onRoster, move, as } = await fixture();
-    const ann = await person();
-    await onRoster(ann);
-    const record = (senderCheck: "unchecked" | "verified") =>
-      recordMailboxEmail({
-        mailboxId: sales,
-        resendEmailId: "email-1",
-        resendThreadId: "one",
-        senderCheck,
-        guard: null,
-        receivedAt: at(1),
-      });
-    await record("unchecked");
-    await move("trash");
-    await record("verified");
-    expect(await as(ann).counts()).toMatchObject({ sales: 0 });
-  });
-
-  it("shows no guard for a hidden email", async () => {
-    const { sales, person, onRoster, mail, move, as } = await fixture();
-    const ann = await person();
-    await onRoster(ann);
-    await mail(1);
-    await move("trash");
-    const { emails } = await as(ann).get(`/${sales}/threads/one`);
-    expect(emails).toMatchObject([{ guard: null, unread: false }]);
-  });
-
-  it("marks nothing in a Mailbox that lost its inbox while the move waited", async () => {
-    const { sales, mail, move } = await fixture();
-    await mail(1);
-    let moving: Promise<unknown> = Promise.resolve();
-    await prisma.$transaction(
-      async (tx) => {
-        await tx.mailbox.update({
-          where: { id: sales },
-          data: { resendInboxId: `other-${randomUUID()}` },
-        });
-        moving = move("trash");
-        await new Promise((resolve) => setTimeout(resolve, 300));
-      },
-      { timeout: 10_000 },
-    );
-    expect(await moving).toBe("not_mailbox");
-    expect(
-      await prisma.mailboxEmail.findMany({
-        where: { mailboxId: sales },
-        select: { guard: true },
-      }),
-    ).toEqual([{ guard: null }]);
   });
 
   it("calls unread only received mail newer than what the person read, or than their access", async () => {

@@ -80,8 +80,7 @@ model MailboxEmail {
   resendThreadId String
   direction      String
   senderCheck    String
-  /// The loop-guard reason, else `hidden_thread` while its thread is in
-  /// Resend's spam or trash, else null. Only null counts as unread.
+  /// The loop-guard reason, or null.
   guard          String?
   sentByUserId   String?
   receivedAt     DateTime
