@@ -23,7 +23,10 @@ vi.mock("@/middleware/auth", async (importOriginal) => {
 });
 
 const mocks = vi.hoisted(() => ({
-  env: { MAILBOX_DOMAIN: "cmo.test" } as { MAILBOX_DOMAIN?: string },
+  env: { MAILBOX_DOMAIN: "cmo.test", MAILBOX_COMPOSE_ENABLED: true } as {
+    MAILBOX_DOMAIN?: string;
+    MAILBOX_COMPOSE_ENABLED?: boolean;
+  },
   person: vi.fn(),
   mailboxes: [] as Record<string, unknown>[],
   queryRaw: vi.fn(),
@@ -487,6 +490,7 @@ describe("Mailbox routes: the roster is the only read grant", () => {
           access: "reply",
           sharedWithEveryone: false,
           unreadThreadCount: 2,
+          canCompose: true,
         },
       ],
     });
@@ -589,12 +593,34 @@ describe("Mailbox threads", () => {
       id: "thread-1",
       subject: "Hello",
       from: "Ann <ann@customer.test>",
+      to: [],
       receivedAt: "2026-12-20T10:00:00Z",
       emailCount: 2,
       caution: false,
       unread: false,
     });
     expect(JSON.stringify(body)).not.toContain("verified");
+  });
+
+  it("lists sent threads by recipient, cached apart from the received ones", async () => {
+    const app = createApp(session);
+    await app.request(`/${MAILBOX_ID}/threads`);
+    const [received] = (await mocks.listInboxThreads()).data;
+    mocks.listInboxThreads.mockClear().mockResolvedValue({
+      data: [{ ...received, id: "sent-1", to: ["bob@customer.test"] }],
+      has_more: false,
+    });
+    for (let read = 0; read < 2; read += 1) {
+      const sent = await app.request(`/${MAILBOX_ID}/threads?folder=sent`);
+      expect((await sent.json()).data.threads).toMatchObject([
+        { id: "sent-1", to: ["bob@customer.test"] },
+      ]);
+    }
+    expect(mocks.listInboxThreads.mock.calls).toEqual([
+      [{ inboxId: INBOX_ID, limit: 20, folders: ["sent"] }],
+    ]);
+    const inbox = await app.request(`/${MAILBOX_ID}/threads`);
+    expect((await inbox.json()).data.threads[0].id).toBe(received.id);
   });
 
   it("flags caution from failed checks of this Mailbox only", async () => {
@@ -831,6 +857,7 @@ describe("Mailbox reads: bounds and failures", () => {
   it("keeps at most 20 cached pages per Mailbox, however many threads are opened", async () => {
     const app = createApp(session);
     await app.request(`/${MAILBOX_ID}/threads`);
+    await app.request(`/${MAILBOX_ID}/threads?folder=sent`);
     for (let index = 0; index < 25; index += 1)
       expect(
         (await app.request(`/${MAILBOX_ID}/threads/thread-${index}`)).status,

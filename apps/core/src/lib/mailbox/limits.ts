@@ -99,3 +99,41 @@ export async function mailboxReplyCap(input: {
   }
   return null;
 }
+
+/** New emails (spec T17). A retry of one draft counts once. */
+export const MAILBOX_COMPOSE_CAPS = {
+  "person-hour": 10,
+  "person-day": 20,
+  "mailbox-day": 30,
+  "all-day": 100,
+} as const;
+
+/**
+ * Counts a new email against its caps. The first cap it exceeds and how long
+ * that lasts at most, or null. Throws when Redis cannot count; the caller
+ * sends nothing.
+ */
+export async function mailboxComposeCap(input: {
+  mailboxId: string;
+  userId: string;
+  draftId: string;
+}): Promise<{ name: string; retryAfterSeconds: number } | null> {
+  const { mailboxId, userId, draftId } = input;
+  const caps: [keyof typeof MAILBOX_COMPOSE_CAPS, string, number][] = [
+    ["person-hour", userId, HOUR_SECONDS],
+    ["person-day", userId, 24 * HOUR_SECONDS],
+    ["mailbox-day", mailboxId, 24 * HOUR_SECONDS],
+    ["all-day", "all", 24 * HOUR_SECONDS],
+  ];
+  for (const [name, subject, windowSeconds] of caps) {
+    const cap = MAILBOX_COMPOSE_CAPS[name];
+    const count = await countOnce({
+      key: `mailbox-compose:${name}:${subject}`,
+      windowSeconds,
+      once: `${mailboxId}:${userId}:${draftId}`,
+      cap,
+    });
+    if (count > cap) return { name, retryAfterSeconds: windowSeconds };
+  }
+  return null;
+}

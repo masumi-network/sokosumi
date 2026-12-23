@@ -348,6 +348,40 @@ export interface MailboxReply {
   idempotencyKey: string;
 }
 
+export interface MailboxDraft {
+  inboxId: string;
+  to: string;
+  subject: string;
+  text: string;
+}
+
+/**
+ * Saves a new email as a draft in the inbox, which sends nothing. Without an
+ * idempotency key: a key would hand out a deleted draft's id again.
+ */
+export async function createMailboxDraft(
+  draft: MailboxDraft,
+  patience: Patience,
+): Promise<{ id: string }> {
+  return ask("inbox draft create", patience, () =>
+    resend().inboxes.drafts.create(draft, {
+      signal: AbortSignal.timeout(SEND_ATTEMPT_MS),
+    }),
+  );
+}
+
+/** Deletes a draft that was not sent, so its text does not stay behind. */
+export async function deleteMailboxDraft(
+  draft: { inboxId: string; draftId: string },
+  patience: Patience,
+): Promise<void> {
+  await ask("inbox draft delete", patience, () =>
+    resend().inboxes.drafts.remove(draft, {
+      signal: AbortSignal.timeout(SEND_ATTEMPT_MS),
+    }),
+  );
+}
+
 /** `refused`: nothing went out. `unclear`: the reply may be out. */
 export type MailboxReplyOutcome =
   | { id: string }
@@ -367,12 +401,43 @@ export async function reserveMailboxReply(
 ): Promise<
   (reply: MailboxReply, budgetMs: number) => Promise<MailboxReplyOutcome>
 > {
-  await takeSlot("inbox reply", patience);
+  return reserveSend("inbox reply", patience, sendReply);
+}
+
+export interface MailboxDraftSend {
+  inboxId: string;
+  draftId: string;
+  idempotencyKey: string;
+}
+
+/** {@link reserveMailboxReply} for a draft that starts a thread. */
+export async function reserveMailboxDraftSend(
+  patience: Patience,
+): Promise<
+  (draft: MailboxDraftSend, budgetMs: number) => Promise<MailboxReplyOutcome>
+> {
+  return reserveSend("inbox draft send", patience, (draft, signal) =>
+    sendDraft(draft, signal, patience),
+  );
+}
+
+type SendAnswer = { id: string } | { error: MailboxResendError };
+
+async function reserveSend<T>(
+  operation: string,
+  patience: Patience,
+  attempt: (email: T, signal: AbortSignal) => Promise<SendAnswer>,
+): Promise<(email: T, budgetMs: number) => Promise<MailboxReplyOutcome>> {
+  await takeSlot(operation, patience);
   let used = false;
-  return async (reply, budgetMs) => {
-    if (used) throw new Error("A reply reservation sends one reply");
+  return async (email, budgetMs) => {
+    if (used) throw new Error("A reservation sends one email");
     used = true;
-    return sendUntilClear(reply, budgetMs, patience);
+    return sendUntilClear(
+      (signal) => attempt(email, signal),
+      budgetMs,
+      patience,
+    );
   };
 }
 
@@ -381,7 +446,7 @@ export async function reserveMailboxReply(
  * is asked again under the same key, which names the reply if it is out.
  */
 async function sendUntilClear(
-  reply: MailboxReply,
+  attempt: (signal: AbortSignal) => Promise<SendAnswer>,
   budgetMs: number,
   { waitSeconds }: Patience,
 ): Promise<MailboxReplyOutcome> {
@@ -389,7 +454,7 @@ async function sendUntilClear(
   let unclear: MailboxResendError | undefined;
   for (;;) {
     const left = Math.min(SEND_ATTEMPT_MS, deadline - Date.now());
-    const answer = await sendReply(reply, AbortSignal.timeout(left));
+    const answer = await attempt(AbortSignal.timeout(left));
     if ("id" in answer) return answer;
     // After an unclear attempt, a refusal says nothing about that one.
     if (!unclear && answer.error.failure !== "unclear")
@@ -411,7 +476,7 @@ async function sendUntilClear(
 async function sendReply(
   { idempotencyKey, ...payload }: MailboxReply,
   signal: AbortSignal,
-): Promise<{ id: string } | { error: MailboxResendError }> {
+): Promise<SendAnswer> {
   const { data, error } = await answered(() =>
     resend().inboxes.threads.emails.reply(
       {
@@ -423,4 +488,29 @@ async function sendReply(
     ),
   );
   return data?.id ? { id: data.id } : { error: failed("inbox reply", error) };
+}
+
+/**
+ * Sends a draft from the inbox's address. Resend sends one draft once, ever,
+ * and answers 409 for one that is out or being sent; the draft then names the
+ * email. No headers: an out-of-office answer to a first email is worth reading.
+ */
+async function sendDraft(
+  { inboxId, draftId, idempotencyKey }: MailboxDraftSend,
+  signal: AbortSignal,
+  patience: Patience,
+): Promise<SendAnswer> {
+  const { data, error } = await answered(() =>
+    resend().inboxes.drafts.send(
+      { inboxId, draftId },
+      { idempotencyKey, signal },
+    ),
+  );
+  if (data?.id) return { id: data.id };
+  const failure = failed("inbox draft send", error);
+  if (failure.statusCode !== 409) return { error: failure };
+  const draft = await ask("inbox draft get", patience, () =>
+    resend().inboxes.drafts.get({ inboxId, draftId }),
+  ).catch(() => null);
+  return draft?.email_id ? { id: draft.email_id } : { error: failure };
 }

@@ -1,0 +1,126 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { NextIntlClientProvider } from "next-intl";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import en from "@/messages/en.json";
+
+const mocks = vi.hoisted(() => ({
+  send: vi.fn(),
+  push: vi.fn(),
+  replace: vi.fn(),
+}));
+vi.mock("@/lib/actions/mailbox/action", () => ({
+  sendMailboxEmailAction: mocks.send,
+}));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: mocks.push, replace: mocks.replace }),
+}));
+vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
+
+import { MailboxCompose } from "./mailbox-compose.client";
+
+const copy = en.App.Mailboxes.Compose;
+const button = (name: string) => screen.getByRole("button", { name });
+const refuse = (error: object) =>
+  mocks.send.mockResolvedValueOnce({
+    ok: false,
+    error: { code: "BAD_INPUT", ...error },
+  });
+const drafts = () => mocks.send.mock.calls.map(([sent]) => sent.draftId);
+
+async function write() {
+  const user = userEvent.setup();
+  render(
+    <NextIntlClientProvider locale="en" messages={en}>
+      <MailboxCompose mailboxId="mb" from="Sales <sales@cmo.xyz>" />
+    </NextIntlClientProvider>,
+  );
+  expect(button(copy.send)).toBeDisabled();
+  await user.type(screen.getByLabelText(copy.to), "ann@example.com");
+  await user.type(screen.getByLabelText(copy.subject), "Hello");
+  await user.type(screen.getByLabelText(copy.message), "Hi Ann");
+  return user;
+}
+
+describe("MailboxCompose", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.send.mockResolvedValue({ ok: true, value: { sent: true } });
+  });
+
+  it("sends the email with the keyboard and opens Sent", async () => {
+    const user = await write();
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    expect(mocks.send).toHaveBeenCalledExactlyOnceWith({
+      mailboxId: "mb",
+      to: "ann@example.com",
+      subject: "Hello",
+      text: "Hi Ann",
+      draftId: expect.any(String),
+    });
+    expect(mocks.replace).toHaveBeenCalledWith("/mailboxes/mb?folder=sent");
+  });
+
+  it("sends nothing to what is not one address", async () => {
+    const user = await write();
+    await user.type(screen.getByLabelText(copy.to), ", bob@example.com");
+    await user.click(button(copy.send));
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["recipientInvalid", { status: 422, kind: "mailbox_recipient_invalid" }],
+    ["invalid", { status: 422 }],
+    ["busy", { status: 429 }],
+    ["gone", { status: 404 }],
+    ["draftChanged", { status: 409, kind: "mailbox_draft_changed" }],
+  ] as const)("says %s and keeps the text", async (notice, error) => {
+    const user = await write();
+    refuse(error);
+    await user.click(button(copy.send));
+    expect(await screen.findByRole("alert")).toHaveTextContent(copy[notice]);
+    expect(screen.getByLabelText(copy.message)).toHaveValue("Hi Ann");
+    expect(mocks.replace).not.toHaveBeenCalled();
+  });
+
+  it("repeats an unconfirmed email unchanged, under the same draft", async () => {
+    const user = await write();
+    mocks.send.mockRejectedValueOnce(new Error("offline"));
+    await user.click(button(copy.send));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      copy.unconfirmed,
+    );
+    for (const label of [copy.to, copy.subject, copy.message])
+      await user.type(screen.getByLabelText(label), "x");
+    await user.click(button(copy.sendAgain));
+    expect(mocks.send.mock.calls[1]).toEqual(mocks.send.mock.calls[0]);
+  });
+
+  it("sends past an earlier unconfirmed email only by the button", async () => {
+    const user = await write();
+    refuse({
+      status: 409,
+      kind: "mailbox_reply_unresolved",
+      unresolvedReplyId: "earlier",
+    });
+    await user.click(button(copy.send));
+    expect(await screen.findByRole("alert")).toHaveTextContent(copy.unresolved);
+    await user.type(screen.getByLabelText(copy.message), "{Control>}{Enter}");
+    expect(mocks.send).toHaveBeenCalledTimes(1);
+    await user.click(button(copy.sendAnyway));
+    expect(mocks.send.mock.calls[1]?.[0].unresolvedReplyId).toBe("earlier");
+    expect(new Set(drafts()).size).toBe(2);
+  });
+
+  it("asks before it discards text", async () => {
+    const user = await write();
+    await user.click(button(copy.discard));
+    await user.click(button(copy.Discard.keep));
+    expect(mocks.push).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(copy.message)).toHaveValue("Hi Ann");
+    await user.click(button(copy.discard));
+    await user.click(button(copy.Discard.confirm));
+    expect(mocks.push).toHaveBeenCalledWith("/mailboxes/mb");
+  });
+});

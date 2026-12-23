@@ -18787,6 +18787,36 @@
         "truncated": "This email is too long to show in full.",
         "failed": "Failed to load the formatted email. Try again."
       },
+      "newEmail": "New email",
+      "folders": "Folders",
+      "inbox": "Inbox",
+      "sent": "Sent",
+      "sentEmpty": "No sent emails are waiting for an answer.",
+      "toRecipient": "To {recipient}",
+      "Compose": {
+        "from": "From",
+        "to": "To",
+        "subject": "Subject",
+        "message": "Message",
+        "send": "Send",
+        "sendAgain": "Try again",
+        "sendAnyway": "Send anyway",
+        "discard": "Discard",
+        "sent": "Email sent. It can take a minute to appear in Sent.",
+        "recipientInvalid": "This address can't receive email. Check “To”. It takes one address, without a name.",
+        "draftChanged": "An earlier version of this email may already be out. Check Sent. To send something else, discard this email and write a new one.",
+        "unresolved": "An earlier new email of yours wasn't confirmed and may already be out. Check Sent, and send this one only if you still want it.",
+        "busy": "Too many new emails right now. Your text is kept. Try again later.",
+        "gone": "You can't write new emails from this Mailbox any more. Your text stays here so you can copy it.",
+        "invalid": "The subject or the message is empty or too long.",
+        "unconfirmed": "Sending wasn't confirmed. Try again without changing anything: it won't go out twice.",
+        "Discard": {
+          "title": "Discard this email?",
+          "description": "Your text will be lost.",
+          "keep": "Keep writing",
+          "confirm": "Discard"
+        }
+      },
       "Reply": {
         "open": "Reply",
         "to": "To",
