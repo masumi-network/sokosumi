@@ -6,9 +6,11 @@ import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import {
   getInbox,
   getInboxAgent,
+  isMailboxResendFailure,
   listInboxes,
   listInboxThreads,
-} from "@/clients/email.client";
+  type Patience,
+} from "@/clients/mailbox-resend.client";
 import type { EnvConfig } from "@/config/env";
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import prisma from "@/lib/db/prisma";
@@ -22,7 +24,6 @@ import {
   type MailboxAccess,
   RESERVED_MAILBOX_LOCAL_PARTS,
 } from "@/lib/mailbox/config";
-import { waitForMailboxResendSlot } from "@/lib/mailbox/limits";
 
 export interface MailboxRegistrationInput {
   inboxId: string;
@@ -109,11 +110,18 @@ export function parseRegistrationArgs(
   };
 }
 
-/** Every operator call to Resend takes a slot of the shared Mailbox window. */
-export async function throughWindow<T>(call: () => Promise<T>): Promise<T> {
-  if (!(await waitForMailboxResendSlot()))
-    refuse("The Mailbox Resend window stayed full or Redis did not answer");
-  return call();
+/** An operator waits longer than a reader does. */
+export const OPERATOR: Patience = { waitSeconds: 5 };
+
+/** An operator's call to Resend: one that found no slot is a refusal. */
+export async function orRefuseBusy<T>(call: Promise<T>): Promise<T> {
+  try {
+    return await call;
+  } catch (error) {
+    if (isMailboxResendFailure(error, "busy"))
+      refuse("The Mailbox Resend window stayed full or Redis did not answer");
+    throw error;
+  }
 }
 
 /** An address's local part without case, plus tag or separators, so `c.uso+x` reads as `cuso`. */
@@ -148,7 +156,9 @@ export async function listConnectableInboxes(env: RegistrationEnv) {
   const inboxes: { id: string; address: string; name: string }[] = [];
   let after: string | undefined;
   do {
-    const page = await throughWindow(() => listInboxes({ limit: 100, after }));
+    const page = await orRefuseBusy(
+      listInboxes({ limit: 100, after }, OPERATOR),
+    );
     for (const inbox of page.data) {
       const address = inbox.email_address.trim().toLowerCase();
       if (
@@ -244,7 +254,7 @@ export async function inspectInbox(
 ) {
   if (input.inboxId.toLowerCase() === env.CUSO_EMAIL_INBOX_ID?.toLowerCase())
     refuse("That is Cuso's inbox");
-  const inbox = await throughWindow(() => getInbox(input.inboxId));
+  const inbox = await orRefuseBusy(getInbox(input.inboxId, OPERATOR));
   if (inbox.id !== input.inboxId) refuse("Resend answered with another inbox");
   const address = inbox.email_address.trim().toLowerCase();
   await refuseMapped(input.inboxId, address, claimId);
@@ -267,16 +277,19 @@ export async function inspectInbox(
     refuse(
       "Resend did not confirm that the inbox's forwarding is off; turn it off in Resend",
     );
-  const agent = await throughWindow(() => getInboxAgent(input.inboxId));
+  const agent = await orRefuseBusy(getInboxAgent(input.inboxId, OPERATOR));
   if (agent.instructions?.trim() || agent.tone || agent.actions.length > 0)
     refuse("The inbox has agent settings; clear them in Resend");
-  const threads = await throughWindow(() =>
-    listInboxThreads({
-      inboxId: input.inboxId,
-      limit: 1,
-      // Every folder: without this Resend lists only `inbox`.
-      folders: ["inbox", "archive", "spam", "trash", "sent"],
-    }),
+  const threads = await orRefuseBusy(
+    listInboxThreads(
+      {
+        inboxId: input.inboxId,
+        limit: 1,
+        // Every folder: without this Resend lists only `inbox`.
+        folders: ["inbox", "archive", "spam", "trash", "sent"],
+      },
+      OPERATOR,
+    ),
   );
   // Again: it may have been connected while the calls above waited on Resend.
   await refuseMapped(input.inboxId, address, claimId);

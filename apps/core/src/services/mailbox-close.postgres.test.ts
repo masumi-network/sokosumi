@@ -35,20 +35,22 @@ const resend = vi.hoisted(() => ({
   getInbox: vi.fn(),
   slot: vi.fn(),
 }));
-vi.mock("@/clients/email.client", () => ({
-  deleteInbox: resend.deleteInbox,
-  createInbox: resend.createInbox,
-  getInbox: resend.getInbox,
-}));
+vi.mock("resend", async () =>
+  (await import("@/test-fixtures/mailbox-resend")).fakeResendSdk({
+    deleteInbox: resend.deleteInbox,
+    createInbox: resend.createInbox,
+    getInbox: resend.getInbox,
+  }),
+);
 const redis = vi.hoisted(() => ({
   status: "ready",
   zrange: vi.fn(),
   del: vi.fn(),
 }));
 vi.mock("@/lib/redis", () => ({ getRedisRateLimitClient: () => redis }));
-vi.mock("@/lib/mailbox/limits", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/mailbox/limits")>()),
-  waitForMailboxResendSlot: resend.slot,
+vi.mock("@/lib/mailbox/resend-window", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/mailbox/resend-window")>()),
+  takeMailboxResendSlot: resend.slot,
 }));
 
 const failure = (statusCode: number | null) =>

@@ -28,16 +28,20 @@ vi.mock("@/config/env", async (importOriginal) => {
     }),
   };
 });
-vi.mock("@/clients/email.client", () => ({
-  deleteInbox: async () => {},
-  replyFromMailbox: mocks.replyFromMailbox,
-  listInboxThreadMessages: mocks.list,
-}));
+vi.mock("resend", async () =>
+  (await import("@/test-fixtures/mailbox-resend")).fakeResendSdk({
+    deleteInbox: async () => {},
+    reply: mocks.replyFromMailbox,
+    listInboxThreadMessages: mocks.list,
+  }),
+);
 vi.mock("@/lib/mailbox/limits", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/mailbox/limits")>()),
   mailboxReplyCap: async () => null,
-  waitForMailboxResendSlot: mocks.slot,
-  takeMailboxResendSlot: async () => true,
+}));
+vi.mock("@/lib/mailbox/resend-window", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/mailbox/resend-window")>()),
+  takeMailboxResendSlot: mocks.slot,
 }));
 /** Redis is not under test here: nothing is cached and no other reply runs. */
 vi.mock("@/lib/mailbox/cache", async (importOriginal) => ({

@@ -1,8 +1,10 @@
+import type { ReceivedEmail } from "@/clients/email.client";
 import {
-  downloadMailboxReceivedEmailRaw,
   getMailboxReceivedEmail,
-  type ReceivedEmail,
-} from "@/clients/email.client";
+  isMailboxResendFailure,
+  type Patience,
+  readMailboxRawEmail,
+} from "@/clients/mailbox-resend.client";
 import { verifyAlignedDkim } from "@/lib/cuso-email/dkim";
 import { loopGuardReason } from "@/lib/cuso-email/guards";
 import {
@@ -19,12 +21,7 @@ import {
   MAILBOX_STATE,
   type MailboxSenderCheck,
 } from "@/lib/mailbox/config";
-import {
-  mailboxInboundCap,
-  mailboxSenderLimit,
-  takeMailboxResendSlot,
-  withRawDownloadSlot,
-} from "@/lib/mailbox/limits";
+import { mailboxInboundCap, mailboxSenderLimit } from "@/lib/mailbox/limits";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 
 export interface MailboxInboundEvent {
@@ -184,6 +181,9 @@ export async function dispatchMailboxInboundEmail(
   return outcome;
 }
 
+/** An email is recorded `unchecked` rather than kept waiting for the window. */
+const NO_WAIT: Patience = { waitSeconds: 0 };
+
 async function handle(
   mailbox: RoutedMailbox,
   event: MailboxInboundEvent,
@@ -232,12 +232,12 @@ async function handle(
     validSender = limit.validSender;
   }
 
-  if (!(await takeMailboxResendSlot()))
-    return record("unchecked", null, "resend_window");
   let email: ReceivedEmail;
   try {
-    email = await getMailboxReceivedEmail(event.emailId);
+    email = await getMailboxReceivedEmail(event.emailId, NO_WAIT);
   } catch (error) {
+    if (isMailboxResendFailure(error, "busy"))
+      return record("unchecked", null, "resend_window");
     warn(
       mailbox.id,
       event.emailId,
@@ -269,19 +269,20 @@ async function handle(
   if (!validSender || !sender)
     return record("unverified", guard, "invalid_sender");
   if (!email.rawDownloadUrl) return record("unchecked", guard, "no_raw");
-  if (!(await takeMailboxResendSlot()))
-    return record("unchecked", guard, "resend_window");
-  const rawUrl = email.rawDownloadUrl;
-  let verdict: MailboxSenderCheck | null;
+  let verdict: MailboxSenderCheck;
   try {
-    verdict = await withRawDownloadSlot(async () => {
-      const dkim = await verifyAlignedDkim(
-        await downloadMailboxReceivedEmailRaw(rawUrl),
-      );
-      if (dkim.verdict === "FAIL" || !dkim.from) return "unverified";
-      return dkim.from === sender.address ? "verified" : "mismatch";
-    });
+    const dkim = await readMailboxRawEmail(
+      email.rawDownloadUrl,
+      NO_WAIT,
+      verifyAlignedDkim,
+    );
+    if (dkim.verdict === "FAIL" || !dkim.from) verdict = "unverified";
+    else verdict = dkim.from === sender.address ? "verified" : "mismatch";
   } catch (error) {
+    if (isMailboxResendFailure(error, "busy"))
+      return record("unchecked", guard, "resend_window");
+    if (isMailboxResendFailure(error, "downloads-busy"))
+      return record("unchecked", guard, "raw_busy");
     warn(
       mailbox.id,
       event.emailId,
@@ -291,7 +292,6 @@ async function handle(
     );
     return record("unchecked", guard, "raw_failed");
   }
-  if (!verdict) return record("unchecked", guard, "raw_busy");
   return record(verdict, guard, "checked");
 }
 

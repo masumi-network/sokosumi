@@ -36,39 +36,41 @@ vi.mock("@/config/env", async (importOriginal) => {
     getEnv: () => ({ ...actual.getEnv(), MAILBOX_DOMAIN: "cmo.test" }),
   };
 });
-vi.mock("@/lib/mailbox/limits", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/mailbox/limits")>()),
+vi.mock("@/lib/mailbox/resend-window", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/mailbox/resend-window")>()),
   takeMailboxResendSlot: async () => true,
 }));
-vi.mock("@/clients/email.client", () => ({
-  listInboxThreads: async () => ({
-    has_more: false,
-    data: ["one", "two"].map((id) => ({
-      id,
-      subject: id,
-      from: "ann@customer.test",
-      received_at: "2026-12-20T10:00:00Z",
-      email_count: 1,
-    })),
-  }),
-  listInboxThreadMessages: async () => ({
-    has_more: false,
-    data: [
-      {
-        id: "listed",
-        direction: "inbound",
+vi.mock("resend", async () =>
+  (await import("@/test-fixtures/mailbox-resend")).fakeResendSdk({
+    listInboxThreads: async () => ({
+      has_more: false,
+      data: ["one", "two"].map((id) => ({
+        id,
+        subject: id,
         from: "ann@customer.test",
-        to: [],
-        cc: [],
-        reply_to: [],
-        subject: "Hi",
-        text: "Hi",
-        html: null,
         received_at: "2026-12-20T10:00:00Z",
-      },
-    ],
+        email_count: 1,
+      })),
+    }),
+    listInboxThreadMessages: async () => ({
+      has_more: false,
+      data: [
+        {
+          id: "listed",
+          direction: "inbound",
+          from: "ann@customer.test",
+          to: [],
+          cc: [],
+          reply_to: [],
+          subject: "Hi",
+          text: "Hi",
+          html: null,
+          received_at: "2026-12-20T10:00:00Z",
+        },
+      ],
+    }),
   }),
-}));
+);
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&

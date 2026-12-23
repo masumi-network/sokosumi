@@ -4,11 +4,14 @@ import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
 
 import {
-  downloadMailboxReceivedEmailRaw,
   getInboxThreadMessage,
   getMailboxReceivedEmail,
-  replyFromMailbox,
-} from "@/clients/email.client";
+  isMailboxResendFailure,
+  MailboxResendError,
+  type Patience,
+  readMailboxRawEmail,
+  reserveMailboxReply,
+} from "@/clients/mailbox-resend.client";
 import {
   conflict,
   notFound,
@@ -30,11 +33,7 @@ import {
   writeCachedValue,
 } from "@/lib/mailbox/cache";
 import { MAILBOX_STATE } from "@/lib/mailbox/config";
-import {
-  mailboxReplyCap,
-  waitForMailboxResendSlot,
-  withRawDownloadSlot,
-} from "@/lib/mailbox/limits";
+import { mailboxReplyCap } from "@/lib/mailbox/limits";
 import {
   abandonedReply,
   parseReplyDraft,
@@ -51,17 +50,15 @@ import { type ReplyTarget, replyTarget } from "@/lib/mailbox/reply-target";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import type { AuthenticationContext } from "@/middleware/auth";
 import type { WorkspaceContext } from "@/middleware/workspace";
-import { coldRead, isNotFound } from "@/services/mailbox-read.service";
+import { coldReadOrNull } from "@/services/mailbox-read.service";
 
 function busy(message: string, retryAfterSeconds = 1) {
   return tooManyRequests(message, { retryAfterSeconds, reportToSentry: false });
 }
 
 /** A cold reply needs four calls and a second allows three, so it waits for the next one. */
-async function takeReplySlot() {
-  if (!(await waitForMailboxResendSlot(2)))
-    throw busy("Mailbox replies are busy; try again shortly");
-}
+const REPLY: Patience = { waitSeconds: 2 };
+const REPLIES_BUSY = "Mailbox replies are busy; try again shortly";
 
 const NO_REPLY: ReplyTarget = { recipient: null, from: null };
 
@@ -93,42 +90,37 @@ export async function readMailboxReplyTarget(
   const key = replyTargetCacheKey(mailbox.id, threadId, emailId);
   const cached = await readCachedValue<ReplyTarget>(key).catch(() => null);
   if (cached) return cached.value;
-  try {
-    return await coldRead(mailbox.id, async () => {
-      await takeReplySlot();
+  return coldReadOrNull(
+    mailbox.id,
+    async () => {
       // First, so no email outside this inbox and thread is ever read.
-      const message = await getInboxThreadMessage({
-        inboxId: mailbox.resendInboxId,
-        threadId,
-        emailId,
-      });
-      if (message.direction !== "inbound") return NO_REPLY;
-      await takeReplySlot();
-      const email = await getMailboxReceivedEmail(emailId);
-      const rawUrl = email.rawDownloadUrl;
-      if (!rawUrl) return NO_REPLY;
-      await takeReplySlot();
-      const raw = await withRawDownloadSlot(() =>
-        downloadMailboxReceivedEmailRaw(rawUrl),
+      const message = await getInboxThreadMessage(
+        { inboxId: mailbox.resendInboxId, threadId, emailId },
+        REPLY,
       );
-      if (!raw) throw busy("Mailbox replies are busy; try again shortly");
-      const target = replyTarget({
-        raw,
-        provider: {
-          from: message.from,
-          replyTo: message.reply_to,
-          subject: email.subject,
-          headers: email.headers,
-        },
-        ownAddress: mailbox.address,
-      });
+      if (message.direction !== "inbound") return NO_REPLY;
+      const email = await getMailboxReceivedEmail(emailId, REPLY);
+      if (!email.rawDownloadUrl) return NO_REPLY;
+      const target = await readMailboxRawEmail(
+        email.rawDownloadUrl,
+        REPLY,
+        (raw) =>
+          replyTarget({
+            raw,
+            provider: {
+              from: message.from,
+              replyTo: message.reply_to,
+              subject: email.subject,
+              headers: email.headers,
+            },
+            ownAddress: mailbox.address,
+          }),
+      );
       await writeCachedValue(key, target).catch(() => {});
       return target;
-    });
-  } catch (error) {
-    if (isNotFound(error)) return null;
-    throw error;
-  }
+    },
+    REPLIES_BUSY,
+  );
 }
 
 /**
@@ -137,47 +129,11 @@ export async function readMailboxReplyTarget(
  * request Resend already has may still complete, even once access has ended.
  */
 const SEND_BUDGET_MS = 15_000;
-const SEND_ATTEMPT_MS = 8_000;
-const SEND_PAUSE_MS = 1_000;
 /** Three lock waits, the send budget and the writes. */
 const LOCK_TIMEOUT = "5s";
 const SEND_TRANSACTION = { maxWait: 5_000, timeout: 45_000 };
 /** An hour less than Resend remembers a key: later, a repeat would be a second email. */
 const REPEAT_MS = 23 * 3_600_000;
-
-/** Resend took nothing: any other failure may hide a sent reply. */
-const REFUSED = new Set([400, 401, 403, 404, 422, 429]);
-
-function failureStatus(error: unknown): number | null {
-  return typeof error === "object" &&
-    error !== null &&
-    "statusCode" in error &&
-    typeof error.statusCode === "number"
-    ? error.statusCode
-    : null;
-}
-
-/** Sends until the outcome is clear or the budget is spent. `unclear`: the reply may be out. */
-async function sendUntilClear(
-  send: (signal: AbortSignal) => Promise<{ id: string }>,
-): Promise<{ id: string } | { refused: unknown } | { unclear: unknown }> {
-  const deadline = Date.now() + SEND_BUDGET_MS;
-  let unclear: unknown;
-  for (;;) {
-    try {
-      const left = Math.min(SEND_ATTEMPT_MS, deadline - Date.now());
-      return await send(AbortSignal.timeout(left));
-    } catch (error) {
-      // After an unclear attempt, a refusal says nothing about that one.
-      if (!unclear && REFUSED.has(failureStatus(error) ?? 0))
-        return { refused: error };
-      unclear = error;
-    }
-    await new Promise((resolve) => setTimeout(resolve, SEND_PAUSE_MS));
-    const slot = await waitForMailboxResendSlot(2).catch(() => false);
-    if (!slot || deadline - Date.now() < SEND_PAUSE_MS) return { unclear };
-  }
-}
 
 export interface MailboxReplyInput {
   caller: MailboxCaller;
@@ -215,7 +171,9 @@ export async function sendMailboxReply(
     return run.result;
   } catch (error) {
     if (error instanceof HTTPException) throw error;
-    const status = failureStatus(error);
+    if (isMailboxResendFailure(error, "busy")) throw busy(REPLIES_BUSY);
+    const status =
+      error instanceof MailboxResendError ? error.statusCode : null;
     // Ids and the error class only (spec T16).
     recordCoreWarning(
       { operation: "mailbox_reply", mailboxId: draft.mailboxId },
@@ -226,8 +184,9 @@ export async function sendMailboxReply(
       },
       { failure: messageSafeErrorFields(error), status },
     );
-    if (status === 429) throw busy("Resend is busy; try again shortly");
-    if (status === 404) throw notFound("Not Found");
+    if (isMailboxResendFailure(error, "throttled"))
+      throw busy("Resend is busy; try again shortly");
+    if (isMailboxResendFailure(error, "gone")) throw notFound("Not Found");
     throw serviceUnavailable("The reply was not confirmed; try again", {
       retryAfterSeconds: 5,
       reportToSentry: false,
@@ -300,7 +259,8 @@ async function sendLocked(
     );
     throw busy("Too many replies this hour; try again later", 3_600);
   }
-  await takeReplySlot();
+  // Before the row and the locks: neither waits for the window.
+  const send = await reserveMailboxReply(REPLY);
 
   const row = {
     id,
@@ -361,15 +321,15 @@ async function sendLocked(
       if (await isGuarded(tx, mailbox.id, emailId))
         throw unprocessableEntity("This email cannot be replied to from here");
       mayBeOut = true;
-      const outcome = await sendUntilClear((signal) =>
-        replyFromMailbox({
+      const outcome = await send(
+        {
           inboxId: mailbox.resendInboxId,
           threadId,
           emailId,
           text,
           idempotencyKey: replyDraftKey(draft),
-          signal,
-        }),
+        },
+        SEND_BUDGET_MS,
       );
       if ("refused" in outcome) {
         mayBeOut = false;

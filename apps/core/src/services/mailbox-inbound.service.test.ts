@@ -44,9 +44,16 @@ vi.mock("@/lib/db/prisma", () => ({
       }),
   },
 }));
-vi.mock("@/clients/email.client", () => ({
-  getMailboxReceivedEmail: mocks.getReceivedEmail,
-  downloadMailboxReceivedEmailRaw: mocks.downloadRaw,
+vi.mock("resend", async () =>
+  (await import("@/test-fixtures/mailbox-resend")).fakeResendSdk({
+    getReceivedEmail: mocks.getReceivedEmail,
+  }),
+);
+vi.mock("@sokosumi/net", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sokosumi/net")>()),
+  ...(await import("@/test-fixtures/mailbox-resend")).fakeResendDownloads({
+    raw: mocks.downloadRaw,
+  }),
 }));
 vi.mock("@/lib/cuso-email/dkim", () => ({ verifyAlignedDkim: mocks.dkim }));
 vi.mock("@/lib/cuso-email/redis", () => ({
@@ -76,7 +83,7 @@ vi.mock("@/lib/redis-rate-limit", () => ({
   incrementRedisRateLimit: async () => {
     if (mocks.redisDown) return undefined;
     mocks.windowCount += 1;
-    // limits.ts compares the count with 3 a second; this stands for one second's count.
+    // resend-window.ts compares the count with 3 a second; this stands for one second's count.
     return mocks.windowCount <= mocks.windowLimit ? 1 : 99;
   },
 }));

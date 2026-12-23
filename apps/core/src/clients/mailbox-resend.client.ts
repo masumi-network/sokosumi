@@ -1,0 +1,426 @@
+import { ssrfSafeStreamFetch } from "@sokosumi/net";
+import { Resend } from "resend";
+
+import {
+  downloadReceivedEmailRaw,
+  parseReceivedEmail,
+  type ReceivedEmail,
+} from "@/clients/email.client";
+import { getEnv } from "@/config/env";
+import {
+  takeMailboxResendSlot,
+  withRawDownloadSlot,
+} from "@/lib/mailbox/resend-window";
+
+/**
+ * Every Mailbox call to Resend (docs/features/mailboxes). Each function takes
+ * its own slot of the shared window before it asks, so a caller only says how
+ * long it can wait, and each fails with a {@link MailboxResendError}.
+ */
+
+/** How long a call may wait for the window; 0 asks once and gives up. */
+export interface Patience {
+  waitSeconds: number;
+}
+
+/**
+ * What a failure means for the caller:
+ * - `busy`: no slot came free in time (or Redis is down); Resend was not asked.
+ * - `downloads-busy`: this instance runs its two raw downloads; not downloaded.
+ * - `gone`: Resend does not know it.
+ * - `taken`: the address of a new inbox has one already.
+ * - `throttled`, `refused`: Resend answered and did nothing.
+ * - `unclear`: anything else; Resend may have done it.
+ */
+export type MailboxResendFailure =
+  | "busy"
+  | "downloads-busy"
+  | "gone"
+  | "taken"
+  | "throttled"
+  | "refused"
+  | "unclear";
+
+/**
+ * A Mailbox failure without content: no address, provider message, cause or
+ * URL. The name (the provider's error class) and status stay for the logs.
+ */
+export class MailboxResendError extends Error {
+  readonly statusCode: number | null;
+
+  constructor(
+    operation: string,
+    readonly failure: MailboxResendFailure,
+    source: { name?: unknown; statusCode?: unknown } = {},
+  ) {
+    super(`Resend ${operation} failed`);
+    this.name = typeof source.name === "string" ? source.name : "Error";
+    this.statusCode =
+      typeof source.statusCode === "number" ? source.statusCode : null;
+  }
+}
+
+export function isMailboxResendFailure(
+  error: unknown,
+  ...failures: MailboxResendFailure[]
+): error is MailboxResendError {
+  return (
+    error instanceof MailboxResendError && failures.includes(error.failure)
+  );
+}
+
+const REFUSED = new Set([400, 401, 403, 422]);
+
+function failed(operation: string, source: unknown): MailboxResendError {
+  const fields = (source ?? {}) as { name?: unknown; statusCode?: unknown };
+  const status = fields.statusCode;
+  let failure: MailboxResendFailure = "unclear";
+  if (status === 404) failure = "gone";
+  else if (status === 429) failure = "throttled";
+  else if (typeof status === "number" && REFUSED.has(status))
+    failure = "refused";
+  return new MailboxResendError(operation, failure, fields);
+}
+
+/**
+ * An inbox create takes no idempotency key, so its 409 names a taken address
+ * and every other 4xx but a timeout proves no inbox was made. A reply's 409
+ * may be its own earlier request, still running: that one stays unclear.
+ */
+function createFailed(operation: string, source: unknown): MailboxResendError {
+  const error = failed(operation, source);
+  const status = error.statusCode ?? 0;
+  if (status === 409) return new MailboxResendError(operation, "taken", error);
+  if (
+    error.failure === "unclear" &&
+    status >= 400 &&
+    status < 500 &&
+    status !== 408
+  )
+    return new MailboxResendError(operation, "refused", error);
+  return error;
+}
+
+let resendClient: Resend | null = null;
+
+/**
+ * Mailbox calls carry addresses and signed URLs, so they never reach the
+ * SDK's `RESEND_DEBUG` log, which prints the request path and provider error.
+ * shortcut: overrides resend@6.40.1's private `debug` field; the canary test
+ * in mailbox-resend.client.test.ts fails if an upgrade renames it.
+ */
+function resend(): Resend {
+  if (!resendClient) {
+    resendClient = new Resend(getEnv().RESEND_API_KEY);
+    Object.defineProperty(resendClient, "debug", { value: false });
+  }
+  return resendClient;
+}
+
+async function takeSlot(operation: string, { waitSeconds }: Patience) {
+  if (!(await takeMailboxResendSlot(waitSeconds)))
+    throw new MailboxResendError(operation, "busy");
+}
+
+/** An SDK call whose throw (an abort can) reads like its other failures. */
+async function answered<T>(
+  request: () => Promise<{ data: T | null; error: unknown }>,
+): Promise<{ data: T | null; error: unknown }> {
+  try {
+    return await request();
+  } catch (error) {
+    return { data: null, error };
+  }
+}
+
+/** One slot, then one request. `beforeCall` runs between them and may throw. */
+async function ask<T>(
+  operation: string,
+  options: Patience & { beforeCall?: () => Promise<unknown> },
+  request: () => Promise<{ data: T | null; error: unknown }>,
+  fail = failed,
+): Promise<T> {
+  await takeSlot(operation, options);
+  await options.beforeCall?.();
+  const { data, error } = await answered(request);
+  if (error || !data) throw fail(operation, error);
+  return data;
+}
+
+export type ResendInbox = NonNullable<
+  Awaited<ReturnType<Resend["inboxes"]["get"]>>["data"]
+>;
+
+export function getInbox(
+  idOrEmail: string,
+  patience: Patience,
+): Promise<ResendInbox> {
+  return ask("inbox get", patience, () => resend().inboxes.get(idOrEmail));
+}
+
+/** One page of the Resend team's inboxes; the caller pages with `after`. */
+export function listInboxes(
+  options: Parameters<Resend["inboxes"]["list"]>[0],
+  patience: Patience,
+) {
+  return ask("inbox list", patience, () => resend().inboxes.list(options));
+}
+
+/** An inbox's built-in agent settings, which a Mailbox requires empty. */
+export function getInboxAgent(inboxId: string, patience: Patience) {
+  return ask("inbox agent get", patience, () =>
+    resend().inboxes.agent.get({ inboxId }),
+  );
+}
+
+/**
+ * A change an admin asked for. `beforeCall` rechecks that they still may: it
+ * runs after the wait and just before Resend is asked, and throws to ask
+ * nothing. Its own error reaches the caller unchanged.
+ */
+export interface AdminCall extends Patience {
+  beforeCall: () => Promise<unknown>;
+}
+
+const ADMIN_CALL_TIMEOUT_MS = 15_000;
+
+/**
+ * Resend takes no idempotency key for an inbox create, so never repeat one
+ * whose failure is `unclear`: it may have created the inbox.
+ */
+export async function createInbox(
+  input: Parameters<Resend["inboxes"]["create"]>[0],
+  options: AdminCall,
+): Promise<{ id: string }> {
+  const { id } = await ask(
+    "inbox create",
+    options,
+    () =>
+      resend().inboxes.create(input, {
+        signal: AbortSignal.timeout(ADMIN_CALL_TIMEOUT_MS),
+      }),
+    createFailed,
+  );
+  if (!id) throw createFailed("inbox create", null);
+  return { id };
+}
+
+export async function deleteInbox(
+  inboxId: string,
+  options: AdminCall,
+): Promise<void> {
+  await ask("inbox delete", options, async () => {
+    const { error } = await resend().inboxes.remove(inboxId, {
+      signal: AbortSignal.timeout(ADMIN_CALL_TIMEOUT_MS),
+    });
+    return { data: true, error };
+  });
+}
+
+/** One page of an inbox's threads; the caller pages with `after`. */
+export function listInboxThreads(
+  options: Parameters<Resend["inboxes"]["threads"]["list"]>[0],
+  patience: Patience,
+) {
+  return ask("inbox thread list", patience, () =>
+    resend().inboxes.threads.list(options),
+  );
+}
+
+export type ResendInboxMessagePage = NonNullable<
+  Awaited<ReturnType<Resend["inboxes"]["threads"]["emails"]["list"]>>["data"]
+>;
+
+/**
+ * One page of a thread's emails read through its inbox: the emails that
+ * inbox received or sent, which is what proves an email belongs to a Mailbox
+ * (spec T2). The caller pages with `after`.
+ */
+export function listInboxThreadMessages(
+  options: Parameters<Resend["inboxes"]["threads"]["emails"]["list"]>[0],
+  patience: Patience,
+): Promise<ResendInboxMessagePage> {
+  return ask("inbox thread email list", patience, () =>
+    resend().inboxes.threads.emails.list(options),
+  );
+}
+
+/**
+ * One email of a thread read through its inbox, which proves the inbox has it
+ * (spec T2): the inbox, thread and email ids are all in the request path.
+ */
+export function getInboxThreadMessage(
+  input: Parameters<Resend["inboxes"]["threads"]["emails"]["get"]>[0],
+  patience: Patience,
+): Promise<ResendInboxMessagePage["data"][number]> {
+  return ask("inbox thread email get", patience, () =>
+    resend().inboxes.threads.emails.get(input),
+  );
+}
+
+/** A received email with its headers and the signed URL of its original MIME. */
+export async function getMailboxReceivedEmail(
+  id: string,
+  patience: Patience,
+): Promise<ReceivedEmail> {
+  const operation = "received email get";
+  const data = await ask(operation, patience, () =>
+    resend().emails.receiving.get(id),
+  );
+  try {
+    return parseReceivedEmail(data);
+  } catch {
+    // The parse error can quote the email.
+    throw failed(operation, null);
+  }
+}
+
+/**
+ * Downloads a received email's original MIME and hands it to `read`. The
+ * download takes a slot of its own, beside the one its lookup took, and two at
+ * most run on an instance, `read` included. What `read` throws passes through.
+ */
+export async function readMailboxRawEmail<T>(
+  url: string,
+  patience: Patience,
+  read: (raw: Buffer) => T | Promise<T>,
+): Promise<T> {
+  const operation = "raw download";
+  await takeSlot(operation, patience);
+  const run = await withRawDownloadSlot(async () =>
+    read(
+      // A download failure can quote the signed URL.
+      await downloadReceivedEmailRaw(url).catch((error: unknown) => {
+        throw failed(operation, error);
+      }),
+    ),
+  );
+  if (!run) throw new MailboxResendError(operation, "downloads-busy");
+  return run.result;
+}
+
+/**
+ * A received email's attachment as a live response, capped at `maxBytes`.
+ * One slot pays for both the lookup of its signed URL and the download, unlike
+ * a raw email, whose two steps are two calls here. The caller pipes the body,
+ * never shows the signed URL, and owns the signal: aborting it closes the
+ * upstream download.
+ */
+export async function streamReceivedEmailAttachment(
+  input: {
+    emailId: string;
+    attachmentId: string;
+    maxBytes: number;
+    signal: AbortSignal;
+  },
+  patience: Patience,
+): Promise<Response> {
+  const { download_url: url } = await ask("attachment get", patience, () =>
+    resend().emails.receiving.attachments.get({
+      emailId: input.emailId,
+      id: input.attachmentId,
+    }),
+  );
+  if (!url) throw failed("attachment get", null);
+  const operation = "attachment download";
+  // An SSRF or URL parse failure can quote the signed URL.
+  const response = await ssrfSafeStreamFetch(url, {
+    maxResponseBytes: input.maxBytes,
+    signal: input.signal,
+  }).catch((error: unknown) => {
+    throw failed(operation, error);
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw failed(operation, {
+      name: "ResendReceivedEmailDownloadError",
+      statusCode: response.status,
+    });
+  }
+  return response;
+}
+
+export interface MailboxReply {
+  inboxId: string;
+  threadId: string;
+  emailId: string;
+  text: string;
+  idempotencyKey: string;
+}
+
+/** `refused`: nothing went out. `unclear`: the reply may be out. */
+export type MailboxReplyOutcome =
+  | { id: string }
+  | { refused: MailboxResendError }
+  | { unclear: MailboxResendError };
+
+const SEND_ATTEMPT_MS = 8_000;
+const SEND_PAUSE_MS = 1_000;
+
+/**
+ * Takes the slot of a reply's first attempt and answers the function that
+ * sends it, so the caller waits for the window before it takes its locks.
+ * The slot pays for one reply: a second call throws and asks Resend nothing.
+ */
+export async function reserveMailboxReply(
+  patience: Patience,
+): Promise<
+  (reply: MailboxReply, budgetMs: number) => Promise<MailboxReplyOutcome>
+> {
+  await takeSlot("inbox reply", patience);
+  let used = false;
+  return async (reply, budgetMs) => {
+    if (used) throw new Error("A reply reservation sends one reply");
+    used = true;
+    return sendUntilClear(reply, budgetMs, patience);
+  };
+}
+
+/**
+ * Sends until the outcome is clear or the budget is spent. An unclear answer
+ * is asked again under the same key, which names the reply if it is out.
+ */
+async function sendUntilClear(
+  reply: MailboxReply,
+  budgetMs: number,
+  { waitSeconds }: Patience,
+): Promise<MailboxReplyOutcome> {
+  const deadline = Date.now() + budgetMs;
+  let unclear: MailboxResendError | undefined;
+  for (;;) {
+    const left = Math.min(SEND_ATTEMPT_MS, deadline - Date.now());
+    const answer = await sendReply(reply, AbortSignal.timeout(left));
+    if ("id" in answer) return answer;
+    // After an unclear attempt, a refusal says nothing about that one.
+    if (!unclear && answer.error.failure !== "unclear")
+      return { refused: answer.error };
+    unclear = answer.error;
+    await new Promise((resolve) => setTimeout(resolve, SEND_PAUSE_MS));
+    const slot = await takeMailboxResendSlot(waitSeconds);
+    if (!slot || deadline - Date.now() < SEND_PAUSE_MS) return { unclear };
+  }
+}
+
+/**
+ * A person's plain-text reply from a Mailbox. Resend picks the recipient from
+ * the email it answers and sends from the inbox's address; nothing here can
+ * name one. The idempotency key makes a repeat within a day return the first
+ * reply's id instead of sending again. The signal ends the request itself;
+ * Resend may still have taken it.
+ */
+async function sendReply(
+  { idempotencyKey, ...payload }: MailboxReply,
+  signal: AbortSignal,
+): Promise<{ id: string } | { error: MailboxResendError }> {
+  const { data, error } = await answered(() =>
+    resend().inboxes.threads.emails.reply(
+      {
+        ...payload,
+        // No out-of-office answers a Mailbox. No `Auto-Submitted`: a person wrote this (RFC 3834).
+        headers: { "X-Auto-Response-Suppress": "OOF, AutoReply" },
+      },
+      { idempotencyKey, signal },
+    ),
+  );
+  return data?.id ? { id: data.id } : { error: failed("inbox reply", error) };
+}

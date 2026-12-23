@@ -1,4 +1,4 @@
-import type { ResendInboxMessagePage } from "@/clients/email.client";
+import type { ResendInboxMessagePage } from "@/clients/mailbox-resend.client";
 import { pickEmailAttachments } from "@/lib/cuso-email/attachments";
 
 export interface MailboxAttachment {

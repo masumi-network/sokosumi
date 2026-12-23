@@ -27,12 +27,14 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@/clients/email.client", () => ({
-  getInbox: mocks.getInbox,
-  getInboxAgent: mocks.getInboxAgent,
-  listInboxes: mocks.listInboxes,
-  listInboxThreads: mocks.listInboxThreads,
-}));
+vi.mock("resend", async () =>
+  (await import("@/test-fixtures/mailbox-resend")).fakeResendSdk({
+    getInbox: mocks.getInbox,
+    getInboxAgent: mocks.getInboxAgent,
+    listInboxes: mocks.listInboxes,
+    listInboxThreads: mocks.listInboxThreads,
+  }),
+);
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     mailbox: {
@@ -45,8 +47,9 @@ vi.mock("@/lib/db/prisma", () => ({
   },
 }));
 vi.mock("@/lib/evlog", () => ({ createCoreLogger: () => ({ emit: vi.fn() }) }));
-vi.mock("@/lib/mailbox/limits", () => ({
-  waitForMailboxResendSlot: mocks.slot,
+vi.mock("@/lib/mailbox/resend-window", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/mailbox/resend-window")>()),
+  takeMailboxResendSlot: mocks.slot,
 }));
 
 const ENV = {

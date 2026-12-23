@@ -53,55 +53,59 @@ vi.mock("@/config/env", async (importOriginal) => {
     }),
   };
 });
-vi.mock("@/clients/email.client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/clients/email.client")>()),
-  getInbox: async (id: string) => ({
-    id,
-    email_address: ADDRESS,
-    name: "Sales",
-    from_name: "Sales",
-    receiving_address: null,
+vi.mock("resend", async () =>
+  (await import("@/test-fixtures/mailbox-resend")).fakeResendSdk({
+    getInbox: async (id: string) => ({
+      id,
+      email_address: ADDRESS,
+      name: "Sales",
+      from_name: "Sales",
+      receiving_address: null,
+    }),
+    getInboxAgent: async () => ({
+      instructions: null,
+      tone: null,
+      actions: [],
+    }),
+    listInboxThreads: async () => {
+      await resend.onThreads();
+      return {
+        data: [
+          {
+            id: "t",
+            subject: MAIL,
+            from: "ann@customer.test",
+            received_at: "2026-12-22T10:00:00Z",
+            email_count: 1,
+          },
+        ],
+        has_more: false,
+      };
+    },
+    listInboxThreadMessages: async () => {
+      await resend.onThreads();
+      return {
+        data: [
+          {
+            id: "email",
+            direction: "inbound",
+            from: "ann@customer.test",
+            to: [],
+            cc: [],
+            reply_to: [],
+            subject: MAIL,
+            text: MAIL,
+            html: "",
+            received_at: "2026-12-22T10:00:00Z",
+          },
+        ],
+        has_more: false,
+      };
+    },
   }),
-  getInboxAgent: async () => ({ instructions: null, tone: null, actions: [] }),
-  listInboxThreads: async () => {
-    await resend.onThreads();
-    return {
-      data: [
-        {
-          id: "t",
-          subject: MAIL,
-          from: "ann@customer.test",
-          received_at: "2026-12-22T10:00:00Z",
-          email_count: 1,
-        },
-      ],
-      has_more: false,
-    };
-  },
-  listInboxThreadMessages: async () => {
-    await resend.onThreads();
-    return {
-      data: [
-        {
-          id: "email",
-          direction: "inbound",
-          from: "ann@customer.test",
-          to: [],
-          cc: [],
-          reply_to: [],
-          subject: MAIL,
-          text: MAIL,
-          html: "",
-          received_at: "2026-12-22T10:00:00Z",
-        },
-      ],
-      has_more: false,
-    };
-  },
-}));
-vi.mock("@/lib/mailbox/limits", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/mailbox/limits")>()),
-  waitForMailboxResendSlot: async () => true,
+);
+vi.mock("@/lib/mailbox/resend-window", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/mailbox/resend-window")>()),
   takeMailboxResendSlot: async () => true,
 }));
 vi.mock("@/helpers/background-email", () => ({
