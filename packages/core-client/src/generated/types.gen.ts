@@ -8447,6 +8447,10 @@ export type MailboxThreadEmail = {
      */
     sentByName: string | null;
     /**
+     * That person's user id, when the caller may start a direct chat with them; null for the caller, and once that person left the Organization.
+     */
+    sentByUserId: string | null;
+    /**
      * Incoming mail the caller has not read.
      */
     unread: boolean;

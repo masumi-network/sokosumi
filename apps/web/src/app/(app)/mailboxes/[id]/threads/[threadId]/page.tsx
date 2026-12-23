@@ -1,3 +1,4 @@
+import type { MailboxThread } from "@sokosumi/core-client";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -12,6 +13,7 @@ import { RefreshOnNewMail } from "../../../refresh-on-new-mail.client";
 import { MailboxEmailBody } from "./mailbox-email-body.client";
 import { MailboxReply } from "./mailbox-reply.client";
 import { MarkThreadRead } from "./mark-thread-read.client";
+import { MessageTeammate } from "./message-teammate.client";
 import { splitQuotedText } from "./quoted-text";
 import { OpenAtEmail, ThreadEmail } from "./thread-email.client";
 
@@ -40,6 +42,25 @@ function Addresses({ addresses }: { addresses: readonly string[] }) {
       <bdi>{address}</bdi>
     </span>
   ));
+}
+
+/** Who of us wrote it, as Core recorded it; nothing is guessed from the text. */
+function Author({
+  email: { sentByName, sentByUserId },
+  unknown,
+}: {
+  email: Pick<MailboxThread["emails"][number], "sentByName" | "sentByUserId">;
+  unknown: string;
+}) {
+  if (!sentByName)
+    return <span className="text-muted-foreground">{unknown}</span>;
+  return sentByUserId ? (
+    <MessageTeammate userId={sentByUserId} name={sentByName} />
+  ) : (
+    <bdi className="min-w-0 font-medium [overflow-wrap:anywhere]">
+      {sentByName}
+    </bdi>
+  );
 }
 
 /**
@@ -118,6 +139,7 @@ export default async function MailboxThreadPage({
           const replyTo = email.replyTo.filter(
             (address) => address !== email.from,
           );
+          const isOurs = email.direction === "outbound";
           const { text, quoted } = splitQuotedText(
             email.text,
             thread.emails.slice(0, index).map((earlier) => earlier.text),
@@ -156,6 +178,13 @@ export default async function MailboxThreadPage({
             <ThreadEmail
               key={email.id}
               emailId={email.id}
+              isOurs={isOurs}
+              sideLabel={t(isOurs ? "sentByUs" : "received")}
+              author={
+                isOurs ? (
+                  <Author email={email} unknown={t("authorUnknown")} />
+                ) : null
+              }
               isInitiallyOpen={!email.seen || index === lastIndex}
               preview={
                 text.slice(0, PREVIEW_CHARS).toWellFormed() || t("noText")
@@ -185,11 +214,6 @@ export default async function MailboxThreadPage({
                       </span>{" "}
                       <Addresses addresses={replyTo} />
                     </span>
-                  ) : null}
-                  {email.sentByName ? (
-                    <bdi className="text-muted-foreground">
-                      {t("sentBy", { name: email.sentByName })}
-                    </bdi>
                   ) : null}
                 </>
               }

@@ -320,6 +320,11 @@ export interface MailboxThreadEmail {
   guard: string | null;
   /** Who sent a reply from the app; null for any other email. */
   sentByName: string | null;
+  /**
+   * That person, when the caller may write to them: someone else who is still
+   * a member of the Mailbox's Organization, as the caller is.
+   */
+  sentByUserId: string | null;
   /** New to the caller, by the rule that makes its thread unread. */
   unread: boolean;
   /**
@@ -362,7 +367,7 @@ export interface MailboxThreadEmailPage {
 interface ProviderEmailPage {
   emails: Omit<
     MailboxThreadEmail,
-    "guard" | "sentByName" | "unread" | "seen"
+    "guard" | "sentByName" | "sentByUserId" | "unread" | "seen"
   >[];
   nextCursor: string | null;
 }
@@ -503,7 +508,21 @@ export async function readMailboxThread(
       direction: true,
       guard: true,
       receivedAt: true,
-      sentBy: { select: { name: true } },
+      sentBy: {
+        select: {
+          id: true,
+          name: true,
+          members: {
+            where: {
+              organization: {
+                workspace: { mailboxes: { some: { id: mailbox.id } } },
+              },
+            },
+            select: { id: true },
+            take: 1,
+          },
+        },
+      },
     },
   });
   const recorded = new Map(rows.map((row) => [row.resendEmailId, row]));
@@ -518,6 +537,12 @@ export async function readMailboxThread(
         : [],
     ),
   );
+  const messageable = (emailId: string) => {
+    const sender = recorded.get(emailId)?.sentBy;
+    return sender && sender.id !== userId && sender.members.length > 0
+      ? sender.id
+      : null;
+  };
   const seen = (email: { id: string; receivedAt: string }) =>
     readUntil !== null &&
     (recorded.get(email.id)?.receivedAt.getTime() ??
@@ -552,6 +577,7 @@ export async function readMailboxThread(
         ...email,
         guard: recorded.get(email.id)?.guard ?? null,
         sentByName: recorded.get(email.id)?.sentBy?.name ?? null,
+        sentByUserId: messageable(email.id),
         unread: unreadTimes.has(email.id),
         seen: seen(email),
       }))

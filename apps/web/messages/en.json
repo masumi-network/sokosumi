@@ -18777,7 +18777,13 @@
       "newerEmails": "Newer emails",
       "manageMembers": "Members",
       "manageMembersOf": "Members of {name}",
-      "sentBy": "Sent by {name}",
+      "sentByUs": "Sent by us",
+      "received": "Received",
+      "authorUnknown": "Author not recorded",
+      "Teammate": {
+        "message": "Message {name}",
+        "failed": "The direct chat couldn't be opened. Try again."
+      },
       "replyUnlisted": "The reply {name} sent on {time} is out. Resend doesn't show it in this thread yet.",
       "replyUnconfirmed": "{name} sent a reply on {time}, but it wasn't confirmed. It may or may not be out.",
       "attachments": "Attachments",

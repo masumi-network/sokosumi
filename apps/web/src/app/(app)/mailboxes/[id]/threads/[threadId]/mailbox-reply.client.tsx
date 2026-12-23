@@ -31,6 +31,7 @@ import {
   sendMailboxReplyAction,
 } from "@/lib/actions/mailbox/action";
 import { cn } from "@/lib/utils";
+import { EmailSide, threadItemClass } from "./thread-email.client";
 
 /** The email a reply answers. */
 interface AnsweredEmail {
@@ -372,8 +373,12 @@ function SentReply({
   status: string;
   text: string;
 }) {
+  const t = useTranslations("App.Mailboxes");
   return (
-    <li className={cn(HOLDER_ITEM_CLASS, "flex flex-col gap-3 p-4 text-sm")}>
+    <li
+      className={cn(threadItemClass(true), "flex flex-col gap-3 p-4 text-sm")}
+    >
+      <EmailSide isOurs label={t("sentByUs")} />
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <bdi className="min-w-0 font-medium break-all">{from}</bdi>
         <span role="status" className="text-muted-foreground text-xs">

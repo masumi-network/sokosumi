@@ -29,7 +29,7 @@ export function canShowOpenDirect(options: {
 }
 
 export async function openDirectWithParticipant(options: {
-  profile: ChatParticipantHoverProfile;
+  profile: Pick<ChatParticipantHoverProfile, "kind" | "id">;
   selectedRoomId: string | null | undefined;
   router: { push: (href: string) => void };
   onError: (message: string) => void;

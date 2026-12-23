@@ -196,6 +196,7 @@ async function fixture() {
       thread?: string;
       direction?: string;
       guard?: string;
+      sentBy?: string;
     } = {},
   ) =>
     prisma.mailboxEmail.create({
@@ -206,6 +207,7 @@ async function fixture() {
         direction: row.direction ?? "inbound",
         senderCheck: "verified",
         guard: row.guard ?? null,
+        sentByUserId: row.sentBy ?? null,
         receivedAt: at(hours),
       },
     });
@@ -261,6 +263,14 @@ async function fixture() {
         const { emails } = await get(`/${mailboxId}/threads/${threadId}`);
         return emails.map((email: { unread: boolean; seen: boolean }) =>
           email.unread ? "unread" : email.seen ? "seen" : "new",
+        );
+      },
+      /** Who sent each email, and whom of them the person may write to. */
+      async senders(threadId = "one", mailboxId = sales) {
+        const { emails } = await get(`/${mailboxId}/threads/${threadId}`);
+        return emails.map(
+          (email: { sentByName: string | null; sentByUserId: string | null }) =>
+            [email.sentByName, email.sentByUserId] as const,
         );
       },
       /** What Web does: read the thread, then mark what it was shown. */
@@ -368,6 +378,40 @@ describe.skipIf(!enabled)("Mailbox unread state", () => {
       "new",
       "unread",
     ]);
+  });
+
+  it("names who sent each reply, and whom of them the reader may write to", async () => {
+    const { organization, person, onRoster, mail, as } = await fixture();
+    const [ann, ben, left, deleted] = [
+      await person(),
+      await person(),
+      await person(),
+      await person(),
+    ];
+    await onRoster(ann);
+    await mail(1);
+    for (const [index, sentBy] of [
+      ann,
+      ben,
+      left,
+      deleted,
+      undefined,
+    ].entries())
+      await mail(2 + index, { direction: "outbound", sentBy });
+    await prisma.member.deleteMany({
+      where: { userId: left, organizationId: organization.id },
+    });
+    await prisma.user.delete({ where: { id: deleted } });
+    expect(await as(ann).senders()).toEqual([
+      [null, null],
+      ["Reader", null],
+      ["Reader", ben],
+      ["Reader", null],
+      [null, null],
+      [null, null],
+    ]);
+    // On no roster: no name of anyone.
+    expect(await as(ben).counts()).toBe(404);
   });
 
   it("leaves mail that came after the thread was shown unread", async () => {

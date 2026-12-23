@@ -105,6 +105,12 @@ export const mailboxThreadEmailSchema = z
       .describe(
         "Who sent this reply from the app; null for any other email, or once that person's account is deleted.",
       ),
+    sentByUserId: z
+      .string()
+      .nullable()
+      .describe(
+        "That person's user id, when the caller may start a direct chat with them; null for the caller, and once that person left the Organization.",
+      ),
     unread: z.boolean().describe("Incoming mail the caller has not read."),
     seen: z
       .boolean()

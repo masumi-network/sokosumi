@@ -803,7 +803,7 @@ describe("Mailbox reads: bounds and failures", () => {
       resendEmailId: "email-1",
       guard: null,
       receivedAt: sentAt,
-      sentBy: { name: "Bea" },
+      sentBy: { id: "bea", name: "Bea", members: [{ id: "m1" }] },
     };
     // The list by thread names the reply; the lookup by page ids comes second.
     mocks.mailboxEmailFindMany.mockImplementation(async ({ where }) =>
@@ -827,7 +827,10 @@ describe("Mailbox reads: bounds and failures", () => {
 
     resendThread([{}, { direction: "outbound" }]);
     expect((await readPage()).body.data).toMatchObject({
-      emails: [{ id: "email-0" }, { id: "email-1", sentByName: "Bea" }],
+      emails: [
+        { id: "email-0" },
+        { id: "email-1", sentByName: "Bea", sentByUserId: "bea" },
+      ],
       unlisted: [],
     });
   });

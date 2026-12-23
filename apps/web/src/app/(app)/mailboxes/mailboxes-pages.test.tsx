@@ -55,6 +55,11 @@ vi.mock("./[id]/threads/[threadId]/mailbox-email-body.client", () => ({
     <div data-testid="formattable">{children}</div>
   ),
 }));
+vi.mock("./[id]/threads/[threadId]/message-teammate.client", () => ({
+  MessageTeammate: ({ userId, name }: { userId: string; name: string }) => (
+    <button type="button">{`${name} ${userId}`}</button>
+  ),
+}));
 vi.mock("./[id]/threads/[threadId]/mark-thread-read.client", () => ({
   MarkThreadRead: ({ through }: { through: string }) => <p>read {through}</p>,
 }));
@@ -589,6 +594,38 @@ describe("Mailbox pages", () => {
       ).toBeNull();
     });
 
+    it("says whose each email is and who of us wrote it, folded or not", async () => {
+      const ours = { direction: "outbound" };
+      await show([
+        email("e1"),
+        email("e2", { ...ours, sentByName: "Bea", sentByUserId: "u-bea" }),
+        email("e3", { ...ours, sentByName: "Gone", sentByUserId: null }),
+        // A Core deployed before this page sends no id.
+        email("e4", { ...ours, sentByName: "Old" }),
+        email("e5", ours),
+      ]);
+      const items = screen.getAllByRole("listitem").slice(0, 5);
+      expect(items.map((item) => item.firstElementChild?.textContent)).toEqual([
+        "received",
+        "sentByUsBea u-bea",
+        "sentByUsGone",
+        "sentByUsOld",
+        "sentByUsauthorUnknown",
+      ]);
+      expect(screen.getAllByRole("button")).toHaveLength(1);
+      // Said again on the control that opens the email.
+      expect(items.map((item) => item.querySelector("summary"))).toSatisfy(
+        (summaries: HTMLElement[]) => {
+          for (const [index, summary] of summaries.entries())
+            expect(summary).toHaveAccessibleDescription(
+              index === 0 ? "received" : "sentByUs",
+            );
+          return true;
+        },
+      );
+      expect(document.querySelector("summary button")).toBeNull();
+    });
+
     it("shows who an email was sent and copied to", async () => {
       await show([email("e1", { cc: ["Jonas <jonas@example.com>"] })]);
       expect(screen.getByText("to").nextSibling).toHaveTextContent(
@@ -712,7 +749,7 @@ describe("Mailbox pages", () => {
     expect(screen.queryByText(/^reply /)).toBeNull();
     expect(screen.getByText("replyUnlisted")).toBeInTheDocument();
     expect(screen.getByText("replyUnconfirmed")).toBeInTheDocument();
-    expect(screen.getAllByText("sentBy")).toHaveLength(1);
+    expect(screen.getAllByText("Bea")).toHaveLength(1);
     reader.unmount();
 
     service.list.mockResolvedValue({

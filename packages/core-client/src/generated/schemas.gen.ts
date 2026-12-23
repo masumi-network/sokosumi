@@ -31330,6 +31330,13 @@ export const MailboxThreadEmailSchema = {
             ],
             description: 'Who sent this reply from the app; null for any other email, or once that person\'s account is deleted.'
         },
+        sentByUserId: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'That person\'s user id, when the caller may start a direct chat with them; null for the caller, and once that person left the Organization.'
+        },
         unread: {
             type: 'boolean',
             description: 'Incoming mail the caller has not read.'
@@ -31397,6 +31404,7 @@ export const MailboxThreadEmailSchema = {
         'receivedAt',
         'guard',
         'sentByName',
+        'sentByUserId',
         'unread',
         'seen',
         'hasHtml',

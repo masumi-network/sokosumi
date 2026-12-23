@@ -18777,7 +18777,13 @@
       "newerEmails": "Correos más recientes",
       "manageMembers": "Miembros",
       "manageMembersOf": "Miembros de {name}",
-      "sentBy": "Enviado por {name}",
+      "sentByUs": "Enviado por nosotros",
+      "received": "Recibido",
+      "authorUnknown": "Autor no registrado",
+      "Teammate": {
+        "message": "Enviar un mensaje a {name}",
+        "failed": "No se pudo abrir el chat directo. Inténtalo de nuevo."
+      },
       "replyUnlisted": "La respuesta que {name} envió el {time} ya ha salido. Resend todavía no la muestra en este hilo.",
       "replyUnconfirmed": "{name} envió una respuesta el {time}, pero no se confirmó. Puede que haya salido o puede que no.",
       "attachments": "Archivos adjuntos",

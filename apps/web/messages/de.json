@@ -18777,7 +18777,13 @@
       "newerEmails": "Neuere E-Mails",
       "manageMembers": "Mitglieder",
       "manageMembersOf": "Mitglieder von {name}",
-      "sentBy": "Gesendet von {name}",
+      "sentByUs": "Von uns gesendet",
+      "received": "Empfangen",
+      "authorUnknown": "Verfasser nicht erfasst",
+      "Teammate": {
+        "message": "Nachricht an {name}",
+        "failed": "Der Direktchat konnte nicht geöffnet werden. Versuche es erneut."
+      },
       "replyUnlisted": "Die Antwort, die {name} am {time} gesendet hat, ist raus. Resend zeigt sie in diesem Thread noch nicht an.",
       "replyUnconfirmed": "{name} hat am {time} eine Antwort gesendet, sie wurde aber nicht bestätigt. Sie ist vielleicht schon raus, vielleicht nicht.",
       "attachments": "Anhänge",
