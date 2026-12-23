@@ -5,6 +5,7 @@ import { countOnce } from "@/lib/cuso-email/redis";
 import {
   deleteMailboxCaches,
   MAILBOX_CACHED_PAGES,
+  sentListCacheKey,
   threadListCacheKey,
   writeCachedThread,
 } from "./cache";
@@ -54,11 +55,12 @@ describe.skipIf(!redis)("Mailbox Redis scripts against Redis", () => {
   it("deletes a closed Mailbox's cached mail and no other's", async () => {
     for (const mailbox of ["mb", "other"]) {
       await redis?.set(threadListCacheKey(mailbox), "list");
+      await redis?.set(sentListCacheKey(mailbox), "list");
       await writeCachedThread(mailbox, "thread", {});
     }
     await deleteMailboxCaches("mb");
     const left = (await redis?.keys("*")) ?? [];
-    expect(left).toHaveLength(3);
+    expect(left).toHaveLength(4);
     expect(left.every((key) => key.includes("other"))).toBe(true);
   });
 
@@ -69,18 +71,18 @@ describe.skipIf(!redis)("Mailbox Redis scripts against Redis", () => {
       ),
     );
     expect(await redis?.keys("mailbox-thread:v3:mb:*")).toHaveLength(
-      MAILBOX_CACHED_PAGES - 1,
+      MAILBOX_CACHED_PAGES - 2,
     );
     // A refreshed thread becomes the newest and survives the next evictions.
     await writeCachedThread("mb", "thread-29", { index: 29 });
-    for (let index = 30; index < 30 + MAILBOX_CACHED_PAGES - 2; index += 1)
+    for (let index = 30; index < 30 + MAILBOX_CACHED_PAGES - 3; index += 1)
       await writeCachedThread("mb", `thread-${index}`, { index });
     expect(await redis?.exists("mailbox-thread:v3:mb:thread-29")).toBe(1);
     expect(await redis?.keys("mailbox-thread:v3:mb:*")).toHaveLength(
-      MAILBOX_CACHED_PAGES - 1,
+      MAILBOX_CACHED_PAGES - 2,
     );
     expect(await redis?.zcard("mailbox-thread-index:v3:mb")).toBe(
-      MAILBOX_CACHED_PAGES - 1,
+      MAILBOX_CACHED_PAGES - 2,
     );
   });
 

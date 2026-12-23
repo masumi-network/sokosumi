@@ -5,11 +5,16 @@ import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { getFormatter, getTranslations } from "next-intl/server";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   HOLDER_CLASS,
   HOLDER_ITEM_CLASS,
   HOLDER_ITEM_HOVER_CLASS,
 } from "@/components/ui/holder-surface";
+import {
+  SEGMENTED_TAB_TRIGGER_CLASS_NAME,
+  SEGMENTED_TABS_LIST_CLASS_NAME,
+} from "@/components/ui/tabs-classes";
 import { mailboxService } from "@/lib/services/mailbox.service";
 import { cn } from "@/lib/utils";
 import { mailDateLabel } from "../mail-date-label";
@@ -25,7 +30,10 @@ export async function generateMetadata(): Promise<Metadata> {
 
 interface MailboxPageProps {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ cursor?: string | string[] }>;
+  searchParams: Promise<{
+    cursor?: string | string[];
+    folder?: string | string[];
+  }>;
 }
 
 export default async function MailboxPage({
@@ -34,14 +42,15 @@ export default async function MailboxPage({
 }: MailboxPageProps) {
   // Request time first: Core reads carry a fresh request id.
   await connection();
-  const [{ id }, { cursor: rawCursor }] = await Promise.all([
+  const [{ id }, { cursor: rawCursor, folder: rawFolder }] = await Promise.all([
     params,
     searchParams,
   ]);
   const cursor = typeof rawCursor === "string" ? rawCursor : undefined;
+  const folder = rawFolder === "sent" ? "sent" : "inbox";
   const [list, page, t, format] = await Promise.all([
     mailboxService.list(),
-    mailboxService.threads(id, cursor),
+    mailboxService.threads(id, cursor, folder),
     getTranslations("App.Mailboxes"),
     getFormatter(),
   ]);
@@ -50,6 +59,11 @@ export default async function MailboxPage({
   const mailbox = list.mailboxes.find((candidate) => candidate.id === id);
   // Gone, another Workspace's or off the roster: drop it (spec, UI).
   if (!mailbox || !page) redirect("/mailboxes");
+
+  const folderHref = {
+    inbox: `/mailboxes/${id}`,
+    sent: `/mailboxes/${id}?folder=sent`,
+  };
 
   return (
     <>
@@ -68,25 +82,57 @@ export default async function MailboxPage({
           <bdi>{mailbox.address}</bdi>
         </p>
       </div>
+      {mailbox.canCompose ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <nav
+            aria-label={t("folders")}
+            className={cn(SEGMENTED_TABS_LIST_CLASS_NAME, "w-fit")}
+          >
+            {(["inbox", "sent"] as const).map((option) => (
+              <Link
+                key={option}
+                href={folderHref[option]}
+                aria-current={option === folder ? "page" : undefined}
+                data-state={option === folder ? "active" : "inactive"}
+                className={cn(
+                  SEGMENTED_TAB_TRIGGER_CLASS_NAME,
+                  "focus-visible:ring-ring outline-none focus-visible:ring-2",
+                )}
+              >
+                {t(option)}
+              </Link>
+            ))}
+          </nav>
+          <Button asChild variant="primary">
+            <Link href={`/mailboxes/${id}/new`}>{t("newEmail")}</Link>
+          </Button>
+        </div>
+      ) : null}
       {page.threads.length === 0 ? (
-        <p className="text-muted-foreground text-sm">{t("threadsEmpty")}</p>
+        <p className="text-muted-foreground text-sm">
+          {t(folder === "sent" ? "sentEmpty" : "threadsEmpty")}
+        </p>
       ) : (
         <ThreadList
           mailboxId={id}
           threads={page.threads}
+          folder={folder}
           t={t}
           format={format}
         />
       )}
       <nav aria-label={t("pagination")} className="flex gap-4 text-sm">
         {cursor ? (
-          <Link href={`/mailboxes/${id}`} className="hover:underline">
+          <Link href={folderHref[folder]} className="hover:underline">
             {t("newestThreads")}
           </Link>
         ) : null}
         {page.nextCursor ? (
           <Link
-            href={`/mailboxes/${id}?cursor=${encodeURIComponent(page.nextCursor)}`}
+            href={`/mailboxes/${id}?${new URLSearchParams({
+              ...(folder === "sent" && { folder }),
+              cursor: page.nextCursor,
+            })}`}
             className="hover:underline"
           >
             {t("olderThreads")}
@@ -100,11 +146,13 @@ export default async function MailboxPage({
 function ThreadList({
   mailboxId,
   threads,
+  folder,
   t,
   format,
 }: {
   mailboxId: string;
   threads: MailboxThreadSummary[];
+  folder: "inbox" | "sent";
   t: Awaited<ReturnType<typeof getTranslations<"App.Mailboxes">>>;
   format: Awaited<ReturnType<typeof getFormatter>>;
 }) {
@@ -113,6 +161,10 @@ function ThreadList({
     <ul className={cn(HOLDER_CLASS, "@container flex flex-col gap-1")}>
       {threads.map((thread) => {
         const receivedAt = new Date(thread.receivedAt);
+        const party =
+          folder === "sent"
+            ? t("toRecipient", { recipient: thread.to.join(", ") })
+            : thread.from;
         return (
           <li key={thread.id} className={HOLDER_ITEM_CLASS}>
             {/* Narrow: sender and date, subject and count, caution. Wide: one line. */}
@@ -136,10 +188,10 @@ function ThreadList({
               />
               {/* <bdi>: a right-to-left override in mail cannot reorder what follows. */}
               <bdi
-                title={thread.from}
+                title={party}
                 className="col-start-2 row-start-1 truncate @3xl:w-72 @3xl:shrink-0"
               >
-                {thread.from}
+                {party}
               </bdi>
               <bdi className="col-start-2 row-start-2 min-w-0 truncate @3xl:flex-1">
                 {thread.subject || t("noSubject")}

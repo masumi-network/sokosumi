@@ -34,6 +34,9 @@ export const mailboxSchema = z
       .describe(
         "Every organization member with a verified email reads and replies, on the roster or not.",
       ),
+    canCompose: z
+      .boolean()
+      .describe("The caller may write a new email from it."),
     unreadThreadCount: z
       .number()
       .int()
@@ -67,6 +70,9 @@ export const mailboxThreadSummarySchema = z
     id: z.string(),
     subject: z.string(),
     from: z.string(),
+    to: z
+      .array(z.string())
+      .describe("The recipients of the thread's newest email."),
     receivedAt: z.string(),
     emailCount: z.number().int(),
     caution: z
@@ -272,6 +278,32 @@ export const postMailboxReplySchema = z
   })
   .openapi("PostMailboxReply");
 
+export const postMailboxEmailSchema = z
+  .strictObject({
+    to: z
+      .array(z.string().trim().min(1).max(320))
+      .length(1)
+      .describe("One plain address, without a name."),
+    subject: z
+      .string()
+      .trim()
+      .min(1)
+      .max(2_000)
+      // It becomes a header: one line, no control characters.
+      .regex(/^[^\p{Cc}\u2028\u2029]+$/u),
+    text: z.string().trim().min(1).max(50_000),
+    draftId: z
+      .uuid()
+      .describe("One per email: repeating the request sends it once."),
+    unresolvedReplyId: z
+      .uuid()
+      .optional()
+      .describe(
+        "From a mailbox_reply_unresolved conflict: the person sends this email although an earlier one may be out.",
+      ),
+  })
+  .openapi("PostMailboxEmail");
+
 export const mailboxReplySentSchema = z
   .object({ emailId: z.string() })
   .openapi("MailboxReplySent");
@@ -296,6 +328,13 @@ export const mailboxReplyConflictSchema = errorResponseWithExtensionsSchema(
 
 export const mailboxCursorQuerySchema = z.object({
   cursor: z.string().min(1).max(200).optional(),
+});
+
+export const mailboxThreadsQuerySchema = mailboxCursorQuerySchema.extend({
+  folder: z
+    .enum(["inbox", "sent"])
+    .default("inbox")
+    .describe("sent: the threads nobody has answered yet."),
 });
 
 const operatorReasonSchema = z.string().trim().min(1).max(500);

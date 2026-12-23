@@ -63,6 +63,9 @@ vi.mock("./[id]/threads/[threadId]/message-teammate.client", () => ({
 vi.mock("./[id]/threads/[threadId]/mark-thread-read.client", () => ({
   MarkThreadRead: ({ through }: { through: string }) => <p>read {through}</p>,
 }));
+vi.mock("./[id]/new/mailbox-compose.client", () => ({
+  MailboxCompose: ({ from }: { from: string }) => <p>compose {from}</p>,
+}));
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
 vi.mock("next/server", () => ({ connection: async () => {} }));
 vi.mock("next-intl/server", () => ({
@@ -74,6 +77,7 @@ vi.mock("@/lib/services/mailbox.service", () => ({ mailboxService: service }));
 import { MailboxUnreadProvider } from "@/app/components/sidebar/components/mailbox-unread.client";
 import { CoreApiRequestError } from "@/lib/clients/core.browser.client";
 import MailboxMembersPage from "./[id]/members/page";
+import NewMailboxEmailPage from "./[id]/new/page";
 import MailboxPage, { generateMetadata as mailboxMetadata } from "./[id]/page";
 import MailboxThreadPage, {
   generateMetadata as threadMetadata,
@@ -94,6 +98,7 @@ const MAILBOX = {
   displayName: "Team",
   access: "read" as const,
   sharedWithEveryone: false,
+  canCompose: false,
 };
 
 function thread(id: string, caution = false) {
@@ -101,6 +106,7 @@ function thread(id: string, caution = false) {
     id,
     subject: `Subject ${id}`,
     from: `${id}@example.com`,
+    to: ["team@cmo.xyz"],
     receivedAt: "2026-12-21T10:00:00.000Z",
     emailCount: 2,
     caution,
@@ -112,9 +118,9 @@ const threadProps = (cursor?: string) => ({
   searchParams: Promise.resolve({ cursor }),
 });
 
-const mailboxProps = (cursor?: string) => ({
+const mailboxProps = (cursor?: string, folder?: string) => ({
   params: Promise.resolve({ id: "mb-1" }),
-  searchParams: Promise.resolve({ cursor }),
+  searchParams: Promise.resolve({ cursor, folder }),
 });
 
 describe("Mailbox pages", () => {
@@ -144,6 +150,43 @@ describe("Mailbox pages", () => {
     );
     expect(screen.queryByRole("link", { name: /Other/ })).toBeNull();
     expect(screen.getByText("noAccess")).toBeInTheDocument();
+  });
+
+  it("offers writing and Sent only to those who may write", async () => {
+    service.threads.mockResolvedValue({ threads: [], nextCursor: null });
+    const { unmount } = render(await MailboxPage(mailboxProps()));
+    expect(screen.queryByRole("link", { name: "newEmail" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "sent" })).toBeNull();
+    unmount();
+    const newProps = { params: Promise.resolve({ id: "mb-1" }) };
+    await expect(NewMailboxEmailPage(newProps)).rejects.toThrow(
+      "NEXT_REDIRECT /mailboxes/mb-1",
+    );
+
+    service.list.mockResolvedValue({
+      mailboxes: [{ ...MAILBOX, canCompose: true }],
+    });
+    service.threads.mockResolvedValue({
+      threads: [{ ...thread("th-1"), to: ["ann@example.com"] }],
+      nextCursor: "c2",
+    });
+    render(await MailboxPage(mailboxProps(undefined, "sent")));
+    expect(service.threads).toHaveBeenLastCalledWith("mb-1", undefined, "sent");
+    expect(screen.getByRole("link", { name: "newEmail" })).toHaveAttribute(
+      "href",
+      "/mailboxes/mb-1/new",
+    );
+    expect(screen.getByRole("link", { name: "sent" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(screen.getByText("toRecipient")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "olderThreads" })).toHaveAttribute(
+      "href",
+      "/mailboxes/mb-1?folder=sent&cursor=c2",
+    );
+    render(await NewMailboxEmailPage(newProps));
+    expect(screen.getByText("compose Team <team@cmo.xyz>")).toBeInTheDocument();
   });
 
   it("links managers, and only them, to each Mailbox's members", async () => {
@@ -343,7 +386,7 @@ describe("Mailbox pages", () => {
       nextCursor: "next",
     });
     render(await MailboxPage(mailboxProps("c1")));
-    expect(service.threads).toHaveBeenCalledWith("mb-1", "c1");
+    expect(service.threads).toHaveBeenCalledWith("mb-1", "c1", "inbox");
     expect(screen.queryByText(/^senderCheck\./)).toBeNull();
     expect(screen.getAllByText("caution")).toHaveLength(1);
     expect(screen.getByRole("link", { name: /Subject t2/ })).toHaveTextContent(

@@ -270,6 +270,12 @@ const baseEnvSchema = z.object({
     .toLowerCase()
     .regex(/^[a-z0-9.-]+\.[a-z]{2,}$/)
     .optional(),
+  // Writing a new email from a Mailbox. Off stops only that: reading and
+  // replying go on.
+  MAILBOX_COMPOSE_ENABLED: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
   /**
    * RSA private key (PEM) that signs Domain Connect apply URLs for the
    * `sokosumi.com`/`newsletter` template. Its public half is published at
