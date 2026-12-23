@@ -29,6 +29,7 @@ import {
   replyTargetCacheKey,
   writeCachedValue,
 } from "@/lib/mailbox/cache";
+import { MAILBOX_STATE } from "@/lib/mailbox/config";
 import {
   mailboxReplyCap,
   waitForMailboxResendSlot,
@@ -380,8 +381,15 @@ async function sendLocked(
     }, SEND_TRANSACTION);
   } catch (error) {
     if (sentId) {
-      // Resend took it and only our transaction failed: record it on its own.
-      await prisma.$transaction((tx) => settle(tx, sentId as string));
+      // Resend took it and only our transaction failed: record it on its own,
+      // unless a close has deleted the Mailbox's rows since the lock was lost.
+      await prisma.$transaction(async (tx) => {
+        const live = await tx.$queryRaw<{ id: string }[]>`
+          SELECT "id" FROM ${sharedTable("mailbox")}
+          WHERE "id" = ${mailbox.id}::uuid AND "state" = ${MAILBOX_STATE.ACTIVE}
+          FOR SHARE`;
+        if (live.length > 0) await settle(tx, sentId as string);
+      });
     } else {
       // An earlier attempt may be out: only this one's own row may go.
       if (!bound && !mayBeOut)

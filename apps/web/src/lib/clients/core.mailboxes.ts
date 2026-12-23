@@ -3,6 +3,7 @@ import {
   type AdminMailboxConnectBody,
   type AdminMailboxCreateBody,
   checkAdminMailbox as coreCheckAdminMailbox,
+  closeAdminMailbox as coreCloseAdminMailbox,
   connectAdminMailbox as coreConnectAdminMailbox,
   createAdminMailbox as coreCreateAdminMailbox,
   deleteMailboxesByIdMembersByUserId as coreDeleteMailboxesByIdMembersByUserId,
@@ -74,6 +75,19 @@ export function createMailboxesClient(getClient: GetCoreClient) {
             cache: "no-store",
           }),
         "Failed to disconnect the Mailbox",
+      );
+    },
+    closeAdminMailbox(id: string, reason: string) {
+      return executeCoreOperation(
+        getClient,
+        (client) =>
+          coreCloseAdminMailbox({
+            client,
+            path: { id },
+            body: { reason },
+            cache: "no-store",
+          }),
+        "Failed to close the Mailbox",
       );
     },
     getMailboxesAvailability() {

@@ -1,4 +1,4 @@
-import { readCache, writeCache } from "@/lib/cuso-email/redis";
+import { readCache, withRedis, writeCache } from "@/lib/cuso-email/redis";
 import { getRedisRateLimitClient } from "@/lib/redis";
 
 /** Thread list freshness and thread content freshness (spec "Resend budget"). */
@@ -118,4 +118,19 @@ export async function invalidateMailboxThreadCaches(
     threadListCacheKey(mailboxId),
     threadCacheKey(mailboxId, threadId),
   );
+}
+
+/**
+ * Drops a closed Mailbox's cached mail; throws unless Redis confirms it.
+ * Reply targets are not indexed and expire on their own, within ten minutes.
+ */
+export async function deleteMailboxCaches(mailboxId: string): Promise<void> {
+  await withRedis(async (redis) => {
+    const threadIds = await redis.zrange(threadIndexKey(mailboxId), 0, -1);
+    await redis.del(
+      threadListCacheKey(mailboxId),
+      threadIndexKey(mailboxId),
+      ...threadIds.map((threadId) => threadCacheKey(mailboxId, threadId)),
+    );
+  });
 }

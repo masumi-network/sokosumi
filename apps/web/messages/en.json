@@ -7140,7 +7140,7 @@
           },
           "mailboxes": {
             "title": "Mailboxes",
-            "description": "Create a shared mailbox for an organization, connect an existing Resend inbox, or disconnect it."
+            "description": "Create a shared mailbox for an organization, connect an existing Resend inbox, disconnect it, or close it for good."
           }
         }
       },
@@ -9508,7 +9508,7 @@
       "Mailboxes": {
         "title": "Mailboxes",
         "connectTitle": "Connect inbox",
-        "description": "Create mailboxes for organizations, connect existing Resend inboxes, or disconnect them.",
+        "description": "Create mailboxes for organizations, connect existing Resend inboxes, and disconnect or close them.",
         "backToAdmin": "Back to admin",
         "off": "Mailboxes are turned off, or your email is not verified, so no inbox can be connected.",
         "unavailable": "The inboxes could not be loaded. Reload the page to try again.",
@@ -9575,6 +9575,24 @@
           "cancel": "Cancel",
           "success": "{address} is disconnected.",
           "error": "The mailbox could not be disconnected. Reload the page to see whether it is still listed."
+        },
+        "Close": {
+          "close": "Close",
+          "closeNamed": "Close {address}",
+          "closing": "Closing did not finish. Nobody can open this mailbox.",
+          "finish": "Finish closing",
+          "finishNamed": "Finish closing {address}",
+          "title": "Close {address} for good?",
+          "warning": "This can't be undone. From the moment you close this mailbox, nobody can open it.",
+          "removed": "Deleted: the inbox in Resend, the mailbox's members, and Sokosumi's own records and cached copies of its mail.",
+          "resend": "Resend keeps its copies of received mail and does not say for how long.",
+          "address": "The address stays taken. It can't be created or connected again. To keep the inbox, disconnect it instead.",
+          "addressFinish": "The address stays taken. It can't be created or connected again.",
+          "reasonHint": "Why this mailbox is closed. Kept with the mailbox's address and your user ID.",
+          "submit": "Close for good",
+          "success": "{address} is closed.",
+          "unfinished": "Nobody can open {address} anymore, but deleting it did not finish. Choose Finish closing to try again.",
+          "error": "Closing the mailbox wasn't confirmed. Reload the page to see whether it is still listed."
         }
       }
     },

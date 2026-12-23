@@ -16,7 +16,12 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { disconnectAdminMailboxAction } from "@/lib/actions/admin-mailboxes/action";
+import {
+  closeAdminMailboxAction,
+  disconnectAdminMailboxAction,
+} from "@/lib/actions/admin-mailboxes/action";
+
+type Mailbox = AdminMailboxList[number];
 
 export function ConnectedMailboxes({
   mailboxes,
@@ -24,37 +29,41 @@ export function ConnectedMailboxes({
   mailboxes: AdminMailboxList;
 }) {
   const t = useTranslations("App.Admin.Mailboxes.Connected");
-  const [selected, setSelected] = useState<AdminMailboxList[number] | null>(
-    null,
-  );
+  const tClose = useTranslations("App.Admin.Mailboxes.Close");
+  const [selected, setSelected] = useState<Mailbox | null>(null);
+  const [isClose, setIsClose] = useState(false);
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
-  function select(mailbox: AdminMailboxList[number] | null) {
+  function select(mailbox: Mailbox | null, close = false) {
     setSelected(mailbox);
+    setIsClose(close);
     setReason("");
     setError(null);
   }
 
-  async function handleDisconnect(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending || !selected || !reason.trim()) return;
     setPending(true);
     setError(null);
+    const { id, address } = selected;
+    const failed = isClose ? tClose("error") : t("error");
     try {
-      const result = await disconnectAdminMailboxAction({
-        id: selected.id,
-        reason,
-      });
-      if (result.ok) {
-        toast.success(t("success", { address: selected.address }));
-        select(null);
+      if (isClose) {
+        const result = await closeAdminMailboxAction({ id, reason });
+        if (!result.ok) return setError(failed);
+        if (result.value.closed) toast.success(tClose("success", { address }));
+        else toast.error(tClose("unfinished", { address }));
       } else {
-        setError(t("error"));
+        const result = await disconnectAdminMailboxAction({ id, reason });
+        if (!result.ok) return setError(failed);
+        toast.success(t("success", { address }));
       }
+      select(null);
     } catch {
-      setError(t("error"));
+      setError(failed);
     } finally {
       setPending(false);
     }
@@ -73,15 +82,35 @@ export function ConnectedMailboxes({
               <p className="text-muted-foreground text-sm break-words">
                 {mailbox.organizationName ?? t("organizationDeleted")}
               </p>
+              {mailbox.closing ? (
+                <p className="text-destructive text-sm">{tClose("closing")}</p>
+              ) : null}
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              aria-label={t("disconnectNamed", { address: mailbox.address })}
-              onClick={() => select(mailbox)}
-            >
-              {t("disconnect")}
-            </Button>
+            <div className="flex shrink-0 flex-wrap justify-end gap-2">
+              {mailbox.closing ? null : (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-label={t("disconnectNamed", {
+                    address: mailbox.address,
+                  })}
+                  onClick={() => select(mailbox)}
+                >
+                  {t("disconnect")}
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label={tClose(
+                  mailbox.closing ? "finishNamed" : "closeNamed",
+                  { address: mailbox.address },
+                )}
+                onClick={() => select(mailbox, true)}
+              >
+                {tClose(mailbox.closing ? "finish" : "close")}
+              </Button>
+            </div>
           </li>
         ))}
       </ul>
@@ -94,25 +123,41 @@ export function ConnectedMailboxes({
       >
         {selected ? (
           <AlertDialogContent data-sentry-block>
-            <form onSubmit={handleDisconnect} className="space-y-4">
+            <form onSubmit={handleSubmit} className="space-y-4">
               <AlertDialogHeader>
                 <AlertDialogTitle className="break-words">
-                  {t("title", { address: selected.address })}
+                  {isClose
+                    ? tClose("title", { address: selected.address })
+                    : t("title", { address: selected.address })}
                 </AlertDialogTitle>
                 <AlertDialogDescription>
-                  {selected.organizationName
-                    ? t("access", { organization: selected.organizationName })
-                    : t("accessDeleted")}
+                  {isClose
+                    ? tClose("warning")
+                    : selected.organizationName
+                      ? t("access", { organization: selected.organizationName })
+                      : t("accessDeleted")}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <ul className="list-disc space-y-1 pl-5 text-sm">
-                <li>{t("kept")}</li>
-                <li>{t("again")}</li>
+                {isClose ? (
+                  <>
+                    <li>{tClose("removed")}</li>
+                    <li>{tClose("resend")}</li>
+                    <li>
+                      {tClose(selected.closing ? "addressFinish" : "address")}
+                    </li>
+                  </>
+                ) : (
+                  <>
+                    <li>{t("kept")}</li>
+                    <li>{t("again")}</li>
+                  </>
+                )}
               </ul>
               <ReasonField
-                id="disconnect-reason"
+                id="mailbox-reason"
                 label={t("reason")}
-                hint={t("reasonHint")}
+                hint={isClose ? tClose("reasonHint") : t("reasonHint")}
                 value={reason}
                 onChange={setReason}
                 disabled={pending}
@@ -132,7 +177,7 @@ export function ConnectedMailboxes({
                   disabled={!reason.trim()}
                   loading={pending}
                 >
-                  {t("disconnect")}
+                  {isClose ? tClose("submit") : t("disconnect")}
                 </Button>
               </AlertDialogFooter>
             </form>

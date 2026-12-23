@@ -11,7 +11,8 @@ import { adminMailboxService } from "@/lib/services/admin-mailbox.service";
 
 export const metadata: Metadata = {
   title: "Mailboxes",
-  description: "Create, connect and disconnect the mailboxes of organizations",
+  description:
+    "Create, connect, disconnect and close the mailboxes of organizations",
 };
 
 export default async function AdminMailboxesPage() {

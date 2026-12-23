@@ -64,7 +64,7 @@ async function requireLiveOperator(
 }
 
 /**
- * Who may create, connect or disconnect an inbox: a platform admin at the
+ * Who may create, connect, disconnect or close an inbox: a platform admin at the
  * keyboard, as themselves, with a verified email, while MAILBOX_DOMAIN is set; 404 otherwise. A
  * middleware, so it answers before the body is validated.
  */
@@ -74,7 +74,7 @@ export const requireMailboxOperator = createMiddleware<EnvVariables>(
     const admin = requireInteractiveAdminAuthContext(c.var.authContext);
     if (admin.impersonatedBy)
       throw forbidden(
-        "Mailboxes cannot be created, connected or disconnected while impersonating",
+        "Mailboxes cannot be created, connected, disconnected or closed while impersonating",
       );
     if (!getEnv().MAILBOX_DOMAIN) throw notFound("Not Found");
     await requireLiveOperator(prisma, admin);

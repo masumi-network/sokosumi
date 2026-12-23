@@ -6928,7 +6928,7 @@
           },
           "mailboxes": {
             "title": "Buzones",
-            "description": "Crea un buzón compartido para una organización, conecta un buzón de Resend existente o desconéctalo."
+            "description": "Crea un buzón compartido para una organización, conecta un buzón de Resend existente, desconéctalo o ciérralo definitivamente."
           }
         }
       },
@@ -9439,7 +9439,7 @@
       "Mailboxes": {
         "title": "Buzones",
         "connectTitle": "Conectar buzón",
-        "description": "Crea buzones para organizaciones, conecta buzones de Resend existentes o desconéctalos.",
+        "description": "Crea buzones para organizaciones, conecta buzones de Resend existentes, y desconéctalos o ciérralos.",
         "backToAdmin": "Volver al administrador",
         "off": "Los buzones están desactivados o tu correo no está verificado, así que no se puede conectar ninguno.",
         "unavailable": "No se pudieron cargar los buzones. Recarga la página para intentarlo de nuevo.",
@@ -9506,6 +9506,24 @@
           "cancel": "Cancelar",
           "success": "{address} está desconectado.",
           "error": "No se pudo desconectar el buzón. Recarga la página para ver si sigue en la lista."
+        },
+        "Close": {
+          "close": "Cerrar",
+          "closeNamed": "Cerrar {address}",
+          "closing": "El cierre no terminó. Nadie puede abrir este buzón.",
+          "finish": "Terminar cierre",
+          "finishNamed": "Terminar el cierre de {address}",
+          "title": "¿Cerrar {address} definitivamente?",
+          "warning": "Esta acción no se puede deshacer. En cuanto cierres este buzón, nadie podrá abrirlo.",
+          "removed": "Se elimina: el buzón en Resend, sus miembros y los registros y copias en caché de su correo en Sokosumi.",
+          "resend": "Resend conserva: sus copias del correo recibido. Resend no indica durante cuánto tiempo.",
+          "address": "La dirección sigue ocupada. No se puede volver a crear ni conectar. Para conservar el buzón, desconéctalo.",
+          "addressFinish": "La dirección sigue ocupada. No se puede volver a crear ni conectar.",
+          "reasonHint": "Por qué se cierra este buzón. Se guarda con la dirección del buzón y tu ID de usuario.",
+          "submit": "Cerrar definitivamente",
+          "success": "{address} está cerrado.",
+          "unfinished": "Ya nadie puede abrir {address}, pero la eliminación no terminó. Elige «Terminar cierre» para volver a intentarlo.",
+          "error": "No se confirmó el cierre del buzón. Recarga la página para ver si sigue en la lista."
         }
       }
     },

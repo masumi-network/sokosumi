@@ -9,21 +9,24 @@ import { MAILBOX_STATE } from "@/lib/mailbox/config";
 
 /**
  * Every Mailbox that holds a Resend inbox, for a platform admin. One whose
- * Organization was deleted is closed to readers but still holds its inbox.
+ * Organization was deleted is closed to readers but still holds its inbox, and
+ * so may one whose close did not finish (`closing`).
  */
 export async function listConnectedMailboxes() {
   const rows = await prisma.mailbox.findMany({
-    where: { state: MAILBOX_STATE.ACTIVE },
+    where: { state: { in: [MAILBOX_STATE.ACTIVE, MAILBOX_STATE.CLOSING] } },
     select: {
       id: true,
+      state: true,
       address: true,
       displayName: true,
       workspace: { select: { organization: { select: { name: true } } } },
     },
     orderBy: { address: "asc" },
   });
-  return rows.map(({ workspace, ...mailbox }) => ({
+  return rows.map(({ workspace, state, ...mailbox }) => ({
     ...mailbox,
+    closing: state === MAILBOX_STATE.CLOSING,
     organizationName: workspace?.organization?.name ?? null,
   }));
 }

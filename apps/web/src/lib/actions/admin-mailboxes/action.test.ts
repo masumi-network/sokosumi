@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   connect: vi.fn(),
   create: vi.fn(),
   disconnect: vi.fn(),
+  close: vi.fn(),
   refresh: vi.fn(),
 }));
 
@@ -25,6 +26,7 @@ vi.mock("@/lib/services/admin-mailbox.service", () => ({
     connect: mocks.connect,
     create: mocks.create,
     disconnect: mocks.disconnect,
+    close: mocks.close,
   },
 }));
 
@@ -32,6 +34,7 @@ import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
 
 import {
   checkAdminMailboxAction,
+  closeAdminMailboxAction,
   connectAdminMailboxAction,
   createAdminMailboxAction,
   disconnectAdminMailboxAction,
@@ -74,6 +77,13 @@ describe("admin Mailbox actions", () => {
       ok: false,
       error: { code: CommonErrorCode.UNAUTHORIZED },
     });
+    expect(
+      await closeAdminMailboxAction({ id: "m-1", reason: "Over" }),
+    ).toMatchObject({
+      ok: false,
+      error: { code: CommonErrorCode.UNAUTHORIZED },
+    });
+    expect(mocks.close).not.toHaveBeenCalled();
     expect(await createAdminMailboxAction({ body: createBody })).toMatchObject({
       ok: false,
       error: { code: CommonErrorCode.UNAUTHORIZED },
@@ -89,6 +99,15 @@ describe("admin Mailbox actions", () => {
       await disconnectAdminMailboxAction({ id: "m-1", reason: "Over" }),
     ).toMatchObject({ ok: true });
     expect(mocks.disconnect).toHaveBeenCalledWith("m-1", "Over");
+    expect(mocks.refresh).toHaveBeenCalledOnce();
+  });
+
+  it("answers whether a close finished and refreshes the list either way", async () => {
+    mocks.close.mockResolvedValue({ closed: false });
+    expect(
+      await closeAdminMailboxAction({ id: "m-1", reason: "Over" }),
+    ).toMatchObject({ ok: true, value: { closed: false } });
+    expect(mocks.close).toHaveBeenCalledWith("m-1", "Over");
     expect(mocks.refresh).toHaveBeenCalledOnce();
   });
 

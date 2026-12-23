@@ -3,6 +3,7 @@ import "server-only";
 import type {
   AdminMailboxCheck,
   AdminMailboxCheckBody,
+  AdminMailboxClosed,
   AdminMailboxConnectBody,
   AdminMailboxCreateBody,
   AdminMailboxCreated,
@@ -57,5 +58,9 @@ export const adminMailboxService = {
 
   async disconnect(id: string, reason: string): Promise<void> {
     await coreClient.disconnectAdminMailbox(id, reason);
+  },
+
+  async close(id: string, reason: string): Promise<AdminMailboxClosed> {
+    return (await coreClient.closeAdminMailbox(id, reason)).data;
   },
 };

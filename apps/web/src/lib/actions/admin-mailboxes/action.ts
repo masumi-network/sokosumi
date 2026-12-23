@@ -3,6 +3,7 @@
 import type {
   AdminMailboxCheck,
   AdminMailboxCheckBody,
+  AdminMailboxClosed,
   AdminMailboxConnectBody,
   AdminMailboxCreateBody,
   AdminMailboxCreated,
@@ -86,6 +87,21 @@ export const disconnectAdminMailboxAction = withSession<
     // The page reads both lists again: the inbox may be connected anew.
     refresh();
     return toActionResult(ok(null));
+  } catch (error) {
+    return toActionResult(err(toActionError(error)));
+  }
+});
+
+export const closeAdminMailboxAction = withSession<
+  AuthenticatedRequest & { id: string; reason: string },
+  ActionResultDto<AdminMailboxClosed, ActionError>
+>(async ({ session, id, reason }) => {
+  try {
+    assertAdminSession(session);
+    const result = await adminMailboxService.close(id, reason);
+    // The Mailbox leaves the list, or shows that its closing did not finish.
+    refresh();
+    return toActionResult(ok(result));
   } catch (error) {
     return toActionResult(err(toActionError(error)));
   }

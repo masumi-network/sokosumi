@@ -555,8 +555,11 @@ export async function createInbox(
   return { id: data.id };
 }
 
-export async function deleteInbox(idOrEmail: string): Promise<void> {
-  const { error } = await mailboxResend().inboxes.remove(idOrEmail);
+export async function deleteInbox(
+  inboxId: string,
+  signal: AbortSignal,
+): Promise<void> {
+  const { error } = await mailboxResend().inboxes.remove(inboxId, { signal });
   if (error) throw mailboxError("inbox delete", error);
 }
 
