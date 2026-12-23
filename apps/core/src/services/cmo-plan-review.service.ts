@@ -3482,6 +3482,7 @@ const respreadSchema = z.object({
       title: z.string(),
       brief: z.string(),
       claim: z.string(),
+      why: z.string(),
     }),
   ),
 });
@@ -3506,12 +3507,13 @@ export interface CmoRespreadPiece {
   title: string;
   brief: string;
   claim: string;
+  why: string;
 }
 
 /**
  * New points for the pieces past the third on one point, across every
- * network (cmo-v8): each gets its own title, brief and claim within its
- * pillar, from the given facts only. Rewording a claim alone kept the point
+ * network (cmo-v8): each gets its own title, brief, claim and reason within
+ * its pillar, from the given facts only. Rewording a claim alone kept the point
  * ("Displaying fees upfront allows teams to commit…" for a fees piece).
  */
 export async function cmoSpreadPoints(
@@ -3535,7 +3537,7 @@ export async function cmoSpreadPoints(
         label: "cmo-spread-points",
         system: [
           CMO_NATURAL_WRITING,
-          "You move pieces of a marketing month onto points of their own. For each piece write a new title (at most 10 words, sentence case), a one-line brief and a claim (one short sentence in plain words a reader can agree or disagree with), within its pillar and its approach, in the language of its title. Use only the facts listed: never add a customer, a number, a quote or a result they do not name, and never build a piece on a complaint or a critical review of the business.",
+          "You move pieces of a marketing month onto points of their own. For each piece write a new title (at most 10 words, sentence case), a one-line brief, a claim (one short sentence in plain words a reader can agree or disagree with) and why (one short sentence in plain words telling the owner what the new piece does for its reader), within its pillar and its approach, in the language of its title. Use only the facts listed: never add a customer, a number, a quote or a result they do not name, and never build a piece on a complaint or a critical review of the business.",
         ].join("\n"),
         prompt: [
           "Points the month already makes enough (give no piece any of them, not in other words):",
@@ -3571,9 +3573,41 @@ export async function cmoSpreadPoints(
           title: piece.title.trim().slice(0, 400),
           brief: piece.brief.trim().slice(0, 400),
           claim: piece.claim.trim().slice(0, 400),
+          why: piece.why.trim().slice(0, 400),
         });
   }
   return { pieces: moved, costUsd: costUsd + asked };
+}
+
+/**
+ * Pieces this change gave a new subject that still carry the old one's reason
+ * or claim: the post is written from both. hablalo.app's rebrand note moved 15
+ * posts to new subjects and left every old claim in place (2026-12-21).
+ */
+export function cmoOldReasonProblems(
+  strategy: Pick<MarketingStrategyPlan, "calendar" | "patched">,
+): string[] {
+  const now = new Map(strategy.calendar.map((entry) => [entry.id, entry]));
+  const old = strategy.patched.flatMap(({ id, was }) => {
+    const entry = now.get(id);
+    if (
+      !was ||
+      !entry ||
+      entry.status === "skipped" ||
+      entry.title === was.title ||
+      entry.brief === was.brief
+    )
+      return [];
+    const kept = (["why", "claim"] as const).filter(
+      (field) => was[field]?.trim() && entry[field] === was[field],
+    );
+    return kept.length > 0 ? [`${id} (${kept.join(", ")})`] : [];
+  });
+  return old.length === 0
+    ? []
+    : [
+        `${old.join(", ")}: the subject changed and the fields named still say the old one. Send them for each with part patch: why is one sentence on what the new piece does for its reader, claim one short sentence with the new piece's own point, in the language of its title.`,
+      ];
 }
 
 /** At most this many words to fix per review, so the rest of the review still reads. */

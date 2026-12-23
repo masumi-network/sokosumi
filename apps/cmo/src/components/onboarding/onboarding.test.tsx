@@ -87,6 +87,15 @@ const questionsOn = (answers: ("yes" | "no" | undefined)[]) => {
   };
 };
 
+// Meta ads are off (META_ADS_OFFERED); tests turn it off where that matters.
+const meta = vi.hoisted(() => ({ offered: true }));
+vi.mock("@sokosumi/utils", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sokosumi/utils")>()),
+  get META_ADS_OFFERED() {
+    return meta.offered;
+  },
+}));
+
 describe("pre-hire Site", () => {
   it("asks for the website with one primary button, and marks step 1", () => {
     const html = renderToStaticMarkup(
@@ -1032,9 +1041,9 @@ describe("Plan", () => {
     expect(html).toContain("Update strategy");
     expect(html).not.toContain("Approve strategy");
     // Said beside the checks, where the owner just answered.
-    expect(html).toContain("still shows your old answer");
+    expect(html).toContain("does not show your latest answer yet");
     expect(plan(questionsOn(["yes", "yes"]))).not.toContain(
-      "still shows your old answer",
+      "does not show your latest answer yet",
     );
   });
 
@@ -1228,6 +1237,14 @@ describe("Launch", () => {
     expect(html).not.toContain("TikTok");
   });
 
+  it("does not offer the Meta ad account while Meta ads are off", () => {
+    meta.offered = false;
+    const keys = optionalChannels(approved()).map((channel) => channel.key);
+    meta.offered = true;
+    expect(keys).not.toContain("meta_ads");
+    expect(keys).toContain("facebook");
+  });
+
   it("offers TikTok where Core lets this Project connect it", () => {
     expect(
       optionalChannels(approved({ tiktokEnabled: true })).map(
@@ -1311,20 +1328,49 @@ describe("Launch", () => {
     expect(html).not.toMatch(/Newsletter, \+/);
   });
 
-  it("launches once one of the plan's networks is connected, with a skip hatch while waiting", () => {
+  it("launches once one of the plan's networks is connected", () => {
     const before = render(approved());
-    expect(before).toContain(
-      "Connect LinkedIn or X to launch, or skip for now and I&#x27;ll still make 2 sample posts right away.",
-    );
-    expect(before).toContain("Skip for now, I&#x27;ll connect inside");
+    expect(before).toContain("Connect LinkedIn or X to launch.");
     expect(launchOff(before)).toBe(true);
 
     const after = render(approved({ channels: [active("x")] }));
     expect(after).not.toContain("to launch.");
-    expect(after).not.toContain("Skip for now");
     expect(after).toContain("only does what your approved strategy says");
     expect(after).toContain("@acme");
     expect(launchOff(after)).toBe(false);
+  });
+
+  it("asks who posts while nothing is connected, with nothing picked and Launch off", () => {
+    const choose = (value: CmoOverview) =>
+      renderToStaticMarkup(
+        <LaunchStep
+          overview={value}
+          setPostingMode={async () => ({ overview: value, error: null })}
+          onConnect={async () => ({ url: null, error: null })}
+          onConnectAds={async () => ({ url: null, error: null })}
+          onGoToday={() => {}}
+        />,
+      );
+    const html = choose(approved());
+    expect(html).toContain("Who posts your first week?");
+    expect(html).toContain("Cuso posts for you");
+    expect(html).toContain("Post them yourself");
+    expect(html).not.toContain('aria-checked="true"');
+    expect(html).not.toContain("Skip for now");
+    expect(launchOff(html)).toBe(true);
+
+    // Back from the celebration, his earlier pick stays picked and Launch is on.
+    const picked = choose(approved({ postingMode: "self" }));
+    expect(picked).toContain('aria-checked="true"');
+    expect(picked).toContain(
+      "Post on X opens X with the text. Instagram and TikTok go to your phone in one tap.",
+    );
+    expect(launchOff(picked)).toBe(false);
+
+    // One connected network: Cuso posts, no question.
+    expect(choose(approved({ channels: [active("x")] }))).not.toContain(
+      "Who posts your first week?",
+    );
   });
 
   it("marks the one network that unlocks Launch as needed", () => {

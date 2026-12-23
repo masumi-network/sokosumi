@@ -58,6 +58,11 @@ model User {
   pushDeviceConsents      PushDeviceConsent[]
   cusoEmailThreads        CusoEmailThread[]
   cusoEmailAskOptIns      CusoEmailAskOptIn[]
+  mailboxesCreated        Mailbox[]               @relation("MailboxCreatedBy")
+  mailboxMemberships      MailboxMember[]         @relation("MailboxMemberUser")
+  mailboxMembersAdded     MailboxMember[]         @relation("MailboxMemberAddedBy")
+  mailboxEmailsSent       MailboxEmail[]          @relation("MailboxEmailSentBy")
+  mailboxThreadReads      MailboxThreadReadState[] @relation("MailboxThreadReader")
   notificationPreferences NotificationPreference[]
   notifications           Notification[]
 

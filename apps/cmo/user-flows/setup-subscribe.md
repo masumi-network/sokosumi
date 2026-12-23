@@ -20,3 +20,4 @@ Subscribe sells the CMO plan alone. The marketing budget for Google Ads is set i
 - At least the number of posts their plan promised, every month (cmo-v22: Core alerts us when a made month falls short).
 - Talking videos grow with the plan and the networks (cmo-v22: one short video in four, within the plan's credits), never more than the plan pays for.
 - Coming back from checkout lands exactly where they left.
+- While the plan is unpaid, nothing posts. Each due post on the Calendar says "Paused until your plan is paid". When the post is open, the Calendar shows "Paused until your CMO plan is paid."

@@ -17,7 +17,7 @@ import {
 import { postCardMetricsLine } from "../../lib/metrics-format";
 import { isDailyReactiveEntry } from "../../lib/parked";
 import { missingComment } from "../../lib/today";
-import { AlexaApprovedBadge } from "../alexa-approved-badge";
+import { AlexaBadge, alexaReviewOf, alexaVisualOf } from "../alexa-badge";
 import { ChannelIcon } from "../channel-icon";
 import { StatusDisc } from "../status";
 import { SearchAdThumb } from "./search-ad-thumb";
@@ -63,6 +63,28 @@ export function PieceState({
       <span className="state">
         <StatusDisc status="warn" decorative />
         {why ? `Waiting. ${notSent}` : "Waiting for a reconnect"}
+      </span>
+    );
+  }
+  if (notSent && status === "scheduled" && /CMO plan/i.test(notSent)) {
+    // Core holds every post while the plan is unpaid.
+    return (
+      <span className="state">
+        <StatusDisc status="warn" decorative />
+        {why ? notSent : "Paused until your plan is paid"}
+      </span>
+    );
+  }
+  if (
+    notSent &&
+    status === "scheduled" &&
+    /daily upload limit/i.test(notSent)
+  ) {
+    // Core moved the post to just after YouTube's daily reset.
+    return (
+      <span className="state">
+        <Clock size={13} aria-hidden="true" />
+        {why ? notSent : "Waiting for YouTube's daily reset"}
       </span>
     );
   }
@@ -320,9 +342,7 @@ export function PieceCard({
           overview.postMetrics?.[entry.socialPostId ?? entry.id],
         )
       : null;
-  const humanApproval =
-    overview.humanApprovals?.[entry.socialPostId ?? entry.id] ??
-    overview.humanApprovals?.[entry.id];
+  const review = alexaReviewOf(overview, entry);
   const card = (
     <button
       type="button"
@@ -406,14 +426,10 @@ export function PieceCard({
       </span>
     </button>
   );
-  return humanApproval ? (
+  return review ? (
     <>
       {card}
-      <AlexaApprovedBadge
-        reviewerName={humanApproval.reviewerName}
-        edited={humanApproval.edited}
-        compact
-      />
+      <AlexaBadge review={review} visual={alexaVisualOf(media)} compact />
     </>
   ) : (
     card

@@ -406,7 +406,31 @@
       "needsYou": "Needs you",
       "monthReady": "Month ready",
       "newFromCuso": "New from Cuso",
-      "siteChanges": "Site changes"
+      "siteChanges": "Site changes",
+      "postToday": "To post today"
+    },
+    "postToday": {
+      "subject": "{businessName}: {count} posts to share today",
+      "subjectOne": "{businessName}: 1 post to share today",
+      "preview": "They are ready, pictures and videos included.",
+      "title": "{count} posts to share today",
+      "titleOne": "1 post to share today",
+      "body": "Your posts for today are ready on your Today page, pictures and videos included. Open each one, post it, then tick Posted. Connect an account any time and Cuso posts them for you.",
+      "button": "Open Today",
+      "footer": "You got this email because you post for {businessName} yourself.",
+      "offLink": "Stop these morning emails"
+    },
+    "changesLive": {
+      "subject": "{businessName}: {changeCount} approved changes are on your site",
+      "subjectOne": "{businessName}: 1 approved change is on your site",
+      "preview": "The weekly check found them live.",
+      "title": "{changeCount} changes are live",
+      "titleOne": "1 change is live",
+      "body": "This week's check found {changeCount} of the changes you approved on the {businessName} site. You do not need to do anything. After 28 days the SEO page shows what each change did for your clicks from Google, where there are enough clicks to compare.",
+      "bodyOne": "This week's check found 1 of the changes you approved on the {businessName} site. You do not need to do anything. After 28 days the SEO page shows what the change did for your clicks from Google, where there are enough clicks to compare.",
+      "builderFallback": "your site builder",
+      "button": "See what is live",
+      "footer": "You got this email because you sent these changes to {builderName}."
     },
     "siteBuilder": {
       "subject": "{businessName}: {changeCount} wording changes for the site",

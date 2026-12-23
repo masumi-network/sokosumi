@@ -34,16 +34,13 @@ import {
 import type { CmoSitePage } from "@/services/cmo-site-index";
 import { readCmoSitePages } from "@/services/cmo-site-pages.service";
 import {
-  type CmoStoryApproach,
   type CmoStoryBankOutput,
   type CmoStoryIdea,
-  cmoStoryApproachSchema,
   cmoStoryBankOutputSchema,
   cmoStoryIdeaSchema,
   isCmoUserSitePage,
   normalizeCmoSitePath,
   type PersistedSlotAssignment,
-  persistedSlotAssignmentSchema,
   persistedStoryBankSchema,
   storyBankStoragePath,
 } from "@/services/cmo-story-bank-schema";
@@ -157,18 +154,7 @@ const COMPETITOR_KIND_PRIORITY: Record<string, number> = {
   social: 60,
 };
 
-export {
-  type CmoStoryApproach,
-  type CmoStoryBankOutput,
-  type CmoStoryIdea,
-  cmoStoryApproachSchema,
-  cmoStoryBankOutputSchema,
-  cmoStoryIdeaSchema,
-  type PersistedSlotAssignment,
-  persistedSlotAssignmentSchema,
-  persistedStoryBankSchema,
-  storyBankStoragePath,
-};
+export { type CmoStoryIdea, cmoStoryBankOutputSchema, cmoStoryIdeaSchema };
 
 export interface CmoStoryBank {
   createdAt: string;

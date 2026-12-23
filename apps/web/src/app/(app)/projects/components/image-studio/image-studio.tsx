@@ -1517,7 +1517,7 @@ export function ImageStudio({
       {showsNothing && !readOnly && !recentProjects ? (
         <StudioTemplateCanvas labels={labels} onApplyTemplate={applyTemplate} />
       ) : null}
-      {problem ? <Notice closeLabel={labels.close}>{problem}</Notice> : null}
+      {problem ? <Notice>{problem}</Notice> : null}
       {activeProjectId && !readOnly ? (
         <StudioProjectToolbar
           assistantControls={assistant ? "studio-assistant-panel" : undefined}
@@ -2144,15 +2144,7 @@ export function FailedJob({
 }
 
 /** One shape for everything that has gone wrong, wherever it came from. */
-function Notice({
-  children,
-  closeLabel,
-  onDismiss,
-}: {
-  children: React.ReactNode;
-  closeLabel: string;
-  onDismiss?: () => void;
-}) {
+function Notice({ children }: { children: React.ReactNode }) {
   return (
     <p
       className="bg-card-background text-foreground mx-3 mt-2 flex shrink-0 items-start gap-2 rounded-xl p-3 text-sm md:mx-5"
@@ -2160,17 +2152,6 @@ function Notice({
     >
       <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0" />
       <span className="min-w-0 flex-1 break-words">{children}</span>
-      {onDismiss ? (
-        <Button
-          aria-label={closeLabel}
-          className="hit-area size-6"
-          onClick={onDismiss}
-          size="icon"
-          variant="ghost"
-        >
-          <X aria-hidden className="size-3.5" />
-        </Button>
-      ) : null}
     </p>
   );
 }

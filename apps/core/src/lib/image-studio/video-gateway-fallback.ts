@@ -44,6 +44,7 @@ export class GatewayVideoError extends Error {
     message: string,
     readonly mayHaveCharged: boolean,
     readonly costUsd: number | null = mayHaveCharged ? null : 0,
+    readonly modelId?: string,
   ) {
     super(message);
   }
@@ -100,6 +101,8 @@ export async function generateGatewayVideoClip(
           ? `AI Gateway video generation failed: ${error.message}`
           : "AI Gateway video generation failed.",
         !gatewayRefusedRequest(error),
+        undefined,
+        modelId,
       );
       if (lastError.mayHaveCharged || signal.aborted) throw lastError;
       continue;
@@ -112,6 +115,7 @@ export async function generateGatewayVideoClip(
         "AI Gateway video generation returned no video bytes.",
         true,
         costUsd,
+        modelId,
       );
     }
     if (video.uint8Array.byteLength > MAX_VIDEO_BYTES) {
@@ -119,6 +123,7 @@ export async function generateGatewayVideoClip(
         `AI Gateway video exceeded ${MAX_VIDEO_BYTES} byte limit.`,
         true,
         costUsd,
+        modelId,
       );
     }
 

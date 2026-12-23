@@ -167,16 +167,14 @@ export function SeoState({
 /**
  * The worker's rating of a plan step: a quiet line of text, high in the foreground weight. Only a plan that
  * rated its steps shows one; an unrated step shows no rating, and never reads as low.
- * Labelled, the line says that the rating is the plan's: beside the severity of the issue the step fixes, a bare
+ * The line says that the rating is the plan's: beside the severity of the issue the step fixes, a bare
  * level read as that severity. The rating is a label of the app, so it is in the reader's language.
  */
 export function SeoPriority({
   priority,
-  labelled = false,
   nested = false,
 }: {
   priority: SeoPlanPriority;
-  labelled?: boolean;
   nested?: boolean;
 }) {
   const t = useTranslations("App.Seo");
@@ -191,9 +189,7 @@ export function SeoPriority({
           priority === "high" ? "font-medium" : "text-muted-foreground",
         )}
       >
-        {labelled
-          ? `${t("planMessage.priorityName")}: ${t(`planMessage.priority.${priority}`)}`
-          : t(`planMessage.priority.${priority}`)}
+        {`${t("planMessage.priorityName")}: ${t(`planMessage.priority.${priority}`)}`}
       </span>
     </SeoTooltip>
   );

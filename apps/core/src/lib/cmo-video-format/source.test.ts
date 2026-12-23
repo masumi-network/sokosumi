@@ -100,4 +100,21 @@ describe("downloadReferenceVideo", () => {
     ).rejects.toThrow("Only X links for now.");
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it("cancels the lookup before it can start a video download", async () => {
+    const controller = new AbortController();
+    fetchMock.mockImplementationOnce(async (_url, { signal }) => {
+      controller.abort(new Error("Job cancelled"));
+      expect(signal.aborted).toBe(true);
+      return Response.json({
+        tweet: {
+          media: { videos: [{ url: "https://video.twimg.com/a.mp4" }] },
+        },
+      });
+    });
+    await expect(
+      downloadReferenceVideo("https://x.com/a/status/1", controller.signal),
+    ).rejects.toThrow("Job cancelled");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });

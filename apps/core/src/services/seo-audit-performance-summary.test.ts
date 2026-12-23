@@ -254,3 +254,50 @@ it("keeps the retry for the requester while a verified page has no daily rows", 
   vi.setSystemTime(new Date("2027-12-01T00:00:00Z"));
   expect((await read([])).auditSearchConsoleRetryTaskIds).toEqual([]);
 });
+
+it("keeps the original discovery evidence but removes old advice to target another site's address", async () => {
+  const pageUrl = snapshot.payload.pageUrls[0];
+  const metrics = { clicks: 0, impressions: 6 };
+  const page = {
+    pageUrl,
+    reason: "lostClicks",
+    totals: metrics,
+    recent: metrics,
+    previous: metrics,
+    query: {
+      ...metrics,
+      pageUrl,
+      query: "otherbrand.example",
+      ctr: 0,
+      averagePosition: 9,
+    },
+    suggestion: "Strengthen the page",
+    expectedEffect: "Improve rank",
+  };
+  db.observations.mockResolvedValue([
+    {
+      ...snapshot,
+      payload: {
+        ...snapshot.payload,
+        auditPageDiscovery: {
+          recent: { from: "2026-06-01", to: "2026-06-28" },
+          previous: { from: "2026-05-04", to: "2026-05-31" },
+          limited: false,
+          pages: [
+            page,
+            { ...page, query: { ...page.query, query: "Rival pricing" } },
+          ],
+        },
+      },
+    },
+  ]);
+  const result = await readAuditPerformanceSummaries(colleague, [
+    "public-audit",
+  ]);
+  const pages = result.auditSearchConsole[0].pageDiscovery?.pages;
+  expect(pages?.[0]).toMatchObject({ query: page.query, suggestion: null });
+  expect(pages?.[0].expectedEffect).toBeUndefined();
+  expect(pages?.[1].suggestion).toBe(
+    'Review pricing information for "Rival pricing"',
+  );
+});

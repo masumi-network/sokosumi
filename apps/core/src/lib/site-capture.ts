@@ -12,6 +12,11 @@ import {
   takeHeavySlotForBrowser,
 } from "@/lib/heavy-work";
 import {
+  BOT_CHECK_MAX_TEXT,
+  botCheckInHeaders,
+  findBotCheck,
+} from "@/lib/site-bot-check";
+import {
   classifySiteHost,
   FIRST_PARTY_CRAWL_SUBDOMAINS,
 } from "@/lib/site-links";
@@ -105,6 +110,44 @@ export interface CaptureViewport {
   sections?: number;
   /** Also read the page's words and every link to its own site. */
   read?: boolean;
+  /**
+   * Added to the browser's own user agent, so the site's owner can recognise
+   * our visit and allow it. It adds a name; it never hides the browser's.
+   */
+  agent?: string;
+  /** Told why the page gave no capture, right before it returns null. */
+  onMiss?: (miss: CaptureMiss) => void;
+}
+
+/** Why a page gave no capture. Safe to log: no address and no page text. */
+export interface CaptureMiss {
+  reason: /** Its firewall showed a check meant to stop automated visitors. */
+    | "bot_check"
+    /** It answered 403 or 429, without saying which check refused us. */
+    | "refused"
+    | "http_error"
+    | "no_response"
+    | "styles_missing"
+    /** It drew one flat colour. */
+    | "blank"
+    | "timed_out"
+    | "failed";
+  status?: number;
+  /** The firewall that answered, when it said so. */
+  by?: string;
+}
+
+/** The site turned our browser away; a person may still see the page. */
+export function turnedAway(miss: CaptureMiss): boolean {
+  return miss.reason === "bot_check" || miss.reason === "refused";
+}
+
+/** A page a video needed gave no picture. */
+export class SiteShotUnavailable extends Error {
+  constructor(readonly miss: CaptureMiss) {
+    super(`The site gave no picture: ${miss.reason}`);
+    this.name = "SiteShotUnavailable";
+  }
 }
 
 const NAVIGATION_TIMEOUT_MS = 20_000;
@@ -362,7 +405,8 @@ async function loadPage(page: Page, url: string): Promise<HTTPResponse | null> {
  * private address. Cookie banners are declined, or hidden when there is no
  * button to decline. A page whose stylesheets did not all load is loaded
  * once more; still broken, it is left out rather than shown unstyled. Null
- * when the page does not load.
+ * when the page does not load, or when the site shows a bot check instead of
+ * the page: that is left alone and never kept as a picture of the brand.
  */
 export async function capturePage(
   browser: Browser,
@@ -382,11 +426,19 @@ async function capture(
   url: string,
   viewport: CaptureViewport,
 ): Promise<PageCapture | null> {
-  const target = await finalUrl(url);
+  const agent = viewport.agent
+    ? `${await browser.userAgent()} ${viewport.agent}`
+    : undefined;
+  const target = await finalUrl(url, agent);
   const page = await browser.newPage();
   const abort = new AbortController();
+  const missed = (miss: CaptureMiss) => {
+    viewport.onMiss?.(miss);
+    return null;
+  };
   try {
     const { width, height, scale = 1, screens = 1 } = viewport;
+    if (agent) await page.setUserAgent({ userAgent: agent });
     await page.setViewport({ width, height, deviceScaleFactor: scale });
     // The bundler wraps named functions in `__name(...)`, which a function
     // sent into the page would not find there.
@@ -397,9 +449,16 @@ async function capture(
     });
     const load = () => loadPage(page, target);
     let response = await load();
-    if (response && (await missingStyles(page))) response = await load();
-    if (!response || response.status() >= 400 || (await missingStyles(page)))
-      return null;
+    let away = response && (await turnedAwayBy(page, response));
+    if (response && !away && (await missingStyles(page))) {
+      response = await load();
+      away = response && (await turnedAwayBy(page, response));
+    }
+    if (away) return missed(away);
+    if (!response) return missed({ reason: "no_response" });
+    if (response.status() >= 400)
+      return missed({ reason: "http_error", status: response.status() });
+    if (await missingStyles(page)) return missed({ reason: "styles_missing" });
     await declineCookies(page);
     await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
     await loadLazyImages(page);
@@ -419,10 +478,7 @@ async function capture(
     if (screens > 1) {
       await scrollThrough();
       await loadLazyImages(page);
-      const pageHeight = await page.evaluate(() => {
-        window.scrollTo(0, 0);
-        return document.documentElement.scrollHeight;
-      });
+      const pageHeight = await page.evaluate(pinHeaders);
       clip = {
         x: 0,
         y: 0,
@@ -444,7 +500,7 @@ async function capture(
       await waitForContent(page, { areaHeight: clip?.height ?? 0 });
       screenshot = await shoot();
       // Still one flat colour, the page did not draw: a video must not show it.
-      if (await isBlank(screenshot)) return null;
+      if (await isBlank(screenshot)) return missed({ reason: "blank" });
     }
     if (!clip) await scrollThrough();
     const fullPage = viewport.fullScreens
@@ -466,7 +522,7 @@ async function capture(
       ...(viewport.read ? await pageWords(page) : {}),
     };
   } catch {
-    return null;
+    return missed({ reason: "failed" });
   } finally {
     abort.abort();
     await page.close().catch(() => undefined);
@@ -567,12 +623,13 @@ async function guardRequest(
  * address would render the new page's HTML under the wrong origin and lose
  * its styles. Falls back to the address given.
  */
-export async function finalUrl(url: string): Promise<string> {
+export async function finalUrl(url: string, agent?: string): Promise<string> {
   let current = url;
   try {
     for (let hop = 0; hop < 5; hop++) {
       const response = await ssrfSafeStreamFetch(current, {
         maxResponseBytes: MAX_RESOURCE_BYTES,
+        ...(agent ? { headers: { "user-agent": agent } } : {}),
       });
       await response.body?.cancel().catch(() => undefined);
       const location = response.headers.get("location");
@@ -584,6 +641,21 @@ export async function finalUrl(url: string): Promise<string> {
     // Unreachable or not identity-encoded: the browser tries the address.
   }
   return current;
+}
+
+/** The bot check or refusal the site answered with, or null for its page. */
+async function turnedAwayBy(
+  page: Page,
+  response: HTTPResponse,
+): Promise<CaptureMiss | null> {
+  const status = response.status();
+  const by =
+    botCheckInHeaders(response.headers()) ??
+    (await page.evaluate(findBotCheck, BOT_CHECK_MAX_TEXT).catch(() => null));
+  if (by) return { reason: "bot_check", status, by };
+  return status === 403 || status === 429
+    ? { reason: "refused", status }
+    : null;
 }
 
 /** True when a stylesheet the page links did not load. */
@@ -600,7 +672,11 @@ async function missingStyles(page: Page): Promise<boolean> {
     .catch(() => true);
 }
 
-/** Declines a cookie banner, or hides it when it offers no way to decline. */
+/**
+ * Declines a cookie banner, then hides whatever consent banner or overlay is
+ * still there: one with no way to decline, one that animates out slowly, or a
+ * consent platform's wall (NMKR's capture shipped with its banner, Dec 2026).
+ */
 async function declineCookies(page: Page): Promise<void> {
   await page
     .evaluate(() => {
@@ -611,24 +687,32 @@ async function declineCookies(page: Page): Promise<void> {
           "button, a[role=button], [role=button]",
         ),
       ];
-      const button = buttons.find((candidate) =>
-        decline.test((candidate.textContent ?? "").trim()),
-      );
-      if (button) {
-        button.click();
-        return;
-      }
+      buttons
+        .find((candidate) => decline.test((candidate.textContent ?? "").trim()))
+        ?.click();
+    })
+    .catch(() => undefined);
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  await page
+    .evaluate(() => {
+      const platform =
+        /cookie|consent|gdpr|onetrust|cookiebot|usercentrics|didomi|truste|iubenda|termly|osano|klaro|qc-cmp|sp_message|cmpbox|cc-window|cky-/i;
       for (const element of document.querySelectorAll<HTMLElement>("body *")) {
         const style = getComputedStyle(element);
-        if (
-          (style.position === "fixed" || style.position === "sticky") &&
+        if (style.position !== "fixed" && style.position !== "sticky") continue;
+        const named = platform.test(`${element.id} ${element.className}`);
+        const says =
           /cookie|consent|privacy|gdpr/i.test(
-            `${element.id} ${element.className} ${element.textContent?.slice(0, 400)}`,
+            element.textContent?.slice(0, 400) ?? "",
           ) &&
-          element.getBoundingClientRect().height < window.innerHeight * 0.9
-        ) {
-          element.style.display = "none";
-        }
+          element.getBoundingClientRect().height < window.innerHeight * 0.9;
+        if (named || says)
+          element.style.setProperty("display", "none", "important");
+      }
+      // A consent wall locks the page's scroll while it is open.
+      for (const root of [document.documentElement, document.body]) {
+        if (getComputedStyle(root).overflow === "hidden")
+          root.style.setProperty("overflow", "visible", "important");
       }
     })
     .catch(() => undefined);
@@ -950,10 +1034,7 @@ async function fullPageShot(
 ): Promise<Buffer | undefined> {
   try {
     await loadLazyImages(page);
-    const pageHeight = await page.evaluate(() => {
-      window.scrollTo(0, 0);
-      return document.documentElement.scrollHeight;
-    });
+    const pageHeight = await page.evaluate(pinHeaders);
     const shotHeight = Math.min(pageHeight, maxHeight);
     await waitForContent(page, { areaHeight: shotHeight });
     return Buffer.from(
@@ -966,6 +1047,65 @@ async function fullPageShot(
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Runs in the page before a shot taller than the screen; returns the page's
+ * height. Scrolls to the top at once, since a smooth scroll still under way
+ * draws the fixed elements further down. A header that follows the scroll is
+ * pinned where it sits at the top, so it shows once and not over a section
+ * further down; one that covers a heading even there (Odrivyn's offer page,
+ * Dec 2026), and every other small fixed element (a cookie bar, a chat
+ * bubble), is hidden.
+ */
+export function pinHeaders(): number {
+  const root = document.documentElement;
+  root.style.setProperty("scroll-behavior", "auto", "important");
+  window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  const headings = [...document.querySelectorAll("h1, h2, h3")];
+  const covers = (element: Element) => {
+    const box = element.getBoundingClientRect();
+    return headings.some((heading) => {
+      if (element.contains(heading)) return false;
+      const words = heading.getBoundingClientRect();
+      return (
+        words.width > 0 &&
+        words.top < box.bottom &&
+        words.bottom > box.top &&
+        words.left < box.right &&
+        words.right > box.left
+      );
+    });
+  };
+  for (const element of document.querySelectorAll<HTMLElement>("body *")) {
+    const { position, visibility } = getComputedStyle(element);
+    if (visibility === "hidden") continue;
+    if (position !== "fixed" && position !== "sticky") continue;
+    const before = element.getBoundingClientRect();
+    const header =
+      before.top < window.innerHeight * 0.2 &&
+      before.height < window.innerHeight * 0.3;
+    if (header) {
+      const fixed = position === "fixed";
+      element.style.setProperty(
+        "position",
+        fixed ? "absolute" : "static",
+        "important",
+      );
+      element.setAttribute("data-capture-pinned", "");
+      // A fixed header placed against an ancestor other than the page moves.
+      const moved =
+        fixed && Math.abs(element.getBoundingClientRect().top - before.top) > 2;
+      if (!moved && !covers(element)) continue;
+    } else if (
+      // A fixed app shell or hero is the page itself: hiding it blanks the shot.
+      before.height >= window.innerHeight * 0.4 ||
+      headings.some((heading) => element.contains(heading))
+    )
+      continue;
+    element.style.setProperty("visibility", "hidden", "important");
+  }
+  return root.scrollHeight;
 }
 
 const MAX_LINKS = 80;
@@ -1090,12 +1230,17 @@ async function pageSections(page: Page, limit: number): Promise<SiteSection[]> {
   const boxes = await page
     .evaluate(findSections, MIN_SECTION_HEIGHT, limit)
     .catch(() => [] as SectionBox[]);
-  // A header that follows the scroll would sit on top of every section.
+  // A header that follows the scroll would sit on top of every section, and
+  // one `pinHeaders` pinned to the page's top would sit on the first.
   await page
     .evaluate(() => {
       for (const element of document.querySelectorAll<HTMLElement>("body *")) {
         const position = getComputedStyle(element).position;
-        if (position === "fixed" || position === "sticky")
+        if (
+          position === "fixed" ||
+          position === "sticky" ||
+          element.hasAttribute("data-capture-pinned")
+        )
           element.style.setProperty("visibility", "hidden", "important");
       }
     })

@@ -298,7 +298,7 @@ describe("Cuso's commercial week", () => {
     const creditBucketFindMany = vi.fn().mockResolvedValue([
       {
         amount: 50_000n,
-        consumptions: [{ amount: 1_000n }],
+        consumedCents: 1_000n,
       },
     ]);
     const queryRaw = vi.fn().mockResolvedValue([{ id: "bucket-1" }]);
@@ -317,7 +317,7 @@ describe("Cuso's commercial week", () => {
     creditBucketFindMany.mockResolvedValueOnce([
       {
         amount: 50_000n,
-        consumptions: [{ amount: 50_000n }],
+        consumedCents: 50_000n,
       },
     ]);
     queryRaw.mockResolvedValueOnce([]);

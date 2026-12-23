@@ -337,7 +337,7 @@ describe.skipIf(!enabled)("SEO derivation queue against PostgreSQL", () => {
     ).rejects.toMatchObject({ status: 409 });
     expect(await derivationOf(row.id)).toMatchObject({
       state: "derived",
-      rulesVersion: 1,
+      rulesVersion: fixture.result.rulesVersion,
       claimedUntil: null,
     });
   });

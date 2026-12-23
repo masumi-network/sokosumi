@@ -46,6 +46,7 @@ describe("needsYou", () => {
             scheduledAt: null,
             publishedUrl: null,
             media: [],
+            heldForReview: false,
           },
         ],
       }),

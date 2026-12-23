@@ -51,6 +51,22 @@ describe("withSkippedSteps", () => {
     ).toBe("done");
   });
 
+  it("is done on any device once the owner chose to post by hand", () => {
+    expect(
+      withSkippedSteps(
+        cmoOverview({ onboardingStep: "accounts", postingMode: "self" }),
+        readSkippedSteps(undefined),
+      ).onboardingStep,
+    ).toBe("done");
+    const checkout = cmoOverview({
+      onboardingStep: "checkout",
+      postingMode: "self",
+    });
+    expect(withSkippedSteps(checkout, readSkippedSteps(undefined))).toBe(
+      checkout,
+    );
+  });
+
   it("never skips the checkout", () => {
     const overview = cmoOverview({ onboardingStep: "checkout" });
     expect(withSkippedSteps(overview, readSkippedSteps("accounts"))).toBe(

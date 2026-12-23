@@ -508,6 +508,18 @@ describe("monthStatus", () => {
     });
   });
 
+  it("says a month the owner paused waits for him, and never that it is being made", () => {
+    const paused = at({ state: "paused", ready: 12, total: 40, written: 20 });
+    expect(liveMonthGeneration(paused)).toBeNull();
+    expect(monthStatus(paused)).toMatchObject({
+      stage: "paused",
+      title: "Month paused",
+      countLabel: "until you say go on",
+      detail:
+        "You asked him to pause. He makes no new posts until you tell him to go on. Scheduled posts still go out.",
+    });
+  });
+
   it("is nothing once the month is made, or while Cuso is paused or out of credits", () => {
     expect(monthStatus(at({ state: "ready" }))).toBeNull();
     const stuck = at({ state: "stuck", retryAt: soon });

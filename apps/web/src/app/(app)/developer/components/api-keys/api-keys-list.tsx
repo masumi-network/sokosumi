@@ -124,7 +124,6 @@ export function ApiKeysList({
         key={searching ? "search" : "all"}
         data={[...visible]}
         showPagination={visible.length > 0}
-        enableRowSelection={false}
         disableHover={true}
         showRowsPerPage={false}
         initialPageSize={5}

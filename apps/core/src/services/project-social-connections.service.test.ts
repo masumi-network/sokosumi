@@ -82,6 +82,10 @@ vi.mock("@/clients/zernio.client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/clients/zernio.client")>()),
   zernioRequest,
 }));
+const endCmoPostsByHandMock = vi.hoisted(() => vi.fn());
+vi.mock("@/services/cmo-posting-mode.service", () => ({
+  endCmoPostsByHand: endCmoPostsByHandMock,
+}));
 const expiredIntentFindMany = vi.hoisted(() => vi.fn());
 const expiredIntentClaim = vi.hoisted(() => vi.fn());
 
@@ -1474,6 +1478,13 @@ describe("project social connections service", () => {
       "Unknown or expired connection",
     );
     expect(socialConnectionIntentDeleteMock).toHaveBeenCalledTimes(1);
+    // A connect hands posting back to Cuso, in the same transaction.
+    expect(endCmoPostsByHandMock).toHaveBeenCalledTimes(1);
+    expect(endCmoPostsByHandMock).toHaveBeenCalledWith(
+      expect.anything(),
+      PROJECT_ID,
+      expect.any(Date),
+    );
   });
 
   it("rejects a completed account without the initiating connector identity", async () => {

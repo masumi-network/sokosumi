@@ -91,13 +91,7 @@ export async function notifyCusoLowCreditsAfterCharge(
 
     const balance = buckets
       .filter(({ expiresAt }) => expiresAt === null || expiresAt > now)
-      .reduce(
-        (sum, bucket) =>
-          sum +
-          bucket.amount -
-          bucket.consumptions.reduce((spent, c) => spent + c.amount, 0n),
-        0n,
-      );
+      .reduce((sum, bucket) => sum + bucket.amount - bucket.consumedCents, 0n);
     if (balance >= convertCreditsToCents(await thresholdCredits(subscription)))
       return;
 

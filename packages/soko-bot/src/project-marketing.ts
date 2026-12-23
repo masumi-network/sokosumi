@@ -237,19 +237,19 @@ export const cmoBrandQuestionSchema = z.object({
   section: z.enum(CMO_BRAND_SECTION_KEYS),
   answer: z.enum(CMO_BRAND_ANSWERS).optional(),
   /**
-   * The owner's own words: after a no, what is true instead; on a Brand Brain
-   * question, details to any answer.
+   * The owner's own words: after a no, what is true instead; otherwise what
+   * they added to their answer.
    */
   note: shortText.optional(),
   /**
-   * Set by Core on a no: false until the section is rewritten to match it,
-   * then true. Anything a save sends here is ignored.
+   * Set by Core on a no or a note: false until the section is rewritten to
+   * match it, then true. Anything a save sends here is ignored.
    */
   corrected: z.boolean().optional(),
 });
 export type CmoBrandQuestion = z.infer<typeof cmoBrandQuestionSchema>;
 
-/** A yes/no check of one plan assumption, answered after the plan; a no changes it. */
+/** A yes/no check of one plan assumption, answered after the plan; a no or a note changes it. */
 export const cmoPlanQuestionSchema = cmoBrandQuestionSchema.omit({
   section: true,
   corrected: true,
@@ -536,6 +536,11 @@ export const cmoCalendarEntrySchema = z.object({
    */
   notSent: z.string().trim().min(1).max(300).optional(),
   /**
+   * The owner posted it himself and ticked Posted. Set by Core; Cuso never
+   * sends it.
+   */
+  postedBy: z.literal("owner").optional(),
+  /**
    * What the piece's picture or video shows, for a format that has one. Core
    * makes it from this, attaches it and makes each carousel slide.
    */
@@ -693,7 +698,11 @@ export const cmoCalendarEntrySchema = z.object({
 export type CmoCalendarEntry = z.infer<typeof cmoCalendarEntrySchema>;
 
 export const socialPostHumanReviewSchema = z.object({
-  status: z.enum(["approved", "regenerating"]),
+  /**
+   * `flagged`: Studio's reviewers still saw problems in the made video, so
+   * the post waits for a person instead of being scheduled (`findings`).
+   */
+  status: z.enum(["approved", "regenerating", "flagged"]),
   reviewerName: z.string().trim().min(1).max(80),
   reviewedAt: z.string().max(40),
   note: z.string().trim().max(400).nullable().optional(),
@@ -701,6 +710,9 @@ export const socialPostHumanReviewSchema = z.object({
   edited: z.boolean().optional(),
   requestedRevision: z.number().int().min(0).optional(),
   requestedTarget: z.enum(["copy", "visual", "both"]).optional(),
+  /** Where the post stood before a remake; approving it puts it back there. */
+  previousStatus: z.enum(["DRAFT", "SCHEDULED", "NEEDS_APPROVAL"]).optional(),
+  findings: z.array(z.string().max(400)).max(8).optional(),
 });
 export type SocialPostHumanReview = z.infer<typeof socialPostHumanReviewSchema>;
 
@@ -760,6 +772,7 @@ export const socialPostPlanningSchema = cmoCalendarEntrySchema
     textAuthored: z.boolean().optional(),
     /** Human quality review state (Alexa-In-The-Loop). */
     humanReview: socialPostHumanReviewSchema.nullable().optional(),
+    postedBy: cmoCalendarEntrySchema.shape.postedBy,
   });
 export type SocialPostPlanning = z.infer<typeof socialPostPlanningSchema>;
 

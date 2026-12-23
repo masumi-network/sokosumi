@@ -190,6 +190,73 @@ describe("SEO keyword map", () => {
     expect(screen.queryByTestId("seo-keyword-card")).toBeNull();
   });
 
+  it.each([
+    { keyword: "rival.example", label: "Likely navigation" },
+    { keyword: "rival login", label: "Likely navigation" },
+    {
+      keyword: "personalisiertes kinderbuch",
+      label: "Optional test",
+      fit: "partial" as const,
+    },
+    { keyword: "rival alternatives", label: null },
+  ])(
+    "keeps the task and chat aligned with $keyword",
+    async ({ keyword, label, fit }) => {
+      const user = userEvent.setup();
+      renderMap([
+        row({
+          keyword,
+          fit,
+          saved: true,
+          version: 1,
+          volume: 1000,
+          difficulty: 12,
+        }),
+        row({ keyword: "other", volume: 5000, difficulty: 70 }),
+      ]);
+      const map = screen.getByRole("group", { name: "Keyword opportunities" });
+      map.focus();
+      await user.keyboard("{ArrowRight}{Enter}");
+      const popover = await screen.findByTestId("seo-keyword-popover");
+      expect(popover).toHaveTextContent(keyword);
+      if (label) expect(popover).toHaveTextContent(label);
+      const task = within(popover).queryByRole("button", {
+        name: "Create task",
+      });
+      if (label === "Likely navigation") {
+        expect(task).toBeNull();
+      } else {
+        expect(task).toBeTruthy();
+        await user.click(task!);
+        expect(wizard.openNewTaskWizard).toHaveBeenCalledWith(
+          expect.objectContaining({
+            prompt: expect.stringContaining(
+              fit
+                ? "completed actions per visit"
+                : "Verify claims using dated sources",
+            ),
+          }),
+        );
+        await user.keyboard("{Enter}");
+      }
+      await user.click(
+        within(await screen.findByTestId("seo-keyword-popover")).getByRole(
+          "button",
+          { name: "Ask the SEO agent" },
+        ),
+      );
+      expect(model.openChat).toHaveBeenCalledWith(
+        expect.stringContaining(
+          fit
+            ? "without changing the main title"
+            : label
+              ? "Do not recommend targeting"
+              : "Check the product fit",
+        ),
+      );
+    },
+  );
+
   it("opens a keyword with a content Task, a question to the agent, and Track for an idea", async () => {
     const user = userEvent.setup();
     renderMap([

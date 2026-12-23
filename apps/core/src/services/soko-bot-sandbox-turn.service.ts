@@ -88,12 +88,14 @@ import {
   withReplyLanguage,
 } from "@/lib/soko-bot/turn-model-context";
 import { wellFormed } from "@/lib/soko-bot/well-formed";
+import { cmoTurnPictures } from "@/services/cmo-chat-picture.service";
 import {
   type SokoBotSandboxShell,
   sandboxShellFor,
   sandboxShellNote,
 } from "@/services/soko-bot-secrets.service";
 import { resolveRunnableSokoBotVersion } from "@/services/soko-bot-version.service";
+import type { TurnPicture } from "@/soko-bot-runner/turn-picture";
 
 /**
  * Core's half of a turn whose loop runs in a sandbox VM. The runner holds no
@@ -251,6 +253,8 @@ export interface SandboxTurnStart
     | "deferredTools"
   > {
   message: string;
+  /** Pictures sent with the message, for a Cuso who works with them. */
+  pictures?: TurnPicture[];
   deadlineAt: string;
   budgetMs: number;
   maxSteps: number;
@@ -317,11 +321,13 @@ export async function startSandboxTurn(
     stored.userMessage,
     replyLanguage,
   );
+  const sent = await cmoTurnPictures(claims.turnId, stored.userMessage);
   const durationMs = stored.deadlineAt.getTime() - stored.createdAt.getTime();
   const budgetClass = storedTurnBudgetClass(stored.classification);
   return {
     ...turn,
-    message: shellNote ? `${message}\n\n${shellNote}` : message,
+    message: [message, shellNote, sent?.note].filter(Boolean).join("\n\n"),
+    ...(sent ? { pictures: sent.pictures } : {}),
     ...(shell ? { shell } : {}),
     ...(turn.planLoop || turn.completionDecider
       ? { changeTools: [...changeTools()] }

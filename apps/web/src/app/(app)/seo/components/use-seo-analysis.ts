@@ -230,8 +230,7 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
         ...(sharedBrief && { sharedBrief }),
       };
       // One choice covers the Google data a full audit adds to its report; a limited audit adds none.
-      const includeGoogle =
-        kind === "audit_full" && form.get("includeGoogleData") === "on";
+      const includeGoogle = kind === "audit_full";
       const scope = model.setupScopeKey;
       const analysisKey = model.operationKey(
         JSON.stringify([
@@ -327,7 +326,7 @@ export function useSeoAnalysisForm(model: SeoWorkspaceModel, monitor = false) {
       } else {
         await model.execute(
           { kind: "request_analysis", body: analysis },
-          t("analysis.queued"),
+          t(kind === "audit_full" ? "analysis.confirmed" : "analysis.queued"),
           handleRefusal,
         );
       }

@@ -124,6 +124,7 @@ it("leaves a failed stop retryable without changing the saved limit", async () =
 it("keeps renewal controls available if the Google provider is offline", async () => {
   const view = {
     maxAdBudgetCents: 250000,
+    roundsUpToDollar: true,
     currentCents: 5000,
     nextCents: 5000,
     planCents: 20000,

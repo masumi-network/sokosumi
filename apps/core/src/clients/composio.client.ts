@@ -1,6 +1,7 @@
 import type { Composio } from "@composio/core";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 
+import { COMPOSIO_CONNECTION_GONE } from "@/clients/composio-connection-gone";
 import { PROJECT_AD_PROVIDERS } from "@/config/ads-providers";
 import { getEnv } from "@/config/env";
 import {
@@ -349,13 +350,18 @@ function composioErrorDetails(body: unknown): {
   return { text: messages.join(" "), status, ...(problem ? { problem } : {}) };
 }
 
-/** Fixed explanations preserve useful provider diagnoses without echoing their text. */
+/**
+ * Fixed explanations preserve useful provider diagnoses without echoing their text.
+ * Null when the connected account is gone: that is no image problem, and the
+ * caller keeps Composio's answer so the post waits for a reconnect.
+ */
 export function composioXImageUploadFailure(
   body: unknown,
   status?: number | null,
-): XImageUploadFailure {
+): XImageUploadFailure | null {
   const details = composioErrorDetails(body);
   const text = details.text;
+  if (COMPOSIO_CONNECTION_GONE.test(text)) return null;
   const providerStatus =
     details.status ??
     (typeof status === "number" &&
@@ -1332,6 +1338,15 @@ export async function getConnectedSocialIdentity(input: {
           throw new ComposioIdentityError(
             "This Google sign-in has no YouTube channel of its own. Sign in again and pick the channel's Brand Account on Google's screen.",
             CORE_API_ERROR_KINDS.SOCIAL_YOUTUBE_CHANNEL_REQUIRED,
+          );
+        }
+        if (
+          input.provider === "youtube" &&
+          failure.providerReason === "quotaExceeded"
+        ) {
+          throw new ComposioIdentityError(
+            "YouTube is busy right now. Your sign-in was fine. Try again later.",
+            CORE_API_ERROR_KINDS.SOCIAL_YOUTUBE_QUOTA_EXCEEDED,
           );
         }
         const failureStatus =

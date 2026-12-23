@@ -239,9 +239,10 @@ export const cmoProductionSchema = z
         "ready",
         "stuck",
         "blocked",
+        "paused",
       ])
       .describe(
-        "planning: paid, and Core is writing the month's calendar (cmo-v22). starting: approved, but no run is working yet; the next sync starts one. stuck: the last run made nothing ready; the next starts at retryAt. blocked: no run could start for half an hour; Core keeps trying.",
+        "planning: paid, and Core is writing the month's calendar (cmo-v22). starting: approved, but no run is working yet; the next sync starts one. stuck: the last run made nothing ready; the next starts at retryAt. blocked: no run could start for half an hour; Core keeps trying. paused: the owner paused the month in chat; nothing new is made until he resumes it, and scheduled posts still go out.",
       ),
     publishing: cmoPublishingSchema
       .optional()
@@ -350,9 +351,13 @@ export const cmoAdBudgetRequestSchema = z
       .string()
       .trim()
       .regex(/^[A-Za-z]{3}$/)
+      .refine((currency) => currency.toUpperCase() === "USD", {
+        message:
+          "The managed ad budget is in US dollars. Reload CMO and set it again.",
+      })
       .optional()
       .describe(
-        "Ignored: the managed ad budget is always US dollars. A Meta ad account has its own budget.",
+        "Optional, and only USD: the managed ad budget is always US dollars. A Meta ad account has its own budget.",
       ),
   })
   .openapi("CmoAdBudgetRequest");
@@ -388,7 +393,7 @@ export const cmoSubscriptionPlanSchema = z
       .positive()
       .optional()
       .describe(
-        "Maximum optional monthly Google Ads budget in USD cents. Choose whole dollars.",
+        "Maximum optional monthly Google Ads budget in USD cents. Choose $0 or whole dollars starting at $5.",
       ),
     tier: z
       .string()
@@ -707,6 +712,17 @@ export const cmoDraftSchema = z
     scheduledAt: z.union([dateTimeSchema, z.null()]),
     publishedUrl: z.union([z.string(), z.null()]),
     media: z.array(cmoMediaItemSchema),
+    heldForReview: z
+      .boolean()
+      .describe(
+        "The post waits for a human reviewer (Alexa): she sent it back to be remade, or no cut of its video passed review. It cannot be approved or posted until she approves it.",
+      ),
+    askedIfPosted: z
+      .boolean()
+      .optional()
+      .describe(
+        "The owner posted by hand and connected an account before marking this post of today: it waits for him instead of going out, asking whether he already posted it. Approve sends it; decline keeps it off.",
+      ),
   })
   .openapi("CmoDraft");
 
@@ -735,6 +751,35 @@ export const cmoDraftApproveSchema = cmoDraftRevisionSchema
       ),
   })
   .openapi("CmoDraftApprove");
+
+export const cmoPostPostedSchema = z
+  .object({
+    posted: z
+      .boolean()
+      .describe(
+        "true: the owner put the post on its network himself. false: undo a mark the owner made.",
+      ),
+    url: z
+      .string()
+      .trim()
+      .max(2000)
+      .nullable()
+      .optional()
+      .describe(
+        "The post's own link on its network, so Results can find it. Refused when it points at another site.",
+      ),
+  })
+  .openapi("CmoPostPosted");
+
+export const cmoPostingModeSchema = z
+  .object({
+    mode: z
+      .enum(["cuso", "self"])
+      .describe(
+        "cuso: Cuso posts on connected accounts. self: the owner posts by hand; Core makes every post of the plan's networks for the next seven days and never sends them.",
+      ),
+  })
+  .openapi("CmoPostingModeChoice");
 
 export const cmoTikTokCreatorSchema = z
   .object({
@@ -1258,6 +1303,8 @@ export const cmoOverviewSchema = z
     projectLogo: z.union([z.string(), z.null()]),
     /** The owner gave their photo, with consent, to front talking videos. */
     presenterSet: z.boolean(),
+    /** Whether the owner can send this Cuso pictures in chat: his version works with them. */
+    chatPictures: z.boolean().optional(),
     /** Owner defaults for talking and short videos (music, B-roll, presenter, voice). */
     videoSettings: cmoVideoSettingsSchema.optional(),
     channelReviews: z
@@ -1270,12 +1317,13 @@ export const cmoOverviewSchema = z
       .union([
         z.object({
           versionId: z.string(),
+          title: z.string().optional(),
           lines: z.array(z.string()),
         }),
         z.null(),
       ])
       .describe(
-        "Cuso was moved onto a newer version and this member has not closed the dialog that says what changed: the version and its plain lines. Null otherwise.",
+        "The one-time dialog this member has not closed: what changed when Cuso moved onto a newer version, or, with a title, a note from the CMO.xyz team (its id stands in versionId). Null otherwise.",
       ),
     onboardingStep: z
       .enum(CMO_ONBOARDING_STEPS)
@@ -1365,6 +1413,22 @@ export const cmoOverviewSchema = z
       .describe(
         "Posts approved by a human reviewer (Alexa-In-The-Loop), keyed by post or calendar entry id.",
       ),
+    humanReviewRequests: z
+      .record(
+        z.string(),
+        z.object({
+          reviewerName: z.string(),
+          target: z
+            .enum(["copy", "visual", "both"])
+            .describe(
+              "What the reviewer asked to be made again: the words, the picture or video, or both.",
+            ),
+        }),
+      )
+      .optional()
+      .describe(
+        "Posts a human reviewer (Alexa-In-The-Loop) sent back to be made again and has not approved since, keyed by post or calendar entry id.",
+      ),
     strategyVersion: z
       .union([marketingStrategyVersionSchema, z.null()])
       .describe(
@@ -1410,6 +1474,16 @@ export const cmoOverviewSchema = z
       .boolean()
       .describe(
         "TikTok may be connected to this Cuso's Project. Cuso plans no TikTok posts yet.",
+      ),
+    postingMode: z
+      .enum(["cuso", "self"])
+      .describe(
+        "self: the owner chose to post by hand; Core makes the posts and never sends them. Only his choice or a successful connect changes it; an expired sign-in never does. cuso: Cuso posts on the connected accounts.",
+      ),
+    postsByHandPaused: z
+      .boolean()
+      .describe(
+        "True while the owner posts by hand, his first week is over and he marked nothing posted in the last 7 days: Core makes no new posts until he resumes (PUT posting-mode self).",
       ),
     adProviders: z.array(z.string()),
     measurement: z
@@ -1510,6 +1584,7 @@ export const cmoOverviewShellSchema = cmoOverviewSchema
     postRevisions: true,
     postMetrics: true,
     humanApprovals: true,
+    humanReviewRequests: true,
     strategyVersions: true,
     updates: true,
     brandBrain: true,
@@ -1561,6 +1636,7 @@ export const cmoCalendarSchema = z
     postRevisions: cmoOverviewSchema.shape.postRevisions,
     postMetrics: cmoOverviewSchema.shape.postMetrics,
     humanApprovals: cmoOverviewSchema.shape.humanApprovals,
+    humanReviewRequests: cmoOverviewSchema.shape.humanReviewRequests,
     production: cmoProductionSchema,
     upNext: z.array(cmoUpNextItemSchema),
     calendarRevision: z.string(),

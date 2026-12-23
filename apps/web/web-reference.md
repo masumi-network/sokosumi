@@ -386,6 +386,9 @@ one of them (nav row, list row, back link).
      (`src/lib/navigation/content-prefetch-routes.ts`) and set
      `prefetchContent` on its sidebar row in
      `src/app/(app)/components/sidebar/components/menu-items.tsx`.
+   - Exception: the Calendar reads uncached and is not content-prefetchable.
+     A save there opens another day at once, and a prefetched or visited copy
+     of that day would open without the saved event.
 2. **Link to it with an intent link.**
    - Nav and list rows: `RestingIntentLink` with `prefetchContent`
      (`src/components/resting-intent-link.tsx`). It loads the content on a

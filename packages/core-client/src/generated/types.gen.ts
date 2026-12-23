@@ -77,6 +77,7 @@ export type AdminSeoAlerts = {
             otherApiMicroUsd: number;
         } | null;
         hasTimeline?: boolean;
+        reportFormats?: Array<'pdf' | 'markdown' | 'json'>;
         experiment?: {
             test: string;
             epoch: number;
@@ -593,9 +594,21 @@ export type AdminCmoReviewQueueItem = {
     title: string;
     pillar: string | null;
     text: string;
+    /**
+     * Length of text as the network counts it: on X weighted characters with each link counted as 23, the count Core enforces on rewrite. Use this instead of counting yourself.
+     */
+    textLength: number;
+    /**
+     * Most characters the post's account allows (X: 280, or 25,000 with Premium); null for an unknown network.
+     */
+    textLimit: number | null;
     firstComment: string | null;
     scheduledAt: Date | null;
     status: SocialPostStatus;
+    /**
+     * What Studio's video reviewers still found when no cut passed. The post is held as a draft until it is approved or regenerated.
+     */
+    reviewFindings: Array<string> | null;
     media: Array<AdminCmoReviewMediaItem>;
 };
 
@@ -630,13 +643,15 @@ export type AdminCmoReviewApproveResponse = {
 };
 
 export type AdminCmoReviewHumanReview = {
-    status: 'approved' | 'regenerating';
+    status: 'approved' | 'regenerating' | 'flagged';
     reviewerName: string;
     reviewedAt: string;
     note?: string | null;
     edited?: boolean;
     requestedRevision?: number;
     requestedTarget?: 'copy' | 'visual' | 'both';
+    previousStatus?: 'DRAFT' | 'SCHEDULED' | 'NEEDS_APPROVAL';
+    findings?: Array<string>;
 };
 
 export type AdminCmoReviewRewriteResponse = {
@@ -664,6 +679,33 @@ export type AdminCmoReviewRegenerateResponse = {
 export type AdminCmoReviewRegenerateRequest = {
     note?: string;
     target?: 'copy' | 'visual' | 'both';
+};
+
+export type AdminCmoReviewRespaceResponse = {
+    checked: number;
+    moves: Array<{
+        id: string;
+        projectId: string;
+        projectName: string;
+        provider: string;
+        status: SocialPostStatus;
+        from: Date;
+        to: Date;
+        reason: string;
+        applied: boolean;
+        error: string | null;
+    }>;
+};
+
+export type AdminCmoReviewRespaceRequest = {
+    /**
+     * Only this CMO Project; every live Cuso's when left out.
+     */
+    projectId?: string;
+    /**
+     * Move the posts. Without it, only the plan comes back.
+     */
+    apply?: boolean;
 };
 
 export type AdminCmoVideoFormat = {
@@ -1928,9 +1970,16 @@ export type SokoBotConversation = {
 
 export type AdminSokoBotActionRequest = {
     operationId: string;
-    action: 'PAUSE' | 'RESUME' | 'RESET_SESSION' | 'RESET_MEMORY' | 'RETRY_LAST_FAILED' | 'RETRY_SCHEDULE_RUN' | 'DISABLE_SCHEDULE' | 'SET_VERSION';
+    action: 'PAUSE' | 'RESUME' | 'RESET_SESSION' | 'RESET_MEMORY' | 'RETRY_LAST_FAILED' | 'RETRY_SCHEDULE_RUN' | 'DISABLE_SCHEDULE' | 'SET_VERSION' | 'NOTIFY_OWNER';
     targetId?: string;
     versionId?: string;
+    /**
+     * NOTIFY_OWNER only: what the one-time dialog in CMO says.
+     */
+    notice?: {
+        title: string;
+        lines: Array<string>;
+    };
     reason: string;
 };
 
@@ -2012,6 +2061,122 @@ export type SetAdminPreprodAccessBody = {
     enabled: boolean;
     /**
      * Why access is switched: a ticket id, no personal details. Kept with the change after the account is deleted.
+     */
+    reason: string;
+};
+
+export type AdminMailboxInboxList = Array<{
+    id: string;
+    address: string;
+    name: string;
+}>;
+
+export type AdminMailboxCheck = {
+    address: string;
+    displayName: string;
+    organizationName: string;
+    organizationSlug: string;
+    memberName: string;
+    memberEmail: string;
+    /**
+     * The inbox already holds mail, which the Mailbox will show.
+     */
+    hasHistory: boolean;
+    isReserved: boolean;
+    /**
+     * Connects exactly what this check found.
+     */
+    confirmation: string;
+};
+
+export type AdminMailboxCheckBody = {
+    inboxId: string;
+    organizationId: string;
+    memberUserId: string;
+    memberAccess: 'read' | 'reply';
+    /**
+     * Why the inbox is connected.
+     */
+    reason: string;
+    /**
+     * Why a reserved address may be used, if it is one.
+     */
+    allowReserved?: string;
+    /**
+     * Why this team may see the inbox's earlier mail, if any.
+     */
+    historyAuthorized?: string;
+};
+
+export type AdminMailboxConnected = {
+    id: string;
+};
+
+export type AdminMailboxConnectBody = AdminMailboxCheckBody & {
+    /**
+     * From the check of the same fields, at most ten minutes ago.
+     */
+    confirmation: string;
+};
+
+export type AdminMailboxCreated = {
+    id: string;
+    address: string;
+};
+
+export type AdminMailboxCreateBody = {
+    /**
+     * The address before the @; Core adds MAILBOX_DOMAIN.
+     */
+    localPart: string;
+    /**
+     * The sender name of replies.
+     */
+    displayName: string;
+    organizationId: string;
+    memberUserId: string;
+    memberAccess: 'read' | 'reply';
+    /**
+     * Why the Mailbox is created.
+     */
+    reason: string;
+    /**
+     * Why a reserved address may be used, if it is one.
+     */
+    allowReserved?: string;
+};
+
+export type AdminMailboxList = Array<{
+    id: string;
+    address: string;
+    displayName: string;
+    /**
+     * Null once the Organization is deleted.
+     */
+    organizationName: string | null;
+    /**
+     * Its closing did not finish: nobody reads it, and it can only be closed again.
+     */
+    closing: boolean;
+}>;
+
+export type AdminMailboxDisconnectBody = {
+    /**
+     * Why the Mailbox is disconnected.
+     */
+    reason: string;
+};
+
+export type AdminMailboxClosed = {
+    /**
+     * False: the deletion did not finish; close it again.
+     */
+    closed: boolean;
+};
+
+export type AdminMailboxCloseBody = {
+    /**
+     * Why the Mailbox is closed.
      */
     reason: string;
 };
@@ -8146,7 +8311,7 @@ export type ProjectImageJob = {
     lettering?: 'overlay' | 'ideogram';
     product?: StudioProductIdentity;
     error: string | null;
-    failureReason: 'provider_rejected' | 'provider_error' | 'provider_lost_request' | 'provider_unreachable' | 'submission_uncertain' | 'reference_not_sendable' | 'product_cutout_unavailable' | 'invalid_vector_image' | 'creative_harness_failed' | 'voice_unavailable' | 'request_not_supported' | 'cancelled' | 'abandoned_before_send' | 'access_revoked' | 'storage_unavailable' | 'unknown' | null;
+    failureReason: 'provider_rejected' | 'provider_error' | 'provider_lost_request' | 'provider_unreachable' | 'submission_uncertain' | 'reference_not_sendable' | 'site_blocked' | 'no_product_pictures' | 'product_cutout_unavailable' | 'invalid_vector_image' | 'creative_harness_failed' | 'voice_unavailable' | 'request_not_supported' | 'cancelled' | 'abandoned_before_send' | 'access_revoked' | 'storage_unavailable' | 'unknown' | null;
     parentAssetId: string | null;
     assetId: string | null;
     createdAt: Date;
@@ -8178,6 +8343,220 @@ export type ImageStudioRecentProjects = {
         latestAt: Date;
         latestImageId: string;
     }>;
+};
+
+export type MailboxAvailability = {
+    /**
+     * The caller reads or manages a Mailbox in the active Workspace.
+     */
+    enabled: boolean;
+    /**
+     * The caller is an owner or admin there; managing never grants reading.
+     */
+    canManage: boolean;
+};
+
+export type MailboxList = {
+    mailboxes: Array<Mailbox>;
+    /**
+     * Managers only: Mailboxes the Workspace may have.
+     */
+    cap?: number;
+    /**
+     * Managers only: Mailboxes the Workspace has, closing ones included.
+     */
+    count?: number;
+};
+
+export type Mailbox = {
+    id: string;
+    address: string;
+    displayName: string;
+    /**
+     * The caller's level; null for a manager not on the roster, who cannot read it.
+     */
+    access: 'read' | 'reply' | null;
+    /**
+     * Every organization member with a verified email reads and replies, on the roster or not.
+     */
+    sharedWithEveryone: boolean;
+    /**
+     * Threads with incoming mail the caller has not read since they got access, automatic mail aside; counting stops at 100; null when they cannot read the Mailbox.
+     */
+    unreadThreadCount: number | null;
+};
+
+export type MailboxThreadPage = {
+    threads: Array<MailboxThreadSummary>;
+    nextCursor: string | null;
+};
+
+export type MailboxThreadSummary = {
+    id: string;
+    subject: string;
+    from: string;
+    receivedAt: string;
+    emailCount: number;
+    /**
+     * Some recorded inbound email of the thread failed its sender check (mismatch or unverified). No response says a sender is verified.
+     */
+    caution: boolean;
+    /**
+     * The thread has incoming mail the caller has not read.
+     */
+    unread: boolean;
+};
+
+export type MailboxThread = {
+    emails: Array<MailboxThreadEmail>;
+    /**
+     * Replies sent from the app that the thread does not list yet; on the last page only.
+     */
+    unlisted: Array<{
+        id: string;
+        sentByName: string;
+        sentAt: string;
+        /**
+         * False: the reply may or may not be out.
+         */
+        confirmed: boolean;
+    }>;
+    /**
+     * Reads the newer emails after this page; null on the last.
+     */
+    nextCursor: string | null;
+    /**
+     * The caller's newest unread email of the thread, to post to the read route once it is shown; null when nothing is unread.
+     */
+    unreadThrough: Date | null;
+};
+
+export type MailboxThreadEmail = {
+    id: string;
+    direction: 'inbound' | 'outbound';
+    from: string;
+    replyTo: Array<string>;
+    to: Array<string>;
+    cc: Array<string>;
+    subject: string;
+    text: string;
+    receivedAt: string;
+    guard: string | null;
+    /**
+     * Who sent this reply from the app; null for any other email, or once that person's account is deleted.
+     */
+    sentByName: string | null;
+    /**
+     * The email has a formatted version, read on its own.
+     */
+    hasHtml: boolean;
+    /**
+     * Files that can be downloaded, inline images included.
+     */
+    attachments: Array<{
+        id: string;
+        /**
+         * The name it is saved under.
+         */
+        filename: string;
+        size: number | null;
+        contentType: string;
+    }>;
+    /**
+     * Names of the files that cannot be downloaded.
+     */
+    attachmentsLeftOut: Array<string>;
+    /**
+     * Some field of the email was too long and is cut.
+     */
+    truncated: boolean;
+};
+
+export type MailboxEmailHtml = {
+    /**
+     * As the sender wrote it. Untrusted: clean it and render it only in a sandboxed frame.
+     */
+    html: string;
+    /**
+     * The HTML was too long and is cut.
+     */
+    truncated: boolean;
+};
+
+export type MailboxReplyTarget = {
+    /**
+     * Every address a reply to this email reaches. Empty: it takes no reply.
+     */
+    recipients: Array<string>;
+    /**
+     * The From address, to warn when the reply goes to another one. It is not verified.
+     */
+    from: string | null;
+};
+
+export type MailboxReplySent = {
+    emailId: string;
+};
+
+export type MailboxReplyConflict = {
+    error: string;
+    message: string;
+    kind?: string;
+    retryAfterSeconds?: number;
+    /**
+     * With kind mailbox_recipients_changed: who the reply would reach now.
+     */
+    recipients?: Array<string>;
+    /**
+     * With kind mailbox_reply_unresolved: the earlier reply that may be out.
+     */
+    unresolvedReplyId?: string;
+    meta: {
+        timestamp: Date;
+        requestId: string;
+        path: string;
+        method: string;
+    };
+};
+
+export type PostMailboxReply = {
+    inReplyToEmailId: string;
+    /**
+     * The recipients the sender saw, from the reply target.
+     */
+    expectedRecipients: Array<string>;
+    text: string;
+    /**
+     * One per draft: repeating the request sends it once.
+     */
+    draftId: string;
+    /**
+     * From a mailbox_reply_unresolved conflict: the person checked the thread and sends this reply anyway.
+     */
+    unresolvedReplyId?: string;
+};
+
+export type PostMailboxThreadRead = {
+    /**
+     * The unreadThrough of the thread as it was shown.
+     */
+    through: Date;
+};
+
+export type PatchMailbox = {
+    sharedWithEveryone: boolean;
+};
+
+export type MailboxMember = {
+    userId: string;
+    name: string;
+    email: string;
+    image: string | null;
+    access: 'read' | 'reply';
+};
+
+export type PutMailboxMember = {
+    access: 'read' | 'reply';
 };
 
 export type NewsletterAvailability = {
@@ -9489,7 +9868,8 @@ export const ProjectEventKind = {
     BATCH_FAILED: 'BATCH_FAILED',
     RETRY_REQUESTED: 'RETRY_REQUESTED',
     SERIES_RESOLVED: 'SERIES_RESOLVED',
-    CLOSE_FINALIZED: 'CLOSE_FINALIZED'
+    CLOSE_FINALIZED: 'CLOSE_FINALIZED',
+    POST_RESCHEDULED: 'POST_RESCHEDULED'
 } as const;
 
 export type ProjectEventKind = typeof ProjectEventKind[keyof typeof ProjectEventKind];
@@ -10904,7 +11284,7 @@ export type QuestionAnswerRequest = {
     questionId: string;
     answer: 'yes' | 'no' | 'unsure';
     /**
-     * The member's own words. After a no: what is true instead. A Brand Brain question keeps them with any answer; a strategy question only with a no.
+     * The member's own words. After a no: what is true instead. Kept with any answer, and Cuso works every one into the Brand Brain and the strategy.
      */
     note?: string;
 };
@@ -11158,6 +11538,7 @@ export type MarketingStrategy = MarketingStrategyVersion & {
             why?: string;
             socialPostId?: string;
             notSent?: string;
+            postedBy?: 'owner';
             visual?: string;
             visualFileIds?: Array<string>;
             styleReferenceId?: string;
@@ -11377,6 +11758,7 @@ export type MarketingStrategy = MarketingStrategyVersion & {
                 why?: string;
                 socialPostId?: string;
                 notSent?: string;
+                postedBy?: 'owner';
                 visual?: string;
                 visualFileIds?: Array<string>;
                 styleReferenceId?: string;
@@ -11681,6 +12063,7 @@ export type MarketingStrategyRequest = {
             why?: string;
             socialPostId?: string;
             notSent?: string;
+            postedBy?: 'owner';
             visual?: string;
             visualFileIds?: Array<string>;
             styleReferenceId?: string;
@@ -11900,6 +12283,7 @@ export type MarketingStrategyRequest = {
                 why?: string;
                 socialPostId?: string;
                 notSent?: string;
+                postedBy?: 'owner';
                 visual?: string;
                 visualFileIds?: Array<string>;
                 styleReferenceId?: string;
@@ -13840,14 +14224,17 @@ export type SocialPost = {
         applyCreateOpId?: string;
         textAuthored?: boolean;
         humanReview?: {
-            status: 'approved' | 'regenerating';
+            status: 'approved' | 'regenerating' | 'flagged';
             reviewerName: string;
             reviewedAt: string;
             note?: string | null;
             edited?: boolean;
             requestedRevision?: number;
             requestedTarget?: 'copy' | 'visual' | 'both';
+            previousStatus?: 'DRAFT' | 'SCHEDULED' | 'NEEDS_APPROVAL';
+            findings?: Array<string>;
         } | null;
+        postedBy?: 'owner';
     } | null;
     createdAt: Date;
     updatedAt: Date;
@@ -14939,6 +15326,24 @@ export type ProjectSeoObservation = {
                 record: string;
                 reason: string;
             };
+            crawlerViews?: Array<{
+                device: 'mobile' | 'desktop';
+                html: {
+                    title: string;
+                    description: string;
+                    h1: string;
+                    words: number;
+                    links: number;
+                } | null;
+                rendered: {
+                    title: string;
+                    description: string;
+                    h1: string;
+                    words: number;
+                    links: number;
+                } | null;
+                settled: boolean;
+            }>;
             trends?: {
                 keywords: Array<{
                     keyword: string;
@@ -16746,6 +17151,12 @@ export type SaveSeoAuditBriefRequest = {
 
 export type SeoBriefSuggestion = {
     action: 'sign up' | 'buy' | 'contact sales' | 'book' | 'subscribe' | 'download' | 'call' | 'visit' | 'read' | 'none' | null;
+    role?: 'guide' | 'product' | 'pricing' | 'support' | 'comparison' | 'other';
+    objective?: 'sales' | 'traffic' | 'support';
+    audience?: string;
+    sitemapUrl?: string;
+    primaryLocale?: string;
+    locales?: Array<string>;
 };
 
 export type RequestSeoCrawlNext = {
@@ -18073,6 +18484,7 @@ export type CmoPlan = {
         why?: string;
         socialPostId?: string;
         notSent?: string;
+        postedBy?: 'owner';
         visual?: string;
         visualFileIds?: Array<string>;
         styleReferenceId?: string;
@@ -18311,6 +18723,7 @@ export type CmoPlan = {
             why?: string;
             socialPostId?: string;
             notSent?: string;
+            postedBy?: 'owner';
             visual?: string;
             visualFileIds?: Array<string>;
             styleReferenceId?: string;
@@ -18382,6 +18795,7 @@ export type CmoPlan = {
 export type SharedCmoSeoChanges = {
     businessName: string;
     websiteUrl: string;
+    total?: number;
     changes: Array<{
         id: string;
         title: string;
@@ -18573,6 +18987,7 @@ export type CmoOverview = {
     brandVisual: CmoBrandVisual | null;
     projectLogo: string | null;
     presenterSet: boolean;
+    chatPictures?: boolean;
     videoSettings?: {
         music?: boolean;
         broll?: boolean;
@@ -18586,10 +19001,11 @@ export type CmoOverview = {
         [key: string]: 'always' | Date;
     };
     /**
-     * Cuso was moved onto a newer version and this member has not closed the dialog that says what changed: the version and its plain lines. Null otherwise.
+     * The one-time dialog this member has not closed: what changed when Cuso moved onto a newer version, or, with a title, a note from the CMO.xyz team (its id stands in versionId). Null otherwise.
      */
     upgrade: {
         versionId: string;
+        title?: string;
         lines: Array<string>;
     } | null;
     /**
@@ -19125,6 +19541,18 @@ export type CmoOverview = {
         };
     };
     /**
+     * Posts a human reviewer (Alexa-In-The-Loop) sent back to be made again and has not approved since, keyed by post or calendar entry id.
+     */
+    humanReviewRequests?: {
+        [key: string]: {
+            reviewerName: string;
+            /**
+             * What the reviewer asked to be made again: the words, the picture or video, or both.
+             */
+            target: 'copy' | 'visual' | 'both';
+        };
+    };
+    /**
      * The newest Marketing strategy version, whose plan `strategy` shows: approved, or a draft waiting for an owner or admin.
      */
     strategyVersion: MarketingStrategyVersion | null;
@@ -19165,6 +19593,14 @@ export type CmoOverview = {
      * TikTok may be connected to this Cuso's Project. Cuso plans no TikTok posts yet.
      */
     tiktokEnabled: boolean;
+    /**
+     * self: the owner chose to post by hand; Core makes the posts and never sends them. Only his choice or a successful connect changes it; an expired sign-in never does. cuso: Cuso posts on the connected accounts.
+     */
+    postingMode: 'cuso' | 'self';
+    /**
+     * True while the owner posts by hand, his first week is over and he marked nothing posted in the last 7 days: Core makes no new posts until he resumes (PUT posting-mode self).
+     */
+    postsByHandPaused: boolean;
     adProviders: Array<string>;
     /**
      * Where Cuso reads the funnel's numbers: Google Analytics, Search Console and Shopify.
@@ -19515,6 +19951,14 @@ export type CmoDraft = {
     scheduledAt: Date | null;
     publishedUrl: string | null;
     media: Array<CmoMediaItem>;
+    /**
+     * The post waits for a human reviewer (Alexa): she sent it back to be remade, or no cut of its video passed review. It cannot be approved or posted until she approves it.
+     */
+    heldForReview: boolean;
+    /**
+     * The owner posted by hand and connected an account before marking this post of today: it waits for him instead of going out, asking whether he already posted it. Approve sends it; decline keeps it off.
+     */
+    askedIfPosted?: boolean;
 };
 
 export type CmoMediaItem = {
@@ -19559,9 +20003,9 @@ export type CmoMeasurement = {
  */
 export type CmoProduction = {
     /**
-     * planning: paid, and Core is writing the month's calendar (cmo-v22). starting: approved, but no run is working yet; the next sync starts one. stuck: the last run made nothing ready; the next starts at retryAt. blocked: no run could start for half an hour; Core keeps trying.
+     * planning: paid, and Core is writing the month's calendar (cmo-v22). starting: approved, but no run is working yet; the next sync starts one. stuck: the last run made nothing ready; the next starts at retryAt. blocked: no run could start for half an hour; Core keeps trying. paused: the owner paused the month in chat; nothing new is made until he resumes it, and scheduled posts still go out.
      */
-    state: 'waiting' | 'planning' | 'starting' | 'running' | 'ready' | 'stuck' | 'blocked';
+    state: 'waiting' | 'planning' | 'starting' | 'running' | 'ready' | 'stuck' | 'blocked' | 'paused';
     publishing?: CmoPublishing;
     ready: number;
     total: number;
@@ -19768,7 +20212,7 @@ export type CmoOnboardingRequest = {
 
 export type CmoSubscriptionPlan = {
     /**
-     * Maximum optional monthly Google Ads budget in USD cents. Choose whole dollars.
+     * Maximum optional monthly Google Ads budget in USD cents. Choose $0 or whole dollars starting at $5.
      */
     maxAdBudgetCents?: number;
     /**
@@ -19863,6 +20307,7 @@ export type CmoManagedGoogleState = {
         planCents: number;
         renewsAt: string;
         maxAdBudgetCents: number;
+        roundsUpToDollar: boolean;
     };
     extrasEnabled?: boolean;
     tracking: boolean;
@@ -19918,7 +20363,7 @@ export type CmoManagedGoogleAction = {
     representativeId?: string;
 } | {
     action: 'renewal';
-    amountCents: number;
+    amountCents: 0 | number;
 } | {
     action: 'tracking';
     enabled: boolean;
@@ -20081,6 +20526,7 @@ export type CmoOverviewShell = {
     brandVisual: CmoBrandVisual | null;
     projectLogo: string | null;
     presenterSet: boolean;
+    chatPictures?: boolean;
     videoSettings?: {
         music?: boolean;
         broll?: boolean;
@@ -20094,10 +20540,11 @@ export type CmoOverviewShell = {
         [key: string]: 'always' | Date;
     };
     /**
-     * Cuso was moved onto a newer version and this member has not closed the dialog that says what changed: the version and its plain lines. Null otherwise.
+     * The one-time dialog this member has not closed: what changed when Cuso moved onto a newer version, or, with a title, a note from the CMO.xyz team (its id stands in versionId). Null otherwise.
      */
     upgrade: {
         versionId: string;
+        title?: string;
         lines: Array<string>;
     } | null;
     /**
@@ -20150,6 +20597,14 @@ export type CmoOverviewShell = {
      * TikTok may be connected to this Cuso's Project. Cuso plans no TikTok posts yet.
      */
     tiktokEnabled: boolean;
+    /**
+     * self: the owner chose to post by hand; Core makes the posts and never sends them. Only his choice or a successful connect changes it; an expired sign-in never does. cuso: Cuso posts on the connected accounts.
+     */
+    postingMode: 'cuso' | 'self';
+    /**
+     * True while the owner posts by hand, his first week is over and he marked nothing posted in the last 7 days: Core makes no new posts until he resumes (PUT posting-mode self).
+     */
+    postsByHandPaused: boolean;
     adProviders: Array<string>;
     /**
      * Where Cuso reads the funnel's numbers: Google Analytics, Search Console and Shopify.
@@ -20286,6 +20741,18 @@ export type CmoCalendar = {
              * The reviewer changed the post's words before approving.
              */
             edited?: true;
+        };
+    };
+    /**
+     * Posts a human reviewer (Alexa-In-The-Loop) sent back to be made again and has not approved since, keyed by post or calendar entry id.
+     */
+    humanReviewRequests?: {
+        [key: string]: {
+            reviewerName: string;
+            /**
+             * What the reviewer asked to be made again: the words, the picture or video, or both.
+             */
+            target: 'copy' | 'visual' | 'both';
         };
     };
     production: CmoProduction;
@@ -20474,6 +20941,8 @@ export type CmoSeoImpact = {
     changedAt: Date;
     windowStart: string | null;
     windowEnd: string | null;
+    clicksBefore?: number;
+    clicksAfter?: number;
 };
 
 export type CmoPictures = {
@@ -20954,6 +21423,7 @@ export type CmoSeo = {
     plan?: SeoAuditPlan;
     siteBuilder?: CmoSiteBuilder;
     next?: Array<string>;
+    approvedCount?: number;
     ideas?: Array<CmoSeoSuggestion>;
     articles: Array<CmoSeoSuggestion>;
     pageChanges: Array<CmoSeoSuggestion>;
@@ -21125,6 +21595,7 @@ export type CmoKeywordIdea = {
 export type CmoSiteBuilderUpdate = {
     name: string | null;
     email: string | null;
+    newLink?: boolean;
 };
 
 export type CmoKeywordSearchRequest = {
@@ -21139,6 +21610,14 @@ export type CmoSeoSuggestionStatusRequest = {
     newText?: string | null;
 };
 
+export type CmoSeoSuggestionTextRequest = {
+    newText: string;
+    /**
+     * The new text the owner read. Core refuses the edit when the suggestion says something else by now.
+     */
+    seenNewText: string;
+};
+
 export type CmoLandingPageLive = {
     page: CmoSeoSuggestion;
     adsUpdated: number;
@@ -21147,6 +21626,11 @@ export type CmoLandingPageLive = {
 
 export type CmoLandingPageLiveRequest = {
     url: string;
+};
+
+export type CmoChatPictureUpload = {
+    filename: string;
+    picture: string;
 };
 
 export type CmoPresenterPhoto = {
@@ -21192,7 +21676,7 @@ export type CmoAdBudgetStarted = {
 export type CmoAdBudgetRequest = {
     monthly: number;
     /**
-     * Ignored: the managed ad budget is always US dollars. A Meta ad account has its own budget.
+     * Optional, and only USD: the managed ad budget is always US dollars. A Meta ad account has its own budget.
      */
     currency?: string;
 };
@@ -21219,6 +21703,24 @@ export type CmoDraftRevision = {
      * The draft's revision as shown; a changed draft is refused.
      */
     revision: number;
+};
+
+export type CmoPostPosted = {
+    /**
+     * true: the owner put the post on its network himself. false: undo a mark the owner made.
+     */
+    posted: boolean;
+    /**
+     * The post's own link on its network, so Results can find it. Refused when it points at another site.
+     */
+    url?: string | null;
+};
+
+export type CmoPostingModeChoice = {
+    /**
+     * cuso: Cuso posts on connected accounts. self: the owner posts by hand; Core makes every post of the plan's networks for the next seven days and never sends them.
+     */
+    mode: 'cuso' | 'self';
 };
 
 export type CmoTikTokCreator = {
@@ -24908,6 +25410,75 @@ export type GetAdminSeoAuditStepResponses = {
 
 export type GetAdminSeoAuditStepResponse = GetAdminSeoAuditStepResponses[keyof GetAdminSeoAuditStepResponses];
 
+export type GetAdminSeoAuditReportData = {
+    body?: never;
+    path: {
+        id: string;
+        format: 'pdf' | 'markdown' | 'json';
+    };
+    query?: never;
+    url: '/admin/seo-alerts/{id}/report/{format}';
+};
+
+export type GetAdminSeoAuditReportErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Report unavailable
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetAdminSeoAuditReportError = GetAdminSeoAuditReportErrors[keyof GetAdminSeoAuditReportErrors];
+
+export type GetAdminSeoAuditReportResponses = {
+    /**
+     * Original SEO report file
+     */
+    200: Blob | File;
+};
+
+export type GetAdminSeoAuditReportResponse = GetAdminSeoAuditReportResponses[keyof GetAdminSeoAuditReportResponses];
+
 export type ReopenAdminSeoAlertData = {
     body?: never;
     path: {
@@ -26596,6 +27167,79 @@ export type RegenerateAdminCmoReviewPostResponses = {
 
 export type RegenerateAdminCmoReviewPostResponse = RegenerateAdminCmoReviewPostResponses[keyof RegenerateAdminCmoReviewPostResponses];
 
+export type RespaceAdminCmoReviewPostsData = {
+    body?: AdminCmoReviewRespaceRequest;
+    path?: never;
+    query?: never;
+    url: '/admin/cmo-review/respace';
+};
+
+export type RespaceAdminCmoReviewPostsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - validation failed
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type RespaceAdminCmoReviewPostsError = RespaceAdminCmoReviewPostsErrors[keyof RespaceAdminCmoReviewPostsErrors];
+
+export type RespaceAdminCmoReviewPostsResponses = {
+    /**
+     * The posts that move, and whether each moved
+     */
+    200: {
+        data: AdminCmoReviewRespaceResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type RespaceAdminCmoReviewPostsResponse = RespaceAdminCmoReviewPostsResponses[keyof RespaceAdminCmoReviewPostsResponses];
+
 export type ListAdminCmoVideoFormatsData = {
     body?: never;
     path?: never;
@@ -27373,6 +28017,10 @@ export type SearchAdminUsersData = {
          * Search term matched against name and email (users) or name and slug (organizations). Empty or whitespace-only queries return an empty list.
          */
         query?: string;
+        /**
+         * Only members of this organization.
+         */
+        organizationId?: string;
     };
     url: '/admin/search/users';
 };
@@ -29520,6 +30168,664 @@ export type SetAdminUserPreprodAccessResponses = {
 };
 
 export type SetAdminUserPreprodAccessResponse = SetAdminUserPreprodAccessResponses[keyof SetAdminUserPreprodAccessResponses];
+
+export type ListAdminMailboxInboxesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/admin/mailboxes/inboxes';
+};
+
+export type ListAdminMailboxInboxesErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - refused
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ListAdminMailboxInboxesError = ListAdminMailboxInboxesErrors[keyof ListAdminMailboxInboxesErrors];
+
+export type ListAdminMailboxInboxesResponses = {
+    /**
+     * Inboxes
+     */
+    200: {
+        data: AdminMailboxInboxList;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ListAdminMailboxInboxesResponse = ListAdminMailboxInboxesResponses[keyof ListAdminMailboxInboxesResponses];
+
+export type CheckAdminMailboxData = {
+    body: AdminMailboxCheckBody;
+    path?: never;
+    query?: never;
+    url: '/admin/mailboxes/check';
+};
+
+export type CheckAdminMailboxErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - invalid or refused
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type CheckAdminMailboxError = CheckAdminMailboxErrors[keyof CheckAdminMailboxErrors];
+
+export type CheckAdminMailboxResponses = {
+    /**
+     * What to confirm
+     */
+    200: {
+        data: AdminMailboxCheck;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type CheckAdminMailboxResponse = CheckAdminMailboxResponses[keyof CheckAdminMailboxResponses];
+
+export type ListAdminMailboxesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/admin/mailboxes';
+};
+
+export type ListAdminMailboxesErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ListAdminMailboxesError = ListAdminMailboxesErrors[keyof ListAdminMailboxesErrors];
+
+export type ListAdminMailboxesResponses = {
+    /**
+     * Connected Mailboxes
+     */
+    200: {
+        data: AdminMailboxList;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ListAdminMailboxesResponse = ListAdminMailboxesResponses[keyof ListAdminMailboxesResponses];
+
+export type ConnectAdminMailboxData = {
+    body: AdminMailboxConnectBody;
+    path?: never;
+    query?: never;
+    url: '/admin/mailboxes';
+};
+
+export type ConnectAdminMailboxErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - invalid or refused
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type ConnectAdminMailboxError = ConnectAdminMailboxErrors[keyof ConnectAdminMailboxErrors];
+
+export type ConnectAdminMailboxResponses = {
+    /**
+     * The new Mailbox
+     */
+    201: {
+        data: AdminMailboxConnected;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type ConnectAdminMailboxResponse = ConnectAdminMailboxResponses[keyof ConnectAdminMailboxResponses];
+
+export type CreateAdminMailboxData = {
+    body: AdminMailboxCreateBody;
+    path?: never;
+    query?: never;
+    url: '/admin/mailboxes/create';
+};
+
+export type CreateAdminMailboxErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - invalid or refused
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type CreateAdminMailboxError = CreateAdminMailboxErrors[keyof CreateAdminMailboxErrors];
+
+export type CreateAdminMailboxResponses = {
+    /**
+     * The new Mailbox
+     */
+    201: {
+        data: AdminMailboxCreated;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type CreateAdminMailboxResponse = CreateAdminMailboxResponses[keyof CreateAdminMailboxResponses];
+
+export type DisconnectAdminMailboxData = {
+    body: AdminMailboxDisconnectBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/admin/mailboxes/{id}/disconnect';
+};
+
+export type DisconnectAdminMailboxErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type DisconnectAdminMailboxError = DisconnectAdminMailboxErrors[keyof DisconnectAdminMailboxErrors];
+
+export type DisconnectAdminMailboxResponses = {
+    /**
+     * Disconnected
+     */
+    204: void;
+};
+
+export type DisconnectAdminMailboxResponse = DisconnectAdminMailboxResponses[keyof DisconnectAdminMailboxResponses];
+
+export type CloseAdminMailboxData = {
+    body: AdminMailboxCloseBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/admin/mailboxes/{id}/close';
+};
+
+export type CloseAdminMailboxErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity - invalid or refused
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type CloseAdminMailboxError = CloseAdminMailboxErrors[keyof CloseAdminMailboxErrors];
+
+export type CloseAdminMailboxResponses = {
+    /**
+     * Closed, or closing
+     */
+    200: {
+        data: AdminMailboxClosed;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type CloseAdminMailboxResponse = CloseAdminMailboxResponses[keyof CloseAdminMailboxResponses];
 
 export type ListAdminMatchedChannelsData = {
     body?: never;
@@ -64847,6 +66153,1089 @@ export type GetImageStudioRecentProjectsResponses = {
 
 export type GetImageStudioRecentProjectsResponse = GetImageStudioRecentProjectsResponses[keyof GetImageStudioRecentProjectsResponses];
 
+export type GetMailboxesAvailabilityData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/mailboxes/availability';
+};
+
+export type GetMailboxesAvailabilityErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetMailboxesAvailabilityError = GetMailboxesAvailabilityErrors[keyof GetMailboxesAvailabilityErrors];
+
+export type GetMailboxesAvailabilityResponses = {
+    /**
+     * Availability
+     */
+    200: {
+        data: MailboxAvailability;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetMailboxesAvailabilityResponse = GetMailboxesAvailabilityResponses[keyof GetMailboxesAvailabilityResponses];
+
+export type GetMailboxesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/mailboxes';
+};
+
+export type GetMailboxesErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetMailboxesError = GetMailboxesErrors[keyof GetMailboxesErrors];
+
+export type GetMailboxesResponses = {
+    /**
+     * Mailboxes
+     */
+    200: {
+        data: MailboxList;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetMailboxesResponse = GetMailboxesResponses[keyof GetMailboxesResponses];
+
+export type GetMailboxesByIdThreadsData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        cursor?: string;
+    };
+    url: '/mailboxes/{id}/threads';
+};
+
+export type GetMailboxesByIdThreadsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Too Many Requests
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Resend failed; try again shortly
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetMailboxesByIdThreadsError = GetMailboxesByIdThreadsErrors[keyof GetMailboxesByIdThreadsErrors];
+
+export type GetMailboxesByIdThreadsResponses = {
+    /**
+     * Threads
+     */
+    200: {
+        data: MailboxThreadPage;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetMailboxesByIdThreadsResponse = GetMailboxesByIdThreadsResponses[keyof GetMailboxesByIdThreadsResponses];
+
+export type GetMailboxesByIdThreadsByThreadIdData = {
+    body?: never;
+    path: {
+        id: string;
+        threadId: string;
+    };
+    query?: {
+        cursor?: string;
+    };
+    url: '/mailboxes/{id}/threads/{threadId}';
+};
+
+export type GetMailboxesByIdThreadsByThreadIdErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Too Many Requests
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Resend failed; try again shortly
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetMailboxesByIdThreadsByThreadIdError = GetMailboxesByIdThreadsByThreadIdErrors[keyof GetMailboxesByIdThreadsByThreadIdErrors];
+
+export type GetMailboxesByIdThreadsByThreadIdResponses = {
+    /**
+     * Thread
+     */
+    200: {
+        data: MailboxThread;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetMailboxesByIdThreadsByThreadIdResponse = GetMailboxesByIdThreadsByThreadIdResponses[keyof GetMailboxesByIdThreadsByThreadIdResponses];
+
+export type GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdHtmlData = {
+    body?: never;
+    path: {
+        id: string;
+        threadId: string;
+        emailId: string;
+    };
+    query?: never;
+    url: '/mailboxes/{id}/threads/{threadId}/emails/{emailId}/html';
+};
+
+export type GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdHtmlErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Too Many Requests
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Resend failed; try again shortly
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdHtmlError = GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdHtmlErrors[keyof GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdHtmlErrors];
+
+export type GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdHtmlResponses = {
+    /**
+     * Email HTML
+     */
+    200: {
+        data: MailboxEmailHtml;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdHtmlResponse = GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdHtmlResponses[keyof GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdHtmlResponses];
+
+export type GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdAttachmentsByAttachmentIdData = {
+    body?: never;
+    path: {
+        id: string;
+        threadId: string;
+        emailId: string;
+        attachmentId: string;
+    };
+    query?: never;
+    url: '/mailboxes/{id}/threads/{threadId}/emails/{emailId}/attachments/{attachmentId}';
+};
+
+export type GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdAttachmentsByAttachmentIdErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Too Many Requests
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Resend failed; try again shortly
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdAttachmentsByAttachmentIdError = GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdAttachmentsByAttachmentIdErrors[keyof GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdAttachmentsByAttachmentIdErrors];
+
+export type GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdAttachmentsByAttachmentIdResponses = {
+    /**
+     * Attachment bytes
+     */
+    200: Blob | File;
+};
+
+export type GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdAttachmentsByAttachmentIdResponse = GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdAttachmentsByAttachmentIdResponses[keyof GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdAttachmentsByAttachmentIdResponses];
+
+export type GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdReplyTargetData = {
+    body?: never;
+    path: {
+        id: string;
+        threadId: string;
+        emailId: string;
+    };
+    query?: never;
+    url: '/mailboxes/{id}/threads/{threadId}/emails/{emailId}/reply-target';
+};
+
+export type GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdReplyTargetErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Too Many Requests
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Resend failed; try again shortly
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdReplyTargetError = GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdReplyTargetErrors[keyof GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdReplyTargetErrors];
+
+export type GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdReplyTargetResponses = {
+    /**
+     * Reply target
+     */
+    200: {
+        data: MailboxReplyTarget;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdReplyTargetResponse = GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdReplyTargetResponses[keyof GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdReplyTargetResponses];
+
+export type PostMailboxesByIdThreadsByThreadIdReplyData = {
+    body: PostMailboxReply;
+    path: {
+        id: string;
+        threadId: string;
+    };
+    query?: never;
+    url: '/mailboxes/{id}/threads/{threadId}/reply';
+};
+
+export type PostMailboxesByIdThreadsByThreadIdReplyErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The recipients or the draft changed
+     */
+    409: MailboxReplyConflict;
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Too Many Requests
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not confirmed; repeat the same request
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostMailboxesByIdThreadsByThreadIdReplyError = PostMailboxesByIdThreadsByThreadIdReplyErrors[keyof PostMailboxesByIdThreadsByThreadIdReplyErrors];
+
+export type PostMailboxesByIdThreadsByThreadIdReplyResponses = {
+    /**
+     * Reply sent
+     */
+    201: {
+        data: MailboxReplySent;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostMailboxesByIdThreadsByThreadIdReplyResponse = PostMailboxesByIdThreadsByThreadIdReplyResponses[keyof PostMailboxesByIdThreadsByThreadIdReplyResponses];
+
+export type PostMailboxesByIdThreadsByThreadIdReadData = {
+    body: PostMailboxThreadRead;
+    path: {
+        id: string;
+        threadId: string;
+    };
+    query?: never;
+    url: '/mailboxes/{id}/threads/{threadId}/read';
+};
+
+export type PostMailboxesByIdThreadsByThreadIdReadErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostMailboxesByIdThreadsByThreadIdReadError = PostMailboxesByIdThreadsByThreadIdReadErrors[keyof PostMailboxesByIdThreadsByThreadIdReadErrors];
+
+export type PostMailboxesByIdThreadsByThreadIdReadResponses = {
+    /**
+     * Read
+     */
+    204: void;
+};
+
+export type PostMailboxesByIdThreadsByThreadIdReadResponse = PostMailboxesByIdThreadsByThreadIdReadResponses[keyof PostMailboxesByIdThreadsByThreadIdReadResponses];
+
+export type PatchMailboxesByIdData = {
+    body: PatchMailbox;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/mailboxes/{id}';
+};
+
+export type PatchMailboxesByIdErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PatchMailboxesByIdError = PatchMailboxesByIdErrors[keyof PatchMailboxesByIdErrors];
+
+export type PatchMailboxesByIdResponses = {
+    /**
+     * Saved
+     */
+    204: void;
+};
+
+export type PatchMailboxesByIdResponse = PatchMailboxesByIdResponses[keyof PatchMailboxesByIdResponses];
+
+export type GetMailboxesByIdMembersData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/mailboxes/{id}/members';
+};
+
+export type GetMailboxesByIdMembersErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetMailboxesByIdMembersError = GetMailboxesByIdMembersErrors[keyof GetMailboxesByIdMembersErrors];
+
+export type GetMailboxesByIdMembersResponses = {
+    /**
+     * Roster
+     */
+    200: {
+        data: Array<MailboxMember>;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetMailboxesByIdMembersResponse = GetMailboxesByIdMembersResponses[keyof GetMailboxesByIdMembersResponses];
+
+export type DeleteMailboxesByIdMembersByUserIdData = {
+    body?: never;
+    path: {
+        id: string;
+        userId: string;
+    };
+    query?: never;
+    url: '/mailboxes/{id}/members/{userId}';
+};
+
+export type DeleteMailboxesByIdMembersByUserIdErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type DeleteMailboxesByIdMembersByUserIdError = DeleteMailboxesByIdMembersByUserIdErrors[keyof DeleteMailboxesByIdMembersByUserIdErrors];
+
+export type DeleteMailboxesByIdMembersByUserIdResponses = {
+    /**
+     * Removed
+     */
+    204: void;
+};
+
+export type DeleteMailboxesByIdMembersByUserIdResponse = DeleteMailboxesByIdMembersByUserIdResponses[keyof DeleteMailboxesByIdMembersByUserIdResponses];
+
+export type PutMailboxesByIdMembersByUserIdData = {
+    body: PutMailboxMember;
+    path: {
+        id: string;
+        userId: string;
+    };
+    query?: never;
+    url: '/mailboxes/{id}/members/{userId}';
+};
+
+export type PutMailboxesByIdMembersByUserIdErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PutMailboxesByIdMembersByUserIdError = PutMailboxesByIdMembersByUserIdErrors[keyof PutMailboxesByIdMembersByUserIdErrors];
+
+export type PutMailboxesByIdMembersByUserIdResponses = {
+    /**
+     * Roster member
+     */
+    200: {
+        data: MailboxMember;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PutMailboxesByIdMembersByUserIdResponse = PutMailboxesByIdMembersByUserIdResponses[keyof PutMailboxesByIdMembersByUserIdResponses];
+
 export type GetNewsletterAvailabilityData = {
     body?: never;
     headers?: {
@@ -96490,7 +98879,7 @@ export type GetProjectSeoBriefSuggestionError = GetProjectSeoBriefSuggestionErro
 
 export type GetProjectSeoBriefSuggestionResponses = {
     /**
-     * A suggested page action, or null for manual selection
+     * Editable recommendations from the public page and its address
      */
     200: {
         data: SeoBriefSuggestion;
@@ -100044,7 +102433,7 @@ export type GetSeoAuditBriefSuggestionError = GetSeoAuditBriefSuggestionErrors[k
 
 export type GetSeoAuditBriefSuggestionResponses = {
     /**
-     * A suggested page action, or null for manual selection
+     * Editable recommendations from the public page and its address
      */
     200: {
         data: SeoBriefSuggestion;
@@ -110209,7 +112598,7 @@ export type RefreshCmoTrendsForProjectResponse = RefreshCmoTrendsForProjectRespo
 
 export type StartCmoPlanCheckoutForProjectData = {
     body?: {
-        adBudgetCents?: number;
+        adBudgetCents?: 0 | number;
         interval: 'month' | 'year';
         /**
          * The plan Polar's checkout opens on.
@@ -113365,6 +115754,97 @@ export type SetCmoSeoSuggestionStatusForProjectResponses = {
 
 export type SetCmoSeoSuggestionStatusForProjectResponse = SetCmoSeoSuggestionStatusForProjectResponses[keyof SetCmoSeoSuggestionStatusForProjectResponses];
 
+export type SetCmoSeoSuggestionTextForProjectData = {
+    body: CmoSeoSuggestionTextRequest;
+    path: {
+        projectId: string;
+        id: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/seo/suggestions/{id}/text';
+};
+
+export type SetCmoSeoSuggestionTextForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * No such suggestion
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The wording changed, or the change is not open
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type SetCmoSeoSuggestionTextForProjectError = SetCmoSeoSuggestionTextForProjectErrors[keyof SetCmoSeoSuggestionTextForProjectErrors];
+
+export type SetCmoSeoSuggestionTextForProjectResponses = {
+    /**
+     * The suggestion
+     */
+    200: {
+        data: CmoSeoSuggestion;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type SetCmoSeoSuggestionTextForProjectResponse = SetCmoSeoSuggestionTextForProjectResponses[keyof SetCmoSeoSuggestionTextForProjectResponses];
+
 export type MarkCmoLandingPageLiveForProjectData = {
     body: CmoLandingPageLiveRequest;
     path: {
@@ -113547,6 +116027,100 @@ export type SkipCmoSubscriptionForProjectResponses = {
 };
 
 export type SkipCmoSubscriptionForProjectResponse = SkipCmoSubscriptionForProjectResponses[keyof SkipCmoSubscriptionForProjectResponses];
+
+export type UploadCmoChatPictureForProjectData = {
+    body: CmoChatPictureUpload;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/chat-pictures';
+};
+
+export type UploadCmoChatPictureForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not a usable picture
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type UploadCmoChatPictureForProjectError = UploadCmoChatPictureForProjectErrors[keyof UploadCmoChatPictureForProjectErrors];
+
+export type UploadCmoChatPictureForProjectResponses = {
+    /**
+     * Picture kept
+     */
+    200: {
+        data: {
+            fileId: string;
+            name: string;
+            url: string;
+        };
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type UploadCmoChatPictureForProjectResponse = UploadCmoChatPictureForProjectResponses[keyof UploadCmoChatPictureForProjectResponses];
 
 export type ClearCmoPresenterForProjectData = {
     body?: never;
@@ -114568,6 +117142,202 @@ export type ApproveCmoDraftForProjectResponses = {
 };
 
 export type ApproveCmoDraftForProjectResponse = ApproveCmoDraftForProjectResponses[keyof ApproveCmoDraftForProjectResponses];
+
+export type SetCmoPostPostedForProjectData = {
+    body: CmoPostPosted;
+    path: {
+        projectId: string;
+        postId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/drafts/{postId}/posted';
+};
+
+export type SetCmoPostPostedForProjectErrors = {
+    /**
+     * The link is not on the post's network
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet, or no such post
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso sends this post, or it changed
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type SetCmoPostPostedForProjectError = SetCmoPostPostedForProjectErrors[keyof SetCmoPostPostedForProjectErrors];
+
+export type SetCmoPostPostedForProjectResponses = {
+    /**
+     * Post marked
+     */
+    200: {
+        data: CmoOverview;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type SetCmoPostPostedForProjectResponse = SetCmoPostPostedForProjectResponses[keyof SetCmoPostPostedForProjectResponses];
+
+export type SetCmoPostingModeForProjectData = {
+    body: CmoPostingModeChoice;
+    path: {
+        projectId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/posting-mode';
+};
+
+export type SetCmoPostingModeForProjectErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso is not hired yet
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type SetCmoPostingModeForProjectError = SetCmoPostingModeForProjectErrors[keyof SetCmoPostingModeForProjectErrors];
+
+export type SetCmoPostingModeForProjectResponses = {
+    /**
+     * Posting mode saved
+     */
+    200: {
+        data: CmoOverview;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type SetCmoPostingModeForProjectResponse = SetCmoPostingModeForProjectResponses[keyof SetCmoPostingModeForProjectResponses];
 
 export type ReadCmoTikTokCreatorForDraftData = {
     body?: never;

@@ -36,7 +36,7 @@ describe("cmo-v39", () => {
 
   it("keeps cmo-v39 intact and frozen with dailySignals enabled after cmo-v42 becomes the live hire default", () => {
     expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v42");
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v42");
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v45");
     expect(CMO_SOKO_BOT_VERSION_IDS).toContain("cmo-v39");
     expect(cmoV39.id).toBe("cmo-v39");
     expect(cmoV39.profile).toBe("cmo");

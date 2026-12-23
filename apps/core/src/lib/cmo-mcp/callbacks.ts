@@ -5,6 +5,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import {
+  CORE_API_ERROR_KINDS,
   isValidZernioCallback,
   SOCIAL_POST_MIN_SCHEDULE_LEAD_MS,
 } from "@sokosumi/utils";
@@ -12,6 +13,7 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 
+import { ComposioIdentityError } from "@/clients/composio.client";
 import { getEnv } from "@/config/env";
 import { SocialAccountChoiceRequiredError } from "@/helpers/social-account-choice";
 import { createNetworkScope } from "@/lib/db/network-scope";
@@ -1007,7 +1009,7 @@ function renderCallbackHtml(input: {
 
 function htmlResponse(
   html: string,
-  status: 200 | 400 | 409 | 500 = 200,
+  status: 200 | 400 | 409 | 500 | 503 = 200,
   options?: { media?: boolean },
 ) {
   return new Response(html, {
@@ -2103,6 +2105,22 @@ export function createCmoMcpCallbacksRouter(): Hono {
             message: "Pick the account Cuso should post to.",
             bodyHtml: formHtml,
           }),
+        );
+      }
+
+      if (
+        error instanceof ComposioIdentityError &&
+        error.kind === CORE_API_ERROR_KINDS.SOCIAL_YOUTUBE_QUOTA_EXCEEDED
+      ) {
+        return htmlResponse(
+          renderCallbackHtml({
+            title: "YouTube is busy",
+            badge: "CMO.xyz",
+            heading: "YouTube is busy right now",
+            message:
+              "YouTube is busy right now. Your sign-in was fine. Try again later.",
+          }),
+          503,
         );
       }
 

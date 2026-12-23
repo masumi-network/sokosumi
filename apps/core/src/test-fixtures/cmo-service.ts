@@ -89,6 +89,8 @@ type CusoFixture = {
   brandBrainUpdatedAt?: Date | null;
   brandBrainConfirmedAt?: Date | null;
   pendingAdBudget?: unknown;
+  productionPausedAt?: Date | null;
+  postsByHandSince?: Date | null;
 };
 
 /**
@@ -107,6 +109,8 @@ export function asCusoBot(cuso: unknown) {
       workspaceId: fixture.workspaceId ?? "ws-1",
       websiteUrl: fixture.websiteUrl ?? "https://acme.io",
       cmoPendingAdBudget: fixture.pendingAdBudget ?? null,
+      cmoProductionPausedAt: fixture.productionPausedAt ?? null,
+      cmoPostsByHandSince: fixture.postsByHandSince ?? null,
       workspace: { organizationId: "org-1" },
       brandBrain: fixture.brandBrain
         ? {

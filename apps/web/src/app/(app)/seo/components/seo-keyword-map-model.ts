@@ -154,6 +154,7 @@ function isFeaturedIdea(
   seasonalKeywords: ReadonlySet<string>,
   contentMoves?: ReadonlySet<string>,
 ) {
+  if (group.guidance) return false;
   return (
     seasonalKeywords.has(normalizeQuery(group.lead.keyword)) ||
     Boolean(contentMoves?.has(group.lead.id)) ||
@@ -258,7 +259,9 @@ export function seoMapLegendCounts(
   let otherShown = 0;
   for (const point of points) {
     if (point.checked) continue;
-    if (seasonalKeywords.has(normalizeQuery(point.group.lead.keyword))) {
+    if (point.group.guidance) {
+      otherShown += 1;
+    } else if (seasonalKeywords.has(normalizeQuery(point.group.lead.keyword))) {
       seasonal += 1;
     } else if (contentMoves?.has(point.group.lead.id)) {
       contentMove += 1;

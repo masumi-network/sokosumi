@@ -12,6 +12,7 @@ import type { NativeSeoMetrics } from "@/schemas/project-seo-native-metrics.sche
 import {
   derivedSearchOpportunity,
   type SearchDerived,
+  visibleSearchOpportunities,
 } from "./seo-derived-reads";
 
 export interface SearchEvidenceSource {
@@ -27,9 +28,15 @@ interface ShownOpportunity {
   ids: string[];
 }
 
-function opportunitiesFor(source: SearchEvidenceSource): ShownOpportunity[] {
+function opportunitiesFor(
+  source: SearchEvidenceSource,
+  byId: ReadonlyMap<string, SearchEvidenceSource>,
+): ShownOpportunity[] {
   if (source.derived)
-    return (source.derived.result?.opportunities ?? []).map((row) => ({
+    return visibleSearchOpportunities(
+      source.derived.result,
+      byId.get(source.derived.observationId)?.data.queries?.rows,
+    ).map((row) => ({
       item: derivedSearchOpportunity(row),
       ids: [row.id, ...row.aliasIds],
     }));
@@ -169,7 +176,9 @@ export function projectSearchEvidence(
   for (const link of links) {
     const source = byId.get(link.observationId);
     const match = source
-      ? opportunitiesFor(source).find((row) => row.ids.includes(link.actionId))
+      ? opportunitiesFor(source, byId).find((row) =>
+          row.ids.includes(link.actionId),
+        )
       : undefined;
     if (!source || !match || match.ids.some((id) => seen.has(id))) continue;
     const { item } = match;
@@ -211,7 +220,7 @@ export function projectSearchEvidence(
     (a, b) => b.createdAt.getTime() - a.createdAt.getTime(),
   ))
     if (!linkByAction.has(link.actionId)) linkByAction.set(link.actionId, link);
-  for (const { item, ids } of opportunitiesFor(current)) {
+  for (const { item, ids } of opportunitiesFor(current, byId)) {
     if (ids.some((id) => seen.has(id))) continue;
     const link = ids
       .map((id) => linkByAction.get(id))

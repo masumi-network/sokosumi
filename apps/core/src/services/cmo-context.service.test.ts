@@ -347,6 +347,29 @@ describe("buildCmoBeatPacket", () => {
     expect(packet.length).toBeLessThan(5_000);
   });
 
+  it("skips the daily run while the owner has paused the month", async () => {
+    const { buildCmoBeatPacket } = await import("./cmo-context.service");
+    cusoFind.mockResolvedValue({
+      userId: "user-1",
+      workspaceId: "ws-1",
+      projectId: "project-1",
+      businessName: "Acme",
+      websiteUrl: "https://acme.io",
+      goals: "More leads",
+      brandBrain: { summary: "Acme" },
+      updates: [],
+      productionPausedAt: new Date("2026-10-05T07:00:00Z"),
+    });
+    seedStrategy(strategy, { approvedAt: new Date("2026-10-01T09:00:00Z") });
+    expect(
+      await buildCmoBeatPacket(
+        "bot-1",
+        new Date("2026-10-06T07:00:00Z"),
+        "cmo-daily-run",
+      ),
+    ).toEqual({ packet: "", skip: true });
+  });
+
   it("includes Search recommendations in the paid weekly review only", async () => {
     const { buildCmoBeatPacket } = await import("./cmo-context.service");
     const billing = await import("./cmo-billing.service");

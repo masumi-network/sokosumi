@@ -1,6 +1,7 @@
 "use client";
 
 import type { CmoOverview } from "@sokosumi/core-client";
+import { META_ADS_OFFERED } from "@sokosumi/utils";
 import { Loader2 } from "lucide-react";
 import { useRef, useState, useTransition } from "react";
 import { AGENT_NAME } from "../../lib/agent";
@@ -12,7 +13,11 @@ import {
 import { dismissedChannelSet, manualChannelSet } from "../../lib/parked";
 import { type AdActions, ConnectAdsButton } from "../ads";
 import { ChannelIcon } from "../channel-icon";
-import { ChannelReview, type SetChannelMode } from "../channel-review";
+import {
+  ChannelReview,
+  type SetChannelMode,
+  type SetPostingMode,
+} from "../channel-review";
 import { ManagedGoogle } from "../managed-google";
 import type { ConnectMeasurement } from "../onboarding/plan-tabs";
 import { StatusText } from "../status";
@@ -36,6 +41,61 @@ export type DisconnectChannel = (
   socialConnectionId: string,
 ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
 
+/** Who posts while no account is connected: the owner by hand, or nobody yet. */
+function PostingModeCard({
+  overview,
+  setPostingMode,
+  onChange,
+}: {
+  overview: CmoOverview;
+  setPostingMode: SetPostingMode;
+  onChange: (overview: CmoOverview) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const self = overview.postingMode === "self";
+  return (
+    <section className="card" aria-labelledby="who-posts">
+      <div className="li">
+        <span className="grow">
+          <b id="who-posts">Who posts</b>
+          <br />
+          <span className="note">
+            {self
+              ? "You post by hand from Today. Connect an account below and Cuso posts for you."
+              : "Cuso posts once you connect an account below. Until then you can post them yourself."}
+          </span>
+        </span>
+        <button
+          type="button"
+          className="button button-secondary button-small"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            setError(null);
+            try {
+              const result = await setPostingMode(self ? "cuso" : "self");
+              if (result.overview) onChange(result.overview);
+              else setError(result.error ?? "Could not save. Try again.");
+            } catch {
+              setError("Could not save. Try again.");
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {self ? "Stop posting by hand" : "Post them myself"}
+        </button>
+      </div>
+      {error ? (
+        <p className="alert" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
 /** Networks where one sign-in reaches several accounts, so the pick can change. */
 const PICKED_ACCOUNT: ReadonlySet<Provider> = new Set(["linkedin", "facebook"]);
 
@@ -51,6 +111,7 @@ export function ChannelsPage({
   change,
   disconnect,
   setChannelMode,
+  setPostingMode,
   openSeo,
   openNewsletter,
   connectMeasurement,
@@ -72,6 +133,8 @@ export function ChannelsPage({
   disconnect?: DisconnectChannel;
   /** Updates how an unconnected social channel produces posts. */
   setChannelMode?: SetChannelMode;
+  /** Who posts while nothing is connected: Cuso waits, or the owner posts by hand. */
+  setPostingMode?: SetPostingMode;
   /** Opens the SEO tab, where search work and Search Console live. */
   openSeo: () => void;
   /** Opens the Newsletter tab, where list, sender and issues live. */
@@ -443,6 +506,13 @@ export function ChannelsPage({
           {notice}
         </p>
       ) : null}
+      {setPostingMode && connected.length === 0 ? (
+        <PostingModeCard
+          overview={overview}
+          setPostingMode={setPostingMode}
+          onChange={onChange}
+        />
+      ) : null}
       {accounts(true)}
       {accounts(false)}
       <p className="note">
@@ -450,28 +520,30 @@ export function ChannelsPage({
         Switching to auto-publish leaves waiting drafts for you to approve.
       </p>
       <ManagedGoogle overview={overview} managedGoogleAds={managedGoogleAds} />
-      <section className="card">
-        <h3>Meta ads</h3>
-        <p className="muted">
-          {AGENT_NAME} writes the ads. You launch each one and pay Meta
-          directly.
-        </p>
-        <div className="crow">
-          <ChannelIcon channel="meta_ads" size={20} />
-          <span className="grow">
-            <b>Facebook and Instagram</b>
-          </span>
-          {overview.adProviders.includes("meta_ads") ? (
-            <StatusText>Connected</StatusText>
-          ) : (
-            <ConnectAdsButton
-              provider="meta_ads"
-              from="app"
-              connectAds={connectAds}
-            />
-          )}
-        </div>
-      </section>
+      {META_ADS_OFFERED || overview.adProviders.includes("meta_ads") ? (
+        <section className="card">
+          <h3>Meta ads</h3>
+          <p className="muted">
+            {AGENT_NAME} writes the ads. You launch each one and pay Meta
+            directly.
+          </p>
+          <div className="crow">
+            <ChannelIcon channel="meta_ads" size={20} />
+            <span className="grow">
+              <b>Facebook and Instagram</b>
+            </span>
+            {overview.adProviders.includes("meta_ads") ? (
+              <StatusText>Connected</StatusText>
+            ) : (
+              <ConnectAdsButton
+                provider="meta_ads"
+                from="app"
+                connectAds={connectAds}
+              />
+            )}
+          </div>
+        </section>
+      ) : null}
       <section className="card">
         <h3>Newsletter</h3>
         <MailingList

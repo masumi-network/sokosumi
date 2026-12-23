@@ -457,12 +457,13 @@ export interface LaunchMusicFit {
 export function fitLaunchMusic(
   grid: BeatGrid | null,
   anchor: number,
+  bpm = LAUNCH_BPM,
 ): LaunchMusicFit | null {
   if (!grid || grid.confidence < MIN_BEAT_CONFIDENCE) return null;
-  const tempo = LAUNCH_BPM / grid.bpm;
+  const tempo = bpm / grid.bpm;
   if (Math.abs(tempo - 1) > MAX_TEMPO_CORRECTION) return null;
   const bars = grid.barConfidence >= MIN_BAR_CONFIDENCE;
-  const unit = bars ? LAUNCH_BAR_SECONDS : LAUNCH_BEAT_SECONDS;
+  const unit = (60 / bpm) * (bars ? 4 : 1);
   const first = (bars ? grid.firstDownbeat : grid.firstBeat) / tempo;
   const trim = (((first - anchor) % unit) + unit) % unit;
   return { tempo, trim, bars };

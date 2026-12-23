@@ -2851,6 +2851,11 @@ export const CLI_COMMAND_CATALOG = [
     usage: "POST_ID --input-json JSON",
     operation: "POST /admin/cmo-review/{postId}/regenerate",
   },
+  {
+    command: "cmo-review respace",
+    usage: "--input-json JSON",
+    operation: "POST /admin/cmo-review/respace",
+  },
 ] as const satisfies readonly CliCommandCatalogEntry[];
 
 type CliCommand = (typeof CLI_COMMAND_CATALOG)[number]["command"];

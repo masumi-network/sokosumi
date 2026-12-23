@@ -1,0 +1,417 @@
+import { z } from "@hono/zod-openapi";
+
+import { errorResponseWithExtensionsSchema } from "@/helpers/error";
+import { MAILBOX_ACCESS } from "@/lib/mailbox/config";
+
+export const mailboxAvailabilitySchema = z
+  .object({
+    enabled: z
+      .boolean()
+      .describe(
+        "The caller reads or manages a Mailbox in the active Workspace.",
+      ),
+    canManage: z
+      .boolean()
+      .describe(
+        "The caller is an owner or admin there; managing never grants reading.",
+      ),
+  })
+  .openapi("MailboxAvailability");
+
+export const mailboxSchema = z
+  .object({
+    id: z.uuid(),
+    address: z.string(),
+    displayName: z.string(),
+    access: z
+      .enum(MAILBOX_ACCESS)
+      .nullable()
+      .describe(
+        "The caller's level; null for a manager not on the roster, who cannot read it.",
+      ),
+    sharedWithEveryone: z
+      .boolean()
+      .describe(
+        "Every organization member with a verified email reads and replies, on the roster or not.",
+      ),
+    unreadThreadCount: z
+      .number()
+      .int()
+      .nullable()
+      .describe(
+        "Threads with incoming mail the caller has not read since they got access, automatic mail aside; counting stops at 100; null when they cannot read the Mailbox.",
+      ),
+  })
+  .openapi("Mailbox");
+
+export const mailboxListSchema = z
+  .object({
+    mailboxes: z.array(mailboxSchema),
+    cap: z
+      .number()
+      .int()
+      .optional()
+      .describe("Managers only: Mailboxes the Workspace may have."),
+    count: z
+      .number()
+      .int()
+      .optional()
+      .describe(
+        "Managers only: Mailboxes the Workspace has, closing ones included.",
+      ),
+  })
+  .openapi("MailboxList");
+
+export const mailboxThreadSummarySchema = z
+  .object({
+    id: z.string(),
+    subject: z.string(),
+    from: z.string(),
+    receivedAt: z.string(),
+    emailCount: z.number().int(),
+    caution: z
+      .boolean()
+      .describe(
+        "Some recorded inbound email of the thread failed its sender check (mismatch or unverified). No response says a sender is verified.",
+      ),
+    unread: z
+      .boolean()
+      .describe("The thread has incoming mail the caller has not read."),
+  })
+  .openapi("MailboxThreadSummary");
+
+export const mailboxThreadPageSchema = z
+  .object({
+    threads: z.array(mailboxThreadSummarySchema),
+    nextCursor: z.string().nullable(),
+  })
+  .openapi("MailboxThreadPage");
+
+export const mailboxThreadEmailSchema = z
+  .object({
+    id: z.string(),
+    direction: z.enum(["inbound", "outbound"]),
+    from: z.string(),
+    replyTo: z.array(z.string()),
+    to: z.array(z.string()),
+    cc: z.array(z.string()),
+    subject: z.string(),
+    text: z.string(),
+    receivedAt: z.string(),
+    guard: z.string().nullable(),
+    sentByName: z
+      .string()
+      .nullable()
+      .describe(
+        "Who sent this reply from the app; null for any other email, or once that person's account is deleted.",
+      ),
+    hasHtml: z
+      .boolean()
+      .describe("The email has a formatted version, read on its own."),
+    attachments: z
+      .array(
+        z.object({
+          id: z.string(),
+          filename: z.string().describe("The name it is saved under."),
+          size: z.number().int().nullable(),
+          contentType: z.string(),
+        }),
+      )
+      .describe("Files that can be downloaded, inline images included."),
+    attachmentsLeftOut: z
+      .array(z.string())
+      .describe("Names of the files that cannot be downloaded."),
+    truncated: z
+      .boolean()
+      .describe("Some field of the email was too long and is cut."),
+  })
+  .openapi("MailboxThreadEmail");
+
+export const mailboxEmailHtmlSchema = z
+  .object({
+    html: z
+      .string()
+      .describe(
+        "As the sender wrote it. Untrusted: clean it and render it only in a sandboxed frame.",
+      ),
+    truncated: z.boolean().describe("The HTML was too long and is cut."),
+  })
+  .openapi("MailboxEmailHtml");
+
+export const mailboxThreadSchema = z
+  .object({
+    emails: z.array(mailboxThreadEmailSchema),
+    unlisted: z
+      .array(
+        z.object({
+          id: z.string(),
+          sentByName: z.string(),
+          sentAt: z.string(),
+          confirmed: z
+            .boolean()
+            .describe("False: the reply may or may not be out."),
+        }),
+      )
+      .describe(
+        "Replies sent from the app that the thread does not list yet; on the last page only.",
+      ),
+    nextCursor: z
+      .string()
+      .nullable()
+      .describe("Reads the newer emails after this page; null on the last."),
+    unreadThrough: z.iso
+      .datetime()
+      .nullable()
+      .describe(
+        "The caller's newest unread email of the thread, to post to the read route once it is shown; null when nothing is unread.",
+      ),
+  })
+  .openapi("MailboxThread");
+
+export const mailboxIdParamsSchema = z.object({
+  id: z.uuid().openapi({ param: { name: "id", in: "path" } }),
+});
+
+export const mailboxMemberSchema = z
+  .object({
+    userId: z.string(),
+    name: z.string(),
+    email: z.string(),
+    image: z.string().nullable(),
+    access: z.enum(MAILBOX_ACCESS),
+  })
+  .openapi("MailboxMember");
+
+export const mailboxMembersSchema = z.array(mailboxMemberSchema);
+
+export const putMailboxMemberSchema = z
+  .strictObject({ access: z.enum(MAILBOX_ACCESS) })
+  .openapi("PutMailboxMember");
+
+export const patchMailboxSchema = z
+  .strictObject({ sharedWithEveryone: z.boolean() })
+  .openapi("PatchMailbox");
+
+export const mailboxMemberParamsSchema = mailboxIdParamsSchema.extend({
+  userId: z
+    .string()
+    .min(1)
+    .max(200)
+    .openapi({ param: { name: "userId", in: "path" } }),
+});
+
+/** Resend's SDK puts it into the request path unencoded: one plain segment. */
+const resendIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,200}$/);
+
+export const mailboxThreadParamsSchema = mailboxIdParamsSchema.extend({
+  threadId: resendIdSchema.openapi({
+    param: { name: "threadId", in: "path" },
+  }),
+});
+
+export const postMailboxThreadReadSchema = z
+  .strictObject({
+    through: z.iso
+      .datetime()
+      .describe("The unreadThrough of the thread as it was shown."),
+  })
+  .openapi("PostMailboxThreadRead");
+
+export const mailboxThreadEmailParamsSchema = mailboxThreadParamsSchema.extend({
+  emailId: resendIdSchema.openapi({ param: { name: "emailId", in: "path" } }),
+});
+
+export const mailboxAttachmentParamsSchema =
+  mailboxThreadEmailParamsSchema.extend({
+    attachmentId: resendIdSchema.openapi({
+      param: { name: "attachmentId", in: "path" },
+    }),
+  });
+
+export const mailboxReplyTargetSchema = z
+  .object({
+    recipients: z
+      .array(z.string())
+      .describe(
+        "Every address a reply to this email reaches. Empty: it takes no reply.",
+      ),
+    from: z
+      .string()
+      .nullable()
+      .describe(
+        "The From address, to warn when the reply goes to another one. It is not verified.",
+      ),
+  })
+  .openapi("MailboxReplyTarget");
+
+export const postMailboxReplySchema = z
+  .strictObject({
+    inReplyToEmailId: resendIdSchema,
+    expectedRecipients: z
+      .array(z.string().min(1).max(320))
+      .min(1)
+      .max(10)
+      .describe("The recipients the sender saw, from the reply target."),
+    text: z.string().trim().min(1).max(50_000),
+    draftId: z
+      .uuid()
+      .describe("One per draft: repeating the request sends it once."),
+    unresolvedReplyId: z
+      .uuid()
+      .optional()
+      .describe(
+        "From a mailbox_reply_unresolved conflict: the person checked the thread and sends this reply anyway.",
+      ),
+  })
+  .openapi("PostMailboxReply");
+
+export const mailboxReplySentSchema = z
+  .object({ emailId: z.string() })
+  .openapi("MailboxReplySent");
+
+export const mailboxReplyConflictSchema = errorResponseWithExtensionsSchema(
+  {
+    recipients: z
+      .array(z.string())
+      .optional()
+      .describe(
+        "With kind mailbox_recipients_changed: who the reply would reach now.",
+      ),
+    unresolvedReplyId: z
+      .string()
+      .optional()
+      .describe(
+        "With kind mailbox_reply_unresolved: the earlier reply that may be out.",
+      ),
+  },
+  "MailboxReplyConflict",
+);
+
+export const mailboxCursorQuerySchema = z.object({
+  cursor: z.string().min(1).max(200).optional(),
+});
+
+const operatorReasonSchema = z.string().trim().min(1).max(500);
+
+export const adminMailboxInboxListSchema = z
+  .array(z.object({ id: z.string(), address: z.string(), name: z.string() }))
+  .openapi("AdminMailboxInboxList");
+
+export const adminMailboxCheckBodySchema = z
+  .object({
+    // Resend's SDK puts it into the request path unencoded: one plain segment.
+    inboxId: z.string().regex(/^[A-Za-z0-9_-]{1,200}$/),
+    organizationId: z.string().min(1),
+    memberUserId: z.string().min(1),
+    memberAccess: z.enum(MAILBOX_ACCESS),
+    reason: operatorReasonSchema.describe("Why the inbox is connected."),
+    allowReserved: operatorReasonSchema
+      .optional()
+      .describe("Why a reserved address may be used, if it is one."),
+    historyAuthorized: operatorReasonSchema
+      .optional()
+      .describe("Why this team may see the inbox's earlier mail, if any."),
+  })
+  .openapi("AdminMailboxCheckBody");
+
+export const adminMailboxConnectBodySchema = adminMailboxCheckBodySchema
+  .extend({
+    confirmation: z
+      .string()
+      .min(1)
+      .describe("From the check of the same fields, at most ten minutes ago."),
+  })
+  .openapi("AdminMailboxConnectBody");
+
+export const adminMailboxCheckSchema = z
+  .object({
+    address: z.string(),
+    displayName: z.string(),
+    organizationName: z.string(),
+    organizationSlug: z.string(),
+    memberName: z.string(),
+    memberEmail: z.string(),
+    hasHistory: z
+      .boolean()
+      .describe("The inbox already holds mail, which the Mailbox will show."),
+    isReserved: z.boolean(),
+    confirmation: z
+      .string()
+      .describe("Connects exactly what this check found."),
+  })
+  .openapi("AdminMailboxCheck");
+
+export const adminMailboxConnectedSchema = z
+  .object({ id: z.uuid() })
+  .openapi("AdminMailboxConnected");
+
+export const adminMailboxCreateBodySchema = z
+  .strictObject({
+    localPart: z
+      .string()
+      .trim()
+      .max(64)
+      // Before lower-casing, which turns the Kelvin sign into a plain k.
+      .regex(/^[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*$/)
+      .toLowerCase()
+      .describe("The address before the @; Core adds MAILBOX_DOMAIN."),
+    displayName: z
+      .string()
+      .trim()
+      .min(1)
+      .max(64)
+      // Resend's rules for a sender name, and no address in it.
+      .regex(/^[^\p{C}:<>@]+$/u)
+      .describe("The sender name of replies."),
+    organizationId: z.string().min(1),
+    memberUserId: z.string().min(1),
+    memberAccess: z.enum(MAILBOX_ACCESS),
+    reason: operatorReasonSchema.describe("Why the Mailbox is created."),
+    allowReserved: operatorReasonSchema
+      .optional()
+      .describe("Why a reserved address may be used, if it is one."),
+  })
+  .openapi("AdminMailboxCreateBody");
+
+export const adminMailboxCreatedSchema = z
+  .object({ id: z.uuid(), address: z.string() })
+  .openapi("AdminMailboxCreated");
+
+export const adminMailboxListSchema = z
+  .array(
+    z.object({
+      id: z.uuid(),
+      address: z.string(),
+      displayName: z.string(),
+      organizationName: z
+        .string()
+        .nullable()
+        .describe("Null once the Organization is deleted."),
+      closing: z
+        .boolean()
+        .describe(
+          "Its closing did not finish: nobody reads it, and it can only be closed again.",
+        ),
+    }),
+  )
+  .openapi("AdminMailboxList");
+
+export const adminMailboxDisconnectBodySchema = z
+  .strictObject({
+    reason: operatorReasonSchema.describe("Why the Mailbox is disconnected."),
+  })
+  .openapi("AdminMailboxDisconnectBody");
+
+export const adminMailboxCloseBodySchema = z
+  .strictObject({
+    reason: operatorReasonSchema.describe("Why the Mailbox is closed."),
+  })
+  .openapi("AdminMailboxCloseBody");
+
+export const adminMailboxClosedSchema = z
+  .object({
+    closed: z
+      .boolean()
+      .describe("False: the deletion did not finish; close it again."),
+  })
+  .openapi("AdminMailboxClosed");

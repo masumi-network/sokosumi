@@ -140,6 +140,10 @@ export const adminSeoBillingRow = z.object({
   chargedCredits: z.number().nonnegative().nullable(),
   cost: seoFullAuditCostSchema.nullable(),
   hasTimeline: z.boolean().optional(),
+  reportFormats: z
+    .array(z.enum(["pdf", "markdown", "json"]))
+    .max(3)
+    .optional(),
   experiment: seoExperimentSchema.optional(),
   costDetail: z.union([seoFullAuditCostDetailSchema, z.null()]).optional(),
   recovery: z.union([seoFullAuditRecoverySchema, z.null()]).optional(),

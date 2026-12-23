@@ -346,7 +346,7 @@ describe("CMO routes naming a Cuso by his Project", () => {
     ["POST", "/channels/linkedin/mode", { mode: "review" }],
     ["POST", "/channels/x/mode", { mode: "auto" }],
     ["POST", "/channels/instagram/mode", { mode: "review-week" }],
-    ["POST", "/strategy/ads", { monthly: 100, currency: "EUR" }],
+    ["POST", "/strategy/ads", { monthly: 100, currency: "usd" }],
     ["POST", "/strategy/answers/apply", undefined],
     ["POST", "/calendar/article/pause", undefined],
     ["POST", retryPath, { revision: 0 }],
@@ -400,4 +400,20 @@ describe("CMO routes naming a Cuso by his Project", () => {
       expect(await response.text()).toBe("Project not found");
     },
   );
+
+  // A CMO page loaded before the split still sends the Meta currency: saying
+  // no beats storing the same number as US dollars.
+  it("refuses a managed ad budget in another currency", async () => {
+    const response = await createApp().request(
+      `/projects/${STRANGER}/strategy/ads`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ monthly: 100, currency: "EUR" }),
+      },
+    );
+    expect(response.status).toBeGreaterThanOrEqual(400);
+    expect(response.status).not.toBe(404);
+    expect(await response.text()).toContain("US dollars");
+  });
 });

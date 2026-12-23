@@ -111,6 +111,8 @@ export function ManagedFunding({
   );
 }
 
+const minBudgetCents = 500;
+
 export function AdRenewal({
   renewal,
   pending,
@@ -124,7 +126,7 @@ export function AdRenewal({
   const terms = useId();
   const invalid =
     !Number.isInteger(amount / 100) ||
-    amount < 0 ||
+    (amount !== 0 && amount < minBudgetCents) ||
     amount > renewal.maxAdBudgetCents;
   const changed = !invalid && amount !== renewal.nextCents;
   const date = new Date(renewal.renewsAt).toLocaleDateString("en", {
@@ -136,16 +138,26 @@ export function AdRenewal({
     <form
       className="paid-panel ad-renewal"
       aria-label="Monthly marketing budget"
-      action={() => onChange(amount)}
+      action={() => (changed && !pending ? onChange(amount) : undefined)}
     >
       <h3>Monthly marketing budget</h3>
       <p>
-        {renewal.currentCents
-          ? `Your budget this period is ${wholeUsd(renewal.currentCents)}. `
-          : "This add-on is optional. "}
+        {renewal.currentCents === 0
+          ? "This add-on is optional. "
+          : renewal.currentCents !== renewal.nextCents
+            ? `Your budget this period is ${wholeUsd(renewal.currentCents)}. `
+            : null}
         {renewal.nextCents
-          ? `On ${date}, we refill your balance up to ${wholeUsd(renewal.nextCents)}.`
+          ? `Your next budget is ${wholeUsd(renewal.nextCents)} on ${date}.`
           : `Your next payment on ${date} covers the plan only.`}
+      </p>
+      <p className="note">
+        Choose {wholeUsd(minBudgetCents)} to{" "}
+        {wholeUsd(renewal.maxAdBudgetCents)} in whole dollars, or enter{" "}
+        {wholeUsd(0)} to turn off refills.{" "}
+        {renewal.roundsUpToDollar
+          ? "We round each refill up to the nearest dollar. Extra cents carry over without raising your spending limit."
+          : "We charge only the amount needed to reach your budget."}
       </p>
       <div className="ads-actions ads-field-row">
         <label className="ads-form-field">
@@ -179,8 +191,8 @@ export function AdRenewal({
       <div id={terms} className="paid-panel">
         {invalid ? (
           <p className="field-error" role="alert">
-            Enter a whole dollar amount from $0 to{" "}
-            {wholeUsd(renewal.maxAdBudgetCents)}.
+            Enter {wholeUsd(0)} or a whole dollar amount from{" "}
+            {wholeUsd(minBudgetCents)} to {wholeUsd(renewal.maxAdBudgetCents)}.
           </p>
         ) : changed ? (
           <>
@@ -192,10 +204,8 @@ export function AdRenewal({
             />
             <p className={amount ? "ad-terms" : "note"}>
               {amount
-                ? `${changed ? "The new budget starts at renewal. " : ""}You pay only the difference between your balance and the limit. If your balance covers the limit, you pay for the plan alone.`
-                : changed
-                  ? "Removing the add-on keeps your plan and current spending limit in place."
-                  : "You can keep your plan without a marketing budget."}{" "}
+                ? "The new budget starts at renewal. If your balance covers it, you pay for the plan alone."
+                : "Removing the add-on keeps your plan and current spending limit in place."}{" "}
               Your unused balance carries forward.
             </p>
           </>

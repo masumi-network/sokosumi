@@ -35,6 +35,7 @@ import {
   deleteSocialAccountAvatarIfOwned,
   snapshotSocialAccountAvatar,
 } from "@/lib/social-account-avatar";
+import { endCmoPostsByHand } from "./cmo-posting-mode.service";
 import { connectZernioLinkedInAccount } from "./zernio-linkedin-connection.service";
 import {
   createZernioIntent,
@@ -55,8 +56,6 @@ export const RECONNECT_SENSITIVE_POST_STATUSES: readonly SocialPostStatus[] = [
   "FAILED",
   "MISSED",
 ];
-
-export type { ProjectSocialConnectionSummary };
 
 export type InitiateProjectSocialConnectionInput = {
   projectId: string;
@@ -820,6 +819,7 @@ export async function finalizeProjectSocialConnection(
       });
 
       await releasePostsAwaitingReconnect(tx, connection.id, now);
+      await endCmoPostsByHand(tx, input.projectId, now);
 
       await tx.projectSocialConnectionAudit.create({
         data: {

@@ -641,6 +641,7 @@ import {
 } from "@sokosumi/core-client";
 import { createAdminAgentsClient } from "./core.admin-agents";
 import { createCmoVideoFormatsAdminClient } from "./core.cmo-video-formats";
+import { createMailboxesClient } from "./core.mailboxes";
 import { createOmiClient } from "./core.omi";
 import {
   CoreApiRequestError,
@@ -3002,13 +3003,13 @@ export function createCoreClient(getClient: GetCoreClient) {
     );
   }
 
-  async function searchAdminUsers(query: string) {
+  async function searchAdminUsers(query: string, organizationId?: string) {
     return executeCoreOperation(
       getClient,
       (client) =>
         coreSearchAdminUsers({
           client,
-          query: { query },
+          query: { query, organizationId },
           cache: "no-store",
         }),
       "Failed to search users",
@@ -7844,6 +7845,7 @@ export function createCoreClient(getClient: GetCoreClient) {
     updateOrganizationSubscriptionSeats,
     ...createAdminAgentsClient(getClient),
     ...createCmoVideoFormatsAdminClient(getClient),
+    ...createMailboxesClient(getClient),
     ...createOmiClient(getClient),
     ...createSokoBotAvatarClient(getClient),
     ...createSokoBotClient(getClient),

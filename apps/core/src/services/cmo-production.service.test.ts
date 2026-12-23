@@ -116,14 +116,26 @@ vi.mock("@/lib/db/prisma", () => ({
       findUnique: botFindUnique,
     },
     polarSubscription: { findFirst: subscriptionFindFirst },
+    project: {
+      findUnique: async () => ({
+        cmoProductionPausedAt: productionLock.pausedAt,
+      }),
+      updateMany: projectUpdateMany,
+    },
     $transaction: async (work: (tx: unknown) => Promise<unknown>) =>
       work({
         $queryRaw: async () => [{ locked: productionLock.free }],
+        project: { count: async () => (productionLock.paused ? 1 : 0) },
         sokoBotTurn: { count: turnCount },
       }),
   },
 }));
-const productionLock = vi.hoisted(() => ({ free: true }));
+const productionLock = vi.hoisted(() => ({
+  free: true,
+  paused: false,
+  pausedAt: null as Date | null,
+}));
+const projectUpdateMany = vi.hoisted(() => vi.fn(async () => ({ count: 1 })));
 
 const lastCmoAdminRestartAt = vi.hoisted(() =>
   vi.fn(async () => null as Date | null),
@@ -1083,6 +1095,7 @@ beforeEach(() => {
   markers.clear();
   pgClock.now = null;
   productionLock.free = true;
+  productionLock.pausedAt = null;
 });
 
 function stubProduction() {
@@ -2039,7 +2052,8 @@ describe("advanceCmoProduction", () => {
       harnessChain: { startedAtMs: 1_500 },
     });
 
-    // While pass 2 is in flight, a chained kick followed by a fresh kick clears harnessChain.
+    // While pass 2 is in flight, a fresh kick after a chained one starts the clock again.
+    const freshAt = Date.now();
     await kickCmoProduction("bot-1", {
       harnessChain: { startedAtMs: 1_500 },
     });
@@ -2047,10 +2061,9 @@ describe("advanceCmoProduction", () => {
 
     gates.shift()?.();
     await vi.waitFor(() => expect(advanceMedia).toHaveBeenCalledTimes(3));
-    expect(advanceMedia.mock.calls[2]?.[0]).not.toHaveProperty(
-      "harnessChain",
-      expect.anything(),
-    );
+    expect(
+      advanceMedia.mock.calls[2]?.[0].harnessChain.startedAtMs,
+    ).toBeGreaterThanOrEqual(freshAt);
 
     gates.shift()?.();
     await Promise.all(vi.mocked(waitUntil).mock.calls.map(([work]) => work));
@@ -2283,6 +2296,48 @@ describe("advanceCmoProduction", () => {
     const status = await advanceCmoProduction(cuso(posts, runs), NOW);
     expect(status.state).toBe("running");
     expect(startTurn.mock.calls[0]?.[0].clientTurnId).toBe(`${RUN}:5:3w3`);
+  });
+
+  it("makes nothing while the owner has paused the month, and reads paused", async () => {
+    botFindUnique.mockResolvedValue({ versionId: "cmo-v44" });
+    productionLock.pausedAt = NOW;
+    const status = await advanceCmoProduction(
+      cuso([post({ id: "a" }), post({ id: "b" })]),
+      NOW,
+    );
+    expect(status).toMatchObject({ state: "paused", ready: 0, total: 2 });
+    expect(startTurn).not.toHaveBeenCalled();
+    expect(advanceMedia).not.toHaveBeenCalled();
+    expect(advanceCmoMonthReview).not.toHaveBeenCalled();
+  });
+
+  it("reads the pause fresh, not from the copy the sync loaded", async () => {
+    botFindUnique.mockResolvedValue({ versionId: "cmo-v44" });
+    productionLock.pausedAt = NOW;
+    const loaded = { ...(cuso([post({})]) as {}), productionPausedAt: null };
+    const status = await advanceCmoProduction(loaded as never, NOW);
+    expect(status.state).toBe("paused");
+    expect(startTurn).not.toHaveBeenCalled();
+    expect(advanceMedia).not.toHaveBeenCalled();
+  });
+
+  it("lifts the pause of a Cuso moved to a version that cannot resume", async () => {
+    botFindUnique.mockResolvedValue({ versionId: "cmo-v43" });
+    productionLock.pausedAt = NOW;
+    const status = await advanceCmoProduction(cuso([post({})]), NOW);
+    expect(projectUpdateMany).toHaveBeenCalledWith({
+      where: { id: "project-1", cmoProductionPausedAt: NOW },
+      data: { cmoProductionPausedAt: null },
+    });
+    expect(status.state).not.toBe("paused");
+  });
+
+  it("starts no run when the pause lands while the start waits for its lock", async () => {
+    productionLock.paused = true;
+    const status = await advanceCmoProduction(cuso([post({})]), NOW);
+    productionLock.paused = false;
+    expect(startTurn).not.toHaveBeenCalled();
+    expect(status.state).not.toBe("running");
   });
 
   it("starts an attempt once when a run's end and the sync race", async () => {
@@ -3023,6 +3078,31 @@ describe("syncCmoProduction", () => {
         angle: expect.any(String),
       }),
     );
+  });
+
+  it("starts no commercial when the owner paused after the sync loaded its Cusos", async () => {
+    listCusos.mockResolvedValue([
+      {
+        sokoBotId: "bot-1",
+        projectId: "project-1",
+        workspaceId: "ws-1",
+        websiteUrl: "https://acme.io",
+        businessName: "acme.io",
+      },
+    ]);
+    cmoRunnerUserId.mockResolvedValue("owner-1");
+    scheduleUpdateMany.mockResolvedValue({ count: 0 });
+    nextCommercial.mockResolvedValue({
+      idempotencyKey: "cmo-commercial:2026-11-16:2",
+      week: "2026-11-16",
+      index: 1,
+    });
+    botFindUnique.mockResolvedValue({ versionId: "cmo-v44" });
+    productionLock.pausedAt = new Date("2026-11-18T20:59:00Z");
+    await syncCmoProduction(() => true, new Date("2026-11-18T21:00:00Z"));
+    await Promise.all(vi.mocked(waitUntil).mock.calls.map(([work]) => work));
+    expect(createCommercial).not.toHaveBeenCalled();
+    expect(startTurn).not.toHaveBeenCalled();
   });
 
   it("advances every Cuso's month before any other step, on the invocation's clock", async () => {

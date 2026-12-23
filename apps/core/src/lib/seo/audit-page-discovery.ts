@@ -29,8 +29,8 @@ import {
   withinSearchConsoleRetention,
 } from "./native-statistics";
 import {
+  rankedSearchRows,
   SEO_OPPORTUNITY_RULES,
-  searchOpportunityForRow,
 } from "./search-opportunities";
 
 type Window = SeoPageDiscovery["recent"];
@@ -424,25 +424,16 @@ async function checkDiscoveredQueries(
         (a, b) =>
           b.impressions - a.impressions || a.query.localeCompare(b.query),
       );
-      let evidence = rows[0] ?? null;
-      let suggestion: string | null = null;
-      let expectedEffect: string | undefined;
-      for (const row of rows) {
-        // The low click-rate screen runs at audit start, so it stays in Core after
-        // seo-bot took the sync opportunities (masumi-network/seo-bot#679). With the
-        // dispatch on, seo-bot picks the evidence query (masumi-network/seo-bot#681).
-        const opportunity = searchOpportunityForRow(row, { ...scope, rows });
-        if (!page.recent.impressions || !opportunity) continue;
-        evidence = row;
-        suggestion = opportunity.title;
-        expectedEffect = opportunity.expectedEffect;
-        break;
-      }
+      // When the worker is disabled, use the same intent order as the workspace.
+      // Keep the most visible query as evidence if none supports a recommendation.
+      const pick = page.recent.impressions
+        ? rankedSearchRows({ ...scope, rows })[0]
+        : undefined;
       pages.push({
         ...page,
-        query: evidence,
-        suggestion,
-        expectedEffect,
+        query: pick?.row ?? rows[0] ?? null,
+        suggestion: pick?.item.title ?? null,
+        expectedEffect: pick?.item.expectedEffect,
         queryUnavailable: undefined,
       });
     } catch {

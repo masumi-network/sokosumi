@@ -14,6 +14,8 @@ import {
   SokoBotRefusedUnsentError,
   SokoBotRuntimeValidationError,
 } from "../soko-bot-runtime.service";
+import { executeCmoBrandPicturesTool } from "./cmo-brand-pictures";
+import { executeCmoProductionPauseTool } from "./cmo-production-pause";
 import { executeCmoRead } from "./cmo-reads";
 import { executeCmoSeoTool } from "./cmo-seo";
 import { executeCmoTrendTool } from "./cmo-trends";
@@ -227,6 +229,10 @@ async function runTool(
     case "read_trend_post":
     case "manage_trend_watchlist":
       return executeCmoTrendTool(input, authorized);
+    case "manage_brand_pictures":
+      return executeCmoBrandPicturesTool(input, authorized);
+    case "pause_production":
+      return executeCmoProductionPauseTool(input, authorized);
     case "read_seo":
     case "research_keywords":
     case "research_competitor_keywords":

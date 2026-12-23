@@ -325,7 +325,7 @@ test("/features page has valid metadata, ARIA wiring, guarded CSS scroll animati
     /Trend Radar/,
     /Marketing Council/,
     /Google Search Ads/,
-    /Meta Ads/,
+    /Meta Ad Library/,
     /Email Newsletter/,
     /Email Cuso/,
     /https:\/\/mcp\.cmo\.xyz/,

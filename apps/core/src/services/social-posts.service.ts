@@ -45,11 +45,13 @@ import {
   cmoPostMediaProgress,
   cmoSlideLimitProblem,
   commercialJobIdOf,
+  heldHumanReview,
   placeholderText,
   planningMetaOf,
   postWritten,
   requireCompatibleCmoPostProvider,
   requireCompleteCmoPostMedia,
+  requireNotHeldForReview,
   spokenChanged,
 } from "@/helpers/cmo-post-plan";
 import { requireWorkspaceDriveFileUrl } from "@/helpers/drive-file-ref";
@@ -2678,6 +2680,7 @@ export async function scheduleSocialPost(
     throw conflict("This post can no longer be scheduled");
   }
   requireRevision(post, input.revision);
+  requireNotHeldForReview(post);
   const pinnedStrategyId = await requireExpectedStrategy(tx, post, input);
   requireFutureScheduledAt(input.scheduledAt, project);
   if (post.publishingThreadPartPosition != null) {
@@ -2827,6 +2830,41 @@ export async function scheduleSocialPost(
     ),
     movedQuotes,
   };
+}
+
+/**
+ * Moves a waiting or scheduled post to another time and changes nothing
+ * else: its status, approval, scheduler and words stay, so an approved post
+ * is not sent back for review the way scheduling it again would. Posts that
+ * quote it move with it. Runs inside the caller's transaction.
+ */
+export async function moveSocialPostTime(
+  input: GetSocialPostInput & { revision: number; scheduledAt: Date },
+  tx: Prisma.TransactionClient,
+): Promise<SocialPostSummary> {
+  const project = await requireLockedOpenProject(tx, input, {
+    closedMessage: PROJECT_CLOSED_MESSAGE,
+  });
+  const post = await requireScopedPost(input, tx);
+  if (post.status !== "SCHEDULED" && post.status !== "NEEDS_APPROVAL")
+    throw conflict("Only a scheduled or waiting post can be moved");
+  if (hasStartedThread(post) || post.publishingThreadPartPosition != null)
+    throw conflict("A thread cannot be moved after publishing has started");
+  requireRevision(post, input.revision);
+  requireFutureScheduledAt(input.scheduledAt, project);
+  await moveSocialPostQuotes(
+    post,
+    { provider: post.provider, scheduledAt: input.scheduledAt },
+    tx,
+  );
+  return mapSocialPost(
+    await writeWithRevision(
+      input,
+      input.revision,
+      { scheduledAt: input.scheduledAt },
+      tx,
+    ),
+  );
 }
 
 export async function resumeSocialPostThread(
@@ -3370,13 +3408,19 @@ export async function planSocialPost(
       (spoken && media.length > 0) ||
       cmoFormatInvalidatesMedia(stored, planning, post.provider, media);
     const { textAuthored: _ignoredAuthored, ...nextPlanning } = planning;
+    const held = heldHumanReview(post.planning);
     const planned = await writeWithRevision(
       input,
       input.revision,
       {
         planning: jsonInput({
           ...nextPlanning,
-          ...(clearMedia || incomplete ? { humanReview: null } : {}),
+          // A replan drops an old review, never the one holding it for Alexa.
+          ...(held
+            ? { humanReview: held }
+            : clearMedia || incomplete
+              ? { humanReview: null }
+              : {}),
           ...(written && !rewrite ? { textAuthored: true } : {}),
           applyOpId: input.applyOpId,
           applyCreateOpId: stored?.applyCreateOpId,
@@ -3520,7 +3564,7 @@ async function respeakCopies(
         ...(recorded ? { ...holdForProduction(copy.status), media: [] } : {}),
         planning: jsonInput({
           ...planning,
-          ...(recorded ? { humanReview: null } : {}),
+          ...(recorded ? { humanReview: heldHumanReview(copy.planning) } : {}),
           script: spoken.script,
           presenter: spoken.presenter,
           voice: spoken.voice,
@@ -3581,6 +3625,7 @@ export async function approveSocialPost(
     throw conflict("Only a post that needs approval can be approved");
   }
   requireRevision(post, input.revision);
+  requireNotHeldForReview(post);
   if (
     (post.marketingStrategyId || commercialJobIdOf(post.planning)) &&
     post.project.workspace.organization

@@ -6,6 +6,7 @@ import {
   SEO_ALERT_CRITICAL_REASONS,
   SEO_FULL_AUDIT_CREDITS,
   seoFullAuditPrice,
+  seoReportFileFormat,
 } from "@sokosumi/utils";
 import {
   SEO_PRICE_PENDING_COMMENTS,
@@ -340,7 +341,14 @@ export async function listAdminSeoAlerts(
       count(*) FILTER (WHERE handled IS NOT NULL)::int AS handled, count(*) FILTER (WHERE reopened IS NOT NULL)::int AS reopened,
       (SELECT count(*)::int FROM billing_runs) AS "billingTotal",
       (SELECT count(*)::int FROM billing_runs WHERE billing_attention OR status IN ('receiptsPending','needsCredits','retrying')) AS "pricingAttention",
-      coalesce((SELECT jsonb_agg(to_jsonb(b) - 'ord' ORDER BY b.ord) FROM (
+      coalesce((SELECT jsonb_agg((to_jsonb(b) - 'ord') || jsonb_build_object('files',(
+        SELECT jsonb_agg(jsonb_build_object('name',f.name,'mimeType',f."mimeType"))
+        FROM ${sharedTable("task_file")} f JOIN ${sharedTable("task")} t ON t.id=f."taskId"
+        WHERE t.id=b."taskId" AND t."workspaceId"=b."workspaceId" AND t.visibility='PUBLIC'
+          AND t.status='COMPLETED' AND f.status='READY'
+          AND f."uploadedByCoworkerId"=t."assigneeId" AND f."fileUrl" IS NOT NULL AND f.size>0
+          AND f.name LIKE 'seo-report-%'
+      )) ORDER BY b.ord) FROM (
         SELECT id,"taskId","auditId","projectId","workspaceId","workspaceName","workspaceOrganizationSlug","workspaceUserId","auditName","siteUrl","approvedMaxCredits",status,cost,"costDetail","hasTimeline",experiment,recovery,"attemptedCredits","chargedCredits","dataBudgetUsd",to_char(at,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at,
           row_number() OVER (ORDER BY ${billingOrder(sort, order)}) AS ord FROM billing_runs
         ORDER BY ord LIMIT ${view === "billing" ? SEO_ALERTS_PAGE_SIZE : 0} OFFSET ${(page - 1) * SEO_ALERTS_PAGE_SIZE}) b), '[]'::jsonb) AS billing,
@@ -367,6 +375,22 @@ export async function listAdminSeoAlerts(
     billing: Array.isArray(result?.billing)
       ? result.billing.map((row) => ({
           ...row,
+          reportFormats: Array.isArray(row.files)
+            ? [
+                ...new Set(
+                  row.files.flatMap(
+                    (f: { name: string; mimeType: string | null }) => {
+                      const format = seoReportFileFormat(
+                        row.taskId,
+                        f.name,
+                        f.mimeType,
+                      );
+                      return format ? [format] : [];
+                    },
+                  ),
+                ),
+              ]
+            : [],
           experiment: seoExperimentSchema.safeParse(row.experiment).data,
           costDetail:
             seoFullAuditCostDetailSchema.safeParse(row?.costDetail).data ??
@@ -395,8 +419,18 @@ export async function readSeoRecording(
   runId: string,
   client: Pick<Prisma.TransactionClient, "$queryRaw"> = prisma,
 ) {
+  const row = await readSeoRun(runId, client);
+  const timeline = seoAuditTimelineSchema.safeParse(row?.timeline).data;
+  return row && timeline ? { ...row, timeline } : undefined;
+}
+
+export async function readSeoRun(
+  runId: string,
+  client: Pick<Prisma.TransactionClient, "$queryRaw"> = prisma,
+) {
   const [row] = await client.$queryRaw<
     {
+      artifactAccess: boolean;
       timeline: unknown;
       taskId: string | null;
       auditId: string | null;
@@ -405,7 +439,10 @@ export async function readSeoRecording(
       organizationId: string | null;
     }[]
   >(PrismaRaw.sql`
-    SELECT CASE
+    SELECT coalesce(t."workspaceId"=w.id AND t.visibility='PUBLIC'
+      AND (t."projectId" IS NULL OR t."projectId"=p.id)
+      AND (au.id IS NOT NULL OR p.id IS NOT NULL),false) AS "artifactAccess",
+      CASE
       WHEN (a.request ? 'fullAuditCost' OR a.request ? 'pendingFullAuditCost')
         AND jsonb_typeof(a.request #> '{fullAuditCostDetail,timeline}')='object'
       THEN a.request #> '{fullAuditCostDetail,timeline}'
@@ -427,6 +464,5 @@ export async function readSeoRecording(
     ) last_event ON true
     WHERE a.id = ${runId}::uuid AND ${visibleAudit} AND ${meteredAudit()}
   `);
-  const timeline = seoAuditTimelineSchema.safeParse(row?.timeline).data;
-  return row && timeline ? { ...row, timeline } : undefined;
+  return row;
 }

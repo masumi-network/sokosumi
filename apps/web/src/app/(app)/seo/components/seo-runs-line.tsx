@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { SEO_TASK_LINK_CLASS } from "./seo-run-batch";
 import { SeoRunDayHover } from "./seo-run-day";
 import type { SeoRunBatch, SeoRunDay } from "./seo-runs-model";
-import type { seoRunProgress } from "./seo-setup-model";
+import { type seoRunProgress } from "./seo-setup-model";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 /**
@@ -79,6 +79,7 @@ export function SeoRunsLine({
   onOpenDetails: (day: string, trigger: HTMLElement | null) => void;
   t: ReturnType<typeof useTranslations<"App.Seo">>;
 }) {
+  const starting = progress && "starting" in progress && progress.starting;
   return (
     <ol
       ref={line}
@@ -317,7 +318,7 @@ export function SeoRunsLine({
                 aria-hidden
                 className="bg-semantic-warning text-semantic-warning-foreground size-4 shrink-0 rounded-full"
               />
-            ) : progress.queued ? (
+            ) : progress.queued && !starting ? (
               // Accepted, not started: a hollow dashed dot, no spinner and no estimate.
               <span
                 aria-hidden
@@ -337,7 +338,7 @@ export function SeoRunsLine({
             {progress.needsAttention
               ? t("setup.checkAttentionBadge")
               : progress.queued
-                ? t("runs.queued")
+                ? t(starting ? "analysis.starting" : "runs.queued")
                 : progress.stage && progress.share !== null
                   ? `${Math.round(progress.share * 100)}% · ${t(`setup.stage.${progress.stage}`)}`
                   : t("runs.running")}

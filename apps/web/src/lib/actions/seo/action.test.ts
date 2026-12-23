@@ -579,13 +579,26 @@ it("binds a per-run coverage decision to the viewer's session and forwards only 
   });
 });
 
-it("starts the free page check of a new audit, and keeps the audit when that check does not start", async () => {
+it("creates an audit without requesting a page check by default", async () => {
+  createAuditMock.mockResolvedValue({
+    ...seoTestWorkspace(),
+    auditId: OWNER.id,
+  });
+  const result = await createSeoAuditAction({
+    body: { name: "Example", firstPage: { url: "https://example.com/" } },
+  });
+  expect(result.ok).toBe(true);
+  expect(requestAnalysisMock).not.toHaveBeenCalled();
+});
+
+it("starts the optional free page check of a new audit, and keeps the audit when that check does not start", async () => {
   const audit = { ...seoTestWorkspace(), auditId: OWNER.id };
   createAuditMock.mockResolvedValue(audit);
   requestAnalysisMock.mockRejectedValue(
     new CoreApiRequestError("refused", { status: 503 }),
   );
   const result = await createSeoAuditAction({
+    includePageCheck: true,
     body: { name: "Example", firstPage: { url: "https://example.com/" } },
   });
   expect(result).toMatchObject({ ok: true, value: { auditId: OWNER.id } });
@@ -603,6 +616,7 @@ it("keys the first page check with the audit key, so a retried create starts one
   createAuditMock.mockResolvedValue(audit);
   requestAnalysisMock.mockResolvedValue(audit);
   await createSeoAuditAction({
+    includePageCheck: true,
     body: {
       name: "Example",
       firstPage: { url: "https://example.com/" },

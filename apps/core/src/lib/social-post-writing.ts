@@ -401,12 +401,34 @@ const YOUTUBE_TITLE_MIN = 40;
 const YOUTUBE_TITLE_MAX = 70;
 const YOUTUBE_SHORT_TAG_RE = /#shorts?\b/i;
 
+function sentencesOf(text: string): string[] {
+  return text
+    .replace(/https?:\/\/\S+/gi, "")
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((sentence) => sentence.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+}
+
+/**
+ * A Shorts title that is one whole line of the video, never the hook glued
+ * to the script and cut mid-sentence ("Remote Isn't a Job Ever scroll").
+ */
+function wholeSentenceTitle(hook: string, script: string): string | null {
+  return (
+    [hook.trim(), ...sentencesOf(script)].find(
+      (candidate) => candidate && !youtubeTitleProblem(candidate),
+    ) ?? null
+  );
+}
+
 export function shortVideoCaption(
   channel: string,
   format: string,
   caption: string,
   hook: string,
   script: string,
+  /** cmo-v45: title the Short with one whole sentence, or leave the caption to its checks. */
+  options: { wholeSentenceTitle?: boolean } = {},
 ): string {
   if (!Object.hasOwn(SOCIAL_POST_TEXT_LIMITS, channel)) return caption;
   const provider = channel as SocialPostProvider;
@@ -418,6 +440,14 @@ export function shortVideoCaption(
     text = withoutUrls(text) || hook;
   }
   if (
+    provider === "youtube" &&
+    isYoutubeShortFormat(format) &&
+    youtubeTitleProblem(text) &&
+    options.wholeSentenceTitle
+  ) {
+    const title = wholeSentenceTitle(hook, script);
+    if (title) text = `${title}\n${text}`;
+  } else if (
     provider === "youtube" &&
     isYoutubeShortFormat(format) &&
     youtubeTitleProblem(text)
@@ -475,6 +505,175 @@ export function youtubeTitleProblem(body: string): string | null {
   }
   if (/^\P{Ll}+$/u.test(title) && /\p{Lu}{4}/u.test(title)) {
     return "its YouTube title (the first line) is in ALL CAPS; use normal sentence case";
+  }
+  return null;
+}
+
+/** Instagram shows about this many characters of a caption before "more". */
+const INSTAGRAM_VISIBLE_CHARS = 125;
+/** YouTube cuts a video title (the post's first line) after this many characters. */
+const YOUTUBE_TITLE_CUT = 100;
+
+function firstLine(text: string): string {
+  return (
+    text
+      .split(/\r?\n/)
+      .find((line) => line.trim().length > 0)
+      ?.trim() ?? ""
+  );
+}
+
+/**
+ * An opening the network cuts before it ends: YouTube's title is the first
+ * line and stops at 100 characters, and Instagram shows about 125 before
+ * "more". Shorts already hold their title to 40 to 70 characters.
+ */
+export function cutOpeningProblem(
+  provider: SocialPostProvider,
+  text: string,
+  format?: string | null,
+): string | null {
+  const line = firstLine(text);
+  if (
+    provider === "youtube" &&
+    !isYoutubeShortFormat(format, text) &&
+    line.length > YOUTUBE_TITLE_CUT
+  )
+    return `its first line is the YouTube title, which YouTube cuts at ${YOUTUBE_TITLE_CUT} characters, and it runs ${line.length}; put a complete title of at most ${YOUTUBE_TITLE_CUT} characters alone on the first line`;
+  if (provider !== "instagram") return null;
+  const opening = /^.*?[.!?](?=\s|$)/u.exec(line)?.[0] ?? line;
+  return opening.length > INSTAGRAM_VISIBLE_CHARS
+    ? `its first sentence runs ${opening.length} characters, and Instagram cuts the caption at about ${INSTAGRAM_VISIBLE_CHARS} behind "more"; end the first sentence within ${INSTAGRAM_VISIBLE_CHARS} characters`
+    : null;
+}
+
+const TEMPLATE_LABEL = /(?:^|[\n.!?]\s*)(you decide|we handle)\s*:/i;
+
+/** cmo-v45: a format's label printed as the post ("You decide:", "We handle:"). */
+export function templateLabelProblem(text: string): string | null {
+  const label = TEMPLATE_LABEL.exec(text)?.[1];
+  return label
+    ? `prints the template label "${label}:"; say what the customer decides and what the business does in plain sentences`
+    : null;
+}
+
+const NAME_TOKEN = /[\p{L}\p{N}]+(?:['’][\p{L}]+)*/gu;
+/** A token that is part of a link, handle, hashtag or domain, not prose. */
+const LINK_EDGE_BEFORE = /[@#./\\:]$/;
+const LINK_EDGE_AFTER = /^(?:[./\\][\p{L}\p{N}]|@)/u;
+
+function editDistanceAtMostOne(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1);
+  return a.length > b.length
+    ? a.slice(i + 1) === b.slice(i)
+    : a.slice(i) === b.slice(i + 1);
+}
+
+type NameMatch = "exact" | "case" | "variant" | null;
+
+const ALL_CAPS = /^\p{Lu}[\p{Lu}\p{N}]+$/u;
+const SENTENCE_START = /(?:^|[.!?:]\s+|\n\s*)$/;
+
+/** How a word of the text matches a word of the brand's name. */
+function matchNameWord(token: string, word: string): NameMatch {
+  const bare = token.replace(/['’]s$/iu, "");
+  // "NMKRs": a plain "s" after an all-caps name is a genitive or plural.
+  if (bare === word || (ALL_CAPS.test(word) && bare === `${word}s`))
+    return "exact";
+  const lower = bare.toLowerCase();
+  const wordLower = word.toLowerCase();
+  // Text in all caps ("HUBSPOT IS HERE") keeps the name's letters.
+  if (lower === wordLower) return ALL_CAPS.test(bare) ? "exact" : "case";
+  if (lower === `${wordLower}s` || lower === `${wordLower}es`) return "variant";
+  return wordLower.length >= 5 &&
+    lower.slice(0, 3) === wordLower.slice(0, 3) &&
+    editDistanceAtMostOne(lower, wordLower)
+    ? "variant"
+    : null;
+}
+
+/** Whether a case-only difference is a misspelling rather than ordinary prose. */
+function wrongCase(token: string, word: string, multiWord: boolean): boolean {
+  if (/\p{Lu}/u.test(word.slice(1))) return true;
+  // "Brail market": one word of a multi-word name lost its capital.
+  return multiWord && /^\p{Lu}/u.test(word) && /^\p{Ll}/u.test(token);
+}
+
+/**
+ * The brand's own name written another way: the wrong capitals ("Nmkr" for
+ * NMKR, "Brail market"), or a multi-word name with one word slipped
+ * ("Brail Markets" for Brail Market) while the others are exact. A single
+ * word only counts with the wrong capitals: "Notions", "Canvas" and
+ * "Strike" are words of their own. A lowercase copy of a multi-word name
+ * ("the good company we keep") is prose. Links, handles and domains are
+ * left alone.
+ */
+export function brandNameProblem(
+  text: string,
+  brandName: string | null | undefined,
+): string | null {
+  const name = brandName?.trim() ?? "";
+  const words = [...name.matchAll(NAME_TOKEN)].map((match) => match[0]);
+  if (words.length === 0 || words.join("").length < 3) return null;
+  const tokens = [...text.matchAll(NAME_TOKEN)].filter((match) => {
+    const start = match.index ?? 0;
+    const before = text.slice(0, start);
+    const after = text.slice(start + match[0].length);
+    return !LINK_EDGE_BEFORE.test(before) && !LINK_EDGE_AFTER.test(after);
+  });
+  const multiWord = words.length > 1;
+  for (let start = 0; start + words.length <= tokens.length; start++) {
+    const window = tokens.slice(start, start + words.length);
+    const gaps = window
+      .slice(1)
+      .map((token, index) =>
+        text.slice(
+          (window[index]!.index ?? 0) + window[index]![0].length,
+          token.index ?? 0,
+        ),
+      );
+    if (gaps.some((gap) => !/^[ \t]+$/.test(gap))) continue;
+    const matches = window.map((token, index) =>
+      matchNameWord(token[0], words[index]!),
+    );
+    if (matches.some((match) => match === null)) continue;
+    if (matches.every((match) => match === "exact")) continue;
+    const variants = matches.filter((match) => match === "variant").length;
+    if (variants > 0) {
+      if (!multiWord || variants > 1) continue;
+      if (matches.some((match) => match === "case")) continue;
+    }
+    if (multiWord) {
+      const atSentenceStart = SENTENCE_START.test(
+        text.slice(0, window[0]!.index ?? 0),
+      );
+      const capitalised = window.some(
+        (token, index) =>
+          /^\p{Lu}/u.test(token[0]) && !(index === 0 && atSentenceStart),
+      );
+      if (!capitalised) continue;
+    }
+    const wrong =
+      variants > 0 ||
+      matches.some(
+        (match, index) =>
+          match === "case" &&
+          wrongCase(
+            window[index]![0].replace(/['’]s$/iu, ""),
+            words[index]!,
+            multiWord,
+          ),
+      );
+    if (!wrong) continue;
+    const written = text.slice(
+      window[0]!.index ?? 0,
+      (window.at(-1)!.index ?? 0) + window.at(-1)![0].length,
+    );
+    return `writes the brand's name as "${written}"; write it "${name}", exactly as the brand does`;
   }
   return null;
 }

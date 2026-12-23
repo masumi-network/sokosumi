@@ -703,6 +703,43 @@ it("groups content ideas by audited offer and intent and requires a same-audit c
   expect(plans.some((p) => p.idea.keyword === "unrelated product")).toBe(false);
 });
 
+it("keeps experiments and navigational queries out of content briefs, including related phrases", () => {
+  const idea = row({
+    source: "opportunity",
+    observationId: "judged",
+    recommendation: { recommended: true, reason: "recommended" },
+    conversion: "high",
+    volume: 1500,
+    feature: "personalized gifts",
+  });
+  const related = [
+    "rival.example",
+    "login",
+    "rival",
+    "picture book",
+    "rival alternatives",
+  ];
+  const groups = keywordGroups([
+    {
+      ...idea,
+      keyword: "picture book",
+      fit: "partial",
+      contentPlan: { gap: false, related: [] },
+    },
+    { ...idea, keyword: "rival.example" },
+    { ...idea, keyword: "rival" },
+    {
+      ...idea,
+      keyword: "personalized book",
+      fit: "direct",
+      contentPlan: { gap: false, related },
+    },
+  ]).ideas;
+  expect(
+    contentPlanningIdeas(groups).map((p) => [p.idea.keyword, p.related]),
+  ).toEqual([["personalized book", ["rival alternatives"]]]);
+});
+
 it("leads content plans with the ideas the SEO bot marks, and shows none for a side it leaves out", () => {
   const recommendation = { recommended: false, reason: "medium" as const };
   const base = row({

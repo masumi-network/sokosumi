@@ -691,6 +691,10 @@ export async function createProjectSeoActionTask(
       throw conflict(
         "This seasonal window has passed. Run a new audit to find the next opportunity.",
       );
+    const searchBrief =
+      observation.kind === "metrics" && action.id.startsWith("gsc:query:")
+        ? "First verify what the searcher wants and whether the product meets that need. The page below earned impressions. It may not be the best place to answer the query. If the search is unrelated or just points to another site, stop and explain why. Do not add a competitor’s name to the homepage or FAQ to target the query. Only propose a separate comparison or switching guide when it would help buyers and you can cite current evidence. Never invent products, features or prices.\n\n"
+        : "";
     const proposedEdit = action.edit
       ? `\n\nProposed edit (${action.edit.target}):${action.edit.before ? `\n- Current: ${action.edit.before}` : ""}\n- Suggested: ${action.edit.after}`
       : "";
@@ -710,7 +714,7 @@ export async function createProjectSeoActionTask(
         workspaceId: actor.workspaceId,
         projectId: await requireSeoTaskProject(actor, tx),
         name: action.title,
-        description: `${siteIndex ? `Site: ${siteIndex}` : `Page: ${googleIndex ?? ("pageUrl" in action ? action.pageUrl : "")}`}\n\n${action.why}\n\n${decision ? `Alternative: ${decision.alternative}\n\nNext check: ${decision.nextCheck}` : `Expected effect (hypothesis): ${action.expectedEffect}`}${proposedEdit}${proposedOpening}${evidence.length ? `\n\nMeasured evidence:\n${evidence.map((line) => `- ${line}`).join("\n")}` : ""}\n\n${!decision && !seasonalIdea && !googleIndex && !siteIndex && evidence.length ? "Compare a later Search Console period before calling this an improvement." : "Implementation needs a fresh check before it is verified."}`,
+        description: `${searchBrief}${siteIndex ? `Site: ${siteIndex}` : `Page: ${googleIndex ?? ("pageUrl" in action ? action.pageUrl : "")}`}\n\n${action.why}\n\n${decision ? `Alternative: ${decision.alternative}\n\nNext check: ${decision.nextCheck}` : `Expected effect (hypothesis): ${action.expectedEffect}`}${proposedEdit}${proposedOpening}${evidence.length ? `\n\nMeasured evidence:\n${evidence.map((line) => `- ${line}`).join("\n")}` : ""}\n\n${!decision && !seasonalIdea && !googleIndex && !siteIndex && evidence.length ? "Compare a later Search Console period before calling this an improvement." : "Implementation needs a fresh check before it is verified."}`,
         status: "DRAFT",
         visibility: "PUBLIC",
       },

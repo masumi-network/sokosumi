@@ -106,6 +106,36 @@ describe("X image upload failures", () => {
     );
   });
 
+  it("keeps Composio's answer when the X connection is gone, so the post waits for a reconnect", async () => {
+    const { projectComposioResponse } = await import("./composio.client");
+    const { classifyPublishError } = await import(
+      "@/helpers/social-post-publish-errors"
+    );
+    const failure = await projectComposioResponse(
+      Response.json(
+        {
+          error: {
+            message:
+              "No active connection found for toolkit(s) 'twitter' in this session.",
+          },
+        },
+        { status: 400 },
+      ),
+      "upload X image",
+    ).catch((error: unknown) => error);
+
+    expect(failure).toMatchObject({
+      message: "upload X image failed (400)",
+      httpStatus: 400,
+    });
+    expect(classifyPublishError(failure, "x")).toEqual({
+      kind: "connection_gone",
+      transient: false,
+      summary:
+        "X needs reconnecting in Channels. This post goes out after you reconnect.",
+    });
+  });
+
   it.each([
     { error: { message: "Unrecognized failure: secret-response" } },
     { error: { message: "Image dimensions too large" } },
@@ -223,8 +253,8 @@ describe("X image upload failures", () => {
         },
         400,
       );
-      expect(failure.status).toBe(status);
-      expect(failure.reason).toContain(reason);
+      expect(failure?.status).toBe(status);
+      expect(failure?.reason).toContain(reason);
     },
   );
 
@@ -271,7 +301,7 @@ describe("X image upload failures", () => {
         status: 403,
         type: "https://api.x.com/2/problems/invalid-request",
         title: "Invalid Request",
-      }).reason,
+      })?.reason,
     ).toBe(
       "The image upload request has invalid parameters. Try again or use a different image.",
     );
@@ -1351,6 +1381,27 @@ describe("getConnectedSocialIdentity", () => {
       });
     },
   );
+
+  it("gives a YouTube quota error its own kind", async () => {
+    stubIdentity({
+      successful: false,
+      data: {
+        successful: false,
+        error: { code: 403, errors: [{ reason: "quotaExceeded" }] },
+      },
+    });
+    const { getConnectedSocialIdentity } = await import("./composio.client");
+    await expect(
+      getConnectedSocialIdentity({
+        provider: "youtube",
+        connectedAccountId: "ca_selected",
+        executorUserId: input.executorUserId,
+      }),
+    ).rejects.toMatchObject({
+      name: "ComposioIdentityError",
+      kind: "social_youtube_quota_exceeded",
+    });
+  });
 
   describe("a Facebook login that manages several Pages", () => {
     const pages = {

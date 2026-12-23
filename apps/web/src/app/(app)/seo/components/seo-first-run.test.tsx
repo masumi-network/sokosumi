@@ -364,7 +364,7 @@ describe("SEO audit first run", () => {
     ).toBeVisible();
     expect(
       within(setup).getByRole("heading", {
-        name: `${copy.statistics.title} (${copy.setup.done})`,
+        name: copy.statistics.title,
       }),
     ).toBeVisible();
     expect(within(setup).queryByText(copy.setup.googleBody)).toBeNull();
@@ -1275,7 +1275,7 @@ describe("SEO audit first run", () => {
       screen.getByText((text) => text.startsWith(copy.setup.checkRequestedNow)),
     ).toBeVisible();
     expect(screen.queryByText(copy.setup.checkStartedNow)).toBeNull();
-    expect(screen.getByText(copy.setup.checkQueued)).toBeVisible();
+    expect(screen.getByText(copy.analysis.confirmed)).toBeVisible();
     // Neither the step, a badge, nor the status region says that it runs.
     expect(screen.queryByText(copy.setup.checkRunning)).toBeNull();
     expect(screen.queryByText(copy.setup.checkRunningBadge)).toBeNull();

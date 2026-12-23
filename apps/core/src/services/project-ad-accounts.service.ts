@@ -3,6 +3,7 @@ import type {
   ProjectAdAccount,
   ProjectAdConnection,
 } from "@sokosumi/database";
+import { META_ADS_OFFERED, metaFractionDigits } from "@sokosumi/utils";
 import {
   ComposioConfigError,
   deleteProjectSocialConnectionIntent,
@@ -156,6 +157,9 @@ export async function initiateProjectAdConnection(
     callbackUrl?: string;
   },
 ): Promise<{ connectionId: string; redirectUrl: string }> {
+  if (input.provider === "meta_ads" && !META_ADS_OFFERED) {
+    throw badRequest("Meta ads are not available yet");
+  }
   await requireScopedProject(input, { requireOpen: true });
   const authConfigId = requireAdAuthConfigId(input.provider);
   const connection = await initiateComposioConnection({
@@ -516,9 +520,20 @@ export async function getProjectAdCampaignDetails(
   });
 }
 
-/** A budget with more decimals than the currency has cannot be charged exactly. */
-function requireBudgetPrecision(dailyBudget: number, currency: string): void {
-  const digits = currencyFractionDigits(currency);
+/**
+ * A budget with more decimals than the currency has cannot be charged exactly.
+ * Meta counts decimals its own way (TWD none, BHD two), so its accounts are
+ * checked against that.
+ */
+function requireBudgetPrecision(
+  dailyBudget: number,
+  account: { currency: string; provider: string },
+): void {
+  const { currency } = account;
+  const digits =
+    account.provider === "meta_ads"
+      ? metaFractionDigits(currency)
+      : currencyFractionDigits(currency);
   const scaled = dailyBudget * 10 ** digits;
   if (Math.abs(scaled - Math.round(scaled)) > 1e-6) {
     throw unprocessableEntity(
@@ -539,7 +554,7 @@ export async function updateProjectAdCampaign(
 ): Promise<void> {
   const account = await requireActiveAdAccount(input);
   if (input.dailyBudget !== undefined) {
-    requireBudgetPrecision(input.dailyBudget, account.currency);
+    requireBudgetPrecision(input.dailyBudget, account);
   }
   const change = {
     ...account.connected,
@@ -604,7 +619,7 @@ export async function createProjectAdCampaign(
     },
 ): Promise<{ id: string }> {
   const account = await requireActiveAdAccount(input);
-  requireBudgetPrecision(input.dailyBudget, account.currency);
+  requireBudgetPrecision(input.dailyBudget, account);
   const campaign = {
     ...account.connected,
     name: input.name,
@@ -661,7 +676,7 @@ export async function editProjectAdCampaign(
     provider: "google_ads",
     notFound: "Campaign editing is only available for Google Ads accounts",
   });
-  requireBudgetPrecision(input.dailyBudget, account.currency);
+  requireBudgetPrecision(input.dailyBudget, account);
   await editGoogleCampaign({
     ...account.connected,
     customerId: account.externalAccountId,

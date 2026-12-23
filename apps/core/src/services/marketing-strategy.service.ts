@@ -54,8 +54,12 @@ import {
 } from "@/helpers/error";
 import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
 import { jsonInput } from "@/helpers/prisma-json";
-import { answerNote, changesAfterPlanAnswer } from "@/helpers/question-answers";
+import { changesAfterPlanAnswer } from "@/helpers/question-answers";
 import { parseSocialPostMedia } from "@/helpers/social-post-media";
+import {
+  CMO_PLAN_PAUSED_HOLD,
+  YOUTUBE_DAILY_LIMIT_SUMMARY,
+} from "@/helpers/social-post-publish-errors";
 import { organizationRoleInWorkspace } from "@/helpers/soko-bot-management";
 import {
   getLocalTimeParts,
@@ -2317,6 +2321,13 @@ export interface MarketingStrategyPost {
     /** The reviewer changed the post's words before approving. */
     edited?: true;
   };
+  /** The reviewer sent the post back to be made again, and what she asked for. */
+  humanReviewRequest?: CmoHumanReviewRequest;
+}
+
+export interface CmoHumanReviewRequest {
+  reviewerName: string;
+  target: "copy" | "visual" | "both";
 }
 
 const CALENDAR_STATUS: Record<SocialPostStatus, CmoCalendarEntry["status"]> = {
@@ -2357,6 +2368,13 @@ export function socialPostNotSent(post: {
   // Held by the publisher while the account's sign-in is gone at the network.
   if (post.status === "SCHEDULED" && /needs reconnecting/i.test(error)) {
     return `${network} needs reconnecting in Channels. This post goes out after you reconnect.`;
+  }
+  // Held by the publisher until the CMO plan is paid, or YouTube's quota resets.
+  if (
+    post.status === "SCHEDULED" &&
+    (error === CMO_PLAN_PAUSED_HOLD || error === YOUTUBE_DAILY_LIMIT_SUMMARY)
+  ) {
+    return error;
   }
   if (post.status === "MISSED") return "It missed its time.";
   if (post.status !== "FAILED") return null;
@@ -2477,6 +2495,13 @@ export async function listMarketingStrategyPosts(
             ...(planning.humanReview.edited ? { edited: true as const } : {}),
           }
         : undefined;
+    const humanReviewRequest: CmoHumanReviewRequest | undefined =
+      planning?.humanReview?.status === "regenerating"
+        ? {
+            reviewerName: planning.humanReview.reviewerName,
+            target: planning.humanReview.requestedTarget ?? "both",
+          }
+        : undefined;
     return {
       entry: {
         ...planning,
@@ -2526,6 +2551,7 @@ export async function listMarketingStrategyPosts(
       revision: post.revision,
       status: post.status,
       ...(humanApproval ? { humanApproval } : {}),
+      ...(humanReviewRequest ? { humanReviewRequest } : {}),
     };
   });
 }
@@ -2719,7 +2745,7 @@ export async function answerMarketingStrategyQuestion(input: {
     if (!previous) {
       throw notFound("That question is not in the strategy");
     }
-    const note = answerNote(input.answer, input.note);
+    const note = input.note?.trim() || undefined;
     return tx.marketingStrategy.update({
       where: { id: version.id },
       data: {

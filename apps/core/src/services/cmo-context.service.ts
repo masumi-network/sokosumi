@@ -407,6 +407,7 @@ export function cmoBrandPicturesContext(sources: CmoContextSources) {
     .map((picture) => ({
       fileId: picture.fileId,
       alt: picture.alt.slice(0, 80),
+      ...(picture.fromOwner ? { sentByOwner: true as const } : {}),
     }));
 }
 
@@ -868,6 +869,7 @@ export async function buildCmoBeatPacket(
     strategySavedAt: newest?.updatedAt ?? null,
     strategyApproved: approved !== null,
     now,
+    productionPaused: cuso.productionPausedAt != null,
   });
   if (skipReason) return { packet: "", skip: true };
   // A rhythm carries out the approved version, never a draft.

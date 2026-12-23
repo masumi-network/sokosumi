@@ -76,12 +76,7 @@ export function SocialPublishedPost({
         {hasMetrics ? (
           <SocialPostMetrics
             hideUpdatedAt
-            extra={
-              <SocialMetricTiles
-                metrics={post.additionalMetrics}
-                showLifetime={false}
-              />
-            }
+            extra={<SocialMetricTiles metrics={post.additionalMetrics} />}
             statistics={{
               metrics: post.metrics,
               fetchedAt: post.fetchedAt,

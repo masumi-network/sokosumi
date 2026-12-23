@@ -130,18 +130,32 @@ const WAITING_DRAFT: CmoOverview["drafts"][number] = {
   scheduledAt: null,
   publishedUrl: null,
   media: [{ kind: "image", url: PICTURE, name: "test-stand.jpg" }],
+  heldForReview: false,
 };
 
-/** A TikTok video of the month: it goes out only once the owner confirms it. */
+/**
+ * A TikTok video of the month, planned two days out: it goes out only once
+ * the owner confirms it, so Post asks before its day.
+ */
 const TIKTOK_DRAFT: CmoOverview["drafts"][number] = {
   id: "d2",
   provider: "tiktok",
   text: "Three things nobody tells you about a test burn.",
   status: "NEEDS_APPROVAL",
   revision: 0,
-  scheduledAt: null,
+  scheduledAt: new Date(Date.now() + 2 * 24 * 60 * 60 * 1_000),
   publishedUrl: null,
   media: [{ kind: "image", url: PICTURE, name: "test-burn.jpg" }],
+  heldForReview: false,
+};
+
+/** A TikTok video no review passed: Alexa checks it before anyone can post it. */
+const HELD_DRAFT: CmoOverview["drafts"][number] = {
+  ...TIKTOK_DRAFT,
+  id: "d3",
+  text: "What a full burn sounds like from two metres away.",
+  media: [{ kind: "image", url: PICTURE, name: "full-burn.jpg" }],
+  heldForReview: true,
 };
 
 export const overview: CmoOverview = cmoOverview({
@@ -150,6 +164,7 @@ export const overview: CmoOverview = cmoOverview({
   websiteUrl: "https://acme.io",
   projectLogo: PICTURE,
   presenterSet: false,
+  chatPictures: true,
   upgrade: null,
   brandBrain: {
     ...richBrain,
@@ -282,9 +297,16 @@ export const overview: CmoOverview = cmoOverview({
   humanApprovals: Object.fromEntries(
     ["e4-x", "e6-linkedin", "e9-instagram"].map((id) => [
       id,
-      { reviewerName: "Alexa", approvedAt: new Date("2026-11-03T10:00:00Z") },
+      {
+        reviewerName: "Alexa",
+        approvedAt: new Date("2026-11-03T10:00:00Z"),
+        ...(id === "e6-linkedin" ? { edited: true as const } : {}),
+      },
     ]),
   ),
+  humanReviewRequests: {
+    "e16-facebook": { reviewerName: "Alexa", target: "visual" },
+  },
   postMetrics: {
     "e2-linkedin": {
       views: 4200,
@@ -450,7 +472,7 @@ export const overview: CmoOverview = cmoOverview({
       media: [],
     },
   ],
-  drafts: [WAITING_DRAFT, TIKTOK_DRAFT],
+  drafts: [WAITING_DRAFT, TIKTOK_DRAFT, HELD_DRAFT],
   tiktokEnabled: true,
   measurement: [
     {
@@ -646,6 +668,82 @@ export const quietOverview: CmoOverview = (() => {
     production: { ...overview.production, state: "ready" as const },
   };
 })();
+
+/**
+ * An owner who posts by hand: no account connected, today's X, LinkedIn and
+ * Instagram posts made, one already ticked Posted. Dated today, wherever the
+ * page is opened.
+ */
+export function byHandOverview(now: Date = new Date()): CmoOverview {
+  const today = now.toLocaleDateString("en-CA", {
+    timeZone: overview.timeZone,
+  });
+  const tomorrow = new Date(now.getTime() + 86_400_000).toLocaleDateString(
+    "en-CA",
+    { timeZone: overview.timeZone },
+  );
+  const post = (
+    id: string,
+    channel: string,
+    time: string,
+    title: string,
+    patch: Partial<Entry> = {},
+  ): Entry => ({
+    ...entry(1, channel, title, patch),
+    id,
+    socialPostId: id,
+    date: today,
+    time,
+    status: "draft",
+    ...patch,
+  });
+  const calendar: Entry[] = [
+    post("hand-x0", "x", "08:30", "Countdown starts", {
+      status: "published",
+      postedBy: "owner",
+    }),
+    post("hand-x1", "x", "12:20", "What a slipped launch costs", {
+      draft:
+        "A slipped launch costs more than the week. It costs the team's trust in the next date.\n\nWe plan every window backwards from the weather.",
+    }),
+    post("hand-li", "linkedin", "15:00", "How we plan a launch window"),
+    post("hand-ig", "instagram", "18:00", "Inside the test stand", {
+      draft:
+        "Inside the test stand, two minutes before a full burn. #rockets #launchday",
+    }),
+    post("hand-next", "x", "09:00", "Tomorrow's thread", {
+      date: tomorrow,
+    }),
+  ];
+  const strategy = {
+    ...plan,
+    channels: [
+      { channel: "x", cadence: "daily" },
+      { channel: "linkedin", cadence: "3 a week" },
+      { channel: "instagram", cadence: "3 a week" },
+    ],
+    calendar,
+  };
+  return {
+    ...overview,
+    postingMode: "self",
+    channels: [],
+    strategy,
+    approvedStrategy: strategy,
+    drafts: [],
+    production: {
+      ...overview.production,
+      state: "ready" as const,
+      publishing: undefined,
+      parkedForChannel: [],
+      upcomingForHorizon: [],
+    },
+    media: [
+      { entryId: "hand-x1", kind: "image", url: "/images/alexa.jpg" },
+      { entryId: "hand-ig", kind: "image", url: "/images/alexa.jpg" },
+    ],
+  };
+}
 
 /** A member's email to Cuso, its thread folded under it (ADR 0093). */
 const emailThread: CusoMessage = {

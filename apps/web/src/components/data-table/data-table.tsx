@@ -3,7 +3,6 @@
 
 import {
   type ColumnDef,
-  type ColumnFiltersState,
   type ColumnVisibilityState,
   flexRender,
   type OnChangeFn,
@@ -43,7 +42,6 @@ interface DataTableProps<TData extends RowData> {
   tableClassName?: string | undefined;
   tableHeaderClassName?: string | undefined;
   showPagination?: boolean | undefined;
-  enableRowSelection?: boolean | undefined;
   disableHover?: boolean | undefined;
   showRowsPerPage?: boolean | undefined;
   initialPageSize?: number | undefined;
@@ -63,7 +61,6 @@ export default function DataTable<TData extends RowData>({
   tableClassName,
   tableHeaderClassName,
   showPagination,
-  enableRowSelection = true,
   disableHover = false,
   showRowsPerPage = true,
   initialPageSize,
@@ -76,12 +73,8 @@ export default function DataTable<TData extends RowData>({
 }: DataTableProps<TData>) {
   const t = useTranslations("Components.DataTable.Data");
 
-  const [rowSelection, setRowSelection] = React.useState({});
   const [columnVisibility, setColumnVisibility] =
     React.useState<ColumnVisibilityState>({});
-  const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>(
-    [],
-  );
   const [internalSorting, setInternalSorting] = React.useState<SortingState>(
     defaultSort ?? [],
   );
@@ -101,8 +94,6 @@ export default function DataTable<TData extends RowData>({
             ...Object.fromEntries(hiddenColumns.map((id) => [id, false])),
           }
         : columnVisibility,
-      rowSelection,
-      columnFilters,
     },
     initialState: {
       pagination: {
@@ -110,15 +101,10 @@ export default function DataTable<TData extends RowData>({
         pageSize: initialPageSize ?? 10,
       },
     },
-    enableRowSelection,
-    // Disable Shift range selection on row toggles.
-    enableRowRangeSelection: false,
-    onRowSelectionChange: setRowSelection,
     // When pagination UI is off, skip client page slicing (show all rows).
     manualPagination: !showPagination,
     manualSorting,
     onSortingChange: setSorting,
-    onColumnFiltersChange: setColumnFilters,
     onColumnVisibilityChange: setColumnVisibility,
   });
 
@@ -132,7 +118,6 @@ export default function DataTable<TData extends RowData>({
   const renderedRows = rowModel.rows.map((row) => (
     <TableRow
       key={row.id}
-      data-state={row.getIsSelected() && "selected"}
       className={cn(
         rowClassName?.(row.original),
         disableHover && "hover:bg-transparent",
@@ -202,11 +187,7 @@ export default function DataTable<TData extends RowData>({
         </table>
       </div>
       {showPagination && (
-        <DataTablePagination
-          table={table}
-          enableRowSelection={enableRowSelection}
-          showRowsPerPage={showRowsPerPage}
-        />
+        <DataTablePagination table={table} showRowsPerPage={showRowsPerPage} />
       )}
     </div>
   );

@@ -4,6 +4,7 @@ import type { CmoHarness } from "../../harness/engine.js";
 import { IRIS, SPINNER_FRAMES } from "../../tui/theme.js";
 import { formatStrategySlide, STRATEGY_SLIDE_TITLES } from "../formatters.js";
 import type { OnboardingOverview, StrategyStatusResponse } from "../state.js";
+import { useCusoWait } from "./use-cuso-wait.js";
 
 type StrategyMode =
   | "deck"
@@ -22,6 +23,10 @@ interface StrategyStepProps {
   openUrl?: (url: string) => void;
   noOpen?: boolean;
   onRefresh: () => Promise<OnboardingOverview | null>;
+}
+
+function isPlanWritten(next: OnboardingOverview | null): boolean {
+  return !next || next.stage !== "planning";
 }
 
 export function StrategyStep({
@@ -55,45 +60,16 @@ export function StrategyStep({
   }, [waitingForPlan, mode, busy]);
 
   // Wait loop while Cuso is writing/revising the strategy
-  useEffect(() => {
-    if (!waitingForPlan) return;
-    let cancelled = false;
-    const controller = new AbortController();
-
-    const loop = async () => {
-      while (!cancelled) {
-        try {
-          await harness.client.callTool(
-            "cuso_wait",
-            {
-              projectId,
-              target: "strategy",
-              timeoutSeconds: 18,
-            },
-            {
-              signal: controller.signal,
-              onProgress: (ev) => {
-                if (ev.message && !cancelled) setWaitMsg(ev.message);
-              },
-            },
-          );
-          if (cancelled) return;
-          const next = await onRefresh();
-          if (!next || next.stage !== "planning") return;
-        } catch (err) {
-          if (cancelled) return;
-          setError(err instanceof Error ? err.message : String(err));
-          await new Promise((r) => setTimeout(r, 3_000));
-        }
-      }
-    };
-
-    void loop();
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [waitingForPlan, harness, onRefresh, projectId]);
+  useCusoWait({
+    harness,
+    projectId,
+    target: "strategy",
+    enabled: waitingForPlan,
+    onRefresh,
+    isDone: isPlanWritten,
+    onError: setError,
+    onProgress: setWaitMsg,
+  });
 
   const loadStrategy = useCallback(async () => {
     setBusy(true);
@@ -211,6 +187,12 @@ export function StrategyStep({
     ) {
       setError(
         "Enter a monthly number (e.g. `0` for organic only, or `500 USD`).",
+      );
+      return;
+    }
+    if (currency !== "USD") {
+      setError(
+        "The managed ad budget is in US dollars. Enter the amount in USD (e.g. `500`).",
       );
       return;
     }

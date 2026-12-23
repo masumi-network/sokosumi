@@ -187,6 +187,7 @@ export function SeoKeywordMap({
     point.checked ? undefined : assessments.get(point.group.lead.id);
   const seasonalOf = (point: SeoKeywordPoint) =>
     !point.checked &&
+    !point.group.guidance &&
     seasonalKeywords.has(normalizeQuery(point.group.lead.keyword));
   const reasonOf = (point: SeoKeywordPoint) =>
     assessmentOf(point)?.reason === "priority";

@@ -1,6 +1,7 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useCoreNetwork } from "@/contexts/core-network-context";
 import { useRememberedProjectScope } from "@/hooks/effects/use-remembered-project-scope";
 import { useSession } from "@/lib/auth/auth.client";
 
@@ -29,25 +30,34 @@ export function useProjectScope() {
     markedProjectId !== undefined ||
     pathname === "/projects";
   const { data: session, isPending, error } = useSession();
+  const network = useCoreNetwork();
   const storageKey =
     session && !isPending && !error
       ? JSON.stringify([
-          "sokosumi.project-scope.v1",
+          "sokosumi.project-scope.v2",
+          network,
           session.user.id,
           session.session.activeOrganizationId ?? null,
         ])
       : null;
-  const { rememberedProjectId, rememberProjectId } = useRememberedProjectScope({
-    storageKey,
-    hasRouteScope,
-    pathname,
-    routeProjectId,
-  });
+  // Bare destinations should not erase a choice before the access check.
+  const retainSelection =
+    routeProjectId === null &&
+    (pathname === "/studio" || pathname === "/ads" || pathname === "/seo");
+  const { rememberedProjectId, rememberProjectId, explicitlyCleared } =
+    useRememberedProjectScope({
+      storageKey,
+      hasRouteScope: hasRouteScope && !retainSelection,
+      pathname,
+      routeProjectId,
+    });
 
   const projectId = hasRouteScope ? routeProjectId : rememberedProjectId;
 
   return {
     projectId,
+    rememberedProjectId,
+    explicitlyCleared,
     /** Remember an explicit choice even on a page whose URL has no scope. */
     rememberProjectId,
     /** A navigation link that keeps the current scope. */

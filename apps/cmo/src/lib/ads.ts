@@ -1,4 +1,5 @@
 import type { AdCampaign, CmoOverview } from "@sokosumi/core-client";
+import { metaFractionDigits } from "@sokosumi/utils";
 import { channelKey } from "./channels";
 import { isAd } from "./strategy";
 
@@ -47,3 +48,8 @@ export const campaignStatus: Record<AdCampaign["status"], string> = {
   ENDED: "Ended",
   OTHER: "Check with provider",
 };
+
+/** The smallest daily budget step Meta takes in a currency: 1 or 0.01. */
+export function metaBudgetStep(currency: string): number {
+  return metaFractionDigits(currency) === 0 ? 1 : 0.01;
+}

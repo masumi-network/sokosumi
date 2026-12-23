@@ -90,7 +90,7 @@ function bucket(
     createdAt: new Date(createdAt),
     expiresAt: expiresAt ? new Date(expiresAt) : null,
     amount: convertCreditsToCents(left + 100),
-    consumptions: [{ amount: convertCreditsToCents(100) }],
+    consumedCents: convertCreditsToCents(100),
   };
 }
 

@@ -4,6 +4,7 @@ export {
   withoutActionReceipts,
 } from "./action-labels.js";
 export * from "./avatar/index.js";
+export { manageBrandPicturesInputSchema } from "./brand-pictures.js";
 export {
   CMO_BRAND_SECTIONS,
   CMO_MEASUREMENT_SOURCES,
@@ -81,7 +82,6 @@ export {
   SOKO_BOT_UNSEEN_RULE_REVIEWS,
   SOKO_BOT_UNSEEN_RULES_HEADING,
   sokoBotCheckedDreamPrompt,
-  sokoBotDreamChecksRules,
 } from "./dream.js";
 export {
   getSokoBotIntegrationProvider,
@@ -283,9 +283,11 @@ export {
 } from "./scenario-seo.js";
 export {
   CMO_AB_LINKEDIN_OPENINGS_CASE_ID,
+  CMO_BRAND_PICTURES_CASE_ID,
   CMO_MARKETING_COUNCIL_CASE_ID,
   CMO_META_ADS_PLAN_CASE_ID,
   CMO_POST_WITH_PICTURE_SCENARIO_ID,
+  CMO_PRODUCTION_PAUSE_CASE_ID,
   CMO_SCENARIOS,
   CMO_SCOPED_QUIET_DAY_MOVE_CASE_ID,
   CMO_SEO_BEFORE_AFTER_CASE_ID,
@@ -414,6 +416,7 @@ export {
   trendWatchlistInputSchema,
 } from "./trends.js";
 export { cmoAppliesChanges } from "./versions/cmo-apply-changes-skill.js";
+export { cmoManagesBrandPictures } from "./versions/cmo-brand-pictures-skill.js";
 export {
   applyLaunchVideoStorytellingSkill,
   CMO_LAUNCH_VIDEO_SKILL,
@@ -425,6 +428,7 @@ export {
   cmoUsesWeeklyMetricsAdaptation,
   cmoWritingSkills,
 } from "./versions/cmo-playbooks-skill.js";
+export { cmoPausesProduction } from "./versions/cmo-production-pause-skill.js";
 export {
   CMO_PICKED_PIECE_WRITING_GUIDE,
   CMO_PIECE_WRITING_GUIDE,
@@ -485,6 +489,8 @@ export {
 export { cmoUsesEditorialCraft } from "./versions/cmo-v32-skills.js";
 export { cmoUsesDailySignals } from "./versions/cmo-v39-skills.js";
 export { cmoWritesRecoveryEmails } from "./versions/cmo-v40.js";
+export { cmoChecksPostFaults } from "./versions/cmo-v45.js";
+export { CMO_CALENDAR_PRESENTER_BRIEF } from "./versions/cmo-v46.js";
 export {
   CMO_VIDEO_SHAPES_SKILL,
   cmoPostsVideoShapes,

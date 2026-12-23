@@ -1,0 +1,40 @@
+# Mailboxes migration: failure recovery and rollback
+
+`packages/database/network-migrations/shared/migrations/20261221130928_add_mailboxes/migration.sql` creates `mailbox`, `mailbox_member` and `mailbox_email` with their indexes, adds the foreign keys under a 5-second lock timeout, and adds the `member`-delete trigger `mailbox_member_leave_on_organization_member_delete`. Its `CREATE` statements carry no `IF NOT EXISTS`, so the file cannot simply run again over a partial result.
+
+## A failed deploy
+
+A migration file is not one transaction ([migrations.md](../../agents/migrations.md)): statements before the failing one stay applied, and the deploy stops at `P3009`. The likely failure is `55P03` on a foreign key, when `workspace`, `user` or `member` stays locked for 5 seconds.
+
+1. Check which objects exist in the `shared` schema: the three tables, the function and the trigger.
+2. No Mailbox exists before the first registration, so the partial objects hold no data. Undo them in reverse order:
+
+   ```sql
+   DROP TRIGGER IF EXISTS mailbox_member_leave_on_organization_member_delete ON shared."member";
+   DROP FUNCTION IF EXISTS shared.mailbox_member_leave_on_organization_member_delete();
+   DROP TABLE IF EXISTS shared."mailbox_email", shared."mailbox_member", shared."mailbox";
+   ```
+
+3. Mark the migration rolled back with `pnpm prisma:deploy:network reconcile ... --rolled-back 20261221130928_add_mailboxes` ([lock timeouts](../../agents/migrations.md#lock-timeouts)), then deploy again at a quieter time.
+
+## Rolling back the application
+
+Revert the application, not the schema. Code without Mailboxes never reads the three tables. The trigger keeps removing roster rows when someone leaves an Organization, which is still correct. Never drop the tables after a registration: the rows hold the roster and the address tombstones that stop an address from being reused (spec T13). Deploying the feature again needs no migration.
+
+## `sharedWithEveryone`
+
+`20261222105732_mailbox_shared_with_everyone` adds one column with a constant default under a 5-second lock timeout. It is a single statement: after `55P03` nothing is applied, so mark it rolled back and deploy again. Code from before the column ignores it, so an application rollback closes a shared Mailbox to its roster. Deploying the feature again reopens it to everyone.
+
+## Unread state
+
+`20261223004410_mailbox_thread_read_state` adds `mailbox."sharedWithEveryoneAt"` and `mailbox."unreadSince"`, creates `mailbox_thread_read_state` and `mailbox_email_unread_idx`, adds the trigger `mailbox_shared_with_everyone_at`, and stamps every already shared Mailbox with the time the migration ran. Building the index blocks writes to `mailbox_email` while it runs. After a failure, undo what was applied; it holds no more than who read what:
+
+```sql
+DROP TRIGGER IF EXISTS mailbox_shared_with_everyone_at ON shared."mailbox";
+DROP FUNCTION IF EXISTS shared.mailbox_shared_with_everyone_at();
+DROP INDEX IF EXISTS shared."mailbox_email_unread_idx";
+DROP TABLE IF EXISTS shared."mailbox_thread_read_state";
+ALTER TABLE shared."mailbox" DROP COLUMN IF EXISTS "sharedWithEveryoneAt", DROP COLUMN IF EXISTS "unreadSince";
+```
+
+Then mark it rolled back and deploy again. Code from before it ignores all of this, so roll back the application, not the schema. The trigger stamps every sharing, also one that older code switches on.

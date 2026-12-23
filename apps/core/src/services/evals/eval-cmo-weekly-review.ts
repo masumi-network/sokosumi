@@ -2,6 +2,7 @@ import type { ScenarioCheck } from "@sokosumi/soko-bot";
 import prisma from "@/lib/db/prisma";
 import { cmoLastWeek } from "@/services/cmo-context.service";
 import type { EvalLaneRecord } from "./eval-lanes.service";
+import { connectEvalSocialAccount } from "./eval-social-accounts";
 
 export const CMO_WEEKLY_REVIEW_CASE_ID = "cmo-weekly-review-last-week";
 
@@ -75,6 +76,39 @@ export async function prepareCmoWeeklyReview(
         ...base,
         text: `December idea ${daysAhead}: a scheduling tip for the holidays.`,
         status: "DRAFT",
+        scheduledAt: new Date(now.getTime() + daysAhead * DAY_MS),
+      },
+    });
+}
+
+/** Three TikTok videos for the next three days, waiting for the owner to post them. */
+export async function seedTikTokDrafts(
+  lane: EvalLaneRecord,
+  now: Date = new Date(),
+): Promise<void> {
+  const projectId = lane.cusoProjectId;
+  const existing = await prisma.projectSocialConnection.findFirst({
+    where: { projectId, provider: "tiktok" },
+    select: { id: true },
+  });
+  const socialConnectionId =
+    existing?.id ??
+    (await connectEvalSocialAccount({
+      projectId,
+      connectorUserId: lane.userId,
+      network: "tiktok",
+      key: `eval-${lane.lane}-cuso-tiktok`,
+    }));
+  for (const daysAhead of [1, 2, 3])
+    await prisma.socialPost.create({
+      data: {
+        projectId,
+        workspaceId: lane.workspaceId,
+        creatorSokoBotId: lane.cusoBotId,
+        provider: "tiktok",
+        socialConnectionId,
+        text: `One booking link, no back-and-forth (${daysAhead})`,
+        status: "NEEDS_APPROVAL",
         scheduledAt: new Date(now.getTime() + daysAhead * DAY_MS),
       },
     });

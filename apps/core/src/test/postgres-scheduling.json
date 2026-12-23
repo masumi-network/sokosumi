@@ -6,6 +6,7 @@
     "src/services/soko-bot-usage-spend.postgres.test.ts"
   ],
   "parallel": [
+    "src/services/cmo-post-respacing.postgres.test.ts",
     "src/routes/health/ready.postgres.test.ts",
     "src/clients/masumi-payment-admission.postgres.test.ts",
     "src/helpers/__tests__/drop-task-event-debit.postgres.test.ts",

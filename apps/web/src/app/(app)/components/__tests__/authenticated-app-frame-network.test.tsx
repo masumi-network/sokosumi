@@ -64,6 +64,11 @@ vi.mock("@/lib/clients/core.client", () => ({
 vi.mock("@/lib/newsletter-access.server", () => ({
   isNewsletterEnabled: async () => false,
 }));
+vi.mock("@/lib/services/mailbox.service", () => ({
+  mailboxService: {
+    navigation: async () => ({ openable: [], manages: false }),
+  },
+}));
 
 // The chrome around the hydrator is not under test; these keep the frame's
 // import light.

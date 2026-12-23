@@ -1,4 +1,5 @@
 import { z } from "@hono/zod-openapi";
+import { metaFractionDigits } from "@sokosumi/utils";
 import {
   projectComposioFetch,
   projectComposioResponse,
@@ -20,8 +21,6 @@ import {
   buildAdCampaign,
   completeDaysRange,
   completeRecentDaysRange,
-  currencyFractionDigits,
-  fromMinorUnits,
   type MetaCampaignObjective,
   noAdMetrics,
   round,
@@ -38,6 +37,11 @@ import {
   withAdsToolSession,
 } from "@/lib/ads/composio-tools";
 import { tryUseLogger } from "@/lib/evlog";
+
+/** An amount in Meta's units as a decimal in the currency. */
+function fromMetaUnits(amount: number, currency: string): number {
+  return amount / 10 ** metaFractionDigits(currency);
+}
 
 const GET_AD_ACCOUNTS = "METAADS_GET_AD_ACCOUNTS";
 const MAX_AD_ACCOUNTS = 100;
@@ -249,7 +253,7 @@ export async function listMetaCampaigns(
         dailyBudget:
           campaign.daily_budget == null
             ? null
-            : fromMinorUnits(campaign.daily_budget, currency),
+            : fromMetaUnits(campaign.daily_budget, currency),
       },
       totals.get(campaign.id) ?? noAdMetrics(0),
     ),
@@ -357,7 +361,7 @@ export async function listMetaCampaignDailyMetrics(
       dailyBudget:
         campaign.daily_budget == null
           ? null
-          : round(fromMinorUnits(campaign.daily_budget, currency), 2),
+          : round(fromMetaUnits(campaign.daily_budget, currency), 2),
       days: [...(daysByCampaign.get(campaign.id)?.values() ?? [])].sort(
         (a, b) => a.date.localeCompare(b.date),
       ),
@@ -769,14 +773,14 @@ export async function createPausedMetaAd(
 ): Promise<MetaPackage> {
   const { name, account, country, locales } = preview;
   const minor = Math.round(
-    dailyBudget * 10 ** currencyFractionDigits(input.currency),
+    dailyBudget * 10 ** metaFractionDigits(input.currency),
   );
   if (
     account !== actAccountId(input.adAccountId) ||
     !preview.pages.some((page) => page.id === pageId) ||
     preview.currency !== input.currency ||
     !(dailyBudget > 0 && dailyBudget <= preview.maxDaily) ||
-    fromMinorUnits(minor, input.currency) !== dailyBudget
+    fromMetaUnits(minor, input.currency) !== dailyBudget
   )
     throw conflict("Check your Facebook Page, currency and daily budget.");
   const story = await metaStory(input, preview, pageId);
@@ -861,8 +865,7 @@ export async function launchMetaPackage(input: MetaInput, pack: MetaPackage) {
     account !== pack.preview.account ||
     actAccountId(campaign.account_id) !== account ||
     campaign.status !== "PAUSED" ||
-    fromMinorUnits(campaign.daily_budget, input.currency) !==
-      pack.dailyBudget ||
+    fromMetaUnits(campaign.daily_budget, input.currency) !== pack.dailyBudget ||
     campaign.adsets.data.length !== 1 ||
     set?.id !== adSetId ||
     set.ads.data.length !== 1 ||

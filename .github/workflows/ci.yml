@@ -63,8 +63,10 @@ jobs:
       local-env: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.local-env }}
       agent-db: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.agent-db }}
       design-md: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.design-md }}
+      e2e: ${{ steps.filter.outputs.e2e }}
       # Markdown-only PRs still run the doc-script check.
       ci-config: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.ci-config }}
+      workflows: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.workflows }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -152,7 +154,7 @@ jobs:
       - name: Check browser image matches the installed Playwright
         run: |
           version=$(pnpm --filter web exec playwright --version | cut -d ' ' -f 2)
-          for workflow in .github/workflows/ci.yml .github/workflows/web-e2e.yml; do
+          for workflow in .github/workflows/ci.yml .github/workflows/web-e2e-journeys.yml; do
             grep -Fqx "    container: mcr.microsoft.com/playwright:v$version-noble" "$workflow"
           done
       - name: Build Web dependencies
@@ -170,6 +172,20 @@ jobs:
       - name: Report browser result and elapsed time
         if: always()
         run: echo "Web browsers — ${{ job.status }} in $(($(date +%s) - START))s from first step" >> "$GITHUB_STEP_SUMMARY"
+
+  # Advisory pilot: the Playwright journeys a pull request adds or changes,
+  # on the nightly's stack, capped at 10 minutes. Not required; promote it in
+  # the ruleset after a clean week. Pull requests only: the selection diffs
+  # the merge commit against its base parent.
+  web-e2e:
+    name: Web journeys (changed)
+    needs: changes
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.changes.outputs.e2e != 'false' }}
+    uses: ./.github/workflows/web-e2e-journeys.yml
+    with:
+      changed-only: true
+      advisory: true
+      timeout-minutes: 10
 
   # Core's PostgreSQL suites in a job of their own, beside the unit suite in
   # `Test Core` instead of after it: the unit suite no longer waits ~100s on
@@ -253,59 +269,28 @@ jobs:
       # `src/**/*.postgres.test.ts` out of `test:ci`, so these files run
       # here or they run nowhere.
       #
-      # A substring filter rather than a list of filenames, deliberately.
-      # An enumerated list degrades silently: `vitest run <name>` treats a
-      # name that matches nothing as contributing nothing, so a typo, a
-      # rename or a deletion yields "N-1 passed, exit 0" and no warning.
-      # Measured on this repository — six names with one misspelt gives
-      # "Test Files 5 passed, Tests 49 passed, exit 0" — which is the exact
-      # silent failure this step exists to end, reproduced by the step
-      # itself. The substring picks up new suites without anyone
-      # remembering to come back here, and `--passWithNoTests=false` plus
-      # pnpm's `--fail-if-no-match` turn an empty collection into a red
-      # build instead of a green one. Same guard as the migration-order
-      # check in the packages job below.
+      # A substring filter, not a list of filenames: `vitest run` ignores a
+      # name that matches nothing, so a list shrinks silently on a typo,
+      # rename or deletion. The substring also picks up new suites.
+      # `--passWithNoTests=false` and pnpm's `--fail-if-no-match` turn an
+      # empty collection into a red build.
       #
-      # `optInPostgresFiles` is not what decides this, and an earlier
-      # version of this comment claiming the two lists had to be edited
-      # together was wrong. Precisely: `cliSelectsOptInDbFile` returns true
-      # on `filter.includes(".postgres.test.ts")` before it consults that
-      # list, so the list has no bearing on any argument containing that
-      # literal — every full path, and the filter below. It is still
-      # load-bearing for an abbreviated one: `pnpm --filter core test
-      # calendar-erasure` reaches the `names.some(...)` branch and works
-      # only because the list holds that file. `opt-in-db-collect.test.ts`
-      # pins exactly that.
+      # `vitest.config.ts` holds out `push-device-consent.postgres.test.ts`:
+      # it needs `SOK939_TEST_DATABASE_URL` and a separate database that no
+      # job provisions, and it throws during collection instead of skipping.
       #
-      # The two lists look parallel and are not, which is what made the old
-      # claim plausible. `optInIntegrationFiles` is spread into
-      # `optInDbExclude`, so adding to it genuinely excludes a file.
-      # `optInPostgresFiles` is not spread anywhere — the glob already
-      # excludes those — so adding to it excludes nothing.
-      #
-      # One file is held out, in `vitest.config.ts` rather than here, so
-      # the reason sits with the pattern and a local run behaves the way
-      # this does: `push-device-consent.postgres.test.ts` needs
-      # `SOK939_TEST_DATABASE_URL` and a separate `sok_939` database that
-      # no job in this repository provisions, and it throws during
-      # collection instead of skipping. Owning PR #5291.
-      #
-      # Not full coverage of the repository, only of this package.
-      # `packages/database/src/helpers/image-studio-concurrency.postgres.test.ts`
-      # is a different vitest project and out of reach of this filter; the
-      # packages job below runs only `job-sync.postgres.test.ts`. That one
-      # is gated on `IMAGE_STUDIO_TEST_DATABASE_URL` and skips cleanly, so
-      # it is a dormant hole rather than a red one — but it is a hole.
+      # This step covers Core only. The packages job below runs the
+      # `job-sync`, `prisma-subsets` and network-deploy suites of
+      # `@sokosumi/database`. No job sets `IMAGE_STUDIO_TEST_DATABASE_URL`,
+      # so `image-studio-concurrency.postgres.test.ts` there never runs.
       #
       # These files must not share a database: through it they share one
       # job queue. `leaseNextFileIndexJob` takes a pipeline and no
-      # workspace filter, so it hands back the globally oldest runnable job
-      # — whoever owns it. Two suites on one database steal each other's
-      # work and fail on a row the other one wrote, which reads as a flake
-      # in whichever file lost the race. `POSTGRES_TEST_DATABASE_PER_WORKER`
-      # copies the migrated database once per Vitest worker
-      # (`apps/core/src/test/postgres-worker-databases.ts`), so the files
-      # run in parallel, each worker on its own copy.
+      # workspace filter, so it hands back the globally oldest runnable job,
+      # and two suites steal each other's work, which reads as a flake.
+      # `POSTGRES_TEST_DATABASE_PER_WORKER` copies the migrated database once
+      # per Vitest worker (`apps/core/src/test/postgres-worker-databases.ts`),
+      # so the files run in parallel, each worker on its own copy.
       #
       # Every file not on `apps/core/src/test/split-layout-pending.txt`; the
       # step after it runs the listed files and fails when one passes.
@@ -599,6 +584,28 @@ jobs:
 
       - name: Run Tests
         run: pnpm ci:test
+
+  # An invalid workflow file silently breaks its trigger (Nightly Web E2E did).
+  actionlint:
+    name: Lint workflows
+    needs: changes
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.workflows != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+
+      # Pinned release tarball, verified against the SHA-256 from the release's
+      # actionlint_1.7.12_checksums.txt. The runner image's shellcheck is not pinned:
+      # a new shellcheck can add findings, fix them or extend .github/actionlint.yaml.
+      - name: Run actionlint
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          curl -fsSL -o actionlint.tar.gz "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "${ACTIONLINT_SHA256}  actionlint.tar.gz" | sha256sum -c -
+          tar -xzf actionlint.tar.gz actionlint
+          ./actionlint -color
 
   agent-db:
     name: Test Agent db

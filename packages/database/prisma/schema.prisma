@@ -212,6 +212,8 @@ model Workspace {
 
   sokoBots SokoBot[]
 
+  mailboxes Mailbox[]
+
   imageSessions ProjectImageSession[]
   imageJobs     ProjectImageJob[]
   imageAssets   ProjectImageAsset[]
@@ -661,6 +663,18 @@ model Project {
   /// `{ name, email, linkVersion, sentAt }`. A null email means the owner
   /// does it. A link signed with an older linkVersion no longer opens.
   cmoSiteBuilder          Json?
+  /// When the owner told Cuso in chat to pause making the month's pieces;
+  /// null while it is made. Core starts no production run, picture or
+  /// calendar write for the Project until he resumes it. Scheduled posts
+  /// still go out.
+  cmoProductionPausedAt   DateTime?
+  /// When the owner chose to post the month by hand; null while Cuso posts.
+  /// Core then makes the posts of unconnected networks too and never sends
+  /// them. Cleared when a social account connects.
+  cmoPostsByHandSince     DateTime?
+  /// The owner's local day (YYYY-MM-DD) of the last "what to post today"
+  /// email, so one goes out a day.
+  cmoPostByHandEmailedOn  String?
   /// When a member turned the weekly competitor check on for this Project;
   /// null while it is off. A CMO Project's check does not need it: it runs
   /// while its Cuso is paid for.
@@ -1900,6 +1914,10 @@ model CreditBucket {
 
   // Track which transactions consumed from this bucket
   consumptions CreditConsumption[]
+  // SUM(consumptions.amount), kept by the SQL-only trigger
+  // credit_consumption_consumed_cents in the writer's transaction
+  // (20261221061310). Never write it from the application.
+  consumedCents BigInt @default(0)
 
   @@unique([referenceId, referenceType])
   @@index([userId, organizationId, expiresAt])
@@ -4345,6 +4363,8 @@ enum ProjectEventKind {
   RETRY_REQUESTED
   SERIES_RESOLVED
   CLOSE_FINALIZED
+  /// An admin moved a post's time (`cmo-review respace`); payload has the post and both times.
+  POST_RESCHEDULED
 }
 
 model ProjectEvent {

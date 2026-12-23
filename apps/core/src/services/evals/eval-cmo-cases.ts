@@ -76,6 +76,8 @@ export type CmoEvalCase =
       variety?: true;
       /** A LinkedIn month: scored on Jev's read of each post's first two lines. */
       openings?: true;
+      /** A few X posts: scored on the faults Core checks for (cmo-v45). */
+      xPosts?: true;
       /**
        * cmo-v22: the plan is the strategy with its example posts, and the
        * case is Core's calendar written after payment at this plan level.
@@ -379,6 +381,39 @@ const OPENING_PIECES = [
   campaignId: "team-routing-trial",
 }));
 
+/**
+ * cal.com's X posts without pictures: product-led ones are where the
+ * "Your part vs our part" format printed its labels (2026-12-22 test).
+ */
+const X_PIECES = [
+  [
+    "09:00",
+    "What admins decide and what Teams does",
+    "product-led",
+    "Team booking",
+  ],
+  ["10:00", "Why routing beats a shared inbox", "educational", "Lead routing"],
+  ["11:00", "One link for the whole sales team", "product-led", "Team booking"],
+  [
+    "12:00",
+    "The no-show you could have prevented",
+    "educational",
+    "Team booking",
+  ],
+].map(([time, title, approach, pillar], index) => ({
+  id: `cal-x-${index + 1}`,
+  date: "2026-11-10",
+  time,
+  channel: "x",
+  title,
+  format: "post",
+  brief: `${title}, for revenue teams evaluating Cal.com Teams.`,
+  approach,
+  pillar,
+  status: "idea",
+  campaignId: "team-routing-trial",
+}));
+
 /** A post and the newsletter issue it points to: the issue is a Files piece. */
 const NEWSLETTER_PIECES = [
   {
@@ -568,6 +603,22 @@ export const CMO_EVAL_CASES = [
           openings: true as const,
         },
         {
+          id: "cmo-month-x-posts",
+          suite: "cmo" as const,
+          area: "Month",
+          title: "Writes cal.com's X posts without a fault to fix",
+          intent:
+            "Four X posts, two of them product-led, are written within 280 as X counts them, with the brand's name spelled right and no template label printed as the post.",
+          kind: "cmo-month" as const,
+          brand: brand("cal.com"),
+          brandBrain: frozenBrains["cal.com"],
+          plan: {
+            ...(frozenPlans["cal.com"] as object),
+            calendar: X_PIECES,
+          },
+          xPosts: true as const,
+        },
+        {
           id: "cmo-month-newsletter",
           suite: "cmo" as const,
           area: "Month",
@@ -603,6 +654,10 @@ export type CmoChatSetup =
   | "cmo-comments"
   /** cal.com's approved month, three posts out last week, drafts for next month. */
   | "cmo-weekly-review"
+  /** The weekly review's month with three TikTok videos waiting for the owner. */
+  | "cmo-tiktok-drafts"
+  /** A draft plan with an Instagram image to change next week. */
+  | "cmo-instagram-piece"
   /** An article idea on "calendly alternative" the owner skipped earlier. */
   | "cmo-seo-skipped"
   /** cal.com's Search Console connected, with this and the last 28 days (cmo-v12's SEO cases). */

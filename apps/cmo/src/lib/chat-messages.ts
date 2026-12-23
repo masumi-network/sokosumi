@@ -1,5 +1,6 @@
 import type { ChatRoomMessage, CmoOverview } from "@sokosumi/core-client";
 import { type CmoCompetitorWeek, readCmoCompetitorWeek } from "@sokosumi/utils";
+import { type ChatPicture, splitChatPictures } from "./chat-pictures";
 import { type CusoTrace, traceOf } from "./trace";
 
 export interface CusoMessage {
@@ -7,6 +8,8 @@ export interface CusoMessage {
   fromCuso: boolean;
   author: string;
   content: string;
+  /** Pictures a member sent with it, taken out of `content`. */
+  pictures?: ChatPicture[];
   createdAt: string;
   /** How Cuso got to this reply, when Core kept it. */
   trace?: CusoTrace | null;
@@ -111,6 +114,9 @@ function byEmail(message: ChatRoomMessage): boolean {
 function toCusoMessage(message: ChatRoomMessage): CusoMessage {
   const fromCuso = message.sender.type === "sokoBot";
   const failureText = fromCuso ? replyFailureOf(message.metadata) : null;
+  const { text, pictures } = fromCuso
+    ? { text: message.content, pictures: [] }
+    : splitChatPictures(message.content);
   return {
     id: message.id,
     fromCuso,
@@ -123,8 +129,9 @@ function toCusoMessage(message: ChatRoomMessage): CusoMessage {
             ? message.sender.coworker.name
             : "Team",
     content: fromCuso
-      ? (failureText ?? cusoText(message.content))
-      : withoutIdMentions(message.content),
+      ? (failureText ?? cusoText(text))
+      : withoutIdMentions(text),
+    ...(pictures.length > 0 ? { pictures } : {}),
     createdAt: new Date(message.createdAt).toISOString(),
     trace: fromCuso ? traceOf(message.metadata) : null,
     turnId: fromCuso ? turnOf(message.metadata) : null,
@@ -134,14 +141,14 @@ function toCusoMessage(message: ChatRoomMessage): CusoMessage {
   };
 }
 
-/** Not deleted, has words, and is not a run with nothing to add; oldest first. */
+/** Not deleted, has words or pictures, and is not a run with nothing to add; oldest first. */
 function shown(messages: ChatRoomMessage[]): CusoMessage[] {
   return messages
     .filter((message) => message.deletedAt === null)
     .map(toCusoMessage)
     .filter(
       (message) =>
-        message.content.length > 0 &&
+        (message.content.length > 0 || message.pictures !== undefined) &&
         !(message.fromCuso && NOTHING_TO_ADD.test(message.content)),
     )
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));

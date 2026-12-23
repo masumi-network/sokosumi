@@ -3,6 +3,7 @@
 import type { CmoAuditAccess, CmoOverview } from "@sokosumi/core-client";
 import { useRef, useState } from "react";
 import { CmoApp, type CmoAppActions } from "../../../components/app/cmo-app";
+import { splitChatPictures } from "../../../lib/chat-pictures";
 import type { View } from "../../../lib/views";
 import { cmoPlans } from "../../../test-fixtures/cmo";
 import {
@@ -13,6 +14,7 @@ import {
 import { competitors, noCompetitors } from "./competitors-fixture";
 import {
   busyOverview,
+  byHandOverview,
   chat,
   messages,
   overview,
@@ -32,6 +34,9 @@ import {
   trendRefreshSummary,
   trendWatchlist,
 } from "./trends-fixture";
+
+/** What the owner sent here, by the address the message carries. */
+const sentPictures = new Map<string, string>();
 
 /** Actions that change nothing: every call hands the same overview back. */
 export const fixtureActions: CmoAppActions = {
@@ -68,13 +73,27 @@ export const fixtureActions: CmoAppActions = {
   }),
   // Hands the message back as Core would, after a moment, so the chat's
   // sending state shows; the next read leaves the fixture as it was.
+  uploadChatPicture: async (name, picture) => {
+    const url = `https://fixture.public.blob.vercel-storage.com/users/u-1/chats/01a0f500-0000-7000-8000-000000000001/${crypto.randomUUID()}.png`;
+    sentPictures.set(url, `data:image/png;base64,${picture}`);
+    return { picture: { name, url }, error: null };
+  },
   sendMessage: async (content) => {
     await new Promise((resolve) => window.setTimeout(resolve, 1200));
+    const { text, pictures } = splitChatPictures(content);
     return {
       id: `sent-${Date.now()}`,
       fromCuso: false,
       author: "Francis Luz",
-      content,
+      content: text,
+      ...(pictures.length > 0
+        ? {
+            pictures: pictures.map(({ name, url }) => ({
+              name,
+              url: sentPictures.get(url) ?? url,
+            })),
+          }
+        : {}),
       createdAt: new Date().toISOString(),
     };
   },
@@ -410,6 +429,7 @@ export const fixtureActions: CmoAppActions = {
     error: null,
   }),
   setSeoSuggestionStatus: async () => null,
+  setSeoSuggestionText: async () => null,
   setSiteBuilder: async () => null,
   sendSeoChangesToBuilder: async () => null,
   markLandingPageLive: async () => ({ note: null, error: null }),
@@ -422,18 +442,26 @@ interface FixtureAppProps {
   /**
    * Competitors: the page with nobody watched yet, or still loading.
    * blocked: the month could not start, and a message does not send.
+   * paused: the owner asked Cuso in chat to stop making posts.
    * stuck: the day's runs ended with the month half made.
    * stopped: Core's writer used every try and does not try again.
    * almost: stopped with all but one post made, in this month.
    * busy: a full month, five or six posts a day.
    * quiet: no posts yet, nothing that needs the owner, a long business name.
    * upgraded: Cuso was just moved onto a newer version.
+   * noted: the CMO.xyz team left the members a note.
+   * by-hand: the owner posts the day himself, nothing connected.
+   * by-hand-paused: the same, after a week with nothing marked posted.
    * proposal…: the chat's strategy card in each of its states.
    */
   state?:
+    | "by-hand"
+    | "by-hand-paused"
+    | "by-hand"
     | "empty"
     | "loading"
     | "blocked"
+    | "paused"
     | "stuck"
     | "stopped"
     | "almost"
@@ -441,11 +469,35 @@ interface FixtureAppProps {
     | "busy"
     | "quiet"
     | "upgraded"
+    | "noted"
     | "planning"
     | ProposalState;
 }
 
 const loadCompetitorsForever = () => new Promise<null>(() => {});
+
+/** Ticks a fixture post Posted, or takes it back, as Core does. */
+function markFixturePosted(
+  base: CmoOverview,
+  postId: string,
+  posted: boolean,
+  url?: string | null,
+): CmoOverview {
+  const strategy = base.approvedStrategy;
+  if (!strategy) return base;
+  const calendar = strategy.calendar.map((item) =>
+    item.socialPostId === postId
+      ? {
+          ...item,
+          status: posted ? ("published" as const) : ("draft" as const),
+          postedBy: posted ? ("owner" as const) : undefined,
+          publishedUrl: posted ? (url ?? item.publishedUrl) : undefined,
+        }
+      : item,
+  );
+  const next = { ...strategy, calendar };
+  return { ...base, strategy: next, approvedStrategy: next };
+}
 
 /**
  * The plan moved into this month with one more post: ten count, nine made,
@@ -484,6 +536,10 @@ function almostMade(
 const loadNoCompetitors = async () => noCompetitors;
 
 export function FixtureApp({ view, state }: FixtureAppProps) {
+  const [handOverview, setHandOverview] = useState(() => ({
+    ...byHandOverview(),
+    postsByHandPaused: state === "by-hand-paused",
+  }));
   const [audit, setAudit] = useState<CmoAuditAccess>(
     state === "empty" ? "public" : "both",
   );
@@ -499,19 +555,21 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
   const proposal = PROPOSAL_STATES.find((known) => known === state);
   const shown = proposal
     ? { overview: proposalOverview(proposal), messages }
-    : state === "quiet"
-      ? { overview: quietOverview, messages }
-      : view === "chat"
-        ? chat
-        : {
-            overview:
-              state === "busy"
-                ? busyOverview
-                : showAds
-                  ? advertising
-                  : overview,
-            messages,
-          };
+    : state === "by-hand" || state === "by-hand-paused"
+      ? { overview: handOverview, messages }
+      : state === "quiet"
+        ? { overview: quietOverview, messages }
+        : view === "chat"
+          ? chat
+          : {
+              overview:
+                state === "busy"
+                  ? busyOverview
+                  : showAds
+                    ? advertising
+                    : overview,
+              messages,
+            };
   const data =
     state === "blocked"
       ? {
@@ -527,67 +585,94 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
             },
           },
         }
-      : state === "stuck" || state === "stopped" || state === "almost"
+      : state === "paused"
         ? {
             ...shown,
             overview: {
               ...shown.overview,
-              // Nothing else needs the owner, so the stopped month leads.
-              drafts: [],
-              ...(state === "almost" ? almostMade(shown.overview) : {}),
-              channels: [
-                ...shown.overview.channels,
-                ...shown.overview.channels.slice(0, 1).map((channel) => ({
-                  ...channel,
-                  id: "facebook",
-                  provider: "facebook" as const,
-                })),
-              ],
               production: {
                 ...shown.overview.production,
-                state: "stuck" as const,
-                ...(state === "stopped"
-                  ? { writerFailed: true, retryAt: null }
-                  : {
-                      retryAt: new Date(
-                        Date.now() + 3 * 60 * 60 * 1_000,
-                      ).toISOString(),
-                    }),
+                state: "paused" as const,
               },
             },
           }
-        : state === "planning"
+        : state === "stuck" || state === "stopped" || state === "almost"
           ? {
               ...shown,
               overview: {
                 ...shown.overview,
-                // cmo-v22 right after payment: Core plans the month.
+                // Nothing else needs the owner, so the stopped month leads.
+                drafts: [],
+                ...(state === "almost" ? almostMade(shown.overview) : {}),
+                channels: [
+                  ...shown.overview.channels,
+                  ...shown.overview.channels.slice(0, 1).map((channel) => ({
+                    ...channel,
+                    id: "facebook",
+                    provider: "facebook" as const,
+                  })),
+                ],
                 production: {
                   ...shown.overview.production,
-                  state: "planning" as const,
-                  ready: 0,
-                  written: 0,
-                  pictured: 0,
-                  floor: { promised: 216, made: 0 },
+                  state: "stuck" as const,
+                  ...(state === "stopped"
+                    ? { writerFailed: true, retryAt: null }
+                    : {
+                        retryAt: new Date(
+                          Date.now() + 3 * 60 * 60 * 1_000,
+                        ).toISOString(),
+                      }),
                 },
               },
             }
-          : state === "upgraded"
+          : state === "planning"
             ? {
                 ...shown,
                 overview: {
                   ...shown.overview,
-                  upgrade: {
-                    versionId: "cmo-v15",
-                    lines: [
-                      "Your strategy and Cuso's messages now use plain words, without marketing jargon.",
-                      "More posts on the networks that suit your business, at the pace each one likes.",
-                      "Short videos, each made once and shared on TikTok, Instagram Reels and YouTube Shorts.",
-                    ],
+                  // cmo-v22 right after payment: Core plans the month.
+                  production: {
+                    ...shown.overview.production,
+                    state: "planning" as const,
+                    ready: 0,
+                    written: 0,
+                    pictured: 0,
+                    floor: { promised: 216, made: 0 },
                   },
                 },
               }
-            : shown;
+            : state === "upgraded"
+              ? {
+                  ...shown,
+                  overview: {
+                    ...shown.overview,
+                    upgrade: {
+                      versionId: "cmo-v15",
+                      lines: [
+                        "Your strategy and Cuso's messages now use plain words, without marketing jargon.",
+                        "More posts on the networks that suit your business, at the pace each one likes.",
+                        "Short videos, each made once and shared on TikTok, Instagram Reels and YouTube Shorts.",
+                      ],
+                    },
+                  },
+                }
+              : state === "noted"
+                ? {
+                    ...shown,
+                    overview: {
+                      ...shown.overview,
+                      upgrade: {
+                        versionId: "note:1",
+                        title: "We updated your plan",
+                        lines: [
+                          "Your notes are in it now: the rebrand, your 10 years and all the ways to buy.",
+                          "We approved it for you, so Cuso is already making your posts.",
+                          "Nothing goes out until you connect an account.",
+                        ],
+                      },
+                    },
+                  }
+                : shown;
   const shownOverview = previewGoogle
     ? {
         ...data.overview,
@@ -653,6 +738,20 @@ export function FixtureApp({ view, state }: FixtureAppProps) {
         mayHire
         actions={{
           ...fixtureActions,
+          markPosted: async (postId, posted, url) => {
+            const next = markFixturePosted(handOverview, postId, posted, url);
+            setHandOverview(next);
+            return { overview: next, error: null };
+          },
+          setPostingMode: async (mode) => {
+            const next = {
+              ...handOverview,
+              postingMode: mode,
+              postsByHandPaused: false,
+            };
+            setHandOverview(next);
+            return { overview: next, error: null };
+          },
           managedGoogleAds,
           setAdBudget: async (monthly) => {
             const { strategy, strategyVersion } = shownOverview;

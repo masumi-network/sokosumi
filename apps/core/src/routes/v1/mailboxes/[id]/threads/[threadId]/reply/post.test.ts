@@ -1,0 +1,670 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { errorHandler } from "@/helpers/error-handler";
+import { OpenAPIHonoWithAuth } from "@/lib/hono";
+import type { AuthenticationContext } from "@/middleware/auth";
+import { coreLogEvents, expectCoreLog } from "@/test/core-log";
+
+import mountReplyTarget from "../emails/[emailId]/reply-target/get";
+import mountReply from "./post";
+
+vi.mock("@/middleware/auth", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/middleware/auth")>();
+  const { stubAuthMiddleware } = await import(
+    "@/test-fixtures/auth-middleware"
+  );
+  return { ...actual, authMiddleware: stubAuthMiddleware };
+});
+
+type Row = Record<string, unknown> & { id: string; resendEmailId: string };
+
+const mocks = vi.hoisted(() => ({
+  redis: new Map<string, string>(),
+  redisStatus: "ready",
+  queryRaw: vi.fn(),
+  emails: new Map<string, Row>(),
+  createMany: vi.fn(),
+  getInboxThreadMessage: vi.fn(),
+  getMailboxReceivedEmail: vi.fn(),
+  downloadRaw: vi.fn(),
+  replyFromMailbox: vi.fn(),
+  takeSlot: vi.fn(),
+}));
+
+vi.mock("@/config/env", () => ({
+  getEnv: () => ({
+    MAILBOX_DOMAIN: "cmo.test",
+  }),
+}));
+vi.mock("@/lib/db/prisma", () => {
+  const fits = (row: Row, where: Record<string, unknown>) =>
+    Object.entries(where).every(([key, want]) => {
+      const value = row[key] ?? null;
+      if (typeof want !== "object" || want === null) return value === want;
+      if ("startsWith" in want)
+        return String(value).startsWith(String(want.startsWith));
+      return value !== null;
+    });
+  const find = (where: Record<string, unknown>) =>
+    [...mocks.emails.values()].filter((row) => fits(row, where));
+  type Where = { where: Record<string, unknown> };
+  /** The `mailbox_email` table in memory; `mailbox-reply.postgres.test.ts` uses the real one. */
+  const mailboxEmail = {
+    findUnique: async ({ where }: Where) => find(where)[0] ?? null,
+    findMany: async ({ where }: Where) =>
+      find(where).toSorted(
+        (a, b) => Number(b.receivedAt) - Number(a.receivedAt),
+      ),
+    findFirst: async ({ where }: Where) => find(where)[0] ?? null,
+    create: async ({ data }: { data: Row }) => {
+      mocks.emails.set(data.id, data);
+      return data;
+    },
+    createMany: async (input: { data: Row[] }) => {
+      await mocks.createMany(input);
+      for (const row of input.data)
+        mocks.emails.set(row.resendEmailId, { ...row, id: row.resendEmailId });
+    },
+    updateMany: async ({ where, data }: Where & { data: Partial<Row> }) => {
+      for (const row of find(where)) Object.assign(row, data);
+    },
+    deleteMany: async ({ where }: Where) => {
+      for (const row of find(where)) mocks.emails.delete(row.id);
+    },
+  };
+  const db = {
+    $queryRaw: mocks.queryRaw,
+    $executeRaw: async () => 1,
+    mailboxEmail,
+  };
+  return {
+    default: {
+      ...db,
+      $transaction: (run: ((tx: typeof db) => unknown) | Promise<unknown>[]) =>
+        Array.isArray(run) ? Promise.all(run) : run(db),
+    },
+  };
+});
+vi.mock("@/clients/email.client", () => ({
+  getInboxThreadMessage: mocks.getInboxThreadMessage,
+  getMailboxReceivedEmail: mocks.getMailboxReceivedEmail,
+  downloadMailboxReceivedEmailRaw: mocks.downloadRaw,
+  replyFromMailbox: mocks.replyFromMailbox,
+}));
+vi.mock("@/lib/mailbox/limits", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/mailbox/limits")>()),
+  waitForMailboxResendSlot: mocks.takeSlot,
+}));
+/** One Redis in memory; its scripts run for real in `redis-scripts.test.ts`. */
+vi.mock("@/lib/redis", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/redis")>()),
+  getRedisRateLimitClient: () => ({
+    status: mocks.redisStatus,
+    get: async (key: string) => mocks.redis.get(key) ?? null,
+    set: async (key: string, value: string, ...options: unknown[]) => {
+      if (options.includes("NX") && mocks.redis.has(key)) return null;
+      mocks.redis.set(key, value);
+      return "OK";
+    },
+    del: async (...keys: string[]) =>
+      keys.filter((key) => mocks.redis.delete(key)).length,
+    eval: async (_script: string, keys: number, ...args: unknown[]) => {
+      const [first, second, , , cap] = args as string[];
+      if (keys === 1) return Number(mocks.redis.delete(String(first)));
+      const seen = mocks.redis.get(String(second));
+      if (seen) return Number(seen);
+      const used = Number(mocks.redis.get(String(first)) ?? 0);
+      if (used >= Number(cap)) return Number(cap) + 1;
+      mocks.redis.set(String(first), String(used + 1));
+      mocks.redis.set(String(second), String(used + 1));
+      return used + 1;
+    },
+  }),
+}));
+
+const USER_ID = "user-writer";
+const WORKSPACE_ID = "0193a5b0-0000-7000-8000-000000000001";
+const ORG_ID = "org-1";
+const MAILBOX_ID = "0193a5b0-0000-7000-8000-0000000000a1";
+const DRAFT_ID = "0193a5b0-0000-7000-8000-0000000000d1";
+const THREAD = `/${MAILBOX_ID}/threads/thread-1`;
+const TARGET = `${THREAD}/emails/email-1/reply-target`;
+/** Text and addresses no log may hold (spec T16). */
+const TEXT = "canary reply text";
+const ANN = "canary-ann@customer.test";
+
+const session: AuthenticationContext = {
+  actor: "user",
+  userId: USER_ID,
+  organizationId: ORG_ID,
+  role: "user",
+  authenticationMethod: "session",
+};
+
+function createApp(authContext: AuthenticationContext = session) {
+  const app = new OpenAPIHonoWithAuth();
+  app.use("*", async (c, next) => {
+    c.set("requestId", "req_reply");
+    c.set("isAuthenticated", true);
+    c.set("authContext", authContext);
+    c.set("workspaceContext", {
+      workspaceId: WORKSPACE_ID,
+      userId: null,
+      organizationId: ORG_ID,
+    });
+    return await next();
+  });
+  app.onError(errorHandler);
+  mountReplyTarget(app);
+  mountReply(app);
+  return app;
+}
+
+function callerRow(overrides: Record<string, unknown> = {}) {
+  return {
+    email: "writer@example.com",
+    emailVerified: true,
+    role: "member",
+    id: MAILBOX_ID,
+    address: "sales@cmo.test",
+    displayName: "Sales",
+    resendInboxId: "inbox-a",
+    state: "ACTIVE",
+    sharedWithEveryone: false,
+    rosterAccess: "reply",
+    ...overrides,
+  };
+}
+
+/** The email being answered: its raw headers and what Resend shows of them. */
+function inbound(
+  headers: string[],
+  { replyTo = [] as string[], direction = "inbound", extra = {} } = {},
+) {
+  mocks.getInboxThreadMessage.mockResolvedValue({
+    id: "email-1",
+    direction,
+    from: `Ann <${ANN}>`,
+    reply_to: replyTo,
+  });
+  mocks.getMailboxReceivedEmail.mockResolvedValue({
+    id: "email-1",
+    from: `Ann <${ANN}>`,
+    subject: "Hello",
+    headers: extra,
+    rawDownloadUrl: "https://resend.test/raw?signature=canary-signature",
+  });
+  mocks.downloadRaw.mockResolvedValue(
+    Buffer.from([...headers, "", "Hi"].join("\r\n")),
+  );
+}
+
+function reply(
+  body: Record<string, unknown> = {},
+  { app = createApp(), path = THREAD } = {},
+) {
+  return app.request(`${path}/reply`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      inReplyToEmailId: "email-1",
+      expectedRecipients: [ANN],
+      text: TEXT,
+      draftId: DRAFT_ID,
+      ...body,
+    }),
+  });
+}
+
+const resendError = (statusCode: number | null) =>
+  Object.assign(new Error("Resend inbox reply failed"), { statusCode });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.redis.clear();
+  mocks.emails.clear();
+  mocks.redisStatus = "ready";
+  mocks.queryRaw.mockReset().mockResolvedValue([callerRow()]);
+  mocks.createMany.mockResolvedValue({ count: 1 });
+  mocks.takeSlot.mockReset().mockResolvedValue(true);
+  mocks.replyFromMailbox.mockReset().mockResolvedValue({ id: "sent-1" });
+  inbound([`From: Ann <${ANN}>`]);
+});
+
+describe("reply from a Mailbox", () => {
+  it("answers the email from the Mailbox's inbox and records who sent it", async () => {
+    const response = await reply();
+    expect(response.status).toBe(201);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(await response.json()).toMatchObject({
+      data: { emailId: "sent-1" },
+    });
+    expect(mocks.replyFromMailbox.mock.calls).toEqual([
+      [
+        {
+          inboxId: "inbox-a",
+          threadId: "thread-1",
+          emailId: "email-1",
+          text: TEXT,
+          idempotencyKey: `mailbox-reply:${MAILBOX_ID}:${USER_ID}:${DRAFT_ID}`,
+          signal: expect.any(AbortSignal),
+        },
+      ],
+    ]);
+    expect(mocks.createMany.mock.calls[0]?.[0].data).toEqual([
+      expect.objectContaining({
+        mailboxId: MAILBOX_ID,
+        resendEmailId: "sent-1",
+        resendThreadId: "thread-1",
+        direction: "outbound",
+        sentByUserId: USER_ID,
+      }),
+    ]);
+    expect(JSON.stringify(coreLogEvents())).toContain('"actorUserId"');
+    expect(JSON.stringify(coreLogEvents())).not.toContain("canary");
+  });
+
+  it("drops the thread's cached copies once the reply is out", async () => {
+    mocks.redis.set(`mailbox-threads:${MAILBOX_ID}`, "{}");
+    mocks.redis.set(`mailbox-thread:v3:${MAILBOX_ID}:thread-1`, "{}");
+    await reply();
+    expect([...mocks.redis.keys()].join()).not.toMatch(/mailbox-threads?:/);
+  });
+
+  it("lets anyone reply while the Mailbox is shared with everyone", async () => {
+    mocks.queryRaw.mockResolvedValue([
+      callerRow({
+        email: "new@else.test",
+        sharedWithEveryone: true,
+        rosterAccess: null,
+      }),
+    ]);
+    expect((await reply()).status).toBe(201);
+  });
+
+  it("refuses someone who only reads, on both routes", async () => {
+    mocks.queryRaw.mockResolvedValue([callerRow({ rosterAccess: "read" })]);
+    expect((await reply()).status).toBe(403);
+    expect((await createApp().request(TARGET)).status).toBe(403);
+    expect(mocks.getInboxThreadMessage).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, AuthenticationContext]>([
+    ["impersonated session", { ...session, impersonatedBy: "admin-1" }],
+    ["API key", { ...session, authenticationMethod: "api_key" }],
+    ["OAuth or MCP token", { ...session, authenticationMethod: "oauth" }],
+    ["Coworker", { actor: "coworker", coworkerId: "cw", vendorId: "v" }],
+    [
+      "delegated Coworker",
+      {
+        actor: "coworker",
+        coworkerId: "cw",
+        vendorId: "v",
+        context: { userId: USER_ID, organizationId: ORG_ID },
+      },
+    ],
+    [
+      "bot turn token",
+      {
+        actor: "sokoBot",
+        scope: "personal",
+        sokoBotId: "bot",
+        workspaceId: WORKSPACE_ID,
+        userId: USER_ID,
+        organizationId: ORG_ID,
+      },
+    ],
+  ])("refuses a %s on both routes", async (_kind, auth) => {
+    const app = createApp(auth);
+    expect((await reply({}, { app })).status).toBe(404);
+    expect((await app.request(TARGET)).status).toBe(404);
+    expect(mocks.getInboxThreadMessage).not.toHaveBeenCalled();
+  });
+
+  it("answers 404 for an email this inbox's thread does not have", async () => {
+    mocks.getInboxThreadMessage.mockRejectedValue(resendError(404));
+    expect((await reply()).status).toBe(404);
+    expect((await createApp().request(TARGET)).status).toBe(404);
+    expect(mocks.getMailboxReceivedEmail).not.toHaveBeenCalled();
+    expect(mocks.replyFromMailbox).not.toHaveBeenCalled();
+  });
+
+  it.each(["../emails", "a/b", "a?b"])(
+    "refuses %s as an email id before asking Resend",
+    async (inReplyToEmailId) => {
+      expect((await reply({ inReplyToEmailId })).status).toBe(422);
+      expect(mocks.getInboxThreadMessage).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each<[string, () => void]>([
+    ["our own email", () => inbound([], { direction: "outbound" })],
+    [
+      "an automatic reply",
+      () =>
+        inbound([`From: Ann <${ANN}>`], {
+          extra: { "Auto-Submitted": "auto-replied" },
+        }),
+    ],
+    [
+      "repeated Reply-To headers",
+      () =>
+        inbound([`From: ${ANN}`, "Reply-To: a@x.test", "Reply-To: b@x.test"], {
+          replyTo: ["b@x.test"],
+        }),
+    ],
+    [
+      "a recipient on the Mailbox domain",
+      () =>
+        inbound([`From: ${ANN}`, "Reply-To: cuso@cmo.test"], {
+          replyTo: ["cuso@cmo.test"],
+        }),
+    ],
+  ])("refuses to answer %s", async (_case, arrange) => {
+    arrange();
+    const target = await (await createApp().request(TARGET)).json();
+    expect(target.data.recipients).toEqual([]);
+    expect((await reply()).status).toBe(422);
+    expect(mocks.replyFromMailbox).not.toHaveBeenCalled();
+  });
+
+  it("names the real recipient behind a deceptive name, and sends to no other", async () => {
+    inbound(
+      [`From: Ann <${ANN}>`, `Reply-To: "${ANN}" <collector@evil.test>`],
+      { replyTo: [`"${ANN}" <collector@evil.test>`] },
+    );
+    const target = await (await createApp().request(TARGET)).json();
+    expect(target.data).toEqual({
+      recipients: ["collector@evil.test"],
+      from: ANN,
+    });
+
+    const changed = await reply();
+    expect(changed.status).toBe(409);
+    expect(await changed.json()).toMatchObject({
+      kind: "mailbox_recipients_changed",
+      recipients: ["collector@evil.test"],
+    });
+    expect(
+      (await reply({ expectedRecipients: ["collector@evil.test", ANN] }))
+        .status,
+    ).toBe(409);
+    expect(mocks.replyFromMailbox).not.toHaveBeenCalled();
+
+    // The person saw the new recipient and sends the same draft.
+    expect(
+      (await reply({ expectedRecipients: ["collector@evil.test"] })).status,
+    ).toBe(201);
+  });
+});
+
+describe("mail no person wrote, by the webhook's record", () => {
+  const guard = () =>
+    mocks.emails.set("row-1", {
+      id: "row-1",
+      mailboxId: MAILBOX_ID,
+      resendEmailId: "email-1",
+      guard: "auto_reply",
+    });
+
+  it("takes no reply, even once its target is cached", async () => {
+    await createApp().request(TARGET);
+    guard();
+    const target = await (await createApp().request(TARGET)).json();
+    expect(target.data.recipients).toEqual([]);
+    expect((await reply()).status).toBe(422);
+    expect(mocks.replyFromMailbox).not.toHaveBeenCalled();
+  });
+
+  it("takes no reply when the record comes just before the send", async () => {
+    mocks.queryRaw
+      .mockResolvedValueOnce([callerRow()])
+      .mockResolvedValueOnce([callerRow()])
+      .mockResolvedValueOnce([callerRow()])
+      .mockImplementationOnce(async () => {
+        guard();
+        return [callerRow()];
+      });
+    expect((await reply()).status).toBe(422);
+    expect(mocks.replyFromMailbox).not.toHaveBeenCalled();
+    expect([...mocks.emails.keys()]).toEqual(["row-1"]);
+  });
+});
+
+describe("one reply per draft", () => {
+  it("sends a repeated draft once", async () => {
+    await reply();
+    const again = await reply();
+    expect(again.status).toBe(201);
+    expect(await again.json()).toMatchObject({ data: { emailId: "sent-1" } });
+    expect(mocks.replyFromMailbox).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses the draft with another text", async () => {
+    await reply();
+    const changed = await reply({ text: "Something else" });
+    expect(changed.status).toBe(409);
+    expect(await changed.json()).toMatchObject({
+      kind: "mailbox_draft_changed",
+    });
+    expect(mocks.replyFromMailbox).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks again under the same key when Resend's answer is unclear, and records the reply", async () => {
+    mocks.replyFromMailbox.mockRejectedValueOnce(resendError(null));
+    expect((await reply()).status).toBe(201);
+    const keys = mocks.replyFromMailbox.mock.calls.map(
+      ([call]) => call.idempotencyKey,
+    );
+    expect(keys).toHaveLength(2);
+    expect(new Set(keys).size).toBe(1);
+    expect(mocks.emails.has("sent-1")).toBe(true);
+  });
+
+  describe("whose outcome stays unknown", () => {
+    /** Resend answers nothing clear, and no slot is left to ask again. */
+    async function sendUnclear(warnings = 1) {
+      expectCoreLog("warn", "A Mailbox reply was not confirmed", warnings);
+      await createApp().request(TARGET);
+      mocks.takeSlot.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+      mocks.replyFromMailbox.mockRejectedValueOnce(resendError(null));
+      const failed = await reply();
+      expect(failed.status).toBe(503);
+      expect(JSON.stringify(coreLogEvents())).not.toContain("canary");
+    }
+    const age = (hours: number) => {
+      for (const row of mocks.emails.values())
+        row.receivedAt = new Date(Date.now() - hours * 3_600_000);
+    };
+
+    it("repeats the same draft, and no other text under it", async () => {
+      await sendUnclear();
+      expect((await reply({ text: "Something else" })).status).toBe(409);
+      expect((await reply()).status).toBe(201);
+      expect(mocks.replyFromMailbox).toHaveBeenCalledTimes(2);
+    });
+
+    it("keeps the draft when a later answer refuses the repeat", async () => {
+      await sendUnclear(2);
+      mocks.replyFromMailbox.mockRejectedValueOnce(resendError(429));
+      expect((await reply()).status).toBe(429);
+      expect((await reply({ text: "Something else" })).status).toBe(409);
+    });
+
+    it("stops a fresh draft until the person sends past the unknown one", async () => {
+      await sendUnclear();
+      // Redis forgets; the row does not.
+      mocks.redis.clear();
+      const fresh = { draftId: crypto.randomUUID() };
+      const stopped = await reply(fresh);
+      expect(stopped.status).toBe(409);
+      const conflict = await stopped.json();
+      expect(conflict.kind).toBe("mailbox_reply_unresolved");
+      expect(mocks.replyFromMailbox).toHaveBeenCalledTimes(1);
+
+      const { unresolvedReplyId } = conflict;
+      expect((await reply({ ...fresh, unresolvedReplyId })).status).toBe(201);
+      // The one sent past can never go out under its own key again.
+      expect((await reply()).status).toBe(409);
+      expect(mocks.replyFromMailbox).toHaveBeenCalledTimes(2);
+    });
+
+    it("keeps the warning until the reply sent past it is out", async () => {
+      await sendUnclear(2);
+      const draftId = crypto.randomUUID();
+      const { unresolvedReplyId } = await (await reply({ draftId })).json();
+      // Resend refuses the replacement: nothing replaced the unknown one.
+      mocks.replyFromMailbox.mockRejectedValueOnce(resendError(429));
+      expect((await reply({ draftId, unresolvedReplyId })).status).toBe(429);
+      const again = await reply({ draftId: crypto.randomUUID() });
+      expect(again.status).toBe(409);
+      expect((await again.json()).unresolvedReplyId).toBe(unresolvedReplyId);
+      // It could not even be asked for: same.
+      mocks.takeSlot.mockResolvedValueOnce(false);
+      expect((await reply({ draftId, unresolvedReplyId })).status).toBe(429);
+      expect((await reply({ draftId: crypto.randomUUID() })).status).toBe(409);
+    });
+
+    it("keeps both on record when the replacement is unknown too, and one choice goes past both", async () => {
+      await sendUnclear(2);
+      age(1);
+      const second = { draftId: crypto.randomUUID() };
+      const first = (await (await reply(second)).json()).unresolvedReplyId;
+      mocks.takeSlot.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+      mocks.replyFromMailbox.mockRejectedValueOnce(resendError(null));
+      expect(
+        (await reply({ ...second, unresolvedReplyId: first })).status,
+      ).toBe(503);
+      // The older one cannot be repeated beside the newer unknown one.
+      expect((await reply()).status).toBe(409);
+      const third = { draftId: crypto.randomUUID() };
+      const newest = (await (await reply(third)).json()).unresolvedReplyId;
+      expect(newest).not.toBe(first);
+      expect(
+        (await reply({ ...third, unresolvedReplyId: newest })).status,
+      ).toBe(201);
+      expect((await reply({ draftId: crypto.randomUUID() })).status).toBe(201);
+    });
+
+    it("never repeats a draft once Resend may have forgotten its key", async () => {
+      await sendUnclear();
+      age(23.5);
+      const late = await reply();
+      expect(late.status).toBe(409);
+      expect((await late.json()).kind).toBe("mailbox_reply_unresolved");
+      expect(mocks.replyFromMailbox).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("still sends a repeated draft once days later", async () => {
+    await reply();
+    for (const row of mocks.emails.values())
+      row.receivedAt = new Date(Date.now() - 72 * 3_600_000);
+    mocks.redis.clear();
+    expect((await reply()).status).toBe(201);
+    expect(mocks.replyFromMailbox).toHaveBeenCalledTimes(1);
+  });
+
+  it("records a reply that is out even when its transaction fails", async () => {
+    mocks.createMany.mockRejectedValueOnce(new Error("connection lost"));
+    expect((await reply()).status).toBe(201);
+    expect(mocks.emails.has("sent-1")).toBe(true);
+    expect(mocks.replyFromMailbox).toHaveBeenCalledTimes(1);
+  });
+
+  it("frees the draft when Resend refused it", async () => {
+    expectCoreLog("warn", "A Mailbox reply was not confirmed");
+    mocks.replyFromMailbox.mockRejectedValueOnce(resendError(429));
+    const limited = await reply();
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("retry-after")).toBe("1");
+    expect((await reply({ text: "Something else" })).status).toBe(201);
+  });
+
+  it("runs one reply of a person at a time", async () => {
+    let finish: (sent: { id: string }) => void = () => {};
+    mocks.replyFromMailbox.mockImplementationOnce(
+      () => new Promise((resolve) => (finish = resolve)),
+    );
+    const first = reply();
+    await vi.waitFor(() => expect(mocks.replyFromMailbox).toHaveBeenCalled());
+    const second = await reply({ draftId: crypto.randomUUID() });
+    expect(second.status).toBe(429);
+    finish({ id: "sent-1" });
+    expect((await first).status).toBe(201);
+    expect((await reply({ draftId: crypto.randomUUID() })).status).toBe(201);
+  });
+});
+
+describe("limits, fail closed", () => {
+  it("caps a person's replies per hour, not counting a retry", async () => {
+    for (let index = 0; index < 30; index += 1)
+      expect((await reply({ draftId: crypto.randomUUID() })).status).toBe(201);
+    expectCoreLog("warn", "A Mailbox reply was over its cap");
+    const over = await reply();
+    expect(over.status).toBe(429);
+    expect(over.headers.get("retry-after")).toBe("3600");
+    expect(mocks.replyFromMailbox).toHaveBeenCalledTimes(30);
+  });
+
+  it("caps a Mailbox's replies per hour across people", async () => {
+    mocks.redis.set(`mailbox-reply:mailbox:${MAILBOX_ID}`, "60");
+    expectCoreLog("warn", "A Mailbox reply was over its cap");
+    expect((await reply()).status).toBe(429);
+    expect(mocks.replyFromMailbox).not.toHaveBeenCalled();
+  });
+
+  it("answers 429 while the Resend window is full", async () => {
+    await createApp().request(TARGET);
+    mocks.takeSlot.mockResolvedValue(false);
+    const response = await reply();
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("1");
+    expect(mocks.replyFromMailbox).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing without Redis", async () => {
+    mocks.redisStatus = "end";
+    expectCoreLog("warn", "A Mailbox reply was not confirmed");
+    expect((await reply()).status).toBe(503);
+    expect(mocks.replyFromMailbox).not.toHaveBeenCalled();
+  });
+});
+
+describe("access that ends while a reply is on its way", () => {
+  const ended: [string, Record<string, unknown>[]][] = [
+    ["the inbox is disconnected", [callerRow({ id: null })]],
+    ["the person is off the roster", [callerRow({ rosterAccess: null })]],
+    ["the person may only read", [callerRow({ rosterAccess: "read" })]],
+    ["the person left the Organization", []],
+    ["the Mailbox has another inbox", [callerRow({ resendInboxId: "new" })]],
+  ];
+
+  it.each(ended)("sends nothing once %s", async (_case, rows) => {
+    // Every look allows it but the last one, under the locks.
+    mocks.queryRaw
+      .mockResolvedValueOnce([callerRow()])
+      .mockResolvedValueOnce([callerRow()])
+      .mockResolvedValueOnce([callerRow()])
+      .mockResolvedValue(rows);
+    expect((await reply()).status).toBe(404);
+    expect(mocks.queryRaw).toHaveBeenCalledTimes(4);
+    expect(mocks.replyFromMailbox).not.toHaveBeenCalled();
+  });
+
+  it("keeps the recipient from someone whose access ended during the read", async () => {
+    mocks.queryRaw.mockResolvedValueOnce([callerRow()]).mockResolvedValue([]);
+    const response = await createApp().request(TARGET);
+    expect(response.status).toBe(404);
+    expect(await response.text()).not.toContain("canary");
+
+    mocks.queryRaw
+      .mockReset()
+      .mockResolvedValueOnce([callerRow()])
+      .mockResolvedValueOnce([callerRow()])
+      .mockResolvedValue([]);
+    const conflict = await reply({ expectedRecipients: ["old@x.test"] });
+    expect(conflict.status).toBe(404);
+    expect(await conflict.text()).not.toContain("canary");
+  });
+});

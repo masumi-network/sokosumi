@@ -569,6 +569,8 @@ function makeOverview(overrides: Record<string, unknown> = {}) {
     // CMO MCP strips it completely before responding!
     connectChannelUrl: "https://app.sokosumi.com/social?projectId=" + PROJECT_A,
     tiktokEnabled: false,
+    postingMode: "cuso",
+    postsByHandPaused: false,
     adProviders: [],
     measurement: [],
     production: {

@@ -202,6 +202,9 @@ describe("SEO check defaults", () => {
     expect(options).toHaveAttribute("aria-expanded", "false");
     expect(options).toHaveTextContent("Germany · German");
     await user.click(options);
+    await user.click(
+      within(dialog).getByRole("button", { name: "Use a link or file" }),
+    );
     expect(
       within(dialog).getByLabelText("Public sitemap URL (optional)"),
     ).toBeVisible();
@@ -215,10 +218,10 @@ describe("SEO check defaults", () => {
       within(dialog).queryByLabelText("Keywords, one per line"),
     ).toBeNull();
     expect(
-      within(dialog).getByRole("checkbox", {
-        name: messages.App.Seo.analysis.includeGoogle,
+      within(dialog).queryByRole("checkbox", {
+        name: "Include Google search data",
       }),
-    ).toBeChecked();
+    ).toBeNull();
     await user.click(
       within(dialog).getByRole("button", { name: "Run full audit" }),
     );
@@ -234,7 +237,7 @@ describe("SEO check defaults", () => {
   });
 
   it.each([false, true])(
-    "sends the saved GA4 property with the Google data of a full audit (monitor: %s), and none without it",
+    "sends the saved GA4 property with the Google data of a full audit (monitor: %s) and offers no opt-out",
     async (monitor) => {
       const data = workspace();
       data.metrics = [
@@ -265,17 +268,10 @@ describe("SEO check defaults", () => {
         "properties/123456",
       );
       await openCheckOptions(user);
-      await user.click(
-        within(dialog).getByRole("checkbox", {
-          name: messages.App.Seo.analysis.includeGoogle,
-        }),
-      );
-      await user.click(start);
-      await waitFor(() => expect(mutate).toHaveBeenCalledTimes(2));
-      const without = mutate.mock.calls[1][0].command.body;
-      expect(monitor ? without.analysis : without).not.toHaveProperty(
-        "analyticsPropertyId",
-      );
+      expect(
+        within(dialog).queryByLabelText("Include Google search data"),
+      ).toBeNull();
+      expect((monitor ? sent.analysis : sent).includePropertyTotals).toBe(true);
     },
   );
 
@@ -283,6 +279,9 @@ describe("SEO check defaults", () => {
     const user = userEvent.setup();
     const dialog = within(showDialog(workspace()));
     await user.click(dialog.getByRole("button", { name: /^Change options/ }));
+    await user.click(
+      dialog.getByRole("button", { name: "Use a link or file" }),
+    );
     const base = "https://example.com/";
     const sitemapUrl = base + "public-map.xml";
     await user.type(
@@ -457,7 +456,7 @@ describe("uncertain audit launches", () => {
   });
 
   it.each([false, true])(
-    "keeps a changed Google data choice separate from an uncertain request (monitor %s)",
+    "keeps a changed market separate from an uncertain request (monitor %s)",
     async (monitor) => {
       mutate.mockRejectedValueOnce(new Error("Response lost after commit"));
       const user = userEvent.setup();
@@ -467,18 +466,14 @@ describe("uncertain audit launches", () => {
         monitor ? "audit_full" : undefined,
       );
       await openCheckOptions(user);
-      const choice = within(dialog).getByRole("checkbox", {
-        name: messages.App.Seo.analysis.includeGoogle,
-      });
       const start = within(dialog).getByRole("button", {
         name: monitor
           ? messages.App.Seo.monitor.schedule.audit_full
           : "Run full audit",
       });
-      expect(choice).toBeChecked();
       await user.click(start);
       await waitFor(() => expect(toastError).toHaveBeenCalled());
-      await user.click(choice);
+      await selectCountry(user, "GB");
       await user.click(start);
       expect(mutate).toHaveBeenCalledTimes(1);
       const retry = toastError.mock.lastCall?.[1]?.action;
@@ -494,17 +489,12 @@ describe("uncertain audit launches", () => {
       expect((monitor ? first.analysis : first).includePageDiscovery).toBe(
         true,
       );
-      // One choice covers all three flags: the changed request carries none of them.
-      expect(
-        (monitor ? changed.analysis : changed).includePageDiscovery,
-      ).toBeUndefined();
-      for (const flag of [
-        "includePropertyTotals",
-        "includeSitemaps",
-      ] as const) {
-        expect((monitor ? first.analysis : first)[flag]).toBe(true);
-        expect((monitor ? changed.analysis : changed)[flag]).toBeUndefined();
-      }
+      expect(monitor ? changed.analysis : changed).toMatchObject({
+        countryCode: "GB",
+        includePageDiscovery: true,
+        includePropertyTotals: true,
+        includeSitemaps: true,
+      });
       expect((monitor ? changed.analysis : changed).idempotencyKey).not.toBe(
         (monitor ? first.analysis : first).idempotencyKey,
       );
@@ -718,7 +708,7 @@ describe("SEO check closed fields", () => {
     ).toBeDisabled();
   });
 
-  it("updates the clickable options button and Search Console visibility note when Google data is toggled", async () => {
+  it("keeps the Search Console disclosure visible when editing the market", async () => {
     const user = userEvent.setup();
     const dialog = showDialog(workspace(), false, undefined, (model) => (
       <SeoAnalysisDialog
@@ -755,23 +745,13 @@ describe("SEO check closed fields", () => {
       }),
     ).toHaveLength(1);
     await user.click(options);
-    // Moving the note under the checkbox avoids duplicating it while options are expanded.
+    // The note remains visible exactly once.
     expect(
       within(dialog).getAllByText(messages.App.Seo.analysis.googleShared, {
         exact: false,
       }),
     ).toHaveLength(1);
-    await user.click(
-      within(dialog).getByRole("checkbox", {
-        name: messages.App.Seo.analysis.includeGoogle,
-      }),
-    );
-    expect(options).toHaveTextContent("Germany · German · Search Console off");
-    expect(
-      within(dialog).queryByText(messages.App.Seo.analysis.googleShared, {
-        exact: false,
-      }),
-    ).toBeNull();
+    expect(options).toHaveTextContent("Germany · German · Search Console on");
   });
 });
 
@@ -1599,9 +1579,9 @@ describe("Search Console property of a focus page", () => {
     const user = userEvent.setup();
     await run(user, ["Blog"]);
     await screen.findByRole("radiogroup");
-    const google = document.getElementById("seo-include-google");
-    if (!google) throw new Error("No Google data choice");
-    fireEvent.click(google);
+    const language = document.getElementById("seo-analysis-language");
+    if (!language) throw new Error("Missing market field");
+    fireEvent.change(language, { target: { value: "fr" } });
     await choose(user, /audit of blog\.example\.com\./, BLOG[1]);
     await waitFor(() => expect(mutate).toHaveBeenCalledTimes(2));
     const [first, second] = bodies();
@@ -1761,7 +1741,7 @@ describe("Run full audit UX follow-ups", () => {
     return data;
   }
 
-  it("remembers the last-used market and Google data toggle per SEO project across scope changes and submits them", async () => {
+  it("remembers the last-used market per SEO project across scope changes and submits them", async () => {
     const user = userEvent.setup();
     const data = workspace();
     const openConnected = (ws: ProjectSeoWorkspace, kind?: SeoCheckKind) =>
@@ -1781,11 +1761,8 @@ describe("Run full audit UX follow-ups", () => {
     const language = within(first).getByLabelText("Search language");
     await user.clear(language);
     await user.type(language, "en");
-    await user.click(
-      within(first).getByLabelText("Include Google search data"),
-    );
     expect(optionsOf(first)).toHaveTextContent(
-      "United Kingdom · English · Search Console off",
+      "United Kingdom · English · Search Console on",
     );
 
     // Reopening after a scope/page selection change on the same project restores the choices and submits them.
@@ -1800,7 +1777,7 @@ describe("Run full audit UX follow-ups", () => {
     };
     const reopened = openConnected(rescoped);
     expect(optionsOf(reopened)).toHaveTextContent(
-      "United Kingdom · English · Search Console off",
+      "United Kingdom · English · Search Console on",
     );
     await user.click(
       within(reopened).getByRole("button", { name: "Run full audit" }),
@@ -1813,7 +1790,7 @@ describe("Run full audit UX follow-ups", () => {
         languageCode: "en",
       },
     });
-    expect(mutate.mock.calls[0]?.[0]?.command?.body).not.toHaveProperty(
+    expect(mutate.mock.calls[0]?.[0]?.command?.body).toHaveProperty(
       "includePropertyTotals",
     );
 

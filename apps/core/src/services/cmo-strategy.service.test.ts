@@ -4,6 +4,7 @@ import {
   marketingStrategyPlanSchema,
 } from "@sokosumi/soko-bot";
 import {
+  afterAll,
   afterEach,
   beforeEach,
   describe,
@@ -50,6 +51,15 @@ import {
 
 const kickCmoProduction = vi.hoisted(() => vi.fn());
 const postSokoBotOwnerNotice = vi.hoisted(() => vi.fn());
+// Meta ads are off (META_ADS_OFFERED); tests turn it off where that matters.
+const meta = vi.hoisted(() => ({ offered: true }));
+vi.mock("@sokosumi/utils", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sokosumi/utils")>()),
+  get META_ADS_OFFERED() {
+    return meta.offered;
+  },
+}));
+
 vi.mock("@/services/soko-bot-chat.service", () => ({
   postSokoBotOwnerNotice,
   sokoBotNoticeClientMessageId: (key: string) => `soko-bot:notice:${key}`,
@@ -764,6 +774,117 @@ describe("the managed budget and the Meta budget are apart", () => {
         ),
       ),
     ).toEqual([]);
+  });
+});
+
+describe("while Meta ads are off", () => {
+  const ad = (id: string, channel: string) => ({
+    id,
+    date: "2026-11-20",
+    time: "09:00",
+    channel,
+    format: "image_ad",
+    title: id,
+    status: "idea" as const,
+  });
+  const metaChannel = {
+    channel: "meta_ads",
+    why: "Reach",
+    cadence: "1 a week",
+  };
+  const newest = () =>
+    plan(strategyRows.at(-1)!) as unknown as MarketingStrategyPlan;
+  afterAll(() => {
+    meta.offered = true;
+  });
+  beforeEach(() => {
+    meta.offered = false;
+    cusoFind.mockResolvedValue(HIRE);
+    // A Meta budget, so only the switch can keep the pieces out.
+    projectAdAccountFindFirst.mockResolvedValue({
+      currency: "EUR",
+      monthlyBudget: new Prisma.Decimal(250),
+    } as never);
+  });
+
+  it("saves no new Meta ads channel or piece", async () => {
+    seedStrategy(strategy);
+    await saveCmoStrategy({ sokoBotId: "bot-1" }, {
+      channels: [...strategy.channels, metaChannel],
+      calendar: [...strategy.calendar, ad("m-new", "meta_ads")],
+    } as never);
+    expect(newest().channels.map((c) => c.channel)).not.toContain("meta_ads");
+    expect(newest().calendar.map((e) => e.id)).not.toContain("m-new");
+  });
+
+  it("keeps the Meta channel and pieces already planned", async () => {
+    seedStrategy({
+      ...strategy,
+      channels: [...strategy.channels, metaChannel],
+      calendar: [...strategy.calendar, ad("m-old", "meta_ads")],
+    } as never);
+    await saveCmoStrategy({ sokoBotId: "bot-1" }, { summary: "Sharper." });
+    expect(newest().channels.map((c) => c.channel)).toContain("meta_ads");
+    expect(newest().calendar.map((e) => e.id)).toContain("m-old");
+  });
+
+  it("saves no new Meta ads proposal, campaign channel or before and after", async () => {
+    seedStrategy(strategy);
+    await saveCmoStrategy({ sokoBotId: "bot-1" }, {
+      proposals: [
+        { channel: "meta_ads", what: "Feed ads", why: "Reach", perMonth: 4 },
+      ],
+      beforeAfter: [{ channel: "meta_ads", before: "None", after: "Weekly" }],
+      campaigns: [
+        {
+          id: "launch",
+          name: "Launch",
+          message: "Try it",
+          channels: ["linkedin", "meta_ads"],
+          start: "2026-11-01",
+          end: "2026-11-30",
+          metric: "Signups",
+        },
+      ],
+    } as never);
+    expect(JSON.stringify(newest())).not.toContain("meta_ads");
+  });
+
+  it("tells a chat calendar save too", async () => {
+    seedStrategy(strategy);
+    await expect(
+      saveCmoStrategy(
+        { sokoBotId: "bot-1" },
+        { calendar: [ad("m-new", "meta_ads")] } as never,
+        { turnId: "turn-1", part: "calendar" },
+      ),
+    ).rejects.toThrow("Meta ads are not available yet");
+  });
+
+  it("drops them quietly on Core's own strategy turn", async () => {
+    seedStrategy(strategy);
+    turnFindUnique.mockResolvedValue({
+      clientTurnId: "cmo:strategy:bot-1:1",
+    } as never);
+    await saveCmoStrategy(
+      { sokoBotId: "bot-1" },
+      { calendar: [...strategy.calendar, ad("m-new", "meta_ads")] } as never,
+      { turnId: "turn-1", part: "all" },
+    );
+    expect(newest().calendar.map((e) => e.id)).not.toContain("m-new");
+    turnFindUnique.mockReset();
+  });
+
+  it("tells Cuso when a chat change adds a Meta ad", async () => {
+    seedStrategy(strategy);
+    await expect(
+      saveCmoStrategy(
+        { sokoBotId: "bot-1" },
+        { calendar: [ad("m-new", "meta_ads")] } as never,
+        { turnId: "turn-1", part: "patch" },
+      ),
+    ).rejects.toThrow("Meta ads are not available yet");
+    expect(strategyRows).toHaveLength(1);
   });
 });
 
@@ -2697,6 +2818,14 @@ describe("plan questions", () => {
       '"Do you get about 30 orders a week?" No. What is true: About 80',
     );
     expect(note).toContain("You had assumed: About 30 orders a week.");
+    expect(
+      cmoPlanAnswerNote([
+        question("q1", { answer: "unsure", note: "We rebrand in January" }),
+        question("q2", { answer: "yes", note: "Mostly in the US" }),
+      ]),
+    ).toMatch(
+      /Not sure\. The owner added: We rebrand in January[\s\S]*Yes\. The owner added: Mostly in the US/,
+    );
   });
 });
 
@@ -3383,7 +3512,7 @@ describe("changes after the plan", () => {
     expect(startTurn).not.toHaveBeenCalled();
   });
 
-  describe("a no on a Brand Brain question", () => {
+  describe("an answer to a Brand Brain question", () => {
     const asked = {
       ...essentials,
       questions: [
@@ -3395,7 +3524,7 @@ describe("changes after the plan", () => {
         },
       ],
     };
-    const answer = (value: "yes" | "no", note?: string) =>
+    const answer = (value: "yes" | "no" | "unsure", note?: string) =>
       answerCmoBrandQuestion({
         projectId: "project-1",
         userId: "user-1",
@@ -3488,6 +3617,102 @@ describe("changes after the plan", () => {
         note: `Not true: Acme starts at 9 dollars a month. True instead: ${note}`,
         fixed: false,
       });
+    });
+
+    it.each([
+      ["unsure", "was not sure"],
+      ["yes", "said yes"],
+    ] as const)(
+      "works a note on %s into the brand and the plan",
+      async (value, said) => {
+        turnFindFirst.mockResolvedValue(turn("plan", 2));
+
+        await answer(value, "We rebrand and launch in the US on January 2.");
+
+        const stored = brainUpdate.mock.lastCall?.[0].data.body;
+        expect(stored.questions[0]).toMatchObject({ corrected: false });
+        expect(stored.profile.pricing.fix).toMatchObject({
+          note: expect.stringContaining("launch in the US on January 2."),
+          fixed: false,
+        });
+
+        seedStrategy(wholePlan());
+        cusoFind.mockResolvedValue({ ...cuso, brandBrain: stored });
+        turnFindFirst.mockResolvedValue(turn("plan", 1, "COMPLETED"));
+        await expect(
+          startNextCmoChange({ sokoBotId: "bot-1", userId: "user-1" }),
+        ).resolves.toEqual({ turnId: "turn-9" });
+        expect(message()).toContain(
+          `and the owner ${said}, and added: We rebrand and launch in the US on January 2.`,
+        );
+        expect(message()).toContain("part patch");
+      },
+    );
+
+    it("takes a note back when the owner answers again without it", async () => {
+      turnFindFirst.mockResolvedValue(turn("plan", 2));
+      await answer("unsure", "We rebrand.");
+      await answer("unsure");
+
+      const stored = brainUpdate.mock.lastCall?.[0].data.body;
+      expect(stored.profile.pricing.fix).toMatchObject({ fixed: true });
+      expect(stored.questions[0]).not.toHaveProperty("corrected");
+    });
+
+    it("saves an answer whose note no longer fits beside the section's other fixes", async () => {
+      turnFindFirst.mockResolvedValue(turn("plan", 2));
+      const waiting = "x".repeat(1_900);
+      const full = {
+        ...asked,
+        profile: {
+          ...asked.profile,
+          pricing: {
+            ...asked.profile.pricing,
+            fix: {
+              note: waiting,
+              at: "2026-01-01T00:00:00.000Z",
+              fixed: false,
+            },
+          },
+        },
+      };
+      brainFindUnique.mockImplementation(async () => ({
+        body: brainUpdate.mock.lastCall?.[0].data.body ?? full,
+      }));
+      const note = "We launch in the US.".padEnd(400, ".");
+
+      await answer("unsure", note);
+
+      // The question carries the words; the fix's new time sends them.
+      const stored = brainUpdate.mock.lastCall?.[0].data.body;
+      expect(stored.questions[0]).toMatchObject({ note, corrected: false });
+      expect(stored.profile.pricing.fix.note).toBe(waiting);
+      expect(stored.profile.pricing.fix.at).not.toBe(
+        "2026-01-01T00:00:00.000Z",
+      );
+    });
+
+    it("asks nothing new when the same answer is tapped again after its section holds it", async () => {
+      const done = {
+        ...asked,
+        questions: [
+          {
+            ...asked.questions[0],
+            answer: "unsure",
+            note: "We rebrand.",
+            corrected: true,
+          },
+        ],
+      };
+      brainFindUnique.mockImplementation(async () => ({
+        body: brainUpdate.mock.lastCall?.[0].data.body ?? done,
+      }));
+      seedStrategy(wholePlan());
+      turnFindFirst.mockResolvedValue(turn("plan", 30, "COMPLETED"));
+
+      await answer("unsure", "We rebrand.");
+
+      expect(startTurn).not.toHaveBeenCalled();
     });
 
     it("leaves a yes in its section and starts nothing", async () => {
@@ -3789,7 +4014,52 @@ describe("withoutUnaskedAds", () => {
       ...plan,
       ads: { ...plan.ads, setByOwner: true },
     } as MarketingStrategyPlan;
-    expect(withoutUnaskedAds(yes)).toBe(yes);
+    expect(withoutUnaskedAds(yes)).toEqual(yes);
+  });
+
+  it("takes Meta ads out when the Yes is for the managed budget and Meta has none", () => {
+    const yes = {
+      ...plan,
+      channels: [...plan.channels, { channel: "meta_ads", cadence: "2 ads" }],
+      calendar: [
+        ...plan.calendar,
+        { ...plan.calendar[1], id: "meta1", channel: "meta_ads" },
+      ],
+      funnel: [
+        {
+          ...plan.funnel[0],
+          channels: ["linkedin", "google_ads", "meta_ads"],
+          plays: [
+            ...plan.funnel[0]!.plays,
+            { channel: "meta_ads", what: "Meta ads" },
+          ],
+        },
+      ],
+      ads: { ...plan.ads, setByOwner: true },
+    } as unknown as MarketingStrategyPlan;
+    const kept = withoutUnaskedAds(yes);
+    expect(kept.channels.map((channel) => channel.channel)).toEqual([
+      "linkedin",
+      "Google_Ads",
+    ]);
+    expect(kept.calendar.find((entry) => entry.id === "meta1")?.status).toBe(
+      "skipped",
+    );
+    expect(kept.calendar.find((entry) => entry.id === "ad1")?.status).toBe(
+      "idea",
+    );
+    expect(kept.funnel[0]?.channels).toEqual(["linkedin", "google_ads"]);
+    expect(kept.funnel[0]?.plays.map((play) => play.channel)).toEqual([
+      "linkedin",
+      "google_ads",
+    ]);
+    expect(kept.ads?.monthly).toBe(600);
+    // With a Meta budget of the owner's own, they stay.
+    const paid = {
+      ...yes,
+      ads: { ...yes.ads!, meta: { monthly: 200, currency: "EUR" } },
+    };
+    expect(withoutUnaskedAds(paid)).toBe(paid);
   });
 
   it("clamps budget, currency, and ad destinations on approved-strategy patches without fresh owner authorization", async () => {
@@ -3855,6 +4125,11 @@ describe("withoutUnaskedAds", () => {
     expect(snuckPlan.channels.map((c) => c.channel)).toEqual(["google_ads"]);
 
     // A fresh owner authorization (setByOwner: true on this patch) allows expanding budget and destinations.
+    // Meta ads run on the Meta account's own budget, so that account needs one.
+    projectAdAccountFindFirst.mockResolvedValue({
+      currency: "EUR",
+      monthlyBudget: 200,
+    });
     const authorized = await saveCmoStrategy(
       { sokoBotId: "bot-1" },
       {

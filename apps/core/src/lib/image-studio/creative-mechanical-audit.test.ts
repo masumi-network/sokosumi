@@ -1,11 +1,14 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import {
+  type AuditCaptureView,
   type AuditDomFacts,
   auditPieceCopy,
   auditRenderedFrame,
   blockingFindings,
   bottomBandUniformShare,
+  captureCutProblem,
+  captureFrameBand,
   claimedNumbers,
   logoContrastRatio,
   memeCaptionOverlap,
@@ -261,5 +264,92 @@ describe("creative mechanical audit", () => {
     expect(findings.find((f) => f.code === "missing_logo")?.severity).toBe(
       "warn",
     );
+  });
+});
+
+describe("site capture checks", () => {
+  const view = (facts: Partial<AuditCaptureView> = {}): AuditCaptureView => ({
+    name: "site-1.png",
+    naturalWidth: 1440,
+    naturalHeight: 640,
+    shownWidth: 1,
+    shownHeight: 1,
+    cutTop: 0,
+    visible: { x: 20, y: 100, width: 360, height: 160 },
+    frame: null,
+    ...facts,
+  });
+
+  const audit = async (
+    captured: AuditCaptureView,
+    options: { png?: Buffer; lastRender?: boolean } = {},
+  ) =>
+    (
+      await auditRenderedFrame({
+        png: options.png ?? (await frame("#ffffff")),
+        dom: dom({ captures: [captured] }),
+        copy: null,
+        verifiedFacts: [],
+        ...(options.lastRender ? { lastRender: true } : {}),
+      })
+    )
+      .filter((finding) => finding.code.startsWith("capture_"))
+      .map((finding) => `${finding.code}:${finding.severity}`);
+
+  it("flags a capture cut at the sides or the bottom", () => {
+    expect(captureCutProblem(view())).toBeNull();
+    expect(captureCutProblem(view({ shownWidth: 0.51 }))?.message).toContain(
+      "51% of its width",
+    );
+    expect(captureCutProblem(view({ shownHeight: 0.6 }))?.message).toContain(
+      "60% of its height",
+    );
+  });
+
+  it("blocks a cut capture on renders one and two, and only warns on the last", async () => {
+    const cut = view({ shownWidth: 0.51 });
+    expect(await audit(cut)).toEqual(["capture_cut:p0"]);
+    expect(await audit(cut, { lastRender: true })).toEqual([
+      "capture_cut:warn",
+    ]);
+  });
+
+  it("lets a long page show from its top, and only warns when it starts lower", async () => {
+    const long = { naturalWidth: 1440, naturalHeight: 4000, shownHeight: 0.3 };
+    expect(captureCutProblem(view(long))).toBeNull();
+    const centred = captureCutProblem(view({ ...long, cutTop: 0.2 }));
+    expect(centred?.message).toContain("object-position:top");
+    expect(centred?.blocking).toBe(false);
+    expect(await audit(view({ ...long, cutTop: 0.2 }))).toEqual([
+      "capture_cut:warn",
+    ]);
+  });
+
+  it("judges no capture it could not place or the layout marked as a close-up", () => {
+    expect(
+      captureCutProblem(view({ shownWidth: 0.4, exact: false })),
+    ).toBeNull();
+    expect(
+      captureCutProblem(view({ shownWidth: 0.4, detail: true })),
+    ).toBeNull();
+  });
+
+  it("warns, never blocks, on an empty band in the capture's box", async () => {
+    const png = await frame("#ffffff", [
+      { x: 0, y: 100, w: 400, h: 340, fill: "#151a22" },
+      { x: 20, y: 100, w: 360, h: 160, fill: "#3b82f6" },
+    ]);
+    const boxed = view({ frame: { x: 0, y: 100, width: 400, height: 340 } });
+    expect(await captureFrameBand(png, boxed)).toBe(180);
+    expect(await captureFrameBand(png, view())).toBe(0);
+    expect(await audit(boxed, { png })).toEqual(["capture_frame_band:warn"]);
+  });
+
+  it("fails open when a measured capture is malformed", async () => {
+    const broken = {
+      ...view({ frame: { x: 0, y: 0, width: 10, height: 10 } }),
+      visible: undefined,
+    } as unknown as AuditCaptureView;
+    expect(await audit(broken)).toEqual([]);
   });
 });

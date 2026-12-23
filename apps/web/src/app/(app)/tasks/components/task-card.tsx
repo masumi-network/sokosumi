@@ -205,7 +205,6 @@ export function TaskCard({
             </div>
           )}
           <TaskMetaDetails
-            project={null}
             assignee={task.assignee}
             participants={task.participants}
             commentsCount={task.commentsCount}

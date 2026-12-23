@@ -1,3 +1,4 @@
+import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -109,6 +110,7 @@ vi.mock("@/services/cmo-ad-tuning.service", () => ({
   decideCmoAdChange: mocks.decideCmoAdChange,
 }));
 
+import { ComposioIdentityError } from "@/clients/composio.client";
 import { SocialAccountChoiceRequiredError } from "@/helpers/social-account-choice";
 import type { Cuso } from "@/services/cmo-cuso.service";
 
@@ -620,6 +622,30 @@ describe("CMO MCP zero-website browser callbacks", () => {
     expect(unknown.status).toBe(409);
     expect(unknownHtml).not.toContain("ECONNREFUSED");
     expect(unknownHtml).toContain("Could not complete approval");
+  });
+
+  it("says YouTube is busy when finalizing hits its quota", async () => {
+    mocks.finalizeProjectSocialConnection.mockRejectedValue(
+      new ComposioIdentityError(
+        "quota",
+        CORE_API_ERROR_KINDS.SOCIAL_YOUTUBE_QUOTA_EXCEEDED,
+      ),
+    );
+    const state = signCmoSocialCallbackState({
+      userId: USER_ID,
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      provider: "youtube",
+    });
+
+    const response = await createCmoMcpCallbacksRouter().request(
+      `https://mcp.cmo.xyz/social?state=${encodeURIComponent(state)}&connectedAccountId=ca_123&session_uri=su_once`,
+    );
+
+    expect(response.status).toBe(503);
+    expect(await response.text()).toContain(
+      "YouTube is busy right now. Your sign-in was fine.",
+    );
   });
 
   it("redeems Composio session_uri before finalizing and rejects missing session_uri", async () => {

@@ -73,6 +73,7 @@ import {
   cmoDistinctClaims,
   cmoDraftProblems,
   cmoNewNetworkProblems,
+  cmoOldReasonProblems,
   cmoPillarFactProblems,
   cmoPillarFacts,
   cmoPlanDrift,
@@ -319,10 +320,51 @@ export async function reviewCmoPlan(
     2 * budget +
     (weekly && plan.calendarSent ? CMO_WEEKLY_EXTRA_REVIEWS : 0) +
     (rules.claims && plan.calendarSent ? CMO_WEEKLY_EXTRA_REVIEWS : 0);
+  // The plan this turn built on, as it was before the turn touched it.
+  const before =
+    (input.cmoBaseVersionId
+      ? await prisma.marketingStrategy.findFirst({
+          where: {
+            id: input.cmoBaseVersionId,
+            projectId: plan.projectId,
+          },
+          select: { plan: true },
+        })
+      : null) ??
+    (plan.executing ? await approvedMarketingStrategy(plan.projectId) : null) ??
+    (await prisma.marketingStrategy.findFirst({
+      where: {
+        projectId: plan.projectId,
+        OR: [
+          { authorTurnId: null },
+          { authorTurnId: { not: authorized.turn.id } },
+        ],
+      },
+      orderBy: { createdAt: "desc" },
+      select: { plan: true },
+    }));
+  const earlier = parseMarketingPlan(before?.plan);
+  // A new month (a plan or finish turn, not an owner's change) is held to
+  // the top volume whatever the month before it had.
+  const turn = await prisma.sokoBotTurn.findUnique({
+    where: { id: authorized.turn.id },
+    select: { clientTurnId: true, userMessage: true, source: true },
+  });
+  const fresh =
+    turn?.clientTurnId?.startsWith(STRATEGY_TURN_PREFIX) === true &&
+    cmoChangeKind(turn.clientTurnId) === null &&
+    !turn.userMessage.includes("The owner asked: ");
+  const midMonthPatch = Boolean(
+    !fresh && earlier && earlier.calendar.length > 0,
+  );
   // cmo-v8: once the month is in, Core gives each repeated claim's later
   // pieces their own claim on the saved version, on every save: a month of
   // twenty saves once used up the reviews before its fourth week was in.
+  // Never on an owner's change to a month: LCX's note about their wallet
+  // changed 8 posts, and Core moved 62 others nobody had named. Cuso still
+  // hears about each repeat his change brings.
   if (
+    !midMonthPatch &&
     rules.claims &&
     plan.versionId &&
     cmoCalendarWeeks(strategy.calendar) >= 4
@@ -362,40 +404,6 @@ export async function reviewCmoPlan(
     }
   }
   if (reviewed >= ruleChecks) return null;
-  // The plan this turn built on, as it was before the turn touched it.
-  const before =
-    (input.cmoBaseVersionId
-      ? await prisma.marketingStrategy.findFirst({
-          where: {
-            id: input.cmoBaseVersionId,
-            projectId: plan.projectId,
-          },
-          select: { plan: true },
-        })
-      : null) ??
-    (plan.executing ? await approvedMarketingStrategy(plan.projectId) : null) ??
-    (await prisma.marketingStrategy.findFirst({
-      where: {
-        projectId: plan.projectId,
-        OR: [
-          { authorTurnId: null },
-          { authorTurnId: { not: authorized.turn.id } },
-        ],
-      },
-      orderBy: { createdAt: "desc" },
-      select: { plan: true },
-    }));
-  const earlier = parseMarketingPlan(before?.plan);
-  // A new month (a plan or finish turn, not an owner's change) is held to
-  // the top volume whatever the month before it had.
-  const turn = await prisma.sokoBotTurn.findUnique({
-    where: { id: authorized.turn.id },
-    select: { clientTurnId: true, userMessage: true, source: true },
-  });
-  const fresh =
-    turn?.clientTurnId?.startsWith(STRATEGY_TURN_PREFIX) === true &&
-    cmoChangeKind(turn.clientTurnId) === null &&
-    !turn.userMessage.includes("The owner asked: ");
   // cmo-v14: a network the business connected is never left out.
   // Its other Cuso's accounts for the same website count too.
   const cuso = rules.channelFit
@@ -414,6 +422,7 @@ export async function reviewCmoPlan(
     ownerRequestedSkip,
     connectedNetworks,
   });
+  if (midMonthPatch) problems.push(...cmoOldReasonProblems(strategy));
   // cmo-v8: what the owner's correction rejected is gone from every field.
   if (
     rules.claims &&
@@ -435,9 +444,6 @@ export async function reviewCmoPlan(
   // repeats among the entries it sent, and once all four weeks are in he
   // hears every one. Named all at once on every weekly save, they kept him
   // fixing old weeks and his months came out short.
-  const midMonthPatch = Boolean(
-    !fresh && earlier && earlier.calendar.length > 0,
-  );
   const touchedIds = midMonthPatch
     ? cmoTouchedEntryIds(strategy, earlier)
     : null;

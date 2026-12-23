@@ -218,9 +218,7 @@ export function SeoPlanStep({
             <span className="text-muted-foreground flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs empty:hidden">
               {/* The rating is the worker's own, where it gave one: an unrated step shows none. The severity of the
                   worst issue the step fixes is the check's own: it shows only on an unrated step, so a row has one mark. */}
-              {step.priority ? (
-                <SeoPriority priority={step.priority} labelled />
-              ) : null}
+              {step.priority ? <SeoPriority priority={step.priority} /> : null}
               {seoPlanStepReasons(step).includes("quickFix") ? (
                 <span>{ui("planMessage.stepReasons.quickFix")}</span>
               ) : null}

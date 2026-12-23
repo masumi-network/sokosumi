@@ -406,7 +406,31 @@
       "needsYou": "Du bist dran",
       "monthReady": "Monat fertig",
       "newFromCuso": "Neu von Cuso",
-      "siteChanges": "Änderungen"
+      "siteChanges": "Änderungen",
+      "postToday": "Heute posten"
+    },
+    "postToday": {
+      "subject": "{businessName}: {count} Posts für heute",
+      "subjectOne": "{businessName}: 1 Post für heute",
+      "preview": "Sie sind fertig, mit Bildern und Videos.",
+      "title": "{count} Posts für heute",
+      "titleOne": "1 Post für heute",
+      "body": "Deine Posts für heute sind auf deiner Heute-Seite fertig, mit Bildern und Videos. Öffne jeden, poste ihn und hake Gepostet an. Verbinde jederzeit ein Konto, dann postet Cuso für dich.",
+      "button": "Heute öffnen",
+      "footer": "Du bekommst diese E-Mail, weil du für {businessName} selbst postest.",
+      "offLink": "Diese Morgen-E-Mails abbestellen"
+    },
+    "changesLive": {
+      "subject": "{businessName}: {changeCount} freigegebene Änderungen sind auf deiner Website",
+      "subjectOne": "{businessName}: 1 freigegebene Änderung ist auf deiner Website",
+      "preview": "Die wöchentliche Prüfung hat sie gefunden.",
+      "title": "{changeCount} Änderungen sind live",
+      "titleOne": "1 Änderung ist live",
+      "body": "Die Prüfung dieser Woche hat {changeCount} der Änderungen, die du freigegeben hast, auf der Website von {businessName} gefunden. Du musst nichts tun. Nach 28 Tagen zeigt die SEO-Seite, was jede Änderung für deine Klicks von Google gebracht hat, sofern es genug Klicks zum Vergleichen gibt.",
+      "bodyOne": "Die Prüfung dieser Woche hat 1 der Änderungen, die du freigegeben hast, auf der Website von {businessName} gefunden. Du musst nichts tun. Nach 28 Tagen zeigt die SEO-Seite, was die Änderung für deine Klicks von Google gebracht hat, sofern es genug Klicks zum Vergleichen gibt.",
+      "builderFallback": "die Person, die deine Website baut",
+      "button": "Ansehen, was live ist",
+      "footer": "Du erhältst diese E-Mail, weil du diese Änderungen an {builderName} geschickt hast."
     },
     "siteBuilder": {
       "subject": "{businessName}: {changeCount} Textänderungen für die Website",

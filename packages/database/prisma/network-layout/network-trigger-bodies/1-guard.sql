@@ -140,10 +140,14 @@ BEGIN
   END LOOP;
   -- These files replace every function of the Network's schema, so each must
   -- have had its digest compared above: one without a line there would be
-  -- replaced whatever a migration made of it.
+  -- replaced whatever a migration made of it. Except the functions a Network
+  -- migration created after the cutover, already free of Network names: these
+  -- files neither hold nor replace them, and a database being moved has none.
   SELECT string_agg(p.oid::regprocedure::text, ', ' ORDER BY p.oid::regprocedure::text) INTO problem
   FROM pg_proc p
   WHERE p.pronamespace = network AND p.oid <> ALL (checked)
+    -- 20261221061310_credit_bucket_consumed_cents
+    AND p.proname <> ALL (ARRAY['credit_consumption_consumed_cents'])
     AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e');
   IF problem IS NOT NULL THEN
     RAISE EXCEPTION 'no digest for %: add its line to the guard of %', problem, file;

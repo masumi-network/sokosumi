@@ -67,6 +67,37 @@ describe("which email attachments reach Cuso", () => {
     expect(leftOut).toEqual(["setup.exe"]);
   });
 
+  it.each(["setup.exe", "setup", "setup.exe.", null])(
+    "does not take the sender's word that %s is a PDF",
+    (filename) => {
+      const { kept, leftOut } = pickEmailAttachments([
+        attachment({ filename }),
+      ]);
+
+      expect(kept).toEqual([]);
+      expect(leftOut).toEqual([filename ?? "a file (application/pdf)"]);
+    },
+  );
+
+  it("takes the type from the file name, not from the sender", () => {
+    const { kept } = pickEmailAttachments([
+      attachment({ contentType: "video/mp4" }),
+    ]);
+
+    expect(kept[0]?.contentType).toBe("application/pdf");
+  });
+
+  it.each(["image/svg+xml", "application/octet-stream"])(
+    "keeps an SVG sent as %s, as plain text",
+    (contentType) => {
+      const { kept } = pickEmailAttachments([
+        attachment({ filename: "diagram.SVG", contentType }),
+      ]);
+
+      expect(kept[0]?.contentType).toBe("text/plain");
+    },
+  );
+
   it("stores active types as plain text", () => {
     const { kept } = pickEmailAttachments([
       attachment({ filename: "page.html", contentType: "text/html" }),

@@ -149,6 +149,10 @@ describe("version integrity", () => {
       "cmo-v40",
       "cmo-v41",
       "cmo-v42",
+      "cmo-v43",
+      "cmo-v44",
+      "cmo-v45",
+      "cmo-v46",
     ]);
 
     const v33 = getSokoBotVersion("v33");
@@ -204,6 +208,10 @@ describe("version integrity", () => {
       "cmo-v40",
       "cmo-v41",
       "cmo-v42",
+      "cmo-v43",
+      "cmo-v44",
+      "cmo-v45",
+      "cmo-v46",
     ]);
 
     const v36 = getSokoBotVersion("v36");
@@ -243,6 +251,10 @@ describe("version integrity", () => {
       "cmo-v40",
       "cmo-v41",
       "cmo-v42",
+      "cmo-v43",
+      "cmo-v44",
+      "cmo-v45",
+      "cmo-v46",
     ]);
 
     const personal = getSokoBotVersion("v36");
@@ -279,6 +291,10 @@ describe("version integrity", () => {
       ["cmo-v40", "deepseek/deepseek-v4.1-flash"],
       ["cmo-v41", "deepseek/deepseek-v4.1-flash"],
       ["cmo-v42", "deepseek/deepseek-v4.1-flash"],
+      ["cmo-v43", "deepseek/deepseek-v4.1-flash"],
+      ["cmo-v44", "deepseek/deepseek-v4.1-flash"],
+      ["cmo-v45", "openai/gpt-6.2-sol"],
+      ["cmo-v46", "openai/gpt-6.2-sol"],
     ]);
 
     const v36 = getSokoBotVersion("v36");
@@ -326,6 +342,10 @@ describe("version integrity", () => {
         "cmo-v40",
         "cmo-v41",
         "cmo-v42",
+        "cmo-v43",
+        "cmo-v44",
+        "cmo-v45",
+        "cmo-v46",
       ]);
     });
 
@@ -564,7 +584,11 @@ describe("version integrity", () => {
           version.id === "cmo-v39" ||
           version.id === "cmo-v40" ||
           version.id === "cmo-v41" ||
-          version.id === "cmo-v42"
+          version.id === "cmo-v42" ||
+          version.id === "cmo-v43" ||
+          version.id === "cmo-v44" ||
+          version.id === "cmo-v45" ||
+          version.id === "cmo-v46"
         )
           continue;
         expect(version.skills, version.id).not.toContain(CMO_APPLY_CHANGES.id);

@@ -154,6 +154,16 @@ export const SKILL_INDEX: Readonly<Record<string, SkillIndexEntry>> = {
       "listing, adding, or removing creator, competitor, or ad accounts on the brand's Trend Radar watchlist when the owner asks in chat.",
     requiresTools: ["manage_trend_watchlist"],
   },
+  "cmo-brand-pictures": {
+    useWhen:
+      "the owner sends a picture, or asks to save, replace or remove a brand picture or change the logo.",
+    requiresTools: ["manage_brand_pictures"],
+  },
+  "cmo-production-pause": {
+    useWhen:
+      "the owner asks to stop, pause, hold or resume making posts, pictures or videos.",
+    requiresTools: ["pause_production"],
+  },
   "cmo-launch-video": {
     useWhen:
       "making a launch, feature or walkthrough video of the product (screens, voice-over, Remotion).",

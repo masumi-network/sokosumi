@@ -1,4 +1,3 @@
-import { ok, type Result } from "neverthrow";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { listTaskAssigneeOptions } from "@/app/tasks/utils/task-assignee-options";
 
@@ -12,10 +11,6 @@ const getProjectCalendarMock = vi.fn();
 const getProjectFilterOptionsMock = vi.fn();
 const getSessionMock = vi.fn();
 const captureExceptionMock = vi.fn();
-const getSessionResultMock = vi.fn(
-  async (): Promise<Result<unknown, { reason: string }>> =>
-    ok(await getSessionMock()),
-);
 const connectionMock = vi.fn(async () => undefined);
 const isNewsletterEnabledMock = vi.fn();
 const getTimeZoneMock = vi.fn();
@@ -33,11 +28,9 @@ vi.mock("next/navigation", async (importOriginal) => ({
   },
 }));
 vi.mock("next/server", () => ({ connection: () => connectionMock() }));
-vi.mock("next/cache", () => ({ cacheLife: () => undefined }));
 vi.mock("next-intl/server", () => ({ getTimeZone: () => getTimeZoneMock() }));
 vi.mock("@/lib/auth/auth.server", () => ({
   getSession: () => getSessionMock(),
-  getSessionResult: () => getSessionResultMock(),
 }));
 vi.mock("@/lib/services/task.service", () => ({
   taskService: {
@@ -243,6 +236,19 @@ describe("loadWorkspaceCalendarPage", () => {
     expect(context).toEqual({ extra: { status: 500 } });
   });
 
+  it("does not report a viewer Core refuses the connections read", async () => {
+    getWorkspaceCalendarConnectionsMock.mockRejectedValue(
+      new CoreApiRequestError("Workspace is missing", { status: 403 }),
+    );
+
+    const page = await loadWorkspaceCalendarPage({
+      searchParams: Promise.resolve({ view: "week" }),
+    });
+
+    expect(page.connections).toEqual([]);
+    expect(captureExceptionMock).not.toHaveBeenCalled();
+  });
+
   it("reads the entries beside the sources and the team, not after them", async () => {
     let releaseSources: () => void = () => undefined;
     const sources = await getWorkspaceCalendarSourcesMock();
@@ -265,7 +271,7 @@ describe("loadWorkspaceCalendarPage", () => {
     expect((await page).items).toHaveLength(1);
   });
 
-  it("passes on a failed Core range read after retrying outside the private cache", async () => {
+  it("passes on a failed Core range read without a second read", async () => {
     getWorkspaceCalendarMock.mockRejectedValue(
       new CoreApiRequestError("Key: to - to must be after from", {
         status: 422,
@@ -276,8 +282,7 @@ describe("loadWorkspaceCalendarPage", () => {
         searchParams: Promise.resolve({ view: "week", date: "2026-12-02" }),
       }),
     ).rejects.toThrow("to must be after from");
-    expect(connectionMock).toHaveBeenCalledOnce();
-    expect(getWorkspaceCalendarMock).toHaveBeenCalledTimes(2);
+    expect(getWorkspaceCalendarMock).toHaveBeenCalledTimes(1);
   });
 
   it("opens a month with one entries request and reuses its people and today's leave in the Task picker", async () => {
@@ -518,6 +523,28 @@ describe("loadWorkspaceCalendarPage", () => {
       ).calendarKey;
     expect(await key("agenda")).toBe(await key(undefined));
     expect(await key("week")).not.toBe(await key(undefined));
+  });
+
+  it("keeps one key for days of the same range and changes it for another range", async () => {
+    const key = async (view: string, date: string) =>
+      (
+        await loadWorkspaceCalendarPage({
+          searchParams: Promise.resolve({ view, date }),
+        })
+      ).calendarKey;
+    // Dec 21 to 27 is one week; picking inside it then refreshing must not remount.
+    expect(await key("week", "2026-12-21")).toBe(
+      await key("week", "2026-12-24"),
+    );
+    expect(await key("week", "2026-12-21")).not.toBe(
+      await key("week", "2026-12-28"),
+    );
+    expect(await key("month", "2026-12-02")).toBe(
+      await key("month", "2026-12-24"),
+    );
+    expect(await key("day", "2026-12-21")).not.toBe(
+      await key("day", "2026-12-22"),
+    );
   });
 
   it("renders a URL without a zone in the zone the browser reported", async () => {

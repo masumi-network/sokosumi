@@ -406,7 +406,31 @@
       "needsYou": "Te toca",
       "monthReady": "Mes listo",
       "newFromCuso": "Nuevo de Cuso",
-      "siteChanges": "Cambios"
+      "siteChanges": "Cambios",
+      "postToday": "Para publicar hoy"
+    },
+    "postToday": {
+      "subject": "{businessName}: {count} publicaciones para hoy",
+      "subjectOne": "{businessName}: 1 publicación para hoy",
+      "preview": "Están listas, con imágenes y videos.",
+      "title": "{count} publicaciones para hoy",
+      "titleOne": "1 publicación para hoy",
+      "body": "Tus publicaciones de hoy están listas en tu página Hoy, con imágenes y videos. Abre cada una, publícala y marca Publicado. Conecta una cuenta cuando quieras y Cuso publica por ti.",
+      "button": "Abrir Hoy",
+      "footer": "Recibes este correo porque publicas tú mismo para {businessName}.",
+      "offLink": "Dejar de recibir estos correos"
+    },
+    "changesLive": {
+      "subject": "{businessName}: {changeCount} cambios aprobados ya están en tu sitio",
+      "subjectOne": "{businessName}: 1 cambio aprobado ya está en tu sitio",
+      "preview": "La revisión semanal los encontró publicados.",
+      "title": "{changeCount} cambios están publicados",
+      "titleOne": "1 cambio está publicado",
+      "body": "La revisión de esta semana encontró {changeCount} de los cambios que aprobaste en el sitio de {businessName}. No tienes que hacer nada. Después de 28 días, la página de SEO muestra qué hizo cada cambio por tus clics desde Google, si hay suficientes clics para comparar.",
+      "bodyOne": "La revisión de esta semana encontró 1 de los cambios que aprobaste en el sitio de {businessName}. No tienes que hacer nada. Después de 28 días, la página de SEO muestra qué hizo el cambio por tus clics desde Google, si hay suficientes clics para comparar.",
+      "builderFallback": "quien construye tu sitio",
+      "button": "Ver lo que está publicado",
+      "footer": "Recibes este correo porque enviaste estos cambios a {builderName}."
     },
     "siteBuilder": {
       "subject": "{businessName}: {changeCount} cambios de texto para el sitio",

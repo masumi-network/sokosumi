@@ -40,6 +40,15 @@ describe("/unsubscribe", () => {
     expect(html).not.toMatch(/sokosumi/i);
   });
 
+  it("names the morning list of posts when the link came from it", async () => {
+    const html = await render({ token: "t-1", about: "posts" });
+    expect(html).toContain("Stop the morning list of posts?");
+    expect(html).toContain("Stop these emails");
+    expect(await render({ token: "t-1", about: "posts", off: "1" })).toContain(
+      "the morning list included",
+    );
+  });
+
   it("says they are off and offers Undo after the button", async () => {
     const html = await render({ token: "t-1", off: "1" });
     expect(html).toContain("You won&#x27;t get these emails again.");

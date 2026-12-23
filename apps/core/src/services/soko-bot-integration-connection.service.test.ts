@@ -69,6 +69,12 @@ import {
   finalizeSokoBotIntegration,
 } from "./soko-bot-integration-connection.service";
 
+// Meta ads are off (META_ADS_OFFERED); these cover the flow for when it is on.
+vi.mock("@sokosumi/utils", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sokosumi/utils")>()),
+  META_ADS_OFFERED: true,
+}));
+
 const WORKSPACE_ID = "workspace";
 const SHARED_BOT = { id: "bot", userId: null, workspaceId: WORKSPACE_ID };
 const PERSONAL_BOT = { id: "bot", userId: "owner", workspaceId: WORKSPACE_ID };

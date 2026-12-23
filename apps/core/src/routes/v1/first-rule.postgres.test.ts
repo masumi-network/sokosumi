@@ -568,6 +568,7 @@ const PARAMETERS: Record<string, string> = {
   taskId: WORLD.task,
   jobId: WORLD.job,
   index: "0",
+  format: "pdf",
   coworkerId: WORLD.coworker,
   provider: "github",
   channel: "linkedin",
@@ -586,6 +587,7 @@ const NAMED_AS_GENERIC = [
   "actionId",
   "adConnectionId",
   "assetId",
+  "attachmentId",
   "batchId",
   "campaignId",
   "caseId",
@@ -598,6 +600,7 @@ const NAMED_AS_GENERIC = [
   "contactId",
   "couponId",
   "decisionId",
+  "emailId",
   "eveSessionId",
   "fileId",
   "grantId",
@@ -631,6 +634,7 @@ const NAMED_AS_GENERIC = [
   "strategyId",
   "subscriberId",
   "suggestionId",
+  "threadId",
   "turnId",
 ];
 for (const name of NAMED_AS_GENERIC) PARAMETERS[name] = GENERIC_ID;

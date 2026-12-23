@@ -70,10 +70,19 @@ export function sessionTokenCookie(response: Response): string {
   return cookie;
 }
 
+/** Every cookie a browser keeps, Better Auth's session cache included. */
+export function browserCookies(response: Response): string {
+  return response.headers
+    .getSetCookie()
+    .map((header) => header.split(";", 1)[0] ?? "")
+    .join("; ");
+}
+
 /** Signs in with email and password through `/auth`. */
 export async function signIn(
   app: ReturnType<typeof createCoreApp>,
   email: string,
+  readCookie = sessionTokenCookie,
 ): Promise<string> {
   const captcha = vi
     .spyOn(globalThis, "fetch")
@@ -93,7 +102,7 @@ export async function signIn(
     if (response.status !== 200) {
       throw new Error(`Sign-in answered ${response.status}`);
     }
-    return sessionTokenCookie(response);
+    return readCookie(response);
   } finally {
     captcha.mockRestore();
   }

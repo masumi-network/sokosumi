@@ -185,7 +185,7 @@ describe("CMO version", () => {
   });
 
   it("makes cmo-v42 the version a new hire gets", () => {
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v42");
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v45");
     expect(getSokoBotVersion(CMO_SOKO_BOT_VERSION_ID).seoDecisions).toBe(true);
     expect(getSokoBotVersion("cmo-v40").seoDecisions).toBeUndefined();
   });
@@ -961,6 +961,18 @@ describe("cmoRoutineSkipReason", () => {
         cmoRoutineSkipReason(key, state({ strategyApproved: true })),
       ).toBeNull();
     }
+  });
+
+  it("runs no daily run or weekly review while the owner has paused the month", () => {
+    const paused = state({ strategyApproved: true, productionPaused: true });
+    expect(cmoRoutineSkipReason("cmo-daily-run", paused)).toBe(
+      "the owner paused the month",
+    );
+    expect(cmoRoutineSkipReason("cmo-weekly-review", paused)).toBe(
+      "the owner paused the month",
+    );
+    expect(cmoRoutineSkipReason("cmo-monthly-strategy", paused)).toBeNull();
+    expect(cmoRoutineSkipReason("cmo-brand-refresh", paused)).toBeNull();
   });
 
   it("refreshes the Brand Brain only once there is one", () => {

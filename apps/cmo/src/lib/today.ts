@@ -1,5 +1,6 @@
 import type { CmoOverview } from "@sokosumi/core-client";
 import { AGENT_NAME } from "./agent";
+import { postingByHand, postsToShareToday } from "./by-hand";
 import {
   channelLabel,
   connectedNetworks,
@@ -209,12 +210,30 @@ export function missingComment(entry: Entry): boolean {
   );
 }
 
-export function todayAttention(overview: CmoOverview) {
-  const needs = needsYou(overview);
+/**
+ * What waits on the owner, the one count Today, the sidebar and Cuso's pill
+ * say. Posting by hand, each of today's posts still to post counts, and the
+ * networks they wait for are not asked for.
+ */
+export function todayAttention(overview: CmoOverview, now: Date = new Date()) {
+  const byHand = postingByHand(overview);
+  const needs = needsYou(overview).filter(
+    (item) => !(byHand && item.id === "connect"),
+  );
   const calendar =
     (overview.approvedStrategy ?? overview.strategy)?.calendar ?? [];
   const missing = calendar.filter(missingComment);
-  return { needs, missing, count: needs.length + missing.length };
+  const share = postsToShareToday(
+    overview,
+    monthEntries(overview, now),
+    dayIn(overview.timeZone, now),
+  ).left.length;
+  return {
+    needs,
+    missing,
+    share,
+    count: needs.length + missing.length + share,
+  };
 }
 
 /** Failed or missed its time: written, with Core's reason why it did not go out. */
@@ -269,7 +288,7 @@ export function needsYou(overview: CmoOverview): NeedsYou[] {
     });
   }
   const drafts = overview.drafts.filter(
-    (draft) => draft.status === "NEEDS_APPROVAL",
+    (draft) => draft.status === "NEEDS_APPROVAL" && !draft.heldForReview,
   );
   if (drafts.length > 0) {
     items.push({
@@ -485,6 +504,22 @@ export function todayLine(
 ): string {
   const publishingReady =
     overview.production.publishing && overview.production.state === "ready";
+  if (postingByHand(overview)) {
+    const { left, posted } = postsToShareToday(
+      overview,
+      monthEntries(overview, now),
+      dayIn(overview.timeZone, now),
+    );
+    const others = needs - left.length;
+    const more =
+      others > 0
+        ? ` ${others === 1 ? "One more thing needs" : `${others} more things need`} you.`
+        : "";
+    if (left.length > 0)
+      return `${postCount(left.length)} left for today. Post each one, then tick Posted.${more}`;
+    if (posted.length > 0)
+      return `All of today's posts are out. I'll email you tomorrow's in the morning.${more}`;
+  }
   if (needs > 0) {
     const asks =
       needs === 1 ? "One thing needs you." : `${needs} things need you.`;
@@ -527,6 +562,8 @@ export function todayLine(
     }
     return "I couldn't start your month yet. I keep trying every ten minutes.";
   }
+  if (state === "paused")
+    return `You asked me to pause, so I make no new posts until you tell me to go on. ${plural(ready, "post is", "posts are")} ready, and scheduled posts still go out.`;
   return "Check Calendar to see what's scheduled.";
 }
 
@@ -555,5 +592,6 @@ function monthNote(overview: CmoOverview, now: Date): string | null {
       ? "I couldn't resume your month yet."
       : "Your month hasn't started yet.";
   }
+  if (state === "paused") return "Your month is paused until you say go on.";
   return null;
 }

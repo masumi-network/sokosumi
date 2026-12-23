@@ -24,7 +24,7 @@ describe("cmo-v32", () => {
 
   it("keeps cmo-v32 intact and frozen with editorial craft and daily news watch after cmo-v38 becomes default", () => {
     expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v42");
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v42");
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v45");
     expect(CMO_SOKO_BOT_VERSION_IDS).toContain("cmo-v32");
     expect(cmoV32.id).toBe("cmo-v32");
     expect(cmoV32.profile).toBe("cmo");

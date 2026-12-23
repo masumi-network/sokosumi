@@ -4,12 +4,14 @@
 
 **Steps**
 
-1. Connects an Instagram business account (and the Facebook page, and YouTube if they have one). A Facebook login that manages several Pages asks "Which account?" and Cuso posts to the Page picked; Change in Channels picks another. A login with no Page, or a Google sign-in with no YouTube channel, says so instead of a general failure. A YouTube sign-in is one channel: to use another, connect again and pick that channel's account on Google's screen.
+1. Connects an Instagram business account (and the Facebook page, and YouTube if they have one). A Facebook login that manages several Pages asks "Which account?" and Cuso posts to the Page picked; Change in Channels picks another. A login with no Page, or a Google sign-in with no YouTube channel, says so instead of a general failure. When YouTube's quota is used up, it says YouTube is busy, the sign-in was fine and to try again later. A YouTube sign-in is one channel: to use another, connect again and pick that channel's account on Google's screen.
 2. Sees the next 7 days of picture posts and carousels written, visual-ready, and scheduled on the Calendar (with later days of the month shown as calm upcoming cards that roll into generation daily, or on demand via "Generate now"), each graphic in the brand's own visual style and colours with its logo (or a Meme Composer caption graphic for industry humor).
 3. Gets short videos each week, including presenter videos and voiceovers with captions and music. The same video goes out as an Instagram Reel, a Facebook Reel and a YouTube Short, and Cuso checks and replies to Instagram and Facebook comments daily. Cuso checks the finished video before it appears in Chat or on the Calendar. If a shot or caption fails, he tries one correction and checks the new cut. He withholds a video that still fails; on the Calendar that draft shows as "Needs visual" (openable with one-click visual regeneration) rather than spinning in "Being made".
 4. Watches the video in chat or on the Calendar and approves it, or asks for another take ("less formal", "show the app more").
 
 **They expect**
+
+- In the optional `cmo-v46` monthly video edit, Cuso can adapt a longer creator video, a commercial or a fast montage for a vertical post. Cuso follows a written shot list, timing and text placement. Only the new 9:16 edit goes to the video reviewer. The finished post shows the business's own product. A silent music setting stays off and a voiceover stays off camera.
 
 - On `cmo-v38` (live hire default), carousels, single images, Facebook photo posts, and modern `top_bar`/`two_panel` memes are written in one pass in the brand's voice, with pillars balanced evenly across formats.
 - On `cmo-v37` and `cmo-v38`, an educational or product carousel starts with a choice a buyer faces. Each numbered text slide pairs a short title with a reason, example or action. The caption gives readers a way to try the advice.

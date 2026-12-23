@@ -21,18 +21,16 @@ type LinkReading = SeoPageLinkChange | SeoPageLinkCount;
 
 /**
  * What a check changed against the earlier comparable check: the issues that are new, fixed and still open, and
- * the backlink and linking-site counts of the selected own pages. The lists use fourth-level headings. `titled`
- * adds the third-level heading where no caller names the section. `pageLinks` off leaves the link counts to the
+ * the backlink and linking-site counts of the selected own pages. The lists use fourth-level headings.
+ * `pageLinks` off leaves the link counts to the
  * card around it, which shows them open.
  */
 export function SeoRunDiff({
   diff,
-  titled,
   pageLinks = true,
   counts = false,
 }: {
   diff: ProjectSeoRunDiff;
-  titled?: boolean;
   pageLinks?: boolean;
   /** Lead with the new, fixed and still failing counts, and list only the groups that hold an issue. */
   counts?: boolean;
@@ -45,11 +43,10 @@ export function SeoRunDiff({
   return (
     <section
       lang="en"
-      aria-label={titled ? undefined : title}
+      aria-label={title}
       className="space-y-3 text-sm"
       data-testid="seo-run-diff"
     >
-      {titled ? <h3 className="font-medium">{title}</h3> : null}
       {view.kind === "notComparable" ? (
         <SeoEmpty
           title={t("runDiff.notComparable.title")}

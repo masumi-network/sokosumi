@@ -432,6 +432,10 @@ model CreditBucket {
 
   // Track which transactions consumed from this bucket
   consumptions CreditConsumption[]
+  // SUM(consumptions.amount), kept by the SQL-only trigger
+  // credit_consumption_consumed_cents in the writer's transaction
+  // (20261221061310). Never write it from the application.
+  consumedCents BigInt @default(0)
 
   @@unique([referenceId, referenceType])
   @@index([userId, organizationId, expiresAt])

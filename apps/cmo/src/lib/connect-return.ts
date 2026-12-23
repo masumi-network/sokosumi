@@ -1,5 +1,9 @@
 /** Why a social connection came back without an account, as the callback names it. */
-export type ConnectFailure = "failed" | "no_page" | "no_channel";
+export type ConnectFailure =
+  | "failed"
+  | "no_page"
+  | "no_channel"
+  | "youtube_busy";
 
 /** The cookie that carries a sign-in to the account picker; never in an address. */
 export const CONNECT_SIGN_IN_COOKIE = "cmo-connect-sign-in";
@@ -15,6 +19,8 @@ export function connectReturnError(code: string | null): string | null {
       return "That Facebook login manages no Page. Connect again with the login that manages your Page.";
     case "no_channel":
       return "That Google sign-in has no single YouTube channel. Connect again and pick the channel's Brand Account on Google's screen.";
+    case "youtube_busy":
+      return "YouTube is busy right now. Your sign-in was fine. Try again later.";
     default:
       return "That connection didn't finish. Try again.";
   }

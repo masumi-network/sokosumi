@@ -228,6 +228,8 @@ const CUSO_SELECT = {
       workspaceId: true,
       websiteUrl: true,
       cmoPendingAdBudget: true,
+      cmoProductionPausedAt: true,
+      cmoPostsByHandSince: true,
       workspace: { select: { organizationId: true } },
       name: true,
       logo: true,
@@ -263,6 +265,10 @@ export interface Cuso {
   brandBrainConfirmedAt: Date | null;
   /** An ad budget the owner set while he was busy, still to plan. */
   pendingAdBudget?: CmoPendingAdBudget | null;
+  /** When the owner paused the month in chat; null or absent while it is made. */
+  productionPausedAt?: Date | null;
+  /** When the owner chose to post by hand; null or absent while Cuso posts. */
+  postsByHandSince?: Date | null;
 }
 
 /** An ad budget set while Cuso was busy: he plans it when his turn ends. */
@@ -299,6 +305,8 @@ function cusoView({ id, createdAt, project }: CusoRow): Cuso | null {
     brandBrainUpdatedAt: project.brandBrain?.updatedAt ?? null,
     brandBrainConfirmedAt: project.brandBrain?.confirmedAt ?? null,
     pendingAdBudget: pendingAdBudgetOf(project.cmoPendingAdBudget),
+    productionPausedAt: project.cmoProductionPausedAt,
+    postsByHandSince: project.cmoPostsByHandSince,
   };
 }
 
@@ -424,6 +432,8 @@ interface CusoOverviewLookupRow {
   projectWorkspaceId: string;
   websiteUrl: string | null;
   cmoPendingAdBudget: Prisma.JsonValue | null;
+  cmoProductionPausedAt: Date | null;
+  cmoPostsByHandSince: Date | null;
   projectName: string;
   projectLogo: string | null;
   designMdUrl: string | null;
@@ -464,6 +474,8 @@ export async function findCusoOverviewForMember(
       p."workspaceId" AS "projectWorkspaceId",
       p."websiteUrl",
       p."cmoPendingAdBudget",
+      p."cmoProductionPausedAt",
+      p."cmoPostsByHandSince",
       p."name" AS "projectName",
       p."logo" AS "projectLogo",
       p."designMdUrl",
@@ -501,6 +513,8 @@ export async function findCusoOverviewForMember(
       workspaceId: row.projectWorkspaceId,
       websiteUrl: row.websiteUrl,
       cmoPendingAdBudget: row.cmoPendingAdBudget,
+      cmoProductionPausedAt: row.cmoProductionPausedAt,
+      cmoPostsByHandSince: row.cmoPostsByHandSince,
       workspace: { organizationId: row.organizationId },
       name: row.projectName,
       logo: row.projectLogo,
@@ -544,6 +558,8 @@ export async function findCusoOverviewForMember(
       brandBrainUpdatedAt: project.brandBrain?.updatedAt ?? null,
       brandBrainConfirmedAt: project.brandBrain?.confirmedAt ?? null,
       pendingAdBudget: pendingAdBudgetOf(project.cmoPendingAdBudget),
+      productionPausedAt: project.cmoProductionPausedAt,
+      postsByHandSince: project.cmoPostsByHandSince,
     };
     return {
       cuso,

@@ -8,7 +8,10 @@ import { isChatRoomPathname } from "@/app/chat/utils/chat-route-base";
 import { projectPageSection } from "@/app/components/project-scope/project-scope-href";
 import { ProjectScopeMenu } from "@/app/components/project-scope/project-scope-menu";
 import { returnFocusTo } from "@/app/components/project-scope/use-project-scope";
-import { usePrefetchScopeProjects } from "@/app/components/project-scope/use-scope-projects";
+import {
+  usePrefetchScopeProjects,
+  useProjectDefaults,
+} from "@/app/components/project-scope/use-scope-projects";
 import { InlineCreateProjectModal } from "@/app/projects/components/inline-create-project-modal";
 import { Button } from "@/components/ui/button";
 import {
@@ -85,6 +88,7 @@ export function SidebarScopeMobileChip() {
   const required = open && request?.required === true;
   const reasonId = useId();
   const { projectId, name, closed, label, mark, select } = useCurrentScope();
+  const defaults = useProjectDefaults(projectId, createOpen);
   const inProject = projectId !== null && projectPageSection(pathname) !== null;
   const look = CHIP_LOOK[inProject ? "pill" : "row"];
   const chipRef = useRef<HTMLButtonElement>(null);
@@ -207,6 +211,12 @@ export function SidebarScopeMobileChip() {
       </div>
       <InlineCreateProjectModal
         open={createOpen}
+        suggestedWebsite={defaults.website}
+        suggestedName={
+          pathname === "/ads" || pathname === "/studio"
+            ? defaults.name
+            : undefined
+        }
         onOpenChange={setScopeCreateOpen}
         onCreated={({ projectId: createdId, project }) =>
           selectCreatedProject(createdId, select, project?.websiteUrl)

@@ -41,9 +41,45 @@ function draft(patch: Partial<Draft> = {}): Draft {
         name: "studio-intro.mp4",
       },
     ],
+    heldForReview: false,
     ...patch,
   };
 }
+
+it.each(["NEEDS_APPROVAL", "DRAFT"])(
+  "says Alexa checks a held video, with nothing to press (%s)",
+  async (status) => {
+    await act(async () =>
+      root.render(
+        <DraftPost
+          actions={actions()}
+          draft={draft({ status, provider: "tiktok", heldForReview: true })}
+        />,
+      ),
+    );
+    expect(host.textContent).toContain(
+      "Alexa, our human CMO, is checking this post before it goes out.",
+    );
+    expect(host.textContent).not.toContain("Written, no time yet");
+    expect(host.querySelectorAll("button")).toHaveLength(0);
+  },
+);
+
+it("asks whether a post a connect handed back is already out", async () => {
+  await act(async () =>
+    root.render(
+      <DraftPost
+        actions={actions()}
+        draft={draft({ askedIfPosted: true })}
+        canApprove
+      />,
+    ),
+  );
+  expect(host.textContent).toContain(
+    "Did you already post this? Decline it if you did. Approve and Cuso posts it.",
+  );
+  expect(host.textContent).not.toContain("two minutes after you approve");
+});
 
 it("shows the same Berlin posting time on the approval card as Today", async () => {
   const scheduledAt = new Date("2035-12-13T15:00:00Z");
@@ -143,8 +179,8 @@ describe("DraftPost", () => {
     expect(host.textContent).not.toContain("Decline");
   });
 
-  it("posts a TikTok video only after the owner confirms it, with nothing ticked for them", async () => {
-    const drafts = actions({
+  const tikTokActions = () =>
+    actions({
       tikTokCreator: async () => ({
         creator: {
           creator_nickname: "acme",
@@ -157,12 +193,22 @@ describe("DraftPost", () => {
         error: null,
       }),
     });
+
+  async function confirmTikTok() {
+    const boxes = [...host.querySelectorAll<HTMLInputElement>("input")];
+    await act(async () => boxes[3]?.click());
+  }
+
+  it("posts a TikTok video only after the owner confirms it, with nothing ticked for them", async () => {
+    const drafts = tikTokActions();
     await act(async () =>
       root.render(
         <DraftPost draft={draft({ provider: "tiktok" })} actions={drafts} />,
       ),
     );
 
+    expect(host.textContent).toContain("Goes out the moment you press Post.");
+    expect(host.textContent).not.toContain("Planned for");
     expect(host.textContent).toContain("Posts as acme");
     expect(host.textContent).toContain("Everyone on TikTok can see it");
     expect(host.textContent).toContain("made with AI");
@@ -196,6 +242,71 @@ describe("DraftPost", () => {
       promotesOwnBrand: true,
       acceptedMusicUsage: true,
       previewConsent: true,
+    });
+    expect(host.querySelector(".draft-done")?.textContent).toBe(
+      "Posted. TikTok can take a few minutes to show it.",
+    );
+  });
+
+  describe("a TikTok video planned for a day", () => {
+    // Monday 21 December 2026, 11:00 in Berlin.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-12-21T10:00:00Z"));
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    async function renderPlanned(scheduledAt: string, drafts: DraftActions) {
+      await act(async () =>
+        root.render(
+          <DraftPost
+            compact
+            draft={draft({
+              provider: "tiktok",
+              scheduledAt: new Date(scheduledAt),
+            })}
+            actions={drafts}
+            timeZone="Europe/Berlin"
+          />,
+        ),
+      );
+    }
+
+    it("says it goes out on Post, and asks before posting ahead of its day", async () => {
+      const drafts = tikTokActions();
+      await renderPlanned("2026-12-23T15:00:00Z", drafts);
+
+      expect(host.querySelector(".cf > .note")?.textContent).toBe(
+        "Goes out the moment you press Post. Planned for Wednesday, Dec 23.",
+      );
+      await confirmTikTok();
+      await press("Post to TikTok");
+      expect(drafts.approve).not.toHaveBeenCalled();
+      expect(host.textContent).toContain(
+        "Post this now instead of on Wednesday, Dec 23?",
+      );
+
+      await press("Wait until Wednesday, Dec 23");
+      expect(drafts.approve).not.toHaveBeenCalled();
+      expect(host.textContent).not.toContain("Post this now");
+
+      await press("Post to TikTok");
+      await press("Post now");
+      expect(drafts.approve).toHaveBeenCalledTimes(1);
+    });
+
+    it("posts at once on its planned day in the owner's time zone", async () => {
+      const drafts = tikTokActions();
+      // 23:30 in Berlin is still Monday there.
+      await renderPlanned("2026-12-21T22:30:00Z", drafts);
+
+      expect(host.textContent).toContain("Planned for Monday, Dec 21.");
+      await confirmTikTok();
+      await press("Post to TikTok");
+      expect(drafts.approve).toHaveBeenCalledTimes(1);
+      expect(host.textContent).not.toContain("Post this now");
     });
   });
 

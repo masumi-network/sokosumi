@@ -1040,6 +1040,11 @@ describe.skipIf(!enabled)(
         where: { id: link.taskId },
       });
       expect(task).toMatchObject({ status: "DRAFT", ownerId: userId });
+      expect(task.description).toContain(
+        "First verify what the searcher wants",
+      );
+      expect(task.description).toContain("homepage or FAQ");
+      expect(task.description).toContain("Never invent products");
       expect(task.description).toContain("Measured evidence");
       // An existing link is not a way around the private metrics read check.
       await expect(

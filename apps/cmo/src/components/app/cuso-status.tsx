@@ -171,7 +171,12 @@ function productionVisual(overview: CmoOverview): {
 
 /** Cuso's state: his pose, animation clip, and the one line he says about it. */
 export function cusoMood(overview: CmoOverview, now: Date = new Date()): Mood {
-  const { needs: needItems, missing, count: needs } = todayAttention(overview);
+  const {
+    needs: needItems,
+    missing,
+    share,
+    count: needs,
+  } = todayAttention(overview, now);
   const state = cusoState(overview);
   const { production } = overview;
   const approved = strategyApproved(overview);
@@ -233,6 +238,22 @@ export function cusoMood(overview: CmoOverview, now: Date = new Date()): Mood {
     return { ...stoppedMood(overview, now, needs), needs };
   }
 
+  if (production.state === "paused") {
+    return {
+      pose: "needs-you",
+      art: "watching",
+      clip: "watch",
+      line: cusoStatus(overview),
+      needs,
+      busy: false,
+      alarm: false,
+      note: {
+        title: "Your month is paused",
+        body: "You asked me to pause. I make no new posts until you tell me to go on. Scheduled posts still go out.",
+      },
+    };
+  }
+
   if (production.state === "blocked") {
     const started = production.ready > 0 || production.written > 0;
     return {
@@ -267,6 +288,23 @@ export function cusoMood(overview: CmoOverview, now: Date = new Date()): Mood {
       note: itemNote(needItems.find((item) => item.id === "connect")) ?? {
         title: "No social account connected yet",
         body: "Connect one in Channels and I start posting your month.",
+      },
+    };
+  }
+
+  // Posting by hand, today's posts are the owner's plan, not a problem.
+  if (share > 0 && needs === share) {
+    return {
+      pose: "reporting",
+      art: "pointing",
+      clip: "point",
+      line: `${postCount(share)} to share today`,
+      needs,
+      busy: false,
+      alarm: false,
+      note: {
+        title: `${postCount(share)} to share today`,
+        body: "Today lists each one. Post it, then tick Posted.",
       },
     };
   }

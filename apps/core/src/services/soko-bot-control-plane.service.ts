@@ -102,6 +102,7 @@ import {
   aiGatewayBudgetScope,
   GATEWAY_INTERNAL_SERVER_ERROR,
 } from "@/lib/ai-gateway-budget-error";
+import { isCusoVersion } from "@/lib/cuso-face";
 import { databaseNow } from "@/lib/db/database-now";
 import {
   createNetworkScope,
@@ -222,6 +223,7 @@ import {
   ONBOARDING_TURN_PREFIX,
   requireNotCuso,
 } from "@/services/cmo-cuso.service";
+import type { CmoTeamNotice } from "@/services/cmo-upgrade.service";
 import { competitorChecksOnFor } from "@/services/competitors.service";
 import { STRATEGY_TURN_PREFIX } from "@/services/marketing-strategy.service";
 import { isNewsletterDraftAvailable } from "@/services/newsletter-draft.service";
@@ -429,7 +431,8 @@ export type SokoBotAdminActionName =
   | "RETRY_LAST_FAILED"
   | "RETRY_SCHEDULE_RUN"
   | "DISABLE_SCHEDULE"
-  | "SET_VERSION";
+  | "SET_VERSION"
+  | "NOTIFY_OWNER";
 
 interface AdminActionIntentInput {
   sokoBotId: string;
@@ -3719,7 +3722,12 @@ export class SokoBotControlPlane {
             this.classifier.classify(input.chat?.classifyMessage ?? message, {
               ...classifierContext,
               ...(version.profile === "cmo" && version.cmoRouting
-                ? { cmoRouting: true }
+                ? {
+                    cmoRouting:
+                      personAsked && version.referenceShortVideos
+                        ? "video"
+                        : true,
+                  }
                 : {}),
               previousReply:
                 previousTurn?.status === "COMPLETED"
@@ -5516,6 +5524,78 @@ export class SokoBotControlPlane {
     await this.deliverRuntimeCancellation(turn);
   }
 
+  /**
+   * Stops a Cuso's month production runs, and the wait_for follow-ups that
+   * are not the owner's own, when the owner pauses his month.
+   * Core started them, so no member's cancel reaches them (ADR 0066). Only
+   * the pass whose claim lands cancels at the runtime. Returns how many.
+   */
+  async cancelCmoProductionTurns(sokoBotId: string): Promise<number> {
+    // A run's wait_for follow-ups work on the same month. The owner's own
+    // chat follow-ups (source CHAT) are his to stop.
+    await prisma.sokoBotWatch.updateMany({
+      where: {
+        sokoBotId,
+        status: "WAITING",
+        turn: { source: { not: "CHAT" } },
+      },
+      data: {
+        status: "EXPIRED",
+        outcome: "the owner paused the month",
+      },
+    });
+    const turns = await prisma.sokoBotTurn.findMany({
+      where: {
+        sokoBotId,
+        OR: [
+          {
+            clientTurnId: {
+              startsWith: `${CMO_PRODUCTION_TURN_PREFIX}${sokoBotId}:`,
+            },
+          },
+          { clientTurnId: { startsWith: "watch:" }, source: { not: "CHAT" } },
+        ],
+        status: { in: ["STARTING", "RUNNING"] },
+      },
+      select: {
+        id: true,
+        requestedByUserId: true,
+        sokoBotId: true,
+        workspaceId: true,
+        eveSessionId: true,
+        eveTurnId: true,
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    });
+    let stopped = 0;
+    for (const turn of turns) {
+      const claimed = await prisma.sokoBotTurn.updateMany({
+        where: { id: turn.id, status: { in: ["STARTING", "RUNNING"] } },
+        data: {
+          status: "CANCEL_REQUESTED",
+          cancellationRequestedAt: new Date(),
+        },
+      });
+      if (claimed.count === 0) continue;
+      stopped += 1;
+      try {
+        await this.deliverRuntimeCancellation(turn);
+      } catch (error) {
+        recordCoreWarning(
+          TURN_LOG,
+          {
+            message:
+              "Could not cancel a paused CMO month's production run at the runtime",
+            why: "The runtime refused the cancel",
+            fix: "The run is marked for cancellation; the next reconcile or its deadline ends it, and no new run starts while the month is paused.",
+          },
+          { turn: { id: turn.id }, failure: messageSafeErrorFields(error) },
+        );
+      }
+    }
+    return stopped;
+  }
+
   async resetMemory(
     userId: string,
     workspaceId: string,
@@ -6220,6 +6300,8 @@ export class SokoBotControlPlane {
     targetId?: string;
     /** `SET_VERSION` only: the version slug to move the bot to. */
     versionId?: string;
+    /** `NOTIFY_OWNER` only: what CMO's one-time dialog says to the members. */
+    notice?: CmoTeamNotice;
     reason: string;
     operationId?: string;
     requestId?: string;
@@ -6591,6 +6673,28 @@ export class SokoBotControlPlane {
           });
         }, "Soko Bot memory changed concurrently");
       } catch (error) {
+        await recordFailure(error);
+        throw error;
+      }
+    } else if (input.action === "NOTIFY_OWNER") {
+      try {
+        if (bot.archivedAt) {
+          throw new SokoBotNotFoundError("Soko Bot not found");
+        }
+        if (!input.notice || !isCusoVersion(bot.versionId)) {
+          throw new SokoBotValidationError("Only a Cuso can show a notice");
+        }
+        await prisma.sokoBotAdminAction.create({
+          data: {
+            operationId,
+            status: "SUCCEEDED",
+            ...intent,
+            before: jsonInput(before),
+            after: jsonInput({ ...before, notice: input.notice }),
+          },
+        });
+      } catch (error) {
+        if (isPrismaUniqueViolation(error)) return;
         await recordFailure(error);
         throw error;
       }

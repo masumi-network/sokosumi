@@ -13,7 +13,11 @@ import {
   markAdminSeoAlertHandled,
   reopenAdminSeoAlert,
 } from "./admin-seo-alert-handled";
-import { listAdminSeoAlerts, readAdminSeoTimeline } from "./admin-seo-alerts";
+import {
+  listAdminSeoAlerts,
+  readAdminSeoTimeline,
+  readSeoRun,
+} from "./admin-seo-alerts";
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -61,7 +65,8 @@ it.skipIf(!enabled)(
         "organization(id text, slug text, name text)",
         '"user"(id text, name text, email text)',
         'project(id uuid, "workspaceId" uuid, name text, "websiteUrl" text)',
-        'task(id text, "assigneeId" text, status text, "updatedAt" timestamp, name text)',
+        'task_file("taskId" text, "uploadedByCoworkerId" text, name text, "mimeType" text, "fileUrl" text, size bigint, status text)',
+        'task(id text, "assigneeId" text, status text, "updatedAt" timestamp, name text, "workspaceId" uuid, "projectId" uuid, visibility text, "archivedAt" timestamp)',
         'seo_alert_handled("alertId" uuid PRIMARY KEY, "runId" uuid NOT NULL, reasons text[], note text, "handledBy" text NOT NULL, "createdAt" timestamp DEFAULT now(), "updatedAt" timestamp DEFAULT now(), "handledAt" timestamp DEFAULT now())',
         'seo_connection("workspaceId" uuid, "userId" text, provider text, status text, id uuid DEFAULT gen_random_uuid(), "updatedAt" timestamp DEFAULT now())',
         'project_seo_observation(id uuid, "auditId" uuid, "projectId" uuid, "sourceTaskId" text, source text, kind text, "ownerId" text, payload jsonb, "pageIds" uuid[], "createdAt" timestamp)',
@@ -506,6 +511,22 @@ it.skipIf(!enabled)(
       expect(saved.hasTimeline).toBe(true);
       expect(saved.costDetail).toEqual(detail);
       expect(await readAdminSeoTimeline(saved.id, tx)).toEqual(timeline);
+      expect((await readSeoRun(saved.id, tx))?.artifactAccess).toBe(false);
+      await tx.$executeRaw`UPDATE task SET "workspaceId"=${workspace}::uuid, visibility='PUBLIC' WHERE id='metered31'`;
+      expect((await readSeoRun(saved.id, tx))?.artifactAccess).toBe(true);
+      await tx.$executeRaw`INSERT INTO task_file VALUES ('metered31','worker','seo-report-metered31.data.json','application/json','stored',500,'READY'), ('metered31','other','seo-report-metered31.pdf','application/pdf','stored',123,'READY')`;
+      expect(
+        (await billing()).billing.find((row) => row.taskId === "metered31")
+          ?.reportFormats,
+      ).toEqual(["json"]);
+      await tx.$executeRaw`UPDATE task SET "archivedAt"=now() WHERE id='metered31'`;
+      expect((await readSeoRun(saved.id, tx))?.artifactAccess).toBe(true);
+      expect(
+        (await billing()).billing.find((row) => row.taskId === "metered31")
+          ?.reportFormats,
+      ).toEqual(["json"]);
+      await tx.$executeRaw`UPDATE task SET visibility='PRIVATE' WHERE id='metered31'`;
+      expect((await readSeoRun(saved.id, tx))?.artifactAccess).toBe(false);
       await tx.$executeRaw`UPDATE seo_audit SET "archivedAt"=now() WHERE id=${id(31)}::uuid`;
       expect(await readAdminSeoTimeline(saved.id, tx)).toBeUndefined();
       await tx.$executeRaw`UPDATE seo_audit SET "archivedAt"=NULL WHERE id=${id(31)}::uuid`;

@@ -9,7 +9,9 @@ import {
   CMO_PRODUCTION_TURN_PREFIX,
   type CmoCalendarEntry,
   type CmoVideoSettings,
+  cmoChecksPostFaults,
   cmoCompactProduction,
+  cmoPausesProduction,
   cmoWritesMonthAtOnce,
   getSokoBotVersion,
   type MarketingStrategyPlan,
@@ -108,6 +110,8 @@ import {
 } from "@/services/cmo-month-review.service";
 import { cmoQuietDayShortfall } from "@/services/cmo-month-slots";
 import { cmoMonthByCore } from "@/services/cmo-plan-review.service";
+import { emailCmoPostsForToday } from "@/services/cmo-post-today-email.service";
+import { cmoPostsByHandPaused } from "@/services/cmo-posting-mode.service";
 import { getCmoVideoSettings } from "@/services/cmo-presenter.service";
 import {
   readCmoSitePages,
@@ -513,6 +517,50 @@ export function cmoPartitionProductionPieces(
   return { active, parked, upcoming };
 }
 
+/**
+ * Whether production makes posts for the owner to post by hand: he chose to,
+ * and making them is not paused because he stopped posting.
+ */
+export async function cmoPostingByHand(
+  cuso: Pick<Cuso, "projectId" | "postsByHandSince">,
+  now: Date,
+): Promise<boolean> {
+  return (
+    Boolean(cuso.postsByHandSince) &&
+    !(await cmoPostsByHandPaused(cuso.projectId, cuso.postsByHandSince, now))
+  );
+}
+
+/**
+ * The plan as production reads it while the owner posts by hand: every
+ * unconnected social network of the plan is made like a manual one, so the
+ * next seven days get their words, pictures and videos without an account.
+ * Networks the owner turned off stay off and cost nothing.
+ */
+export function withPostsByHand(
+  plan: MarketingStrategyPlan,
+  byHand: boolean,
+  connected: ReadonlySet<string> = new Set(),
+): MarketingStrategyPlan {
+  if (!byHand) return plan;
+  const dismissed = new Set(
+    (plan.dismissedChannels ?? []).map((channel) => channel.toLowerCase()),
+  );
+  const manual = new Set(
+    (plan.manualChannels ?? []).map((channel) => channel.toLowerCase()),
+  );
+  for (const { channel } of [...plan.channels, ...plan.calendar]) {
+    const key = channel.toLowerCase();
+    if (
+      !dismissed.has(key) &&
+      !connected.has(key) &&
+      !isMarketingFilePiece({ channel: key })
+    )
+      manual.add(key);
+  }
+  return { ...plan, manualChannels: [...manual] };
+}
+
 export function cmoProductionQueue(
   strategy: MarketingStrategyPlan,
   posts: MarketingStrategyPost[],
@@ -626,7 +674,8 @@ export interface CmoProductionStatus {
    * the month's calendar (cmo-v22); starting: approved, no run working yet
    * (the next sync starts one); running: a run is making pieces; ready:
    * every piece is made; stuck: today's runs ended with pieces missing;
-   * blocked: starting, but no run could start for half an hour.
+   * blocked: starting, but no run could start for half an hour; paused: the
+   * owner paused the month in chat, so Core makes nothing until he resumes.
    */
   state:
     | "waiting"
@@ -635,7 +684,8 @@ export interface CmoProductionStatus {
     | "running"
     | "ready"
     | "stuck"
-    | "blocked";
+    | "blocked"
+    | "paused";
   ready: number;
   total: number;
   /** Pieces whose words are written: the first pass of a run. */
@@ -1034,12 +1084,15 @@ async function cmoBotVersionFlags(sokoBotId: string) {
     select: { versionId: true },
   });
   const versionId = bot?.versionId ?? null;
-  const { skills } = getSokoBotVersion(versionId);
+  const botVersion = getSokoBotVersion(versionId);
+  const { skills, referenceShortVideos } = botVersion;
   return {
+    referenceShortVideos,
     versionId,
     coreWrites: cmoWritesMonthAtOnce(skills),
     skillsById: cmoCompactProduction(skills),
     picksPictures: cmoPicksPictures(versionId),
+    checksPostFaults: cmoChecksPostFaults(botVersion),
   };
 }
 
@@ -1521,11 +1574,17 @@ export async function readCmoProduction(
     // Still planning, with the time of the next write when Core is waiting
     // between tries, so the owner reads the wait and not a bare "planning".
     if (byCore && !cmoMonthCalendarWritten(plan.monthWriter, level))
-      return {
-        level,
-        state: "planning",
-        planningRetryAt: cmoMonthCalendarRetryAt(plan.monthWriter, level, now),
-      } as const;
+      return cuso.productionPausedAt
+        ? ({ level, state: "paused" } as const)
+        : ({
+            level,
+            state: "planning",
+            planningRetryAt: cmoMonthCalendarRetryAt(
+              plan.monthWriter,
+              level,
+              now,
+            ),
+          } as const);
     // A follow-up a run left behind (wait_for) works on the same pieces, and an
     // active foreground owner chat turn can still edit posts or report updates.
     // Only the follow-up makes the month read as running; the chat turn only
@@ -1610,9 +1669,10 @@ export async function readCmoProduction(
       else unpublishedCopyIdsByParent.set(post.entry.videoOf, [post.entry.id]);
     }
   }
-  const strategy = withMarketingFiles(
-    withSocialPostCalendar(plan, posts),
-    files,
+  const strategy = withPostsByHand(
+    withMarketingFiles(withSocialPostCalendar(plan, posts), files),
+    await cmoPostingByHand(cuso, now),
+    connected,
   );
   const {
     active: pieces,
@@ -1779,6 +1839,8 @@ export async function readCmoProduction(
     Boolean(all[0] && RUN_ACTIVE.has(all[0].status)) || following > 0;
   const working = producing || ownerChatting > 0;
   if (missing.length === 0) return read("ready", runs, working);
+  // A run the pause stopped may still be ending: the month reads paused.
+  if (cuso.productionPausedAt) return read("paused", runs, producing);
   if (producing) return read("running", runs, true);
   // Every piece has its words and visual: Core is making the pictures.
   if (pending.length === 0) return read("running", runs, working);
@@ -1835,10 +1897,15 @@ export async function readCmoProduction(
  * Safe to call any time and from anywhere; it is a no-op while a run works.
  */
 export async function advanceCmoProduction(
-  cuso: Cuso,
+  loaded: Cuso,
   now: Date = new Date(),
   options: AdvanceCmoProductionOptions = {},
 ): Promise<CmoProductionStatus> {
+  // The sync loads every Cuso once; an owner can pause while it works through them.
+  const cuso: Cuso = {
+    ...loaded,
+    productionPausedAt: await currentCmoProductionPause(loaded),
+  };
   const connected = await cmoConnectedChannels(cuso.projectId);
   const {
     status: current,
@@ -1861,6 +1928,8 @@ export async function advanceCmoProduction(
     now,
     onlyForEntryIds: options.onlyForEntryIds,
   });
+  // Paused by the owner: no run, picture, calendar write or review until he resumes.
+  if (cuso.productionPausedAt) return current;
   const scopeIds = options.onlyForEntryIds
     ? new Set(options.onlyForEntryIds)
     : null;
@@ -1904,6 +1973,8 @@ export async function advanceCmoProduction(
         ),
         schedulesEveryPost: flags.coreWrites,
         picksPictures: flags.picksPictures,
+        checksPostFaults: flags.checksPostFaults,
+        referenceShortVideos: flags.referenceShortVideos,
         ...(scopeIds ? { allPieces: pieces } : {}),
         ...(options.harnessChain ? { harnessChain: options.harnessChain } : {}),
       },
@@ -2054,7 +2125,7 @@ export async function advanceCmoProduction(
     skillsById: flags.skillsById,
     ...(scopeIds ? { scoped: true } : {}),
   });
-  const started = await onlyOnce(cuso.sokoBotId, runId, () =>
+  const started = await onlyOnce(cuso, runId, () =>
     startProductionRun(
       cuso,
       message,
@@ -2298,24 +2369,63 @@ const productionStarts = pLimit(3);
  * Cuso so two callers cannot both start it.
  */
 async function onlyOnce(
-  sokoBotId: string,
+  cuso: Pick<Cuso, "sokoBotId" | "projectId">,
   attemptPrefix: string,
   start: () => Promise<string>,
 ): Promise<boolean> {
-  return productionStarts(() => startOnlyOnce(sokoBotId, attemptPrefix, start));
+  return productionStarts(() => startOnlyOnce(cuso, attemptPrefix, start));
+}
+
+/**
+ * The lock a run start holds while it starts, and a pause while it pauses: a
+ * pause either lands first and the start sees it, or waits for the started
+ * run and stops it.
+ */
+export function cmoProductionLockKey(sokoBotId: string): string {
+  return `cmo-production:${sokoBotId}`;
+}
+
+/**
+ * The owner's pause as the database holds it now. A Cuso moved to a version
+ * that cannot resume would stay paused for good, so his pause is lifted.
+ */
+export async function currentCmoProductionPause(
+  cuso: Pick<Cuso, "sokoBotId" | "projectId">,
+): Promise<Date | null> {
+  const project = await prisma.project.findUnique({
+    where: { id: cuso.projectId },
+    select: { cmoProductionPausedAt: true },
+  });
+  const pausedAt = project?.cmoProductionPausedAt ?? null;
+  if (!pausedAt) return null;
+  const bot = await prisma.sokoBot.findUnique({
+    where: { id: cuso.sokoBotId },
+    select: { versionId: true },
+  });
+  if (cmoPausesProduction(getSokoBotVersion(bot?.versionId ?? null)))
+    return pausedAt;
+  await prisma.project.updateMany({
+    where: { id: cuso.projectId, cmoProductionPausedAt: pausedAt },
+    data: { cmoProductionPausedAt: null },
+  });
+  return null;
 }
 
 function startOnlyOnce(
-  sokoBotId: string,
+  { sokoBotId, projectId }: Pick<Cuso, "sokoBotId" | "projectId">,
   attemptPrefix: string,
   start: () => Promise<string>,
 ): Promise<boolean> {
   return prisma.$transaction(
     async (tx) => {
       const [lock] = await tx.$queryRaw<{ locked: boolean }[]>`
-        SELECT pg_try_advisory_xact_lock(hashtextextended(${`cmo-production:${sokoBotId}`}::TEXT, 0)) AS locked
+        SELECT pg_try_advisory_xact_lock(hashtextextended(${cmoProductionLockKey(sokoBotId)}::TEXT, 0)) AS locked
       `;
       if (!lock?.locked) return false;
+      const paused = await tx.project.count({
+        where: { id: projectId, cmoProductionPausedAt: { not: null } },
+      });
+      if (paused > 0) return false;
       const existing = await tx.sokoBotTurn.count({
         where: { sokoBotId, clientTurnId: { startsWith: attemptPrefix } },
       });
@@ -2392,7 +2502,7 @@ const waitingKicks = new Map<
   {
     entries: OwedEntry[];
     done: Promise<void>;
-    harnessChain: CreativeHarnessChainBudget | undefined;
+    harnessChain: CreativeHarnessChainBudget;
   }
 >();
 
@@ -2425,6 +2535,8 @@ export async function kickCmoProduction(
 ): Promise<void> {
   const onlyIfPending = options?.onlyIfPending ?? false;
   const scoped = options?.onlyForEntryIds;
+  // The pass may wait minutes for the one before it, in the same invocation.
+  const harnessChain = options?.harnessChain ?? { startedAtMs: Date.now() };
   const kind = `${owedPrefix(sokoBotId)}${onlyIfPending}:`;
   const key = `${kind}${scoped ? "scoped" : "all"}`;
   const entries = [...new Set(scoped)].map((cursorId) => ({
@@ -2441,9 +2553,9 @@ export async function kickCmoProduction(
   if (equal) {
     equal.entries.push(...entries);
     if (!options?.harnessChain) {
-      // A fresh request/webhook brings a fresh invocation budget; clear any aging harness chain.
-      equal.harnessChain = undefined;
-    } else if (equal.harnessChain) {
+      // A fresh request/webhook brings a fresh invocation budget.
+      equal.harnessChain = harnessChain;
+    } else {
       // Merge conservatively so concurrent completions never under-count invocation age,
       // local starts, or assume an 800s sync budget when either side is a 240s default invocation.
       const mergedBudgetMs =
@@ -2472,7 +2584,7 @@ export async function kickCmoProduction(
   const waiting = {
     entries,
     done: Promise.resolve(),
-    harnessChain: options?.harnessChain,
+    harnessChain,
   };
   const done = runAsBackgroundWork(() =>
     serializeCmoPass(sokoBotId, async () => {
@@ -2484,18 +2596,9 @@ export async function kickCmoProduction(
             onlyForEntryIds: [
               ...new Set(entries.map(({ cursorId }) => cursorId)),
             ],
-            ...(waiting.harnessChain
-              ? { harnessChain: waiting.harnessChain }
-              : {}),
+            harnessChain: waiting.harnessChain,
           }
-        : options
-          ? {
-              ...options,
-              harnessChain: waiting.harnessChain,
-            }
-          : waiting.harnessChain
-            ? { harnessChain: waiting.harnessChain }
-            : undefined;
+        : { ...options, harnessChain: waiting.harnessChain };
       if (cuso) await advanceCmoProduction(cuso, undefined, nextOptions);
       await acknowledgeCmoEntries(entries);
     }).catch((error: unknown) => {
@@ -2665,7 +2768,7 @@ const COMMERCIAL_ANGLES = [
 ];
 
 async function keepCmoCommercials(cuso: Cuso, now: Date): Promise<void> {
-  if (!cuso.websiteUrl) return;
+  if (!cuso.websiteUrl || (await currentCmoProductionPause(cuso))) return;
   const slot = await nextCmoCommercial(prisma, cuso.projectId, now);
   if (!slot) return;
   const [strategy, userId] = await Promise.all([
@@ -2796,6 +2899,11 @@ export async function syncCmoProduction(
       await retryOwedCmoScopes(cuso, now.getTime());
       await keepCmoSeo(cuso, now);
       await keepCmoCompetitors(cuso, now);
+      if (cuso.postsByHandSince) {
+        await emailCmoPostsForToday(cuso, now).catch(
+          syncStepFailed(false, "post_today_email"),
+        );
+      }
       waitUntil(
         runAsBackgroundWork(() =>
           commercialStarts(async () => {

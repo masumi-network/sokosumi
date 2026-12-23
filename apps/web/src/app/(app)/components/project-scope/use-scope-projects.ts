@@ -17,6 +17,7 @@ import {
 import { useSession } from "@/lib/auth/auth.client";
 import { networkQueryKey } from "@/lib/network/network-query-key";
 import { fetchScopeList } from "@/lib/project-scope-list.client";
+import { useRememberedWebsite } from "./use-remember-website";
 
 /** One switcher row. Closed and Hidden projects never become one. */
 export interface ScopeProject {
@@ -100,6 +101,57 @@ function pageQueryOptions(
     retry: false,
     refetchOnWindowFocus: false,
   };
+}
+
+/** Never guess between projects, and never pick a hidden, closed or CMO project for creation. */
+function useProjectSuggestion(projectId: string | null, enabled: boolean) {
+  const scope = useWorkspaceScope();
+  const network = useCoreNetwork();
+  const page = useQuery({
+    ...pageQueryOptions(scope, "", network),
+    enabled: enabled && scope !== null,
+  });
+  if (!enabled || !scope || !page.data || page.isError) return {};
+  const open = page.data.projects.filter(
+    (row) => isOpen(row) && !row.cmo && !row.closingAt,
+  );
+  const complete = page.data.nextCursor === null;
+  const project = projectId
+    ? open.find((row) => row.id === projectId)
+    : complete && open.length === 1
+      ? open[0]
+      : undefined;
+  return {
+    project,
+    empty: complete && page.data.projects.length === 0,
+    refreshing: page.isFetching,
+  };
+}
+
+export function useSuggestedProject(
+  projectId: string | null,
+  enabled: boolean,
+) {
+  const { project, refreshing } = useProjectSuggestion(projectId, enabled);
+  return refreshing ? undefined : project;
+}
+
+export function useProjectDefaults(projectId: string | null, enabled: boolean) {
+  const { project, empty } = useProjectSuggestion(projectId, enabled);
+  const recent = useRememberedWebsite();
+  const website = enabled
+    ? (project?.websiteUrl ?? (projectId ? undefined : recent))
+    : undefined;
+  // Only an empty workspace gets a title. A deliberate second project needs its own name.
+  const name =
+    empty && website
+      ? URL.parse(website)?.hostname.replace(/^www\./, "")
+      : undefined;
+  return { website, name };
+}
+
+export function useSuggestedWebsite(projectId: string | null, enabled = true) {
+  return useProjectDefaults(projectId, enabled).website;
 }
 
 export function useHasAnyScopeProject() {
@@ -187,6 +239,7 @@ function useSelectedProjectQuery(
   const selected = useQuery({
     queryKey: [
       SCOPE_SELECTED_QUERY_KEY,
+      network,
       scope?.userId ?? null,
       scope?.organizationId ?? null,
       selectedProjectId,

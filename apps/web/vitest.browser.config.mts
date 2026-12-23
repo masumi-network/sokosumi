@@ -6,6 +6,7 @@ import baseConfig from "./vitest.config.mts";
 
 const touch = ["src/**/*.touch.browser.test.{ts,tsx}"];
 const blockedRequests = new WeakMap<Page, string[]>();
+const mailRequests = new WeakMap<Page, string[]>();
 
 export default mergeConfig(
   { resolve: baseConfig.resolve },
@@ -61,6 +62,45 @@ export default mergeConfig(
           },
           takeBlockedRequests({ page }) {
             return blockedRequests.get(page)?.splice(0) ?? [];
+          },
+          // What frames in a test send to the network, our own origin included.
+          // A route, not `page.on("request")`: that also reports requests the
+          // frame's own policy stops.
+          async watchMailRequests({ page }) {
+            if (mailRequests.has(page)) return;
+            mailRequests.set(page, []);
+            await page.route("**/*", (route) => {
+              const request = route.request();
+              if (!request.frame().parentFrame()?.parentFrame())
+                return route.fallback();
+              mailRequests.get(page)?.push(request.url());
+              return route.abort();
+            });
+          },
+          takeMailRequests({ page }) {
+            return mailRequests.get(page)?.splice(0) ?? [];
+          },
+          async openMailLink({ page, iframe }, name: string) {
+            await page
+              .context()
+              .route("https://link.invalid/**", (route) =>
+                route.fulfill({ contentType: "text/html", body: "offer" }),
+              );
+            const [popup] = await Promise.all([
+              page.context().waitForEvent("page"),
+              iframe
+                .frameLocator('iframe[title="mail"]')
+                .getByRole("link", { name })
+                .click(),
+            ]);
+            await popup.waitForURL("https://link.invalid/**");
+            const seen = await popup.evaluate(() => ({
+              hasOpener: window.opener !== null,
+              referrer: document.referrer,
+            }));
+            const url = popup.url();
+            await popup.close();
+            return { url, ...seen };
           },
           async setReducedMotion({ page }, reduce: boolean) {
             await page.emulateMedia({

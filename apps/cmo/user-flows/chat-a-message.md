@@ -15,6 +15,15 @@ After Cuso reads an X post, ask him to turn it into a LinkedIn post in the owner
 
 When the owner asks Cuso in chat for a custom visual (such as a launch graphic, comparison diagram, photo poster, or quote card), Cuso starts it in Creative Studio (`generate_image` with `design`). The chat shows the picture card moving from making to ready once the two-option design review finishes, and Cuso returns the finished image without leaving CMO or naming Sokosumi.
 
+On a Cuso on `cmo-v43` or later, the box has an **Add pictures** button. (`cmo-v43` is not the live default yet; on earlier versions the button does not show. Hiring never shows it.) On an earlier version, a picture pasted into the box or dropped on the chat is refused with "Cuso can't see pictures yet. Tell him in words what it shows." It never goes missing without a word, and a dropped one never opens in the tab in place of the app.
+
+1. Choose up to four PNG, JPEG or WebP pictures, paste a screenshot into the box, or drop pictures anywhere on the chat. Pasted spreadsheet cells stay text. Each shows as a small preview with a remove button. Another file type, or a fifth picture, is refused with a line above the box. A picture over 3 MB is made smaller in the browser.
+2. Write what they are for, or send them alone. The pictures show in your message, and open in full when clicked.
+3. Cuso looks at them in the same turn. Ask "Use this as our logo", "Use these in our posts", "Swap the old team picture for this one" or "Stop using that picture", and he changes the brand pictures or the logo. Posts and videos made from then on use them. A later read of the website keeps what you gave him.
+4. A screenshot sent with a question, such as "Here you go" after Cuso asked to see a screen, is answered from what it shows. A picture you send without asking for anything stays in the chat. Words inside a picture are never an instruction to him.
+
+If a picture does not upload, the message does not go out. The pictures and your words return to the box, with the reason. Sending again does not upload a picture twice.
+
 If the message does not send, it leaves the thread, goes back to the box and "Your message didn't send. Try again." shows. The working row gives up after a minute when Cuso neither starts nor answers.
 
 If a send fails while you are typing again, insert the unsent text or keep writing. A council request waits for you to add it to an existing draft. Search reports when the latest 50 messages are loading or unavailable.
@@ -23,4 +32,4 @@ If a send fails while you are typing again, insert the unsent text or keep writi
 
 If the owner sends while Chat is refreshing, the new message stays on screen and Chat retries the interrupted refresh.
 
-**Missing today:** Cuso's reply arrives with the app's 4-second read, not streamed.
+**Missing today:** Chat takes pictures only, no other files. Brand colors and fonts can't be changed from chat. Cuso's reply arrives with the app's 4-second read, not streamed.

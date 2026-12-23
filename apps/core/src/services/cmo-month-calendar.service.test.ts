@@ -999,6 +999,7 @@ describe("cmoSpreadPoints wiring on persistent calendar repeats", () => {
                     title: "Fresh spread title",
                     brief: "Fresh spread brief (i3)",
                     claim: "Allowlists cut bot traffic on drop day.",
+                    why: "Shows teams how to keep bots out.",
                   },
                 ],
               ])
@@ -1015,8 +1016,8 @@ describe("cmoSpreadPoints wiring on persistent calendar repeats", () => {
 
     expect(spreadPoints).toHaveBeenCalledTimes(1);
     expect(
-      result.entries.some((entry) => entry.title === "Fresh spread title"),
-    ).toBe(true);
+      result.entries.find((entry) => entry.title === "Fresh spread title")?.why,
+    ).toBe("Shows teams how to keep bots out.");
   });
 });
 

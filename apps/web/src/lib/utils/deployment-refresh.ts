@@ -2,7 +2,15 @@ const DEPLOYMENT_REFRESH_KEY = "deployment-refresh-retry";
 
 const DEPLOYMENT_REFRESH_PARAM = "deployment-refresh";
 
+// React 306: a lazy component resolved to something else. An outdated tab does
+// that, and so does a bad lazy import, so it is reported if a refresh leaves it.
+const LAZY_ELEMENT_PATTERNS = [
+  /minified react error #306\b/i,
+  /lazy element type must resolve to a class or function/i,
+];
+
 const STALE_DEPLOYMENT_PATTERNS = [
+  ...LAZY_ELEMENT_PATTERNS,
   /failed to find server action/i,
   /older or newer deployment/i,
   /loading chunk failed/i,
@@ -13,6 +21,10 @@ const STALE_DEPLOYMENT_PATTERNS = [
 
 export function isStaleDeploymentError(message: string): boolean {
   return STALE_DEPLOYMENT_PATTERNS.some((p) => p.test(message));
+}
+
+export function isLazyElementError(message: string): boolean {
+  return LAZY_ELEMENT_PATTERNS.some((p) => p.test(message));
 }
 
 export function hasDeploymentRefreshGuard(): boolean {

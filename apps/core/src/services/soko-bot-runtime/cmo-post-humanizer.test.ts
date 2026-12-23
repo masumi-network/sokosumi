@@ -102,6 +102,34 @@ describe("cmo-post-humanizer", () => {
       "Batch exports are built in. Compare plans in the reply.",
     );
   });
+  it("polishes at low effort on the model it is given", async () => {
+    const original = piece();
+    const generate = vi.fn().mockResolvedValue({
+      output: {
+        posts: [
+          {
+            id: original.id,
+            draft: "Batch exports are built in.",
+            script: null,
+            selfAudit: "edited",
+          },
+        ],
+      },
+    });
+    await humanizeCmoWrittenPieces({
+      pieces: [original],
+      contexts: [ctx()],
+      businessName: "Studio",
+      generate,
+      deadline: Date.now() + 120000,
+      model: "openai/gpt-6.2-sol",
+      request: dummyRequest,
+    });
+    expect(generate.mock.calls[0]?.[0].providerOptions.openai).toMatchObject({
+      reasoningEffort: "low",
+    });
+  });
+
   it("keeps every schema item property required for OpenAI strict structured output", () => {
     const shape = cmoHumanizedBatchSchema.shape.posts.element.shape;
     for (const [key, field] of Object.entries(shape)) {

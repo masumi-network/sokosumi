@@ -65,6 +65,10 @@ export function SeoRuns({
   const reportFormat = useSeoResultFormatter();
   const now = useNow({ updateInterval: MINUTE_MS });
   const { days, picked, rangeCheck } = seoRunDays(model.data, model.filters);
+  const { from, to } = model.filters;
+  // A range the reader set in the calendar: no one check is in view then.
+  const ranged = Boolean(from || (to && !picked));
+  const [includeSmall, setIncludeSmall] = useState(false);
   // The stop (or standalone alert batch) whose details are open in the dialog.
   // Kept while closing so content does not empty while the dialog fades.
   const [detailsDay, setDetailsDay] = useState<string | null>(null);
@@ -145,7 +149,23 @@ export function SeoRuns({
   const dayOf = (at: Date, formatter = format) =>
     // The day of the filter: a run late in the evening west of UTC is on the next day.
     formatter.dateTime(at, { month: "short", day: "numeric", timeZone: "UTC" });
-  const stops = days.toReversed();
+
+  const canCollapse =
+    !ranged &&
+    days.some((day) => day.kind === "audit_full") &&
+    days.some(
+      (day) => !day.selected && !day.newest && day.kind !== "audit_full",
+    );
+  const stops = days
+    .filter(
+      (day) =>
+        !canCollapse ||
+        includeSmall ||
+        day.selected ||
+        day.newest ||
+        day.kind === "audit_full",
+    )
+    .toReversed();
   const countDays = seoRunCountDays(days);
   const deltas = seoRunDayDeltas(days);
   const runningBatch = batches.find((batch) => batch.state === "running");
@@ -169,9 +189,6 @@ export function SeoRuns({
       : detailsDay
         ? batches.filter((batch) => batch.days.includes(detailsDay))
         : [];
-  const { from, to } = model.filters;
-  // A range the reader set in the calendar: no one check is in view then.
-  const ranged = Boolean(from || (to && !picked));
   const utcDay = (day: string) => new Date(`${day}T00:00:00Z`);
   // A refetch can take the open stop/batch off the row: the dialog closes with it.
   const details = detailsDay ? stopsByDay.get(detailsDay) : undefined;
@@ -308,7 +325,7 @@ export function SeoRuns({
     // Compact Variant A Checks block: a single bordered white card holding the rich inline timeline + 1-line
     // selected-check bar, and an inline alert strip ONLY when a batch needs attention, runs multi-site, or failed
     // before any stop. Its title, "Other dates" and Run stand in the page header.
-    <section className="flex min-w-0 flex-wrap items-center gap-2">
+    <section className="@container flex min-w-0 flex-wrap items-center gap-2">
       {/* Under the audit name, the h1 of the page. The header row over the card says what it is. */}
       <h2 id={titleId} className="sr-only">
         {t("runs.label")}
@@ -319,8 +336,20 @@ export function SeoRuns({
           role="group"
           aria-labelledby={titleId}
           // One row: the line, then its summary and the note on checks. A narrow card wraps the summary under it.
-          className="flex min-w-0 basis-full flex-wrap items-center gap-x-6 gap-y-2"
+          className="flex min-w-0 basis-full flex-wrap items-center gap-x-6 gap-y-3"
         >
+          {canCollapse && (
+            <button
+              type="button"
+              className="text-muted-foreground text-xs underline underline-offset-2"
+              aria-expanded={includeSmall}
+              onClick={() => setIncludeSmall(!includeSmall)}
+            >
+              {t(
+                includeSmall ? "setup.goal.hideSmall" : "setup.goal.showSmall",
+              )}
+            </button>
+          )}
           <SeoRunsLine
             model={model}
             line={line}

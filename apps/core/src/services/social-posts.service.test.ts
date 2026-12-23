@@ -2557,6 +2557,37 @@ describe("social posts service", () => {
       expect(socialPostUpdateManyMock).toHaveBeenCalledOnce();
     });
 
+    it("refuses to schedule or approve a video held for Alexa, by any caller", async () => {
+      const { scheduleSocialPost, approveSocialPost } = await loadService();
+      const humanReview = {
+        status: "flagged",
+        reviewerName: "Studio review",
+        reviewedAt: FUTURE.toISOString(),
+        findings: ["Frozen presenter"],
+      };
+      const held = {
+        ...scheduledPost,
+        status: "DRAFT",
+        media: [VIDEO_REF],
+        planning: { humanReview },
+      };
+      socialPostFindFirstMock.mockResolvedValueOnce(held);
+      await expect(
+        scheduleSocialPost({ ...scope, scheduledAt: FUTURE }),
+      ).rejects.toMatchObject({
+        status: 409,
+        message: "Alexa is checking this post before it goes out.",
+      });
+      socialPostFindFirstMock.mockResolvedValueOnce({
+        ...held,
+        status: "NEEDS_APPROVAL",
+      });
+      await expect(approveSocialPost(scope)).rejects.toMatchObject({
+        status: 409,
+      });
+      expect(socialPostUpdateManyMock).not.toHaveBeenCalled();
+    });
+
     it("also enforces commercial approval permissions through the generic Social route", async () => {
       const { approveSocialPost } = await loadService();
       const post = {
@@ -2735,6 +2766,31 @@ describe("social posts service", () => {
         planning: { format: "video" },
       });
       expect(data.planning).not.toHaveProperty("slides");
+    });
+
+    it("keeps Alexa's hold when a remake without its picture yet is replanned", async () => {
+      const { planSocialPost } = await loadService();
+      const humanReview = {
+        status: "regenerating",
+        reviewerName: "Alexa",
+        reviewedAt: NOW.toISOString(),
+        requestedTarget: "visual",
+      };
+      const planning = { id: "entry", title: "Cover", format: "image" };
+      socialPostFindFirstMock.mockResolvedValue({
+        ...planned,
+        marketingStrategyId: "strategy",
+        planning: { ...planning, humanReview },
+        media: [],
+      });
+      await planSocialPost({
+        ...scope,
+        planning: { ...planning, title: "New cover" },
+        applyOpId: "change",
+      });
+      expect(
+        socialPostUpdateManyMock.mock.calls[0][0].data.planning,
+      ).toMatchObject({ title: "New cover", humanReview });
     });
 
     it.each([

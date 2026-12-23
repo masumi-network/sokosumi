@@ -261,6 +261,15 @@ const baseEnvSchema = z.object({
   CUSO_EMAIL_FROM: z.email().optional(),
   // The inbox's id: the webhook names the inbox by id, not by address.
   CUSO_EMAIL_INBOX_ID: z.uuid().optional(),
+  // Shared team Mailboxes (ADR 0098). The domain their addresses live on
+  // (`cmo.xyz`). Unset turns every Mailbox route and registration off; leave
+  // it unset on preview and preprod.
+  MAILBOX_DOMAIN: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9.-]+\.[a-z]{2,}$/)
+    .optional(),
   /**
    * RSA private key (PEM) that signs Domain Connect apply URLs for the
    * `sokosumi.com`/`newsletter` template. Its public half is published at

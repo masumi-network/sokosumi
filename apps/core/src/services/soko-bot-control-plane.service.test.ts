@@ -277,6 +277,7 @@ vi.mock("@/services/soko-bot-availability.service", () => ({
 vi.mock("@/lib/db/database-now", () => ({
   databaseNow: async () => new Date(),
 }));
+const watchUpdateManyMock = vi.hoisted(() => vi.fn(async () => ({ count: 0 })));
 vi.mock("@/lib/db/prisma", () => ({
   networkPrisma: () => ({
     agent: { findMany: agentFindManyMock },
@@ -288,6 +289,7 @@ vi.mock("@/lib/db/prisma", () => ({
     // bots the tests set up with botFindManyMock.
     $queryRaw: fleetSelectionMock,
     sokoBotModelCall: { create: async () => ({}) },
+    sokoBotWatch: { updateMany: watchUpdateManyMock },
     sokoBotIntent: { findMany: intentFindManyMock },
     chatRoomMention: {
       findUnique: async () => ({ message: { roomId: "room-1" } }),
@@ -6007,6 +6009,54 @@ describe("SokoBotControlPlane lifecycle", () => {
     expect(turnUpdateManyMock).toHaveBeenCalledTimes(1);
   });
 
+  it("stops a paused month's production runs, cancelling only those whose claim lands", async () => {
+    const run = (id: string) => ({
+      id,
+      requestedByUserId: "user_1",
+      sokoBotId: BOT_ID,
+      workspaceId: "workspace_1",
+      eveSessionId: "session_1",
+      eveTurnId: `eve_${id}`,
+    });
+    turnFindManyMock.mockResolvedValue([run("run_1"), run("run_2")]);
+    // Another pass already claimed run_2.
+    turnUpdateManyMock
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 });
+    const runtime = runtimeWithReset(vi.fn());
+    const cancelTurn = vi.fn<SokoBotRuntime["cancelTurn"]>();
+    runtime.cancelTurn = cancelTurn;
+    const plane = new SokoBotControlPlane(runtime);
+
+    expect(await plane.cancelCmoProductionTurns(BOT_ID)).toBe(1);
+    expect(turnFindManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          sokoBotId: BOT_ID,
+          OR: [
+            { clientTurnId: { startsWith: `cmo:production:${BOT_ID}:` } },
+            { clientTurnId: { startsWith: "watch:" }, source: { not: "CHAT" } },
+          ],
+          status: { in: ["STARTING", "RUNNING"] },
+        }),
+      }),
+    );
+    // The runs' waiting follow-ups never fire; the owner's own chat ones do.
+    expect(watchUpdateManyMock).toHaveBeenCalledWith({
+      where: {
+        sokoBotId: BOT_ID,
+        status: "WAITING",
+        turn: { source: { not: "CHAT" } },
+      },
+      data: { status: "EXPIRED", outcome: "the owner paused the month" },
+    });
+    expect(cancelTurn).toHaveBeenCalledTimes(1);
+    expect(cancelTurn).toHaveBeenCalledWith({
+      sessionId: "session_1",
+      eveTurnId: "eve_run_1",
+    });
+  });
+
   it("never sends a session-wide cancellation before Eve turn binding", async () => {
     turnFindFirstMock.mockResolvedValue({
       id: "turn_1",
@@ -8253,6 +8303,42 @@ describe("SET_VERSION and fleet migration", () => {
     expect(audit).toMatchObject({ status: "SUCCEEDED", targetId: "v16" });
     expect(audit.before).toMatchObject({ versionId: "v14" });
     expect(audit.after).toMatchObject({ versionId: "v16" });
+  });
+
+  it("keeps a note for a Cuso's members on the audit row and changes nothing", async () => {
+    botFindUniqueMock.mockResolvedValue(
+      adminBot({ userId: null, versionId: CMO_SOKO_BOT_VERSION_ID }),
+    );
+    const notice = { title: "We updated your plan", lines: ["One line."] };
+
+    await new SokoBotControlPlane().performAdminAction({
+      sokoBotId: BOT_ID,
+      operatorId: "admin_1",
+      action: "NOTIFY_OWNER",
+      notice,
+      reason: "Tell the owner",
+      operationId: "note-1",
+    });
+
+    const audit = adminActionCreateMock.mock.calls.at(-1)?.[0]?.data;
+    expect(audit).toMatchObject({ status: "SUCCEEDED", after: { notice } });
+    expect(botUpdateMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses a note for a bot that is not a Cuso", async () => {
+    botFindUniqueMock.mockResolvedValue(adminBot({ versionId: "v16" }));
+    await expect(
+      new SokoBotControlPlane().performAdminAction({
+        sokoBotId: BOT_ID,
+        operatorId: "admin_1",
+        action: "NOTIFY_OWNER",
+        notice: { title: "Hi", lines: ["One line."] },
+        reason: "Tell the owner",
+        operationId: "note-2",
+      }),
+    ).rejects.toThrow("Only a Cuso can show a notice");
+    const audit = adminActionCreateMock.mock.calls.at(-1)?.[0]?.data;
+    expect(audit).toMatchObject({ status: "FAILED" });
   });
 
   it("writes off Cuso's Project credits when he moves to a version outside CMO", async () => {

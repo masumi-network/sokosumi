@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   replace: vi.fn(),
+  list: vi.fn(),
   pathname: { current: "/tasks" },
   search: { current: new URLSearchParams() },
   project: { current: null as null | { id: string; name: string } },
@@ -29,10 +30,11 @@ vi.mock("@/lib/auth/auth.client", () => ({
   }),
 }));
 vi.mock("@/lib/project-scope-list.client", () => ({
-  fetchScopeList: vi.fn(),
+  fetchScopeList: mocks.list,
 }));
 
 import { ProjectScopeGuard } from "./project-scope-guard";
+import { useProjectScopeSwitch } from "./use-project-scope";
 
 const SELECTED_KEY = "project-scope-selected";
 
@@ -78,6 +80,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(scopeFetch));
   sessionStorage.clear();
   mocks.project.current = null;
+  mocks.list.mockResolvedValue({ projects: [], nextCursor: null });
   setPage("/tasks", "");
 });
 
@@ -87,6 +90,54 @@ afterEach(() => {
 });
 
 describe("ProjectScopeGuard", () => {
+  it.each(["/studio", "/ads"])(
+    "opens the only available project on %s",
+    async (path) => {
+      setPage(path, "");
+      mocks.list.mockResolvedValue({
+        projects: [{ id: "p-closed", closedAt: "yesterday" }, { id: "p-one" }],
+        nextCursor: null,
+      });
+      renderWithClient(() => <ProjectScopeGuard />);
+      await waitFor(() =>
+        expect(mocks.replace).toHaveBeenCalledWith(path + "?projectId=p-one"),
+      );
+    },
+  );
+
+  it("retains a choice through a standalone SEO audit and bare Studio link", async () => {
+    setPage("/projects/p-two", "");
+    mocks.list.mockResolvedValue({
+      projects: [{ id: "p-one" }, { id: "p-two" }],
+      nextCursor: null,
+    });
+    const { rerender } = renderWithClient(() => <ProjectScopeGuard />);
+    setPage("/seo", "auditId=a1");
+    rerender();
+    expect(mocks.replace).not.toHaveBeenCalled();
+    setPage("/studio", "");
+    rerender();
+    await waitFor(() =>
+      expect(mocks.replace).toHaveBeenCalledWith("/studio?projectId=p-two"),
+    );
+  });
+
+  it("respects All projects even with one project", async () => {
+    let clear: () => void = () => {};
+    function Switcher() {
+      const scope = useProjectScopeSwitch();
+      clear = () => scope.select(null);
+      return <ProjectScopeGuard />;
+    }
+    const { rerender } = renderWithClient(() => <Switcher />);
+    act(() => clear());
+    setPage("/ads", "");
+    rerender();
+    await act(async () => {});
+    expect(mocks.list).not.toHaveBeenCalled();
+    expect(mocks.replace).not.toHaveBeenCalled();
+  });
+
   it("drops an unknown project from a scoped workspace page", async () => {
     setPage("/tasks", "projectId=p-gone");
 

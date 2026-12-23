@@ -4947,7 +4947,7 @@
           "transaction": 1
         },
         {
-          "text": "INSERT INTO \"mainnet\".\"credit_bucket\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"expiresAt\",\"referenceId\",\"referenceType\",\"sourceTransactionId\",\"userId\",\"organizationId\",\"projectId\") VALUES ($1,$2,$3,$4,$5,$6,CAST($7::text AS \"mainnet\".\"CreditBucketReferenceType\"),$8,$9,$10,$11) RETURNING \"mainnet\".\"credit_bucket\".\"id\"",
+          "text": "INSERT INTO \"mainnet\".\"credit_bucket\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"expiresAt\",\"referenceId\",\"referenceType\",\"sourceTransactionId\",\"userId\",\"organizationId\",\"projectId\",\"consumedCents\") VALUES ($1,$2,$3,$4,$5,$6,CAST($7::text AS \"mainnet\".\"CreditBucketReferenceType\"),$8,$9,$10,$11,$12) RETURNING \"mainnet\".\"credit_bucket\".\"id\"",
           "values": [
             "<id 4>",
             "<NOW+0ms>",
@@ -4959,7 +4959,8 @@
             "<id 3>",
             "job-sync-owner",
             null,
-            null
+            null,
+            "0"
           ],
           "transaction": 1
         },
@@ -5132,7 +5133,8 @@
             "sourceTransactionId": "<id 3>",
             "userId": "job-sync-owner",
             "organizationId": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0n"
           }
         ],
         "consumptions": [],
@@ -10750,7 +10752,7 @@
           "transaction": 1
         },
         {
-          "text": "INSERT INTO \"mainnet\".\"credit_bucket\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"expiresAt\",\"referenceId\",\"referenceType\",\"sourceTransactionId\",\"userId\",\"organizationId\",\"projectId\") VALUES ($1,$2,$3,$4,$5,$6,CAST($7::text AS \"mainnet\".\"CreditBucketReferenceType\"),$8,$9,$10,$11) RETURNING \"mainnet\".\"credit_bucket\".\"id\"",
+          "text": "INSERT INTO \"mainnet\".\"credit_bucket\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"expiresAt\",\"referenceId\",\"referenceType\",\"sourceTransactionId\",\"userId\",\"organizationId\",\"projectId\",\"consumedCents\") VALUES ($1,$2,$3,$4,$5,$6,CAST($7::text AS \"mainnet\".\"CreditBucketReferenceType\"),$8,$9,$10,$11,$12) RETURNING \"mainnet\".\"credit_bucket\".\"id\"",
           "values": [
             "<id 4>",
             "<NOW+0ms>",
@@ -10762,7 +10764,8 @@
             "<id 3>",
             "job-sync-owner",
             null,
-            null
+            null,
+            "0"
           ],
           "transaction": 1
         },
@@ -10935,7 +10938,8 @@
             "sourceTransactionId": "<id 3>",
             "userId": "job-sync-owner",
             "organizationId": null,
-            "projectId": null
+            "projectId": null,
+            "consumedCents": "0n"
           }
         ],
         "consumptions": [],

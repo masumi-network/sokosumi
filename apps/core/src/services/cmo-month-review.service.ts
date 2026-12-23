@@ -4,6 +4,7 @@ import {
   CMO_SOKO_BOT_VERSION_ID,
   type CmoCalendarEntry,
   type CmoPillar,
+  cmoChecksPostFaults,
   cmoRevisedWritingSkills,
   cmoUsesEditorialCraft,
   getSokoBotVersion,
@@ -13,6 +14,12 @@ import {
   WRITING_SKILLS,
   writingSkillsBrief,
 } from "@sokosumi/soko-bot";
+import {
+  SOCIAL_POST_TEXT_LIMITS,
+  type SocialPostProvider,
+  socialPostTextLength,
+  socialPostTextLimit,
+} from "@sokosumi/utils";
 import { z } from "zod";
 import { notifyCusoLowCreditsAfterCharge } from "@/helpers/cuso-low-credit-notification";
 import { createNetworkScope } from "@/lib/db/network-scope";
@@ -20,7 +27,10 @@ import prisma from "@/lib/db/prisma";
 import { createCoreLogger } from "@/lib/evlog";
 import {
   bannedCopyProblems,
+  brandNameProblem,
+  cutOpeningProblem,
   isYoutubeShortFormat,
+  templateLabelProblem,
   youtubeTitleProblem,
 } from "@/lib/social-post-writing";
 import {
@@ -208,6 +218,8 @@ const READ_CHARS = 1_500;
 /** A piece asks one question per rule, so a full-rubric batch holds 3 pieces; guardrail-only batches ask ~5 questions and safely hold 6. */
 const PIECES_PER_CHECK = 3;
 const PIECES_PER_GUARDRAIL_CHECK = 6;
+/** cmo-v45's fault rules add two or three questions a piece, so its guardrail batches hold 4. */
+const PIECES_PER_FAULT_CHECK = 4;
 /** Below this Jev is not confident a piece holds the bar; raised from 0.35 so mediocre slop gets rewritten. */
 export const CMO_MONTH_REVIEW_PASS_PROBABILITY = 0.55;
 /** Bound concurrent Jev batches so big months never burst 100+ calls at once. */
@@ -231,6 +243,65 @@ export const CMO_GUARDRAIL_CLEAN_COPY_RULE =
 export const CMO_FACTUAL_GROUNDING_RULE =
   "Any specific number, price, trial length, customer attribution, or product claim matches the Brand Brain, site pages, industry research, strategy offer, or approved brief without inventing or contradicting facts. Check built-in versus optional workflows and that the linked page actually delivers the promised action.";
 
+/**
+ * cmo-v45 fault rules, from what a human reviewer fixed on 281 live posts.
+ * Each names a fault, never a style: Jev must not push longer, more
+ * explanatory or more salesy copy, so a short post in the founder's voice
+ * passes them all.
+ */
+export const CMO_FAULT_NO_LEAK_RULE =
+  "It says nothing the business would keep to itself: no internal plans, targets, outreach or prospect lists, fundraising or accelerator plans (for example 'the teams we want to meet through our accelerator'), private numbers or notes meant for the team. What the business already says in public passes.";
+
+export const CMO_FAULT_NAMES_RULE =
+  "A stranger who has never used the product understands every name in it: an internal feature, plan, program or tool name the reader would not know either says what it is in a few words or is replaced by what it does. The business's own name, its main product and common words pass. A short post passes; never ask for more explanation than one plain phrase.";
+
+export const CMO_FAULT_VISUAL_MATCH_RULE =
+  "Its caption and the words shown on its visual (headline, slideHeadlines, hookLine, script) agree: no different number, price, product, date, step order or claim between them, and the caption never describes something visualMode cannot show. A piece with no visual words passes.";
+
+/** Added to the facts question on cmo-v45: claims about people in general need a source too. */
+const CMO_FAULT_SOURCED_CLAIMS =
+  " Also reject a claim about what most, many or a share of people, buyers or teams do, feel or need ('most sales teams…', '7 in 10 buyers…') unless brandFacts, the approved brief or a source the post names holds it.";
+
+/** The fault rules a piece is asked; the visual rule only where the visual carries words. */
+function faultRules(
+  piece: Pick<CmoMadePiece, "script" | "hookLine" | "slideHeadlines">,
+): string[] {
+  const visualWords = Boolean(
+    piece.script || piece.hookLine || piece.slideHeadlines?.length,
+  );
+  return [
+    CMO_FAULT_NO_LEAK_RULE,
+    CMO_FAULT_NAMES_RULE,
+    ...(visualWords ? [CMO_FAULT_VISUAL_MATCH_RULE] : []),
+  ];
+}
+
+/** cmo-v45: what code finds wrong in a made post, before Jev reads it. */
+export function cmoPostFaultProblems(
+  entry: Pick<CmoCalendarEntry, "channel" | "format">,
+  text: string,
+  brandName: string | null,
+  /** The X account's tier: Premium posts may run past 280. */
+  subscriptionType?: string | null,
+): string[] {
+  const problems: string[] = [];
+  const misspelled = brandNameProblem(text, brandName);
+  if (misspelled) problems.push(`it ${misspelled}`);
+  const label = templateLabelProblem(text);
+  if (label) problems.push(`it ${label}`);
+  if (!Object.hasOwn(SOCIAL_POST_TEXT_LIMITS, entry.channel)) return problems;
+  const provider = entry.channel as SocialPostProvider;
+  const cut = cutOpeningProblem(provider, text, entry.format);
+  if (cut) problems.push(cut);
+  const length = socialPostTextLength(provider, text);
+  const limit = socialPostTextLimit(provider, subscriptionType);
+  if (provider === "x" && entry.format !== "thread" && length > limit)
+    problems.push(
+      `it is ${length} characters as X counts them (each link counts 23); keep it within ${limit}`,
+    );
+  return problems;
+}
+
 /** Revised writing skills Jev (legacy) and rewrite runs hold pieces to (includes CMO's specific LinkedIn skill). */
 const CMO_REVIEW_WRITING_SKILLS = cmoRevisedWritingSkills(
   getSokoBotVersion(CMO_SOKO_BOT_VERSION_ID).skills,
@@ -238,11 +309,20 @@ const CMO_REVIEW_WRITING_SKILLS = cmoRevisedWritingSkills(
 );
 
 function rulesForPiece(
-  piece: Pick<CmoMadePiece, "channel" | "format">,
+  piece: Pick<
+    CmoMadePiece,
+    "channel" | "format" | "script" | "hookLine" | "slideHeadlines"
+  >,
   guardrailOnly = false,
+  faultChecks = false,
 ): string[] {
+  const faults = faultChecks ? faultRules(piece) : [];
   if (guardrailOnly) {
-    return [CMO_GUARDRAIL_VOICE_POV_RULE, CMO_GUARDRAIL_CLEAN_COPY_RULE];
+    return [
+      CMO_GUARDRAIL_VOICE_POV_RULE,
+      CMO_GUARDRAIL_CLEAN_COPY_RULE,
+      ...faults,
+    ];
   }
   return [
     ...new Set([
@@ -252,6 +332,7 @@ function rulesForPiece(
         CMO_REVIEW_WRITING_SKILLS,
       ),
       CMO_HUMAN_NON_SLOP_RULE,
+      ...faults,
     ]),
   ];
 }
@@ -452,6 +533,8 @@ function extraCopyProblems(parts: {
 async function madePieces(
   version: { id: string },
   calendar: readonly CmoCalendarEntry[],
+  /** cmo-v45: the brand's name, for the code half of the fault checks. */
+  faultChecks?: { brandName: string | null },
 ): Promise<CmoMadePiece[]> {
   const made = calendar.filter(
     (entry) =>
@@ -468,6 +551,7 @@ async function madePieces(
     return UUID_ID_SCHEMA.safeParse(candidate).success ? [candidate] : [];
   });
   const firstCommentById = new Map<string, string>();
+  const subscriptionById = new Map<string, string | null>();
   if (socialPostIds.length > 0 && prisma.socialPost?.findMany) {
     try {
       const rows = await prisma.socialPost.findMany({
@@ -475,9 +559,17 @@ async function madePieces(
           marketingStrategyId: version.id,
           id: { in: [...new Set(socialPostIds)] },
         },
-        select: { id: true, firstComment: true },
+        select: {
+          id: true,
+          firstComment: true,
+          socialConnection: { select: { subscriptionType: true } },
+        },
       });
       for (const row of rows ?? []) {
+        subscriptionById.set(
+          row.id,
+          row.socialConnection?.subscriptionType ?? null,
+        );
         const comment = row.firstComment?.trim();
         if (comment) firstCommentById.set(row.id, comment);
       }
@@ -544,6 +636,14 @@ async function madePieces(
         ...(entry.videoOf ? { videoOf: entry.videoOf, skipPillar: true } : {}),
         problems: [
           ...cmoCountedProblems(entry.channel, entry.format, text),
+          ...(faultChecks && !isMarketingFilePiece(entry)
+            ? cmoPostFaultProblems(
+                entry,
+                text,
+                faultChecks.brandName,
+                subscriptionById.get(postKey),
+              )
+            : []),
           ...[
             weeklyCopyProblem(entry, made.slice(0, index)),
             !entry.videoOf && (script || hookLine)
@@ -1054,6 +1154,8 @@ export async function readCmoMonth(input: {
    * subjective writing-style judge, batching 6 pieces per call instead of 3.
    */
   guardrailOnly?: boolean;
+  /** cmo-v45: also ask the fault rules and hold claims about people in general to a source. */
+  faultChecks?: boolean;
   pieces: readonly CmoMadePiece[];
   maxConcurrency?: number;
   retryDelayMs?: number;
@@ -1066,8 +1168,11 @@ export async function readCmoMonth(input: {
 > {
   const { pillars, voice, facts } = input;
   const guardrailOnly = input.guardrailOnly === true;
+  const faultChecks = input.faultChecks === true;
   const batchSize = guardrailOnly
-    ? PIECES_PER_GUARDRAIL_CHECK
+    ? faultChecks
+      ? PIECES_PER_FAULT_CHECK
+      : PIECES_PER_GUARDRAIL_CHECK
     : PIECES_PER_CHECK;
   const concurrency = Math.max(
     1,
@@ -1087,7 +1192,7 @@ export async function readCmoMonth(input: {
 
   const runBatch = async (batch: CmoMadePiece[]) => {
     const pieceRules = batch.map((piece) =>
-      rulesForPiece(piece, guardrailOnly),
+      rulesForPiece(piece, guardrailOnly, faultChecks),
     );
     const { productReference, pagePathsByPieceId } =
       buildJevBatchProductReference(
@@ -1111,7 +1216,7 @@ export async function readCmoMonth(input: {
         const evidence = hasProductReference
           ? "brandFacts and productReference"
           : "brandFacts";
-        const factsInstructions = `Is ${subject} consistent with ${evidence}? Check prices, trial terms, numbers, customer attribution, built-in versus optional capabilities and whether the linked page purpose supports the promised action. The approvedBrief/approvedClaim/approvedStory can support specifics but cannot override contradictory site evidence or owner corrections. General advice, opinions, creative hooks and obvious satire pass without sourcing. Reject unsupported factual claims.`;
+        const factsInstructions = `Is ${subject} consistent with ${evidence}? Check prices, trial terms, numbers, customer attribution, built-in versus optional capabilities and whether the linked page purpose supports the promised action. The approvedBrief/approvedClaim/approvedStory can support specifics but cannot override contradictory site evidence or owner corrections. General advice, opinions, creative hooks and obvious satire pass without sourcing. Reject unsupported factual claims.${faultChecks ? CMO_FAULT_SOURCED_CLAIMS : ""}`;
         return [
           ...(pillars.length > 0 && !piece.skipPillar
             ? [
@@ -1733,7 +1838,14 @@ export async function advanceCmoMonthReview(input: {
       .catch(() => undefined);
   };
   const round = before ? (resuming ? before.round : 2) : 1;
-  const made = await madePieces(version, strategy.calendar);
+  const faultChecks = cmoChecksPostFaults(
+    getSokoBotVersion(input.versionId ?? CMO_SOKO_BOT_VERSION_ID),
+  );
+  const made = await madePieces(
+    version,
+    strategy.calendar,
+    faultChecks ? { brandName: input.businessName } : undefined,
+  );
   if (made.length === 0) {
     await clearDrainedQueue();
     return "done";
@@ -1786,6 +1898,7 @@ export async function advanceCmoMonthReview(input: {
           facts,
           productContext,
           guardrailOnly: reviewUsesProductContext,
+          faultChecks,
           pieces: toCheck,
         })
       : { pieces: {}, writing: {}, costUsd: 0 };

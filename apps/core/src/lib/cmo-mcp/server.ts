@@ -21,7 +21,9 @@ import {
   type ProjectSocialProvider,
 } from "@/config/social-providers";
 import { serviceUnavailable } from "@/helpers/error";
+import { changesPlan } from "@/helpers/question-answers";
 import prisma from "@/lib/db/prisma";
+import { QUESTION_NOTE_MAX } from "@/schemas/question-answer.schema";
 import { tikTokPostSettingsSchema } from "@/schemas/social-post.schema";
 import {
   confirmBrandBrain,
@@ -179,8 +181,6 @@ function errorToolResult(
     ],
   };
 }
-
-export { sanitizeCmoErrorMessage };
 
 function mapToolError(error: unknown): CallToolResult {
   if (error instanceof ZodError) {
@@ -763,7 +763,7 @@ export function createCmoMcpServer(
           .max(1_000)
           .optional()
           .describe(
-            "Correction note for action='request_fix' or optional detail for action='answer_question'.",
+            "Correction note for action='request_fix' or the owner's own words on any answer for action='answer_question' (at most 400 characters); Cuso works them into the Brand Brain and the strategy.",
           ),
         summary: z
           .string()
@@ -856,7 +856,13 @@ export function createCmoMcpServer(
               "questionId and answer are required when action is 'answer_question'.",
             );
           }
-          if (args.answer === "no") {
+          if (args.note && args.note.length > QUESTION_NOTE_MAX) {
+            return errorToolResult(
+              "invalid_input",
+              `A note on a question holds at most ${QUESTION_NOTE_MAX} characters.`,
+            );
+          }
+          if (changesPlan({ answer: args.answer, note: args.note })) {
             await assertCmoMcpPaidForWork(cuso);
           }
           await answerCmoBrandQuestion({
@@ -1003,7 +1009,7 @@ export function createCmoMcpServer(
           .describe("Defaults to the newest strategy version when omitted."),
         questionId: z.string().min(1),
         answer: z.enum(["yes", "no", "unsure"]),
-        note: z.string().trim().max(1_000).optional(),
+        note: z.string().trim().max(QUESTION_NOTE_MAX).optional(),
         applyChanges: z
           .boolean()
           .default(false)
@@ -1193,7 +1199,7 @@ export function createCmoMcpServer(
     {
       title: "Set monthly ad budget on the marketing strategy",
       description:
-        "Sets the owner's monthly paid-ads budget (0 leaves paid ads out) and asks Cuso to re-plan paid ads around it when needed.",
+        "Sets the owner's monthly budget for fully managed Google ads, in US dollars (0 leaves them out), and asks Cuso to re-plan paid ads around it when needed. The owner's own Meta ad account has a separate budget, set on the Ads page.",
       inputSchema: z.object({
         projectId: z.string().uuid(),
         monthly: z
@@ -1207,8 +1213,14 @@ export function createCmoMcpServer(
           .string()
           .trim()
           .regex(/^[A-Za-z]{3}$/)
+          .refine((currency) => currency.toUpperCase() === "USD", {
+            message:
+              "The managed ad budget is in US dollars. Convert the amount and send it as USD.",
+          })
           .default("USD")
-          .describe("Ignored: the managed ad budget is always USD."),
+          .describe(
+            "Only USD: the managed ad budget is always US dollars. Convert another currency before you send the amount.",
+          ),
       }),
       annotations: {
         title: "Set monthly ad budget on the marketing strategy",

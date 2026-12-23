@@ -1,6 +1,7 @@
 "use client";
 
 import type { ProjectAdAccount } from "@sokosumi/core-client";
+import { META_ADS_OFFERED } from "@sokosumi/utils";
 import { useTranslations } from "next-intl";
 import { useQueryState } from "nuqs";
 
@@ -105,7 +106,11 @@ export function AdsTabs({
                   </Button>
                 )
               }
-              description={t("campaigns.emptyBody")}
+              description={t(
+                META_ADS_OFFERED
+                  ? "campaigns.emptyBody"
+                  : "campaigns.emptyBodyGoogle",
+              )}
               title={t("campaigns.emptyTitle")}
             />
           ) : (

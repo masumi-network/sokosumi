@@ -89,7 +89,12 @@ export function SiteBuilderHandoff({
 }: {
   builder: NonNullable<CmoSeo["siteBuilder"]>;
   count: number;
-  save: (name: string | null, email: string | null) => Promise<string | null>;
+  save: (
+    name: string | null,
+    email: string | null,
+    /** True makes a new link: the one sent before stops opening. */
+    newLink?: boolean,
+  ) => Promise<string | null>;
   send: () => Promise<void>;
 }) {
   const [editing, setEditing] = useState(false);
@@ -189,6 +194,28 @@ export function SiteBuilderHandoff({
         They get one short email with a link to the list. Their reply goes to
         your own email address.
       </p>
+      <details>
+        <summary className="note">Stop the link</summary>
+        <p className="note">
+          Anyone who has the link can read the list. A new link makes the old
+          one stop opening, also the one in the email you sent. Send it again
+          after, so {builder.name ?? "they"} can still open the list.
+        </p>
+        <form
+          action={async () => {
+            setError(await save(builder.name, builder.email, true));
+          }}
+        >
+          <SubmitButton className="button button-ghost button-small">
+            Make a new link
+          </SubmitButton>
+        </form>
+        {error ? (
+          <p className="note" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </details>
     </div>
   );
 }

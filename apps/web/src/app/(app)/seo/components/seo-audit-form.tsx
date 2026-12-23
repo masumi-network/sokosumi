@@ -2,10 +2,12 @@
 
 import { Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useId, useRef } from "react";
+import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { useFocusWhen } from "@/hooks/effects/use-focus-when";
 import { SEO_AUDIT_NAME_MAX } from "./seo-audit-name";
 import { SeoField, seoFieldHelpId } from "./seo-form-fields";
@@ -19,6 +21,7 @@ export function SeoAuditForm({
   showCancel?: boolean;
 }) {
   const t = useTranslations("App.Seo");
+  const [edited, setEdited] = useState<string>();
   const urlInput = useRef<HTMLInputElement>(null);
   const errorId = useId();
   useFocusWhen(urlInput, Boolean(form.error), { resetKey: form.error });
@@ -36,6 +39,12 @@ export function SeoAuditForm({
           ref={urlInput}
           id="seo-audit-url"
           name="url"
+          value={edited ?? form.website ?? ""}
+          onFocus={(event) => {
+            if (edited === undefined && form.website)
+              event.currentTarget.select();
+          }}
+          onChange={(event) => setEdited(event.target.value)}
           // Not type="url": it refuses "example.com", which submit completes to https://.
           inputMode="url"
           autoComplete="url"
@@ -66,6 +75,15 @@ export function SeoAuditForm({
           {form.error}
         </p>
       ) : null}
+      <details className="text-sm">
+        <summary className="cursor-pointer text-muted-foreground">
+          {t("setup.goal.advanced")}
+        </summary>
+        <Label className="mt-3 flex items-center gap-2">
+          <Checkbox name="includePageCheck" disabled={form.pending} />
+          {t("audits.optionalCheck")}
+        </Label>
+      </details>
       {/* The one line of cost and consent, right above the button that creates the audit. */}
       <p className="text-muted-foreground text-sm">{t("audits.disclosure")}</p>
       {/* Outside a dialog the button sits on the edge the fields start on. */}

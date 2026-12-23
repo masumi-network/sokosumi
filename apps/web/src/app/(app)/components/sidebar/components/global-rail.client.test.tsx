@@ -138,7 +138,7 @@ function Shell({ railProps }: { railProps: RailProps }) {
       <output>{open || openMobile ? "open" : "closed"}</output>
       {!mobile && <GlobalRail {...railProps} />}
       <Sidebar>
-        {mobile && <GlobalRail mobile />}
+        {mobile && <GlobalRail mobile mailboxes={railProps.mailboxes} />}
         <SidebarContextPanel
           chats={
             <>
@@ -259,8 +259,8 @@ it("keeps Chats out of the phone rail and provides an All chats destination", ()
   const drawer = screen.getByRole("dialog");
   expect(within(drawer).queryByRole("button", { name: "chats" })).toBeNull();
   const rail = within(drawer).getByRole("navigation");
-  // Work, Calendar, Records, Company, Marketing and the close control.
-  expect(within(rail).getAllByRole("button")).toHaveLength(6);
+  // Work, Calendar, Records, Company, Marketing.
+  expect(within(rail).getAllByRole("button")).toHaveLength(5);
   expect(
     within(drawer).getByRole("link", { name: "allChats" }),
   ).toHaveAttribute("href", "/chat/rooms");
@@ -421,4 +421,79 @@ it("keeps the workspace's last chat when an Elsewhere room of another workspace 
     "href",
     "/chat/rooms/test",
   );
+});
+
+it.each([
+  ["nothing to open or manage", false, [], false],
+  [
+    "a Mailbox to open",
+    true,
+    [{ id: "mb-1", displayName: "Support", unreadThreadCount: 0 }],
+    false,
+  ],
+  ["only Mailboxes to manage", true, [], true],
+])(
+  "gives Mailboxes a section by what the reader has: %s",
+  (_, open, openable, manages) => {
+    const mailboxes = { openable, manages };
+    render(<Fixture railProps={{ mailboxes }} />);
+
+    const rail = screen.getByRole("navigation");
+    const labels = within(rail)
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label"));
+    const calendar = labels.indexOf("groups.calendar");
+    expect(labels[calendar + 1]).toBe(
+      open ? "groups.mailboxes" : "groups.records",
+    );
+    if (open) {
+      fireEvent.click(
+        within(rail).getByRole("button", { name: "groups.mailboxes" }),
+      );
+      expect(pushMock).toHaveBeenLastCalledWith("/mailboxes");
+    }
+  },
+);
+
+it.each([false, true])(
+  "marks Mailboxes with a dot, and no number, while one has unread mail (phone: %s)",
+  (phone) => {
+    mobile = phone;
+    const rail = (unreadThreadCount: number) => ({
+      mailboxes: {
+        openable: [
+          { id: "mb-1", displayName: "Support", unreadThreadCount: 0 },
+          { id: "mb-2", displayName: "Sales", unreadThreadCount },
+        ],
+        manages: false,
+      },
+    });
+    const { rerender } = render(<Fixture railProps={rail(12)} />);
+    if (phone)
+      fireEvent.click(screen.getByRole("button", { name: "Open drawer" }));
+    const icon = screen.getByRole("button", {
+      name: "groups.mailboxes, unreadMail",
+    });
+    expect(icon.querySelector(".rounded-full")).not.toBeNull();
+    expect(icon).not.toHaveTextContent("12");
+
+    rerender(<Fixture railProps={rail(0)} />);
+    expect(
+      screen
+        .getByRole("button", { name: "groups.mailboxes" })
+        .querySelector(".rounded-full"),
+    ).toBeNull();
+  },
+);
+
+it("shows the phone rail's Mailboxes icon to a manager who can open none", () => {
+  mobile = true;
+  render(
+    <Fixture railProps={{ mailboxes: { openable: [], manages: true } }} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Open drawer" }));
+
+  expect(
+    screen.getByRole("button", { name: "groups.mailboxes" }),
+  ).toBeInTheDocument();
 });

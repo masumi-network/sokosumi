@@ -1,0 +1,605 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+
+const { getMailboxes } = vi.hoisted(() => ({ getMailboxes: vi.fn() }));
+vi.mock("@/lib/clients/core.browser.client", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  coreClient: { getMailboxes },
+}));
+const { service, notFoundMock, redirectMock, refreshMock } = vi.hoisted(() => ({
+  refreshMock: vi.fn(),
+  service: {
+    isEnabled: vi.fn(),
+    list: vi.fn(),
+    threads: vi.fn(),
+    thread: vi.fn(),
+    members: vi.fn(),
+  },
+  notFoundMock: vi.fn(() => {
+    throw new Error("NEXT_NOT_FOUND");
+  }),
+  redirectMock: vi.fn((path: string) => {
+    throw new Error(`NEXT_REDIRECT ${path}`);
+  }),
+}));
+
+vi.mock("next/navigation", () => ({
+  notFound: notFoundMock,
+  redirect: redirectMock,
+  useRouter: () => ({ refresh: refreshMock }),
+}));
+vi.mock("@/i18n/client-message-boundary", () => ({
+  ClientMessageBoundary: ({ children }: { children: ReactNode }) => children,
+}));
+vi.mock("@/lib/services/user.service", () => ({
+  userService: {
+    getActiveOrganizationId: async () => "org-1",
+    getOrganizationMembers: async () => [],
+  },
+}));
+vi.mock("./[id]/members/mailbox-roster.client", () => ({
+  MailboxRoster: () => <p>roster</p>,
+}));
+vi.mock("./[id]/members/mailbox-sharing.client", () => ({
+  MailboxSharing: () => <p>sharing</p>,
+}));
+vi.mock("./[id]/threads/[threadId]/mailbox-reply.client", () => ({
+  MailboxReply: ({ emailId }: { emailId: string }) => <p>reply {emailId}</p>,
+}));
+vi.mock("./[id]/threads/[threadId]/mailbox-email-body.client", () => ({
+  MailboxEmailBody: ({ children }: { children: ReactNode }) => (
+    <div data-testid="formattable">{children}</div>
+  ),
+}));
+vi.mock("./[id]/threads/[threadId]/mark-thread-read.client", () => ({
+  MarkThreadRead: ({ through }: { through: string }) => <p>read {through}</p>,
+}));
+vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
+vi.mock("next/server", () => ({ connection: async () => {} }));
+vi.mock("next-intl/server", () => ({
+  getTranslations: async () => (key: string) => key,
+  getFormatter: async () => ({ dateTime: () => "when" }),
+}));
+vi.mock("@/lib/services/mailbox.service", () => ({ mailboxService: service }));
+
+import { MailboxUnreadProvider } from "@/app/components/sidebar/components/mailbox-unread.client";
+import { CoreApiRequestError } from "@/lib/clients/core.browser.client";
+import MailboxMembersPage from "./[id]/members/page";
+import MailboxPage, { generateMetadata as mailboxMetadata } from "./[id]/page";
+import MailboxThreadPage, {
+  generateMetadata as threadMetadata,
+} from "./[id]/threads/[threadId]/page";
+import MailboxesLayout from "./layout";
+import MailboxesPage, { generateMetadata as listMetadata } from "./page";
+import {
+  RETURN_REFRESH_THROTTLE_MS,
+  RefreshOnFocus,
+} from "./refresh-on-focus.client";
+
+/** A right-to-left override that, unisolated, reorders the text after it. */
+const RLO = "\u202E";
+
+const MAILBOX = {
+  id: "mb-1",
+  address: "team@cmo.xyz",
+  displayName: "Team",
+  access: "read" as const,
+  sharedWithEveryone: false,
+};
+
+function thread(id: string, caution = false) {
+  return {
+    id,
+    subject: `Subject ${id}`,
+    from: `${id}@example.com`,
+    receivedAt: "2026-12-21T10:00:00.000Z",
+    emailCount: 2,
+    caution,
+  };
+}
+
+const threadProps = (cursor?: string) => ({
+  params: Promise.resolve({ id: "mb-1", threadId: "th-1" }),
+  searchParams: Promise.resolve({ cursor }),
+});
+
+const mailboxProps = (cursor?: string) => ({
+  params: Promise.resolve({ id: "mb-1" }),
+  searchParams: Promise.resolve({ cursor }),
+});
+
+describe("Mailbox pages", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    service.isEnabled.mockResolvedValue(true);
+    service.list.mockResolvedValue({ mailboxes: [MAILBOX] });
+  });
+
+  it("does not exist while the gate is closed", async () => {
+    service.isEnabled.mockResolvedValue(false);
+    service.list.mockResolvedValue(null);
+    await expect(MailboxesPage()).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+
+  it("lists the caller's Mailboxes, linking only those it reads", async () => {
+    service.list.mockResolvedValue({
+      mailboxes: [
+        MAILBOX,
+        { ...MAILBOX, id: "mb-2", displayName: "Other", access: null },
+      ],
+    });
+    render(await MailboxesPage());
+    expect(screen.getByRole("link", { name: /Team/ })).toHaveAttribute(
+      "href",
+      "/mailboxes/mb-1",
+    );
+    expect(screen.queryByRole("link", { name: /Other/ })).toBeNull();
+    expect(screen.getByText("noAccess")).toBeInTheDocument();
+  });
+
+  it("links managers, and only them, to each Mailbox's members", async () => {
+    service.list.mockResolvedValue({
+      mailboxes: [{ ...MAILBOX, access: null }],
+      cap: 3,
+      count: 1,
+    });
+    const { unmount } = render(await MailboxesPage());
+    expect(
+      screen.getByRole("link", { name: "manageMembersOf" }),
+    ).toHaveAttribute("href", "/mailboxes/mb-1/members");
+    unmount();
+
+    service.list.mockResolvedValue({ mailboxes: [MAILBOX] });
+    render(await MailboxesPage());
+    expect(screen.queryByRole("link", { name: "manageMembersOf" })).toBeNull();
+  });
+
+  it("shows the roster to managers and sends anyone else back to the list", async () => {
+    const props = { params: Promise.resolve({ id: "mb-1" }) };
+    service.members.mockResolvedValue([]);
+    const { unmount } = render(await MailboxMembersPage(props));
+    expect(screen.getByText("roster")).toBeInTheDocument();
+    unmount();
+
+    // Shared with everyone: only the switch, since the roster decides nothing.
+    service.list.mockResolvedValueOnce({
+      mailboxes: [{ ...MAILBOX, sharedWithEveryone: true }],
+    });
+    const shared = render(await MailboxMembersPage(props));
+    expect(screen.getByText("sharing")).toBeInTheDocument();
+    expect(screen.queryByText("roster")).toBeNull();
+    shared.unmount();
+
+    service.members.mockResolvedValue(null);
+    await expect(MailboxMembersPage(props)).rejects.toThrow(
+      "NEXT_REDIRECT /mailboxes",
+    );
+    service.list.mockResolvedValue(null);
+    await expect(MailboxMembersPage(props)).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+
+  it("drops a Mailbox Core no longer shows (switch, 403 or 404)", async () => {
+    service.threads.mockResolvedValue(null);
+    await expect(MailboxPage(mailboxProps())).rejects.toThrow(
+      "NEXT_REDIRECT /mailboxes",
+    );
+
+    service.threads.mockResolvedValue({ threads: [], nextCursor: null });
+    service.list.mockResolvedValue({ mailboxes: [] });
+    await expect(MailboxPage(mailboxProps())).rejects.toThrow(
+      "NEXT_REDIRECT /mailboxes",
+    );
+  });
+
+  it("answers 404 without a hop through the list while the gate is closed", async () => {
+    service.isEnabled.mockResolvedValue(false);
+    service.list.mockResolvedValue(null);
+    service.threads.mockResolvedValue(null);
+    service.thread.mockResolvedValue(null);
+    await expect(MailboxPage(mailboxProps())).rejects.toThrow("NEXT_NOT_FOUND");
+    await expect(MailboxThreadPage(threadProps())).rejects.toThrow(
+      "NEXT_NOT_FOUND",
+    );
+    expect(redirectMock).not.toHaveBeenCalled();
+  });
+
+  it("titles every page with the static title, never mail content", async () => {
+    for (const metadata of [listMetadata, mailboxMetadata, threadMetadata]) {
+      await expect(metadata()).resolves.toEqual({ title: "title" });
+    }
+  });
+
+  it("counts unread threads on the Mailboxes the reader can open", async () => {
+    service.list.mockResolvedValue({
+      mailboxes: [
+        { ...MAILBOX, unreadThreadCount: 4 },
+        { ...MAILBOX, id: "mb-2", displayName: "Quiet", unreadThreadCount: 0 },
+        {
+          ...MAILBOX,
+          id: "mb-3",
+          displayName: "Other",
+          access: null,
+          unreadThreadCount: null,
+        },
+      ],
+    });
+    render(await MailboxesPage());
+    expect(screen.getByRole("link", { name: /Team/ })).toHaveTextContent("4");
+    expect(screen.getAllByText(/unreadMailThreads/)).toHaveLength(1);
+  });
+
+  it.each([
+    [
+      "the count the navigation polled",
+      () =>
+        getMailboxes.mockResolvedValue({
+          data: { mailboxes: [{ id: "mb-1", unreadThreadCount: 7 }] },
+        }),
+      "7",
+    ],
+    [
+      "no count once the reader lost their last Mailbox",
+      () =>
+        getMailboxes.mockRejectedValue(
+          new CoreApiRequestError("none", { status: 404 }),
+        ),
+      null,
+    ],
+  ])("shows %s, not what the page was sent", async (_case, answer, shown) => {
+    service.list.mockResolvedValue({
+      mailboxes: [{ ...MAILBOX, unreadThreadCount: 1 }],
+    });
+    answer();
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const page = await MailboxesPage();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MailboxUnreadProvider
+          scope={{ userId: "user-1", organizationId: "org-1" }}
+          mailboxes={{
+            openable: [
+              { id: "mb-1", displayName: "Team", unreadThreadCount: 1 },
+            ],
+            manages: false,
+          }}
+        >
+          {page}
+        </MailboxUnreadProvider>
+      </QueryClientProvider>,
+    );
+    const row = screen.getByRole("link", { name: /Team/ });
+    expect(row).toHaveTextContent("1");
+    await act(() => vi.advanceTimersByTimeAsync(60_010));
+    if (shown) expect(row).toHaveTextContent(shown);
+    else expect(row).not.toHaveTextContent(/unreadMailThreads/);
+  });
+
+  it("draws an unread thread bold, and says so", async () => {
+    service.threads.mockResolvedValue({
+      threads: [
+        { ...thread("t1"), unread: true },
+        { ...thread("t2"), unread: false },
+      ],
+      nextCursor: null,
+    });
+    render(await MailboxPage(mailboxProps()));
+    expect(screen.getByText("Subject t1")).toHaveClass("font-semibold");
+    expect(screen.getByText("t1@example.com")).toHaveClass("font-semibold");
+    expect(screen.getByRole("link", { name: /^unread, / })).toHaveAttribute(
+      "href",
+      "/mailboxes/mb-1/threads/t1",
+    );
+    expect(screen.getByText("Subject t2")).not.toHaveClass("font-semibold");
+  });
+
+  it("marks a thread read only when it has unread mail", async () => {
+    const unread = {
+      emails: [],
+      unlisted: [],
+      nextCursor: null,
+      unreadThrough: new Date("2026-12-21T10:00:00.000Z"),
+    };
+    service.thread.mockResolvedValue(unread);
+    const { unmount } = render(await MailboxThreadPage(threadProps()));
+    expect(
+      screen.getByText("read 2026-12-21T10:00:00.000Z"),
+    ).toBeInTheDocument();
+    unmount();
+
+    service.thread.mockResolvedValue({ ...unread, unreadThrough: null });
+    render(await MailboxThreadPage(threadProps()));
+    expect(screen.queryByText(/^read /)).toBeNull();
+  });
+
+  it("isolates mail text in the list so a bidi override cannot spoof it", async () => {
+    service.threads.mockResolvedValue({
+      threads: [
+        {
+          ...thread("t1"),
+          from: `${RLO}evil@example.com`,
+          subject: `${RLO}Hi`,
+        },
+      ],
+      nextCursor: null,
+    });
+    render(await MailboxPage(mailboxProps()));
+    expect(screen.getByText(`${RLO}evil@example.com`).tagName).toBe("BDI");
+    expect(screen.getByText(`${RLO}Hi`).tagName).toBe("BDI");
+    expect(screen.getByText("Team").tagName).toBe("BDI");
+  });
+
+  it("marks no sender in the list, flags caution and pages by cursor", async () => {
+    service.threads.mockResolvedValue({
+      threads: [thread("t1"), thread("t2", true)],
+      nextCursor: "next",
+    });
+    render(await MailboxPage(mailboxProps("c1")));
+    expect(service.threads).toHaveBeenCalledWith("mb-1", "c1");
+    expect(screen.queryByText(/^senderCheck\./)).toBeNull();
+    expect(screen.getAllByText("caution")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: /Subject t2/ })).toHaveTextContent(
+      "caution",
+    );
+    expect(
+      screen.getByRole("navigation", { name: "pagination" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "olderThreads" })).toHaveAttribute(
+      "href",
+      "/mailboxes/mb-1?cursor=next",
+    );
+  });
+
+  it("shows a thread as plain text, never as markup", async () => {
+    service.thread.mockResolvedValue({
+      emails: [
+        {
+          id: "e1",
+          direction: "inbound",
+          from: `${RLO}a@example.com`,
+          replyTo: [`${RLO}b@example.com`],
+          to: ["team@cmo.xyz"],
+          cc: [],
+          subject: `${RLO}Hello`,
+          text: "<img src=x onerror=alert(1)>\nsecond line",
+          receivedAt: "2026-12-21T10:00:00.000Z",
+          guard: null,
+          sentByName: null,
+          truncated: true,
+        },
+      ],
+      nextCursor: null,
+    });
+    const { container } = render(await MailboxThreadPage(threadProps()));
+    expect(container.querySelector("img")).toBeNull();
+    expect(screen.getByText(/onerror=alert/)).toBeInTheDocument();
+    // Each mail field is isolated: <bdi> per field, dir="auto" on the body.
+    for (const text of [
+      `${RLO}a@example.com`,
+      `${RLO}b@example.com`,
+      `${RLO}Hello`,
+    ])
+      expect(screen.getByText(text).tagName).toBe("BDI");
+    expect(screen.getByText(/onerror=alert/)).toHaveAttribute("dir", "auto");
+    expect(screen.queryByText(/senderCheck|verified/i)).toBeNull();
+    expect(screen.getByText("truncated")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "newerEmails" })).toBeNull();
+  });
+
+  it("offers the formatted version only where there is one, and lists the files", async () => {
+    const email = {
+      direction: "inbound",
+      from: "a@example.com",
+      replyTo: [],
+      to: [],
+      cc: [],
+      subject: "Hello",
+      receivedAt: "2026-12-21T10:00:00.000Z",
+      guard: null,
+      sentByName: null,
+      truncated: false,
+    };
+    service.thread.mockResolvedValue({
+      emails: [
+        {
+          ...email,
+          id: "e1",
+          text: "with html",
+          hasHtml: true,
+          attachments: [
+            {
+              id: "a1",
+              filename: `${RLO}offer.pdf`,
+              size: 2048,
+              contentType: "application/pdf",
+            },
+          ],
+          attachmentsLeftOut: ["setup.exe", "setup.exe"],
+        },
+        {
+          ...email,
+          id: "e2",
+          text: "text only",
+          hasHtml: false,
+          attachments: [],
+          attachmentsLeftOut: [],
+        },
+      ],
+      nextCursor: null,
+    });
+    render(await MailboxThreadPage(threadProps()));
+    expect(screen.getAllByTestId("formattable")).toHaveLength(1);
+    expect(screen.getByTestId("formattable")).toHaveTextContent("with html");
+    expect(screen.getByText("text only")).toBeInTheDocument();
+    const file = screen.getByRole("link", { name: /offer\.pdf/ });
+    expect(file).toHaveAttribute(
+      "href",
+      "/api/mailboxes/mb-1/threads/th-1/emails/e1/attachments/a1",
+    );
+    expect(file).toHaveAttribute("download");
+    expect(screen.getByText(`${RLO}offer.pdf`).tagName).toBe("BDI");
+    expect(screen.getAllByRole("list", { name: "attachments" })).toHaveLength(
+      1,
+    );
+    expect(screen.getByText("2.0 KB")).toBeInTheDocument();
+    for (const name of screen.getAllByText("setup.exe"))
+      expect(name.tagName).toBe("BDI");
+    expect(screen.queryByRole("link", { name: /setup/ })).toBeNull();
+  });
+
+  it("offers a reply per received email, only to who may reply, and names who sent ours", async () => {
+    const email = {
+      direction: "inbound",
+      from: "a@example.com",
+      replyTo: [],
+      to: [],
+      cc: [],
+      subject: "Hello",
+      text: "Hi",
+      receivedAt: "2026-12-21T10:00:00.000Z",
+      guard: null,
+      sentByName: null,
+      truncated: false,
+    };
+    service.thread.mockResolvedValue({
+      emails: [
+        { ...email, id: "e1" },
+        { ...email, id: "e2", guard: "auto_reply" },
+        { ...email, id: "e3", direction: "outbound", sentByName: "Bea" },
+      ],
+      unlisted: [
+        {
+          id: "r1",
+          sentByName: "Bea",
+          sentAt: email.receivedAt,
+          confirmed: true,
+        },
+        {
+          id: "r2",
+          sentByName: "Bea",
+          sentAt: email.receivedAt,
+          confirmed: false,
+        },
+      ],
+      nextCursor: null,
+    });
+    const reader = render(await MailboxThreadPage(threadProps()));
+    expect(screen.queryByText(/^reply /)).toBeNull();
+    expect(screen.getByText("replyUnlisted")).toBeInTheDocument();
+    expect(screen.getByText("replyUnconfirmed")).toBeInTheDocument();
+    expect(screen.getAllByText("sentBy")).toHaveLength(1);
+    reader.unmount();
+
+    service.list.mockResolvedValue({
+      mailboxes: [{ ...MAILBOX, access: "reply" }],
+    });
+    render(await MailboxThreadPage(threadProps()));
+    expect(screen.getAllByText(/^reply /)).toHaveLength(1);
+    expect(screen.getByText("reply e1")).toBeInTheDocument();
+  });
+
+  it("pages a thread by cursor, on to newer emails and back to the first", async () => {
+    service.thread.mockResolvedValue({
+      emails: [
+        {
+          id: "e1",
+          direction: "inbound",
+          from: "a@example.com",
+          replyTo: [],
+          to: [],
+          cc: [],
+          subject: "Hello",
+          text: "Hi",
+          receivedAt: "2026-12-21T10:00:00.000Z",
+          guard: null,
+          sentByName: null,
+          truncated: false,
+        },
+      ],
+      nextCursor: "e1",
+    });
+    render(await MailboxThreadPage(threadProps("e0")));
+    expect(service.thread).toHaveBeenCalledWith("mb-1", "th-1", "e0");
+    expect(screen.queryByText("truncated")).toBeNull();
+    expect(screen.getByRole("link", { name: "newerEmails" })).toHaveAttribute(
+      "href",
+      "/mailboxes/mb-1/threads/th-1?cursor=e1",
+    );
+    expect(screen.getByRole("link", { name: "firstEmails" })).toHaveAttribute(
+      "href",
+      "/mailboxes/mb-1/threads/th-1",
+    );
+  });
+
+  it("refreshes on focus at most once per 30 s", () => {
+    vi.useFakeTimers();
+    try {
+      render(<RefreshOnFocus />);
+      act(() => {
+        window.dispatchEvent(new Event("focus"));
+        window.dispatchEvent(new Event("focus"));
+      });
+      expect(refreshMock).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(RETURN_REFRESH_THROTTLE_MS - 1);
+      act(() => window.dispatchEvent(new Event("focus")));
+      expect(refreshMock).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(1);
+      act(() => window.dispatchEvent(new Event("focus")));
+      expect(refreshMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    [
+      "the tab is hidden",
+      () => {
+        const spy = vi
+          .spyOn(document, "visibilityState", "get")
+          .mockReturnValue("hidden");
+        return () => spy.mockRestore();
+      },
+    ],
+    [
+      "a dialog is open",
+      () => {
+        const dialog = document.createElement("div");
+        dialog.setAttribute("role", "alertdialog");
+        dialog.dataset.state = "open";
+        document.body.append(dialog);
+        return () => dialog.remove();
+      },
+    ],
+  ])("does not refresh on focus while %s", (_case, arrange) => {
+    const undo = arrange();
+    try {
+      render(<RefreshOnFocus />);
+      act(() => window.dispatchEvent(new Event("focus")));
+      expect(refreshMock).not.toHaveBeenCalled();
+    } finally {
+      undo();
+    }
+    // A skipped focus does not use up the 30 s.
+    act(() => window.dispatchEvent(new Event("focus")));
+    expect(refreshMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops a thread Core no longer shows", async () => {
+    service.thread.mockResolvedValue(null);
+    await expect(MailboxThreadPage(threadProps())).rejects.toThrow(
+      "NEXT_REDIRECT /mailboxes",
+    );
+  });
+
+  it("keeps Mailbox pages out of session replay", () => {
+    const { container } = render(
+      <MailboxesLayout>
+        <p>mail</p>
+      </MailboxesLayout>,
+    );
+    expect(container.querySelector("[data-sentry-block]")).not.toBeNull();
+  });
+});

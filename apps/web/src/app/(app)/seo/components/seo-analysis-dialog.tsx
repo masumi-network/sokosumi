@@ -5,7 +5,7 @@ import {
   SEO_LIGHT_AUDIT_MIN_CREDITS,
   seoFullAuditAutoPages,
 } from "@sokosumi/utils";
-import { CalendarClock, ChevronDown, Play } from "lucide-react";
+import { CalendarClock, ChevronDown, Loader2, Play } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useId, useRef, useState } from "react";
 import { TaskScheduleWhen } from "@/app/tasks/components/task-schedule-when";
@@ -19,12 +19,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import { useFocusWhen } from "@/hooks/effects/use-focus-when";
+
 import { TaskScheduleEndsMode } from "@/lib/types/task-schedule";
 import { cn } from "@/lib/utils";
+import { useAnalysisFocus, useSeoAnalysisFields } from "./seo-analysis-fields";
 import {
   seoAnalysisOptionsStorageKey,
   seoDefaultMarket,
@@ -40,10 +39,9 @@ import {
 import { SeoBriefDialog } from "./seo-brief-dialog";
 import { SeoBriefControl, SeoBriefDetails } from "./seo-brief-summary";
 import { SeoFocusPages } from "./seo-focus-pages";
-import { SeoField, SeoSelect, seoFieldHelpId } from "./seo-form-fields";
+import { SeoField, SeoSelect } from "./seo-form-fields";
 import {
   SEO_ANALYSIS_MODULES,
-  SEO_COUNTRIES,
   SEO_DEVICES,
   SEO_MAX_MONITOR_RUNS,
   SEO_MAX_PAGES,
@@ -59,10 +57,7 @@ import {
 import { SeoSearchConsoleWarning } from "./seo-search-console-warning";
 import { SeoSitemapInput } from "./seo-sitemap-input";
 import { useSeoAnalysisForm } from "./use-seo-analysis";
-import {
-  useSeoAnalysisMarket,
-  useSeoIncludeGoogle,
-} from "./use-seo-analysis-market";
+import { useSeoAnalysisMarket } from "./use-seo-analysis-market";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 const OPTIONS_ID = "seo-analysis-options";
@@ -86,47 +81,16 @@ export function SeoAnalysisDialog({
   const scheduleElement = useRef<HTMLDivElement>(null);
   const formId = useId();
   const validationErrorId = useId();
-  useFocusWhen(
-    () => {
-      if (form.invalidField === "language") {
-        return formElement.current?.querySelector<HTMLElement>(
-          "#seo-analysis-language",
-        );
-      }
-      if (form.invalidField === "keywords") {
-        return formElement.current?.querySelector<HTMLElement>(
-          "#seo-analysis-keywords",
-        );
-      }
-      if (form.invalidField === "devices") {
-        return formElement.current?.querySelector<HTMLElement>(
-          "#seo-device-mobile",
-        );
-      }
-      if (form.invalidField === "modules") {
-        return formElement.current?.querySelector<HTMLElement>(
-          '[id^="seo-module-"]',
-        );
-      }
-      if (form.invalidField === "schedule") {
-        return scheduleElement.current?.querySelector<HTMLElement>(
-          'input:not([type="hidden"]):not(:disabled), button:not(:disabled), [role="radio"]:not([aria-disabled="true"])',
-        );
-      }
-      return null;
-    },
-    Boolean(form.validationError && form.invalidField),
-    { deferToFrame: true, resetKey: form.validationAttempt },
-  );
+  useAnalysisFocus(form, formElement, scheduleElement);
   const [editingBrief, setEditingBrief] = useState(false);
   // The share box of the brief summary unticks once; the dialog holds no way to put the consent back.
   const [keepSetupSelection, setKeepSetupSelection] = useState(true);
-  // The Google data of a full audit is in unless the reader takes it out; choices are remembered per SEO project.
+
   const optionsKey = seoAnalysisOptionsStorageKey(
     model.viewerKey,
     form.workspace,
   );
-  const [includeGoogle, setIncludeGoogle] = useSeoIncludeGoogle(optionsKey);
+
   const full = form.kind === "audit_full";
   const oneOffFull = full && !monitor;
   const light = form.light;
@@ -151,7 +115,17 @@ export function SeoAnalysisDialog({
   // The fold holds what a check can change: the sitemap of a full audit, the market of a check that reads one, the
   // Google data of a full audit, and the end of a schedule.
   const hasOptions = wantsMarket || Boolean(sitemapSeed) || monitor;
-  const defaultMarket = seoDefaultMarket(form.workspace);
+  const detected =
+    full &&
+    !form.sendsFocus &&
+    model.setupGoalSuggestion?.pageId === seoScopePage(form.workspace)?.id
+      ? model.setupGoalSuggestion
+      : null;
+  const [initialLocale] = useState(detected?.primaryLocale);
+  const defaultMarket = seoDefaultMarket(
+    form.workspace,
+    full ? initialLocale : undefined,
+  );
   const [freeMarket] = useState(() =>
     seoFreeAnalysisMarket(form.workspace.keywords, defaultMarket),
   );
@@ -202,67 +176,8 @@ export function SeoAnalysisDialog({
     : full
       ? t("analysis.runFullAudits", { count: audits })
       : t(`analysis.${form.kind}`);
-  // The keyword list of a check that reads one: a focused check keeps it under its fold, the custom check shows it.
-  const keywordsField = (
-    <SeoField
-      id="seo-analysis-keywords"
-      label={t("analysis.keywords")}
-      help={t("analysis.keywordsHelp")}
-    >
-      <Textarea
-        id="seo-analysis-keywords"
-        name="keywords"
-        rows={3}
-        aria-invalid={form.invalidField === "keywords" || undefined}
-        aria-describedby={
-          form.invalidField === "keywords" && form.validationError
-            ? `${seoFieldHelpId("seo-analysis-keywords")} ${validationErrorId}`
-            : seoFieldHelpId("seo-analysis-keywords")
-        }
-        value={market.keywords}
-        onChange={(event) => {
-          form.clearValidationError();
-          market.setKeywords(event.target.value);
-        }}
-      />
-    </SeoField>
-  );
-  const competitorsField = form.wantsCompetitors ? (
-    <SeoField id="seo-analysis-competitors" label={t("analysis.competitors")}>
-      <Textarea
-        id="seo-analysis-competitors"
-        name="competitorUrls"
-        rows={3}
-        value={form.competitorUrls}
-        onChange={(event) => form.setCompetitorUrls(event.target.value)}
-      />
-    </SeoField>
-  ) : null;
-  const devicesField = (
-    <fieldset>
-      <legend className="mb-2 text-sm font-medium">
-        {t("analysis.devices")}
-      </legend>
-      <div className="flex flex-wrap gap-4">
-        {SEO_DEVICES.map((device) => (
-          <div className="flex items-center gap-2" key={device}>
-            <Checkbox
-              id={`seo-device-${device}`}
-              name="devices"
-              value={device}
-              checked={form.devices.includes(device)}
-              onCheckedChange={(checked) =>
-                form.toggleDevice(device, checked === true)
-              }
-            />
-            <Label htmlFor={`seo-device-${device}`}>
-              {t(`analysis.${device}`)}
-            </Label>
-          </div>
-        ))}
-      </div>
-    </fieldset>
-  );
+  const { marketFields, keywordsField, competitorsField, devicesField } =
+    useSeoAnalysisFields(form, market, validationErrorId, detected?.locales);
   return (
     <Dialog
       open
@@ -324,6 +239,21 @@ export function SeoAnalysisDialog({
             void form.submit(new FormData(event.currentTarget));
           }}
         >
+          {full && !model.googleConnected && (
+            <p className="text-muted-foreground text-sm">
+              {t("analysis.googleUnavailable")}{" "}
+              {model.googleAvailable && (
+                <button
+                  className="text-foreground underline underline-offset-2"
+                  type="button"
+                  disabled={model.pending}
+                  onClick={() => model.openStatistics("search_console")}
+                >
+                  {t("connections.connectGoogle")}
+                </button>
+              )}
+            </p>
+          )}
           {oneOffFull ? (
             <>
               {form.focusPlan ? (
@@ -344,7 +274,6 @@ export function SeoAnalysisDialog({
                       countryCode={market.countryCode}
                       languageCode={market.languageCode}
                       googleConnected={model.googleConnected}
-                      includeGoogle={includeGoogle}
                     />
                   ) : null}
                   {model.brief ? (
@@ -356,6 +285,16 @@ export function SeoAnalysisDialog({
                   ) : null}
                 </div>
               ) : null}
+              {sitemapSeed && (
+                <SeoSitemapInput
+                  key={sitemapSeed}
+                  seed={sitemapSeed}
+                  detected={detected?.sitemapUrl}
+                  searching={model.inspectingPage}
+                  checked={Boolean(detected)}
+                  optionsOpen={false}
+                />
+              )}
               {form.reviewGoal?.changed && !form.reviewGoal.action ? (
                 <p className="text-muted-foreground text-xs">
                   {t("setup.goal.private", {
@@ -455,7 +394,7 @@ export function SeoAnalysisDialog({
                 </Button>
               ) : null}
               {/* Who sees the Google data a full audit adds, only while it is in and a Google account is connected. */}
-              {full && includeGoogle && model.googleConnected ? (
+              {full && model.googleConnected ? (
                 <p className="text-muted-foreground text-sm">
                   {t("analysis.googleShared")}
                 </p>
@@ -520,84 +459,21 @@ export function SeoAnalysisDialog({
                 />
               </SeoField>
             ) : null}
-            {sitemapSeed && (
-              <SeoSitemapInput key={sitemapSeed} seed={sitemapSeed} />
+            {sitemapSeed && monitor && (
+              <SeoSitemapInput
+                key={sitemapSeed}
+                seed={sitemapSeed}
+                detected={detected?.sitemapUrl}
+              />
             )}
             {wantsMarket ? (
               <>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <SeoField
-                    id="seo-analysis-country"
-                    label={t("analysis.country")}
-                  >
-                    <SeoSelect
-                      id="seo-analysis-country"
-                      name="countryCode"
-                      value={market.countryCode}
-                      onValueChange={market.setCountryCode}
-                      required
-                      options={SEO_COUNTRIES.map((value) => ({
-                        value,
-                        label: value,
-                      }))}
-                    />
-                  </SeoField>
-                  <SeoField
-                    id="seo-analysis-language"
-                    label={t("analysis.language")}
-                  >
-                    <Input
-                      id="seo-analysis-language"
-                      name="languageCode"
-                      aria-invalid={
-                        form.invalidField === "language" || undefined
-                      }
-                      aria-describedby={
-                        form.invalidField === "language" && form.validationError
-                          ? validationErrorId
-                          : undefined
-                      }
-                      value={market.languageCode}
-                      onChange={(event) => {
-                        form.clearValidationError();
-                        market.setLanguageCode(event.target.value);
-                      }}
-                      required
-                      pattern="[a-z]{2,3}(-[A-Z]{2})?"
-                      maxLength={6}
-                    />
-                  </SeoField>
-                </div>
+                {marketFields}
                 {focused && form.wantsKeywords ? keywordsField : null}
                 {focused ? competitorsField : null}
               </>
             ) : null}
             {picksDevices ? devicesField : null}
-            {full ? (
-              <div className="flex items-start gap-2">
-                <Checkbox
-                  id="seo-include-google"
-                  name="includeGoogleData"
-                  checked={includeGoogle}
-                  onCheckedChange={(checked) =>
-                    setIncludeGoogle(checked === true)
-                  }
-                />
-                <div className="grid gap-0.5">
-                  <Label htmlFor="seo-include-google">
-                    {t("analysis.includeGoogle")}
-                  </Label>
-                  {oneOffFull &&
-                  form.optionsOpen &&
-                  includeGoogle &&
-                  model.googleConnected ? (
-                    <p className="text-muted-foreground text-xs">
-                      {t("analysis.googleShared")}
-                    </p>
-                  ) : null}
-                </div>
-              </div>
-            ) : null}
           </div>
           {oneOffFull && model.brief ? (
             <SeoBriefDetails
@@ -714,9 +590,7 @@ export function SeoAnalysisDialog({
           {full ? (
             <SeoFullAuditScopeNote
               oneOffFull={oneOffFull}
-              includeGoogle={includeGoogle}
               googleConnected={model.googleConnected}
-              optionsOpen={form.optionsOpen}
               sendsFocus={form.sendsFocus}
               selectedPageCount={form.workspace.scope.pageIds.length}
             />
@@ -755,17 +629,24 @@ export function SeoAnalysisDialog({
             "flex-col sm:flex-row sm:items-center sm:justify-between",
           )}
         >
-          {/* The price once, by the one button it is for: no label, no total, no fine print. A schedule says its
-                runs and its price in the summary card, so the footer stays empty there. Last in the markup so the
-                reversed phone column puts it over the button; first in the row from sm. Always mounted, so a price
-                that appears is spoken. */}
-          <SeoAnalysisPrice
-            monitor={monitor}
-            oneOffFull={oneOffFull}
-            focusPlan={form.focusPlan}
-            pages={form.workspace.pages}
-            fallbackPrice={price}
-          />
+          <div className="min-w-0">
+            <SeoAnalysisPrice
+              monitor={monitor}
+              oneOffFull={oneOffFull}
+              focusPlan={form.focusPlan}
+              pages={form.workspace.pages}
+              fallbackPrice={price}
+            />
+            {oneOffFull && (
+              <p className="text-muted-foreground text-xs">
+                {t(
+                  model.organizationCredits
+                    ? "analysis.workspaceCredits"
+                    : "analysis.personalCredits",
+                )}
+              </p>
+            )}
+          </div>
           <div className="flex flex-col-reverse gap-2 sm:ms-auto sm:flex-row sm:items-center">
             {/* The close button and Escape leave the form; a Cancel beside the submit said it twice. */}
             {blocked || form.staleGoal ? (
@@ -792,13 +673,24 @@ export function SeoAnalysisDialog({
                 form.workspace.scope.pageIds.length > SEO_MAX_PAGES
               }
             >
-              {monitor ? <CalendarClock /> : <Play />}
+              {model.pending && oneOffFull ? (
+                <Loader2
+                  aria-hidden
+                  className="animate-spin motion-reduce:animate-none"
+                />
+              ) : monitor ? (
+                <CalendarClock />
+              ) : (
+                <Play />
+              )}
               {/* The kind is in the button's name: "Run 2 full audits", or "Schedule full audit" for a schedule. */}
-              {monitor
-                ? t(`monitor.schedule.${form.kind}`)
-                : full
-                  ? title
-                  : t(`analysis.start.${form.kind}`)}
+              {model.pending && oneOffFull
+                ? t("analysis.starting")
+                : monitor
+                  ? t(`monitor.schedule.${form.kind}`)
+                  : full
+                    ? title
+                    : t(`analysis.start.${form.kind}`)}
             </Button>
           </div>
         </DialogFooter>

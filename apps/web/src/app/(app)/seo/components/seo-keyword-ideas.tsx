@@ -484,9 +484,11 @@ export function SeoKeywordIdeas({
                   moves.contentMoveIds.has(row.id),
                 )}
                 seasonalStatus={
-                  moves.seasonalByKeyword.get(
-                    normalizeQuery(group.lead.keyword),
-                  ) ?? null
+                  group.guidance
+                    ? null
+                    : (moves.seasonalByKeyword.get(
+                        normalizeQuery(group.lead.keyword),
+                      ) ?? null)
                 }
                 onOpenContentMoves={openContentMoves}
               />
@@ -601,6 +603,11 @@ function SeoIdeaRow({
                 <bdi lang={lead.languageCode ?? ""}>{lead.keyword}</bdi>
               </button>
               {assessment.reason === "priority" && <SeoRecommendedBadge />}
+              {group.guidance && (
+                <span lang="en" className="text-muted-foreground text-xs">
+                  {result(`keywords.guidance.${group.guidance}`)}
+                </span>
+              )}
               {seoIdeaRowMovePills(hasContentMove, seasonalStatus).map(
                 (pill) => (
                   <SeoTooltip key={pill.key} content={t(pill.tooltipKey)}>

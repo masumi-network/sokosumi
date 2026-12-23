@@ -153,12 +153,7 @@
       hop();
       if (!queued) advance();
     });
-    document.addEventListener("waitlist:joined", () => {
-      const count = document.getElementById("wlCount");
-      const n = Number.parseInt(count?.textContent || "", 10);
-      if (Number.isFinite(n)) count.textContent = String(n + 1);
-      perform(flip);
-    });
+    document.addEventListener("waitlist:joined", () => perform(flip));
   }
 
   // ---- Copy MCP Endpoint ----
@@ -310,7 +305,7 @@
       metamuse: {
         name: "Meta Muse",
         pose: "idea",
-        ask: '"Turn our winning Meta ads into this week\'s Reels and posts."',
+        ask: '"Turn our winning search ads into this week\'s Reels and posts."',
         reply: '"Built 3 Reel scripts and 4 social drafts queued for your OK."',
       },
       codex: {
@@ -511,21 +506,18 @@
     });
   }
 
-  function initLiveWaitlistCount() {
-    const countEl = document.getElementById("wlCount");
-    if (!countEl) return;
+  function initFoundersInCount() {
+    const countEl = document.getElementById("wlIn");
+    const wrap = document.getElementById("wlInWrap");
+    const sep = document.getElementById("wlInSep");
+    if (!countEl || !wrap || !sep) return;
     fetch("/api/waitlist?stats=1", { headers: { Accept: "application/json" } })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (data && typeof data.totalWaitlist === "number" && data.totalWaitlist > 0) {
-          countEl.textContent = String(data.totalWaitlist);
-        }
-        const accepted = document.getElementById("wlAccepted");
-        const acceptedWrap = document.getElementById("wlAcceptedWrap");
-        if (accepted && acceptedWrap && data && data.alreadyIn > 0) {
-          accepted.textContent = String(data.alreadyIn);
-          acceptedWrap.hidden = false;
-        }
+        if (!data || typeof data.alreadyIn !== "number" || data.alreadyIn <= 0) return;
+        countEl.textContent = data.alreadyIn.toLocaleString("en-US");
+        wrap.hidden = false;
+        sep.hidden = false;
       })
       .catch(() => {});
   }
@@ -537,5 +529,5 @@
   initPlatformPills();
   initAgentStage();
   initCopyButtons();
-  initLiveWaitlistCount();
+  initFoundersInCount();
 })();

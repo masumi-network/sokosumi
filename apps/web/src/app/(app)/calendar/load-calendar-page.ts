@@ -13,7 +13,6 @@ import {
   isValidTimezone,
   type Session,
 } from "@sokosumi/utils";
-import { cacheLife } from "next/cache";
 import { notFound, unstable_rethrow } from "next/navigation";
 import { connection } from "next/server";
 import { getTimeZone } from "next-intl/server";
@@ -27,11 +26,9 @@ import {
   readerToday,
 } from "@/app/tasks/utils/task-assignee-options";
 import type { ProjectFilterOption } from "@/app/tasks/utils/tasks-filters";
-import { getSession, getSessionResult } from "@/lib/auth/auth.server";
-import { CoreAuthUnavailableError } from "@/lib/auth/errors";
+import { getSession } from "@/lib/auth/auth.server";
 import { coreClient } from "@/lib/clients/core.client";
 import { getProjectFilterOptions } from "@/lib/helpers/project-filter-options";
-import { PREFETCHED_CONTENT_STALE_SECONDS } from "@/lib/navigation/prefetched-content-stale-time";
 import { isNewsletterEnabled } from "@/lib/newsletter-access.server";
 import { zonedDateTimeLocalToUtc } from "@/lib/schedules/zoned-datetime";
 import { reportCalendarConnectionsError } from "@/lib/sentry/report-calendar-connections-error";
@@ -372,9 +369,12 @@ export async function readWorkspaceCalendarPage(
       : null;
   // A phone opens with no view, then asks for Agenda. Both keep one key: a new
   // key remounts the calendar and closes a form the person already opened.
+  // The loaded range, not the picked day, so a refresh after a pick inside it
+  // keeps the view; a different range still remounts.
   const calendarKey = [
     project?.id ?? requested.projectId ?? "all",
-    initialDate,
+    calendarRangeDays(view === "agenda" ? null : view, initialDate, todayKey)
+      .fromDay,
     view === "agenda" ? "default" : (view ?? "default"),
     typesQuery,
     requested.viewAs ?? "me",
@@ -448,24 +448,13 @@ export async function requestCalendarTimezone(
     : await getTimeZone();
 }
 
-async function readPrivateCachedWorkspaceCalendarPage(
-  input: WorkspaceCalendarPageInput,
-): Promise<LoadedWorkspaceCalendarPage | null> {
-  "use cache: private";
-  cacheLife({ stale: PREFETCHED_CONTENT_STALE_SECONDS });
-  const sessionResult = await getSessionResult();
-  // Thrown, never cached: an outage must not be kept as "signed out".
-  if (sessionResult.isErr()) {
-    throw new CoreAuthUnavailableError(sessionResult.error.reason);
-  }
-  return readWorkspaceCalendarPage(input, sessionResult.value);
-}
-
 /**
- * The calendar's Core reads, cached for the browser only, so a link prefetch
- * carries the page. A read that throws is never kept: the page then renders
- * fresh on the click, with the same reads uncached. "Today" can be one stale
- * window old.
+ * The calendar's Core reads, never cached and never part of a prefetch.
+ *
+ * People save here and look at the result on another day at once. With
+ * `"use cache: private"` the browser kept prefetched and visited weeks and
+ * opened them without asking the server, so the saved event was missing there.
+ * Do not add it back without a way to drop those copies on every save.
  */
 export async function loadWorkspaceCalendarPage({
   projectId,
@@ -479,6 +468,7 @@ export async function loadWorkspaceCalendarPage({
   types?: readonly CalendarType[];
   defaultView?: CalendarView;
 }): Promise<LoadedWorkspaceCalendarPage> {
+  await connection();
   const requested = await searchParams;
   const input: WorkspaceCalendarPageInput = {
     projectId,
@@ -487,13 +477,7 @@ export async function loadWorkspaceCalendarPage({
     defaultView,
     timezone: await requestCalendarTimezone(requested),
   };
-  const page = await readPrivateCachedWorkspaceCalendarPage(input).catch(
-    async (error: unknown) => {
-      unstable_rethrow(error);
-      await connection();
-      return readWorkspaceCalendarPage(input, await getSession());
-    },
-  );
+  const page = await readWorkspaceCalendarPage(input, await getSession());
   if (!page) notFound();
   return page;
 }

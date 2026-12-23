@@ -1,11 +1,8 @@
 import { createHash } from "node:crypto";
 import * as Sentry from "@sentry/node";
+import { metaFractionDigits } from "@sokosumi/utils";
 import { isFirstPartyAppUrl } from "@/config/cors-allow-origin";
-import {
-  type AdCampaign,
-  type AdRange,
-  currencyFractionDigits,
-} from "@/lib/ads/campaigns";
+import { type AdCampaign, type AdRange } from "@/lib/ads/campaigns";
 import type { AvailableAdAccount } from "@/lib/ads/composio-tools";
 import { AD_MARKET_LANGUAGES, AD_MARKET_LOCATIONS } from "@/lib/ads/markets";
 import {
@@ -501,7 +498,7 @@ async function buildPreview(
     ) ??
     fallback.languageCode;
   const targeting = await metaAudience(provider, language);
-  const scale = 10 ** currencyFractionDigits(budget.currency);
+  const scale = 10 ** metaFractionDigits(budget.currency);
   const preview = {
     ...copy,
     ...targeting,

@@ -2,6 +2,8 @@ import { Prisma } from "@sokosumi/database";
 import { sharedTable, sharedType } from "@sokosumi/database/sql-tables";
 import {
   type CmoVideoSettings,
+  cmoManagesBrandPictures,
+  getSokoBotVersion,
   type MarketingStrategyPlan,
   parseCmoVideoSettings,
   SOKO_BOT_CMO_RHYTHMS,
@@ -77,6 +79,10 @@ import {
   cmoSocialPostMedia,
 } from "@/services/cmo-media.service";
 import { listCmoMediaJobs } from "@/services/cmo-media-maker.service";
+import {
+  cmoPostingMode,
+  cmoPostsByHandPaused,
+} from "@/services/cmo-posting-mode.service";
 import type { CmoProductionCalendar } from "@/services/cmo-production.service";
 import {
   type CmoUpdateRecord,
@@ -98,10 +104,12 @@ import {
   readCusoEmailAsks,
 } from "@/services/cuso-email-asks.service";
 import {
+  type CmoHumanReviewRequest,
   listMarketingStrategyFiles,
   listMarketingStrategyPosts,
   MARKETING_STRATEGY_VERSION_SELECT,
   type MarketingStrategyFilePiece,
+  type MarketingStrategyPost,
   type MarketingStrategyVersion,
   parseMarketingPlan,
   planTimeZones,
@@ -232,18 +240,33 @@ export interface CmoHumanApproval {
   edited?: true;
 }
 
-function humanApprovalsFromPosts(
-  posts: readonly import("@/services/marketing-strategy.service").MarketingStrategyPost[],
-): Record<string, CmoHumanApproval> {
-  const entries: Array<[string, CmoHumanApproval]> = [];
+/** One value per post, under the post's id and its calendar entry's id. */
+function byPostAndEntryId<T>(
+  posts: readonly MarketingStrategyPost[],
+  pick: (post: MarketingStrategyPost) => T | undefined,
+): Record<string, T> {
+  const entries: Array<[string, T]> = [];
   for (const post of posts) {
-    if (!post.humanApproval) continue;
-    entries.push([post.entry.id, post.humanApproval]);
+    const value = pick(post);
+    if (!value) continue;
+    entries.push([post.entry.id, value]);
     if (post.entryId && post.entryId !== post.entry.id) {
-      entries.push([post.entryId, post.humanApproval]);
+      entries.push([post.entryId, value]);
     }
   }
   return Object.fromEntries(entries);
+}
+
+function humanApprovalsFromPosts(
+  posts: readonly MarketingStrategyPost[],
+): Record<string, CmoHumanApproval> {
+  return byPostAndEntryId(posts, (post) => post.humanApproval);
+}
+
+function humanReviewRequestsFromPosts(
+  posts: readonly MarketingStrategyPost[],
+): Record<string, CmoHumanReviewRequest> {
+  return byPostAndEntryId(posts, (post) => post.humanReviewRequest);
 }
 
 export interface CmoOverview {
@@ -259,6 +282,8 @@ export interface CmoOverview {
   postMetrics: Record<string, CmoPostMetrics>;
   /** Posts approved by a human reviewer (Alexa-In-The-Loop), keyed by post/entry id. */
   humanApprovals?: Record<string, CmoHumanApproval>;
+  /** Posts a human reviewer sent back to be made again, keyed by post/entry id. */
+  humanReviewRequests?: Record<string, CmoHumanReviewRequest>;
   /** Cuso's Workspace's organization, when it is not a personal one. */
   organizationSlug: string | null;
   projectName: string;
@@ -275,6 +300,8 @@ export interface CmoOverview {
   projectLogo: string | null;
   /** The owner gave their photo, with consent, to front talking videos. */
   presenterSet: boolean;
+  /** The owner can send this Cuso pictures in chat: his version works with them. */
+  chatPictures: boolean;
   /** Owner preferences for talking and short videos (music, B-roll, defaults). */
   videoSettings: CmoVideoSettings;
   channelReviews?: Record<string, string>;
@@ -329,6 +356,10 @@ export interface CmoOverview {
   connectChannelUrl: string;
   /** TikTok may be connected to this Cuso's Project (`socialProviderWorkspace`). */
   tiktokEnabled: boolean;
+  /** Who posts: the owner by hand, or Cuso on connected accounts. */
+  postingMode: "cuso" | "self";
+  /** Making new posts by hand waits: the owner marked nothing posted in a week. */
+  postsByHandPaused: boolean;
   /** Ad providers with an active connection on Cuso's Project. */
   adProviders: string[];
   /** Google Analytics, Search Console and Shopify, as connected to Cuso. */
@@ -373,6 +404,7 @@ export type CmoOverviewShell = Omit<
   | "postRevisions"
   | "postMetrics"
   | "humanApprovals"
+  | "humanReviewRequests"
   | "strategyVersions"
   | "updates"
   | "brandBrain"
@@ -399,6 +431,7 @@ export interface CmoCalendarResult {
   postRevisions: Record<string, number>;
   postMetrics: Record<string, CmoPostMetrics>;
   humanApprovals?: Record<string, CmoHumanApproval>;
+  humanReviewRequests?: Record<string, CmoHumanReviewRequest>;
   production: import("@/services/cmo-production.service").CmoProductionStatus;
   upNext: CmoUpNextItem[];
   calendarRevision: string;
@@ -922,6 +955,7 @@ export async function getCmoOverview(
     ),
     postMetrics: buildCmoPostMetrics(posts),
     humanApprovals: humanApprovalsFromPosts(posts),
+    humanReviewRequests: humanReviewRequestsFromPosts(posts),
     learning,
     work,
     activity,
@@ -931,6 +965,7 @@ export async function getCmoOverview(
     presenterSet: Boolean(
       project.presenterFileId && project.presenterConsentAt,
     ),
+    chatPictures: cmoManagesBrandPictures(getSokoBotVersion(bot.versionId)),
     videoSettings,
     channelReviews: channelReviews(project.cmoChannelReviews),
     upgrade,
@@ -969,6 +1004,12 @@ export async function getCmoOverview(
     connectChannelUrl: `${web}/social?projectId=${cuso.projectId}`,
     tiktokEnabled:
       socialProviderWorkspace(organizationSlug).tiktokEnabled === true,
+    postingMode: cmoPostingMode(project.cmoPostsByHandSince),
+    postsByHandPaused: await cmoPostsByHandPaused(
+      cuso.projectId,
+      project.cmoPostsByHandSince,
+      now,
+    ),
     adProviders: [...new Set(adConnections.map((row) => row.provider))],
     measurement,
     production: production.status,
@@ -1796,6 +1837,7 @@ export async function getCmoOverviewShell(
     presenterSet: Boolean(
       project.presenterFileId && project.presenterConsentAt,
     ),
+    chatPictures: cmoManagesBrandPictures(getSokoBotVersion(bot.versionId)),
     videoSettings,
     channelReviews: channelReviews(project.cmoChannelReviews),
     upgrade,
@@ -1816,6 +1858,12 @@ export async function getCmoOverviewShell(
     connectChannelUrl: `${web}/social?projectId=${cuso.projectId}`,
     tiktokEnabled:
       socialProviderWorkspace(organizationSlug).tiktokEnabled === true,
+    postingMode: cmoPostingMode(project.cmoPostsByHandSince),
+    postsByHandPaused: await cmoPostsByHandPaused(
+      cuso.projectId,
+      project.cmoPostsByHandSince,
+      now,
+    ),
     adProviders: [...new Set(adConnections.map((row) => row.provider))],
     measurement,
     mailingListSize,
@@ -1979,20 +2027,32 @@ export async function getCmoCalendar(
     ...workspace,
   }));
 
+  // The slowest of these ends the wait: marks show which one ran past production.
+  const calendarRead = readOverviewCalendar(
+    strategiesRead,
+    fileViewer,
+    approvedCalendar,
+    limit,
+  );
+  const commercialsRead = fileViewer.then((viewer) =>
+    limit(() =>
+      listCmoCommercials({
+        projectId: cuso.projectId,
+        ...viewer,
+        mayRetry: isOrganizationOwnerOrAdmin(found.memberRole),
+        ...options,
+      }),
+    ),
+  );
+  void channelsRead.then(mark("channelsMs"), () => {});
+  void calendarRead.then(mark("calendarMs"), () => {});
+  void commercialsRead.then(mark("commercialsMs"), () => {});
+
   const [channels, calendar, commercials, calendarRevision, production] =
     await Promise.all([
       channelsRead,
-      readOverviewCalendar(strategiesRead, fileViewer, approvedCalendar, limit),
-      fileViewer.then((viewer) =>
-        limit(() =>
-          listCmoCommercials({
-            projectId: cuso.projectId,
-            ...viewer,
-            mayRetry: isOrganizationOwnerOrAdmin(found.memberRole),
-            ...options,
-          }),
-        ),
-      ),
+      calendarRead,
+      commercialsRead,
       calendarRevisionRead,
       Promise.all([
         productionService,
@@ -2058,6 +2118,7 @@ export async function getCmoCalendar(
   );
   let filteredMetrics = buildCmoPostMetrics(posts);
   let filteredHumanApprovals = humanApprovalsFromPosts(posts);
+  let filteredHumanReviewRequests = humanReviewRequestsFromPosts(posts);
   if (options.from || options.to) {
     const visibleEntryIds = new Set<string>();
     for (const entry of windowedStrategy?.calendar ?? []) {
@@ -2082,6 +2143,11 @@ export async function getCmoCalendar(
         visibleEntryIds.has(id),
       ),
     );
+    filteredHumanReviewRequests = Object.fromEntries(
+      Object.entries(filteredHumanReviewRequests).filter(([id]) =>
+        visibleEntryIds.has(id),
+      ),
+    );
   }
 
   const result: CmoCalendarResult = {
@@ -2103,6 +2169,7 @@ export async function getCmoCalendar(
     postRevisions: filteredRevisions,
     postMetrics: filteredMetrics,
     humanApprovals: filteredHumanApprovals,
+    humanReviewRequests: filteredHumanReviewRequests,
     production: production.status,
     upNext: cmoUpNext(
       running,

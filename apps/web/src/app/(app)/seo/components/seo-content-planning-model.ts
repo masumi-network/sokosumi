@@ -1,4 +1,6 @@
+import { seoKeywordGuidance } from "@sokosumi/utils";
 import type { SeoKeywordGroup } from "./seo-keyword-rows-model";
+import { normalizeQuery } from "./seo-search-model";
 
 type Keyword = SeoKeywordGroup["rows"][number];
 const MAX_SUPPORTING_QUERIES = 2;
@@ -38,6 +40,7 @@ export function contentPlanningIdeas(
       : null;
   };
   const marked = all.flatMap((group): Candidate[] => {
+    if (group.guidance) return [];
     const latest = newest(group);
     if (!latest?.judged) return [];
     const idea = latest.rows.find(
@@ -48,6 +51,7 @@ export function contentPlanningIdeas(
       : [];
   });
   const inferred = groups.flatMap((group): Candidate[] => {
+    if (group.guidance) return [];
     const latest = newest(group);
     if (!latest || latest.judged) return [];
     const { rows } = latest;
@@ -80,7 +84,19 @@ export function contentPlanningIdeas(
     if (!lead) continue;
     const row = lead.idea;
     const related =
-      lead.related ??
+      lead.related?.filter(
+        (keyword) =>
+          !seoKeywordGuidance({ keyword }) &&
+          !all.some(
+            (group) =>
+              group.guidance &&
+              group.lead.languageCode === row.languageCode &&
+              group.lead.countryCode === row.countryCode &&
+              (group.guidance === "observe" ||
+                group.lead.pageUrl === row.pageUrl) &&
+              normalizeQuery(group.lead.keyword) === normalizeQuery(keyword),
+          ),
+      ) ??
       candidates
         .filter(
           (c) =>

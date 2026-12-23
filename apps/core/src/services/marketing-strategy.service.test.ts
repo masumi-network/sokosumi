@@ -197,6 +197,39 @@ describe("a talking video's posts on other networks", () => {
   });
 });
 
+describe("Alexa's review of a post", () => {
+  const review = (humanReview: Record<string, unknown>) =>
+    row(`post-${String(humanReview.status)}`, "linkedin", {
+      id: "e1",
+      format: "post",
+      humanReview: {
+        reviewerName: "Alexa",
+        reviewedAt: "2026-12-20T10:00:00.000Z",
+        ...humanReview,
+      },
+    });
+
+  it("reads an approval, and a post she sent back with what she asked for", async () => {
+    const posts = await listMarketingStrategyPosts(
+      { id: "version-1", projectId: "project-1" },
+      db([
+        review({ status: "approved", edited: true }),
+        review({ status: "regenerating", requestedTarget: "visual" }),
+        review({ status: "regenerating" }),
+      ]),
+    );
+    expect(posts[0]).toMatchObject({
+      humanApproval: { reviewerName: "Alexa", edited: true },
+    });
+    expect(posts[0]).not.toHaveProperty("humanReviewRequest");
+    expect(posts[1]).toMatchObject({
+      humanReviewRequest: { reviewerName: "Alexa", target: "visual" },
+    });
+    expect(posts[1]).not.toHaveProperty("humanApproval");
+    expect(posts[2]?.humanReviewRequest?.target).toBe("both");
+  });
+});
+
 describe("a post that did not go out", () => {
   const spendCap =
     'X rejected the post: Request failed error: `{"detail":"Your monthly spend cap has been reached.","status":403}`';
@@ -262,6 +295,36 @@ describe("a post that did not go out", () => {
       }),
     ).toBe(
       "X needs reconnecting in Channels. This post goes out after you reconnect.",
+    );
+    // The publisher's sweep of due posts on an account that needs a sign-in.
+    expect(
+      socialPostNotSent({
+        status: "SCHEDULED",
+        provider: "x",
+        lastError: "Social connection needs reconnecting",
+      }),
+    ).toBe(
+      "X needs reconnecting in Channels. This post goes out after you reconnect.",
+    );
+  });
+
+  it("says a post held for the paid plan or YouTube's daily limit waits", () => {
+    expect(
+      socialPostNotSent({
+        status: "SCHEDULED",
+        provider: "x",
+        lastError: "Paused until your CMO plan is paid.",
+      }),
+    ).toBe("Paused until your CMO plan is paid.");
+    expect(
+      socialPostNotSent({
+        status: "SCHEDULED",
+        provider: "youtube",
+        lastError:
+          "YouTube's daily upload limit is reached; this goes out after it resets.",
+      }),
+    ).toBe(
+      "YouTube's daily upload limit is reached; this goes out after it resets.",
     );
   });
 

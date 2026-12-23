@@ -156,6 +156,16 @@ describe("simulatedEvalTool", () => {
     });
   });
 
+  it("simulates pause_production, so one case never holds the lane's month", () => {
+    expect(
+      simulatedEvalTool("pause_production", { action: "pause" }),
+    ).toMatchObject({ action: "pause", paused: true, stoppedRuns: 0 });
+    expect(
+      simulatedEvalTool("pause_production", { action: "resume" }),
+    ).toMatchObject({ action: "resume", paused: false });
+    expect(simulatedEvalTool("pause_production", { action: "x" })).toBeNull();
+  });
+
   it("lets manage_trend_watchlist list run for real and simulates add/remove", () => {
     expect(
       simulatedEvalTool("manage_trend_watchlist", { action: "list" }),

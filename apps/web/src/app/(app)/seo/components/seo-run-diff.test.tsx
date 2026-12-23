@@ -31,10 +31,7 @@ const diff = (patch: Partial<ProjectSeoRunDiff>): ProjectSeoRunDiff => ({
   numbers: { issues: { from: null, to: null }, moves: [], moveCount: 0 },
   ...patch,
 });
-const show = (
-  value: ProjectSeoRunDiff,
-  node = <SeoRunDiff diff={value} titled />,
-) =>
+const show = (value: ProjectSeoRunDiff, node = <SeoRunDiff diff={value} />) =>
   render(
     <NextIntlClientProvider
       locale="de"
@@ -61,8 +58,7 @@ it("lists new, fixed and still open issues under headings that carry the full co
     }),
   );
   expect(
-    screen.getByRole("heading", {
-      level: 3,
+    screen.getByRole("region", {
       name: "Since the check on Nov 1, 2026",
     }),
   ).toBeInTheDocument();
@@ -103,7 +99,7 @@ it.each(["market", "rulebook", "pages"] as const)(
 it("names the day of the earlier check when the date arrives as JSON text", () => {
   show(diff({ from: "2026-11-21T18:46:23.491Z" as unknown as Date }));
   expect(
-    screen.getByRole("heading", { name: "Since the check on Nov 21, 2026" }),
+    screen.getByRole("region", { name: "Since the check on Nov 21, 2026" }),
   ).toBeTruthy();
 });
 

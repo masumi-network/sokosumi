@@ -33,6 +33,8 @@ interface CreateProjectWizardProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialName?: string;
+  suggestedWebsite?: string;
+  suggestedName?: string;
   creationSource?: ProjectCreationSource;
   onSuccess?: (projectId: string, name: string, project?: Project) => void;
   onCloseAutoFocus?: (event: Event) => void;
@@ -42,14 +44,20 @@ export function CreateProjectWizard({
   open,
   onOpenChange,
   initialName = "",
+  suggestedWebsite,
+  suggestedName,
   creationSource,
   onSuccess,
   onCloseAutoFocus,
 }: CreateProjectWizardProps) {
   const t = useTranslations("App.Projects");
   const [step, setStep] = useState(0);
-  const [name, setName] = useState(initialName);
-  const [website, setWebsite] = useState("");
+  const [editedName, setName] = useState<string>();
+  const name =
+    editedName ??
+    (initialName || suggestedName?.slice(0, PROJECT_NAME_MAX_LENGTH) || "");
+  const [editedWebsite, setWebsite] = useState<string>();
+  const website = editedWebsite ?? suggestedWebsite ?? "";
   const [briefing, setBriefing] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [createdProjectId, setCreatedProjectId] = useState<string | null>(null);
@@ -349,7 +357,14 @@ export function CreateProjectWizard({
                   size="lg"
                   className="h-11 px-6"
                   disabled={step === 0 && !canContinueFromName}
-                  onClick={() => setStep((current) => current + 1)}
+                  onClick={() => {
+                    // Freeze what the user saw. A late suggestion must never reach the review step.
+                    if (step === 0) {
+                      setWebsite(website);
+                      setName(name);
+                    }
+                    setStep((current) => current + 1);
+                  }}
                 >
                   {t("Wizard.nav.next")}
                   <ArrowRight className="size-4" />

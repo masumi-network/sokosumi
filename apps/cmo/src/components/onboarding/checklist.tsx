@@ -67,14 +67,6 @@ export function elapsedLabel(seconds: number): string {
 export interface WorkPhase {
   kinds: readonly string[];
   label: string;
-  /**
-   * True for a quick single-call phase whose completion immediately starts
-   * waiting on the next phase before Core reports its first step (e.g.
-   * checking accounts before writing the strategy). Multi-call phases omit
-   * this so they stay "working" between sequential calls until a later phase
-   * starts.
-   */
-  advanceWhenDone?: true;
 }
 
 export const RESEARCH_PHASES = [
@@ -83,20 +75,16 @@ export const RESEARCH_PHASES = [
   { kinds: ["brain"], label: "Writing your Brand Brain" },
 ] as const satisfies readonly WorkPhase[];
 
-/** Before the first save lands, Cuso writes the strategy and example posts (cmo-v22+). */
-export const INITIAL_PLANNING_PHASES = [
-  { kinds: ["other"], label: "Reviewing your brand and channels" },
-  { kinds: ["strategy"], label: "Writing your strategy and example posts" },
-  { kinds: [], label: "Final checks against your brand" },
-] as const satisfies readonly WorkPhase[];
-
 export const PLANNING_PHASES = [
   { kinds: ["other"], label: "Reviewing your brand and channels" },
   { kinds: ["strategy"], label: "Writing your four-week strategy" },
   { kinds: [], label: "Final checks against your brand" },
 ] as const satisfies readonly WorkPhase[];
 
-/** cmo-v22: the strategy and its example posts; the month comes after payment. */
+/**
+ * cmo-v22+: the strategy and its example posts, also before the first save
+ * lands; the month comes after payment.
+ */
 export const EXAMPLE_PLANNING_PHASES = [
   { kinds: ["other"], label: "Reviewing your brand and channels" },
   { kinds: ["strategy"], label: "Writing your strategy and example posts" },
@@ -107,9 +95,8 @@ export const EXAMPLE_PLANNING_PHASES = [
  * The work's steps as a checklist. A phase is done once a later one has
  * started, even when Cuso skipped it (no channels to check), so no step
  * stays unticked behind the active one. While running, multi-call phases stay
- * working between sequential tool calls until a later phase actually starts
- * (or a single-call phase with `advanceWhenDone` completes), so the checklist
- * never jumps backwards.
+ * working between sequential tool calls until a later phase actually starts,
+ * so the checklist never jumps backwards.
  */
 export function workChecklist(
   steps: Work["steps"],
@@ -123,20 +110,15 @@ export function workChecklist(
     const laterStarted = phases
       .slice(index + 1)
       .some((_, offset) => touched(index + 1 + offset).length > 0);
-    const doneEarly =
-      index < phases.length - 1 &&
-      Boolean(phase.advanceWhenDone) &&
-      mine.some((step) => step.status === "done");
-    const state: ChecklistItem["state"] =
-      laterStarted || doneEarly
-        ? "done"
-        : mine.some((step) => step.status === "running")
-          ? "working"
-          : mine.length > 0
-            ? running
-              ? "working"
-              : "done"
-            : "next";
+    const state: ChecklistItem["state"] = laterStarted
+      ? "done"
+      : mine.some((step) => step.status === "running")
+        ? "working"
+        : mine.length > 0
+          ? running
+            ? "working"
+            : "done"
+          : "next";
     return { label: phase.label, state };
   });
   // Core reports a phase's first step a moment after the work starts; until

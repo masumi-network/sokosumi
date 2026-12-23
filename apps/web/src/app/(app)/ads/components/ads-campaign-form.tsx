@@ -1,5 +1,6 @@
 "use client";
 
+import type { ProjectAdProvider } from "@sokosumi/core-client";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
@@ -176,9 +177,9 @@ export function RefusalAlert({
 }
 
 /** The name and daily budget, which every campaign has. */
-export function useBasics(currency: string) {
+export function useBasics(currency: string, provider: ProjectAdProvider) {
   const t = useTranslations("App.Ads.newCampaign");
-  const budget = useAdsBudget(currency);
+  const budget = useAdsBudget(currency, provider);
   const shape = {
     name: z
       .string()
@@ -246,7 +247,7 @@ export function NameAndBudgetFields({
 /** The form's schema, which judges only the chosen type, and the budget's words. */
 export function useGoogleFormSchema(currency: string) {
   const t = useTranslations("App.Ads.newCampaign");
-  const { budget, shape } = useBasics(currency);
+  const { budget, shape } = useBasics(currency, "google_ads");
   const common = {
     finalUrl: t("errors.finalUrl"),
     headlineRequired: t("errors.headlineRequired"),

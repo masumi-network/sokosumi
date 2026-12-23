@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CmoOverview } from "@sokosumi/core-client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { APPROVED_BY_OWNERS } from "../lib/approvers";
 import { planWeeks } from "../lib/calendar";
 import { toCusoMessages } from "../lib/chat-messages";
@@ -32,6 +32,12 @@ import { StrategyPage, StrategyVersions } from "./app/strategy-page";
 import { voiceDetail } from "./brand-profile";
 import { Onboarding } from "./onboarding";
 import { StartOver } from "./start-over";
+
+// Meta ads are off (META_ADS_OFFERED); these cover the flow for when it is on.
+vi.mock("@sokosumi/utils", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sokosumi/utils")>()),
+  META_ADS_OFFERED: true,
+}));
 
 const noop = {
   approve: async () => {},

@@ -32,6 +32,7 @@ export default async function AppViewPage({
           state === "empty" ||
           state === "loading" ||
           state === "blocked" ||
+          state === "paused" ||
           state === "stuck" ||
           state === "stopped" ||
           state === "almost" ||
@@ -39,7 +40,10 @@ export default async function AppViewPage({
           state === "busy" ||
           state === "quiet" ||
           state === "upgraded" ||
-          state === "planning"
+          state === "noted" ||
+          state === "planning" ||
+          state === "by-hand" ||
+          state === "by-hand-paused"
             ? state
             : PROPOSAL_STATES.find((known) => known === state)
         }

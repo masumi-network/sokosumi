@@ -285,6 +285,18 @@ export const AdminSeoAlertsSchema = {
                     hasTimeline: {
                         type: 'boolean'
                     },
+                    reportFormats: {
+                        type: 'array',
+                        items: {
+                            type: 'string',
+                            enum: [
+                                'pdf',
+                                'markdown',
+                                'json'
+                            ]
+                        },
+                        maxItems: 3
+                    },
                     experiment: {
                         type: 'object',
                         properties: {
@@ -2955,6 +2967,19 @@ export const AdminCmoReviewQueueItemSchema = {
         text: {
             type: 'string'
         },
+        textLength: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Length of text as the network counts it: on X weighted characters with each link counted as 23, the count Core enforces on rewrite. Use this instead of counting yourself.'
+        },
+        textLimit: {
+            type: [
+                'integer',
+                'null'
+            ],
+            exclusiveMinimum: 0,
+            description: 'Most characters the post\'s account allows (X: 280, or 25,000 with Premium); null for an unknown network.'
+        },
         firstComment: {
             type: [
                 'string',
@@ -2972,6 +2997,16 @@ export const AdminCmoReviewQueueItemSchema = {
         status: {
             $ref: '#/components/schemas/SocialPostStatus'
         },
+        reviewFindings: {
+            type: [
+                'array',
+                'null'
+            ],
+            items: {
+                type: 'string'
+            },
+            description: 'What Studio\'s video reviewers still found when no cut passed. The post is held as a draft until it is approved or regenerated.'
+        },
         media: {
             type: 'array',
             items: {
@@ -2988,9 +3023,12 @@ export const AdminCmoReviewQueueItemSchema = {
         'title',
         'pillar',
         'text',
+        'textLength',
+        'textLimit',
         'firstComment',
         'scheduledAt',
         'status',
+        'reviewFindings',
         'media'
     ]
 } as const;
@@ -3080,7 +3118,8 @@ export const AdminCmoReviewHumanReviewSchema = {
             type: 'string',
             enum: [
                 'approved',
-                'regenerating'
+                'regenerating',
+                'flagged'
             ]
         },
         reviewerName: {
@@ -3113,6 +3152,22 @@ export const AdminCmoReviewHumanReviewSchema = {
                 'visual',
                 'both'
             ]
+        },
+        previousStatus: {
+            type: 'string',
+            enum: [
+                'DRAFT',
+                'SCHEDULED',
+                'NEEDS_APPROVAL'
+            ]
+        },
+        findings: {
+            type: 'array',
+            items: {
+                type: 'string',
+                maxLength: 400
+            },
+            maxItems: 8
         }
     },
     required: [
@@ -3209,6 +3264,95 @@ export const AdminCmoReviewRegenerateRequestSchema = {
                 'both'
             ],
             default: 'both'
+        }
+    }
+} as const;
+
+export const AdminCmoReviewRespaceResponseSchema = {
+    type: 'object',
+    properties: {
+        checked: {
+            type: 'integer',
+            minimum: 0
+        },
+        moves: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    id: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    projectId: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    projectName: {
+                        type: 'string'
+                    },
+                    provider: {
+                        type: 'string'
+                    },
+                    status: {
+                        $ref: '#/components/schemas/SocialPostStatus'
+                    },
+                    from: {
+                        type: 'string',
+                        format: 'date-time',
+                        example: '2021-01-01T00:00:00.000Z'
+                    },
+                    to: {
+                        type: 'string',
+                        format: 'date-time',
+                        example: '2021-01-01T00:00:00.000Z'
+                    },
+                    reason: {
+                        type: 'string'
+                    },
+                    applied: {
+                        type: 'boolean'
+                    },
+                    error: {
+                        type: [
+                            'string',
+                            'null'
+                        ]
+                    }
+                },
+                required: [
+                    'id',
+                    'projectId',
+                    'projectName',
+                    'provider',
+                    'status',
+                    'from',
+                    'to',
+                    'reason',
+                    'applied',
+                    'error'
+                ]
+            }
+        }
+    },
+    required: [
+        'checked',
+        'moves'
+    ]
+} as const;
+
+export const AdminCmoReviewRespaceRequestSchema = {
+    type: 'object',
+    properties: {
+        projectId: {
+            type: 'string',
+            format: 'uuid',
+            description: 'Only this CMO Project; every live Cuso\'s when left out.'
+        },
+        apply: {
+            type: 'boolean',
+            default: false,
+            description: 'Move the posts. Without it, only the plan comes back.'
         }
     }
 } as const;
@@ -8489,7 +8633,8 @@ export const AdminSokoBotActionRequestSchema = {
                 'RETRY_LAST_FAILED',
                 'RETRY_SCHEDULE_RUN',
                 'DISABLE_SCHEDULE',
-                'SET_VERSION'
+                'SET_VERSION',
+                'NOTIFY_OWNER'
             ]
         },
         targetId: {
@@ -8501,6 +8646,32 @@ export const AdminSokoBotActionRequestSchema = {
             minLength: 2,
             maxLength: 41,
             pattern: '^[a-z0-9][a-z0-9-]*$'
+        },
+        notice: {
+            type: 'object',
+            properties: {
+                title: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 80
+                },
+                lines: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 240
+                    },
+                    minItems: 1,
+                    maxItems: 5
+                }
+            },
+            required: [
+                'title',
+                'lines'
+            ],
+            additionalProperties: false,
+            description: 'NOTIFY_OWNER only: what the one-time dialog in CMO says.'
         },
         reason: {
             type: 'string',
@@ -8699,6 +8870,313 @@ export const SetAdminPreprodAccessBodySchema = {
         'enabled',
         'reason'
     ]
+} as const;
+
+export const AdminMailboxInboxListSchema = {
+    type: 'array',
+    items: {
+        type: 'object',
+        properties: {
+            id: {
+                type: 'string'
+            },
+            address: {
+                type: 'string'
+            },
+            name: {
+                type: 'string'
+            }
+        },
+        required: [
+            'id',
+            'address',
+            'name'
+        ]
+    }
+} as const;
+
+export const AdminMailboxCheckSchema = {
+    type: 'object',
+    properties: {
+        address: {
+            type: 'string'
+        },
+        displayName: {
+            type: 'string'
+        },
+        organizationName: {
+            type: 'string'
+        },
+        organizationSlug: {
+            type: 'string'
+        },
+        memberName: {
+            type: 'string'
+        },
+        memberEmail: {
+            type: 'string'
+        },
+        hasHistory: {
+            type: 'boolean',
+            description: 'The inbox already holds mail, which the Mailbox will show.'
+        },
+        isReserved: {
+            type: 'boolean'
+        },
+        confirmation: {
+            type: 'string',
+            description: 'Connects exactly what this check found.'
+        }
+    },
+    required: [
+        'address',
+        'displayName',
+        'organizationName',
+        'organizationSlug',
+        'memberName',
+        'memberEmail',
+        'hasHistory',
+        'isReserved',
+        'confirmation'
+    ]
+} as const;
+
+export const AdminMailboxCheckBodySchema = {
+    type: 'object',
+    properties: {
+        inboxId: {
+            type: 'string',
+            pattern: '^[A-Za-z0-9_-]{1,200}$'
+        },
+        organizationId: {
+            type: 'string',
+            minLength: 1
+        },
+        memberUserId: {
+            type: 'string',
+            minLength: 1
+        },
+        memberAccess: {
+            type: 'string',
+            enum: [
+                'read',
+                'reply'
+            ]
+        },
+        reason: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500,
+            description: 'Why the inbox is connected.'
+        },
+        allowReserved: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500,
+            description: 'Why a reserved address may be used, if it is one.'
+        },
+        historyAuthorized: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500,
+            description: 'Why this team may see the inbox\'s earlier mail, if any.'
+        }
+    },
+    required: [
+        'inboxId',
+        'organizationId',
+        'memberUserId',
+        'memberAccess',
+        'reason'
+    ]
+} as const;
+
+export const AdminMailboxConnectedSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        }
+    },
+    required: [
+        'id'
+    ]
+} as const;
+
+export const AdminMailboxConnectBodySchema = {
+    allOf: [
+        {
+            $ref: '#/components/schemas/AdminMailboxCheckBody'
+        },
+        {
+            type: 'object',
+            properties: {
+                confirmation: {
+                    type: 'string',
+                    minLength: 1,
+                    description: 'From the check of the same fields, at most ten minutes ago.'
+                }
+            },
+            required: [
+                'confirmation'
+            ]
+        }
+    ]
+} as const;
+
+export const AdminMailboxCreatedSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        address: {
+            type: 'string'
+        }
+    },
+    required: [
+        'id',
+        'address'
+    ]
+} as const;
+
+export const AdminMailboxCreateBodySchema = {
+    type: 'object',
+    properties: {
+        localPart: {
+            type: 'string',
+            maxLength: 64,
+            pattern: '^[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*$',
+            description: 'The address before the @; Core adds MAILBOX_DOMAIN.'
+        },
+        displayName: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 64,
+            pattern: '^[^\\p{C}:<>@]+$/u',
+            description: 'The sender name of replies.'
+        },
+        organizationId: {
+            type: 'string',
+            minLength: 1
+        },
+        memberUserId: {
+            type: 'string',
+            minLength: 1
+        },
+        memberAccess: {
+            type: 'string',
+            enum: [
+                'read',
+                'reply'
+            ]
+        },
+        reason: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500,
+            description: 'Why the Mailbox is created.'
+        },
+        allowReserved: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500,
+            description: 'Why a reserved address may be used, if it is one.'
+        }
+    },
+    required: [
+        'localPart',
+        'displayName',
+        'organizationId',
+        'memberUserId',
+        'memberAccess',
+        'reason'
+    ],
+    additionalProperties: false
+} as const;
+
+export const AdminMailboxListSchema = {
+    type: 'array',
+    items: {
+        type: 'object',
+        properties: {
+            id: {
+                type: 'string',
+                format: 'uuid'
+            },
+            address: {
+                type: 'string'
+            },
+            displayName: {
+                type: 'string'
+            },
+            organizationName: {
+                type: [
+                    'string',
+                    'null'
+                ],
+                description: 'Null once the Organization is deleted.'
+            },
+            closing: {
+                type: 'boolean',
+                description: 'Its closing did not finish: nobody reads it, and it can only be closed again.'
+            }
+        },
+        required: [
+            'id',
+            'address',
+            'displayName',
+            'organizationName',
+            'closing'
+        ]
+    }
+} as const;
+
+export const AdminMailboxDisconnectBodySchema = {
+    type: 'object',
+    properties: {
+        reason: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500,
+            description: 'Why the Mailbox is disconnected.'
+        }
+    },
+    required: [
+        'reason'
+    ],
+    additionalProperties: false
+} as const;
+
+export const AdminMailboxClosedSchema = {
+    type: 'object',
+    properties: {
+        closed: {
+            type: 'boolean',
+            description: 'False: the deletion did not finish; close it again.'
+        }
+    },
+    required: [
+        'closed'
+    ]
+} as const;
+
+export const AdminMailboxCloseBodySchema = {
+    type: 'object',
+    properties: {
+        reason: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500,
+            description: 'Why the Mailbox is closed.'
+        }
+    },
+    required: [
+        'reason'
+    ],
+    additionalProperties: false
 } as const;
 
 export const AdminMatchedChannelOptionSchema = {
@@ -30378,6 +30856,8 @@ export const ProjectImageJobSchema = {
                 'provider_unreachable',
                 'submission_uncertain',
                 'reference_not_sendable',
+                'site_blocked',
+                'no_product_pictures',
                 'product_cutout_unavailable',
                 'invalid_vector_image',
                 'creative_harness_failed',
@@ -30583,6 +31063,581 @@ export const ImageStudioRecentProjectsSchema = {
     required: [
         'projects'
     ]
+} as const;
+
+export const MailboxAvailabilitySchema = {
+    type: 'object',
+    properties: {
+        enabled: {
+            type: 'boolean',
+            description: 'The caller reads or manages a Mailbox in the active Workspace.'
+        },
+        canManage: {
+            type: 'boolean',
+            description: 'The caller is an owner or admin there; managing never grants reading.'
+        }
+    },
+    required: [
+        'enabled',
+        'canManage'
+    ]
+} as const;
+
+export const MailboxListSchema = {
+    type: 'object',
+    properties: {
+        mailboxes: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/Mailbox'
+            }
+        },
+        cap: {
+            type: 'integer',
+            description: 'Managers only: Mailboxes the Workspace may have.'
+        },
+        count: {
+            type: 'integer',
+            description: 'Managers only: Mailboxes the Workspace has, closing ones included.'
+        }
+    },
+    required: [
+        'mailboxes'
+    ]
+} as const;
+
+export const MailboxSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        address: {
+            type: 'string'
+        },
+        displayName: {
+            type: 'string'
+        },
+        access: {
+            type: [
+                'string',
+                'null'
+            ],
+            enum: [
+                'read',
+                'reply',
+                null
+            ],
+            description: 'The caller\'s level; null for a manager not on the roster, who cannot read it.'
+        },
+        sharedWithEveryone: {
+            type: 'boolean',
+            description: 'Every organization member with a verified email reads and replies, on the roster or not.'
+        },
+        unreadThreadCount: {
+            type: [
+                'integer',
+                'null'
+            ],
+            description: 'Threads with incoming mail the caller has not read since they got access, automatic mail aside; counting stops at 100; null when they cannot read the Mailbox.'
+        }
+    },
+    required: [
+        'id',
+        'address',
+        'displayName',
+        'access',
+        'sharedWithEveryone',
+        'unreadThreadCount'
+    ]
+} as const;
+
+export const MailboxThreadPageSchema = {
+    type: 'object',
+    properties: {
+        threads: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/MailboxThreadSummary'
+            }
+        },
+        nextCursor: {
+            type: [
+                'string',
+                'null'
+            ]
+        }
+    },
+    required: [
+        'threads',
+        'nextCursor'
+    ]
+} as const;
+
+export const MailboxThreadSummarySchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string'
+        },
+        subject: {
+            type: 'string'
+        },
+        from: {
+            type: 'string'
+        },
+        receivedAt: {
+            type: 'string'
+        },
+        emailCount: {
+            type: 'integer'
+        },
+        caution: {
+            type: 'boolean',
+            description: 'Some recorded inbound email of the thread failed its sender check (mismatch or unverified). No response says a sender is verified.'
+        },
+        unread: {
+            type: 'boolean',
+            description: 'The thread has incoming mail the caller has not read.'
+        }
+    },
+    required: [
+        'id',
+        'subject',
+        'from',
+        'receivedAt',
+        'emailCount',
+        'caution',
+        'unread'
+    ]
+} as const;
+
+export const MailboxThreadSchema = {
+    type: 'object',
+    properties: {
+        emails: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/MailboxThreadEmail'
+            }
+        },
+        unlisted: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    id: {
+                        type: 'string'
+                    },
+                    sentByName: {
+                        type: 'string'
+                    },
+                    sentAt: {
+                        type: 'string'
+                    },
+                    confirmed: {
+                        type: 'boolean',
+                        description: 'False: the reply may or may not be out.'
+                    }
+                },
+                required: [
+                    'id',
+                    'sentByName',
+                    'sentAt',
+                    'confirmed'
+                ]
+            },
+            description: 'Replies sent from the app that the thread does not list yet; on the last page only.'
+        },
+        nextCursor: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'Reads the newer emails after this page; null on the last.'
+        },
+        unreadThrough: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            description: 'The caller\'s newest unread email of the thread, to post to the read route once it is shown; null when nothing is unread.'
+        }
+    },
+    required: [
+        'emails',
+        'unlisted',
+        'nextCursor',
+        'unreadThrough'
+    ]
+} as const;
+
+export const MailboxThreadEmailSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string'
+        },
+        direction: {
+            type: 'string',
+            enum: [
+                'inbound',
+                'outbound'
+            ]
+        },
+        from: {
+            type: 'string'
+        },
+        replyTo: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        to: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        cc: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        subject: {
+            type: 'string'
+        },
+        text: {
+            type: 'string'
+        },
+        receivedAt: {
+            type: 'string'
+        },
+        guard: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        sentByName: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'Who sent this reply from the app; null for any other email, or once that person\'s account is deleted.'
+        },
+        hasHtml: {
+            type: 'boolean',
+            description: 'The email has a formatted version, read on its own.'
+        },
+        attachments: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    id: {
+                        type: 'string'
+                    },
+                    filename: {
+                        type: 'string',
+                        description: 'The name it is saved under.'
+                    },
+                    size: {
+                        type: [
+                            'integer',
+                            'null'
+                        ]
+                    },
+                    contentType: {
+                        type: 'string'
+                    }
+                },
+                required: [
+                    'id',
+                    'filename',
+                    'size',
+                    'contentType'
+                ]
+            },
+            description: 'Files that can be downloaded, inline images included.'
+        },
+        attachmentsLeftOut: {
+            type: 'array',
+            items: {
+                type: 'string'
+            },
+            description: 'Names of the files that cannot be downloaded.'
+        },
+        truncated: {
+            type: 'boolean',
+            description: 'Some field of the email was too long and is cut.'
+        }
+    },
+    required: [
+        'id',
+        'direction',
+        'from',
+        'replyTo',
+        'to',
+        'cc',
+        'subject',
+        'text',
+        'receivedAt',
+        'guard',
+        'sentByName',
+        'hasHtml',
+        'attachments',
+        'attachmentsLeftOut',
+        'truncated'
+    ]
+} as const;
+
+export const MailboxEmailHtmlSchema = {
+    type: 'object',
+    properties: {
+        html: {
+            type: 'string',
+            description: 'As the sender wrote it. Untrusted: clean it and render it only in a sandboxed frame.'
+        },
+        truncated: {
+            type: 'boolean',
+            description: 'The HTML was too long and is cut.'
+        }
+    },
+    required: [
+        'html',
+        'truncated'
+    ]
+} as const;
+
+export const MailboxReplyTargetSchema = {
+    type: 'object',
+    properties: {
+        recipients: {
+            type: 'array',
+            items: {
+                type: 'string'
+            },
+            description: 'Every address a reply to this email reaches. Empty: it takes no reply.'
+        },
+        from: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'The From address, to warn when the reply goes to another one. It is not verified.'
+        }
+    },
+    required: [
+        'recipients',
+        'from'
+    ]
+} as const;
+
+export const MailboxReplySentSchema = {
+    type: 'object',
+    properties: {
+        emailId: {
+            type: 'string'
+        }
+    },
+    required: [
+        'emailId'
+    ]
+} as const;
+
+export const MailboxReplyConflictSchema = {
+    type: 'object',
+    properties: {
+        error: {
+            type: 'string',
+            example: 'Unauthorized'
+        },
+        message: {
+            type: 'string',
+            example: 'Authentication required'
+        },
+        kind: {
+            type: 'string',
+            example: 'organization_not_found'
+        },
+        retryAfterSeconds: {
+            type: 'integer',
+            minimum: 0,
+            example: 7
+        },
+        recipients: {
+            type: 'array',
+            items: {
+                type: 'string'
+            },
+            description: 'With kind mailbox_recipients_changed: who the reply would reach now.'
+        },
+        unresolvedReplyId: {
+            type: 'string',
+            description: 'With kind mailbox_reply_unresolved: the earlier reply that may be out.'
+        },
+        meta: {
+            type: 'object',
+            properties: {
+                timestamp: {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                requestId: {
+                    type: 'string',
+                    example: '5091b3ea-994f-4417-8e04-2efc05dd8673'
+                },
+                path: {
+                    type: 'string',
+                    example: '/v1/agents'
+                },
+                method: {
+                    type: 'string',
+                    example: 'GET'
+                }
+            },
+            required: [
+                'timestamp',
+                'requestId',
+                'path',
+                'method'
+            ]
+        }
+    },
+    required: [
+        'error',
+        'message',
+        'meta'
+    ]
+} as const;
+
+export const PostMailboxReplySchema = {
+    type: 'object',
+    properties: {
+        inReplyToEmailId: {
+            type: 'string',
+            pattern: '^[A-Za-z0-9_-]{1,200}$'
+        },
+        expectedRecipients: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 320
+            },
+            minItems: 1,
+            maxItems: 10,
+            description: 'The recipients the sender saw, from the reply target.'
+        },
+        text: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 50000
+        },
+        draftId: {
+            type: 'string',
+            format: 'uuid',
+            description: 'One per draft: repeating the request sends it once.'
+        },
+        unresolvedReplyId: {
+            type: 'string',
+            format: 'uuid',
+            description: 'From a mailbox_reply_unresolved conflict: the person checked the thread and sends this reply anyway.'
+        }
+    },
+    required: [
+        'inReplyToEmailId',
+        'expectedRecipients',
+        'text',
+        'draftId'
+    ],
+    additionalProperties: false
+} as const;
+
+export const PostMailboxThreadReadSchema = {
+    type: 'object',
+    properties: {
+        through: {
+            type: 'string',
+            format: 'date-time',
+            description: 'The unreadThrough of the thread as it was shown.'
+        }
+    },
+    required: [
+        'through'
+    ],
+    additionalProperties: false
+} as const;
+
+export const PatchMailboxSchema = {
+    type: 'object',
+    properties: {
+        sharedWithEveryone: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'sharedWithEveryone'
+    ],
+    additionalProperties: false
+} as const;
+
+export const MailboxMemberSchema = {
+    type: 'object',
+    properties: {
+        userId: {
+            type: 'string'
+        },
+        name: {
+            type: 'string'
+        },
+        email: {
+            type: 'string'
+        },
+        image: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        access: {
+            type: 'string',
+            enum: [
+                'read',
+                'reply'
+            ]
+        }
+    },
+    required: [
+        'userId',
+        'name',
+        'email',
+        'image',
+        'access'
+    ]
+} as const;
+
+export const PutMailboxMemberSchema = {
+    type: 'object',
+    properties: {
+        access: {
+            type: 'string',
+            enum: [
+                'read',
+                'reply'
+            ]
+        }
+    },
+    required: [
+        'access'
+    ],
+    additionalProperties: false
 } as const;
 
 export const NewsletterAvailabilitySchema = {
@@ -34490,7 +35545,8 @@ export const ProjectEventKindSchema = {
         'BATCH_FAILED',
         'RETRY_REQUESTED',
         'SERIES_RESOLVED',
-        'CLOSE_FINALIZED'
+        'CLOSE_FINALIZED',
+        'POST_RESCHEDULED'
     ]
 } as const;
 
@@ -41507,7 +42563,7 @@ export const QuestionAnswerRequestSchema = {
         note: {
             type: 'string',
             maxLength: 400,
-            description: 'The member\'s own words. After a no: what is true instead. A Brand Brain question keeps them with any answer; a strategy question only with a no.'
+            description: 'The member\'s own words. After a no: what is true instead. Kept with any answer, and Cuso works every one into the Brand Brain and the strategy.'
         }
     },
     required: [
@@ -42921,6 +43977,12 @@ export const MarketingStrategySchema = {
                                         minLength: 1,
                                         maxLength: 300
                                     },
+                                    postedBy: {
+                                        type: 'string',
+                                        enum: [
+                                            'owner'
+                                        ]
+                                    },
                                     visual: {
                                         type: 'string',
                                         minLength: 1,
@@ -44216,6 +45278,12 @@ export const MarketingStrategySchema = {
                                                 type: 'string',
                                                 minLength: 1,
                                                 maxLength: 300
+                                            },
+                                            postedBy: {
+                                                type: 'string',
+                                                enum: [
+                                                    'owner'
+                                                ]
                                             },
                                             visual: {
                                                 type: 'string',
@@ -45978,6 +47046,12 @@ export const MarketingStrategyRequestSchema = {
                                 minLength: 1,
                                 maxLength: 300
                             },
+                            postedBy: {
+                                type: 'string',
+                                enum: [
+                                    'owner'
+                                ]
+                            },
                             visual: {
                                 type: 'string',
                                 minLength: 1,
@@ -47273,6 +48347,12 @@ export const MarketingStrategyRequestSchema = {
                                         type: 'string',
                                         minLength: 1,
                                         maxLength: 300
+                                    },
+                                    postedBy: {
+                                        type: 'string',
+                                        enum: [
+                                            'owner'
+                                        ]
                                     },
                                     visual: {
                                         type: 'string',
@@ -54567,7 +55647,8 @@ export const SocialPostSchema = {
                             type: 'string',
                             enum: [
                                 'approved',
-                                'regenerating'
+                                'regenerating',
+                                'flagged'
                             ]
                         },
                         reviewerName: {
@@ -54600,12 +55681,34 @@ export const SocialPostSchema = {
                                 'visual',
                                 'both'
                             ]
+                        },
+                        previousStatus: {
+                            type: 'string',
+                            enum: [
+                                'DRAFT',
+                                'SCHEDULED',
+                                'NEEDS_APPROVAL'
+                            ]
+                        },
+                        findings: {
+                            type: 'array',
+                            items: {
+                                type: 'string',
+                                maxLength: 400
+                            },
+                            maxItems: 8
                         }
                     },
                     required: [
                         'status',
                         'reviewerName',
                         'reviewedAt'
+                    ]
+                },
+                postedBy: {
+                    type: 'string',
+                    enum: [
+                        'owner'
                     ]
                 }
             },
@@ -60005,6 +61108,102 @@ export const ProjectSeoObservationSchema = {
                                     'record',
                                     'reason'
                                 ]
+                            },
+                            crawlerViews: {
+                                type: 'array',
+                                items: {
+                                    type: 'object',
+                                    properties: {
+                                        device: {
+                                            type: 'string',
+                                            enum: [
+                                                'mobile',
+                                                'desktop'
+                                            ]
+                                        },
+                                        html: {
+                                            type: [
+                                                'object',
+                                                'null'
+                                            ],
+                                            properties: {
+                                                title: {
+                                                    type: 'string',
+                                                    maxLength: 280
+                                                },
+                                                description: {
+                                                    type: 'string',
+                                                    maxLength: 280
+                                                },
+                                                h1: {
+                                                    type: 'string',
+                                                    maxLength: 280
+                                                },
+                                                words: {
+                                                    type: 'integer',
+                                                    minimum: 0
+                                                },
+                                                links: {
+                                                    type: 'integer',
+                                                    minimum: 0
+                                                }
+                                            },
+                                            required: [
+                                                'title',
+                                                'description',
+                                                'h1',
+                                                'words',
+                                                'links'
+                                            ]
+                                        },
+                                        rendered: {
+                                            type: [
+                                                'object',
+                                                'null'
+                                            ],
+                                            properties: {
+                                                title: {
+                                                    type: 'string',
+                                                    maxLength: 280
+                                                },
+                                                description: {
+                                                    type: 'string',
+                                                    maxLength: 280
+                                                },
+                                                h1: {
+                                                    type: 'string',
+                                                    maxLength: 280
+                                                },
+                                                words: {
+                                                    type: 'integer',
+                                                    minimum: 0
+                                                },
+                                                links: {
+                                                    type: 'integer',
+                                                    minimum: 0
+                                                }
+                                            },
+                                            required: [
+                                                'title',
+                                                'description',
+                                                'h1',
+                                                'words',
+                                                'links'
+                                            ]
+                                        },
+                                        settled: {
+                                            type: 'boolean'
+                                        }
+                                    },
+                                    required: [
+                                        'device',
+                                        'html',
+                                        'rendered',
+                                        'settled'
+                                    ]
+                                },
+                                minItems: 1,
+                                maxItems: 2
                             },
                             trends: {
                                 type: 'object',
@@ -70545,6 +71744,45 @@ export const SeoBriefSuggestionSchema = {
                 'none',
                 null
             ]
+        },
+        role: {
+            type: 'string',
+            enum: [
+                'guide',
+                'product',
+                'pricing',
+                'support',
+                'comparison',
+                'other'
+            ]
+        },
+        objective: {
+            type: 'string',
+            enum: [
+                'sales',
+                'traffic',
+                'support'
+            ]
+        },
+        audience: {
+            type: 'string',
+            maxLength: 120
+        },
+        sitemapUrl: {
+            type: 'string',
+            maxLength: 2048,
+            format: 'uri'
+        },
+        primaryLocale: {
+            type: 'string'
+        },
+        locales: {
+            type: 'array',
+            items: {
+                type: 'string',
+                pattern: '^[a-z]{2}(-[A-Z]{2})?$'
+            },
+            maxItems: 12
         }
     },
     required: [
@@ -76822,6 +78060,12 @@ export const CmoPlanSchema = {
                         minLength: 1,
                         maxLength: 300
                     },
+                    postedBy: {
+                        type: 'string',
+                        enum: [
+                            'owner'
+                        ]
+                    },
                     visual: {
                         type: 'string',
                         minLength: 1,
@@ -78181,6 +79425,12 @@ export const CmoPlanSchema = {
                                 minLength: 1,
                                 maxLength: 300
                             },
+                            postedBy: {
+                                type: 'string',
+                                enum: [
+                                    'owner'
+                                ]
+                            },
                             visual: {
                                 type: 'string',
                                 minLength: 1,
@@ -78617,6 +79867,9 @@ export const SharedCmoSeoChangesSchema = {
         },
         websiteUrl: {
             type: 'string'
+        },
+        total: {
+            type: 'integer'
         },
         changes: {
             type: 'array',
@@ -79381,6 +80634,9 @@ export const CmoOverviewSchema = {
         presenterSet: {
             type: 'boolean'
         },
+        chatPictures: {
+            type: 'boolean'
+        },
         videoSettings: {
             type: 'object',
             properties: {
@@ -79438,6 +80694,9 @@ export const CmoOverviewSchema = {
                         versionId: {
                             type: 'string'
                         },
+                        title: {
+                            type: 'string'
+                        },
                         lines: {
                             type: 'array',
                             items: {
@@ -79454,7 +80713,7 @@ export const CmoOverviewSchema = {
                     type: 'null'
                 }
             ],
-            description: 'Cuso was moved onto a newer version and this member has not closed the dialog that says what changed: the version and its plain lines. Null otherwise.'
+            description: 'The one-time dialog this member has not closed: what changed when Cuso moved onto a newer version, or, with a title, a note from the CMO.xyz team (its id stands in versionId). Null otherwise.'
         },
         onboardingStep: {
             type: 'string',
@@ -82241,6 +83500,31 @@ export const CmoOverviewSchema = {
             },
             description: 'Posts approved by a human reviewer (Alexa-In-The-Loop), keyed by post or calendar entry id.'
         },
+        humanReviewRequests: {
+            type: 'object',
+            additionalProperties: {
+                type: 'object',
+                properties: {
+                    reviewerName: {
+                        type: 'string'
+                    },
+                    target: {
+                        type: 'string',
+                        enum: [
+                            'copy',
+                            'visual',
+                            'both'
+                        ],
+                        description: 'What the reviewer asked to be made again: the words, the picture or video, or both.'
+                    }
+                },
+                required: [
+                    'reviewerName',
+                    'target'
+                ]
+            },
+            description: 'Posts a human reviewer (Alexa-In-The-Loop) sent back to be made again and has not approved since, keyed by post or calendar entry id.'
+        },
         strategyVersion: {
             anyOf: [
                 {
@@ -82326,6 +83610,18 @@ export const CmoOverviewSchema = {
         tiktokEnabled: {
             type: 'boolean',
             description: 'TikTok may be connected to this Cuso\'s Project. Cuso plans no TikTok posts yet.'
+        },
+        postingMode: {
+            type: 'string',
+            enum: [
+                'cuso',
+                'self'
+            ],
+            description: 'self: the owner chose to post by hand; Core makes the posts and never sends them. Only his choice or a successful connect changes it; an expired sign-in never does. cuso: Cuso posts on the connected accounts.'
+        },
+        postsByHandPaused: {
+            type: 'boolean',
+            description: 'True while the owner posts by hand, his first week is over and he marked nothing posted in the last 7 days: Core makes no new posts until he resumes (PUT posting-mode self).'
         },
         adProviders: {
             type: 'array',
@@ -82538,6 +83834,8 @@ export const CmoOverviewSchema = {
         'connectChannelUrl',
         'emailAsks',
         'tiktokEnabled',
+        'postingMode',
+        'postsByHandPaused',
         'adProviders',
         'measurement',
         'production',
@@ -83820,6 +85118,14 @@ export const CmoDraftSchema = {
             items: {
                 $ref: '#/components/schemas/CmoMediaItem'
             }
+        },
+        heldForReview: {
+            type: 'boolean',
+            description: 'The post waits for a human reviewer (Alexa): she sent it back to be remade, or no cut of its video passed review. It cannot be approved or posted until she approves it.'
+        },
+        askedIfPosted: {
+            type: 'boolean',
+            description: 'The owner posted by hand and connected an account before marking this post of today: it waits for him instead of going out, asking whether he already posted it. Approve sends it; decline keeps it off.'
         }
     },
     required: [
@@ -83830,7 +85136,8 @@ export const CmoDraftSchema = {
         'revision',
         'scheduledAt',
         'publishedUrl',
-        'media'
+        'media',
+        'heldForReview'
     ]
 } as const;
 
@@ -83983,9 +85290,10 @@ export const CmoProductionSchema = {
                 'running',
                 'ready',
                 'stuck',
-                'blocked'
+                'blocked',
+                'paused'
             ],
-            description: 'planning: paid, and Core is writing the month\'s calendar (cmo-v22). starting: approved, but no run is working yet; the next sync starts one. stuck: the last run made nothing ready; the next starts at retryAt. blocked: no run could start for half an hour; Core keeps trying.'
+            description: 'planning: paid, and Core is writing the month\'s calendar (cmo-v22). starting: approved, but no run is working yet; the next sync starts one. stuck: the last run made nothing ready; the next starts at retryAt. blocked: no run could start for half an hour; Core keeps trying. paused: the owner paused the month in chat; nothing new is made until he resumes it, and scheduled posts still go out.'
         },
         publishing: {
             $ref: '#/components/schemas/CmoPublishing'
@@ -84554,7 +85862,7 @@ export const CmoSubscriptionPlanSchema = {
         maxAdBudgetCents: {
             type: 'integer',
             exclusiveMinimum: 0,
-            description: 'Maximum optional monthly Google Ads budget in USD cents. Choose whole dollars.'
+            description: 'Maximum optional monthly Google Ads budget in USD cents. Choose $0 or whole dollars starting at $5.'
         },
         tier: {
             type: 'string',
@@ -84895,6 +86203,9 @@ export const CmoManagedGoogleStateSchema = {
                 },
                 maxAdBudgetCents: {
                     type: 'integer'
+                },
+                roundsUpToDollar: {
+                    type: 'boolean'
                 }
             },
             required: [
@@ -84902,7 +86213,8 @@ export const CmoManagedGoogleStateSchema = {
                 'nextCents',
                 'planCents',
                 'renewsAt',
-                'maxAdBudgetCents'
+                'maxAdBudgetCents',
+                'roundsUpToDollar'
             ]
         },
         extrasEnabled: {
@@ -85241,9 +86553,19 @@ export const CmoManagedGoogleActionSchema = {
                     ]
                 },
                 amountCents: {
-                    type: 'integer',
-                    minimum: 0,
-                    maximum: 250000
+                    anyOf: [
+                        {
+                            type: 'number',
+                            enum: [
+                                0
+                            ]
+                        },
+                        {
+                            type: 'integer',
+                            minimum: 500,
+                            maximum: 250000
+                        }
+                    ]
                 }
             },
             required: [
@@ -85909,6 +87231,9 @@ export const CmoOverviewShellSchema = {
         presenterSet: {
             type: 'boolean'
         },
+        chatPictures: {
+            type: 'boolean'
+        },
         videoSettings: {
             type: 'object',
             properties: {
@@ -85966,6 +87291,9 @@ export const CmoOverviewShellSchema = {
                         versionId: {
                             type: 'string'
                         },
+                        title: {
+                            type: 'string'
+                        },
                         lines: {
                             type: 'array',
                             items: {
@@ -85982,7 +87310,7 @@ export const CmoOverviewShellSchema = {
                     type: 'null'
                 }
             ],
-            description: 'Cuso was moved onto a newer version and this member has not closed the dialog that says what changed: the version and its plain lines. Null otherwise.'
+            description: 'The one-time dialog this member has not closed: what changed when Cuso moved onto a newer version, or, with a title, a note from the CMO.xyz team (its id stands in versionId). Null otherwise.'
         },
         onboardingStep: {
             type: 'string',
@@ -86110,6 +87438,18 @@ export const CmoOverviewShellSchema = {
         tiktokEnabled: {
             type: 'boolean',
             description: 'TikTok may be connected to this Cuso\'s Project. Cuso plans no TikTok posts yet.'
+        },
+        postingMode: {
+            type: 'string',
+            enum: [
+                'cuso',
+                'self'
+            ],
+            description: 'self: the owner chose to post by hand; Core makes the posts and never sends them. Only his choice or a successful connect changes it; an expired sign-in never does. cuso: Cuso posts on the connected accounts.'
+        },
+        postsByHandPaused: {
+            type: 'boolean',
+            description: 'True while the owner posts by hand, his first week is over and he marked nothing posted in the last 7 days: Core makes no new posts until he resumes (PUT posting-mode self).'
         },
         adProviders: {
             type: 'array',
@@ -86309,6 +87649,8 @@ export const CmoOverviewShellSchema = {
         'connectChannelUrl',
         'emailAsks',
         'tiktokEnabled',
+        'postingMode',
+        'postsByHandPaused',
         'adProviders',
         'measurement',
         'mailingListSize',
@@ -86473,6 +87815,31 @@ export const CmoCalendarSchema = {
                 ]
             },
             description: 'Posts approved by a human reviewer (Alexa-In-The-Loop), keyed by post or calendar entry id.'
+        },
+        humanReviewRequests: {
+            type: 'object',
+            additionalProperties: {
+                type: 'object',
+                properties: {
+                    reviewerName: {
+                        type: 'string'
+                    },
+                    target: {
+                        type: 'string',
+                        enum: [
+                            'copy',
+                            'visual',
+                            'both'
+                        ],
+                        description: 'What the reviewer asked to be made again: the words, the picture or video, or both.'
+                    }
+                },
+                required: [
+                    'reviewerName',
+                    'target'
+                ]
+            },
+            description: 'Posts a human reviewer (Alexa-In-The-Loop) sent back to be made again and has not approved since, keyed by post or calendar entry id.'
         },
         production: {
             $ref: '#/components/schemas/CmoProduction'
@@ -87154,6 +88521,12 @@ export const CmoSeoImpactSchema = {
             ],
             pattern: '^\\d{4}-\\d{2}-\\d{2}$',
             example: '2026-11-27'
+        },
+        clicksBefore: {
+            type: 'integer'
+        },
+        clicksAfter: {
+            type: 'integer'
         }
     },
     required: [
@@ -89009,6 +90382,9 @@ export const CmoSeoSchema = {
             },
             maxItems: 3
         },
+        approvedCount: {
+            type: 'integer'
+        },
         ideas: {
             type: 'array',
             items: {
@@ -89859,6 +91235,9 @@ export const CmoSiteBuilderUpdateSchema = {
             ],
             maxLength: 254,
             format: 'email'
+        },
+        newLink: {
+            type: 'boolean'
         }
     },
     required: [
@@ -89909,6 +91288,26 @@ export const CmoSeoSuggestionStatusRequestSchema = {
     additionalProperties: false
 } as const;
 
+export const CmoSeoSuggestionTextRequestSchema = {
+    type: 'object',
+    properties: {
+        newText: {
+            type: 'string',
+            minLength: 10,
+            maxLength: 2000
+        },
+        seenNewText: {
+            type: 'string',
+            description: 'The new text the owner read. Core refuses the edit when the suggestion says something else by now.'
+        }
+    },
+    required: [
+        'newText',
+        'seenNewText'
+    ],
+    additionalProperties: false
+} as const;
+
 export const CmoLandingPageLiveSchema = {
     type: 'object',
     properties: {
@@ -89942,6 +91341,26 @@ export const CmoLandingPageLiveRequestSchema = {
         'url'
     ],
     additionalProperties: false
+} as const;
+
+export const CmoChatPictureUploadSchema = {
+    type: 'object',
+    properties: {
+        filename: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 255
+        },
+        picture: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 4200000
+        }
+    },
+    required: [
+        'filename',
+        'picture'
+    ]
 } as const;
 
 export const CmoPresenterPhotoSchema = {
@@ -90104,7 +91523,7 @@ export const CmoAdBudgetRequestSchema = {
         currency: {
             type: 'string',
             pattern: '^[A-Za-z]{3}$',
-            description: 'Ignored: the managed ad budget is always US dollars. A Meta ad account has its own budget.'
+            description: 'Optional, and only USD: the managed ad budget is always US dollars. A Meta ad account has its own budget.'
         }
     },
     required: [
@@ -90184,6 +91603,44 @@ export const CmoDraftRevisionSchema = {
     },
     required: [
         'revision'
+    ]
+} as const;
+
+export const CmoPostPostedSchema = {
+    type: 'object',
+    properties: {
+        posted: {
+            type: 'boolean',
+            description: 'true: the owner put the post on its network himself. false: undo a mark the owner made.'
+        },
+        url: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 2000,
+            description: 'The post\'s own link on its network, so Results can find it. Refused when it points at another site.'
+        }
+    },
+    required: [
+        'posted'
+    ]
+} as const;
+
+export const CmoPostingModeChoiceSchema = {
+    type: 'object',
+    properties: {
+        mode: {
+            type: 'string',
+            enum: [
+                'cuso',
+                'self'
+            ],
+            description: 'cuso: Cuso posts on connected accounts. self: the owner posts by hand; Core makes every post of the plan\'s networks for the next seven days and never sends them.'
+        }
+    },
+    required: [
+        'mode'
     ]
 } as const;
 

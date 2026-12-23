@@ -13,7 +13,6 @@ import {
   AD_RANGES,
   buildAdCampaign,
   completeDaysRange,
-  fromMinorUnits,
   sumAdMetrics,
 } from "./campaigns";
 
@@ -28,16 +27,6 @@ describe("completeDaysRange", () => {
       since: "2026-09-13",
       until: "2026-10-12",
     });
-  });
-});
-
-describe("fromMinorUnits", () => {
-  it.each([
-    [2550, "USD", 25.5],
-    [1000, "EUR", 10],
-    [5000, "JPY", 5000],
-  ])("%i %s is %d", (amount, currency, expected) => {
-    expect(fromMinorUnits(amount, currency)).toBe(expected);
   });
 });
 

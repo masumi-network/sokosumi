@@ -1,5 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -76,6 +83,7 @@ import {
   openScopeSheet,
   resetScopeDialogs,
 } from "./sidebar-project-scope-state";
+import { useRememberWebsite } from "./use-remember-website";
 
 function Harness({
   chip = true,
@@ -197,6 +205,24 @@ afterEach(() => {
 });
 
 describe("sidebar project scope store", () => {
+  it.each(["/studio", "/ads"])(
+    "prefills a first project on %s from the previous SEO site",
+    async (path) => {
+      mocks.pathname = path;
+      const user = userEvent.setup();
+      const saved = renderHook(() => useRememberWebsite());
+      act(() =>
+        saved.result.current("https://www.example.org/landing-page?ref=123"),
+      );
+      renderHarness({ prompt: true });
+      const button = await screen.findByTestId("project-scope-select-button");
+      await waitFor(() => expect(button).toHaveAccessibleName("create"));
+      await user.click(button);
+      expect(modal().suggestedWebsite).toBe("https://www.example.org");
+      expect(modal().suggestedName).toBe("example.org");
+    },
+  );
+
   it("resets the store when the chip unmounts", async () => {
     const user = userEvent.setup();
     const view = renderHarness();

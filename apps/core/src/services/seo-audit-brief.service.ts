@@ -27,6 +27,8 @@ import {
 } from "./seo-audit-brief-priorities";
 import { briefNamedOutcomes } from "./seo-brief-landing-outcomes";
 import { suggestSeoPageAction } from "./seo-brief-suggestion";
+import { inspectSeoPage } from "./seo-page-signals";
+import { detectSetupSitemap } from "./seo-setup-sitemap";
 
 const BRIEF_KIND = "audit_brief";
 const empty: SeoBriefContent = {
@@ -107,7 +109,15 @@ export async function getSeoBriefSuggestion(actor: SeoActor, pageId: string) {
   ownerSession(actor);
   await requireSeoOwner(actor);
   const [page] = await requireSeoPages(actor, [pageId]);
-  return { action: await suggestSeoPageAction(page.url) };
+  const [signals, sitemapUrl] = await Promise.all([
+    inspectSeoPage(page.url),
+    detectSetupSitemap(page.url),
+  ]);
+  return {
+    ...signals,
+    ...(sitemapUrl && { sitemapUrl }),
+    action: signals.action ?? (await suggestSeoPageAction(page.url)),
+  };
 }
 
 type BriefRow = Awaited<ReturnType<typeof currentBrief>>;

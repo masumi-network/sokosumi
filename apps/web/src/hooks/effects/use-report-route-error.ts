@@ -8,12 +8,21 @@ import {
   performDeploymentRefresh,
 } from "@/lib/utils/deployment-refresh";
 
+function refreshIfStale(error: Error): boolean {
+  if (!isStaleDeploymentError(error?.message ?? "")) return false;
+  if (hasDeploymentRefreshGuard()) return false;
+  performDeploymentRefresh();
+  return true;
+}
+
 /**
- * Reports a route error boundary failure to Sentry whenever `error` changes.
+ * Handles a route error boundary failure whenever `error` changes: refreshes
+ * once on a stale-deployment error, otherwise reports to Sentry. React hands a
+ * caught error to no window listener, so the boundary has to do both.
  */
 export function useReportRouteError(error: Error & { digest?: string }): void {
   useEffect(() => {
-    reportRouteError(error);
+    if (!refreshIfStale(error)) reportRouteError(error);
   }, [error]);
 }
 
@@ -28,11 +37,7 @@ export function useGlobalRouteError(
   const [shouldReload, setShouldReload] = useState(false);
 
   useEffect(() => {
-    const message = error?.message ?? "";
-    if (isStaleDeploymentError(message) && !hasDeploymentRefreshGuard()) {
-      performDeploymentRefresh();
-      return;
-    }
+    if (refreshIfStale(error)) return;
     reportRouteError(error);
     const id = setTimeout(() => setShouldReload(true), 0);
     return () => clearTimeout(id);

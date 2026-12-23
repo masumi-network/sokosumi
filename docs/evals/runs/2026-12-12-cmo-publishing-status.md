@@ -34,7 +34,3 @@ Ready for review. The `cmo-reads-week-four` case passed on the Cycle 2 working t
 ## Review follow-up
 
 The same case passed again on the review fixes based on `363aff1` (run `01a26940-fd7e-725a-a77a-b199f8a7f0ee`, 41 seconds, $0.00). Targeted tests cover subscription status, a plan upgrade and mixed-case channel names.
-
-## Links
-
-[Cycle 2 before and after](../../cmo-outcomes-loop.md#cycle-2--11-december-2026)

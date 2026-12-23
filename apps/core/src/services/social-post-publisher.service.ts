@@ -26,6 +26,10 @@ import type {
   SocialPostPublishResult,
   TikTokPostSettings,
 } from "@/clients/social-post-providers/types";
+import {
+  findYouTubeUpload,
+  youTubeUploadTitle,
+} from "@/clients/social-post-providers/youtube";
 import { ZERNIO_TIKTOK_CREATE_POST } from "@/clients/social-post-providers/zernio-tiktok";
 import { getZernioAccountId } from "@/clients/zernio.client";
 import {
@@ -37,8 +41,11 @@ import {
 import {
   CMO_MEDIA_HOLD_PREFIX,
   cmoPostMediaProblem,
+  heldForHumanReview,
   requireCompleteCmoPostMedia,
+  requireNotHeldForReview,
 } from "@/helpers/cmo-post-plan";
+import { computeNextRun } from "@/helpers/cron";
 import { badRequest, conflict, forbidden, notFound } from "@/helpers/error";
 import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
 import { requireSocialPostPublishingAccess } from "@/helpers/social-post-access";
@@ -48,12 +55,16 @@ import {
   SocialPostMediaError,
 } from "@/helpers/social-post-media";
 import {
+  CMO_PLAN_PAUSED_HOLD,
   CONNECTION_GONE_KIND,
   classifyPublishError,
+  connectionGoneSummary,
+  DAILY_QUOTA_KIND,
   PLATFORM_PAUSED,
   type PublishErrorClassification,
   SocialPostTextLimitError,
   shouldRequestReauthorization,
+  YOUTUBE_QUOTA_TIME_ZONE,
 } from "@/helpers/social-post-publish-errors";
 import {
   flagSocialPostQuotes,
@@ -103,6 +114,21 @@ export const RETRY_BACKOFF_MS = [60_000, 180_000] as const;
 export const PAUSED_RETRY_MS = 60 * 60_000;
 /** How long after its first try a paused post keeps waiting before it fails. */
 export const PAUSED_HOLD_MS = 24 * 60 * 60_000;
+/** Posts held for YouTube's daily quota spread over this much after the reset. */
+export const DAILY_QUOTA_JITTER_MS = 10 * 60_000;
+/** A post first tried longer than this before the next reset is missed. */
+export const DAILY_QUOTA_HOLD_MS = 26 * 60 * 60_000;
+/** An unconfirmed YouTube upload is looked up this long after it, before any retry. */
+export const UPLOAD_CHECK_DELAY_MS = 10 * 60_000;
+/** The attempt kind of a YouTube upload whose result never came back. */
+const UPLOAD_UNCONFIRMED_KIND = "upload_unconfirmed";
+const UPLOAD_CHECK_HOLD =
+  "Checking YouTube for this upload before trying again.";
+/** A post on a connection in one of these states waits for the owner's reconnect. */
+const AWAITING_RECONNECT_CONNECTION_STATUSES = [
+  "reauthorization_required" as const,
+  "disconnected" as const,
+];
 
 /** Leave time for session cleanup and durable settlement before runtime/lease expiry. */
 const PUBLISH_BUDGET_MS = 240_000;
@@ -139,6 +165,8 @@ export interface PublishDueSocialPostsResult {
   missed: number;
   /** Claim races lost to another worker plus leases lost mid-publish. */
   skipped: number;
+  /** Projects whose posts this run held for an unpaid CMO plan. */
+  pausedProjectIds?: string[];
 }
 
 export interface PublishSocialPostNowInput {
@@ -320,6 +348,45 @@ async function nextAttemptNumber(postId: string): Promise<number> {
   });
   return (_max.attempt ?? 0) + 1;
 }
+
+/** The attempt's summary keeps the title it uploaded, so an edit cannot hide the video. */
+const UPLOADED_AS = "Upload unconfirmed, uploaded as ";
+
+interface UnconfirmedUpload {
+  since: Date;
+  /** Null on attempts recorded before the title was kept. */
+  title: string | null;
+}
+
+function uploadedTitle(summary: string | null): string | null {
+  if (!summary?.startsWith(UPLOADED_AS)) return null;
+  try {
+    const title: unknown = JSON.parse(summary.slice(UPLOADED_AS.length));
+    return typeof title === "string" ? title : null;
+  } catch {
+    return null;
+  }
+}
+
+/** This post's last unconfirmed YouTube upload, if it had one. */
+async function unconfirmedUpload(
+  postId: string,
+): Promise<UnconfirmedUpload | null> {
+  const unconfirmed = await prisma.socialPostPublishAttempt.findFirst({
+    where: { socialPostId: postId, errorKind: UPLOAD_UNCONFIRMED_KIND },
+    orderBy: { attempt: "desc" },
+    select: { startedAt: true, providerOutcome: true },
+  });
+  return unconfirmed
+    ? {
+        since: unconfirmed.startedAt,
+        title: uploadedTitle(unconfirmed.providerOutcome),
+      }
+    : null;
+}
+
+/** The late post's earlier upload is not on the channel: missed, not uploaded again. */
+class UploadCheckMissedError extends Error {}
 
 async function recordSkippedAttempt(
   post: ClaimedPost,
@@ -778,6 +845,16 @@ async function attemptPublish(
       });
       return "skipped";
     }
+    // Scheduled before Alexa held it: a draft until she approves it.
+    if (heldForHumanReview(post.planning)) {
+      await settle(post, {
+        status: "DRAFT",
+        scheduledByUserId: null,
+        scheduledByCoworkerId: null,
+        attemptCount: 0,
+      });
+      return "skipped";
+    }
   }
 
   const disabledProvider = [provider, post.socialConnection?.provider].find(
@@ -896,13 +973,18 @@ async function attemptPublish(
           post.scheduledAt &&
           quoted.publishedAt > post.scheduledAt)),
   );
-  if (
+  const unconfirmed =
+    provider === "youtube" ? await unconfirmedUpload(post.id) : null;
+  const tooLate = Boolean(
     post.attemptCount === 0 &&
-    !post.publishedExternalId &&
-    !quoteWasDelayed &&
-    post.scheduledAt &&
-    now.getTime() - post.scheduledAt.getTime() > MISSED_AFTER_MS
-  ) {
+      !post.publishedExternalId &&
+      !quoteWasDelayed &&
+      post.scheduledAt &&
+      now.getTime() - post.scheduledAt.getTime() > MISSED_AFTER_MS,
+  );
+  // A late post whose earlier upload may be live is looked up first: the
+  // attempt below marks it published, or missed without uploading again.
+  if (tooLate && !unconfirmed && post.scheduledAt) {
     await recordSkippedAttempt(post, options, "missed", now);
     const settled = await settle(post, {
       status: "MISSED",
@@ -915,6 +997,22 @@ async function attemptPublish(
   if (accessOutcome) return accessOutcome;
 
   const connection = post.socialConnection;
+  if (
+    options.trigger === "scheduler" &&
+    connection &&
+    AWAITING_RECONNECT_CONNECTION_STATUSES.some(
+      (status) => status === connection.status,
+    ) &&
+    !post.publishedExternalId
+  ) {
+    // A claim that raced the account's sign-out: the post waits like the
+    // others on it and spends no attempt.
+    return settleRetry(post, {
+      status: "SCHEDULED",
+      attemptCount: 0,
+      lastError: CONNECTION_INACTIVE_ERROR,
+    });
+  }
   if (!connection || connection.status !== "active") {
     await recordSkippedAttempt(post, options, "connection_inactive", now);
     const settled = await settle(post, {
@@ -973,7 +1071,7 @@ async function attemptPublish(
     if (provider === "x") {
       subscriptionType = await resolveXSubscriptionType(
         { ...connection, provider, projectId: post.projectId },
-        { signal },
+        { signal, throwIfGone: true },
       );
       const limit = socialPostTextLimit(provider, subscriptionType);
       const account = connection.externalHandle
@@ -1046,10 +1144,31 @@ async function attemptPublish(
         lastExternalId,
       } = await publishThread(post, context));
     } else {
-      published = await publishSocialPostToProvider(context);
+      // One quota unit settles a lost upload response before uploading again.
+      const found = unconfirmed
+        ? await findYouTubeUpload(
+            context,
+            unconfirmed.since,
+            unconfirmed.title ?? youTubeUploadTitle(post.text),
+          )
+        : null;
+      if (!found && tooLate) throw new UploadCheckMissedError();
+      published = found ?? (await publishSocialPostToProvider(context));
     }
   } catch (error) {
     if (error instanceof PublishLeaseLostError) return "skipped";
+    if (error instanceof UploadCheckMissedError && post.scheduledAt) {
+      const finishedAt = new Date();
+      await prisma.socialPostPublishAttempt.update({
+        where: { id: attempt.id },
+        data: { finishedAt, outcome: "missed" },
+      });
+      const settled = await settle(post, {
+        status: "MISSED",
+        lastError: `Missed: found ${minutesLate(post.scheduledAt, finishedAt)} minutes after the planned time`,
+      });
+      return settled ? "missed" : "skipped";
+    }
     const finishedAt = new Date();
     const classified =
       error instanceof ThreadPartPublishError
@@ -1070,11 +1189,19 @@ async function attemptPublish(
     // post its first part again.
     const paused =
       classified.kind === PLATFORM_PAUSED && post.threadParts.length === 0;
-    // The account is gone at the provider: nothing of this post went out, so
-    // it waits for the owner to reconnect instead of failing. A thread whose
-    // head is already out keeps the usual path.
-    const awaitingReconnect =
-      classified.kind === CONNECTION_GONE_KIND && !post.publishedExternalId;
+    const reauthorize = shouldRequestReauthorization(providerError, classified);
+    // The account is gone or its sign-in no longer works: nothing of this
+    // post went out, so it waits for the owner to reconnect instead of
+    // failing. A thread whose head is already out keeps the usual path.
+    const awaitingReconnect = reauthorize && !post.publishedExternalId;
+    const awaitingQuota =
+      classified.kind === DAILY_QUOTA_KIND && post.threadParts.length === 0;
+    // YouTube may have the video though its answer was lost: the post is
+    // looked up before one more upload, never uploaded again blind.
+    const checkingUpload =
+      provider === "youtube" &&
+      providerError instanceof ComposioPublishOutcomeUnknownError &&
+      !unconfirmed;
     // The provider's error can quote the post, so content-free metadata only.
     recordCoreWarning(
       {
@@ -1083,16 +1210,24 @@ async function attemptPublish(
       },
       {
         message: "A Social post publish attempt failed",
-        why: retrying
-          ? "The provider call failed with a transient error"
-          : awaitingReconnect
-            ? "The provider answered that the connected account is gone"
-            : "The provider call failed and the post will not be retried",
-        fix: retrying
-          ? "Nothing to do: the publisher retries the post."
-          : awaitingReconnect
-            ? "Nothing to do: the connection is flagged for reconnect and its posts wait until the owner reconnects it."
-            : "The post is marked failed with the reason on its publish attempt; the user can reschedule it.",
+        why: awaitingQuota
+          ? "The provider answered that our daily upload quota is used up"
+          : checkingUpload
+            ? "The upload's result never came back"
+            : retrying
+              ? "The provider call failed with a transient error"
+              : awaitingReconnect
+                ? "The provider answered that the connected account is gone or its sign-in no longer works"
+                : "The provider call failed and the post will not be retried",
+        fix: awaitingQuota
+          ? "Nothing to do for one day: the post waits for the quota reset at midnight Pacific. If it repeats daily, raise the Google project's YouTube upload quota."
+          : checkingUpload
+            ? "Nothing to do: the next attempt looks the video up on the channel first, and uploads once more only if it is not there."
+            : retrying
+              ? "Nothing to do: the publisher retries the post."
+              : awaitingReconnect
+                ? "Nothing to do: the connection is flagged for reconnect and its posts wait until the owner reconnects it."
+                : "The post is marked failed with the reason on its publish attempt; the user can reschedule it.",
       },
       {
         failure: messageSafeErrorFields(providerError),
@@ -1104,16 +1239,22 @@ async function attemptPublish(
       data: {
         finishedAt,
         outcome:
-          retrying || paused || awaitingReconnect
+          retrying ||
+          paused ||
+          awaitingReconnect ||
+          awaitingQuota ||
+          checkingUpload
             ? "failed_transient"
             : "failed_permanent",
-        errorKind: classified.kind,
-        providerOutcome: classified.summary,
+        errorKind: checkingUpload ? UPLOAD_UNCONFIRMED_KIND : classified.kind,
+        providerOutcome: checkingUpload
+          ? `${UPLOADED_AS}${JSON.stringify(youTubeUploadTitle(post.text))}`
+          : classified.summary,
         externalId: null,
       },
     });
     let flagged = true;
-    if (shouldRequestReauthorization(providerError, classified)) {
+    if (reauthorize) {
       try {
         await prisma.projectSocialConnection.updateMany({
           where: { id: connection.id, status: "active" },
@@ -1137,12 +1278,22 @@ async function attemptPublish(
       }
     }
     if (paused) return holdPausedPost(post, provider, finishedAt, classified);
+    if (awaitingQuota) return holdForDailyQuota(post, finishedAt, classified);
     // Unflagged, the publisher would claim the waiting post again at once.
     if (awaitingReconnect && flagged) {
       return settleRetry(post, {
         status: "SCHEDULED",
         attemptCount: 0,
-        lastError: classified.summary,
+        lastError: connectionGoneSummary(provider),
+      });
+    }
+    if (checkingUpload) {
+      return settleRetry(post, {
+        status: "SCHEDULED",
+        scheduledAt: new Date(finishedAt.getTime() + UPLOAD_CHECK_DELAY_MS),
+        nextAttemptAt: null,
+        attemptCount: 0,
+        lastError: UPLOAD_CHECK_HOLD,
       });
     }
     if (retrying) {
@@ -1415,6 +1566,92 @@ async function holdPausedPost(
   });
 }
 
+/**
+ * YouTube's daily upload quota of our Google project is used up: the post
+ * moves to just after the next reset (midnight Pacific, plus a jitter so held
+ * posts don't all upload at once) and starts its tries afresh. Held past a
+ * day since its first try, it is missed like any post found that late.
+ */
+async function holdForDailyQuota(
+  post: ClaimedPost,
+  finishedAt: Date,
+  classified: PublishErrorClassification,
+): Promise<AttemptOutcome> {
+  const first = await prisma.socialPostPublishAttempt.findFirst({
+    where: { socialPostId: post.id },
+    orderBy: { attempt: "asc" },
+    select: { startedAt: true },
+  });
+  const since = first?.startedAt ?? finishedAt;
+  const resetAt =
+    computeNextRun({
+      cron: "0 0 * * *",
+      timezone: YOUTUBE_QUOTA_TIME_ZONE,
+      from: finishedAt,
+    }) ?? new Date(finishedAt.getTime() + PAUSED_HOLD_MS);
+  const retryAt = new Date(
+    resetAt.getTime() + Math.floor(Math.random() * DAILY_QUOTA_JITTER_MS),
+  );
+  // Measured to the reset, not the jittered retry, with slack for tries that
+  // straddled midnight: every held post gets one try after a reset.
+  if (resetAt.getTime() - since.getTime() > DAILY_QUOTA_HOLD_MS) {
+    const settled = await settle(post, {
+      status: "MISSED",
+      lastError:
+        "Missed: YouTube's daily upload limit held it for more than a day",
+    });
+    return settled ? "missed" : "skipped";
+  }
+  return settleRetry(post, {
+    status: "SCHEDULED",
+    scheduledAt: retryAt,
+    attemptCount: 0,
+    lastError: classified.summary,
+  });
+}
+
+/**
+ * Due posts the publisher holds get the owner's reason in `lastError`, once:
+ * a paused CMO plan, or an account that needs a new sign-in. The post's own
+ * publish or miss replaces the reason later. The publish sync runs this
+ * after publishing, with the paused Projects that run found.
+ */
+export async function markHeldSocialPosts(
+  held: string[],
+  now = new Date(),
+): Promise<number> {
+  const due = { status: "SCHEDULED" as const, scheduledAt: { lte: now } };
+  const paused =
+    held.length > 0
+      ? await prisma.socialPost.updateMany({
+          where: {
+            ...due,
+            projectId: { in: held },
+            OR: [
+              { lastError: null },
+              { lastError: { not: CMO_PLAN_PAUSED_HOLD } },
+            ],
+          },
+          data: { lastError: CMO_PLAN_PAUSED_HOLD },
+        })
+      : { count: 0 };
+  const reconnect = await prisma.socialPost.updateMany({
+    where: {
+      ...due,
+      ...(held.length > 0 && { projectId: { notIn: held } }),
+      socialConnection: {
+        is: { status: { in: AWAITING_RECONNECT_CONNECTION_STATUSES } },
+      },
+      OR: [
+        { lastError: null },
+        { lastError: { not: { contains: "reconnect" } } },
+      ],
+    },
+    data: { lastError: CONNECTION_INACTIVE_ERROR },
+  });
+  return paused.count + reconnect.count;
+}
+
 type ClaimResult = { post: ClaimedPost } | "none" | "lost";
 
 /**
@@ -1481,7 +1718,9 @@ async function claimDuePost(held: string[]): Promise<ClaimResult> {
           // A post whose account waits for a new sign-in stays scheduled and
           // spends no attempt; the reconnect releases it.
           NOT: {
-            socialConnection: { is: { status: "reauthorization_required" } },
+            socialConnection: {
+              is: { status: { in: AWAITING_RECONNECT_CONNECTION_STATUSES } },
+            },
           },
           scheduledAt: { lte: now },
           OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }],
@@ -1589,7 +1828,7 @@ export async function publishDueSocialPosts(
     });
     result[outcome] += 1;
   }
-  return result;
+  return { ...result, pausedProjectIds: held };
 }
 
 /**
@@ -1631,6 +1870,7 @@ export async function publishSocialPostNow(
       if (post.revision !== input.revision) {
         throw conflict(REVISION_CONFLICT_MESSAGE);
       }
+      requireNotHeldForReview(post);
       if (post.publishingThreadPartPosition != null) {
         throw conflict(
           `Thread part ${post.publishingThreadPartPosition} has an unconfirmed publishing result. Check X before retrying to avoid a duplicate post.`,

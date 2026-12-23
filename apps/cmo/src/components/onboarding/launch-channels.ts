@@ -1,4 +1,5 @@
 import type { CmoOverview } from "@sokosumi/core-client";
+import { META_ADS_OFFERED } from "@sokosumi/utils";
 import {
   isSocialProvider,
   SOCIAL_PROVIDERS,
@@ -29,7 +30,10 @@ export function strategySocialChannels(
 
 /** SEO has nothing to connect; the newsletter and Google Ads are set up in the app. */
 const isOptionalKey = (key: string) =>
-  key !== "seo" && key !== "newsletter" && key !== "google_ads";
+  key !== "seo" &&
+  key !== "newsletter" &&
+  key !== "google_ads" &&
+  (key !== "meta_ads" || META_ADS_OFFERED);
 
 /**
  * What the founder may add but need not: every channel CMO can connect that
@@ -66,7 +70,7 @@ export function optionalChannels(
     ...SOCIAL_PROVIDERS.filter(
       (key) => key !== "tiktok" || overview.tiktokEnabled,
     ),
-    "meta_ads",
+    ...(META_ADS_OFFERED ? ["meta_ads"] : []),
   ]
     .filter((key) => !planned.includes(key) || !isSocialProvider(key))
     .map((key) => ({ key, perMonth: null }));

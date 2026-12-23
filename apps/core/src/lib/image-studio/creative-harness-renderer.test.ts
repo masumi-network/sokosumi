@@ -1,4 +1,6 @@
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
@@ -47,12 +49,15 @@ import {
   CreativeRendererUnavailable,
   CreativeRenderValidationError,
   embeddedInterFontRules,
+  embeddedSerifFontRule,
   loadFallbackFontRule,
   mobilePreviewPng,
+  SERIF_FONT_FAMILY,
   stitchContactSheet,
   tagCreativeAssetImages,
   validateCreativeHtml,
   withCreativeRenderer,
+  withoutPageMeta,
 } from "./creative-harness-renderer";
 
 async function makeTestPng(width: number, height: number): Promise<Buffer> {
@@ -143,6 +148,27 @@ describe("creative-harness-renderer", () => {
       ).toThrow(CreativeRenderValidationError);
     });
 
+    it("drops the page's own charset and viewport, and nothing that acts", () => {
+      expect(
+        withoutPageMeta(
+          '<html><head><META charset="utf-8"><meta name="viewport" content="width=400"></head><div>hi</div></html>',
+        ),
+      ).toBe("<html><head></head><div>hi</div></html>");
+      for (const html of [
+        '<meta http-equiv="refresh" content="0;url=https://evil.test">',
+        '<meta charset="utf-8" http-equiv="refresh" content="0">',
+        "<scr<meta charset=utf-8>ipt>alert(1)</script>",
+      ]) {
+        expect(() =>
+          validateCreativeHtml({
+            width: 400,
+            height: 300,
+            html: withoutPageMeta(html),
+          }),
+        ).toThrow(CreativeRenderValidationError);
+      }
+    });
+
     it("names the offending forbidden tag so harness builders can fix it in one turn", () => {
       expect(() =>
         validateCreativeHtml({
@@ -223,6 +249,13 @@ describe("creative-harness-renderer", () => {
       expect(css).toContain('font-family:"Inter"');
       expect(css).toContain("font-weight:400");
       expect(css).toContain("font-weight:700");
+      expect(css).toContain("data:font/ttf;base64,");
+    });
+
+    it("embeds the bundled serif for every weight from 400 to 900", async () => {
+      const css = await embeddedSerifFontRule();
+      expect(css).toContain(`font-family:"${SERIF_FONT_FAMILY}"`);
+      expect(css).toContain("font-weight:400 900");
       expect(css).toContain("data:font/ttf;base64,");
     });
   });
@@ -347,6 +380,20 @@ describe("creative-harness-renderer", () => {
       ) as { prefix: string };
       expect(spec.prefix).toContain(`content="${CREATIVE_CSP}"`);
       expect(spec.prefix).toContain('font-family:"Inter",sans-serif');
+      // The script is a string the sandbox runs: it must still parse, with
+      // the capture measure inside it.
+      const script = String(
+        files.find((file) => file.path === "/tmp/render.mjs")?.content,
+      );
+      expect(script).toContain("function captureViews()");
+      // A capture measure that throws leaves the captures unchecked.
+      expect(script).toMatch(/captureViews[\s\S]*\.catch\(\(\) => \[\]\)/);
+      const scriptPath = path.join(tmpdir(), `render-${randomUUID()}.mjs`);
+      await writeFile(scriptPath, script);
+      const check = spawnSync(process.execPath, ["--check", scriptPath]);
+      await rm(scriptPath, { force: true });
+      expect(check.stderr.toString()).toBe("");
+      expect(check.status).toBe(0);
       expect(runCommandMock).toHaveBeenCalledWith(
         expect.objectContaining({ cmd: "node", args: ["/tmp/render.mjs"] }),
       );

@@ -15,6 +15,15 @@ import { StrategyBudget } from "./strategy-budget";
 import { preloadViewsInTurn } from "./view-chunks";
 
 vi.mock("next/dynamic", () => import("@sokosumi/lazy-chunk/next-dynamic-test"));
+// Meta ads are off (META_ADS_OFFERED); tests turn it off where that matters.
+const meta = vi.hoisted(() => ({ offered: true }));
+vi.mock("@sokosumi/utils", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sokosumi/utils")>()),
+  get META_ADS_OFFERED() {
+    return meta.offered;
+  },
+}));
+
 beforeAll(async () => {
   await nextDynamicLoaded();
   await preloadViewsInTurn();
@@ -256,4 +265,47 @@ it("sets the Meta budget on the owner's own account, in that account's currency"
   });
   expect(setMetaAdBudget).toHaveBeenCalledWith("meta-1", 450);
   expect(onSaved).toHaveBeenCalled();
+});
+
+it("offers to connect Meta instead of a budget when no Meta account is connected", async () => {
+  const openView = vi.fn();
+  await act(async () =>
+    root.render(
+      <MetaBudget
+        overview={{ ...adsOverview, adProviders: ["google_ads"] }}
+        accounts={[]}
+        loading={false}
+        setMetaAdBudget={vi.fn()}
+        onChange={vi.fn()}
+        onSaved={vi.fn()}
+        openView={openView}
+      />,
+    ),
+  );
+  expect(host.querySelector("form")).toBeNull();
+  expect(host.textContent).not.toContain("spending limit");
+  const link = host.querySelector("a");
+  expect(link?.textContent).toBe("Connect Meta");
+  await act(async () => link?.click());
+  expect(openView).toHaveBeenCalledWith("channels");
+});
+
+it("says nothing about Meta ads while they are off", async () => {
+  meta.offered = false;
+  const openView = vi.fn();
+  await act(async () =>
+    root.render(
+      <MetaBudget
+        overview={{ ...adsOverview, adProviders: ["google_ads"] }}
+        accounts={[]}
+        loading={false}
+        setMetaAdBudget={vi.fn()}
+        onChange={vi.fn()}
+        onSaved={vi.fn()}
+        openView={openView}
+      />,
+    ),
+  );
+  meta.offered = true;
+  expect(host.textContent).toBe("");
 });

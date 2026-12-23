@@ -302,6 +302,18 @@ describe("onboardingStep", () => {
         },
       }),
     ).toBe(false);
+    // A note counts as much as a no, whichever answer it sits on.
+    for (const answer of ["yes", "unsure"] as const) {
+      const noted = { ...question(answer), note: "We rebrand" };
+      const { note: _note, ...bare } = noted;
+      const fits = (asked: typeof bare) =>
+        planUnfitted({
+          ...overview,
+          strategy: { ...answered, questions: [asked], changes: [] },
+        });
+      expect(fits(noted)).toBe(true);
+      expect(fits(bare)).toBe(false);
+    }
     // A later no after a revision clears changes in Core, so Update strategy
     // shows again instead of Approve.
     expect(

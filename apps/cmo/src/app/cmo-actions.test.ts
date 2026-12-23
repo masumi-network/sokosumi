@@ -67,6 +67,7 @@ const forProject = Object.fromEntries(
     "startCmoPlanCheckoutForProject",
     "startCmoTopUpForProject",
     "updateCmoBrandBrainForProject",
+    "uploadCmoChatPictureForProject",
   ].map((name) => [name, vi.fn()]),
 );
 
@@ -154,6 +155,7 @@ const {
   revertUpdate,
   saveBrandBrain,
   sendMessage,
+  uploadChatPicture,
   setAdBudget,
   setAdCampaignStatus,
   setAuditAccess,
@@ -173,6 +175,7 @@ const {
   startPlanCheckout,
   startTopUp,
 } = await import("./cmo-actions");
+const { connectReturnError } = await import("../lib/connect-return");
 
 const cmoBrandBrain = cmoOverview().brandBrain;
 if (!cmoBrandBrain) throw new Error("The fixture has a Brand Brain");
@@ -486,6 +489,19 @@ describe("social accounts", () => {
         ...projectCall,
         body: { connectionId: "ca_1" },
       }),
+    );
+  });
+
+  it("says YouTube is busy when its quota is used up", async () => {
+    forProject.finalizeCmoSocialConnectionForProject.mockResolvedValue({
+      error: { kind: "social_youtube_quota_exceeded" },
+    });
+
+    const result = await finalizeChannel("project-1", { connectionId: "ca_1" });
+
+    expect(result).toEqual({ state: "failed", reason: "youtube_busy" });
+    expect(connectReturnError("youtube_busy")).toBe(
+      "YouTube is busy right now. Your sign-in was fine. Try again later.",
     );
   });
 
@@ -1233,6 +1249,38 @@ describe("the Cuso on screen", () => {
       id: "sent-1",
       fromCuso: false,
       content: "hi",
+    });
+  });
+
+  it("keeps a picture in the owner's own Project before it is sent", async () => {
+    forProject.uploadCmoChatPictureForProject.mockResolvedValue({
+      data: {
+        data: {
+          fileId: "file-1",
+          name: "team.png",
+          url: "https://blob.example/team.png",
+        },
+      },
+    });
+    expect(await uploadChatPicture("project-2", "team.png", "cGlj")).toEqual({
+      picture: { name: "team.png", url: "https://blob.example/team.png" },
+      error: null,
+    });
+    expect(forProject.uploadCmoChatPictureForProject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        path: { projectId: "project-2" },
+        body: { filename: "team.png", picture: "cGlj" },
+      }),
+    );
+  });
+
+  it("hands back why a picture was refused", async () => {
+    forProject.uploadCmoChatPictureForProject.mockResolvedValue({
+      error: { message: "The picture must be a PNG, JPEG or WebP." },
+    });
+    expect(await uploadChatPicture("project-2", "a.png", "eA==")).toEqual({
+      picture: null,
+      error: "The picture must be a PNG, JPEG or WebP.",
     });
   });
 

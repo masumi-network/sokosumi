@@ -354,9 +354,13 @@ src/app/(app)/agents/[agentId]/jobs/_lib/load-job-details.ts#loadJobDetails|quer
 src/app/(app)/agents/[agentId]/jobs/_lib/load-job-details.ts#loadJobDetails|query-client|dehydrate|1
 src/app/(app)/agents/[agentId]/jobs/components/jobs-list.tsx#NetworkJobsList/<callback>|map|Map|1
 src/app/(app)/agents/[agentId]/jobs/components/jobs-list.tsx#NetworkJobsList/handleStatusUpdate/<callback>|map|Map|1
+src/app/(app)/components/activity/use-activity.ts#read|storage|getItem|1
+src/app/(app)/components/activity/use-activity.ts#save|storage|removeItem|1
+src/app/(app)/components/activity/use-activity.ts#save|storage|setItem|1
 src/app/(app)/components/project-scope/project-scope-activity.tsx#ProjectScopeActivity|query|useQuery|1
 src/app/(app)/components/project-scope/use-scope-projects.ts#useHasAnyScopeProject|query|useQuery|1
 src/app/(app)/components/project-scope/use-scope-projects.ts#usePrefetchScopeProjects/<callback>|query-client|prefetchQuery|1
+src/app/(app)/components/project-scope/use-scope-projects.ts#useProjectSuggestion|query|useQuery|1
 src/app/(app)/components/project-scope/use-scope-projects.ts#useScopeProjects|query|useQuery|1
 src/app/(app)/components/project-scope/use-scope-projects.ts#useScopeProjects|query|useQuery|2
 src/app/(app)/components/project-scope/use-scope-projects.ts#useSelectedProjectQuery|query-client|getQueryData|1
@@ -391,6 +395,8 @@ src/queries/jobs.ts#getJobQueryOptions|query|queryOptions|1
 src/queries/needs-you-tasks.ts#needsYouTasksQueryOptions|query|queryOptions|1
 `,
   shared: `
+src/app/(app)/components/activity/activity-model.ts#readActivity|fetch|fetch|1
+src/app/(app)/components/sidebar/components/mailbox-unread.client.tsx#MailboxUnreadProvider|query-wrapper|useScopedQuery|1
 src/components/documents/document-page.tsx#DocumentPage/fetchRemote|fetch|fetch|1
 src/app/(app)/components/use-tag-search-group.ts#useTagSearchGroup|query-wrapper|useWorkspaceTags|1
 src/app/(app)/components/project-scope/use-scope-projects.ts#useScopeProjects|map|Map|1
@@ -1278,7 +1284,6 @@ src/app/(app)/agents/agents-page-data.ts#readPrivateCachedBotDirectory|use cache
 src/app/(app)/agents/agents-page-data.ts#readPrivateCachedBotManagement|use cache: private|use cache: private|1
 src/app/(app)/agents/agents-page-data.ts#readPrivateCachedCatalog|use cache: private|use cache: private|1
 src/app/(app)/agents/agents-page-data.ts#readPrivateCachedCoworkers|use cache: private|use cache: private|1
-src/app/(app)/calendar/load-calendar-page.ts#readPrivateCachedWorkspaceCalendarPage|use cache: private|use cache: private|1
 src/app/(app)/components/private-sidebar-cache.ts#<module>|request-cache|cache|1
 src/app/(app)/components/private-sidebar-cache.ts#getPrivateCachedChatListArchivedAndMembers|use cache: private|use cache: private|1
 src/app/(app)/components/private-sidebar-cache.ts#getPrivateCachedElsewherePins|use cache: private|use cache: private|1
@@ -1324,6 +1329,7 @@ src/lib/services/chat-room.service.ts#<callback>|request-cache|cache|9
 src/lib/services/data-room-viewer.server.ts#<module>|request-cache|cache|1
 src/lib/services/design-md.service.ts#<callback>|request-cache|cache|1
 src/lib/services/drive-share.server.ts#<module>|request-cache|cache|1
+src/lib/services/mailbox.service.ts#<module>|request-cache|cache|1
 src/lib/services/newsletter.service.ts#<module>|request-cache|cache|1
 src/lib/services/newsletter.service.ts#<module>|request-cache|cache|2
 src/lib/services/newsletter.service.ts#<module>|request-cache|cache|3

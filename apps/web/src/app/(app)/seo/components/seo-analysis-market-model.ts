@@ -49,8 +49,21 @@ const SEO_DOMAIN_MARKETS: Record<string, SeoMarket> = {
  * does not have to choose: the newest check's market, then the country of the
  * first selected page's domain, then US English.
  */
+export function localeMarket(value: string, domain = ""): SeoMarket {
+  const [languageCode, region] = value.split("-");
+  const countryCode =
+    SEO_COUNTRIES.find((v) => v === region) ??
+    SEO_DOMAIN_MARKETS[domain]?.countryCode ??
+    (SEO_DOMAIN_MARKETS[languageCode]?.languageCode === languageCode
+      ? SEO_DOMAIN_MARKETS[languageCode]?.countryCode
+      : undefined) ??
+    "US";
+  return { countryCode, languageCode };
+}
+
 export function seoDefaultMarket(
   workspace: Pick<ProjectSeoWorkspace, "observations" | "pages" | "scope">,
+  primaryLocale?: string,
 ): SeoMarket {
   let last: SeoMarket | null = null;
   let lastAt = Number.NEGATIVE_INFINITY;
@@ -77,6 +90,7 @@ export function seoDefaultMarket(
   } catch {
     // A page without a readable address names no country.
   }
+  if (primaryLocale) return localeMarket(primaryLocale, domain);
   return SEO_DOMAIN_MARKETS[domain] ?? SEO_FALLBACK_MARKET;
 }
 
@@ -104,7 +118,6 @@ const languageSchema = z.string().regex(SEO_LANGUAGE_CODE);
 export interface SeoAnalysisSavedOptions {
   countryCode?: (typeof SEO_COUNTRIES)[number];
   languageCode?: string;
-  includeGoogle?: boolean;
 }
 
 export function seoAnalysisOptionsStorageKey(
@@ -147,9 +160,6 @@ export function readSeoAnalysisOptions(
     if (country.success) result.countryCode = country.data;
     const language = languageSchema.safeParse(record.languageCode);
     if (language.success) result.languageCode = language.data;
-    if (typeof record.includeGoogle === "boolean") {
-      result.includeGoogle = record.includeGoogle;
-    }
     return Object.keys(result).length > 0 ? result : undefined;
   } catch {
     return undefined;
@@ -161,7 +171,6 @@ export function saveSeoAnalysisOptions(
   patch: Partial<{
     countryCode: string;
     languageCode: string;
-    includeGoogle: boolean;
   }>,
 ) {
   if (typeof window === "undefined") return;
@@ -177,10 +186,6 @@ export function saveSeoAnalysisOptions(
         next.languageCode = language.data;
         changed = true;
       }
-    }
-    if (typeof patch.includeGoogle === "boolean") {
-      next.includeGoogle = patch.includeGoogle;
-      changed = true;
     }
     if (!changed) return;
     window.localStorage.setItem(key, JSON.stringify(next));

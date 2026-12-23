@@ -83,7 +83,6 @@ async function init() {
     post,
     searchPanel,
     seoPanel,
-    metaPanel,
     reelPosts,
     stopReels,
     startReels,
@@ -100,11 +99,10 @@ async function init() {
     tiktok: 0,
     youtube: 3,
     google: 0,
-    meta: 4,
     seo: 1,
     analytics: 4,
   };
-  const panels = { google: searchPanel, seo: seoPanel, meta: metaPanel };
+  const panels = { google: searchPanel, seo: seoPanel };
   function preview(item, key) {
     if (videoTypes.includes(key)) return reelPosts(item, key);
     return [panels[key](item)];

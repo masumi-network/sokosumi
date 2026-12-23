@@ -172,7 +172,7 @@ function SeoPlanStepDetail({
             [
               "priority",
               step.priority ? (
-                <SeoPriority key="priority" priority={step.priority} labelled />
+                <SeoPriority key="priority" priority={step.priority} />
               ) : null,
             ],
             [

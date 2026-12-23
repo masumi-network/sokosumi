@@ -8,7 +8,7 @@
 
 About 26 KB, 35 KB once base64 in a view. `src/shell/font.ts` loads it. Other characters fall back to the system font.
 
-Made with fontTools (`pip install fonttools brotli`) from the Google Fonts Latin file (`apps/cmo-website/public/assets/fonts/inter-variable.woff2` is the same file):
+Made with fontTools (`pip install fonttools brotli`) from the Google Fonts Latin file:
 
 ```bash
 fonttools varLib.instancer inter-variable.woff2 wght=400:700 -o inter-400-700.ttf

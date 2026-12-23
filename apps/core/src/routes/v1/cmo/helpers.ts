@@ -79,6 +79,7 @@ function mapShellFields(
     brandVisual: overview.brandVisual,
     projectLogo: overview.projectLogo,
     presenterSet: overview.presenterSet,
+    chatPictures: overview.chatPictures,
     videoSettings: overview.videoSettings,
     channelReviews: overview.channelReviews,
     seoReview: overview.seoReview,
@@ -101,6 +102,8 @@ function mapShellFields(
     })),
     connectChannelUrl: overview.connectChannelUrl,
     tiktokEnabled: overview.tiktokEnabled,
+    postingMode: overview.postingMode,
+    postsByHandPaused: overview.postsByHandPaused,
     adProviders: overview.adProviders,
     measurement: overview.measurement,
     mailingListSize: overview.mailingListSize,
@@ -144,6 +147,9 @@ function mapOverview(overview: CmoOverview, options?: OverviewViewerOptions) {
     postMetrics: overview.postMetrics,
     ...(overview.humanApprovals !== undefined
       ? { humanApprovals: overview.humanApprovals }
+      : {}),
+    ...(overview.humanReviewRequests !== undefined
+      ? { humanReviewRequests: overview.humanReviewRequests }
       : {}),
     strategyVersion: overview.strategyVersions[0] ?? null,
     strategyVersions: overview.strategyVersions,

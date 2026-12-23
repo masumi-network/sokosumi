@@ -120,8 +120,11 @@ import {
   setCmoEmailAsksForProject,
   setCmoGoogleAuditAccessForProject,
   setCmoMetaAdBudgetForProject,
+  setCmoPostingModeForProject,
+  setCmoPostPostedForProject,
   setCmoPresenterForProject,
   setCmoSeoSuggestionStatusForProject,
+  setCmoSeoSuggestionTextForProject,
   setCmoSiteBuilderForProject,
   setCmoTimeZoneForProject,
   setCmoVideoSettingsForProject,
@@ -136,6 +139,7 @@ import {
   updateCmoCalendarEntryTextForProject,
   updateCmoCompetitorForProject,
   updateCmoNewsletterIssueForProject,
+  uploadCmoChatPictureForProject,
   verifyCmoNewsletterSendingDomainForProject,
 } from "@sokosumi/core-client";
 import {
@@ -161,6 +165,7 @@ import {
   emailThreadRoots,
   toCusoMessages,
 } from "../lib/chat-messages";
+import type { ChatPicture } from "../lib/chat-pictures";
 import type { ChatTable, ChatWork } from "../lib/chat-work";
 import {
   type CmoCommercial,
@@ -578,6 +583,42 @@ export async function setChannelMode(
   return {
     overview: data ? await withSkipped(data.data) : null,
     error: error ? errorText(error, "Could not update this channel") : null,
+  };
+}
+
+/** Who posts: Cuso on connected accounts, or the owner by hand. */
+export async function setPostingMode(
+  projectId: string,
+  mode: "cuso" | "self",
+): Promise<{ overview: CmoOverview | null; error: string | null }> {
+  const core = await requireCore();
+  const { data, error } = await setCmoPostingModeForProject({
+    ...core,
+    path: { projectId },
+    body: { mode },
+  });
+  return {
+    overview: data ? await withSkipped(data.data) : null,
+    error: error ? errorText(error, "Could not save your choice") : null,
+  };
+}
+
+/** The owner posted a post himself, with its link when he has it, or takes that back. */
+export async function markPosted(
+  projectId: string,
+  postId: string,
+  posted: boolean,
+  url?: string | null,
+): Promise<{ overview: CmoOverview | null; error: string | null }> {
+  const core = await requireCore();
+  const { data, error } = await setCmoPostPostedForProject({
+    ...core,
+    path: { projectId, postId },
+    body: { posted, ...(url !== undefined ? { url } : {}) },
+  });
+  return {
+    overview: data ? await withSkipped(data.data) : null,
+    error: error ? errorText(error, "Could not save this post") : null,
   };
 }
 
@@ -1147,6 +1188,9 @@ export async function loadApp(
           ...(calendar.humanApprovals !== undefined
             ? { humanApprovals: calendar.humanApprovals }
             : {}),
+          ...(calendar.humanReviewRequests !== undefined
+            ? { humanReviewRequests: calendar.humanReviewRequests }
+            : {}),
           production: calendar.production,
           upNext: calendar.upNext,
         }
@@ -1207,6 +1251,32 @@ export async function sendMessage(
   });
   if (error) throw new Error("Could not send the message");
   return data ? (toCusoMessages([data.data])[0] ?? null) : null;
+}
+
+/**
+ * Keeps a picture the owner is about to send Cuso, base64. The browser scales
+ * a large one down first; a refusal comes back as text.
+ */
+export async function uploadChatPicture(
+  projectId: string,
+  filename: string,
+  picture: string,
+): Promise<{ picture: ChatPicture | null; error: string | null }> {
+  const core = await requireCore();
+  const { data, error } = await uploadCmoChatPictureForProject({
+    ...core,
+    path: { projectId },
+    body: { filename: filename.slice(0, 255), picture },
+  });
+  return data
+    ? {
+        picture: { name: data.data.name, url: data.data.url },
+        error: null,
+      }
+    : {
+        picture: null,
+        error: errorText(error, "The picture could not be sent. Try again."),
+      };
 }
 
 function errorText(error: unknown, fallback: string): string {
@@ -1589,6 +1659,7 @@ export type ChannelFinalized =
 const CONNECT_FAILURES: Partial<Record<CoreApiErrorKind, ConnectFailure>> = {
   [CORE_API_ERROR_KINDS.SOCIAL_FACEBOOK_PAGE_REQUIRED]: "no_page",
   [CORE_API_ERROR_KINDS.SOCIAL_YOUTUBE_CHANNEL_REQUIRED]: "no_channel",
+  [CORE_API_ERROR_KINDS.SOCIAL_YOUTUBE_QUOTA_EXCEEDED]: "youtube_busy",
 };
 
 /**
@@ -2297,17 +2368,36 @@ export async function setSeoSuggestionStatus(
   return error ? errorText(error, "Could not save that") : null;
 }
 
+/** The owner's own wording for a page change that still waits on their OK. */
+export async function setSeoSuggestionText(
+  projectId: string,
+  id: string,
+  newText: string,
+  /** The wording the owner read before they changed it. */
+  seenNewText: string,
+): Promise<string | null> {
+  const core = await requireCore();
+  const { error } = await setCmoSeoSuggestionTextForProject({
+    ...core,
+    path: { projectId, id },
+    body: { newText, seenNewText },
+  });
+  return error ? errorText(error, "Could not save that") : null;
+}
+
 /** Saves who puts the approved SEO changes on the site; a null email removes them. */
 export async function setSiteBuilder(
   projectId: string,
   name: string | null,
   email: string | null,
+  /** True makes a new link: the one sent before stops opening. */
+  newLink?: boolean,
 ): Promise<string | null> {
   const core = await requireCore();
   const { error } = await setCmoSiteBuilderForProject({
     ...core,
     path: { projectId },
-    body: { name, email },
+    body: { name, email, ...(newLink && { newLink }) },
   });
   return error ? errorText(error, "Could not save that") : null;
 }

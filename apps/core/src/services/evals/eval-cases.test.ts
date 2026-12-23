@@ -55,13 +55,11 @@ const NOT_YET_COVERED = new Set([
   "update_project",
   "update_task",
   "bulk_update_contacts",
-  "delete_file",
   "evaluate_with_jev",
   "export_contacts_to_table",
   "find_ad_targeting",
   "find_contact_duplicates",
   "find_integrations",
-  "generate_voiceover",
   "get_ad_campaign",
   "get_agent_input_schema",
   "get_company",
@@ -215,6 +213,10 @@ describe("CMO chat setup", () => {
     expect(prepared("cmo-change-reply-plain")).toBe("cmo-plan");
     expect(prepared("cmo-funnel-aida")).toBe("cmo-plan");
     expect(prepared("cmo-video-shapes-alsoon")).toBe("cmo-plan");
+    expect(prepared("cmo-talking-video-piece")).toBe("cmo-instagram-piece");
+    expect(prepared("cmo-talking-video-networks")).toBe("cmo-instagram-piece");
+    expect(prepared("cmo-tiktok-waits-for-owner")).toBe("cmo-instagram-piece");
+    expect(prepared("cmo-talking-video")).toBe("cmo-brand");
     expect(prepared("cmo-ads-yes")).toBe("cmo-plan-ads");
     expect(prepared("cmo-comment-replies")).toBe("cmo-comments");
     expect(prepared("cmo-brand-fit")).toBe("cmo-brand");
@@ -222,6 +224,11 @@ describe("CMO chat setup", () => {
     expect(prepared(CMO_TREND_POST_TRANSCRIPT_CASE_ID)).toBe("cmo-trends");
     expect(prepared(CMO_TREND_WATCHLIST_MANAGE_CASE_ID)).toBe("cmo-trends");
     expect(prepared(CMO_META_ADS_PLAN_CASE_ID)).toBe("cmo-plan-ads");
+    // META_ADS_OFFERED is off: Core would refuse what the case asks for.
+    expect(
+      EVAL_CASES.find((entry) => entry.id === CMO_META_ADS_PLAN_CASE_ID)
+        ?.requires,
+    ).toBe("meta-ads");
     expect(prepared(CMO_MARKETING_COUNCIL_CASE_ID)).toBe("cmo-plan");
     expect(prepared(CMO_AB_LINKEDIN_OPENINGS_CASE_ID)).toBe("cmo-ab-linkedin");
     expect(prepared(CMO_SCOPED_QUIET_DAY_MOVE_CASE_ID)).toBe("cmo-plan");

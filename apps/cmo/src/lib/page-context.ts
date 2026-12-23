@@ -1,3 +1,4 @@
+import { META_ADS_OFFERED } from "@sokosumi/utils";
 import { VIEW_PATHS, type View } from "./views";
 
 /** The page the owner writes from, as Cuso is told it with their message. */
@@ -23,7 +24,7 @@ const PAGES: Record<Exclude<View, "chat">, [string, string]> = {
   ],
   calendar: [
     "Calendar",
-    "the month's posts by day, each opening its draft, its time and its approval.",
+    "the month's posts by day, each opening its draft, its time and its approval; a TikTok has Post to TikTok instead.",
   ],
   seo: [
     "SEO",
@@ -45,10 +46,17 @@ const PAGES: Record<Exclude<View, "chat">, [string, string]> = {
   ],
   channels: [
     "Channels",
-    "social channels, managed Google ads and the Meta ad connection.",
+    META_ADS_OFFERED
+      ? "social channels, managed Google ads and the Meta ad connection."
+      : "social channels and managed Google ads.",
   ],
   settings: ["Settings", "the account, the plan, credits and preferences."],
-  ads: ["Ads", "Google Search and Meta drafts, campaigns and their results."],
+  ads: [
+    "Ads",
+    META_ADS_OFFERED
+      ? "Google Search and Meta drafts, campaigns and their results."
+      : "Google Search drafts, campaigns and their results.",
+  ],
   budget: [
     "Ad budget",
     "the monthly ad budget and changes awaiting strategy approval.",

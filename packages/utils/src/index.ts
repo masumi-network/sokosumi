@@ -22,6 +22,8 @@ export {
   GOOGLE_KEYWORD_MATCH_TYPES,
   type GoogleDisplayImageRole,
   type GoogleKeywordMatchType,
+  META_ADS_OFFERED,
+  metaFractionDigits,
 } from "./ads.js";
 export {
   AUTH_CAPTCHA_ACTION,
@@ -535,6 +537,7 @@ export {
 } from "./project-logo-path.js";
 export { SEO_ALERT_CRITICAL_REASONS } from "./seo-alert-reasons.js";
 export * from "./seo-exports.js";
+export * from "./seo-search-query-intent.js";
 export {
   buildSocialAccountAvatarPathname,
   isOwnedSocialAccountAvatarUrl,

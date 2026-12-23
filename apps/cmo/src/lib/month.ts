@@ -14,6 +14,7 @@ const MONTH_KEYS = [
   "postRevisions",
   "postMetrics",
   "humanApprovals",
+  "humanReviewRequests",
 ] as const;
 
 /**

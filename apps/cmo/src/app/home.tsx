@@ -91,6 +91,7 @@ import {
   managedGoogleAds,
   markChatRead,
   markLandingPageLive,
+  markPosted,
   markUpgradeSeen,
   onboard,
   openPortal,
@@ -120,9 +121,11 @@ import {
   setEmailAsks,
   setMetaAdBudget,
   setNewsletterSendingDomain,
+  setPostingMode,
   setPresenter,
   setRecoveryEmails,
   setSeoSuggestionStatus,
+  setSeoSuggestionText,
   setSiteBuilder,
   setTimeZone,
   shareStrategy,
@@ -136,6 +139,7 @@ import {
   updateNewsletterIssue,
   updatePieceText,
   updateVideoSettings,
+  uploadChatPicture,
   verifyNewsletterDomain,
 } from "./cmo-actions";
 import { saveName } from "./name-actions";
@@ -245,6 +249,8 @@ export interface HomeSearchParams {
   cusos?: string | string[];
   /** "Hire a new Cuso" and Start over: the hire form. */
   hire?: string | string[];
+  /** With `hire`: they just claimed an invite, so no way back to "Your Cusos". */
+  invited?: string | string[];
   /** With `hire`: the Project of the Cuso to hire a test copy of. */
   testCopyOf?: string | string[];
   connect?: string | string[];
@@ -253,6 +259,8 @@ export interface HomeSearchParams {
   retry?: string | string[];
   from?: string | string[];
   signed_in?: string | string[];
+  /** A post to open on Today: the QR code on a computer points here. */
+  post?: string | string[];
   /** Optional weekly commercial job id to open directly on the Calendar. */
   commercial?: string | string[];
 }
@@ -348,7 +356,7 @@ export async function Home({ searchParams, view }: HomeProps) {
         websiteUrl={websiteUrl}
         organizations={organizations}
         signOut={signOut}
-        cusoPicker={opened.cusoPicker}
+        cusoPicker={opened.cusoPicker && first(params.invited) === undefined}
         testCopyOf={first(params.testCopyOf) || undefined}
         onboard={onboard}
       />
@@ -418,6 +426,7 @@ export async function Home({ searchParams, view }: HomeProps) {
           skipBrandQuestions: skipBrandQuestions.bind(null, projectId),
           finishAccounts: finishAccounts.bind(null, projectId),
           setChannelMode: setChannelMode.bind(null, projectId),
+          setPostingMode: setPostingMode.bind(null, projectId),
           connectChannel: connectSetupChannel.bind(null, projectId),
           connectMeasurement: connectMeasurement.bind(null, projectId),
           connectAds: connectAds.bind(null, projectId),
@@ -466,6 +475,7 @@ export async function Home({ searchParams, view }: HomeProps) {
       email={session.user.email}
       image={session.user.image ?? null}
       initialView={initialView}
+      initialPostId={first(params.post) || null}
       initialFocusEntry={
         initialView === "calendar" && first(params.commercial)
           ? commercialCalendarId(first(params.commercial)!)
@@ -487,6 +497,7 @@ export async function Home({ searchParams, view }: HomeProps) {
         loadApp: loadApp.bind(null, projectId),
         loadPlans,
         markChatRead: markChatRead.bind(null, room),
+        uploadChatPicture: uploadChatPicture.bind(null, projectId),
         loadComments: loadComments.bind(null, projectId),
         loadChatWorkText: loadChatWorkText.bind(null, projectId),
         loadChatWorkTable: loadChatWorkTable.bind(null, projectId),
@@ -503,6 +514,7 @@ export async function Home({ searchParams, view }: HomeProps) {
         setAuditAccess: setAuditAccess.bind(null, projectId),
         searchKeywords: searchKeywords.bind(null, projectId),
         setSeoSuggestionStatus: setSeoSuggestionStatus.bind(null, projectId),
+        setSeoSuggestionText: setSeoSuggestionText.bind(null, projectId),
         setSiteBuilder: setSiteBuilder.bind(null, projectId),
         sendSeoChangesToBuilder: sendSeoChangesToBuilder.bind(null, projectId),
         markLandingPageLive: markLandingPageLive.bind(null, projectId),
@@ -517,6 +529,8 @@ export async function Home({ searchParams, view }: HomeProps) {
         pauseEntry: pauseEntry.bind(null, projectId),
         retryFirstComment: retryFirstComment.bind(null, projectId),
         setChannelMode: setChannelMode.bind(null, projectId),
+        setPostingMode: setPostingMode.bind(null, projectId),
+        markPosted: markPosted.bind(null, projectId),
         approveDraft: approveDraft.bind(null, projectId),
         readTikTokCreator: readTikTokCreator.bind(null, projectId),
         declineDraft: declineDraft.bind(null, projectId),

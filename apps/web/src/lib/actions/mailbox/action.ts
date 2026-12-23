@@ -1,0 +1,238 @@
+"use server";
+
+import type {
+  MailboxEmailHtml,
+  MailboxReplyTarget,
+} from "@sokosumi/core-client";
+import { err, ok } from "neverthrow";
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+
+import {
+  type ActionResultDto,
+  toActionResult,
+} from "@/lib/actions/action-result";
+import type { ActionError } from "@/lib/actions/errors/action-error";
+import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
+import {
+  CoreApiRequestError,
+  toCoreApiActionError,
+} from "@/lib/clients/core.client";
+import { mailboxService } from "@/lib/services/mailbox.service";
+import {
+  type AuthenticatedRequest,
+  withSession,
+} from "@/middleware/auth-middleware";
+
+/** Grants in flight at once, so a large pick cannot flood Core. */
+const GRANTS_AT_ONCE = 5;
+
+const userId = z.string().min(1).max(200);
+const setSchema = z.object({
+  mailboxId: z.uuid(),
+  userIds: z.array(userId).min(1).max(500),
+  access: z.enum(["read", "reply"]),
+});
+const shareSchema = z.object({
+  mailboxId: z.uuid(),
+  sharedWithEveryone: z.boolean(),
+});
+const removeSchema = z.object({ mailboxId: z.uuid(), userId });
+
+interface SetMailboxMembersRequest extends AuthenticatedRequest {
+  mailboxId: string;
+  userIds: string[];
+  access: "read" | "reply";
+}
+
+/** Adds people or sets their level. Each grant stands alone: `failedUserIds` were not saved. */
+export const setMailboxMembersAction = withSession<
+  SetMailboxMembersRequest,
+  ActionResultDto<{ failedUserIds: string[] }, ActionError>
+>(async (params) => {
+  const parsed = setSchema.safeParse(params);
+  if (!parsed.success)
+    return toActionResult(err({ code: CommonErrorCode.BAD_INPUT }));
+  const { mailboxId, access } = parsed.data;
+  const userIds = [...new Set(parsed.data.userIds)];
+  const failedUserIds: string[] = [];
+  for (let start = 0; start < userIds.length; start += GRANTS_AT_ONCE) {
+    const batch = userIds.slice(start, start + GRANTS_AT_ONCE);
+    const results = await Promise.allSettled(
+      batch.map((id) => mailboxService.setMember(mailboxId, id, access)),
+    );
+    results.forEach((result, index) => {
+      const id = batch[index];
+      if (result.status === "rejected" && id) failedUserIds.push(id);
+    });
+  }
+  revalidatePath("/mailboxes", "layout");
+  return toActionResult(ok({ failedUserIds }));
+});
+
+interface RemoveMailboxMemberRequest extends AuthenticatedRequest {
+  mailboxId: string;
+  userId: string;
+}
+
+export const removeMailboxMemberAction = withSession<
+  RemoveMailboxMemberRequest,
+  ActionResultDto<{ removed: true }, ActionError>
+>(async (params) => {
+  const parsed = removeSchema.safeParse(params);
+  if (!parsed.success)
+    return toActionResult(err({ code: CommonErrorCode.BAD_INPUT }));
+  try {
+    await mailboxService.removeMember(
+      parsed.data.mailboxId,
+      parsed.data.userId,
+    );
+  } catch (error) {
+    return toActionResult(err(toCoreApiActionError(error)));
+  }
+  revalidatePath("/mailboxes", "layout");
+  return toActionResult(ok({ removed: true }));
+});
+
+interface ShareMailboxRequest extends AuthenticatedRequest {
+  mailboxId: string;
+  sharedWithEveryone: boolean;
+}
+
+/** Lets every verified organization member read and reply, or only the roster again. */
+export const setMailboxSharedWithEveryoneAction = withSession<
+  ShareMailboxRequest,
+  ActionResultDto<{ saved: true }, ActionError>
+>(async (params) => {
+  const parsed = shareSchema.safeParse(params);
+  if (!parsed.success)
+    return toActionResult(err({ code: CommonErrorCode.BAD_INPUT }));
+  try {
+    await mailboxService.setSharedWithEveryone(
+      parsed.data.mailboxId,
+      parsed.data.sharedWithEveryone,
+    );
+  } catch (error) {
+    return toActionResult(err(toCoreApiActionError(error)));
+  }
+  revalidatePath("/mailboxes", "layout");
+  return toActionResult(ok({ saved: true }));
+});
+
+// Core checks each id: it is one plain path segment there.
+const resendId = z.string().regex(/^[A-Za-z0-9_-]{1,200}$/);
+const emailSchema = z.object({
+  mailboxId: z.uuid(),
+  threadId: resendId,
+  emailId: resendId,
+});
+const replySchema = emailSchema.extend({
+  expectedRecipients: z.array(z.string()).min(1).max(10),
+  text: z.string().trim().min(1).max(50_000),
+  draftId: z.uuid(),
+  unresolvedReplyId: z.uuid().optional(),
+});
+const conflictDetails = z.object({
+  recipients: z.array(z.string()).optional(),
+  unresolvedReplyId: z.string().optional(),
+});
+
+const threadReadSchema = emailSchema
+  .omit({ emailId: true })
+  .extend({ through: z.iso.datetime() });
+
+/** Marks the thread read for this person, up to the mail they were shown. */
+export const markMailboxThreadReadAction = withSession<
+  AuthenticatedRequest & z.infer<typeof threadReadSchema>,
+  ActionResultDto<{ read: true }, ActionError>
+>(async (params) => {
+  const parsed = threadReadSchema.safeParse(params);
+  if (!parsed.success)
+    return toActionResult(err({ code: CommonErrorCode.BAD_INPUT }));
+  const { mailboxId, threadId, through } = parsed.data;
+  try {
+    await mailboxService.markThreadRead(mailboxId, threadId, through);
+  } catch (error) {
+    return toActionResult(err(toCoreApiActionError(error)));
+  }
+  revalidatePath("/mailboxes", "layout");
+  return toActionResult(ok({ read: true }));
+});
+
+type MailboxEmailRequest = AuthenticatedRequest & z.infer<typeof emailSchema>;
+
+/** The email's untrusted HTML; the caller cleans and sandboxes it. */
+export const getMailboxEmailHtmlAction = withSession<
+  MailboxEmailRequest,
+  ActionResultDto<MailboxEmailHtml, ActionError>
+>(async (params) => {
+  const parsed = emailSchema.safeParse(params);
+  if (!parsed.success)
+    return toActionResult(err({ code: CommonErrorCode.BAD_INPUT }));
+  const { mailboxId, threadId, emailId } = parsed.data;
+  try {
+    return toActionResult(
+      ok(await mailboxService.emailHtml(mailboxId, threadId, emailId)),
+    );
+  } catch (error) {
+    return toActionResult(err(toCoreApiActionError(error)));
+  }
+});
+
+/** Who a reply to this email reaches; no recipients when it takes no reply. */
+export const getMailboxReplyTargetAction = withSession<
+  MailboxEmailRequest,
+  ActionResultDto<MailboxReplyTarget, ActionError>
+>(async (params) => {
+  const parsed = emailSchema.safeParse(params);
+  if (!parsed.success)
+    return toActionResult(err({ code: CommonErrorCode.BAD_INPUT }));
+  const { mailboxId, threadId, emailId } = parsed.data;
+  try {
+    return toActionResult(
+      ok(await mailboxService.replyTarget(mailboxId, threadId, emailId)),
+    );
+  } catch (error) {
+    return toActionResult(err(toCoreApiActionError(error)));
+  }
+});
+
+type SendMailboxReplyRequest = AuthenticatedRequest &
+  z.infer<typeof replySchema>;
+
+/** Sends one reply. A conflict names the new recipients or the unconfirmed earlier reply. */
+export const sendMailboxReplyAction = withSession<
+  SendMailboxReplyRequest,
+  ActionResultDto<{ sent: true }, ActionError & z.infer<typeof conflictDetails>>
+>(async (params) => {
+  const parsed = replySchema.safeParse(params);
+  if (!parsed.success)
+    return toActionResult(
+      err({ code: CommonErrorCode.BAD_INPUT, status: 422 }),
+    );
+  const { mailboxId, threadId, emailId, ...reply } = parsed.data;
+  try {
+    await mailboxService.reply(mailboxId, threadId, {
+      ...reply,
+      inReplyToEmailId: emailId,
+    });
+  } catch (error) {
+    const isCoreError = error instanceof CoreApiRequestError;
+    const status = isCoreError ? error.status : undefined;
+    // The thread shows what is known of a reply that may be out.
+    if (status === undefined || status === 409 || status >= 500)
+      revalidatePath("/mailboxes", "layout");
+    const details = conflictDetails.safeParse(
+      isCoreError ? error.details : null,
+    );
+    return toActionResult(
+      err({
+        ...toCoreApiActionError(error),
+        ...(status && { status }),
+        ...(details.success && details.data),
+      }),
+    );
+  }
+  revalidatePath("/mailboxes", "layout");
+  return toActionResult(ok({ sent: true }));
+});

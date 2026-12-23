@@ -27,7 +27,7 @@ describe("cmo-v37", () => {
 
   it("keeps cmo-v37 immutable with single-pass buyer-decision writing and strong model", () => {
     expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v42");
-    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v42");
+    expect(CMO_SOKO_BOT_VERSION_ID).toBe("cmo-v45");
     expect(CMO_SOKO_BOT_VERSION_IDS).toContain("cmo-v37");
     expect(cmoV37.id).toBe("cmo-v37");
     expect(cmoV37.profile).toBe("cmo");

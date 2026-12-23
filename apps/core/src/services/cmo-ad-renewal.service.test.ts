@@ -51,15 +51,17 @@ vi.mock("./cmo-catalog.service", async (actual) => ({
   getCmoCatalog: async () => {
     const base = {
       productId: "base",
+      refillUnitCents: 1,
       priceAmount: 20000,
       currency: "usd",
       tier: "starter",
       interval: "month",
     };
     return {
-      plans: [base],
+      plans: [base, { ...base, productId: "base-scale", tier: "scale" }],
       adPlans: [
         { ...base, productId: "combined" },
+        { ...base, productId: "dollar", refillUnitCents: 100, tier: "scale" },
         { ...base, productId: "other-combined", tier: "growth" },
       ],
     };
@@ -131,7 +133,7 @@ beforeEach(() => {
         : { units, applies_at: live.current_period_end },
   }));
 });
-it.each([0, 100, 3700, 37500, 250000])(
+it.each([0, 500, 3700, 37500, 250000])(
   "schedules %i with the current charge untouched",
   async (amount) => {
     expect(await scheduleAdRenewal("project", amount)).toMatchObject({
@@ -155,7 +157,7 @@ it("can undo a scheduled decrease and ignores duplicate requests", async () => {
   expect(m.units).toHaveBeenCalledExactlyOnceWith("sub", 1);
 });
 it("refuses other tier changes and invalid budgets", async () => {
-  for (const amount of [-100, 1, 123, 250100])
+  for (const amount of [-100, 1, 100, 123, 400, 499, 501, 250100])
     await expect(scheduleAdRenewal("project", amount)).rejects.toThrow();
   m.subscription.mockResolvedValue({ ...row, pendingPolarProductId: "growth" });
   expect(await adRenewal("project")).toBeUndefined();
@@ -219,6 +221,109 @@ it.each([
     expect(m.save).not.toHaveBeenCalled();
   },
 );
+const dollar = {
+  ...live,
+  product_id: "dollar",
+  product: {
+    metadata: {
+      kind: "ad-plan",
+      tier: "scale",
+      credits: 1000,
+      basePriceCents: 20000,
+    },
+  },
+  units: 101,
+  prices: [
+    {
+      ...live.prices[0],
+      tiers: {
+        type: "graduated",
+        tiers: [
+          { bound: 1, unit_amount: 20000 },
+          { bound: 2501, unit_amount: 100 },
+        ],
+      },
+    },
+  ],
+};
+
+it.each([
+  [37500, 27475, 102], // $100.25 spent, $101 collected, $375.75 left
+  [37500, 37575, 1],
+  [37500, 27575, 101], // the previous $0.75 also reduces this refill
+  [37500, 27500, 101],
+  [500, 499, 2],
+  [500, 0, 6],
+  [250000, 1, 2501],
+  [0, 0, 1],
+])(
+  "rounds only the shortfall for a %i cent target and %i balance to %i Polar units",
+  async (target, balanceCents, expectedUnits) => {
+    m.subscription.mockResolvedValue({ ...row, polarProductId: "dollar" });
+    m.account.mockResolvedValue({ ...account, nextTargetCents: target });
+    m.live.mockResolvedValue({ ...dollar, pending_update: { units: 22 } });
+    m.balance.mockResolvedValue({ funding: { balanceCents } });
+    m.units.mockImplementation(async (_, units) => ({
+      ...dollar,
+      pending_update: units === dollar.units ? null : { units },
+    }));
+    expect(await reconcileAdRefill("project", nearRenewal)).toBe(true);
+    expect(m.units).toHaveBeenCalledExactlyOnceWith("sub", expectedUnits);
+    expect(m.save).not.toHaveBeenCalled();
+  },
+);
+
+it("adds a $5 budget to an ordinary plan at renewal and counts the existing $4.99", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(nearRenewal);
+  m.subscription.mockResolvedValue({ ...row, polarProductId: "base-scale" });
+  m.live.mockResolvedValue({
+    ...live,
+    product_id: "base-scale",
+    amount: 20000,
+    units: null,
+    product: { metadata: { kind: "plan", tier: "scale", credits: 1000 } },
+  });
+  m.account.mockResolvedValue({ ...account, refillSubscriptionId: null });
+  const converted = { ...dollar, amount: 20000, units: 1 };
+  m.convert.mockResolvedValue(converted);
+  m.save.mockImplementation(({ data }) => ({ ...account, ...data }));
+  m.balance.mockResolvedValue({ funding: { balanceCents: 499 } });
+  m.units.mockResolvedValue({ ...converted, pending_update: { units: 2 } });
+  expect(await scheduleAdRenewal("project", 500)).toMatchObject({
+    currentCents: 0,
+    nextCents: 500,
+    roundsUpToDollar: true,
+  });
+  expect(m.convert).toHaveBeenCalledExactlyOnceWith("sub", "dollar");
+  expect(m.units).toHaveBeenCalledExactlyOnceWith("sub", 2);
+  expect(m.save.mock.calls[0]?.[0].data.nextTargetCents).toBe(500);
+});
+
+it("hides untracked dollar invoices instead of promising a plan-only payment", async () => {
+  m.subscription.mockResolvedValue({ ...row, polarProductId: "dollar" });
+  m.account.mockResolvedValue({ ...account, refillSubscriptionId: null });
+  m.live.mockResolvedValue(dollar);
+  expect(await adRenewal("project")).toBeUndefined();
+  m.live.mockResolvedValue({
+    ...dollar,
+    units: 1,
+    amount: 20000,
+    pending_update: { units: 376 },
+  });
+  expect(await adRenewal("project")).toBeUndefined();
+});
+
+it("never sends cent quantities to a pending dollar tier", async () => {
+  m.subscription.mockResolvedValue({ ...row, pendingPolarProductId: "dollar" });
+  m.live.mockResolvedValue({
+    ...live,
+    pending_update: { product_id: "dollar", units: 1 },
+  });
+  expect(await reconcileAdRefill("project", nearRenewal)).toBe(false);
+  expect(m.units).not.toHaveBeenCalled();
+});
+
 it("defaults to plan only before the final hour without needing Zernio", async () => {
   await reconcileAdRefill("project", new Date(live.current_period_start));
   expect(m.units).toHaveBeenCalledExactlyOnceWith("sub", 1);

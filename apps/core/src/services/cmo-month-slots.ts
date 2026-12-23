@@ -16,6 +16,13 @@ import {
   isCmoShortVideoFormat,
   isCmoTalkingFormat,
 } from "@sokosumi/utils";
+import {
+  type CmoSpacedPiece,
+  cmoDayGrid,
+  cmoSpacedPick,
+  formatClock as formatClockMinutes,
+  clockMinutes as parseClockMinutes,
+} from "@/services/cmo-post-spacing";
 
 /**
  * The month Core writes for a cmo-v22 strategy, before any words: every
@@ -1059,22 +1066,6 @@ const ORGANIC_MINUTE_OFFSETS = [
   3, 4, 6, 7, 8, 9, 11, 12, 13, 14, 16, 17, 18, 19, 21, 22, 23, 24,
 ] as const;
 
-function parseClockMinutes(time: string): number | null {
-  const match = /^(\d{2}):(\d{2})$/.exec(time.trim());
-  if (!match) return null;
-  const hh = Number(match[1]);
-  const mm = Number(match[2]);
-  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
-  return hh * 60 + mm;
-}
-
-function formatClockMinutes(totalMinutes: number): string {
-  const clamped = Math.max(0, Math.min(23 * 60 + 59, totalMinutes));
-  const hh = String(Math.floor(clamped / 60)).padStart(2, "0");
-  const mm = String(clamped % 60).padStart(2, "0");
-  return `${hh}:${mm}`;
-}
-
 /**
  * Applies deterministic organic minute jitter to a base grid time (avoiding
  * robotic :00 / :30 endings on newly assigned slots while staying within the
@@ -1220,17 +1211,6 @@ function cappedWeekDays(
   });
 }
 
-/** Fallback 20-minute publish grid when quiet-day compression exceeds a network's preferred TIMES table. */
-const EXTRA_PUBLISH_TIMES: readonly string[] = Array.from(
-  { length: 48 },
-  (_, index) => {
-    const minutes = 6 * 60 + index * 20;
-    const hh = String(Math.floor(minutes / 60)).padStart(2, "0");
-    const mm = String(minutes % 60).padStart(2, "0");
-    return `${hh}:${mm}`;
-  },
-);
-
 /** Issues over a four-week month for a planned newsletter channel (clamped 1..4). */
 function newsletterIssuesPerMonth(cadence: string | undefined): number {
   const text = (cadence ?? "").trim().toLowerCase();
@@ -1299,22 +1279,19 @@ export function cmoMonthPositions(input: {
     }).length;
   const positions: UntimedPosition[] = [];
   const usedTimes = new Set<string>();
-  const usedMinutesByChannelDay = new Map<string, number[]>();
+  const piecesByDay = new Map<string, CmoSpacedPiece[]>();
   function reserve(
     channels: readonly string[],
     date: string,
     time: string,
   ): string {
-    const minutes = parseClockMinutes(time);
-    for (const channel of channels) {
-      usedTimes.add(`${channel}:${date}:${time}`);
-      if (minutes !== null) {
-        const key = `${channel}:${date}`;
-        const list = usedMinutesByChannelDay.get(key) ?? [];
-        list.push(minutes);
-        usedMinutesByChannelDay.set(key, list);
-      }
-    }
+    for (const channel of channels) usedTimes.add(`${channel}:${date}:${time}`);
+    const at = parseClockMinutes(time);
+    if (at !== null)
+      piecesByDay.set(date, [
+        ...(piecesByDay.get(date) ?? []),
+        { networks: channels, at },
+      ]);
     return time;
   }
   for (const entry of live) {
@@ -1324,6 +1301,9 @@ export function cmoMonthPositions(input: {
     );
     reserve(channels, entry.date, entry.time ?? "09:00");
   }
+  // A network's good hours first, then the nearest quarter hour of the day,
+  // each with its organic minute: the first that keeps the spacing rule, or
+  // the one that comes closest when the day is full.
   const pickUniqueTime = (
     channels: readonly string[],
     date: string,
@@ -1332,35 +1312,26 @@ export function cmoMonthPositions(input: {
     const leadChannel = channels[0] ?? "social";
     const isExactFree = (time: string) =>
       channels.every((channel) => !usedTimes.has(`${channel}:${date}:${time}`));
-    const isWindowFree = (baseTime: string, candidateTime: string) => {
-      if (!isExactFree(candidateTime)) return false;
-      const baseMin = parseClockMinutes(baseTime);
-      const candMin = parseClockMinutes(candidateTime);
-      if (baseMin === null || candMin === null) return true;
-      return channels.every((channel) => {
-        const existing = usedMinutesByChannelDay.get(`${channel}:${date}`);
-        if (!existing) return true;
-        return existing.every(
-          (taken) =>
-            Math.abs(taken - baseMin) >= 25 && Math.abs(taken - candMin) >= 25,
-        );
-      });
-    };
-    for (const baseTime of preferred) {
-      const candidate = jitterPublishTime(leadChannel, date, baseTime);
-      if (isWindowFree(baseTime, candidate)) {
-        return reserve(channels, date, candidate);
-      }
-    }
-    for (const baseTime of EXTRA_PUBLISH_TIMES) {
-      const candidate = jitterPublishTime(leadChannel, date, baseTime);
-      if (isExactFree(candidate)) return reserve(channels, date, candidate);
-    }
-    for (let minute = 0; minute < 24 * 60; minute++) {
-      if (minute % 30 === 0) continue;
-      const time = formatClockMinutes(minute);
-      if (isExactFree(time)) return reserve(channels, date, time);
-    }
+    const bases = preferred.flatMap((time) => {
+      const minutes = parseClockMinutes(time);
+      return minutes === null ? [] : [minutes];
+    });
+    const candidates = [
+      ...new Set(
+        [...bases, ...cmoDayGrid(bases)].map((base) =>
+          jitterPublishTime(leadChannel, date, formatClockMinutes(base)),
+        ),
+      ),
+    ].filter(isExactFree);
+    const pick = cmoSpacedPick(
+      channels,
+      candidates.flatMap((time) => {
+        const minutes = parseClockMinutes(time);
+        return minutes === null ? [] : [minutes];
+      }),
+      piecesByDay.get(date) ?? [],
+    );
+    if (pick) return reserve(channels, date, formatClockMinutes(pick.at));
     for (let minute = 0; minute < 24 * 60; minute++) {
       const time = formatClockMinutes(minute);
       if (isExactFree(time)) return reserve(channels, date, time);
@@ -1497,12 +1468,13 @@ export function cmoMonthPositions(input: {
       });
     }
   }
-  return withTalkingVideos(positions, {
+  const untimed = withTalkingVideos(positions, {
     channels: input.channels,
     level,
     start,
     existing: live,
-  }).map(({ preferred, ...position }) => ({
+  });
+  return untimed.map(({ preferred, ...position }) => ({
     ...position,
     time: pickUniqueTime(cmoSlotNetworks(position), position.date, preferred),
   }));

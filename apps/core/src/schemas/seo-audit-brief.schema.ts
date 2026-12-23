@@ -20,7 +20,18 @@ export const seoBriefPageRole = z.enum([
 
 export const seoBriefSuggestionQuery = z.strictObject({ pageId: seoIdSchema });
 export const seoBriefSuggestionSchema = z
-  .strictObject({ action: seoBriefAction.nullable() })
+  .strictObject({
+    action: seoBriefAction.nullable(),
+    role: seoBriefPageRole.optional(),
+    objective: seoBriefObjective.optional(),
+    audience: z.string().max(120).optional(),
+    sitemapUrl: z.url().max(2048).optional(),
+    primaryLocale: z.string().optional(),
+    locales: z
+      .array(z.string().regex(/^[a-z]{2}(-[A-Z]{2})?$/))
+      .max(12)
+      .optional(),
+  })
   .openapi("SeoBriefSuggestion");
 
 const text = (max: number) => z.string().trim().min(1).max(max).nullable();

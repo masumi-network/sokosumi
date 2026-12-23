@@ -75,6 +75,37 @@ describe("claude-creative-review", () => {
     expect(out.costUsd).toBe(0.0055);
   });
 
+  it("judges a still as its owner would, against the brand's own material and verified facts", async () => {
+    generateTextMock.mockResolvedValueOnce({
+      output: {
+        pass: true,
+        craftScore: 8,
+        summary: "I would post it.",
+        findings: [],
+      },
+    });
+    await reviewStillOrCarouselWithClaude({
+      previewPngs: [{ label: "Render", png: Buffer.from("render") }],
+      caption: "Test",
+      headline: "Up to 16 layers",
+      brief: "Test brief",
+      brandName: "Acme",
+      verifiedFacts: ["Boards up to 16 layers"],
+      brandMaterial: Buffer.from("sheet"),
+    });
+    const content = generateTextMock.mock.calls.at(-1)?.[0].messages[0].content;
+    const rubric = content[0].text as string;
+    expect(rubric).toContain("Decide whether you would post it today");
+    expect(rubric).toContain("ai_tell (p0)");
+    expect(rubric).toContain("false_picture (p0)");
+    expect(rubric).toContain("- Boards up to 16 layers");
+    expect(rubric).toContain("A rich generated scene is fine");
+    expect(rubric).not.toMatch(/golden hour, twilight/);
+    expect(content[1].text).toContain("Your own material");
+    expect(content[2].data).toEqual(Buffer.from("sheet"));
+    expect(content[4].data).toEqual(Buffer.from("render"));
+  });
+
   it("passes a high-craft Reel when Claude approves with score >= 8", async () => {
     generateTextMock.mockResolvedValueOnce({
       output: {

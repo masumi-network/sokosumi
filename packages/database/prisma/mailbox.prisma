@@ -1,0 +1,117 @@
+// Shared team Mailboxes on cmo.xyz (ADR 0098, docs/features/mailboxes).
+// Resend keeps the mail; these rows keep the inbox mapping, the roster and
+// one slim row per email. Core stores no subject, body, outside address or
+// file.
+
+/// One address, kept as a tombstone after closing so it is never reused. A
+/// disconnect (`mailbox-disconnect.service.ts`) also ends CLOSED, but frees the
+/// address and inbox: the row keeps them only as text, as a record.
+/// `state` is PROVISIONING, ACTIVE, CLOSING or CLOSED (SQL CHECK
+/// `mailbox_state_check`). Live means ACTIVE with a Workspace.
+model Mailbox {
+  id                   String    @id @default(uuid(7)) @db.Uuid
+  /// The Organization workspace. Null once it is deleted, which counts as closed.
+  workspaceId          String?   @db.Uuid
+  /// Lower-case full address.
+  address              String    @unique
+  /// The inbox's `from_name`.
+  displayName          String
+  /// Null only while provisioning.
+  resendInboxId        String?   @unique
+  state                String
+  createdByUserId      String?
+  /// Set only by an operator registration (`mailbox-register.service.ts`): why
+  /// the inbox was registered, and any authorization of its earlier mail. A
+  /// disconnect adds a line: the inbox, the admin and the reason.
+  registrationReason   String?
+  /// Every verified member of the Organization reads and replies, with or
+  /// without a roster row. Managers switch it; membership is checked live.
+  sharedWithEveryone   Boolean   @default(false)
+  /// When the current sharing was switched on. The trigger
+  /// `mailbox_shared_with_everyone_at` sets it; never write it.
+  sharedWithEveryoneAt DateTime?
+  /// Mail before this is unread for nobody: when unread state shipped, or the
+  /// Mailbox's creation if later. UTC by the database: older code leaves it out.
+  unreadSince          DateTime  @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC'::text)"))
+  createdAt            DateTime  @default(now())
+  closedAt             DateTime?
+
+  workspace Workspace?      @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  createdBy User?           @relation("MailboxCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  members   MailboxMember[]
+  emails    MailboxEmail[]
+  reads     MailboxThreadReadState[]
+
+  @@index([workspaceId, state])
+  @@index([createdByUserId])
+  @@map("mailbox")
+}
+
+/// The roster: who reads a Mailbox, shaped like `ChatRoomUserMember`.
+/// `access` is `read` or `reply` (SQL CHECK `mailbox_member_access_check`).
+/// The `member`-delete trigger `mailbox_member_leave_on_organization_member_delete`
+/// removes a person's rows for their Organization's Mailboxes.
+model MailboxMember {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  mailboxId     String   @db.Uuid
+  userId        String
+  access        String
+  addedByUserId String?
+  createdAt     DateTime @default(now())
+
+  mailbox Mailbox @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  user    User    @relation("MailboxMemberUser", fields: [userId], references: [id], onDelete: Cascade)
+  addedBy User?   @relation("MailboxMemberAddedBy", fields: [addedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([mailboxId, userId])
+  @@index([userId])
+  @@index([addedByUserId])
+  @@map("mailbox_member")
+}
+
+/// One email Core checked or sent. `direction` is `inbound` or `outbound`,
+/// `senderCheck` is `verified`, `unverified`, `mismatch` or `unchecked`
+/// (SQL CHECKs). A thread id is shared by every inbox a message reached, so
+/// no query uses `resendThreadId` without `mailboxId`.
+model MailboxEmail {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  mailboxId      String   @db.Uuid
+  resendEmailId  String
+  resendThreadId String
+  direction      String
+  senderCheck    String
+  /// The loop-guard reason, or null.
+  guard          String?
+  sentByUserId   String?
+  receivedAt     DateTime
+
+  mailbox Mailbox @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  sentBy  User?   @relation("MailboxEmailSentBy", fields: [sentByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([mailboxId, resendEmailId])
+  @@index([mailboxId, resendThreadId])
+  @@index([mailboxId, resendThreadId, receivedAt], map: "mailbox_email_unread_idx", where: { direction: "inbound", guard: null })
+  @@index([sentByUserId])
+  @@map("mailbox_email")
+}
+
+/// How far one person has read one thread, shaped like
+/// `ChatRoomThreadReadState`. Not a column of the roster: everyone reads a
+/// shared Mailbox without a roster row.
+model MailboxThreadReadState {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  userId         String
+  mailboxId      String   @db.Uuid
+  resendThreadId String
+  /// The `receivedAt` of the newest recorded email the person was shown.
+  lastReadAt     DateTime
+
+  user    User    @relation("MailboxThreadReader", fields: [userId], references: [id], onDelete: Cascade)
+  mailbox Mailbox @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, mailboxId, resendThreadId])
+  /// With `lastReadAt`, counting unread threads never visits the table.
+  @@index([userId, mailboxId, resendThreadId, lastReadAt], map: "mailbox_thread_read_state_unread_idx")
+  @@index([mailboxId])
+  @@map("mailbox_thread_read_state")
+}

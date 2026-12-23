@@ -3,7 +3,7 @@ import { notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
-import { requireAdminAuthContext } from "@/middleware/auth";
+import { auditSeoRead, seoAdmin } from "@/services/admin-seo-report";
 import { readAdminSeoStep } from "@/services/admin-seo-step";
 
 export default function mount(app: OpenAPIHonoWithAuth) {
@@ -14,7 +14,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       operationId: "getAdminSeoAuditStep",
       tags: ["Admin"],
       description:
-        "Download one recorded step. Requires admin and current report access.",
+        "Download one recorded step. Requires an interactive platform admin session.",
       request: {
         params: z.object({
           id: z.uuid().openapi({ param: { name: "id", in: "path" } }),
@@ -37,11 +37,12 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       },
     }),
     async (c) => {
-      const user = requireAdminAuthContext(c.var.authContext);
+      const user = seoAdmin(c.var.authContext);
       const { id, index } = c.req.valid("param");
       c.header("Cache-Control", "private, no-store");
-      const result = await readAdminSeoStep(id, index, user.userId);
+      const result = await readAdminSeoStep(id, index);
       if (!result) throw notFound("Snapshot unavailable");
+      auditSeoRead(user.userId, id, "step", index);
       // Verify the exact span before emitting any bytes. Stream the usual success
       // envelope so the serverless response buffer cannot truncate large steps.
       const response = ok(c, result);

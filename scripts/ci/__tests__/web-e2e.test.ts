@@ -115,7 +115,10 @@ test("rejects regressions in runner imports and setup waits", () => {
 
 test("nightly generates the Prisma client before baseline imports on a clean install", () => {
   const workflow = readFileSync(
-    join(import.meta.dirname, "../../../.github/workflows/web-e2e.yml"),
+    join(
+      import.meta.dirname,
+      "../../../.github/workflows/web-e2e-journeys.yml",
+    ),
     "utf8",
   );
   const generate = workflow.indexOf(

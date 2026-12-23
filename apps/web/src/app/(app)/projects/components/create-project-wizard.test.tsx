@@ -96,6 +96,24 @@ describe("CreateProjectWizard", () => {
     vi.clearAllMocks();
   });
 
+  it("keeps an explicit edit or clearing when a website suggestion refreshes", async () => {
+    const user = userEvent.setup();
+    const wizard = (url: string) => (
+      <CreateProjectWizard open onOpenChange={vi.fn()} suggestedWebsite={url} />
+    );
+    const view = render(wizard("https://example.org"));
+    const field = screen.getByLabelText(
+      "App.Projects.Wizard.name.websiteLabel",
+    );
+    expect(field).toHaveValue("https://example.org");
+    await user.clear(field);
+    view.rerender(wizard("https://example.net"));
+    expect(field).toHaveValue("");
+    await user.type(field, "another.example.org");
+    view.rerender(wizard("https://example.org"));
+    expect(field).toHaveValue("another.example.org");
+  });
+
   it("requires a name before continuing and creates with briefing", async () => {
     const user = userEvent.setup();
     const onSuccess = vi.fn();

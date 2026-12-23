@@ -1,8 +1,37 @@
+import { searchQueryIntent } from "@sokosumi/utils";
 import type { SeoKeywordGroup } from "./seo-keyword-rows-model";
 
 export const MEDIUM_DIFFICULTY_FROM = 30;
 
+/** Keep the same brief in the Ideas table, map and content actions. */
+export function keywordPromptKeys(
+  keyword: string,
+  guidance?: SeoKeywordGroup["guidance"],
+) {
+  const intent = searchQueryIntent(keyword);
+  if (guidance === "observe" || intent === "navigate")
+    return {
+      brief: null,
+      question: "keywords.guidance.observeQuestion",
+    } as const;
+  if (guidance === "experiment")
+    return {
+      brief: "keywords.guidance.testBrief",
+      question: "keywords.guidance.testQuestion",
+    } as const;
+  if (intent !== "general")
+    return {
+      brief: "keywords.guidance.comparisonBrief",
+      question: "keywords.guidance.comparisonQuestion",
+    } as const;
+  return {
+    brief: "keywords.map.brief",
+    question: "keywords.map.question",
+  } as const;
+}
+
 interface KeywordSignals {
+  guidance?: SeoKeywordGroup["guidance"];
   conversion?: "high" | "medium" | "low" | null;
   difficulty: number | null;
   rows?: SeoKeywordGroup["rows"];
@@ -25,6 +54,7 @@ export function seoIdeaRecommendation(group: Pick<SeoKeywordGroup, "rows">) {
 }
 
 export function recommendation(row: KeywordSignals) {
+  if (row.guidance) return null;
   const decided = row.rows && seoIdeaRecommendation({ rows: row.rows });
   if (decided) return decided.recommended ? "both" : null;
   // Legacy: reports from before seo-bot recommendation (masumi-network/seo-bot#677). Remove when no shown report predates it.

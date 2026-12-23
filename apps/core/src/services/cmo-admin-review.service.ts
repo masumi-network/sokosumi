@@ -1,7 +1,8 @@
-import type { SocialPostStatus } from "@sokosumi/database";
+import { Prisma, type SocialPostStatus } from "@sokosumi/database";
 import {
   type MarketingStrategyPlan,
   type SocialPostHumanReview,
+  socialPostHumanReviewSchema,
 } from "@sokosumi/soko-bot";
 import {
   SOCIAL_POST_FIRST_COMMENT_MAX,
@@ -16,6 +17,8 @@ import {
 
 import {
   cmoPostMediaProblem,
+  heldForHumanReview,
+  heldReviewFindings,
   postWritten,
   requireCompleteCmoPostMedia,
 } from "@/helpers/cmo-post-plan";
@@ -27,9 +30,11 @@ import { emitCoreWarning } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import {
   cmoBusinessNameFromUrl,
+  findCusoForBot,
   LIVE_CUSO_WHERE,
   startCmoProduction,
 } from "@/services/cmo-cuso.service";
+import { scheduleApprovedCmoPost } from "@/services/cmo-media-maker.service";
 import {
   parseMarketingPlan,
   parseSocialPostPlanning,
@@ -41,7 +46,18 @@ const REVIEWABLE_STATUSES: readonly SocialPostStatus[] = [
   "DRAFT",
 ];
 
-const MAX_QUEUE_SCAN = 2000;
+/** Posts Cuso finished and dated: they go out unless Alexa stops them, so they lead the queue. */
+const READY_STATUSES: readonly SocialPostStatus[] = [
+  "SCHEDULED",
+  "NEEDS_APPROVAL",
+];
+
+const MAX_READY_SCAN = 2000;
+/**
+ * Most future drafts are not made yet (placeholder copy, no media) and only
+ * code can tell, so the queue reads this many drafts after the ready posts.
+ */
+const MAX_DRAFT_SCAN = 500;
 const REVIEWER_NAME = "Alexa";
 
 function asPlanningRecord(raw: unknown): Record<string, unknown> {
@@ -55,6 +71,47 @@ function asPlanningRecord(raw: unknown): Record<string, unknown> {
 function wasEditedByReviewer(review: unknown): boolean {
   const record = asPlanningRecord(review);
   return record.status === "approved" && record.edited === true;
+}
+
+type StatusBeforeRemake = NonNullable<SocialPostHumanReview["previousStatus"]>;
+
+function previousStatusOf(planning: unknown): StatusBeforeRemake | undefined {
+  return socialPostHumanReviewSchema.safeParse(
+    asPlanningRecord(planning).humanReview,
+  ).data?.previousStatus;
+}
+
+/** A second remake of a held draft keeps the status from before the first. */
+function statusBeforeRemake(post: {
+  status: SocialPostStatus;
+  planning: unknown;
+}): StatusBeforeRemake {
+  const earlier = previousStatusOf(post.planning);
+  if (post.status === "DRAFT" && earlier) return earlier;
+  return post.status as StatusBeforeRemake;
+}
+
+/**
+ * Her approval puts a held draft back where it stood before the remake: the
+ * owner's confirmation again, or its slot on the schedule. A draft from
+ * before stays a draft. Without a known status the owner confirms it: her
+ * approval never schedules what he had not cleared.
+ */
+function restoreOnApproval(post: {
+  status: SocialPostStatus;
+  planning: unknown;
+  marketingStrategyId: string | null;
+}): { status?: "NEEDS_APPROVAL"; reschedule: boolean } {
+  if (
+    post.status !== "DRAFT" ||
+    !post.marketingStrategyId ||
+    !heldForHumanReview(post.planning)
+  )
+    return { reschedule: false };
+  const before = previousStatusOf(post.planning);
+  if (before === "SCHEDULED") return { reschedule: true };
+  if (before === "DRAFT") return { reschedule: false };
+  return { status: "NEEDS_APPROVAL", reschedule: false };
 }
 
 function isSocialPostProvider(value: string): value is SocialPostProvider {
@@ -104,11 +161,18 @@ export interface ListAdminCmoReviewQueueInput {
 
 interface QueueOrderKey {
   id: string;
+  status: SocialPostStatus;
   scheduledAt: Date | null;
   createdAt: Date;
 }
 
+function queueTier(status: SocialPostStatus): number {
+  return READY_STATUSES.includes(status) ? 0 : 1;
+}
+
 function compareQueueOrder(a: QueueOrderKey, b: QueueOrderKey): number {
+  const tierDiff = queueTier(a.status) - queueTier(b.status);
+  if (tierDiff !== 0) return tierDiff;
   if (a.scheduledAt && b.scheduledAt) {
     const diff = a.scheduledAt.getTime() - b.scheduledAt.getTime();
     if (diff !== 0) return diff;
@@ -133,7 +197,7 @@ async function resolveQueueStartIndex(
     rowKeys.find((row) => row.id === cursor) ??
     (await prisma.socialPost.findUnique({
       where: { id: cursor },
-      select: { id: true, scheduledAt: true, createdAt: true },
+      select: { id: true, status: true, scheduledAt: true, createdAt: true },
     }));
   if (!cursorKey) return pendingKeys.length;
 
@@ -141,6 +205,23 @@ async function resolveQueueStartIndex(
     (item) => compareQueueOrder(item, cursorKey) > 0,
   );
   return nextIndex >= 0 ? nextIndex : pendingKeys.length;
+}
+
+/**
+ * The length and limit Core enforces on a rewrite, so a reviewer reads the
+ * same count instead of counting raw characters (X counts each link as 23).
+ */
+function textCount(
+  provider: string,
+  text: string,
+  subscriptionType?: string | null,
+): { textLength: number; textLimit: number | null } {
+  if (!isSocialPostProvider(provider))
+    return { textLength: text.length, textLimit: null };
+  return {
+    textLength: socialPostTextLength(provider, text),
+    textLimit: socialPostTextLimit(provider, subscriptionType),
+  };
 }
 
 function assertTextFieldWithinProviderLimit(input: {
@@ -169,20 +250,46 @@ function assertTextFieldWithinProviderLimit(input: {
       `${label} does not support ${input.fieldLabel.toLowerCase()}s`,
     );
   }
-  if (socialPostTextLength(input.provider, input.value) > limit) {
+  const length = socialPostTextLength(input.provider, input.value);
+  if (length > limit) {
     throw badRequest(
-      `${input.fieldLabel} must be at most ${limit.toLocaleString("en-US")} characters for ${label}`,
+      `${input.fieldLabel} must be at most ${limit.toLocaleString("en-US")} characters for ${label}; it is ${length.toLocaleString("en-US")}${input.provider === "x" ? " as X counts them (each link counts 23, most emoji and CJK characters 2)" : ""}`,
     );
   }
 }
 
-export async function listAdminCmoReviewQueue(
-  input: ListAdminCmoReviewQueueInput,
+function findQueueRows(
+  statuses: readonly SocialPostStatus[],
+  take: number,
+  now: Date,
 ) {
-  const rows = await prisma.socialPost.findMany({
+  return prisma.socialPost.findMany({
     where: {
-      status: { in: [...REVIEWABLE_STATUSES] },
+      status: { in: [...statuses] },
       text: { not: "" },
+      OR: [{ scheduledAt: null }, { scheduledAt: { gte: now } }],
+      // `NOT` alone drops posts without a review: a missing path compares as NULL.
+      AND: [
+        {
+          OR: [
+            { planning: { equals: Prisma.AnyNull } },
+            {
+              planning: {
+                path: ["humanReview", "status"],
+                equals: Prisma.AnyNull,
+              },
+            },
+            {
+              NOT: {
+                planning: {
+                  path: ["humanReview", "status"],
+                  equals: "approved",
+                },
+              },
+            },
+          ],
+        },
+      ],
       project: {
         testCopyOfProjectId: null,
         sokoBots: { some: LIVE_CUSO_WHERE },
@@ -193,7 +300,7 @@ export async function listAdminCmoReviewQueue(
       { createdAt: "asc" },
       { id: "asc" },
     ],
-    take: MAX_QUEUE_SCAN,
+    take,
     select: {
       id: true,
       projectId: true,
@@ -214,8 +321,20 @@ export async function listAdminCmoReviewQueue(
           websiteUrl: true,
         },
       },
+      socialConnection: { select: { subscriptionType: true } },
     },
   });
+}
+
+export async function listAdminCmoReviewQueue(
+  input: ListAdminCmoReviewQueueInput,
+  now: Date = new Date(),
+) {
+  const [readyRows, draftRows] = await Promise.all([
+    findQueueRows(READY_STATUSES, MAX_READY_SCAN, now),
+    findQueueRows(["DRAFT"], MAX_DRAFT_SCAN, now),
+  ]);
+  const rows = [...readyRows, ...draftRows];
 
   const projectCounts = new Map<
     string,
@@ -228,6 +347,7 @@ export async function listAdminCmoReviewQueue(
   for (const row of rows) {
     const orderKey: QueueOrderKey = {
       id: row.id,
+      status: row.status,
       scheduledAt: row.scheduledAt,
       createdAt: row.createdAt ?? row.updatedAt,
     };
@@ -267,11 +387,7 @@ export async function listAdminCmoReviewQueue(
     if (input.projectId && row.projectId !== input.projectId) continue;
     if (input.provider && row.provider !== input.provider) continue;
 
-    pendingKeys.push({
-      id: row.id,
-      scheduledAt: row.scheduledAt,
-      createdAt: row.createdAt ?? row.updatedAt,
-    });
+    pendingKeys.push(orderKey);
     pending.push({
       id: row.id,
       projectId: row.projectId,
@@ -281,9 +397,16 @@ export async function listAdminCmoReviewQueue(
       title: planning?.title ?? row.text.trim().slice(0, 80),
       pillar: planning?.pillar ?? null,
       text: row.text,
+      ...textCount(
+        row.provider,
+        row.text,
+        row.socialConnection?.subscriptionType,
+      ),
       firstComment: row.firstComment ?? null,
       scheduledAt: row.scheduledAt,
       status: row.status,
+      // Studio's reviewers still saw these in the video: the post waits for her.
+      reviewFindings: heldReviewFindings(planning),
       media: mediaRefs.map((ref) => ({
         url: ref.fileUrl,
         mimeType: ref.mimeType,
@@ -318,11 +441,12 @@ export async function approveAdminCmoReviewPost(
   postId: string,
   now: Date = new Date(),
 ) {
-  return prisma.$transaction(async (tx) => {
+  const approved = await prisma.$transaction(async (tx) => {
     const post = await tx.socialPost.findUnique({
       where: { id: postId },
       select: {
         id: true,
+        projectId: true,
         provider: true,
         marketingStrategyId: true,
         media: true,
@@ -355,6 +479,7 @@ export async function approveAdminCmoReviewPost(
       ...planning,
       humanReview,
     };
+    const restore = restoreOnApproval(post);
 
     const updated = await tx.socialPost.updateMany({
       where: {
@@ -364,6 +489,7 @@ export async function approveAdminCmoReviewPost(
       },
       data: {
         planning: jsonInput(nextPlanning),
+        ...(restore.status ? { status: restore.status } : {}),
         revision: { increment: 1 },
       },
     });
@@ -375,9 +501,42 @@ export async function approveAdminCmoReviewPost(
 
     return {
       id: post.id,
+      projectId: post.projectId,
       humanReview,
+      reschedule: restore.reschedule,
     };
   });
+
+  if (approved.reschedule) await rescheduleApproved(approved);
+  return { id: approved.id, humanReview: approved.humanReview };
+}
+
+/** Puts an approved remake back on the schedule now, not at the next sync. */
+async function rescheduleApproved(post: { id: string; projectId: string }) {
+  const bot = await prisma.sokoBot.findFirst({
+    where: { ...LIVE_CUSO_WHERE, projectId: post.projectId },
+    select: { id: true },
+  });
+  const cuso = bot ? await findCusoForBot(bot.id) : null;
+  if (!cuso) return;
+  try {
+    await scheduleApprovedCmoPost(cuso, post.id);
+  } catch (error) {
+    emitCoreWarning(
+      {
+        operation: "cmo_admin_review_approve",
+        postId: post.id,
+        projectId: post.projectId,
+        sokoBot: { id: cuso.sokoBotId },
+      },
+      {
+        message: "An approved post did not go back on the schedule",
+        why: "Scheduling the approved post threw after saving the approval",
+        fix: "The post stays a draft; the next CMO production sync schedules it.",
+      },
+      { failure: messageSafeErrorFields(error) },
+    );
+  }
 }
 
 export interface RewriteAdminCmoReviewPostInput {
@@ -404,11 +563,12 @@ export async function rewriteAdminCmoReviewPost(
     nextFirstComment = trimmedComment.length > 0 ? trimmedComment : null;
   }
 
-  return prisma.$transaction(async (tx) => {
+  const rewritten = await prisma.$transaction(async (tx) => {
     const post = await tx.socialPost.findUnique({
       where: { id: postId },
       select: {
         id: true,
+        projectId: true,
         provider: true,
         text: true,
         firstComment: true,
@@ -494,6 +654,7 @@ export async function rewriteAdminCmoReviewPost(
       humanReview,
     };
 
+    const restore = restoreOnApproval(post);
     const updatedPost = await tx.socialPost.updateMany({
       where: {
         id: post.id,
@@ -506,6 +667,7 @@ export async function rewriteAdminCmoReviewPost(
           ? { firstComment: nextFirstComment }
           : {}),
         planning: jsonInput(nextPlanning),
+        ...(restore.status ? { status: restore.status } : {}),
         revision: { increment: 1 },
       },
     });
@@ -559,11 +721,17 @@ export async function rewriteAdminCmoReviewPost(
         nextFirstComment !== undefined
           ? nextFirstComment
           : (post.firstComment ?? null),
-      status: post.status,
+      status: restore.status ?? post.status,
       revision: post.revision + 1,
       humanReview,
+      projectId: post.projectId,
+      reschedule: restore.reschedule,
     };
   });
+
+  const { projectId, reschedule, ...result } = rewritten;
+  if (reschedule) await rescheduleApproved({ id: result.id, projectId });
+  return result;
 }
 
 export async function regenerateAdminCmoReviewPost(
@@ -596,6 +764,11 @@ export async function regenerateAdminCmoReviewPost(
       );
     }
 
+    const rawPlanning = asPlanningRecord(post.planning);
+    const parsedPlanning = parseSocialPostPlanning(post.planning);
+    // New words keep a held video held: only a new video or her approval
+    // lets it go out.
+    const heldFindings = regenVisual ? null : heldReviewFindings(post.planning);
     const humanReview: SocialPostHumanReview = {
       status: "regenerating",
       reviewerName: REVIEWER_NAME,
@@ -603,10 +776,10 @@ export async function regenerateAdminCmoReviewPost(
       note: trimmedNote ?? null,
       requestedRevision: post.revision + 1,
       requestedTarget: input.target,
+      previousStatus: statusBeforeRemake(post),
+      ...(heldFindings ? { findings: heldFindings } : {}),
     };
 
-    const rawPlanning = asPlanningRecord(post.planning);
-    const parsedPlanning = parseSocialPostPlanning(post.planning);
     const nextRegenVersion = (parsedPlanning?.mediaRegenVersion ?? 0) + 1;
     if (regenVisual && nextRegenVersion > 20) {
       throw conflict("This post has reached its visual remake limit.");

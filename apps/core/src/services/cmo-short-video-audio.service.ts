@@ -36,11 +36,12 @@ import { TALKING_VIDEO_PRICE } from "@sokosumi/utils";
 import { getEnv } from "@/config/env";
 import { driveHead, driveReadUrl } from "@/lib/drive-blob";
 import { emitCoreWarning } from "@/lib/evlog";
-import { runFfmpeg } from "@/lib/ffmpeg";
+import { readFfmpegLog, runFfmpeg } from "@/lib/ffmpeg";
 import type { FileActor } from "@/lib/files/actor";
 import { readStudioBlobToken, studioPut } from "@/lib/image-studio/blob-store";
 import {
   BRAND_MUSIC_BED_COUNT,
+  type BrandMusicMood,
   brandMusicBedV2Path,
   brandMusicLastPath,
   brandMusicMood,
@@ -54,6 +55,12 @@ import {
   submitToQueue,
   uploadReference,
 } from "@/lib/image-studio/fal-client";
+import {
+  fitReferenceMusic,
+  MUSIC_FIT_BUDGET_MS,
+  type MusicReference,
+  referenceMusicPlan,
+} from "@/lib/image-studio/reference-music";
 import {
   buildTalkingVideoInput,
   buildTalkingVideoMusicInput,
@@ -69,7 +76,9 @@ import { readStoredAssetBytes } from "@/services/image-studio-assets.service";
 const MAX_BRAND_VIDEO_BYTES = 25 * 1024 * 1024;
 const MAX_BRAND_VIDEOS_PER_REEL = 2;
 const HEYGEN_POLL_INTERVAL_MS = 3_000;
-const HEYGEN_CLIP_TIMEOUT_MS = 110_000;
+/** How long a render waits for its lip-sync clips: longer while the run has time to spare. */
+export const HEYGEN_WAIT_MIN_MS = 110_000;
+export const HEYGEN_WAIT_MAX_MS = 240_000;
 const LYRIA_MUSIC_COST_USD = TALKING_VIDEO_PRICE.musicUsd;
 const LYRIA_MUSIC_TIMEOUT_MS = 45_000;
 /**
@@ -148,45 +157,66 @@ export async function sliceAudioWindowMp3(
   }
 }
 
+type MissingClipReason =
+  | "aborted"
+  | "empty"
+  | "failed"
+  | "frozen"
+  | "not_found"
+  | "rejected"
+  | "timed_out"
+  | "uncertain"
+  | "unreadable";
+
 async function pollFalVideoQueueJob(
   endpoint: string,
   requestId: string,
-  signal?: AbortSignal,
-  timeoutMs = HEYGEN_CLIP_TIMEOUT_MS,
-): Promise<string | null> {
-  if (signal?.aborted) return null;
+  signal: AbortSignal | undefined,
+  timeoutMs: number,
+): Promise<{ url: string } | { missing: MissingClipReason; detail?: string }> {
+  if (signal?.aborted) return { missing: "aborted" };
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (signal?.aborted) return null;
+    if (signal?.aborted) return { missing: "aborted" };
     try {
       await sleep(HEYGEN_POLL_INTERVAL_MS, undefined, { signal });
     } catch {
-      return null;
+      return { missing: "aborted" };
     }
     const status = await fetchQueueStatus({
       model: endpoint,
       requestId,
     });
-    if (status.kind === "error" || status.kind === "not_found") return null;
+    if (status.kind === "error")
+      return { missing: "unreadable", detail: status.message };
+    if (status.kind === "not_found") return { missing: "not_found" };
     if (status.kind === "completed") {
       const result = await fetchQueueResult({
         model: endpoint,
         requestId,
       });
-      if (result.kind === "error") return null;
+      if (result.kind === "error")
+        return { missing: "failed", detail: result.message };
       if (result.kind === "media") {
-        return result.media[0]?.url ?? null;
+        const url = result.media[0]?.url;
+        return url ? { url } : { missing: "empty" };
       }
       // Transient "pending" or "unreachable" after completion: keep polling until deadline.
     }
   }
-  return null;
+  return { missing: "timed_out" };
 }
 
 export interface HeyGenClip {
   requestId: string | null;
+  /** The job failed once, or its clip was refused, and it was ordered again. */
+  reordered?: true;
+  /** The reviewer named this clip's lip sync: the next render orders another. */
+  refused?: true;
   url?: string;
   bytes?: Buffer;
+  /** Seconds of picture in `bytes`; null when it could not be read. */
+  seconds?: number | null;
   costUsd?: number;
 }
 
@@ -228,11 +258,109 @@ export function planHeyGenClips(input: {
     }
     windows.set(key, { beatIndices: [win.beatIndex], safeStart, sliceDur });
     const cached = input.clipCache.get(key);
-    if (!cached || (cached.requestId && !cached.url)) {
+    if (!cached || cached.refused || (cached.requestId && !cached.url)) {
       holdUsd += heyGenCostUsd(sliceDur);
     }
   }
   return { windows, holdUsd };
+}
+
+/** Marks the delivered clips of these windows so the next render orders new ones. An open job stays as it is. */
+export function refuseHeyGenClips(
+  input: Parameters<typeof planHeyGenClips>[0],
+): HeyGenClip[] {
+  return [...planHeyGenClips(input).windows.keys()].flatMap((key) => {
+    const clip = input.clipCache.get(key);
+    if (!clip?.url) return [];
+    clip.refused = true;
+    return [clip];
+  });
+}
+
+/**
+ * Seconds of picture in a clip. The clip's own header also counts a longer
+ * sound track, so the picture is copied out alone and its header read. Every
+ * clip measured in production with ffmpeg's frame count read nothing
+ * (2026-12-21); the header's `Duration:` line is printed by every version.
+ */
+export async function pictureSeconds(mp4: Buffer): Promise<number | null> {
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), "cmo-sv-clip-"));
+  try {
+    const clip = path.join(tmpDir, "clip.mp4");
+    const picture = path.join(tmpDir, "picture.mp4");
+    writeFileSync(clip, mp4);
+    const options = { cwd: tmpDir, timeoutMs: 10_000 };
+    await runFfmpeg(
+      ["-i", clip, "-map", "0:v:0", "-c", "copy", picture],
+      options,
+    );
+    const log = await readFfmpegLog(
+      ["-i", picture, "-c", "copy", "-f", "null", "-"],
+      options,
+    );
+    const [, h, m, s] =
+      log.match(/Duration: (\d+):(\d{2}):(\d{2}(?:\.\d+)?)/) ?? [];
+    if (s === undefined) throw new Error("ffmpeg reported no duration");
+    return Number((Number(h) * 3600 + Number(m) * 60 + Number(s)).toFixed(2));
+  } catch (error) {
+    emitCoreWarning(
+      { operation: "cmo_short_video_audio.heygen_clip_unmeasured" },
+      {
+        message: "Could not measure a HeyGen lip-sync clip",
+        why: "ffmpeg could not copy or read the clip's picture",
+        fix: "The clip is used unmeasured; a short clip then goes unreported.",
+      },
+      { failure: messageSafeErrorFields(error) },
+    );
+    return null;
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+/** A clip that holds one picture this long shows the presenter as a still photo. */
+export const FROZEN_CLIP_SEC = 1;
+
+/**
+ * Seconds a clip's picture stands still, from ffmpeg's freezedetect. A clip
+ * HeyGen returned as a held frame played as a frozen photo of the presenter
+ * while the voice went on (2026-12-22). Null when it could not be read.
+ */
+export async function stillSeconds(
+  mp4: Buffer,
+  pictureSec: number | null,
+): Promise<number | null> {
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), "cmo-sv-still-"));
+  try {
+    const clip = path.join(tmpDir, "clip.mp4");
+    writeFileSync(clip, mp4);
+    const log = await readFfmpegLog(
+      [
+        "-i",
+        clip,
+        "-map",
+        "0:v:0",
+        "-vf",
+        `freezedetect=d=${FROZEN_CLIP_SEC}`,
+        "-f",
+        "null",
+        "-",
+      ],
+      { cwd: tmpDir, timeoutMs: 15_000 },
+    );
+    const starts = [...log.matchAll(/freeze_start: (\d+(?:\.\d+)?)/g)];
+    const durations = [...log.matchAll(/freeze_duration: (\d+(?:\.\d+)?)/g)];
+    let total = durations.reduce((sum, [, sec]) => sum + Number(sec), 0);
+    // A freeze that lasts to the last frame has a start and no duration.
+    const open = starts[durations.length]?.[1];
+    if (open !== undefined && pictureSec !== null)
+      total += Math.max(0, pictureSec - Number(open));
+    return Number(total.toFixed(2));
+  } catch {
+    return null;
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
 }
 
 /**
@@ -247,6 +375,7 @@ export async function generateShortVideoHeyGenClips(input: {
   voiceoverDurationSec: number;
   talkingWindows: readonly TalkingWindow[];
   clipCache: Map<string, HeyGenClip>;
+  waitMs?: number;
   signal?: AbortSignal;
 }): Promise<{ clips: Map<number, Buffer>; costUsd: number }> {
   const clips = new Map<number, Buffer>();
@@ -254,13 +383,38 @@ export async function generateShortVideoHeyGenClips(input: {
   const { windows } = planHeyGenClips(input);
   let costUsd = 0;
   let portraitUpload: Promise<string> | undefined;
+  const details = new Map<number, string>();
+  const waitUntil = Date.now() + (input.waitMs ?? HEYGEN_WAIT_MIN_MS);
+  const warn = (beatIndex: number, reason: string, error?: unknown) =>
+    emitCoreWarning(
+      {
+        operation: "cmo_short_video_audio.heygen_clip",
+        beatIndex,
+        reason,
+        providerMessage: details
+          .get(beatIndex)
+          ?.replace(/https?:\/\/\S+/g, "[url]")
+          .slice(0, 200),
+      },
+      {
+        message: "Skipped failed Brand Cast HeyGen lip-sync clip for beat",
+        why: "Audio slice, fal upload, or HeyGen render gave no clip",
+        fix: "HeyGen clip omitted for this beat; short video harness will retry or replace the beat.",
+      },
+      error === undefined
+        ? undefined
+        : { failure: messageSafeErrorFields(error) },
+    );
   await Promise.all(
     [...windows].map(async ([key, { beatIndices, safeStart, sliceDur }]) => {
       if (input.signal?.aborted) return;
       const primaryBeatIndex = beatIndices[0]!;
-      try {
+      const clipOrReason = async (
+        reorder = false,
+      ): Promise<Buffer | MissingClipReason> => {
         let clip = input.clipCache.get(key);
-        if (!clip) {
+        const again = reorder || clip?.refused;
+        if (!clip || again) {
           portraitUpload ??= uploadReference({
             bytes: input.portraitPng,
             contentType: "image/png",
@@ -277,27 +431,32 @@ export async function generateShortVideoHeyGenClips(input: {
             contentType: "audio/mpeg",
             fileName: `beat-${primaryBeatIndex}-vo.mp3`,
           });
-          if (input.signal?.aborted) return;
+          if (input.signal?.aborted) return "aborted";
           const submitted = await submitToQueue({
             model: model.endpoint,
             input: buildTalkingVideoInput({ imageUrl, audioUrl }),
             webhookUrl: null,
           });
-          if (submitted.kind === "rejected") return;
+          if (submitted.kind === "rejected") return "rejected";
           clip = {
             requestId: submitted.kind === "queued" ? submitted.requestId : null,
+            ...(again ? { reordered: true } : {}),
           };
           input.clipCache.set(key, clip);
         }
-        if (!clip.requestId) return;
+        if (!clip.requestId) return "uncertain";
         if (!clip.url) {
-          const url = await pollFalVideoQueueJob(
+          const polled = await pollFalVideoQueueJob(
             model.endpoint,
             clip.requestId,
             input.signal,
+            waitUntil - Date.now(),
           );
-          if (!url) return;
-          clip.url = url;
+          if ("missing" in polled) {
+            if (polled.detail) details.set(primaryBeatIndex, polled.detail);
+            return polled.missing;
+          }
+          clip.url = polled.url;
           clip.costUsd = heyGenCostUsd(sliceDur);
           costUsd += clip.costUsd;
         }
@@ -307,23 +466,55 @@ export async function generateShortVideoHeyGenClips(input: {
             60_000_000,
             "video/mp4",
           );
-          if (!bytes.byteLength) return;
+          if (!bytes.byteLength) return "empty";
           clip.bytes = Buffer.from(bytes);
+          clip.seconds = await pictureSeconds(clip.bytes);
+          // The slice carries 0.45 s more than the beat, so this clip ends early.
+          if (clip.seconds !== null && clip.seconds < sliceDur - 0.45) {
+            emitCoreWarning(
+              {
+                operation: "cmo_short_video_audio.heygen_clip_short",
+                beatIndex: primaryBeatIndex,
+                askedSeconds: Number(sliceDur.toFixed(2)),
+                clipSeconds: clip.seconds,
+              },
+              {
+                message: "HeyGen lip-sync clip is shorter than its beat",
+                why: "HeyGen returned less picture than the audio slice it was given",
+                fix: "The beat holds the clip's last frame so later beats stay with the voice.",
+              },
+            );
+          }
+          const still = await stillSeconds(clip.bytes, clip.seconds);
+          if (still !== null && still >= FROZEN_CLIP_SEC) {
+            details.set(primaryBeatIndex, `picture still for ${still}s`);
+            clip.bytes = undefined;
+            return "frozen";
+          }
         }
-        for (const beatIndex of beatIndices) clips.set(beatIndex, clip.bytes);
+        return clip.bytes;
+      };
+      try {
+        let clip = await clipOrReason();
+        // "failed" is a finished job without a video and "frozen" one whose
+        // presenter never moves, so a new order cannot pay for a clip that
+        // is still being made.
+        if (
+          (clip === "failed" || clip === "frozen") &&
+          !input.clipCache.get(key)?.reordered &&
+          !input.signal?.aborted
+        ) {
+          warn(primaryBeatIndex, `${clip}_once`);
+          details.delete(primaryBeatIndex);
+          clip = await clipOrReason(true);
+        }
+        if (typeof clip === "string") {
+          warn(primaryBeatIndex, clip);
+          return;
+        }
+        for (const beatIndex of beatIndices) clips.set(beatIndex, clip);
       } catch (error) {
-        emitCoreWarning(
-          {
-            operation: "cmo_short_video_audio.heygen_clip",
-            beatIndex: primaryBeatIndex,
-          },
-          {
-            message: "Skipped failed Brand Cast HeyGen lip-sync clip for beat",
-            why: "Audio slice, fal upload, or HeyGen render threw",
-            fix: "HeyGen clip omitted for this beat; short video harness will retry or replace the beat.",
-          },
-          { failure: messageSafeErrorFields(error) },
-        );
+        warn(primaryBeatIndex, "threw", error);
       }
     }),
   );
@@ -419,6 +610,7 @@ async function lastBrandMusicSlot(projectId: string): Promise<number | null> {
 }
 
 /**
+ * A reference gets its own original track, fitted to this edit at render time.
  * The music bed for a Project's next Reel. With the brand's voice it is one
  * of a few beds in the brand's mood, the one after the bed the last Reel
  * used, made on first use and kept in private Studio Blob storage. Without
@@ -433,6 +625,7 @@ export async function ensureBrandMusicBedForProject(input: {
   deadlineMs?: number;
   ledger?: CreativeBudgetLedger;
   brand?: { voiceTone?: string | null };
+  reference?: MusicReference;
 }): Promise<Buffer | null> {
   if (input.signal?.aborted) return null;
   const token = readStudioBlobToken();
@@ -443,9 +636,46 @@ export async function ensureBrandMusicBedForProject(input: {
       pathname: brandMusicBedPath(input.projectId),
       music: buildTalkingVideoMusicInput(),
     });
-  if (!input.brand || getEnv().CMO_VIDEO_MUSIC !== "on") return fixed();
-
-  const mood = brandMusicMood(input.brand.voiceTone);
+  if (getEnv().CMO_VIDEO_MUSIC !== "on") return fixed();
+  const mood = brandMusicMood(input.brand?.voiceTone);
+  const plan = input.reference
+    ? referenceMusicPlan(input.reference, mood)
+    : null;
+  if (plan) {
+    if (plan.silent) return null;
+    const original = await ensureMusicBed(input, {
+      token,
+      pathname: `projects/${input.projectId}/image-studio/brand-cast/music-ref-${plan.key}.wav`,
+      music: { ...buildTalkingVideoMusicInput(), prompt: plan.prompt },
+    });
+    if (input.signal?.aborted) return null;
+    const bed = original ?? (await storedBrandBed(input.projectId, mood));
+    if (!bed || input.signal?.aborted) return null;
+    if (
+      input.deadlineMs !== undefined &&
+      input.deadlineMs - Date.now() < MUSIC_FIT_BUDGET_MS
+    )
+      return bed;
+    try {
+      const fitted = await fitReferenceMusic(bed, plan, input.signal);
+      return input.signal?.aborted ? null : fitted;
+    } catch (error) {
+      emitCoreWarning(
+        {
+          operation: "cmo_short_video_audio.reference_mix",
+          projectId: input.projectId,
+        },
+        {
+          message: "Could not align the music to the reference cuts",
+          why: "Measuring or mixing the music failed",
+          fix: "Using the generated track as received.",
+        },
+        { failure: messageSafeErrorFields(error) },
+      );
+      return input.signal?.aborted ? null : bed;
+    }
+  }
+  if (!input.brand) return fixed();
   const slot = nextBrandMusicSlot(await lastBrandMusicSlot(input.projectId));
   const bed = await ensureMusicBed(input, {
     token,
@@ -471,17 +701,25 @@ export async function ensureBrandMusicBedForProject(input: {
     return bed;
   }
   if (input.signal?.aborted) return null;
+  return storedBrandBed(input.projectId, mood, slot);
+}
+
+async function storedBrandBed(
+  projectId: string,
+  mood: BrandMusicMood,
+  slot?: number,
+): Promise<Buffer | null> {
   // This bed could not be made: an earlier bed of the brand's, then the old shared one.
   for (let other = 0; other < BRAND_MUSIC_BED_COUNT; other += 1) {
     if (other === slot) continue;
     const kept = await readStoredAssetBytes(
-      brandMusicBedV2Path(input.projectId, mood, other),
+      brandMusicBedV2Path(projectId, mood, other),
       MAX_BRAND_MUSIC_BYTES,
     ).catch(() => null);
     if (kept?.byteLength) return Buffer.from(kept);
   }
   const old = await readStoredAssetBytes(
-    brandMusicBedPath(input.projectId),
+    brandMusicBedPath(projectId),
     MAX_BRAND_MUSIC_BYTES,
   ).catch(() => null);
   return old?.byteLength ? Buffer.from(old) : null;
@@ -552,18 +790,18 @@ async function ensureMusicBed(
         webhookUrl: null,
       });
       if (submitted.kind !== "queued") return null;
-      const audioUrl = await pollFalVideoQueueJob(
+      const polled = await pollFalVideoQueueJob(
         TALKING_VIDEO_MUSIC_ENDPOINT,
         submitted.requestId,
         taskSignal,
         LYRIA_MUSIC_TIMEOUT_MS,
       );
-      if (!audioUrl) return null;
+      if ("missing" in polled) return null;
       // Record provider cost right after Lyria2 generation + download succeed so
       // a Blob cache write failure never drops provider spend accounting.
       costUsd = LYRIA_MUSIC_COST_USD;
       const { bytes, contentType } = await downloadMedia(
-        audioUrl,
+        polled.url,
         MAX_BRAND_MUSIC_BYTES,
         "audio/wav",
       );

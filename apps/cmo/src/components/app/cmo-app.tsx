@@ -4,6 +4,13 @@ import type {
   LoadCommentsOptions,
   LoadCommentsResult,
 } from "../../app/cmo-actions";
+import {
+  AddPicturesButton,
+  MessagePictures,
+  PickedPictures,
+  type UploadChatPicture,
+  useComposerPictures,
+} from "./composer-pictures";
 import { PublishingStatus } from "./publishing-status";
 import type { SeoActions } from "./seo-page";
 import "../onboarding/onboarding.css";
@@ -30,6 +37,7 @@ import { AGENT_NAME } from "../../lib/agent";
 import { isSocialProvider } from "../../lib/calendar";
 import { changeIdeas } from "../../lib/change-ideas";
 import type { CusoMessage } from "../../lib/chat-messages";
+import { MAX_CHAT_PICTURES, pictureMarkdown } from "../../lib/chat-pictures";
 import {
   CHAT_WORK_NOUN,
   type ChatTable,
@@ -63,7 +71,7 @@ import {
   SearchAdControl,
   WeeklySearch,
 } from "../ads";
-import type { SetChannelMode } from "../channel-review";
+import type { SetChannelMode, SetPostingMode } from "../channel-review";
 import { ChunkBoundary } from "../chunk-boundary";
 import { CusoFace } from "../cuso";
 import { HowIGotHere, Working } from "../cuso-trace";
@@ -157,6 +165,8 @@ export interface CmoAppActions extends AdActions, SeoActions {
     content: string,
     page?: PageContext | null,
   ) => Promise<CusoMessage | null>;
+  /** Keeps a picture the owner is about to send with a message. */
+  uploadChatPicture?: UploadChatPicture;
   /** The words of a piece kept in the owner's Files. */
   loadPieceText: (entryId: string) => Promise<string | null>;
   /** Saves the owner's edits to a non-social piece kept in Files. */
@@ -211,6 +221,14 @@ export interface CmoAppActions extends AdActions, SeoActions {
   retryFirstComment?: (id: string, revision: number) => Promise<DraftResult>;
   /** Sets how an unconnected social channel produces posts: manual, dismissed, or parked. */
   setChannelMode?: SetChannelMode;
+  /** Who posts: Cuso, or the owner by hand while nothing is connected. */
+  setPostingMode?: SetPostingMode;
+  /** Marks a post the owner put up himself as posted, or takes it back. */
+  markPosted?: (
+    postId: string,
+    posted: boolean,
+    url?: string | null,
+  ) => Promise<{ overview: CmoOverview | null; error: string | null }>;
   /** Approve, decline or rewrite a post Cuso made outside the month. */
   approveDraft: (
     postId: string,
@@ -289,6 +307,8 @@ interface CmoAppProps {
   initialView?: View;
   /** Optional Calendar entry or commercial focus id from URL query. */
   initialFocusEntry?: string | null;
+  /** A post to open on Today, from the link on the owner's phone. */
+  initialPostId?: string | null;
   /** Why the channel connection that sent the founder back did not finish. */
   connectError?: string | null;
   /** The channel connection that sent the founder back finished. */
@@ -405,6 +425,7 @@ export function CmoApp({
   image = null,
   initialView = "today",
   initialFocusEntry = null,
+  initialPostId = null,
   connectError = null,
   connectNotice = null,
   adsError = null,
@@ -760,6 +781,25 @@ export function CmoApp({
   const [sendFailed, setSendFailed] = useState(false);
   const [unsent, setUnsent] = useState<string[]>([]);
   const [suggested, setSuggested] = useState<string | null>(null);
+  const composerPictures = useComposerPictures(
+    overview.chatPictures === true ? actions.uploadChatPicture : undefined,
+  );
+  const picked = composerPictures.picked;
+  const takesPictures =
+    overview.chatPictures === true && actions.uploadChatPicture !== undefined;
+  // A screenshot dropped anywhere on the chat goes into the box, never
+  // replacing the app in the tab.
+  const dropPictures = {
+    onDragOver: (event: React.DragEvent) => {
+      if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+    },
+    onDrop: (event: React.DragEvent) => {
+      if (event.dataTransfer.files.length === 0) return;
+      event.preventDefault();
+      composerPictures.add(event.dataTransfer.files);
+      input.current?.focus();
+    },
+  };
   const input = useRef<HTMLTextAreaElement>(null);
   const suggestRow = useRef<HTMLDivElement>(null);
   // A weekly report opened from Results: the chips ask about that report,
@@ -977,7 +1017,9 @@ export function CmoApp({
     event.preventDefault();
     const content = draft.trim();
     // Enter waits for the last message like the disabled Send button does.
-    if (!content || sendingNow.current) return;
+    if ((!content && picked.length === 0) || sendingNow.current) return;
+    if (composerPictures.tooMany) return;
+    const pictures = composerPictures.take();
     setChatTarget(null);
     setDraft("");
     setSuggested(null);
@@ -989,6 +1031,14 @@ export function CmoApp({
       fromCuso: false,
       author: name || email,
       content,
+      ...(pictures.length > 0
+        ? {
+            pictures: pictures.map(({ name, preview }) => ({
+              name,
+              url: preview,
+            })),
+          }
+        : {}),
       createdAt: sentAt,
       sending: true,
     });
@@ -997,8 +1047,12 @@ export function CmoApp({
     startSending(async () => {
       // A message that did not send comes back to the box, not lost.
       try {
+        const uploaded =
+          pictures.length > 0 ? await composerPictures.uploadAll(pictures) : [];
         const stored = await actions.sendMessage(
-          content,
+          [content, ...uploaded.map(pictureMarkdown)]
+            .filter(Boolean)
+            .join("\n\n"),
           // On /chat the page beneath is not what the owner is looking at.
           pageContext(chatFull ? "chat" : view),
         );
@@ -1010,9 +1064,12 @@ export function CmoApp({
           );
         }
         setAwaitingReply(stored?.createdAt ?? sentAt);
-      } catch {
+        for (const { preview } of pictures) URL.revokeObjectURL(preview);
+      } catch (error) {
+        composerPictures.putBack(pictures, error);
         if (input.current?.value) {
-          setUnsent((previous) => [...previous, content]);
+          if (content) setUnsent((previous) => [...previous, content]);
+          else setSendFailed(true);
         } else {
           setDraft((current) => current || content);
           setSendFailed(true);
@@ -1241,6 +1298,32 @@ export function CmoApp({
                                 const result = await actions.setChannelMode?.(
                                   channel,
                                   mode,
+                                );
+                                if (result?.overview)
+                                  setOverview(result.overview);
+                                return result?.error ?? null;
+                              }
+                            : undefined
+                        }
+                        initialPostId={initialPostId}
+                        onResumeByHand={
+                          actions.setPostingMode
+                            ? async () => {
+                                const result =
+                                  await actions.setPostingMode?.("self");
+                                if (result?.overview)
+                                  setOverview(result.overview);
+                                return result?.error ?? null;
+                              }
+                            : undefined
+                        }
+                        onMarkPosted={
+                          actions.markPosted
+                            ? async (postId, posted, url) => {
+                                const result = await actions.markPosted?.(
+                                  postId,
+                                  posted,
+                                  url,
                                 );
                                 if (result?.overview)
                                   setOverview(result.overview);
@@ -1492,6 +1575,7 @@ export function CmoApp({
                           change={actions.changeChannel}
                           disconnect={actions.disconnectChannel}
                           setChannelMode={actions.setChannelMode}
+                          setPostingMode={actions.setPostingMode}
                           openSeo={() => go("seo")}
                           openNewsletter={() => go("newsletter")}
                           connectMeasurement={(provider) =>
@@ -1558,7 +1642,7 @@ export function CmoApp({
             onDockedChange={setChatDocked}
             working={dockWorking}
           >
-            <div className="scroll chat">
+            <div className="scroll chat" {...dropPictures}>
               <div className="thread">
                 {thread.map((item) => (
                   <div
@@ -1591,7 +1675,11 @@ export function CmoApp({
               {/* Outside the thread, so it adds no gap under the last message. */}
               <div ref={end} />
             </div>
-            <div className="composer-wrap" data-typing={draft ? "" : undefined}>
+            <div
+              className="composer-wrap"
+              data-typing={draft ? "" : undefined}
+              {...dropPictures}
+            >
               {/* Typing folds the suggestions away, so the words get their
                   room; inert keeps the folded chips out of reach. */}
               <div className="suggest" ref={suggestRow} inert={draft !== ""}>
@@ -1653,12 +1741,37 @@ export function CmoApp({
                   </button>
                 </div>
               ) : null}
-              {sendFailed ? (
+              {sendFailed && !composerPictures.error ? (
                 <p className="note" role="alert">
                   Your message didn't send. Try again.
                 </p>
               ) : null}
+              {composerPictures.error ? (
+                <p className="note" role="alert">
+                  {composerPictures.error}
+                </p>
+              ) : null}
+              {composerPictures.tooMany ? (
+                <p className="note" role="alert">
+                  {`You can send up to ${MAX_CHAT_PICTURES} pictures at once. Remove some to send.`}
+                </p>
+              ) : null}
               <form className="composer" onSubmit={send}>
+                <PickedPictures
+                  pictures={picked}
+                  onRemove={(id) => {
+                    composerPictures.remove(id);
+                    input.current?.focus();
+                  }}
+                />
+                {takesPictures ? (
+                  <AddPicturesButton
+                    onAdd={(files) => {
+                      composerPictures.add(files);
+                      input.current?.focus();
+                    }}
+                  />
+                ) : null}
                 <textarea
                   ref={input}
                   rows={1}
@@ -1666,6 +1779,17 @@ export function CmoApp({
                   aria-label={`Message ${AGENT_NAME}`}
                   placeholder={`Ask ${AGENT_NAME} anything, or tell him what to change`}
                   onChange={(event) => setDraft(event.target.value)}
+                  onPaste={(event) => {
+                    // Cells copied from a spreadsheet carry a picture of
+                    // themselves beside the text: the text is meant.
+                    if (
+                      event.clipboardData.files.length === 0 ||
+                      event.clipboardData.getData("text/plain")
+                    )
+                      return;
+                    event.preventDefault();
+                    composerPictures.add(event.clipboardData.files);
+                  }}
                   onKeyDown={(event) => {
                     if (
                       event.key === "Enter" &&
@@ -1681,7 +1805,11 @@ export function CmoApp({
                     type="submit"
                     className="send"
                     aria-label="Send"
-                    disabled={sending || !draft.trim()}
+                    disabled={
+                      sending ||
+                      composerPictures.tooMany ||
+                      (!draft.trim() && picked.length === 0)
+                    }
                   >
                     <ArrowUp size={16} aria-hidden="true" />
                   </button>
@@ -1999,15 +2127,17 @@ function ProductionCard({
               : "Your latest drafts"
             : planning
               ? `${AGENT_NAME} is planning your month`
-              : production.state === "stuck"
-                ? "Making your month stopped"
-                : production.state === "blocked"
-                  ? hasProgress
-                    ? `${AGENT_NAME} couldn't resume your month`
-                    : `${AGENT_NAME} couldn't start your month`
-                  : notStarted
-                    ? `${AGENT_NAME} is about to make your month`
-                    : `${AGENT_NAME} is making your month`}
+              : production.state === "paused"
+                ? "Your month is paused"
+                : production.state === "stuck"
+                  ? "Making your month stopped"
+                  : production.state === "blocked"
+                    ? hasProgress
+                      ? `${AGENT_NAME} couldn't resume your month`
+                      : `${AGENT_NAME} couldn't start your month`
+                    : notStarted
+                      ? `${AGENT_NAME} is about to make your month`
+                      : `${AGENT_NAME} is making your month`}
         </b>
         {planning || publishing ? null : (
           <span className="note num">
@@ -2040,17 +2170,19 @@ function ProductionCard({
             ? (noPicture ?? "Check Calendar for the status of each post.")
             : planning
               ? "He plans every post your plan makes, topic by topic, then makes them. This takes a few minutes."
-              : production.state === "stuck"
-                ? stoppedNote(production, month.total, timeZone)
-                : production.state === "blocked"
-                  ? hasProgress
-                    ? "Something on our side keeps him from resuming. He tries again every ten minutes."
-                    : "Something on our side keeps him from starting. He tries again every ten minutes."
-                  : notStarted
-                    ? "He starts shortly: first every post's words, then the pictures."
-                    : production.state === "starting"
-                      ? `${productionSteps(production, month.total)}. He makes the rest shortly.`
-                      : `${productionSteps(production, month.total)}. First the words, then the pictures.`}
+              : production.state === "paused"
+                ? `You asked ${AGENT_NAME} to pause. He makes no new posts until you tell him to go on. Scheduled posts still go out.`
+                : production.state === "stuck"
+                  ? stoppedNote(production, month.total, timeZone)
+                  : production.state === "blocked"
+                    ? hasProgress
+                      ? "Something on our side keeps him from resuming. He tries again every ten minutes."
+                      : "Something on our side keeps him from starting. He tries again every ten minutes."
+                    : notStarted
+                      ? "He starts shortly: first every post's words, then the pictures."
+                      : production.state === "starting"
+                        ? `${productionSteps(production, month.total)}. He makes the rest shortly.`
+                        : `${productionSteps(production, month.total)}. First the words, then the pictures.`}
         </p>
       )}
       {spend ? (
@@ -2122,7 +2254,8 @@ function ChatMessage({
             at={at}
             byEmail={message.byEmail}
           />
-          <p className="txt">{message.content}</p>
+          {message.content ? <p className="txt">{message.content}</p> : null}
+          <MessagePictures pictures={message.pictures} />
           {message.sending ? (
             <p className="note msg-sending" role="status">
               Sending…

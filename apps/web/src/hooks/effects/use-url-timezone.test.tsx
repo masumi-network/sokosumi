@@ -1,7 +1,7 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { Activity } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { useUrlTimezone } from "./use-url-timezone";
 
@@ -16,13 +16,12 @@ function Probe({ renderedTimezone }: { renderedTimezone?: string }) {
 
 describe("useUrlTimezone", () => {
   it.each([
-    ["?view=week", "Europe/Oslo", true],
-    ["?view=week", "UTC", false],
-    ["?view=week", undefined, false],
-    ["?view=week&timezone=garbage", "Europe/Oslo", true],
+    ["?view=week", "UTC"],
+    ["?view=week", undefined],
+    ["?view=week&timezone=garbage", "UTC"],
   ])(
-    "normalizes %s when the server rendered in %s",
-    async (params, rendered, shallow) => {
+    "asks the server again for %s when it rendered in %s",
+    async (params, rendered) => {
       const onUrlUpdate = vi.fn();
       render(
         <NuqsTestingAdapter
@@ -39,7 +38,26 @@ describe("useUrlTimezone", () => {
       const [update] = onUrlUpdate.mock.calls[0];
       expect(update.searchParams.get("timezone")).toBe("Europe/Oslo");
       expect(update.searchParams.get("view")).toBe("week");
-      expect(update.options.shallow).toBe(shallow);
+      expect(update.options.shallow).toBe(false);
+    },
+  );
+
+  it.each(["?view=week", "?view=week&timezone=garbage"])(
+    "leaves %s alone when the server rendered in the browser's zone",
+    async (params) => {
+      vi.useFakeTimers();
+      onTestFinished(() => void vi.useRealTimers());
+      const onUrlUpdate = vi.fn();
+      render(
+        <NuqsTestingAdapter searchParams={params} onUrlUpdate={onUrlUpdate}>
+          <Probe renderedTimezone="Europe/Oslo" />
+        </NuqsTestingAdapter>,
+      );
+      // nuqs writes from a timer.
+      await act(() => vi.runAllTimersAsync());
+
+      expect(screen.getByTestId("timezone")).toHaveTextContent("Europe/Oslo");
+      expect(onUrlUpdate).not.toHaveBeenCalled();
     },
   );
 
@@ -69,10 +87,10 @@ describe("useUrlTimezone", () => {
     expect(onUrlUpdate).not.toHaveBeenCalled();
 
     rerender(tree("", "hidden", "UTC"));
-    rerender(tree("", "visible", "Europe/Oslo"));
+    rerender(tree("", "visible", "UTC"));
     await waitFor(() => expect(onUrlUpdate).toHaveBeenCalledTimes(1));
     const [update] = onUrlUpdate.mock.calls[0];
     expect(update.searchParams.get("timezone")).toBe("Europe/Oslo");
-    expect(update.options.shallow).toBe(true);
+    expect(update.options.shallow).toBe(false);
   });
 });

@@ -2365,6 +2365,23 @@ export function assignCmoHookOpeners<
 }
 
 /** Concise one-line format directive for Step 3B calendar planning or Step 5A/5B prompts. */
+/**
+ * cmo-v45: recipes whose labels writers printed as the post. Every writer in
+ * a 30-post test printed "You decide:" and "We handle:" verbatim.
+ */
+const PLAIN_RECIPES: Readonly<Record<string, string>> = {
+  "fmt-086":
+    "Two short blocks: what the customer decides (verified customer decisions), then what the product does for them (verified product execution). Say it in the brand's own words, never as labels like 'You decide:' or 'We handle:'.",
+};
+
+/** The blueprint as cmo-v45 asks for it: an idea to write, not labels to print. */
+export function cmoPlainLabelBlueprint(
+  blueprint: CmoPostFormatBlueprint,
+): CmoPostFormatBlueprint {
+  const recipe = PLAIN_RECIPES[blueprint.id];
+  return recipe ? { ...blueprint, recipe } : blueprint;
+}
+
 export function formatBlueprintDirective(
   blueprint: CmoPostFormatBlueprint,
   options?: {
