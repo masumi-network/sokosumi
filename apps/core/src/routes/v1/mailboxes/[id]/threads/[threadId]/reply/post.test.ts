@@ -419,7 +419,9 @@ describe("mail no person wrote, by the webhook's record", () => {
     guard();
     const target = await (await createApp().request(TARGET)).json();
     expect(target.data.recipients).toEqual([]);
-    expect((await reply()).status).toBe(422);
+    const refused = await reply();
+    expect(refused.status).toBe(422);
+    expect((await refused.json()).kind).toBe("mailbox_email_takes_no_reply");
     expect(mocks.replyFromMailbox).not.toHaveBeenCalled();
   });
 
@@ -427,12 +429,13 @@ describe("mail no person wrote, by the webhook's record", () => {
     mocks.queryRaw
       .mockResolvedValueOnce([callerRow()])
       .mockResolvedValueOnce([callerRow()])
-      .mockResolvedValueOnce([callerRow()])
       .mockImplementationOnce(async () => {
         guard();
         return [callerRow()];
       });
-    expect((await reply()).status).toBe(422);
+    const refused = await reply();
+    expect(refused.status).toBe(422);
+    expect((await refused.json()).kind).toBe("mailbox_email_takes_no_reply");
     expect(mocks.replyFromMailbox).not.toHaveBeenCalled();
     expect([...mocks.emails.keys()]).toEqual(["row-1"]);
   });
@@ -652,10 +655,9 @@ describe("access that ends while a reply is on its way", () => {
     mocks.queryRaw
       .mockResolvedValueOnce([callerRow()])
       .mockResolvedValueOnce([callerRow()])
-      .mockResolvedValueOnce([callerRow()])
       .mockResolvedValue(rows);
     expect((await reply()).status).toBe(404);
-    expect(mocks.queryRaw).toHaveBeenCalledTimes(4);
+    expect(mocks.queryRaw).toHaveBeenCalledTimes(3);
     expect(mocks.replyFromMailbox).not.toHaveBeenCalled();
   });
 
@@ -667,7 +669,6 @@ describe("access that ends while a reply is on its way", () => {
 
     mocks.queryRaw
       .mockReset()
-      .mockResolvedValueOnce([callerRow()])
       .mockResolvedValueOnce([callerRow()])
       .mockResolvedValue([]);
     const conflict = await reply({ expectedRecipients: ["old@x.test"] });

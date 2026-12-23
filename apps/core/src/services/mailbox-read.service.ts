@@ -33,10 +33,7 @@ import {
   MAILBOXES_PER_WORKSPACE,
   type MailboxAccess,
 } from "@/lib/mailbox/config";
-import {
-  PENDING_REPLY_PREFIX,
-  REPLY_DRAFT_PREFIX,
-} from "@/lib/mailbox/reply-draft";
+import { threadReplies } from "@/lib/mailbox/reply-draft";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { htmlToText } from "@/soko-bot-runner/local-tools";
 import { countUnreadThreads, unreadThreads } from "./mailbox-unread.service";
@@ -361,31 +358,6 @@ const RECENT_REPLY_READ_MS = 10_000;
 /** A younger pending reply may simply be on its way. */
 const REPLY_IN_FLIGHT_MS = 15_000;
 
-/** The thread's replies from the app that a read must account for. */
-function recentReplies(mailboxId: string, threadId: string) {
-  return prisma.mailboxEmail.findMany({
-    where: {
-      mailboxId,
-      resendThreadId: threadId,
-      direction: "outbound",
-      OR: [
-        { resendEmailId: { startsWith: PENDING_REPLY_PREFIX } },
-        {
-          receivedAt: { gte: new Date(Date.now() - RECENT_REPLY_MS) },
-          NOT: { resendEmailId: { startsWith: REPLY_DRAFT_PREFIX } },
-        },
-      ],
-    },
-    select: {
-      id: true,
-      resendEmailId: true,
-      receivedAt: true,
-      sentBy: { select: { name: true } },
-    },
-    orderBy: { receivedAt: "asc" },
-  });
-}
-
 const THREAD_EMAIL_PAGE = 50;
 /**
  * JSON bytes of one page, well under Vercel's 4.5 MB response limit. One
@@ -474,7 +446,11 @@ export async function readMailboxThread(
   };
   // Before the mail: an email recorded meanwhile may not be shown, so it stays unread.
   const [replies, unread] = await Promise.all([
-    recentReplies(mailbox.id, threadId),
+    threadReplies(
+      prisma,
+      { mailboxId: mailbox.id, resendThreadId: threadId },
+      new Date(Date.now() - RECENT_REPLY_MS),
+    ),
     unreadThreads(userId, mailbox.id, [threadId]),
   ]);
   let page: ProviderEmailPage | null;
@@ -491,8 +467,8 @@ export async function readMailboxThread(
             value.nextCursor === null &&
             replies.some(
               (reply) =>
-                Date.now() - reply.receivedAt.getTime() < RECENT_REPLY_MS &&
-                !value.emails.some(({ id }) => id === reply.resendEmailId),
+                Date.now() - reply.sentAt.getTime() < RECENT_REPLY_MS &&
+                !value.emails.some(({ id }) => id === reply.emailId),
             ),
           load,
         });
@@ -513,7 +489,9 @@ export async function readMailboxThread(
     },
   });
   const recorded = new Map(rows.map((row) => [row.resendEmailId, row]));
-  const missing = replies.filter((reply) => !recorded.has(reply.resendEmailId));
+  const missing = replies.filter(
+    ({ emailId }) => emailId === null || !recorded.has(emailId),
+  );
   const pageStart = cursor ? Date.parse(page.emails[0]?.receivedAt ?? "") : 0;
   return {
     emails: page.emails
@@ -529,11 +507,10 @@ export async function readMailboxThread(
     unlisted:
       page.nextCursor === null
         ? missing.flatMap((reply) => {
-            const confirmed =
-              !reply.resendEmailId.startsWith(PENDING_REPLY_PREFIX);
-            const at = reply.receivedAt.getTime();
+            const confirmed = reply.emailId !== null;
+            const at = reply.sentAt.getTime();
             if (
-              !reply.sentBy ||
+              reply.sentByName === null ||
               at < pageStart ||
               (!confirmed && Date.now() - at < REPLY_IN_FLIGHT_MS)
             )
@@ -541,8 +518,8 @@ export async function readMailboxThread(
             return [
               {
                 id: reply.id,
-                sentByName: reply.sentBy.name,
-                sentAt: reply.receivedAt.toISOString(),
+                sentByName: reply.sentByName,
+                sentAt: reply.sentAt.toISOString(),
                 confirmed,
               },
             ];

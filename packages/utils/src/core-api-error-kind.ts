@@ -71,6 +71,8 @@ export const CORE_API_ERROR_KINDS = {
   MAILBOX_REPLY_UNRESOLVED: "mailbox_reply_unresolved",
   /** A reply would reach others than the sender saw; `recipients` lists them. */
   MAILBOX_RECIPIENTS_CHANGED: "mailbox_recipients_changed",
+  /** The email takes no reply: no person wrote it, or it names no one clear address. */
+  MAILBOX_EMAIL_TAKES_NO_REPLY: "mailbox_email_takes_no_reply",
   /** The inbox already holds mail; connecting it needs a stated reason. */
   MAILBOX_HISTORY_REASON_REQUIRED: "mailbox_history_reason_required",
   /** The inbox's address is reserved; connecting it needs a stated reason. */

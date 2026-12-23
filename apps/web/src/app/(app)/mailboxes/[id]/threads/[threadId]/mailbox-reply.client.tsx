@@ -27,6 +27,7 @@ type Notice =
   | "busy"
   | "gone"
   | "none"
+  | "takesNoReply"
   | "tooLong"
   | "unconfirmed"
   | "targetFailed";
@@ -38,11 +39,27 @@ function noticeFor(error: { kind?: string; status?: number }): Notice {
     return "draftChanged";
   if (error.kind === CORE_API_ERROR_KINDS.MAILBOX_REPLY_UNRESOLVED)
     return "unresolved";
+  if (error.kind === CORE_API_ERROR_KINDS.MAILBOX_EMAIL_TAKES_NO_REPLY)
+    return "takesNoReply";
   if (error.status === 429) return "busy";
   if (error.status === 403 || error.status === 404) return "gone";
   if (error.status === 422) return "tooLong";
   // The reply may be out. The same draft sends it at most once.
   return "unconfirmed";
+}
+
+interface Draft {
+  target: MailboxReplyTarget;
+  text: string;
+  /** One id per draft: Core sends a repeated one once. */
+  id: string;
+  /**
+   * What the button does next. `sendAgain`: it may be out, so only the same
+   * text goes again. `sendAnyway`: past `unresolvedReplyId`, an earlier reply
+   * that may be out. `null`: the email takes no reply any more.
+   */
+  next: "send" | "sendAgain" | "sendAnyway" | null;
+  unresolvedReplyId?: string;
 }
 
 /**
@@ -53,14 +70,7 @@ function noticeFor(error: { kind?: string; status?: number }): Notice {
 export function MailboxReply(email: MailboxReplyProps) {
   const t = useTranslations("App.Mailboxes.Reply");
   const id = useId();
-  const [target, setTarget] = useState<MailboxReplyTarget | null>(null);
-  const [text, setText] = useState("");
-  // One id per draft: Core sends a repeated one once.
-  const [draftId, setDraftId] = useState("");
-  // It may be out: only the same text goes again, under the same draft.
-  const [isUnconfirmed, setIsUnconfirmed] = useState(false);
-  // An earlier reply that may be out, which the person may send past.
-  const [unresolvedReplyId, setUnresolvedReplyId] = useState<string>();
+  const [draft, setDraft] = useState<Draft | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [isPending, startTransition] = useTransition();
 
@@ -70,30 +80,31 @@ export function MailboxReply(email: MailboxReplyProps) {
       const result = await getMailboxReplyTargetAction(email).catch(() => null);
       if (!result?.ok) return setNotice("targetFailed");
       if (result.value.recipients.length === 0) return setNotice("none");
-      setDraftId(crypto.randomUUID());
-      setTarget(result.value);
+      setDraft({
+        target: result.value,
+        text: "",
+        id: crypto.randomUUID(),
+        next: "send",
+      });
     });
   }
 
   function handleClose() {
-    setTarget(null);
-    setText("");
-    setIsUnconfirmed(false);
-    setUnresolvedReplyId(undefined);
+    setDraft(null);
     setNotice(null);
   }
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!target || isPending || !text.trim()) return;
+    if (!draft?.next || isPending || !draft.text.trim()) return;
     startTransition(async () => {
       setNotice(null);
       const result = await sendMailboxReplyAction({
         ...email,
-        expectedRecipients: target.recipients,
-        text,
-        draftId,
-        unresolvedReplyId,
+        expectedRecipients: draft.target.recipients,
+        text: draft.text,
+        draftId: draft.id,
+        unresolvedReplyId: draft.unresolvedReplyId,
       }).catch(() => null);
       if (result?.ok) {
         toast.success(t("sent"));
@@ -101,14 +112,20 @@ export function MailboxReply(email: MailboxReplyProps) {
       }
       const next = result ? noticeFor(result.error) : "unconfirmed";
       if (next === "recipientsChanged" && result?.error.recipients)
-        setTarget({ ...target, recipients: result.error.recipients });
-      if (next === "unconfirmed") setIsUnconfirmed(true);
+        setDraft({
+          ...draft,
+          target: { ...draft.target, recipients: result.error.recipients },
+        });
+      if (next === "unconfirmed") setDraft({ ...draft, next: "sendAgain" });
+      if (next === "takesNoReply") setDraft({ ...draft, next: null });
       // Told to check the thread first; the next send names what it goes past.
-      if (next === "unresolved") {
-        setDraftId(crypto.randomUUID());
-        setUnresolvedReplyId(result?.error.unresolvedReplyId);
-        setIsUnconfirmed(false);
-      }
+      if (next === "unresolved")
+        setDraft({
+          ...draft,
+          id: crypto.randomUUID(),
+          next: "sendAnyway",
+          unresolvedReplyId: result?.error.unresolvedReplyId,
+        });
       setNotice(next);
     });
   }
@@ -119,7 +136,7 @@ export function MailboxReply(email: MailboxReplyProps) {
     </p>
   ) : null;
 
-  if (!target)
+  if (!draft)
     return (
       <div className="flex flex-col items-start gap-2">
         <Button size="sm" loading={isPending} onClick={handleOpen}>
@@ -129,6 +146,7 @@ export function MailboxReply(email: MailboxReplyProps) {
       </div>
     );
 
+  const { target, text, next } = draft;
   const recipient = target.recipients.join(", ");
   return (
     <form
@@ -156,27 +174,23 @@ export function MailboxReply(email: MailboxReplyProps) {
           maxLength={50_000}
           rows={6}
           value={text}
-          readOnly={isPending || isUnconfirmed}
-          onChange={(event) => setText(event.target.value)}
+          readOnly={isPending || next === "sendAgain" || !next}
+          onChange={(event) => setDraft({ ...draft, text: event.target.value })}
         />
       </div>
       {alert}
       <div className="flex gap-2">
-        <Button
-          type="submit"
-          size="sm"
-          variant="primary"
-          loading={isPending}
-          disabled={!text.trim()}
-        >
-          {t(
-            isUnconfirmed
-              ? "sendAgain"
-              : unresolvedReplyId
-                ? "sendAnyway"
-                : "send",
-          )}
-        </Button>
+        {next ? (
+          <Button
+            type="submit"
+            size="sm"
+            variant="primary"
+            loading={isPending}
+            disabled={!text.trim()}
+          >
+            {t(next)}
+          </Button>
+        ) : null}
         <Button
           type="button"
           size="sm"

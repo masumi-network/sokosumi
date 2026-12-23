@@ -12,6 +12,7 @@ import { disconnectMailbox } from "./mailbox-disconnect.service";
 import { readMailboxThread } from "./mailbox-read.service";
 import { sendMailboxReply } from "./mailbox-reply.service";
 
+const ANN = vi.hoisted(() => "ann@customer.test");
 const mocks = vi.hoisted(() => ({
   replyFromMailbox: vi.fn(),
   list: vi.fn(),
@@ -43,10 +44,14 @@ vi.mock("@/lib/mailbox/resend-window", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/mailbox/resend-window")>()),
   takeMailboxResendSlot: mocks.slot,
 }));
-/** Redis is not under test here: nothing is cached and no other reply runs. */
+/** Redis is not under test here: only who the reply reaches is cached, and no other reply runs. */
 vi.mock("@/lib/mailbox/cache", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/mailbox/cache")>()),
   deleteMailboxCaches: async () => {},
+  readCachedValue: async (key: string) =>
+    key.startsWith("mailbox-reply-target:")
+      ? { at: 0, value: { recipient: ANN, from: ANN } }
+      : null,
 }));
 vi.mock("@/lib/mailbox/reply-draft", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/mailbox/reply-draft")>()),
@@ -114,15 +119,19 @@ async function replyFixture() {
   };
   const caller = await resolveMailboxCaller(auth, workspaceContext);
   if (!caller) throw new Error("The member replies from the Mailbox");
-  const send = (draftId: string = randomUUID()) =>
+  const send = (draftId: string = randomUUID(), seen: string = ANN) =>
     sendMailboxReply({
       caller,
-      mailbox: { id: mailbox.id, resendInboxId: inboxId },
+      mailbox: {
+        id: mailbox.id,
+        address: mailbox.address,
+        resendInboxId: inboxId,
+      },
       auth,
       workspace: workspaceContext,
       threadId: "thread-1",
       emailId: "email-1",
-      recipient: "ann@customer.test",
+      expectedRecipients: [seen],
       text: "Hi",
       draftId,
     });
@@ -210,6 +219,17 @@ describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
     await ending;
     await expect(fixture.send()).rejects.toMatchObject({ status: 404 });
     expect(mocks.replyFromMailbox).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses any caller whose person saw another recipient", async () => {
+    const { mailbox, send } = await replyFixture();
+    await expect(send(randomUUID(), "bob@x.test")).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(mocks.replyFromMailbox).not.toHaveBeenCalled();
+    expect(
+      await prisma.mailboxEmail.count({ where: { mailboxId: mailbox.id } }),
+    ).toBe(0);
   });
 
   it("records who sent it, and a disconnect keeps that row", async () => {
