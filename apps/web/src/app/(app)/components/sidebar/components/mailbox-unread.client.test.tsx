@@ -16,7 +16,14 @@ import {
 } from "./mailbox-unread.client";
 
 const mailboxes = {
-  openable: [{ id: "mb-1", displayName: "Support", unreadThreadCount: 2 }],
+  openable: [
+    {
+      id: "mb-1",
+      displayName: "Support",
+      address: "support@mail.test",
+      unreadThreadCount: 2,
+    },
+  ],
   manages: false,
 };
 

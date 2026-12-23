@@ -17,7 +17,7 @@ import { CoreApiRequestError, coreClient } from "@/lib/clients/core.client";
 /** What the navigation shows of a Mailbox. */
 export type NavMailbox = Pick<
   MailboxList["mailboxes"][number],
-  "id" | "displayName"
+  "id" | "displayName" | "address"
 > & { unreadThreadCount: number };
 
 /** What the reader has under Mailboxes; neither means no navigation entry. */
@@ -76,9 +76,10 @@ export const mailboxService = {
       // Managers also get the Mailboxes they cannot open, with access null.
       openable: mailboxes
         .filter(({ access }) => access !== null)
-        .map(({ id, displayName, unreadThreadCount }) => ({
+        .map(({ id, displayName, address, unreadThreadCount }) => ({
           id,
           displayName,
+          address,
           // A Core deployed before this page sends no count.
           unreadThreadCount: unreadThreadCount ?? 0,
         })),
