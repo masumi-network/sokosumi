@@ -27,7 +27,8 @@ model Mailbox {
   /// Every verified member of the Organization reads and replies, with or
   /// without a roster row. Managers switch it; membership is checked live.
   sharedWithEveryone   Boolean   @default(false)
-  /// When the current sharing was switched on.
+  /// When the current sharing was switched on. The trigger
+  /// `mailbox_shared_with_everyone_at` sets it; never write it.
   sharedWithEveryoneAt DateTime?
   /// Mail before this is unread for nobody: when unread state shipped, or the
   /// Mailbox's creation if later.
@@ -89,6 +90,7 @@ model MailboxEmail {
 
   @@unique([mailboxId, resendEmailId])
   @@index([mailboxId, resendThreadId])
+  @@index([mailboxId, resendThreadId, receivedAt], map: "mailbox_email_unread_idx", where: { direction: "inbound", guard: null })
   @@index([sentByUserId])
   @@map("mailbox_email")
 }
@@ -108,6 +110,8 @@ model MailboxThreadReadState {
   mailbox Mailbox @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
 
   @@unique([userId, mailboxId, resendThreadId])
+  /// With `lastReadAt`, counting unread threads never visits the table.
+  @@index([userId, mailboxId, resendThreadId, lastReadAt], map: "mailbox_thread_read_state_unread_idx")
   @@index([mailboxId])
   @@map("mailbox_thread_read_state")
 }

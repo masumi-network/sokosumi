@@ -24,14 +24,35 @@ CREATE INDEX "mailbox_thread_read_state_mailboxId_idx" ON "mailbox_thread_read_s
 -- CreateIndex
 CREATE UNIQUE INDEX "mailbox_thread_read_state_userId_mailboxId_resendThreadId_key" ON "mailbox_thread_read_state"("userId", "mailboxId", "resendThreadId");
 
+-- CreateIndex
+CREATE INDEX "mailbox_thread_read_state_unread_idx" ON "mailbox_thread_read_state"("userId", "mailboxId", "resendThreadId", "lastReadAt");
+
+-- CreateIndex
+CREATE INDEX "mailbox_email_unread_idx" ON "mailbox_email"("mailboxId", "resendThreadId", "receivedAt") WHERE ("direction" = 'inbound' AND "guard" IS NULL);
+
 -- AddForeignKey
 ALTER TABLE "mailbox_thread_read_state" ADD CONSTRAINT "mailbox_thread_read_state_userId_fkey" FOREIGN KEY ("userId") REFERENCES "user"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "mailbox_thread_read_state" ADD CONSTRAINT "mailbox_thread_read_state_mailboxId_fkey" FOREIGN KEY ("mailboxId") REFERENCES "mailbox"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
+-- When the current sharing was switched on, whoever switches it: a Core from
+-- before this migration does not know the column.
+CREATE FUNCTION mailbox_shared_with_everyone_at()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+BEGIN
+  NEW."sharedWithEveryoneAt" := CASE WHEN NEW."sharedWithEveryone"
+    THEN clock_timestamp() AT TIME ZONE 'UTC' END;
+  RETURN NEW;
+END
+$function$;
+
+CREATE TRIGGER mailbox_shared_with_everyone_at BEFORE UPDATE ON "mailbox" FOR EACH ROW WHEN (NEW."sharedWithEveryone" IS DISTINCT FROM OLD."sharedWithEveryone") EXECUTE FUNCTION mailbox_shared_with_everyone_at();
+
 RESET lock_timeout;
 
 -- When an already shared Mailbox was opened to everyone is not recorded: it
 -- counts from this migration.
-UPDATE "mailbox" SET "sharedWithEveryoneAt" = "unreadSince" WHERE "sharedWithEveryone";
+UPDATE "mailbox" SET "sharedWithEveryoneAt" = "unreadSince" WHERE "sharedWithEveryone" AND "sharedWithEveryoneAt" IS NULL;

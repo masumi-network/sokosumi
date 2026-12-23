@@ -1,7 +1,13 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+const { getMailboxes } = vi.hoisted(() => ({ getMailboxes: vi.fn() }));
+vi.mock("@/lib/clients/core.browser.client", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  coreClient: { getMailboxes },
+}));
 const { service, notFoundMock, redirectMock, refreshMock } = vi.hoisted(() => ({
   refreshMock: vi.fn(),
   service: {
@@ -58,6 +64,7 @@ vi.mock("next-intl/server", () => ({
 }));
 vi.mock("@/lib/services/mailbox.service", () => ({ mailboxService: service }));
 
+import { MailboxUnreadProvider } from "@/app/components/sidebar/components/mailbox-unread.client";
 import MailboxMembersPage from "./[id]/members/page";
 import MailboxPage, { generateMetadata as mailboxMetadata } from "./[id]/page";
 import MailboxThreadPage, {
@@ -220,6 +227,37 @@ describe("Mailbox pages", () => {
     render(await MailboxesPage());
     expect(screen.getByRole("link", { name: /Team/ })).toHaveTextContent("4");
     expect(screen.getAllByText(/unreadMailThreads/)).toHaveLength(1);
+  });
+
+  it("shows the count the navigation polled, not the one the page was sent", async () => {
+    service.list.mockResolvedValue({
+      mailboxes: [{ ...MAILBOX, unreadThreadCount: 1 }],
+    });
+    getMailboxes.mockResolvedValue({
+      data: { mailboxes: [{ id: "mb-1", unreadThreadCount: 7 }] },
+    });
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const page = await MailboxesPage();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MailboxUnreadProvider
+          scope={{ userId: "user-1", organizationId: "org-1" }}
+          mailboxes={{
+            openable: [
+              { id: "mb-1", displayName: "Team", unreadThreadCount: 1 },
+            ],
+            manages: false,
+          }}
+        >
+          {page}
+        </MailboxUnreadProvider>
+      </QueryClientProvider>,
+    );
+    const row = screen.getByRole("link", { name: /Team/ });
+    expect(row).toHaveTextContent("1");
+    await act(() => vi.advanceTimersByTimeAsync(60_010));
+    expect(row).toHaveTextContent("7");
   });
 
   it("draws an unread thread bold, and says so", async () => {

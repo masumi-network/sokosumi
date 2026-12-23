@@ -27,11 +27,14 @@ Revert the application, not the schema. Code without Mailboxes never reads the t
 
 ## Unread state
 
-`20261223004410_mailbox_thread_read_state` adds `mailbox."sharedWithEveryoneAt"` and `mailbox."unreadSince"`, creates `mailbox_thread_read_state` with its indexes and foreign keys under a 5-second lock timeout, and stamps every already shared Mailbox with the time the migration ran. After a failure, undo what was applied; nothing has written these objects yet:
+`20261223004410_mailbox_thread_read_state` adds `mailbox."sharedWithEveryoneAt"` and `mailbox."unreadSince"`, creates `mailbox_thread_read_state` and `mailbox_email_unread_idx`, adds the trigger `mailbox_shared_with_everyone_at`, and stamps every already shared Mailbox with the time the migration ran. Building the index blocks writes to `mailbox_email` while it runs. After a failure, undo what was applied; it holds no more than who read what:
 
 ```sql
+DROP TRIGGER IF EXISTS mailbox_shared_with_everyone_at ON shared."mailbox";
+DROP FUNCTION IF EXISTS shared.mailbox_shared_with_everyone_at();
+DROP INDEX IF EXISTS shared."mailbox_email_unread_idx";
 DROP TABLE IF EXISTS shared."mailbox_thread_read_state";
 ALTER TABLE shared."mailbox" DROP COLUMN IF EXISTS "sharedWithEveryoneAt", DROP COLUMN IF EXISTS "unreadSince";
 ```
 
-Then mark it rolled back and deploy again. Code from before it ignores all three, so roll back the application, not the schema. A sharing switched on by that older code has no timestamp: its readers count unread mail from `unreadSince`, or from when they joined the Organization if later.
+Then mark it rolled back and deploy again. Code from before it ignores all of this, so roll back the application, not the schema. The trigger stamps every sharing, also one that older code switches on.

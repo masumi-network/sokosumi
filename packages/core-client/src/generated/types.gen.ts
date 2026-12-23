@@ -8381,7 +8381,7 @@ export type Mailbox = {
      */
     sharedWithEveryone: boolean;
     /**
-     * Threads with incoming mail the caller has not read since they got access, automatic mail aside; null when they cannot read the Mailbox.
+     * Threads with incoming mail the caller has not read since they got access, automatic mail aside; counting stops at 100; null when they cannot read the Mailbox.
      */
     unreadThreadCount: number | null;
 };

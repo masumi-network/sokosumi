@@ -11,6 +11,7 @@ import prisma from "@/lib/db/prisma";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { resolveMailboxCaller } from "@/lib/mailbox/access";
 import mailboxRoutes from "@/routes/v1/mailboxes/index";
+import { listMailboxes } from "./mailbox-read.service";
 import {
   removeMailboxMember,
   setMailboxMember,
@@ -155,6 +156,17 @@ async function fixture() {
         createdAt: added,
       })),
     });
+  /** Shares sales as if switched on then: a trigger stamps the switch itself. */
+  async function share(since: Date) {
+    await prisma.mailbox.update({
+      where: { id: sales },
+      data: { sharedWithEveryone: true },
+    });
+    await prisma.mailbox.update({
+      where: { id: sales },
+      data: { sharedWithEveryoneAt: since },
+    });
+  }
   const mail = (
     hours: number,
     row: {
@@ -235,13 +247,27 @@ async function fixture() {
     };
   }
 
+  async function callerOf(userId: string) {
+    const caller = await resolveMailboxCaller(...contexts(userId));
+    if (!caller) throw new Error("They read or manage a Mailbox");
+    return caller;
+  }
   async function manager() {
     const id = await person("admin");
-    const caller = await resolveMailboxCaller(...contexts(id));
-    if (!caller) throw new Error("The admin manages Mailboxes");
-    return { id, caller };
+    return { id, caller: await callerOf(id) };
   }
-  return { sales, press, organization, person, onRoster, mail, as, manager };
+  return {
+    sales,
+    press,
+    organization,
+    person,
+    onRoster,
+    share,
+    mail,
+    as,
+    callerOf,
+    manager,
+  };
 }
 
 describe.skipIf(!enabled)("Mailbox unread state", () => {
@@ -353,33 +379,24 @@ describe.skipIf(!enabled)("Mailbox unread state", () => {
     [
       "sharing, for an earlier member",
       5,
-      async ({ sales, person }) => {
-        await prisma.mailbox.update({
-          where: { id: sales },
-          data: { sharedWithEveryone: true, sharedWithEveryoneAt: at(5) },
-        });
+      async ({ share, person }) => {
+        await share(at(5));
         return person();
       },
     ],
     [
       "joining the Organization, after sharing",
       5,
-      async ({ sales, person }) => {
-        await prisma.mailbox.update({
-          where: { id: sales },
-          data: { sharedWithEveryone: true, sharedWithEveryoneAt: at(2) },
-        });
+      async ({ share, person }) => {
+        await share(at(2));
         return person("member", at(5));
       },
     ],
     [
       "the earlier of two grants: the roster",
       5,
-      async ({ sales, person, onRoster }) => {
-        await prisma.mailbox.update({
-          where: { id: sales },
-          data: { sharedWithEveryone: true, sharedWithEveryoneAt: at(8) },
-        });
+      async ({ share, person, onRoster }) => {
+        await share(at(8));
         const ann = await person();
         await onRoster(ann, at(5));
         return ann;
@@ -388,11 +405,8 @@ describe.skipIf(!enabled)("Mailbox unread state", () => {
     [
       "the earlier of two grants: sharing",
       5,
-      async ({ sales, person, onRoster }) => {
-        await prisma.mailbox.update({
-          where: { id: sales },
-          data: { sharedWithEveryone: true, sharedWithEveryoneAt: at(5) },
-        });
+      async ({ share, person, onRoster }) => {
+        await share(at(5));
         const ann = await person();
         await onRoster(ann, at(8));
         return ann;
@@ -436,6 +450,81 @@ describe.skipIf(!enabled)("Mailbox unread state", () => {
     ).toMatchObject({ sharedWithEveryoneAt: null });
   });
 
+  it.each<
+    [string, (f: Awaited<ReturnType<typeof fixture>>) => Promise<unknown>]
+  >([
+    [
+      "the roster row",
+      ({ sales }) =>
+        prisma.mailboxMember.deleteMany({ where: { mailboxId: sales } }),
+    ],
+    [
+      "the membership",
+      ({ organization }) =>
+        prisma.member.deleteMany({
+          where: { organizationId: organization.id },
+        }),
+    ],
+    [
+      "the verified email",
+      ({ organization }) =>
+        prisma.user.updateMany({
+          where: { members: { some: { organizationId: organization.id } } },
+          data: { emailVerified: false },
+        }),
+    ],
+  ])(
+    "counts and marks nothing once %s went after the access check",
+    async (_case, revoke) => {
+      const f = await fixture();
+      const ann = await f.person();
+      await f.onRoster(ann, at(0), [f.sales]);
+      await f.mail(1);
+      const caller = await f.callerOf(ann);
+      expect((await listMailboxes(caller)).mailboxes).toMatchObject([
+        { unreadThreadCount: 1 },
+      ]);
+      await revoke(f);
+      await expect(listMailboxes(caller)).rejects.toMatchObject({
+        status: 404,
+      });
+      await markMailboxThreadRead(ann, f.sales, "one", at(1).toISOString());
+      expect(
+        await prisma.mailboxThreadReadState.count({
+          where: { mailboxId: f.sales },
+        }),
+      ).toBe(0);
+    },
+  );
+
+  it("starts a sharing the previous Core switched on when it was switched on", async () => {
+    const { sales, person, mail, as } = await fixture();
+    const ann = await person();
+    await mail(1);
+    // It knows no timestamp column.
+    await prisma.$executeRaw`UPDATE shared."mailbox" SET "sharedWithEveryone" = true WHERE "id" = ${sales}::uuid`;
+    expect(await as(ann).counts()).toEqual({ sales: 0 });
+    await mail((Date.now() + HOUR_MS - START) / HOUR_MS, { thread: "two" });
+    expect(await as(ann).counts()).toEqual({ sales: 1 });
+  });
+
+  it("stops counting past what the badge shows", async () => {
+    const { sales, person, onRoster, as } = await fixture();
+    const ann = await person();
+    await onRoster(ann);
+    await prisma.mailboxEmail.createMany({
+      data: Array.from({ length: 130 }, (_, index) => ({
+        mailboxId: sales,
+        resendEmailId: randomUUID(),
+        resendThreadId: `thread-${index}`,
+        direction: "inbound",
+        senderCheck: "verified",
+        receivedAt: at(1),
+      })),
+    });
+    expect(await as(ann).counts()).toEqual({ sales: 100, press: 0 });
+  });
+
   it("two mark-reads at once leave one row, at the later time", async () => {
     const { sales, person, onRoster, mail, as } = await fixture();
     const ann = await person();
@@ -457,6 +546,28 @@ describe.skipIf(!enabled)("Mailbox unread state", () => {
         select: { lastReadAt: true },
       }),
     ).toEqual([{ lastReadAt: at(2) }]);
+  });
+
+  it("writes nothing for a reader whose removal it waited for", async () => {
+    const { sales, person, onRoster, mail } = await fixture();
+    const ann = await person();
+    await onRoster(ann);
+    await mail(1);
+    let marking: Promise<void> = Promise.resolve();
+    await prisma.$transaction(
+      async (tx) => {
+        // The order of `removeMailboxMember`: the Mailbox, then the row.
+        await tx.$executeRaw`SELECT "id" FROM shared."mailbox" WHERE "id" = ${sales}::uuid FOR NO KEY UPDATE`;
+        marking = markMailboxThreadRead(ann, sales, "one", at(1).toISOString());
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await tx.mailboxMember.deleteMany({ where: { userId: ann } });
+      },
+      { timeout: 10_000 },
+    );
+    await marking;
+    expect(
+      await prisma.mailboxThreadReadState.count({ where: { userId: ann } }),
+    ).toBe(0);
   });
 
   it("writes nothing for a Mailbox whose close it waited for", async () => {

@@ -213,6 +213,15 @@ describe.skipIf(!enabled)("closing a Mailbox", () => {
     await expect(mailbox.close()).rejects.toMatchObject({ status: 404 });
   });
 
+  it("leaves nobody's read state when a Mailbox is disconnected", async () => {
+    const mailbox = await fixture();
+    await disconnectMailbox(
+      { mailboxId: mailbox.id, reason: "test", operatorUserId: mailbox.userId },
+      async () => {},
+    );
+    expect(await mailbox.row()).toMatchObject({ state: "CLOSED", reads: [] });
+  });
+
   it.each([
     [
       "Resend is busy",

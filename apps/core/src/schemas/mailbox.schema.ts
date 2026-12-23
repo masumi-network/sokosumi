@@ -39,7 +39,7 @@ export const mailboxSchema = z
       .int()
       .nullable()
       .describe(
-        "Threads with incoming mail the caller has not read since they got access, automatic mail aside; null when they cannot read the Mailbox.",
+        "Threads with incoming mail the caller has not read since they got access, automatic mail aside; counting stops at 100; null when they cannot read the Mailbox.",
       ),
   })
   .openapi("Mailbox");

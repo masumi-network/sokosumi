@@ -1,3 +1,4 @@
+import { PrismaRaw as Prisma } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 
 import { getEnv } from "@/config/env";
@@ -17,8 +18,6 @@ export interface CallerMailbox {
   sharedWithEveryone: boolean;
   /** What the caller may do with its mail; null is no read. */
   access: MailboxAccess | null;
-  /** Mail before this is not unread for the caller. */
-  unreadSince: Date;
 }
 
 /** A person who reads or manages a live Mailbox of their Organization workspace. */
@@ -59,7 +58,6 @@ interface CallerRow {
   state: string;
   sharedWithEveryone: boolean;
   rosterAccess: MailboxAccess | null;
-  unreadSince: Date;
 }
 
 /**
@@ -74,10 +72,6 @@ interface CallerRow {
  * implicit read. Membership, sharing, state and
  * roster come from one statement: read apart, someone who left before a
  * Mailbox was shared could pass as a member and still get its mail.
- *
- * Unread mail starts when that access did: on the roster, or once both sharing
- * and membership held, whichever came first, but never before unread state
- * shipped. LEAST and GREATEST skip nulls, so a missing grant drops out.
  */
 export async function resolveMailboxCaller(
   authContext: AuthenticationContext,
@@ -93,12 +87,7 @@ export async function resolveMailboxCaller(
   const rows = await db.$queryRaw<CallerRow[]>`
     SELECT u."emailVerified", m."role",
       b."id", b."address", b."displayName", b."resendInboxId", b."state",
-      b."sharedWithEveryone", r."access" AS "rosterAccess",
-      GREATEST(b."unreadSince", LEAST(
-        r."createdAt",
-        CASE WHEN b."sharedWithEveryone"
-          THEN GREATEST(b."sharedWithEveryoneAt", m."createdAt") END
-      )) AS "unreadSince"
+      b."sharedWithEveryone", r."access" AS "rosterAccess"
     FROM ${sharedTable("user")} u
     JOIN ${sharedTable("member")} m
       ON m."userId" = u."id" AND m."organizationId" = ${organizationId}
@@ -125,7 +114,6 @@ export async function resolveMailboxCaller(
         live,
         sharedWithEveryone: row.sharedWithEveryone,
         access: live ? granted : null,
-        unreadSince: row.unreadSince,
       },
     ];
   });
@@ -139,6 +127,33 @@ export async function resolveMailboxCaller(
     canManage,
     mailboxes,
   };
+}
+
+/**
+ * The read rule above as rows, for a statement that must decide access and use
+ * it at once: those of `mailboxIds` that `userId` reads now, and when their
+ * unread mail starts. That is when their access did (on the roster, or once
+ * both sharing and membership held, whichever came first), but never before
+ * unread state shipped. LEAST and GREATEST skip nulls, so a missing grant
+ * drops out.
+ */
+export function readableMailboxes(userId: string, mailboxIds: string[]) {
+  return Prisma.sql`
+    SELECT b."id", GREATEST(b."unreadSince", LEAST(
+      r."createdAt",
+      CASE WHEN b."sharedWithEveryone"
+        THEN GREATEST(b."sharedWithEveryoneAt", m."createdAt") END
+    )) AS "since"
+    FROM ${sharedTable("mailbox")} b
+    JOIN ${sharedTable("workspace")} w ON w."id" = b."workspaceId"
+    JOIN ${sharedTable("member")} m
+      ON m."organizationId" = w."organizationId" AND m."userId" = ${userId}
+    JOIN ${sharedTable("user")} u ON u."id" = m."userId" AND u."emailVerified"
+    LEFT JOIN ${sharedTable("mailbox_member")} r
+      ON r."mailboxId" = b."id" AND r."userId" = m."userId"
+    WHERE b."id" = ANY(${mailboxIds}::uuid[])
+      AND b."state" = ${MAILBOX_STATE.ACTIVE}
+      AND (b."sharedWithEveryone" OR r."id" IS NOT NULL)`;
 }
 
 /** The Mailbox `mailboxId` names, when the caller reads it. */

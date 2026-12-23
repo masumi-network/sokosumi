@@ -98,6 +98,18 @@ export function useMailboxesWithUnread(
   };
 }
 
+/** The same count as the navigation's, on a page the server rendered with `count`. */
+export function MailboxPageUnreadCount({
+  mailboxId,
+  count,
+}: {
+  mailboxId: string;
+  count: number;
+}) {
+  const context = use(MailboxUnreadContext);
+  return <MailboxUnreadCount count={context?.counts[mailboxId] ?? count} />;
+}
+
 /** A Mailbox's unread threads: the muted number a chat row draws, and the words for it. */
 export function MailboxUnreadCount({ count }: { count: number }) {
   const t = useTranslations("App.Sidebar.Content.MenuItems");

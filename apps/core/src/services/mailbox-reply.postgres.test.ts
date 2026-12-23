@@ -327,7 +327,6 @@ describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
     const inbox = {
       id: mailbox.id,
       resendInboxId: mailbox.resendInboxId ?? "",
-      unreadSince: mailbox.unreadSince,
     };
     const listed = (id: string, text: string) => ({
       id,

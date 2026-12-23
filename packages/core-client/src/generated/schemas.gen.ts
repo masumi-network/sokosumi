@@ -31140,7 +31140,7 @@ export const MailboxSchema = {
                 'integer',
                 'null'
             ],
-            description: 'Threads with incoming mail the caller has not read since they got access, automatic mail aside; null when they cannot read the Mailbox.'
+            description: 'Threads with incoming mail the caller has not read since they got access, automatic mail aside; counting stops at 100; null when they cannot read the Mailbox.'
         }
     },
     required: [

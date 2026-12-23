@@ -230,7 +230,9 @@ beforeEach(() => {
   rosterLookup(USER_ID);
   mocks.queryRaw.mockImplementation(callerRows);
   mocks.mailboxEmailFindMany.mockResolvedValue([]);
-  mocks.countUnread.mockResolvedValue(new Map());
+  mocks.countUnread.mockImplementation(
+    async (_userId: string, ids: string[]) => new Map(ids.map((id) => [id, 0])),
+  );
   mocks.unreadThreads.mockResolvedValue(new Map());
   mocks.takeSlot.mockResolvedValue(true);
   mocks.listInboxThreads.mockResolvedValue({
@@ -1276,7 +1278,6 @@ describe("Mailbox email: HTML and attachments", () => {
 
 describe("Mailbox unread state", () => {
   const THROUGH = "2026-12-20T10:00:00.000Z";
-  const unreadSince = new Date("2026-12-19T00:00:00Z");
 
   function markRead(
     app: ReturnType<typeof createApp>,
@@ -1291,7 +1292,6 @@ describe("Mailbox unread state", () => {
   }
 
   it("says which threads are unread, and reading one changes nothing", async () => {
-    mocks.mailboxes = mocks.mailboxes.map((row) => ({ ...row, unreadSince }));
     const app = createApp(session);
     const list = async () =>
       (await (await app.request(`/${MAILBOX_ID}/threads`)).json()).data;
@@ -1307,11 +1307,9 @@ describe("Mailbox unread state", () => {
     );
     expect((await list()).threads).toMatchObject([{ unread: true }]);
     expect(await thread()).toMatchObject({ unreadThrough: THROUGH });
-    expect(mocks.unreadThreads).toHaveBeenLastCalledWith(
-      USER_ID,
-      expect.objectContaining({ id: MAILBOX_ID, unreadSince }),
-      ["thread-1"],
-    );
+    expect(mocks.unreadThreads).toHaveBeenLastCalledWith(USER_ID, MAILBOX_ID, [
+      "thread-1",
+    ]);
     expect(mocks.listInboxThreads).toHaveBeenCalledOnce();
     expect(mocks.markRead).not.toHaveBeenCalled();
   });

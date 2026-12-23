@@ -45,7 +45,7 @@ vi.mock("@/lib/db/prisma", () => {
       mailboxMember,
       $transaction: (run: (tx: unknown) => unknown) =>
         run({
-          mailbox: { updateMany: mocks.mailboxUpdate },
+          mailbox: { update: mocks.mailboxUpdate },
           mailboxMember,
           $queryRaw: mocks.queryRaw,
         }),
@@ -325,11 +325,9 @@ describe("Mailbox sharing with everyone", () => {
     const response = await share(createApp(), { sharedWithEveryone: true });
     expect(response.status).toBe(204);
     expect(mocks.mailboxUpdate).toHaveBeenCalledExactlyOnceWith({
-      where: { id: MAILBOX_ID, sharedWithEveryone: false },
-      data: {
-        sharedWithEveryone: true,
-        sharedWithEveryoneAt: expect.any(Date),
-      },
+      where: { id: MAILBOX_ID },
+      data: { sharedWithEveryone: true },
+      select: { id: true },
     });
     expect(mocks.log).toHaveBeenCalledExactlyOnceWith({
       operation: "mailbox_roster",

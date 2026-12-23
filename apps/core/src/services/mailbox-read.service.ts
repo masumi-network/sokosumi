@@ -7,7 +7,7 @@ import {
   type ResendInboxMessagePage,
   streamReceivedEmailAttachment,
 } from "@/clients/email.client";
-import { serviceUnavailable, tooManyRequests } from "@/helpers/error";
+import { notFound, serviceUnavailable, tooManyRequests } from "@/helpers/error";
 import { CUSO_EMAIL_ATTACHMENT_MAX_BYTES } from "@/lib/cuso-email/attachments";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning, runAsBackgroundWork } from "@/lib/evlog";
@@ -50,7 +50,7 @@ export interface MailboxListItem {
   /** The caller's level, or null for a manager who cannot read it. */
   access: MailboxAccess | null;
   sharedWithEveryone: boolean;
-  /** Threads with mail the caller has not read; null when they cannot read it. */
+  /** Threads with mail the caller has not read, 100 at most; null when they cannot read it. */
   unreadThreadCount: number | null;
 }
 
@@ -65,27 +65,32 @@ export async function listMailboxes({
 }: MailboxCaller) {
   const unread = await countUnreadThreads(
     userId,
-    mailboxes.filter(({ access }) => access),
+    mailboxes.filter(({ access }) => access).map(({ id }) => id),
   );
+  // The count decides access again: a read lost since the first check is none.
+  const listed = mailboxes
+    .map((mailbox) =>
+      unread.has(mailbox.id) ? mailbox : { ...mailbox, access: null },
+    )
+    .filter(({ live, access }) => live && (access || canManage));
+  if (listed.length === 0) throw notFound("Not Found");
   return {
-    mailboxes: mailboxes
-      .filter(({ live, access }) => live && (access || canManage))
-      .map(
-        ({
-          id,
-          address,
-          displayName,
-          access,
-          sharedWithEveryone,
-        }): MailboxListItem => ({
-          id,
-          address,
-          displayName,
-          access,
-          sharedWithEveryone,
-          unreadThreadCount: access ? (unread.get(id) ?? 0) : null,
-        }),
-      ),
+    mailboxes: listed.map(
+      ({
+        id,
+        address,
+        displayName,
+        access,
+        sharedWithEveryone,
+      }): MailboxListItem => ({
+        id,
+        address,
+        displayName,
+        access,
+        sharedWithEveryone,
+        unreadThreadCount: access ? (unread.get(id) ?? 0) : null,
+      }),
+    ),
     ...(canManage
       ? { cap: MAILBOXES_PER_WORKSPACE, count: mailboxes.length }
       : {}),
@@ -245,7 +250,7 @@ interface ProviderThreadPage {
  * The inbox id comes from the Mailbox row, never the request.
  */
 export async function listMailboxThreads(
-  mailbox: { id: string; resendInboxId: string; unreadSince: Date },
+  mailbox: { id: string; resendInboxId: string },
   userId: string,
   cursor: string | undefined,
 ): Promise<MailboxThreadPage> {
@@ -279,7 +284,7 @@ export async function listMailboxThreads(
   const threadIds = page.threads.map((thread) => thread.id);
   const [caution, unread] = await Promise.all([
     cautionThreads(mailbox.id, threadIds),
-    unreadThreads(userId, mailbox, threadIds),
+    unreadThreads(userId, mailbox.id, threadIds),
   ]);
   return {
     threads: page.threads.map((thread) => ({
@@ -435,7 +440,7 @@ function boundedEmail(
  * fails that page only; the first page is cached.
  */
 export async function readMailboxThread(
-  mailbox: { id: string; resendInboxId: string; unreadSince: Date },
+  mailbox: { id: string; resendInboxId: string },
   userId: string,
   threadId: string,
   cursor: string | undefined,
@@ -463,7 +468,7 @@ export async function readMailboxThread(
   // Before the mail: an email recorded meanwhile may not be shown, so it stays unread.
   const [replies, unread] = await Promise.all([
     recentReplies(mailbox.id, threadId),
-    unreadThreads(userId, mailbox, [threadId]),
+    unreadThreads(userId, mailbox.id, [threadId]),
   ]);
   let page: ProviderEmailPage | null;
   try {
