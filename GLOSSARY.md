@@ -548,7 +548,7 @@ _Avoid_: Account credits, default credits, treating these as spendable in an org
 ### Mailboxes
 
 **Mailbox**:
-A shared email address of an Organization workspace on `cmo.xyz`, such as `acme-sales@cmo.xyz`, whose mail its roster reads in the app. Distinct from Cuso's address, and from a person's own Gmail or Outlook that a Soko Bot connects to.
+A shared email address of an Organization workspace on `cmo.xyz`, such as `acme-sales@cmo.xyz`, whose mail its roster, or every verified member when it is shared, reads in the app. Distinct from Cuso's address, and from a person's own Gmail or Outlook that a Soko Bot connects to.
 _Avoid_: Inbox (that is the Resend object behind it), shared inbox, team email, email channel
 
 **Mailbox thread**:
@@ -556,7 +556,7 @@ A first email to a Mailbox and every email after it in the same conversation, bo
 _Avoid_: Email thread (that is Cuso's), Thread (that is a chat reply chain), conversation, ticket
 
 **Mailbox roster**:
-The people who may read a Mailbox, each with the access **Read** or **Read and reply**. Being a Workspace member, owner or admin does not put someone on it.
+The people named to read a Mailbox, each with the access **Read** or **Read and reply**. Being a Workspace member, owner or admin does not put someone on it. A Mailbox shared with everyone in the Organization is read and replied to without it.
 _Avoid_: Mailbox members (when meaning the Workspace's members), subscribers, assignees
 
 ### Chat rooms
