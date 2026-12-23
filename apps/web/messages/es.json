@@ -18783,6 +18783,7 @@
       "asMailbox": "como {mailbox}",
       "recipients": "Destinatarios",
       "recipientsWithCc": "Destinatarios ({count} en Cc)",
+      "recipientsWithMoreCc": "Destinatarios (al menos {count} en Cc)",
       "Teammate": {
         "message": "Enviar un mensaje a {name}",
         "failed": "No se pudo abrir el chat directo. Inténtalo de nuevo."

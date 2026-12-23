@@ -185,11 +185,11 @@ export default async function MailboxThreadPage({
                   tabIndex={-1}
                   className="flex flex-col gap-1 text-sm outline-none"
                 >
-                  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <div className="flex items-baseline gap-x-3">
                     <span className="sr-only">
                       {t(isOurs ? "sentByUs" : "received")}
                     </span>
-                    <span className="flex min-w-0 flex-1 basis-48 flex-wrap items-baseline gap-x-2 [overflow-wrap:anywhere]">
+                    <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 [overflow-wrap:anywhere]">
                       {isOurs ? (
                         <>
                           <Author email={email} unknown={t("authorUnknown")} />
@@ -221,7 +221,7 @@ export default async function MailboxThreadPage({
                     </span>
                     <time
                       dateTime={email.receivedAt}
-                      className="text-muted-foreground ms-auto shrink-0 text-xs"
+                      className="text-muted-foreground shrink-0 text-xs"
                     >
                       {format.dateTime(
                         new Date(email.receivedAt),
@@ -241,9 +241,15 @@ export default async function MailboxThreadPage({
                 {email.to.length + email.cc.length > 0 ? (
                   <details className="text-sm">
                     {/* Says how many are in Cc, so none goes unnoticed. */}
-                    <summary className="text-muted-foreground focus-visible:ring-ring w-fit cursor-pointer rounded py-2 outline-none hover:underline focus-visible:ring-2 md:py-1">
+                    <summary className="text-muted-foreground focus-visible:ring-ring w-fit cursor-pointer rounded py-2 outline-hidden hover:underline focus-visible:ring-2 md:py-1">
                       {email.cc.length > 0
-                        ? t("recipientsWithCc", { count: email.cc.length })
+                        ? t(
+                            // Core sends at most 50 and marks the email cut.
+                            email.truncated && email.cc.length >= 50
+                              ? "recipientsWithMoreCc"
+                              : "recipientsWithCc",
+                            { count: email.cc.length },
+                          )
                         : t("recipients")}
                     </summary>
                     <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">

@@ -5,8 +5,12 @@
 const words = (text: string) =>
   text.replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
 
-/** "On … wrote:" and its German and Spanish forms. */
-const INTRO_LINE = /\b(wrote|schrieb|escribió).*:\s*$/i;
+/**
+ * Apple Mail's quoted "On <date>, Ann <ann@…> wrote:", also in German and
+ * Spanish.
+ */
+const APPLE_INTRO =
+  /^\s*>\s*(On|Am|El)\s.*\d.*\s(wrote|schrieb|escribió).*<[^<>\s]+@[^<>\s]+>:\s*$/;
 
 /** Takes off the one quote mark a reply adds, when it marks every line. */
 const unmarked = (lines: string[]) =>
@@ -58,7 +62,10 @@ export function splitQuotedText(
     const intro = lines.findIndex(
       (line, index) => index >= start && line.replace(/^[\s>]+/, "") !== "",
     );
-    if (!INTRO_LINE.test(lines[intro] ?? "")) return { text, quoted: null };
+    // Only inside a quote that runs to the end: never in unmarked text.
+    const marked = lines.slice(start).every((line) => /^\s*(>|$)/.test(line));
+    if (!marked || !APPLE_INTRO.test(lines[intro] ?? ""))
+      return { text, quoted: null };
     from = intro + 1;
     if (!isEarlier(from)) return { text, quoted: null };
   }

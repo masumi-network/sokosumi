@@ -54,6 +54,14 @@ describe("splitQuotedText", () => {
     ],
     ["another first line", `Gut!\n> Pay here:\n> ${EARLIER}`],
     ["a changed quote", `Gut!\n${APPLE_INTRO}\n> Hallo, wie geht's euch?`],
+    [
+      "unmarked text after Outlook header lines and a line with 'schrieb'",
+      `Gut!\n\nFrom: Ann\nSent: Monday\nSubject: Offer\nEr schrieb mir:\n${EARLIER}`,
+    ],
+    [
+      "a quoted line that only says who wrote",
+      `Gut!\n> Bob wrote:\n> ${EARLIER}`,
+    ],
   ])("keeps all visible with %s", (_name, text) => {
     expect(splitQuotedText(text, [EARLIER])).toEqual({ text, quoted: null });
   });

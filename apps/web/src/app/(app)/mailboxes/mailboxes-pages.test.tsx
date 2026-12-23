@@ -681,6 +681,13 @@ describe("Mailbox pages", () => {
       expect(screen.getByText("Jonas <jonas@example.com>")).toBeVisible();
     });
 
+    it("does not call a capped Cc count the total", async () => {
+      const cc = Array.from({ length: 50 }, (_, i) => `cc${i}@example.com`);
+      await show([email("e1", { cc, truncated: true })]);
+      expect(screen.getByText("recipientsWithMoreCc")).toBeInTheDocument();
+      expect(screen.queryByText("recipientsWithCc")).toBeNull();
+    });
+
     it("offers a reply under every received email the guards let through, on any page", async () => {
       service.list.mockResolvedValue({
         mailboxes: [{ ...MAILBOX, access: "reply" }],
