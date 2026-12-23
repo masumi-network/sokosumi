@@ -44,4 +44,4 @@ Ready for review. The rewrite stayed in chat and the outbound guard recorded zer
 
 ## Links
 
-[PR #9488](https://github.com/masumi-network/sokosumi/pull/9488) and [audit](../../cmo-harness-audit.md)
+[PR #9488](https://github.com/masumi-network/sokosumi/pull/9488)
