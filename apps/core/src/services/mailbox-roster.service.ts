@@ -170,10 +170,13 @@ export async function setMailboxSharedWithEveryone(
 ): Promise<void> {
   await retriedTransaction(async (tx) => {
     await lockRoster(tx, caller, mailboxId);
-    await tx.mailbox.update({
-      where: { id: mailboxId },
-      data: { sharedWithEveryone },
-      select: { id: true },
+    // Only a real switch: repeating it must not move the start of access.
+    await tx.mailbox.updateMany({
+      where: { id: mailboxId, sharedWithEveryone: !sharedWithEveryone },
+      data: {
+        sharedWithEveryone,
+        sharedWithEveryoneAt: sharedWithEveryone ? new Date() : null,
+      },
     });
   }, CONFLICT);
   createCoreLogger({

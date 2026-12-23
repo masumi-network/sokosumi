@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { formatBytes } from "@/lib/utils/format-bytes";
 import { MailboxEmailBody } from "./mailbox-email-body.client";
 import { MailboxReply } from "./mailbox-reply.client";
+import { MarkThreadRead } from "./mark-thread-read.client";
 
 // Wait for the gate and the roster before rendering (ADR 0098).
 export const instant = false;
@@ -59,6 +60,13 @@ export default async function MailboxThreadPage({
 
   return (
     <>
+      {thread.unreadThrough ? (
+        <MarkThreadRead
+          mailboxId={id}
+          threadId={threadId}
+          through={thread.unreadThrough.toISOString()}
+        />
+      ) : null}
       <div className="flex min-w-0 flex-col gap-1">
         <Link
           href={`/mailboxes/${id}`}

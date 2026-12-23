@@ -3154,7 +3154,15 @@ export const getMailboxesByIdThreadsResponseTransformer = async (data: any): Pro
     return data;
 };
 
+const mailboxThreadSchemaResponseTransformer = (data: any) => {
+    if (data.unreadThrough) {
+        data.unreadThrough = new Date(data.unreadThrough);
+    }
+    return data;
+};
+
 export const getMailboxesByIdThreadsByThreadIdResponseTransformer = async (data: any): Promise<GetMailboxesByIdThreadsByThreadIdResponse> => {
+    data.data = mailboxThreadSchemaResponseTransformer(data.data);
     data.meta.timestamp = new Date(data.meta.timestamp);
     return data;
 };

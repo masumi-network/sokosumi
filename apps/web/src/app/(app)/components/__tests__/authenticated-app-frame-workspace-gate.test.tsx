@@ -74,6 +74,11 @@ vi.mock("@/app/chat/components/authenticated-room-cache", () => ({
 }));
 
 // Heavy chrome deps — not exercised by gate redirect tests.
+vi.mock("../sidebar/components/mailbox-unread.client", () => ({
+  MailboxUnreadProvider: ({ children }: { children: React.ReactNode }) => (
+    <>{children}</>
+  ),
+}));
 vi.mock("../sidebar/components/feature-badges", () => ({
   FeatureBadgesProvider: ({ children }: { children: React.ReactNode }) => (
     <>{children}</>

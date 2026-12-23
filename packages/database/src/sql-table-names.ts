@@ -115,6 +115,7 @@ export type SharedTableName =
   | "mailbox"
   | "mailbox_email"
   | "mailbox_member"
+  | "mailbox_thread_read_state"
   | "marketing_strategy"
   | "marketing_strategy_file"
   | "member"

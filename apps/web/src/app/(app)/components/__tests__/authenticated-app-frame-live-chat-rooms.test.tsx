@@ -59,6 +59,11 @@ vi.mock("@/app/chat/components/authenticated-room-cache", () => ({
     <>{children}</>
   ),
 }));
+vi.mock("../sidebar/components/mailbox-unread.client", () => ({
+  MailboxUnreadProvider: ({ children }: { children: React.ReactNode }) => (
+    <>{children}</>
+  ),
+}));
 vi.mock("../sidebar/components/feature-badges", () => ({
   FeatureBadgesProvider: ({ children }: { children: React.ReactNode }) => (
     <>{children}</>

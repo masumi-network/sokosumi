@@ -1882,31 +1882,37 @@ model FundraisingPortfolioCompany {
 /// `state` is PROVISIONING, ACTIVE, CLOSING or CLOSED (SQL CHECK
 /// `mailbox_state_check`). Live means ACTIVE with a Workspace.
 model Mailbox {
-  id                 String    @id @default(uuid(7)) @db.Uuid
+  id                   String    @id @default(uuid(7)) @db.Uuid
   /// The Organization workspace. Null once it is deleted, which counts as closed.
-  workspaceId        String?   @db.Uuid
+  workspaceId          String?   @db.Uuid
   /// Lower-case full address.
-  address            String    @unique
+  address              String    @unique
   /// The inbox's `from_name`.
-  displayName        String
+  displayName          String
   /// Null only while provisioning.
-  resendInboxId      String?   @unique
-  state              String
-  createdByUserId    String?
+  resendInboxId        String?   @unique
+  state                String
+  createdByUserId      String?
   /// Set only by an operator registration (`mailbox-register.service.ts`): why
   /// the inbox was registered, and any authorization of its earlier mail. A
   /// disconnect adds a line: the inbox, the admin and the reason.
-  registrationReason String?
+  registrationReason   String?
   /// Every verified member of the Organization reads and replies, with or
   /// without a roster row. Managers switch it; membership is checked live.
-  sharedWithEveryone Boolean   @default(false)
-  createdAt          DateTime  @default(now())
-  closedAt           DateTime?
+  sharedWithEveryone   Boolean   @default(false)
+  /// When the current sharing was switched on.
+  sharedWithEveryoneAt DateTime?
+  /// Mail before this is unread for nobody: when unread state shipped, or the
+  /// Mailbox's creation if later.
+  unreadSince          DateTime  @default(now())
+  createdAt            DateTime  @default(now())
+  closedAt             DateTime?
 
   workspace Workspace?      @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
   createdBy User?           @relation("MailboxCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
   members   MailboxMember[]
   emails    MailboxEmail[]
+  reads     MailboxThreadReadState[]
 
   @@index([workspaceId, state])
   @@index([createdByUserId])
@@ -1960,6 +1966,26 @@ model MailboxEmail {
   @@index([mailboxId, resendThreadId])
   @@index([sentByUserId])
   @@map("mailbox_email")
+}
+
+
+/// How far one person has read one thread, shaped like
+/// `ChatRoomThreadReadState`. Not a column of the roster: everyone reads a
+/// shared Mailbox without a roster row.
+model MailboxThreadReadState {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  userId         String
+  mailboxId      String   @db.Uuid
+  resendThreadId String
+  /// The `receivedAt` of the newest recorded email the person was shown.
+  lastReadAt     DateTime
+
+  user    User    @relation("MailboxThreadReader", fields: [userId], references: [id], onDelete: Cascade)
+  mailbox Mailbox @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, mailboxId, resendThreadId])
+  @@index([mailboxId])
+  @@map("mailbox_thread_read_state")
 }
 
 /// A Project's Marketing strategy, one row per version (ADR 0062). A write
@@ -9706,6 +9732,7 @@ model User {
   mailboxMemberships      MailboxMember[]         @relation("MailboxMemberUser")
   mailboxMembersAdded     MailboxMember[]         @relation("MailboxMemberAddedBy")
   mailboxEmailsSent       MailboxEmail[]          @relation("MailboxEmailSentBy")
+  mailboxThreadReads      MailboxThreadReadState[] @relation("MailboxThreadReader")
   notificationPreferences NotificationPreference[]
   notifications           Notification[]
 

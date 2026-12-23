@@ -34,6 +34,13 @@ export const mailboxSchema = z
       .describe(
         "Every organization member with a verified email reads and replies, on the roster or not.",
       ),
+    unreadThreadCount: z
+      .number()
+      .int()
+      .nullable()
+      .describe(
+        "Threads with incoming mail the caller has not read since they got access, automatic mail aside; null when they cannot read the Mailbox.",
+      ),
   })
   .openapi("Mailbox");
 
@@ -67,6 +74,9 @@ export const mailboxThreadSummarySchema = z
       .describe(
         "Some recorded inbound email of the thread failed its sender check (mismatch or unverified). No response says a sender is verified.",
       ),
+    unread: z
+      .boolean()
+      .describe("The thread has incoming mail the caller has not read."),
   })
   .openapi("MailboxThreadSummary");
 
@@ -149,6 +159,12 @@ export const mailboxThreadSchema = z
       .string()
       .nullable()
       .describe("Reads the newer emails after this page; null on the last."),
+    unreadThrough: z.iso
+      .datetime()
+      .nullable()
+      .describe(
+        "The caller's newest unread email of the thread, to post to the read route once it is shown; null when nothing is unread.",
+      ),
   })
   .openapi("MailboxThread");
 
@@ -192,6 +208,14 @@ export const mailboxThreadParamsSchema = mailboxIdParamsSchema.extend({
     param: { name: "threadId", in: "path" },
   }),
 });
+
+export const postMailboxThreadReadSchema = z
+  .strictObject({
+    through: z.iso
+      .datetime()
+      .describe("The unreadThrough of the thread as it was shown."),
+  })
+  .openapi("PostMailboxThreadRead");
 
 export const mailboxThreadEmailParamsSchema = mailboxThreadParamsSchema.extend({
   emailId: resendIdSchema.openapi({ param: { name: "emailId", in: "path" } }),

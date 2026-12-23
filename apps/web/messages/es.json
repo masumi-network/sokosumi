@@ -6492,7 +6492,10 @@
           "omi": "Omi",
           "beta": "Beta",
           "mailboxes": "Buzones",
-          "allMailboxes": "Todos los buzones"
+          "allMailboxes": "Todos los buzones",
+          "unreadMail": "Correo sin leer",
+          "unreadMailThreads": "{count, plural, one {# hilo sin leer} other {# hilos sin leer}}",
+          "unreadMailThreadsCapped": "Más de {max} hilos sin leer"
         },
         "SeatRequired": {
           "title": "Se requiere un Seat asignado",
@@ -18747,6 +18750,7 @@
     },
     "Mailboxes": {
       "title": "Buzones",
+      "unread": "Sin leer",
       "noAccess": "No estás en la lista",
       "access": {
         "read": "Lectura",

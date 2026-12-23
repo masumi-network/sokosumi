@@ -17,6 +17,8 @@ export interface CallerMailbox {
   sharedWithEveryone: boolean;
   /** What the caller may do with its mail; null is no read. */
   access: MailboxAccess | null;
+  /** Mail before this is not unread for the caller. */
+  unreadSince: Date;
 }
 
 /** A person who reads or manages a live Mailbox of their Organization workspace. */
@@ -57,6 +59,7 @@ interface CallerRow {
   state: string;
   sharedWithEveryone: boolean;
   rosterAccess: MailboxAccess | null;
+  unreadSince: Date;
 }
 
 /**
@@ -71,6 +74,10 @@ interface CallerRow {
  * implicit read. Membership, sharing, state and
  * roster come from one statement: read apart, someone who left before a
  * Mailbox was shared could pass as a member and still get its mail.
+ *
+ * Unread mail starts when that access did: on the roster, or once both sharing
+ * and membership held, whichever came first, but never before unread state
+ * shipped. LEAST and GREATEST skip nulls, so a missing grant drops out.
  */
 export async function resolveMailboxCaller(
   authContext: AuthenticationContext,
@@ -86,7 +93,12 @@ export async function resolveMailboxCaller(
   const rows = await db.$queryRaw<CallerRow[]>`
     SELECT u."emailVerified", m."role",
       b."id", b."address", b."displayName", b."resendInboxId", b."state",
-      b."sharedWithEveryone", r."access" AS "rosterAccess"
+      b."sharedWithEveryone", r."access" AS "rosterAccess",
+      GREATEST(b."unreadSince", LEAST(
+        r."createdAt",
+        CASE WHEN b."sharedWithEveryone"
+          THEN GREATEST(b."sharedWithEveryoneAt", m."createdAt") END
+      )) AS "unreadSince"
     FROM ${sharedTable("user")} u
     JOIN ${sharedTable("member")} m
       ON m."userId" = u."id" AND m."organizationId" = ${organizationId}
@@ -113,6 +125,7 @@ export async function resolveMailboxCaller(
         live,
         sharedWithEveryone: row.sharedWithEveryone,
         access: live ? granted : null,
+        unreadSince: row.unreadSince,
       },
     ];
   });

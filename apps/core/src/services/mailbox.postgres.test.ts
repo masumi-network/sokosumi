@@ -595,7 +595,9 @@ describe.skipIf(!enabled)("Mailboxes against PostgreSQL", () => {
     });
     await setMailboxSharedWithEveryone(manager, mailbox.id, true);
     expect(findReadableMailbox(caller, mailbox.id)).toBeUndefined();
-    expect(listMailboxes(caller).mailboxes).toMatchObject([{ access: null }]);
+    expect((await listMailboxes(caller)).mailboxes).toMatchObject([
+      { access: null, unreadThreadCount: null },
+    ]);
   });
 
   it("concurrent duplicate deliveries write one row and keep the checked verdict", async () => {

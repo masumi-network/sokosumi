@@ -19,6 +19,7 @@ import {
   listAdminMailboxInboxes as coreListAdminMailboxInboxes,
   patchMailboxesById as corePatchMailboxesById,
   postMailboxesByIdThreadsByThreadIdReply as corePostMailboxReply,
+  postMailboxesByIdThreadsByThreadIdRead as corePostMailboxThreadRead,
   putMailboxesByIdMembersByUserId as corePutMailboxesByIdMembersByUserId,
   type MailboxMember,
   type PostMailboxReply,
@@ -140,6 +141,19 @@ export function createMailboxesClient(getClient: GetCoreClient) {
             cache: "no-store",
           }),
         "Failed to load the formatted email",
+      );
+    },
+    postMailboxThreadRead(id: string, threadId: string, through: Date) {
+      return executeCoreOperation(
+        getClient,
+        (client) =>
+          corePostMailboxThreadRead({
+            client,
+            path: { id, threadId },
+            body: { through },
+            cache: "no-store",
+          }),
+        "Failed to mark the thread read",
       );
     },
     getMailboxReplyTarget(id: string, threadId: string, emailId: string) {

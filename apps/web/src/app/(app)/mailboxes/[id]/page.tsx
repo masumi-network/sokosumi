@@ -117,8 +117,18 @@ function ThreadList({
             )}
           >
             <span className="flex min-w-0 items-center gap-2">
+              {thread.unread ? (
+                <span className="sr-only">{t("unread")}, </span>
+              ) : null}
               {/* <bdi>: a right-to-left override in mail cannot reorder what follows. */}
-              <bdi className="min-w-0 truncate text-sm">{thread.from}</bdi>
+              <bdi
+                className={cn(
+                  "min-w-0 truncate text-sm",
+                  thread.unread && "font-semibold",
+                )}
+              >
+                {thread.from}
+              </bdi>
               {/* The only sender signal: nothing marks a sender as trusted. */}
               {thread.caution ? (
                 <Badge variant="outline">{t("caution")}</Badge>
@@ -131,7 +141,12 @@ function ThreadList({
               </time>
             </span>
             <span className="flex min-w-0 items-center gap-2">
-              <bdi className="min-w-0 truncate font-medium">
+              <bdi
+                className={cn(
+                  "min-w-0 truncate",
+                  thread.unread && "font-semibold",
+                )}
+              >
                 {thread.subject || t("noSubject")}
               </bdi>
               <span className="text-muted-foreground shrink-0 text-xs">

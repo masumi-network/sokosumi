@@ -8380,6 +8380,10 @@ export type Mailbox = {
      * Every organization member with a verified email reads and replies, on the roster or not.
      */
     sharedWithEveryone: boolean;
+    /**
+     * Threads with incoming mail the caller has not read since they got access, automatic mail aside; null when they cannot read the Mailbox.
+     */
+    unreadThreadCount: number | null;
 };
 
 export type MailboxThreadPage = {
@@ -8397,6 +8401,10 @@ export type MailboxThreadSummary = {
      * Some recorded inbound email of the thread failed its sender check (mismatch or unverified). No response says a sender is verified.
      */
     caution: boolean;
+    /**
+     * The thread has incoming mail the caller has not read.
+     */
+    unread: boolean;
 };
 
 export type MailboxThread = {
@@ -8417,6 +8425,10 @@ export type MailboxThread = {
      * Reads the newer emails after this page; null on the last.
      */
     nextCursor: string | null;
+    /**
+     * The caller's newest unread email of the thread, to post to the read route once it is shown; null when nothing is unread.
+     */
+    unreadThrough: Date | null;
 };
 
 export type MailboxThreadEmail = {
@@ -8522,6 +8534,13 @@ export type PostMailboxReply = {
      * From a mailbox_reply_unresolved conflict: the person checked the thread and sends this reply anyway.
      */
     unresolvedReplyId?: string;
+};
+
+export type PostMailboxThreadRead = {
+    /**
+     * The unreadThrough of the thread as it was shown.
+     */
+    through: Date;
 };
 
 export type PatchMailbox = {
@@ -66829,6 +66848,75 @@ export type PostMailboxesByIdThreadsByThreadIdReplyResponses = {
 };
 
 export type PostMailboxesByIdThreadsByThreadIdReplyResponse = PostMailboxesByIdThreadsByThreadIdReplyResponses[keyof PostMailboxesByIdThreadsByThreadIdReplyResponses];
+
+export type PostMailboxesByIdThreadsByThreadIdReadData = {
+    body: PostMailboxThreadRead;
+    path: {
+        id: string;
+        threadId: string;
+    };
+    query?: never;
+    url: '/mailboxes/{id}/threads/{threadId}/read';
+};
+
+export type PostMailboxesByIdThreadsByThreadIdReadErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostMailboxesByIdThreadsByThreadIdReadError = PostMailboxesByIdThreadsByThreadIdReadErrors[keyof PostMailboxesByIdThreadsByThreadIdReadErrors];
+
+export type PostMailboxesByIdThreadsByThreadIdReadResponses = {
+    /**
+     * Read
+     */
+    204: void;
+};
+
+export type PostMailboxesByIdThreadsByThreadIdReadResponse = PostMailboxesByIdThreadsByThreadIdReadResponses[keyof PostMailboxesByIdThreadsByThreadIdReadResponses];
 
 export type PatchMailboxesByIdData = {
     body: PatchMailbox;

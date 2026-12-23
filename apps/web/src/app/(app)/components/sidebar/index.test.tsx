@@ -155,7 +155,9 @@ it("hands the phone rail the reader's access", () => {
         newsletterEnabled={false}
         companyManage={false}
         mailboxes={{
-          openable: [{ id: "mb-1", displayName: "Support" }],
+          openable: [
+            { id: "mb-1", displayName: "Support", unreadThreadCount: 0 },
+          ],
           manages: false,
         }}
       />
@@ -165,7 +167,9 @@ it("hands the phone rail the reader's access", () => {
     expect.objectContaining({
       mobile: true,
       mailboxes: {
-        openable: [{ id: "mb-1", displayName: "Support" }],
+        openable: [
+          { id: "mb-1", displayName: "Support", unreadThreadCount: 0 },
+        ],
         manages: false,
       },
     }),

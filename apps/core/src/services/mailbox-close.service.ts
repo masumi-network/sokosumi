@@ -31,7 +31,7 @@ function isInboxGone(error: unknown): boolean {
 
 /**
  * Closes a Mailbox for good: ends every read, then deletes its Resend inbox
- * and Core's copies of its mail (the email rows and caches). The row stays with
+ * and Core's copies of its mail (the email rows, who read them and caches). The row stays with
  * its address, so no Mailbox takes that address again. Resend keeps received
  * mail for a period it does not document.
  *
@@ -108,6 +108,7 @@ export async function closeMailbox(
         });
       });
     await prisma.mailboxEmail.deleteMany({ where: { mailboxId } });
+    await prisma.mailboxThreadReadState.deleteMany({ where: { mailboxId } });
     await deleteMailboxCaches(mailboxId);
     // Last, so CLOSED means done. A CLOSED row that keeps its inbox id is an
     // unreconciled create (`mailbox-create.service.ts`).

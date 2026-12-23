@@ -1,0 +1,486 @@
+/**
+ * Who has which mail unread, through the routes on a real PostgreSQL with a
+ * fake Resend.
+ * RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… pnpm --filter core test src/services/mailbox-unread.postgres.test.ts
+ */
+import { randomUUID } from "node:crypto";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+
+import { errorHandler } from "@/helpers/error-handler";
+import prisma from "@/lib/db/prisma";
+import { OpenAPIHonoWithAuth } from "@/lib/hono";
+import { resolveMailboxCaller } from "@/lib/mailbox/access";
+import mailboxRoutes from "@/routes/v1/mailboxes/index";
+import {
+  removeMailboxMember,
+  setMailboxMember,
+  setMailboxSharedWithEveryone,
+} from "./mailbox-roster.service";
+import { markMailboxThreadRead } from "./mailbox-unread.service";
+
+vi.mock("@/middleware/auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/middleware/auth")>()),
+  authMiddleware: (await import("@/test-fixtures/auth-middleware"))
+    .stubAuthMiddleware,
+}));
+vi.mock("@/middleware/workspace", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/middleware/workspace")>()),
+  workspaceContextMiddleware: (await import("@/test-fixtures/auth-middleware"))
+    .stubAuthMiddleware,
+}));
+vi.mock("@/config/env", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/config/env")>();
+  return {
+    ...actual,
+    getEnv: () => ({ ...actual.getEnv(), MAILBOX_DOMAIN: "cmo.test" }),
+  };
+});
+vi.mock("@/lib/mailbox/limits", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/mailbox/limits")>()),
+  takeMailboxResendSlot: async () => true,
+}));
+vi.mock("@/clients/email.client", () => ({
+  listInboxThreads: async () => ({
+    has_more: false,
+    data: ["one", "two"].map((id) => ({
+      id,
+      subject: id,
+      from: "ann@customer.test",
+      received_at: "2026-12-20T10:00:00Z",
+      email_count: 1,
+    })),
+  }),
+  listInboxThreadMessages: async () => ({
+    has_more: false,
+    data: [
+      {
+        id: "listed",
+        direction: "inbound",
+        from: "ann@customer.test",
+        to: [],
+        cc: [],
+        reply_to: [],
+        subject: "Hi",
+        text: "Hi",
+        html: null,
+        received_at: "2026-12-20T10:00:00Z",
+      },
+    ],
+  }),
+}));
+
+const enabled =
+  process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
+  process.env.DATABASE_URL?.startsWith("postgres");
+
+const HOUR_MS = 3_600_000;
+const START = Date.now() - 100 * HOUR_MS;
+/** `hours` after the Mailbox went live; everything here is in the past. */
+const at = (hours: number) => new Date(START + hours * HOUR_MS);
+
+/** Two Mailboxes live since hour 0, and an Organization its people joined then. */
+async function fixture() {
+  const suffix = randomUUID();
+  const organization = await prisma.organization.create({
+    data: { name: "Mailbox org", slug: `unread-${suffix}` },
+  });
+  const workspace = await prisma.workspace.create({
+    data: { organizationId: organization.id },
+  });
+  const userIds: string[] = [];
+  onTestFinished(async () => {
+    await prisma.mailbox.deleteMany({ where: { workspaceId: workspace.id } });
+    await prisma.workspace.deleteMany({ where: { id: workspace.id } });
+    await prisma.organization.deleteMany({ where: { id: organization.id } });
+    await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+  });
+
+  async function person(role = "member", joined = at(0)) {
+    const { id } = await prisma.user.create({
+      data: {
+        name: "Reader",
+        email: `unread-${randomUUID()}@example.test`,
+        emailVerified: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        members: {
+          create: { organizationId: organization.id, role, createdAt: joined },
+        },
+      },
+    });
+    userIds.push(id);
+    return id;
+  }
+  const mailbox = async (name: string) =>
+    (
+      await prisma.mailbox.create({
+        data: {
+          workspaceId: workspace.id,
+          address: `${name}-${suffix}@cmo.test`,
+          displayName: name,
+          resendInboxId: `${name}-${suffix}`,
+          state: "ACTIVE",
+          createdAt: at(0),
+          unreadSince: at(0),
+        },
+      })
+    ).id;
+  const [sales, press] = [await mailbox("sales"), await mailbox("press")];
+
+  const contexts = (userId: string) =>
+    [
+      {
+        actor: "user",
+        userId,
+        organizationId: organization.id,
+        role: "user",
+        authenticationMethod: "session",
+      },
+      {
+        workspaceId: workspace.id,
+        userId: null,
+        organizationId: organization.id,
+      },
+    ] as const;
+  const onRoster = (
+    userId: string,
+    added = at(0),
+    mailboxes = [sales, press],
+  ) =>
+    prisma.mailboxMember.createMany({
+      data: mailboxes.map((mailboxId) => ({
+        mailboxId,
+        userId,
+        access: "read",
+        createdAt: added,
+      })),
+    });
+  const mail = (
+    hours: number,
+    row: {
+      mailboxId?: string;
+      thread?: string;
+      direction?: string;
+      guard?: string;
+    } = {},
+  ) =>
+    prisma.mailboxEmail.create({
+      data: {
+        mailboxId: row.mailboxId ?? sales,
+        resendEmailId: randomUUID(),
+        resendThreadId: row.thread ?? "one",
+        direction: row.direction ?? "inbound",
+        senderCheck: "verified",
+        guard: row.guard ?? null,
+        receivedAt: at(hours),
+      },
+    });
+
+  /** One person's browser session. */
+  function as(userId: string) {
+    const app = new OpenAPIHonoWithAuth();
+    app.use("*", async (c, next) => {
+      const [authContext, workspaceContext] = contexts(userId);
+      c.set("requestId", "req_unread");
+      c.set("isAuthenticated", true);
+      c.set("authContext", authContext);
+      c.set("workspaceContext", workspaceContext);
+      return await next();
+    });
+    app.onError(errorHandler);
+    app.route("/", mailboxRoutes);
+    const get = async (path: string) => {
+      const response = await app.request(path);
+      return response.status === 200
+        ? (await response.json()).data
+        : response.status;
+    };
+    const read = (mailboxId: string, threadId: string, through: string) =>
+      app.request(`/${mailboxId}/threads/${threadId}/read`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ through }),
+      });
+    return {
+      /** The unread count of each Mailbox, or the refusal's status. */
+      async counts() {
+        const list = await get("/");
+        if (typeof list === "number") return list;
+        return Object.fromEntries(
+          list.mailboxes.map(
+            (row: {
+              displayName: string;
+              unreadThreadCount: number | null;
+            }) => [row.displayName, row.unreadThreadCount],
+          ),
+        );
+      },
+      async unread(mailboxId = sales) {
+        const { threads } = await get(`/${mailboxId}/threads`);
+        return threads
+          .filter((thread: { unread: boolean }) => thread.unread)
+          .map((thread: { id: string }) => thread.id);
+      },
+      read,
+      /** What Web does: read the thread, then mark what it was shown. */
+      async open(threadId = "one", mailboxId = sales) {
+        const { unreadThrough } = await get(
+          `/${mailboxId}/threads/${threadId}`,
+        );
+        if (unreadThrough === null) return null;
+        const response = await read(mailboxId, threadId, unreadThrough);
+        expect(response.status).toBe(204);
+        return unreadThrough;
+      },
+    };
+  }
+
+  async function manager() {
+    const id = await person("admin");
+    const caller = await resolveMailboxCaller(...contexts(id));
+    if (!caller) throw new Error("The admin manages Mailboxes");
+    return { id, caller };
+  }
+  return { sales, press, organization, person, onRoster, mail, as, manager };
+}
+
+describe.skipIf(!enabled)("Mailbox unread state", () => {
+  it("counts unread threads, not emails, and opening one reads it for that person only", async () => {
+    const { person, onRoster, mail, as } = await fixture();
+    const [ann, ben] = [await person(), await person()];
+    await onRoster(ann);
+    await onRoster(ben);
+    await mail(1);
+    await mail(2);
+    await mail(3, { thread: "two" });
+    expect(await as(ann).counts()).toEqual({ sales: 2, press: 0 });
+    expect(await as(ann).unread()).toEqual(["one", "two"]);
+
+    expect(await as(ann).open()).toBe(at(2).toISOString());
+    expect(await as(ann).open()).toBeNull();
+    expect(await as(ann).counts()).toEqual({ sales: 1, press: 0 });
+    expect(await as(ann).unread()).toEqual(["two"]);
+    expect(await as(ben).counts()).toEqual({ sales: 2, press: 0 });
+
+    await mail(4);
+    expect(await as(ann).unread()).toEqual(["one", "two"]);
+  });
+
+  it("keeps one thread id apart in two Mailboxes", async () => {
+    const { sales, press, person, onRoster, mail, as } = await fixture();
+    const ann = await person();
+    await onRoster(ann);
+    await mail(1);
+    await mail(1, { mailboxId: press });
+    await as(ann).open("one", sales);
+    expect(await as(ann).counts()).toEqual({ sales: 0, press: 1 });
+  });
+
+  it("stays read through a teammate's reply and mail the loop guards caught", async () => {
+    const { person, onRoster, mail, as } = await fixture();
+    const ann = await person();
+    await onRoster(ann);
+    await mail(1);
+    await as(ann).open();
+    await mail(2, { direction: "outbound" });
+    await mail(3, { guard: "auto_submitted" });
+    await mail(3, { thread: "two", guard: "bounce" });
+    expect(await as(ann).counts()).toEqual({ sales: 0, press: 0 });
+    expect(await as(ann).open()).toBeNull();
+  });
+
+  it("leaves mail that came after the thread was shown unread", async () => {
+    const { sales, person, onRoster, mail, as } = await fixture();
+    const ann = await person();
+    await onRoster(ann);
+    await mail(1);
+    await mail(2);
+    await as(ann).read(sales, "one", at(1).toISOString());
+    expect(await as(ann).counts()).toMatchObject({ sales: 1 });
+    await as(ann).open();
+    // An older page answering late does not make it unread again.
+    await as(ann).read(sales, "one", at(1).toISOString());
+    expect(await as(ann).counts()).toMatchObject({ sales: 0 });
+  });
+
+  it("does not read mail to come, or store a thread the Mailbox does not have", async () => {
+    const { sales, person, onRoster, mail, as } = await fixture();
+    const ann = await person();
+    await onRoster(ann);
+    await mail(1);
+    const future = "2099-01-01T00:00:00Z";
+    await as(ann).read(sales, "one", future);
+    await as(ann).read(sales, "invented", future);
+    expect(
+      await prisma.mailboxThreadReadState.findMany({
+        where: { userId: ann },
+        select: { resendThreadId: true, lastReadAt: true },
+      }),
+    ).toEqual([{ resendThreadId: "one", lastReadAt: at(1) }]);
+    await mail(2);
+    expect(await as(ann).counts()).toMatchObject({ sales: 1 });
+  });
+
+  it.each<
+    [
+      string,
+      number,
+      (f: Awaited<ReturnType<typeof fixture>>) => Promise<string>,
+    ]
+  >([
+    [
+      "the release",
+      5,
+      async ({ sales, person, onRoster }) => {
+        const ann = await person();
+        await onRoster(ann);
+        await prisma.mailbox.update({
+          where: { id: sales },
+          data: { unreadSince: at(5) },
+        });
+        return ann;
+      },
+    ],
+    [
+      "being added to the roster",
+      5,
+      async ({ person, onRoster }) => {
+        const ann = await person();
+        await onRoster(ann, at(5));
+        return ann;
+      },
+    ],
+    [
+      "sharing, for an earlier member",
+      5,
+      async ({ sales, person }) => {
+        await prisma.mailbox.update({
+          where: { id: sales },
+          data: { sharedWithEveryone: true, sharedWithEveryoneAt: at(5) },
+        });
+        return person();
+      },
+    ],
+    [
+      "joining the Organization, after sharing",
+      5,
+      async ({ sales, person }) => {
+        await prisma.mailbox.update({
+          where: { id: sales },
+          data: { sharedWithEveryone: true, sharedWithEveryoneAt: at(2) },
+        });
+        return person("member", at(5));
+      },
+    ],
+    [
+      "the earlier of two grants: the roster",
+      5,
+      async ({ sales, person, onRoster }) => {
+        await prisma.mailbox.update({
+          where: { id: sales },
+          data: { sharedWithEveryone: true, sharedWithEveryoneAt: at(8) },
+        });
+        const ann = await person();
+        await onRoster(ann, at(5));
+        return ann;
+      },
+    ],
+    [
+      "the earlier of two grants: sharing",
+      5,
+      async ({ sales, person, onRoster }) => {
+        await prisma.mailbox.update({
+          where: { id: sales },
+          data: { sharedWithEveryone: true, sharedWithEveryoneAt: at(5) },
+        });
+        const ann = await person();
+        await onRoster(ann, at(8));
+        return ann;
+      },
+    ],
+  ])("has nothing unread from before %s", async (_case, start, arrange) => {
+    const f = await fixture();
+    const ann = await arrange(f);
+    await f.mail(start - 1);
+    expect(await f.as(ann).counts()).toMatchObject({ sales: 0 });
+    await f.mail(start + 1, { thread: "two" });
+    expect(await f.as(ann).unread()).toEqual(["two"]);
+  });
+
+  it("follows the roster and sharing, and gives a manager without read no count", async () => {
+    const { sales, person, mail, as, manager } = await fixture();
+    const [{ id: admin, caller }, ann] = [await manager(), await person()];
+    expect(await as(ann).counts()).toBe(404);
+    await setMailboxMember(caller, sales, ann, "read");
+    // Mail from now on: the grant starts at the real clock.
+    await mail((Date.now() + HOUR_MS - START) / HOUR_MS);
+    expect(await as(ann).counts()).toEqual({ sales: 1 });
+    expect(await as(admin).counts()).toEqual({ sales: null, press: null });
+    await removeMailboxMember(caller, sales, ann);
+    expect(await as(ann).counts()).toBe(404);
+
+    await setMailboxSharedWithEveryone(caller, sales, true);
+    expect(await as(ann).counts()).toEqual({ sales: 1 });
+    expect(await as(admin).counts()).toEqual({ sales: 1, press: null });
+    const shared = await prisma.mailbox.findUniqueOrThrow({
+      where: { id: sales },
+    });
+    await setMailboxSharedWithEveryone(caller, sales, true);
+    expect(
+      await prisma.mailbox.findUniqueOrThrow({ where: { id: sales } }),
+    ).toEqual(shared);
+    await setMailboxSharedWithEveryone(caller, sales, false);
+    expect(await as(ann).counts()).toBe(404);
+    expect(
+      await prisma.mailbox.findUniqueOrThrow({ where: { id: sales } }),
+    ).toMatchObject({ sharedWithEveryoneAt: null });
+  });
+
+  it("two mark-reads at once leave one row, at the later time", async () => {
+    const { sales, person, onRoster, mail, as } = await fixture();
+    const ann = await person();
+    await onRoster(ann);
+    await mail(1);
+    await mail(2);
+    const reader = as(ann);
+    const responses = await Promise.all(
+      Array.from({ length: 10 }, (_, index) =>
+        reader.read(sales, "one", at(1 + (index % 2)).toISOString()),
+      ),
+    );
+    expect(responses.map(({ status }) => status)).toEqual(
+      Array.from({ length: 10 }, () => 204),
+    );
+    expect(
+      await prisma.mailboxThreadReadState.findMany({
+        where: { mailboxId: sales },
+        select: { lastReadAt: true },
+      }),
+    ).toEqual([{ lastReadAt: at(2) }]);
+  });
+
+  it("writes nothing for a Mailbox whose close it waited for", async () => {
+    const { sales, person, onRoster, mail } = await fixture();
+    const ann = await person();
+    await onRoster(ann);
+    await mail(1);
+    let marking: Promise<void> = Promise.resolve();
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.mailbox.update({
+          where: { id: sales },
+          data: { state: "CLOSING" },
+        });
+        marking = markMailboxThreadRead(ann, sales, "one", at(1).toISOString());
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      },
+      { timeout: 10_000 },
+    );
+    await marking;
+    expect(
+      await prisma.mailboxThreadReadState.count({
+        where: { mailboxId: sales },
+      }),
+    ).toBe(0);
+  });
+});

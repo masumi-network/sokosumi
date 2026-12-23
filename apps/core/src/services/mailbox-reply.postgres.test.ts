@@ -327,6 +327,7 @@ describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
     const inbox = {
       id: mailbox.id,
       resendInboxId: mailbox.resendInboxId ?? "",
+      unreadSince: mailbox.unreadSince,
     };
     const listed = (id: string, text: string) => ({
       id,
@@ -348,20 +349,20 @@ describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
       data: [listed("look-alike", "Hi")],
       has_more: false,
     });
-    expect(await readMailboxThread(inbox, "thread-1", undefined)).toMatchObject(
-      {
-        emails: [{ id: "look-alike", sentByName: null }],
-        unlisted: [{ sentByName: user.name, confirmed: false }],
-      },
-    );
+    expect(
+      await readMailboxThread(inbox, user.id, "thread-1", undefined),
+    ).toMatchObject({
+      emails: [{ id: "look-alike", sentByName: null }],
+      unlisted: [{ sentByName: user.name, confirmed: false }],
+    });
 
     // Only Resend's answer under the draft's own key settles it.
     expect(await send(draftId)).toEqual({ emailId: "sent-1" });
-    expect(await readMailboxThread(inbox, "thread-1", undefined)).toMatchObject(
-      {
-        emails: [{ id: "look-alike", sentByName: null }],
-        unlisted: [{ sentByName: user.name, confirmed: true }],
-      },
-    );
+    expect(
+      await readMailboxThread(inbox, user.id, "thread-1", undefined),
+    ).toMatchObject({
+      emails: [{ id: "look-alike", sentByName: null }],
+      unlisted: [{ sentByName: user.name, confirmed: true }],
+    });
   });
 });

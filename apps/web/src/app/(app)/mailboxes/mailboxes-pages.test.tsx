@@ -47,6 +47,10 @@ vi.mock("./[id]/threads/[threadId]/mailbox-email-body.client", () => ({
     <div data-testid="formattable">{children}</div>
   ),
 }));
+vi.mock("./[id]/threads/[threadId]/mark-thread-read.client", () => ({
+  MarkThreadRead: ({ through }: { through: string }) => <p>read {through}</p>,
+}));
+vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
 vi.mock("next/server", () => ({ connection: async () => {} }));
 vi.mock("next-intl/server", () => ({
   getTranslations: async () => (key: string) => key,
@@ -197,6 +201,62 @@ describe("Mailbox pages", () => {
     for (const metadata of [listMetadata, mailboxMetadata, threadMetadata]) {
       await expect(metadata()).resolves.toEqual({ title: "title" });
     }
+  });
+
+  it("counts unread threads on the Mailboxes the reader can open", async () => {
+    service.list.mockResolvedValue({
+      mailboxes: [
+        { ...MAILBOX, unreadThreadCount: 4 },
+        { ...MAILBOX, id: "mb-2", displayName: "Quiet", unreadThreadCount: 0 },
+        {
+          ...MAILBOX,
+          id: "mb-3",
+          displayName: "Other",
+          access: null,
+          unreadThreadCount: null,
+        },
+      ],
+    });
+    render(await MailboxesPage());
+    expect(screen.getByRole("link", { name: /Team/ })).toHaveTextContent("4");
+    expect(screen.getAllByText(/unreadMailThreads/)).toHaveLength(1);
+  });
+
+  it("draws an unread thread bold, and says so", async () => {
+    service.threads.mockResolvedValue({
+      threads: [
+        { ...thread("t1"), unread: true },
+        { ...thread("t2"), unread: false },
+      ],
+      nextCursor: null,
+    });
+    render(await MailboxPage(mailboxProps()));
+    expect(screen.getByText("Subject t1")).toHaveClass("font-semibold");
+    expect(screen.getByText("t1@example.com")).toHaveClass("font-semibold");
+    expect(screen.getByRole("link", { name: /^unread, / })).toHaveAttribute(
+      "href",
+      "/mailboxes/mb-1/threads/t1",
+    );
+    expect(screen.getByText("Subject t2")).not.toHaveClass("font-semibold");
+  });
+
+  it("marks a thread read only when it has unread mail", async () => {
+    const unread = {
+      emails: [],
+      unlisted: [],
+      nextCursor: null,
+      unreadThrough: new Date("2026-12-21T10:00:00.000Z"),
+    };
+    service.thread.mockResolvedValue(unread);
+    const { unmount } = render(await MailboxThreadPage(threadProps()));
+    expect(
+      screen.getByText("read 2026-12-21T10:00:00.000Z"),
+    ).toBeInTheDocument();
+    unmount();
+
+    service.thread.mockResolvedValue({ ...unread, unreadThrough: null });
+    render(await MailboxThreadPage(threadProps()));
+    expect(screen.queryByText(/^read /)).toBeNull();
   });
 
   it("isolates mail text in the list so a bidi override cannot spoof it", async () => {

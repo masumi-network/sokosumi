@@ -9,6 +9,7 @@ const service = vi.hoisted(() => ({
   setSharedWithEveryone: vi.fn(),
   emailHtml: vi.fn(),
   replyTarget: vi.fn(),
+  markThreadRead: vi.fn(),
   reply: vi.fn(),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -24,6 +25,7 @@ vi.mock("@/middleware/auth-middleware", () => ({
 import {
   getMailboxEmailHtmlAction,
   getMailboxReplyTargetAction,
+  markMailboxThreadReadAction,
   removeMailboxMemberAction,
   sendMailboxReplyAction,
   setMailboxMembersAction,
@@ -31,6 +33,43 @@ import {
 } from "./action";
 
 const mailboxId = "0193a5b0-0000-7000-8000-0000000000a1";
+
+describe("markMailboxThreadReadAction", () => {
+  const read = {
+    mailboxId,
+    threadId: "th",
+    through: "2026-12-21T10:00:00.000Z",
+  };
+
+  it("marks the thread read and refreshes the Mailbox pages", async () => {
+    await expect(markMailboxThreadReadAction(read)).resolves.toMatchObject({
+      ok: true,
+    });
+    expect(service.markThreadRead).toHaveBeenCalledWith(
+      mailboxId,
+      "th",
+      read.through,
+    );
+    expect(revalidatePath).toHaveBeenCalledWith("/mailboxes", "layout");
+  });
+
+  it("refreshes nothing when Core refuses, and never sends a bad id or time", async () => {
+    vi.mocked(revalidatePath).mockClear();
+    service.markThreadRead.mockRejectedValueOnce(
+      new CoreApiRequestError("gone", { status: 404 }),
+    );
+    await expect(markMailboxThreadReadAction(read)).resolves.toMatchObject({
+      ok: false,
+    });
+    service.markThreadRead.mockClear();
+    for (const bad of [{ threadId: "../th" }, { through: "now" }])
+      await expect(
+        markMailboxThreadReadAction({ ...read, ...bad }),
+      ).resolves.toMatchObject({ ok: false });
+    expect(service.markThreadRead).not.toHaveBeenCalled();
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+});
 
 describe("getMailboxEmailHtmlAction", () => {
   const email = { mailboxId, threadId: "th", emailId: "e1" };

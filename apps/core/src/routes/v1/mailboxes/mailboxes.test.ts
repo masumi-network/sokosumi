@@ -9,6 +9,7 @@ import { expectCoreLog } from "@/test/core-log";
 import mountAttachmentGet from "./[id]/threads/[threadId]/emails/[emailId]/attachments/[attachmentId]/get";
 import mountEmailHtmlGet from "./[id]/threads/[threadId]/emails/[emailId]/html/get";
 import mountThreadGet from "./[id]/threads/[threadId]/get";
+import mountReadPost from "./[id]/threads/[threadId]/read/post";
 import mountThreadsGet from "./[id]/threads/get";
 import mountAvailability from "./availability/get";
 import mountGet from "./get";
@@ -27,6 +28,9 @@ const mocks = vi.hoisted(() => ({
   mailboxes: [] as Record<string, unknown>[],
   queryRaw: vi.fn(),
   mailboxEmailFindMany: vi.fn(),
+  countUnread: vi.fn(),
+  unreadThreads: vi.fn(),
+  markRead: vi.fn(),
   listInboxThreads: vi.fn(),
   listInboxThreadMessages: vi.fn(),
   getInboxThreadMessage: vi.fn(),
@@ -80,6 +84,12 @@ vi.mock("@/lib/db/prisma", () => ({
       findMany: mocks.mailboxEmailFindMany,
     },
   },
+}));
+// Its rules run against PostgreSQL in `mailbox-unread.postgres.test.ts`.
+vi.mock("@/services/mailbox-unread.service", () => ({
+  countUnreadThreads: mocks.countUnread,
+  unreadThreads: mocks.unreadThreads,
+  markMailboxThreadRead: mocks.markRead,
 }));
 vi.mock("@/clients/email.client", () => ({
   listInboxThreads: mocks.listInboxThreads,
@@ -146,6 +156,7 @@ function createApp(
   mountThreadGet(app);
   mountEmailHtmlGet(app);
   mountAttachmentGet(app);
+  mountReadPost(app);
   return app;
 }
 
@@ -219,6 +230,8 @@ beforeEach(() => {
   rosterLookup(USER_ID);
   mocks.queryRaw.mockImplementation(callerRows);
   mocks.mailboxEmailFindMany.mockResolvedValue([]);
+  mocks.countUnread.mockResolvedValue(new Map());
+  mocks.unreadThreads.mockResolvedValue(new Map());
   mocks.takeSlot.mockResolvedValue(true);
   mocks.listInboxThreads.mockResolvedValue({
     object: "list",
@@ -454,6 +467,7 @@ describe("Mailbox routes: the roster is the only read grant", () => {
         rosterAccess: null,
       },
     ];
+    mocks.countUnread.mockResolvedValue(new Map([[MAILBOX_ID, 2]]));
     const member = await (await createApp(session).request("/")).json();
     expect(member.data).toEqual({
       mailboxes: [
@@ -463,6 +477,7 @@ describe("Mailbox routes: the roster is the only read grant", () => {
           displayName: "Sales",
           access: "reply",
           sharedWithEveryone: false,
+          unreadThreadCount: 2,
         },
       ],
     });
@@ -471,6 +486,11 @@ describe("Mailbox routes: the roster is the only read grant", () => {
     expect(
       manager.data.mailboxes.map((m: { access: unknown }) => m.access),
     ).toEqual(["reply", null]);
+    expect(
+      manager.data.mailboxes.map(
+        (m: { unreadThreadCount: unknown }) => m.unreadThreadCount,
+      ),
+    ).toEqual([2, null]);
     expect(manager.data).toMatchObject({ cap: 3, count: 2 });
   });
 });
@@ -563,6 +583,7 @@ describe("Mailbox threads", () => {
       receivedAt: "2026-12-20T10:00:00Z",
       emailCount: 2,
       caution: false,
+      unread: false,
     });
     expect(JSON.stringify(body)).not.toContain("verified");
   });
@@ -1250,5 +1271,80 @@ describe("Mailbox email: HTML and attachments", () => {
     const email = await listed();
     expect(email.attachmentsLeftOut).toHaveLength(50);
     expect(email.truncated).toBe(true);
+  });
+});
+
+describe("Mailbox unread state", () => {
+  const THROUGH = "2026-12-20T10:00:00.000Z";
+  const unreadSince = new Date("2026-12-19T00:00:00Z");
+
+  function markRead(
+    app: ReturnType<typeof createApp>,
+    mailboxId = MAILBOX_ID,
+    body: unknown = { through: THROUGH },
+  ) {
+    return app.request(`/${mailboxId}/threads/thread-1/read`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+
+  it("says which threads are unread, and reading one changes nothing", async () => {
+    mocks.mailboxes = mocks.mailboxes.map((row) => ({ ...row, unreadSince }));
+    const app = createApp(session);
+    const list = async () =>
+      (await (await app.request(`/${MAILBOX_ID}/threads`)).json()).data;
+    const thread = async () =>
+      (await (await app.request(`/${MAILBOX_ID}/threads/thread-1`)).json())
+        .data;
+    expect((await list()).threads).toMatchObject([{ unread: false }]);
+    expect(await thread()).toMatchObject({ unreadThrough: null });
+
+    // From the cache now: the unread state is never cached with the mail.
+    mocks.unreadThreads.mockResolvedValue(
+      new Map([["thread-1", new Date(THROUGH)]]),
+    );
+    expect((await list()).threads).toMatchObject([{ unread: true }]);
+    expect(await thread()).toMatchObject({ unreadThrough: THROUGH });
+    expect(mocks.unreadThreads).toHaveBeenLastCalledWith(
+      USER_ID,
+      expect.objectContaining({ id: MAILBOX_ID, unreadSince }),
+      ["thread-1"],
+    );
+    expect(mocks.listInboxThreads).toHaveBeenCalledOnce();
+    expect(mocks.markRead).not.toHaveBeenCalled();
+  });
+
+  it("marks a thread read for the caller, without asking Resend", async () => {
+    const response = await markRead(createApp(session));
+    expect(response.status).toBe(204);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(mocks.markRead).toHaveBeenCalledExactlyOnceWith(
+      USER_ID,
+      MAILBOX_ID,
+      "thread-1",
+      THROUGH,
+    );
+    expect(mocks.listInboxThreadMessages).not.toHaveBeenCalled();
+  });
+
+  it.each(refused)("lets no %s mark one read", async (_kind, auth) => {
+    expect((await markRead(createApp(auth))).status).toBe(404);
+    expect(mocks.markRead).not.toHaveBeenCalled();
+  });
+
+  it("answers 404 to anyone who does not read the Mailbox, a manager included", async () => {
+    mocks.person.mockResolvedValue(person("admin"));
+    rosterLookup(USER_ID, [OTHER_MAILBOX_ID]);
+    expect((await markRead(createApp(session))).status).toBe(404);
+    expect(mocks.markRead).not.toHaveBeenCalled();
+  });
+
+  it("refuses a time that is not one", async () => {
+    const app = createApp(session);
+    for (const body of [{}, { through: "yesterday" }])
+      expect((await markRead(app, MAILBOX_ID, body)).status).toBe(422);
+    expect(mocks.markRead).not.toHaveBeenCalled();
   });
 });

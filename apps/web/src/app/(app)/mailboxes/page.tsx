@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { getTranslations } from "next-intl/server";
+import { MailboxUnreadCount } from "@/app/components/sidebar/components/mailbox-unread.client";
 import { Button } from "@/components/ui/button";
 import {
   HOLDER_CLASS,
@@ -39,8 +40,11 @@ export default async function MailboxesPage() {
         {list.mailboxes.map((mailbox) => {
           const body = (
             <>
-              <span className="min-w-0 truncate font-medium">
-                {mailbox.displayName}
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="min-w-0 truncate font-medium">
+                  {mailbox.displayName}
+                </span>
+                <MailboxUnreadCount count={mailbox.unreadThreadCount ?? 0} />
               </span>
               <span className="text-muted-foreground min-w-0 truncate text-sm">
                 {mailbox.address}

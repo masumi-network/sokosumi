@@ -41,6 +41,7 @@ import {
 } from "@/lib/mailbox/reply-draft";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { htmlToText } from "@/soko-bot-runner/local-tools";
+import { countUnreadThreads, unreadThreads } from "./mailbox-unread.service";
 
 export interface MailboxListItem {
   id: string;
@@ -49,13 +50,23 @@ export interface MailboxListItem {
   /** The caller's level, or null for a manager who cannot read it. */
   access: MailboxAccess | null;
   sharedWithEveryone: boolean;
+  /** Threads with mail the caller has not read; null when they cannot read it. */
+  unreadThreadCount: number | null;
 }
 
 /**
  * The live Mailboxes of the caller's Workspace that the caller reads;
  * managers also see the others (without read), the cap and the count.
  */
-export function listMailboxes({ canManage, mailboxes }: MailboxCaller) {
+export async function listMailboxes({
+  userId,
+  canManage,
+  mailboxes,
+}: MailboxCaller) {
+  const unread = await countUnreadThreads(
+    userId,
+    mailboxes.filter(({ access }) => access),
+  );
   return {
     mailboxes: mailboxes
       .filter(({ live, access }) => live && (access || canManage))
@@ -72,6 +83,7 @@ export function listMailboxes({ canManage, mailboxes }: MailboxCaller) {
           displayName,
           access,
           sharedWithEveryone,
+          unreadThreadCount: access ? (unread.get(id) ?? 0) : null,
         }),
       ),
     ...(canManage
@@ -93,6 +105,8 @@ export interface MailboxThreadSummary {
    * no response calls one verified or names a single email's check.
    */
   caution: boolean;
+  /** It has mail the caller has not read. */
+  unread: boolean;
 }
 
 export interface MailboxThreadPage {
@@ -231,7 +245,8 @@ interface ProviderThreadPage {
  * The inbox id comes from the Mailbox row, never the request.
  */
 export async function listMailboxThreads(
-  mailbox: { id: string; resendInboxId: string },
+  mailbox: { id: string; resendInboxId: string; unreadSince: Date },
+  userId: string,
   cursor: string | undefined,
 ): Promise<MailboxThreadPage> {
   const load = async (): Promise<ProviderThreadPage> => {
@@ -261,10 +276,11 @@ export async function listMailboxThreads(
         load,
       });
   if (!page) return { threads: [], nextCursor: null };
-  const caution = await cautionThreads(
-    mailbox.id,
-    page.threads.map((thread) => thread.id),
-  );
+  const threadIds = page.threads.map((thread) => thread.id);
+  const [caution, unread] = await Promise.all([
+    cautionThreads(mailbox.id, threadIds),
+    unreadThreads(userId, mailbox, threadIds),
+  ]);
   return {
     threads: page.threads.map((thread) => ({
       id: thread.id,
@@ -273,6 +289,7 @@ export async function listMailboxThreads(
       receivedAt: thread.received_at,
       emailCount: thread.email_count,
       caution: caution.has(thread.id),
+      unread: unread.has(thread.id),
     })),
     nextCursor: page.nextCursor,
   };
@@ -317,6 +334,11 @@ export interface MailboxThreadEmailPage {
   unlisted: UnlistedMailboxReply[];
   /** Pass it to read the newer emails after this page. */
   nextCursor: string | null;
+  /**
+   * The caller's newest unread email when this was read, to mark the thread
+   * read through; null when nothing is unread.
+   */
+  unreadThrough: string | null;
 }
 
 interface ProviderEmailPage {
@@ -413,7 +435,8 @@ function boundedEmail(
  * fails that page only; the first page is cached.
  */
 export async function readMailboxThread(
-  mailbox: { id: string; resendInboxId: string },
+  mailbox: { id: string; resendInboxId: string; unreadSince: Date },
+  userId: string,
   threadId: string,
   cursor: string | undefined,
 ): Promise<MailboxThreadEmailPage | null> {
@@ -437,7 +460,11 @@ export async function readMailboxThread(
     const more = result.has_more || emails.length < result.data.length;
     return { emails, nextCursor: more ? last.id : null };
   };
-  const replies = await recentReplies(mailbox.id, threadId);
+  // Before the mail: an email recorded meanwhile may not be shown, so it stays unread.
+  const [replies, unread] = await Promise.all([
+    recentReplies(mailbox.id, threadId),
+    unreadThreads(userId, mailbox, [threadId]),
+  ]);
   let page: ProviderEmailPage | null;
   try {
     page = cursor
@@ -510,6 +537,7 @@ export async function readMailboxThread(
           })
         : [],
     nextCursor: page.nextCursor,
+    unreadThrough: unread.get(threadId)?.toISOString() ?? null,
   };
 }
 
