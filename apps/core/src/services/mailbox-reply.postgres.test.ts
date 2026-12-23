@@ -8,6 +8,8 @@ import type { AuthenticationContext } from "@/middleware/auth";
 import { expectCoreLog } from "@/test/core-log";
 
 import { closeMailbox } from "./mailbox-close.service";
+import { sendNewMailboxEmail } from "./mailbox-compose.service";
+import { recordMailboxDeliveryProblem } from "./mailbox-delivery.service";
 import { disconnectMailbox } from "./mailbox-disconnect.service";
 import { readMailboxThread } from "./mailbox-read.service";
 import { sendMailboxReply } from "./mailbox-reply.service";
@@ -17,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   replyFromMailbox: vi.fn(),
   list: vi.fn(),
   slot: vi.fn(),
+  sendDraft: vi.fn(),
 }));
 
 vi.mock("@/config/env", async (importOriginal) => {
@@ -26,6 +29,7 @@ vi.mock("@/config/env", async (importOriginal) => {
     getEnv: () => ({
       ...actual.getEnv(),
       MAILBOX_DOMAIN: "cmo.test",
+      MAILBOX_COMPOSE_ENABLED: true,
     }),
   };
 });
@@ -34,11 +38,18 @@ vi.mock("resend", async () =>
     deleteInbox: async () => {},
     reply: mocks.replyFromMailbox,
     listInboxThreadMessages: mocks.list,
+    createDraft: async () => ({ id: "draft-1" }),
+    sendDraft: mocks.sendDraft,
+    deleteDraft: async () => ({}),
   }),
 );
 vi.mock("@/lib/mailbox/limits", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/mailbox/limits")>()),
   mailboxReplyCap: async () => null,
+  mailboxComposeCap: async () => null,
+}));
+vi.mock("@/lib/mailbox/recipient-domain", () => ({
+  domainTakesMail: async () => true,
 }));
 vi.mock("@/lib/mailbox/resend-window", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/mailbox/resend-window")>()),
@@ -129,23 +140,34 @@ async function replyFixture() {
   };
   const caller = await resolveMailboxCaller(auth, workspaceContext);
   if (!caller) throw new Error("The member replies from the Mailbox");
+  const from = {
+    caller,
+    mailbox: {
+      id: mailbox.id,
+      address: mailbox.address,
+      resendInboxId: inboxId,
+    },
+    auth,
+    workspace: workspaceContext,
+  };
+  const compose = () =>
+    sendNewMailboxEmail({
+      ...from,
+      to: ANN,
+      subject: "Hello",
+      text: "Hi",
+      draftId: randomUUID(),
+    });
   const send = (draftId: string = randomUUID(), seen: string = ANN) =>
     sendMailboxReply({
-      caller,
-      mailbox: {
-        id: mailbox.id,
-        address: mailbox.address,
-        resendInboxId: inboxId,
-      },
-      auth,
-      workspace: workspaceContext,
+      ...from,
       threadId: "thread-1",
       emailId: "email-1",
       expectedRecipients: [seen],
       text: "Hi",
       draftId,
     });
-  return { user, organization, mailbox, send };
+  return { user, organization, mailbox, send, compose };
 }
 
 type Fixture = Awaited<ReturnType<typeof replyFixture>>;
@@ -189,6 +211,7 @@ describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
   beforeEach(() => {
     mocks.slot.mockReset().mockResolvedValue(true);
     mocks.replyFromMailbox.mockReset().mockResolvedValue({ id: "sent-1" });
+    mocks.sendDraft.mockReset().mockResolvedValue({ id: "sent-1" });
   });
 
   it.each(ENDS)("%s that commits first sends nothing", async (_case, end) => {
@@ -229,6 +252,56 @@ describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
     await ending;
     await expect(fixture.send()).rejects.toMatchObject({ status: 404 });
     expect(mocks.replyFromMailbox).toHaveBeenCalledTimes(1);
+  });
+
+  it("notes a failure that comes while the email is still being saved", async () => {
+    const { mailbox, compose } = await replyFixture();
+    let finish: (sent: { id: string }) => void = () => {};
+    mocks.sendDraft.mockImplementationOnce(
+      () => new Promise((resolve) => (finish = resolve)),
+    );
+    const sending = compose();
+    await vi.waitFor(() => expect(mocks.sendDraft).toHaveBeenCalled(), {
+      timeout: 4_000,
+    });
+    // Too old for "early": without the lock it would be dropped as unknown.
+    const noted = recordMailboxDeliveryProblem({
+      emailId: "sent-1",
+      from: mailbox.address,
+      to: ANN,
+      problem: "complained",
+      createdAt: new Date(Date.now() - 180_000),
+    });
+    await pause(400);
+    finish({ id: "sent-1" });
+    expect(await sending).toEqual({ emailId: "sent-1" });
+    expect(await noted).toBe("recorded");
+    await expect(compose()).rejects.toMatchObject({ status: 409 });
+    expect(mocks.sendDraft).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends no new email when a spam report commits first", async () => {
+    const { mailbox, send, compose } = await replyFixture();
+    await send();
+    let sending: Promise<unknown> = Promise.resolve();
+    // Both statements of the webhook, held open between them and its commit.
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT 1 FROM "shared"."mailbox" WHERE "id" = ${mailbox.id}::uuid FOR NO KEY UPDATE`;
+        await tx.mailboxEmail.updateMany({
+          where: { mailboxId: mailbox.id, resendEmailId: "sent-1" },
+          data: {
+            deliveryProblem: "complained",
+            deliveryProblemAt: new Date(),
+          },
+        });
+        sending = compose().catch((error: unknown) => error);
+        await pause(400);
+      },
+      { timeout: 10_000 },
+    );
+    expect(await sending).toMatchObject({ status: 409 });
+    expect(mocks.sendDraft).not.toHaveBeenCalled();
   });
 
   it("refuses any caller whose person saw another recipient", async () => {

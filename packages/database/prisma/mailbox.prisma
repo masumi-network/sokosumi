@@ -86,9 +86,12 @@ model MailboxEmail {
   receivedAt     DateTime
   /// Why an email we sent failed: `failed`, `suppressed`, `bounced` or
   /// `complained` (SQL CHECK `mailbox_email_delivery_problem_check`), from
-  /// Resend's events. Null: none known. Set together with its time.
+  /// Resend's events. Null: none known. Set together with the next two.
   deliveryProblem   String?
   deliveryProblemAt DateTime?
+  /// A keyed hash of who it was for, to count each address once. Never the
+  /// address itself.
+  deliveryProblemRecipient String?
 
   mailbox Mailbox @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
   sentBy  User?   @relation("MailboxEmailSentBy", fields: [sentByUserId], references: [id], onDelete: SetNull)

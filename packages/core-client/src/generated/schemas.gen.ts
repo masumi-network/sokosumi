@@ -31162,7 +31162,7 @@ export const MailboxSchema = {
                 'reason',
                 'until'
             ],
-            description: 'New emails are paused after 1 spam report (complained) or 3 failed addresses (bounced) in 7 days; replies go on. Null for those who may not write them.'
+            description: 'New emails are paused after 1 spam report (complained) or 3 different failed addresses (bounced) in 7 days; replies go on. Null for those who may not write them.'
         },
         unreadThreadCount: {
             type: [

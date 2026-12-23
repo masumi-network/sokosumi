@@ -1,5 +1,8 @@
+import { createHmac } from "node:crypto";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 
+import { getEnv } from "@/config/env";
 import { conflict } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
 import { tryUseLogger } from "@/lib/evlog";
@@ -16,6 +19,8 @@ export interface MailboxDeliveryEvent {
   emailId: string;
   /** The sender as Resend sent it, perhaps with a display name. */
   from: string;
+  /** Who it was for, in the same form. */
+  to: string;
   problem: MailboxDeliveryProblem;
   createdAt: Date;
 }
@@ -34,6 +39,24 @@ export type MailboxDeliveryOutcome =
 /** Longer than one send takes, short enough that no failing event disables the webhook (spec T15). */
 const EARLY_EVENT_MS = 2 * 60_000;
 
+/** A send holds the Mailbox for up to 45 s: past this wait, Resend asks again. */
+const LOCK_TIMEOUT = "5s";
+const RECORD_TRANSACTION = { maxWait: 5_000, timeout: 10_000 };
+
+/** The address alone: a Mailbox's name may hold what the parser refuses. */
+const addressOf = (value: string) =>
+  parseSingleSender(
+    value.slice(value.lastIndexOf("<") + 1).replace(/>\s*$/, ""),
+  )?.address;
+
+/** Tells one Mailbox's recipients apart; Core stores no outside address. */
+const recipientKey = (mailboxId: string, to: string) =>
+  createHmac("sha256", getEnv().BETTER_AUTH_SECRET)
+    .update(
+      `mailbox-recipient:${mailboxId}:${addressOf(to) ?? to.trim().toLowerCase()}`,
+    )
+    .digest("base64url");
+
 /**
  * Notes on an email sent from a Mailbox that it failed. Events come for the
  * whole Resend account, so only one that names an email Core sent from that
@@ -42,6 +65,7 @@ const EARLY_EVENT_MS = 2 * 60_000;
 export async function recordMailboxDeliveryProblem({
   emailId,
   from,
+  to,
   problem,
   createdAt,
 }: MailboxDeliveryEvent): Promise<MailboxDeliveryOutcome> {
@@ -54,14 +78,11 @@ export async function recordMailboxDeliveryProblem({
     });
     return outcome;
   };
-  // The address alone: a Mailbox's name may hold what the parser refuses.
-  const sender = parseSingleSender(
-    from.slice(from.lastIndexOf("<") + 1).replace(/>\s*$/, ""),
-  );
+  const sender = addressOf(from);
   const mailbox =
     sender &&
     (await prisma.mailbox.findFirst({
-      where: { address: sender.address, ...LIVE_MAILBOX_WHERE },
+      where: { address: sender, ...LIVE_MAILBOX_WHERE },
       select: { id: true },
     }));
   if (!mailbox) return settle("not_mailbox");
@@ -70,33 +91,44 @@ export async function recordMailboxDeliveryProblem({
     resendEmailId: emailId,
     direction: "outbound",
   };
-  const { count } = await prisma.mailboxEmail.updateMany({
-    where: {
-      ...sent,
-      OR: [
-        { deliveryProblem: null },
-        {
-          deliveryProblem: {
-            in: MAILBOX_DELIVERY_PROBLEMS.slice(
-              0,
-              MAILBOX_DELIVERY_PROBLEMS.indexOf(problem),
-            ),
+  const outcome = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('lock_timeout', ${LOCK_TIMEOUT}, true)`;
+    // Every send holds this row FOR SHARE from its pause check until it has
+    // saved the email's id. So a send sees this problem, or comes first and
+    // this finds its email.
+    await tx.$executeRaw`SELECT "id" FROM ${sharedTable("mailbox")} WHERE "id" = ${mailbox.id}::uuid FOR NO KEY UPDATE`;
+    const { count } = await tx.mailboxEmail.updateMany({
+      where: {
+        ...sent,
+        OR: [
+          { deliveryProblem: null },
+          {
+            deliveryProblem: {
+              in: MAILBOX_DELIVERY_PROBLEMS.slice(
+                0,
+                MAILBOX_DELIVERY_PROBLEMS.indexOf(problem),
+              ),
+            },
           },
-        },
-      ],
-    },
-    data: { deliveryProblem: problem, deliveryProblemAt: createdAt },
-  });
-  if (count > 0) return settle("recorded", mailbox.id);
-  const known = await prisma.mailboxEmail.findFirst({
-    where: sent,
-    select: { id: true },
-  });
-  if (known) return settle("duplicate", mailbox.id);
-  return settle(
-    Date.now() - createdAt.getTime() < EARLY_EVENT_MS ? "early" : "unknown",
-    mailbox.id,
-  );
+        ],
+      },
+      data: {
+        deliveryProblem: problem,
+        deliveryProblemAt: createdAt,
+        deliveryProblemRecipient: recipientKey(mailbox.id, to),
+      },
+    });
+    if (count > 0) return "recorded";
+    const known = await tx.mailboxEmail.findFirst({
+      where: sent,
+      select: { id: true },
+    });
+    if (known) return "duplicate";
+    return Date.now() - createdAt.getTime() < EARLY_EVENT_MS
+      ? "early"
+      : "unknown";
+  }, RECORD_TRANSACTION);
+  return settle(outcome, mailbox.id);
 }
 
 export interface MailboxComposePause {
@@ -107,8 +139,9 @@ export interface MailboxComposePause {
 
 /**
  * The Mailboxes that send no new email now, and why. Nothing stores a pause:
- * it is a count of recent problems, so it ends as they age out. Replies count
- * too, since they go out under the same address, but are never paused.
+ * it is a count of the recipients whose emails failed lately, so it ends as
+ * they age out. Replies count too, since they go out under the same address,
+ * but are never paused.
  */
 export async function mailboxComposePauses(
   db: Pick<typeof prisma, "mailboxEmail">,
@@ -123,16 +156,28 @@ export async function mailboxComposePauses(
       deliveryProblem: { in: reasons, not: null },
       deliveryProblemAt: { gt: new Date(Date.now() - windowMs) },
     },
-    select: { mailboxId: true, deliveryProblem: true, deliveryProblemAt: true },
+    select: {
+      mailboxId: true,
+      deliveryProblem: true,
+      deliveryProblemAt: true,
+      deliveryProblemRecipient: true,
+    },
     orderBy: { deliveryProblemAt: "desc" },
   });
   const pauses = new Map<string, MailboxComposePause>();
   for (const mailboxId of mailboxIds)
     for (const reason of reasons) {
+      // Each recipient once, by their latest problem: the newest come first.
+      const latest = new Map<string | null, Date | null>();
+      for (const row of rows)
+        if (
+          row.mailboxId === mailboxId &&
+          row.deliveryProblem === reason &&
+          !latest.has(row.deliveryProblemRecipient)
+        )
+          latest.set(row.deliveryProblemRecipient, row.deliveryProblemAt);
       // Once this one is too old, fewer than the limit are left.
-      const deciding = rows.filter(
-        (row) => row.mailboxId === mailboxId && row.deliveryProblem === reason,
-      )[limits[reason] - 1]?.deliveryProblemAt;
+      const deciding = [...latest.values()][limits[reason] - 1];
       if (!deciding) continue;
       const until = new Date(deciding.getTime() + windowMs);
       const longest = pauses.get(mailboxId);

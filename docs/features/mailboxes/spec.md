@@ -69,7 +69,7 @@ Four shared-schema tables, described in `packages/database/prisma/mailbox.prisma
 
 The handler applies the caps and limits of T4, reads the email, downloads the raw MIME (two at once per instance), runs loop guards and DKIM, and upserts the row. A full Resend window or a Resend failure records `unchecked`. With Redis down nothing is written. The mail still shows, read from Resend.
 
-`email.bounced`, `email.complained`, `email.suppressed` and `email.failed` come to the same route for every email of the Resend account. Core finds the live Mailbox by `from` and its sent email by id, keeps the gravest problem on that row and drops everything else.
+`email.bounced`, `email.complained`, `email.suppressed` and `email.failed` come to the same route for every email of the Resend account. Core finds the live Mailbox by `from` and its sent email by id, keeps the gravest problem on that row, with a keyed hash of the recipient instead of the address, and drops everything else.
 
 ### Provisioning
 
@@ -92,7 +92,7 @@ Plain text from the Mailbox's address, in the thread, with `X-Auto-Response-Supp
 
 Off until `MAILBOX_COMPOSE_ENABLED=true`; the list's `canCompose` then says who may write, the same people who may reply. One plain address, a subject and plain text, from the Mailbox's address. Core commits a pending row, creates a Resend draft, saves its id in the row and sends that draft; every retry sends the same draft, and Resend refuses to send one twice. The row's thread is `draft:new`, since Resend returns no thread id. An unconfirmed new email needs "Send anyway" before the person's next one; it never blocks replies. A domain that takes no mail is refused.
 
-New emails from a Mailbox pause for 7 days after a spam report, or while 3 of its emails from the last 7 days bounced for good. Core counts this on every list and again right before a send, so nothing stores or lifts a pause; the list's `composePause` names the reason and the end. Replies count but are never paused.
+New emails from a Mailbox pause for 7 days after a spam report, or while its emails to 3 different addresses bounced for good in the last 7 days. An address counts once, by its latest bounce, and only a bounce Resend calls `Permanent` counts. Core counts this on every list and again right before a send, so nothing stores or lifts a pause. The send and the webhook lock the same Mailbox row, so a failure recorded first stops the send; the list's `composePause` names the reason and the end. Replies count but are never paused.
 
 `GET …/threads?folder=sent` lists the threads nobody has answered, only to those who may write; an answer moves a thread to the inbox.
 

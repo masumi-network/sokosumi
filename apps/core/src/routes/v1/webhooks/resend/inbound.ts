@@ -50,6 +50,8 @@ const deliveryEventSchema = z.object({
   data: z.object({
     email_id: z.string().min(1),
     from: z.string(),
+    // A Mailbox writes to one address at a time.
+    to: z.array(z.string()).min(1),
     bounce: z.object({ type: z.string(), subType: z.string() }).optional(),
   }),
 });
@@ -65,11 +67,9 @@ function deliveryProblem({
   if (type === "email.failed") return "failed";
   if (type === "email.suppressed" || data.bounce?.subType === "Suppressed")
     return "suppressed";
-  // A full inbox, say: it did not arrive, but the address is not a bad one.
-  // Resend's docs name this type both ways.
-  return data.bounce?.type === "Transient" || data.bounce?.type === "Temporary"
-    ? "failed"
-    : "bounced";
+  // Only this type says the address is bad. A full inbox or an unknown cause
+  // did not arrive either, but must not pause a Mailbox.
+  return data.bounce?.type === "Permanent" ? "bounced" : "failed";
 }
 
 /** Resend retries for about 28 hours; an event older than a day is on its last. */
@@ -155,6 +155,7 @@ app.openapi(route, async (c) => {
     const outcome = await recordMailboxDeliveryProblem({
       emailId: event.data.data.email_id,
       from: event.data.data.from,
+      to: event.data.data.to[0] ?? "",
       problem: deliveryProblem(event.data),
       createdAt: new Date(event.data.created_at),
     }).catch((error: unknown) => {
@@ -162,7 +163,7 @@ app.openapi(route, async (c) => {
         { operation: "mailbox_delivery" },
         {
           message: "Could not record a Mailbox delivery problem yet",
-          why: "The database did not answer",
+          why: "The database did not answer, or a send held the Mailbox",
           fix: "None needed: Resend retries the webhook for about a day.",
         },
         { failure: messageSafeErrorFields(error) },

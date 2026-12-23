@@ -18836,7 +18836,7 @@
       "ComposePause": {
         "title": "New emails are paused",
         "complained": "Someone reported an email from this Mailbox as spam.",
-        "bounced": "At least 3 emails from this Mailbox went to addresses that don't work.",
+        "bounced": "Emails from this Mailbox to at least 3 different addresses failed for good.",
         "until": "You can write new emails again from {time}, unless more of them fail. You can still reply to emails."
       },
       "DeliveryProblem": {

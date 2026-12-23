@@ -59,7 +59,8 @@ async function deliveryFixture() {
     problem: MailboxDeliveryProblem,
     createdAt = new Date(),
     from = `Sales, Berlin <${mailbox.address}>`,
-  ) => recordMailboxDeliveryProblem({ emailId, from, problem, createdAt });
+    to = `${emailId}@customer.test`,
+  ) => recordMailboxDeliveryProblem({ emailId, from, to, problem, createdAt });
   const problemOf = (emailId: string) =>
     prisma.mailboxEmail.findFirst({
       where: { mailboxId: mailbox.id, resendEmailId: emailId },
@@ -136,6 +137,30 @@ describe.skipIf(!enabled)("Mailbox delivery problems on PostgreSQL", () => {
       reason: "complained",
       until: new Date(reportedAt.getTime() + 7 * DAY),
     });
+  });
+
+  it("counts each failed address once, by its latest bounce", async () => {
+    const { mailbox, send, report, pause } = await deliveryFixture();
+    const bounce = async (to: string, days: number) =>
+      report(await send(), "bounced", daysAgo(days), mailbox.address, to);
+    await bounce("ann@customer.test", 6);
+    await bounce("Ann@Customer.test", 5);
+    await bounce("Ann <ann@customer.test>", 4);
+    expect(await pause()).toBeUndefined();
+    await bounce("bob@customer.test", 1);
+    expect(await pause()).toBeUndefined();
+    await bounce("cy@customer.test", 2);
+    // Ann's latest is the oldest of the three.
+    const until = (await pause())?.until.getTime() ?? 0;
+    expect(Math.round((until - Date.now()) / DAY)).toBe(3);
+    const rows = await prisma.mailboxEmail.findMany({
+      where: { mailboxId: mailbox.id },
+      select: { deliveryProblemRecipient: true },
+    });
+    expect(new Set(rows.map((row) => row.deliveryProblemRecipient)).size).toBe(
+      3,
+    );
+    expect(JSON.stringify(rows)).not.toMatch(/customer/i);
   });
 
   it("stores no problem the app does not know", async () => {

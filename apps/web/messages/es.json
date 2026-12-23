@@ -18836,7 +18836,7 @@
       "ComposePause": {
         "title": "Los correos nuevos están en pausa",
         "complained": "Alguien marcó como spam un correo de este buzón.",
-        "bounced": "Al menos 3 correos de este buzón se enviaron a direcciones que no funcionan.",
+        "bounced": "Los correos de este buzón a al menos 3 direcciones distintas fallaron definitivamente.",
         "until": "Podrás volver a escribir correos nuevos a partir del {time}, salvo que fallen más. Todavía puedes responder a los correos."
       },
       "DeliveryProblem": {

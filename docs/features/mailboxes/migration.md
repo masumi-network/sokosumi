@@ -41,11 +41,19 @@ Then mark it rolled back and deploy again. Code from before it ignores all of th
 
 ## Delivery problems
 
-`20261223115050_mailbox_delivery_problem` adds the nullable `mailbox_email."deliveryProblem"` and `"deliveryProblemAt"`, the check `mailbox_email_delivery_problem_check` and the partial index `mailbox_email_delivery_problem_idx`. Building the index blocks writes to `mailbox_email` while it runs. After a failure, undo what was applied, mark it rolled back and deploy again:
+Three migrations, none of which blocks reads or writes of `mailbox_email` for longer than a catalog change:
+
+1. `20261223115050_mailbox_delivery_problem` adds the nullable `deliveryProblem`, `deliveryProblemAt` and `deliveryProblemRecipient`, and the check `mailbox_email_delivery_problem_check` as `NOT VALID`.
+2. `20261223115051_mailbox_delivery_problem_validate` validates the check while reads and writes go on.
+3. `20261223115052_mailbox_delivery_problem_index` builds the partial index `mailbox_email_delivery_problem_idx` concurrently.
+
+After a failure, undo only what the failed migration did, mark it rolled back and deploy again. The second needs no undo. For the third, first check in `pg_stat_activity` that the build has stopped.
 
 ```sql
-DROP INDEX IF EXISTS shared."mailbox_email_delivery_problem_idx";
-ALTER TABLE shared."mailbox_email" DROP COLUMN IF EXISTS "deliveryProblem", DROP COLUMN IF EXISTS "deliveryProblemAt";
+-- The first:
+ALTER TABLE shared."mailbox_email" DROP COLUMN IF EXISTS "deliveryProblem", DROP COLUMN IF EXISTS "deliveryProblemAt", DROP COLUMN IF EXISTS "deliveryProblemRecipient";
+-- The third:
+DROP INDEX CONCURRENTLY IF EXISTS shared."mailbox_email_delivery_problem_idx";
 ```
 
-Code from before it ignores the columns, so roll back the application, not the schema.
+Code from before them ignores the columns, so roll back the application, not the schema.

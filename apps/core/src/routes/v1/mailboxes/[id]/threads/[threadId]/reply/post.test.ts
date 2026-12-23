@@ -927,7 +927,7 @@ describe("a new email from a Mailbox", () => {
     expect(mocks.emails.size).toBe(0);
   });
 
-  /** `count` earlier emails of the Mailbox that failed, `daysAgo`. */
+  /** `count` earlier emails of the Mailbox that failed, `daysAgo`, each to its own address. */
   function failedEmails(problem: string, count: number, daysAgo = 1) {
     for (let index = 0; index < count; index += 1) {
       const id = `${problem}-${daysAgo}-${index}`;
@@ -939,6 +939,7 @@ describe("a new email from a Mailbox", () => {
         direction: "outbound",
         deliveryProblem: problem,
         deliveryProblemAt: new Date(Date.now() - daysAgo * 24 * 3_600_000),
+        deliveryProblemRecipient: id,
       });
     }
   }
@@ -973,6 +974,21 @@ describe("a new email from a Mailbox", () => {
     expect((await compose()).status).toBe(409);
     expect(mocks.sendDraft).not.toHaveBeenCalled();
     expect(mocks.deleteDraft).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends nothing when the pause begins while the caps are read again", async () => {
+    const read = vi.spyOn(mocks.redis, "get");
+    mocks.createDraft.mockImplementationOnce(async () => {
+      read.mockImplementationOnce(() => {
+        failedEmails("complained", 1);
+        return undefined;
+      });
+      return { id: "resend-draft-1" };
+    });
+    const paused = await compose();
+    read.mockRestore();
+    expect(paused.status).toBe(409);
+    expect(mocks.sendDraft).not.toHaveBeenCalled();
   });
 
   it("still confirms an email that was out before the pause", async () => {

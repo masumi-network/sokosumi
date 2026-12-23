@@ -18836,7 +18836,7 @@
       "ComposePause": {
         "title": "Neue E-Mails sind pausiert",
         "complained": "Jemand hat eine E-Mail aus diesem Postfach als Spam gemeldet.",
-        "bounced": "Mindestens 3 E-Mails aus diesem Postfach gingen an Adressen, die nicht funktionieren.",
+        "bounced": "E-Mails aus diesem Postfach an mindestens 3 verschiedene Adressen sind endgültig fehlgeschlagen.",
         "until": "Ab {time} kannst du wieder neue E-Mails schreiben, wenn nicht weitere fehlschlagen. Antworten kannst du weiterhin."
       },
       "DeliveryProblem": {

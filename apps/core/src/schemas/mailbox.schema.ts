@@ -50,7 +50,7 @@ export const mailboxSchema = z
       })
       .nullable()
       .describe(
-        "New emails are paused after 1 spam report (complained) or 3 failed addresses (bounced) in 7 days; replies go on. Null for those who may not write them.",
+        "New emails are paused after 1 spam report (complained) or 3 different failed addresses (bounced) in 7 days; replies go on. Null for those who may not write them.",
       ),
     unreadThreadCount: z
       .number()

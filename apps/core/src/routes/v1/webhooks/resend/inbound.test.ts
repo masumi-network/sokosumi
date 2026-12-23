@@ -518,8 +518,9 @@ describe("an email that failed", () => {
     ["failed", event("email.failed", { failed: { reason: "x" } })],
     ["suppressed", event("email.suppressed")],
     ["bounced", event("email.bounced", bounce("Permanent"))],
-    ["bounced", event("email.bounced", bounce("Undetermined"))],
-    ["bounced", event("email.bounced")],
+    ["failed", event("email.bounced", bounce("Undetermined"))],
+    ["failed", event("email.bounced", bounce("Unheard of"))],
+    ["failed", event("email.bounced")],
     ["suppressed", event("email.bounced", bounce("Permanent", "Suppressed"))],
     ["failed", event("email.bounced", bounce("Transient", "MailboxFull"))],
     ["failed", event("email.bounced", bounce("Temporary"))],
@@ -528,6 +529,7 @@ describe("an email that failed", () => {
     expect(m.delivery).toHaveBeenCalledExactlyOnceWith({
       emailId: "sent-1",
       from: "Sales <sales@cmo.test>",
+      to: "ann@customer.test",
       problem,
       createdAt: new Date(failedAt),
     });
