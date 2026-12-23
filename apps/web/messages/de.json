@@ -18780,6 +18780,10 @@
       "sentByUs": "Von uns gesendet",
       "received": "Empfangen",
       "authorUnknown": "Verfasser nicht erfasst",
+      "asMailbox": "als {mailbox}",
+      "recipients": "Empfänger",
+      "recipientsWithCc": "Empfänger ({count} in Cc)",
+      "recipientsWithMoreCc": "Empfänger (mindestens {count} in Cc)",
       "Teammate": {
         "message": "Nachricht an {name}",
         "failed": "Der Direktchat konnte nicht geöffnet werden. Versuche es erneut."

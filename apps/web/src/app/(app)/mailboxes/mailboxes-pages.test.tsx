@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
@@ -584,7 +584,7 @@ describe("Mailbox pages", () => {
         email("e3", { unread: true }),
         email("e4", { unread: true }),
       ]);
-      expect(document.querySelector("details")).toBeNull();
+      expect(screen.queryByText("showQuoted")).toBeNull();
       for (const id of ["e1", "e2", "e3", "e4"])
         expect(screen.getByText(`Text ${id}`)).toBeVisible();
       expect(scrolledTo).toHaveBeenCalledExactlyOnceWith(
@@ -676,26 +676,45 @@ describe("Mailbox pages", () => {
       const items = screen.getAllByRole("listitem").slice(0, 5);
       expect(
         items.map(
-          (item) => item.firstElementChild?.firstElementChild?.textContent,
+          (item) => item.querySelector("[tabindex] > div")?.textContent,
         ),
       ).toEqual([
-        "received",
-        "sentByUsBea u-bea",
-        "sentByUsGone",
-        "sentByUsOld",
-        "sentByUsauthorUnknown",
+        "receivedfrom e1@example.comwhen",
+        "sentByUsBea u-beaasMailbox · team@cmo.xyzwhen",
+        "sentByUsGoneasMailbox · team@cmo.xyzwhen",
+        "sentByUsOldasMailbox · team@cmo.xyzwhen",
+        "sentByUsauthorUnknownasMailbox · team@cmo.xyzwhen",
       ]);
       expect(screen.getAllByRole("button")).toHaveLength(1);
     });
 
-    it("shows who an email was sent and copied to", async () => {
+    it("shows a sender's name before the address, never instead of it", async () => {
+      await show([email("e1", { from: '"Ann Lee" <ann@example.com>' })]);
+      expect(screen.getByText("Ann Lee")).toBeVisible();
+      expect(screen.getByText("ann@example.com")).toBeVisible();
+    });
+
+    it("keeps To and Cc closed until asked, saying how many are in Cc", async () => {
       await show([email("e1", { cc: ["Jonas <jonas@example.com>"] })]);
+      const summary = screen.getByText("recipientsWithCc");
+      const details = summary.closest("details");
+      expect(details).not.toHaveAttribute("open");
+      expect(screen.getByText("Jonas <jonas@example.com>")).not.toBeVisible();
+      fireEvent.click(summary);
       expect(screen.getByText("to").nextSibling).toHaveTextContent(
         "team@cmo.xyz",
       );
       expect(screen.getByText("cc").nextSibling).toHaveTextContent(
         "Jonas <jonas@example.com>",
       );
+      expect(screen.getByText("Jonas <jonas@example.com>")).toBeVisible();
+    });
+
+    it("does not call a capped Cc count the total", async () => {
+      const cc = Array.from({ length: 50 }, (_, i) => `cc${i}@example.com`);
+      await show([email("e1", { cc, truncated: true })]);
+      expect(screen.getByText("recipientsWithMoreCc")).toBeInTheDocument();
+      expect(screen.queryByText("recipientsWithCc")).toBeNull();
     });
 
     it("offers a reply under every received email the guards let through, on any page", async () => {
