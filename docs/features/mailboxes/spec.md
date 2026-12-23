@@ -84,11 +84,11 @@ Mailbox calls share a ceiling of 3 of Resend's 10 requests a second (Q5). When f
 
 ### Replies
 
-Plain text from the Mailbox's address, in the thread, with `X-Auto-Response-Suppress` and no `Auto-Submitted`. One `draftId` sends once. If Resend gives no clear answer in 15 seconds the reply stays unconfirmed: the same draft can be retried for 23 hours, and a new one needs "Send anyway".
+Plain text from the Mailbox's address, in the thread, with `X-Auto-Response-Suppress` and no `Auto-Submitted`. One `draftId` sends once. If Resend gives no clear answer in 15 seconds the reply stays unconfirmed: the same draft can be retried for 23 hours, and a new one needs "Send anyway". Under the locks, right before a reply or new email goes out, Core checks the session row, the access and the caps again; if Redis is down, nothing goes out.
 
 ### New emails
 
-Off until `MAILBOX_COMPOSE_ENABLED=true`; the list's `canCompose` then says who may write, the same people who may reply. One plain address, a subject and plain text, from the Mailbox's address. Core commits a pending row, creates a Resend draft, saves its id in the row and sends that draft; every retry sends the same draft, and Resend refuses to send one twice. The row's thread is `draft:new`, since Resend returns no thread id. An unconfirmed new email needs "Send anyway" before the person's next one; it never blocks replies. `GET …/threads?folder=sent` lists the threads nobody has answered; an answer moves a thread to the inbox.
+Off until `MAILBOX_COMPOSE_ENABLED=true`; the list's `canCompose` then says who may write, the same people who may reply. One plain address, a subject and plain text, from the Mailbox's address. Core commits a pending row, creates a Resend draft, saves its id in the row and sends that draft; every retry sends the same draft, and Resend refuses to send one twice. The row's thread is `draft:new`, since Resend returns no thread id. An unconfirmed new email needs "Send anyway" before the person's next one; it never blocks replies. `GET …/threads?folder=sent` lists the threads nobody has answered, only to those who may write; an answer moves a thread to the inbox.
 
 ### UI
 

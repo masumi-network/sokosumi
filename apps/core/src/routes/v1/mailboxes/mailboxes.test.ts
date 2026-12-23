@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { errorHandler } from "@/helpers/error-handler";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
@@ -602,7 +602,22 @@ describe("Mailbox threads", () => {
     expect(JSON.stringify(body)).not.toContain("verified");
   });
 
+  it("shows sent threads only to those who may write new emails", async () => {
+    const sent = async () =>
+      (await createApp(session).request(`/${MAILBOX_ID}/threads?folder=sent`))
+        .status;
+    expect(await sent()).toBe(403);
+    rosterLookup(USER_ID, [], [MAILBOX_ID]);
+    expect(await sent()).toBe(200);
+    mocks.listInboxThreads.mockClear();
+    mocks.env.MAILBOX_COMPOSE_ENABLED = false;
+    onTestFinished(() => void (mocks.env.MAILBOX_COMPOSE_ENABLED = true));
+    expect(await sent()).toBe(404);
+    expect(mocks.listInboxThreads).not.toHaveBeenCalled();
+  });
+
   it("lists sent threads by recipient, cached apart from the received ones", async () => {
+    rosterLookup(USER_ID, [], [MAILBOX_ID]);
     const app = createApp(session);
     await app.request(`/${MAILBOX_ID}/threads`);
     const [received] = (await mocks.listInboxThreads()).data;
@@ -855,6 +870,7 @@ describe("Mailbox reads: bounds and failures", () => {
   });
 
   it("keeps at most 20 cached pages per Mailbox, however many threads are opened", async () => {
+    rosterLookup(USER_ID, [], [MAILBOX_ID]);
     const app = createApp(session);
     await app.request(`/${MAILBOX_ID}/threads`);
     await app.request(`/${MAILBOX_ID}/threads?folder=sent`);

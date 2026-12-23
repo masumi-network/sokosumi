@@ -44,7 +44,7 @@ Gmail's order is kept: Compose, To, Subject, message, Send. What differs is the 
 
 **Phone**: the same page at full width. To opens the email keyboard.
 
-**Sent list**: Resend's `sent` folder, meaning threads where nobody has answered yet. Rows show **To**, not From. Once someone answers, Resend moves the thread to Inbox.
+**Sent list**: only for those who may write new emails, in the app and in the API; readers and a switched-off compose get none of it. A single thread still opens for everyone who reads the Mailbox. It is Resend's `sent` folder, meaning threads where nobody has answered yet. Rows show **To**, not From. Once someone answers, Resend moves the thread to Inbox.
 
 **Not confirmed**: if Resend gives no clear answer, the text locks and the button becomes **Try again**, as for replies.
 
@@ -64,7 +64,7 @@ Gmail's order is kept: Compose, To, Subject, message, Send. What differs is the 
 | Per Mailbox            | 30 a day             |
 | All Mailboxes together | 100 a day            |
 
-A retry of the same email counts once. Reply caps stay separate, so a full compose cap never blocks answering a customer. When several recipients arrive later, each recipient counts, as in Resend's own quota.
+Hours and days are fixed clock windows (UTC), so up to twice an hourly cap can go out around a full hour. A retry of the same email counts once per window, and the caps are checked again right before the send. Reply caps stay separate, so a full compose cap never blocks answering a customer. When several recipients arrive later, each recipient counts, as in Resend's own quota.
 
 **Bounces and complaints (ticket 03).** The thread and the Sent list say in plain words that the email did not arrive, or that the recipient marked it as spam. New emails from a Mailbox **pause automatically** after 1 complaint or 3 permanent bounces within 7 days. The pause ends by itself as those events age out; replies keep working.
 

@@ -49,7 +49,8 @@ import {
 } from "@/lib/mailbox/reply-draft";
 import { type ReplyTarget, replyTarget } from "@/lib/mailbox/reply-target";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
-import type { AuthenticationContext } from "@/middleware/auth";
+import { type AuthenticationContext, isPersonSession } from "@/middleware/auth";
+import { isActiveUser } from "@/middleware/auth-active-user";
 import type { WorkspaceContext } from "@/middleware/workspace";
 import { coldReadOrNull } from "@/services/mailbox-read.service";
 
@@ -161,11 +162,28 @@ function takesNoReply() {
   });
 }
 
-/** Decides again, uncached, that the caller replies from this Mailbox and inbox. */
+/**
+ * Decides again, uncached, that the caller replies from this Mailbox and inbox.
+ * The request's own session may come from a cookie minutes after it was
+ * revoked (ADR 0069), so its row must still be there.
+ */
 async function requireReplyAccess(
   { auth, workspace, mailbox }: MailboxSendInput,
-  db: Pick<typeof prisma, "$queryRaw">,
+  db: Pick<Prisma.TransactionClient, "$queryRaw" | "session">,
 ): Promise<void> {
+  const session =
+    isPersonSession(auth) && auth.sessionId
+      ? await db.session.findFirst({
+          where: {
+            id: auth.sessionId,
+            userId: auth.userId,
+            impersonatedBy: null,
+            expiresAt: { gt: new Date() },
+          },
+          select: { user: { select: { banned: true, banExpires: true } } },
+        })
+      : null;
+  if (!isActiveUser(session?.user)) throw notFound("Not Found");
   const now = await resolveMailboxCaller(auth, workspace, db);
   const current = now && findReadableMailbox(now, mailbox.id);
   if (
@@ -371,8 +389,9 @@ async function sendLocked(
   );
   const sentPast = chosen < 0 ? [] : others.slice(chosen);
 
-  const cap = await email.cap(draft);
-  if (cap) {
+  const requireCap = async () => {
+    const cap = await email.cap(draft);
+    if (!cap) return;
     recordCoreWarning(
       { operation, mailboxId: mailbox.id },
       {
@@ -383,7 +402,8 @@ async function sendLocked(
       { limit: cap.name },
     );
     throw busy("Too many emails; try again later", cap.retryAfterSeconds);
-  }
+  };
+  await requireCap();
   // Before the row and the locks: neither waits for the window.
   const prepared = await email.prepare(replyDraftKey(draft), resendDraftId);
 
@@ -439,6 +459,8 @@ async function sendLocked(
       await tx.$executeRaw`SELECT "id" FROM ${sharedTable("mailbox")} WHERE "id" = ${mailbox.id}::uuid FOR SHARE`;
       await requireReplyAccess(input, tx);
       await email.recheck?.(tx);
+      // The locks may have waited into the next hour, or Redis gone away.
+      await requireCap();
       mayBeOut = true;
       const outcome = await prepared.send(SEND_BUDGET_MS);
       if ("refused" in outcome) {

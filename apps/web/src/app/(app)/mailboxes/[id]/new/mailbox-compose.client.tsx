@@ -109,7 +109,10 @@ export function MailboxCompose({
         router.replace(`/mailboxes/${mailboxId}?folder=sent`);
         return;
       }
-      const reason = result ? noticeFor(result.error) : "unconfirmed";
+      let reason = result ? noticeFor(result.error) : "unconfirmed";
+      // This email may be out itself: a new id would send it twice.
+      if (reason === "unresolved" && next === "sendAgain")
+        reason = "draftChanged";
       if (reason === "unconfirmed") setNext("sendAgain");
       // Told to check Sent first; the next send names what it goes past.
       if (reason === "unresolved") {

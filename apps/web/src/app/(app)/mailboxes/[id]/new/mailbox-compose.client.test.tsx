@@ -113,6 +113,26 @@ describe("MailboxCompose", () => {
     expect(new Set(drafts()).size).toBe(2);
   });
 
+  it("never sends an unconfirmed email under a new id because of another tab's", async () => {
+    const user = await write();
+    mocks.send.mockRejectedValueOnce(new Error("offline"));
+    await user.click(button(copy.send));
+    refuse({
+      status: 409,
+      kind: "mailbox_reply_unresolved",
+      unresolvedReplyId: "other-tab",
+    });
+    await user.click(
+      await screen.findByRole("button", { name: copy.sendAgain }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      copy.draftChanged,
+    );
+    expect(screen.queryByRole("button", { name: copy.sendAnyway })).toBeNull();
+    await user.click(button(copy.sendAgain));
+    expect(mocks.send.mock.calls[2]).toEqual(mocks.send.mock.calls[0]);
+  });
+
   it("asks before it discards text", async () => {
     const user = await write();
     await user.click(button(copy.discard));

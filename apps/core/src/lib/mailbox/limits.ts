@@ -71,7 +71,15 @@ export async function mailboxSenderLimit(input: {
   return { over: null, validSender: sender !== null };
 }
 
-/** Replies per hour (spec T14). A retry of one draft counts once. */
+/**
+ * The current hour or day in a cap's key, and so in its once-per-draft marker:
+ * a draft refused in one window counts again in the one it goes out in.
+ */
+function inWindow(key: string, windowSeconds: number): string {
+  return `${key}:${Math.floor(Date.now() / 1_000 / windowSeconds)}`;
+}
+
+/** Replies per clock hour (spec T14). A draft counts once in each hour it is tried. */
 export const MAILBOX_REPLY_CAPS = { person: 30, mailbox: 60 } as const;
 
 /**
@@ -90,7 +98,7 @@ export async function mailboxReplyCap(input: {
   ];
   for (const [name, key] of caps) {
     const count = await countOnce({
-      key,
+      key: inWindow(key, HOUR_SECONDS),
       windowSeconds: HOUR_SECONDS,
       once: `${input.mailboxId}:${input.userId}:${input.draftId}`,
       cap: MAILBOX_REPLY_CAPS[name],
@@ -100,7 +108,7 @@ export async function mailboxReplyCap(input: {
   return null;
 }
 
-/** New emails (spec T17). A retry of one draft counts once. */
+/** New emails per clock hour and UTC day (spec T14). A draft counts once in each it is tried. */
 export const MAILBOX_COMPOSE_CAPS = {
   "person-hour": 10,
   "person-day": 20,
@@ -128,7 +136,7 @@ export async function mailboxComposeCap(input: {
   for (const [name, subject, windowSeconds] of caps) {
     const cap = MAILBOX_COMPOSE_CAPS[name];
     const count = await countOnce({
-      key: `mailbox-compose:${name}:${subject}`,
+      key: inWindow(`mailbox-compose:${name}:${subject}`, windowSeconds),
       windowSeconds,
       once: `${mailboxId}:${userId}:${draftId}`,
       cap,
