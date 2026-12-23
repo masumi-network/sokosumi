@@ -75,6 +75,8 @@ The handler applies the caps and limits of T4, reads the email, downloads the ra
 
 `inbox.deleted` comes when an inbox is deleted. For a live Mailbox Core clears its cached mail and logs a warning for the admins; the inbox of a close, Cuso's and unknown ones are ignored. The Mailbox is never closed by itself, since a close retires the address for good: an admin disconnects it to use the address again with a new inbox, or closes it. Without the event nobody is warned, but the page still finds out from Resend's 404 once the cached list is gone.
 
+`inbox.updated` comes when an inbox's settings change and carries the inbox. A live Mailbox takes its name as connecting does: `from_name`, else `name`. A renamed Mailbox shows its new name on the next load. While the event names a `receiving_address`, Core also warns the admins that the inbox forwards its mail, which connecting refuses (T6a); it changes nothing in Resend. Cuso's and unknown inboxes, and an event without the inbox, are ignored. An event with an unknown shape is logged and keeps the old name.
+
 ### Provisioning
 
 - **Connect** takes an inbox that exists in Resend (T6a).
@@ -119,6 +121,7 @@ Every received email that no loop guard caught has its own Reply, on every page;
 - A thread moved to spam or trash in Resend keeps its unread count for anyone who had not read it. To clear it, move it back to the inbox or archive in Resend, and each such person opens it here.
 - Mail without a row never shows as unread. Badges can be 60 seconds late. Auto-replies recorded without loop guards (sender limit, Resend failure, unparseable `From`) do count as unread.
 - Within a minute of reconnecting an inbox, mail can skip the sender check. Cautions do not carry over to the new Mailbox.
+- Nothing compares a Mailbox's name with Resend's: a rename made before `inbox.updated` was on the webhook, or while the inbox was being connected, shows only after the next change of the inbox's settings. A rename event Resend repeats after a newer one brings the older name back.
 - During a close: an admin demoted after the last check does not stop the delete; a read in flight can leave a cached copy and a reply its draft row; cached reply recipients expire within 10 minutes.
 - A reply Resend took whose transaction failed is not recorded if the Mailbox was closed or disconnected meanwhile.
 - A second email in a thread that is already unread changes no count, so an open page shows it on the next focus.
@@ -129,7 +132,7 @@ Every received email that no loop guard caught has its own Reply, on every page;
 
 ## Out of scope
 
-Personal Mailboxes; more than one recipient, `Cc`, `Bcc`, forwarding, rich text, outgoing attachments, saved drafts, following up an unanswered email, signatures; Soko Bot, Cuso, CLI or MCP access; custom domains and renames; push or email notifications, search, labels, assignment; remote or `cid:` images; malware scanning; the Apple app.
+Personal Mailboxes; more than one recipient, `Cc`, `Bcc`, forwarding, rich text, outgoing attachments, saved drafts, following up an unanswered email, signatures; Soko Bot, Cuso, CLI or MCP access; custom domains and renames in Sokosumi; push or email notifications, search, labels, assignment; remote or `cid:` images; malware scanning; the Apple app.
 
 ## Unverified against real Resend
 
@@ -147,6 +150,7 @@ Tests use a fake Resend. Not checked live:
   - It fires for a reply, a new email, a forward and a sent draft from the dashboard, once per email and not per recipient, and only after the email is accepted.
   - A failure event's `from` is the inbox's address (else nothing pauses).
 - `inbox.deleted` carries `data.inbox_id` as documented, and getting a deleted inbox or listing its threads answers 404.
+- `inbox.updated` fires for a rename in the dashboard and through the API, with `data.inbox.name` never empty and `from_name` a string or `null` (else the event is logged and the old name stays). It also fires when forwarding is switched on, with `receiving_address` set (else nobody is warned).
 - Listing `folders=inbox,archive` returns both in one order, newest first, and pages with one cursor.
 - Production `CUSO_EMAIL_INBOX_ID` equals the id of `cuso@cmo.xyz`.
 

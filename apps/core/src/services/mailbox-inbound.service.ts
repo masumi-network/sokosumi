@@ -427,3 +427,42 @@ export async function reportDeletedMailboxInbox(
   );
   return "reported";
 }
+
+/**
+ * Gives a live Mailbox the name its inbox now has in Resend, and warns the
+ * platform admins while the inbox forwards its mail, which connecting refuses
+ * (spec T6a). An event Resend repeats late can bring back an older name.
+ */
+export async function followMailboxInbox(input: {
+  inboxId: string;
+  displayName: string;
+  forwarding: boolean;
+}): Promise<"not_mailbox" | "followed"> {
+  const { displayName } = input;
+  const where = { resendInboxId: input.inboxId, ...LIVE_MAILBOX_WHERE };
+  const mailbox = await prisma.mailbox.findFirst({
+    where,
+    select: { id: true, workspaceId: true, displayName: true },
+  });
+  if (!mailbox) return "not_mailbox";
+  if (mailbox.displayName !== displayName)
+    await prisma.$transaction(async (tx) => {
+      // A send on its way holds the row.
+      await tx.$executeRaw`SELECT set_config('lock_timeout', ${LOCK_TIMEOUT}, true)`;
+      await tx.mailbox.updateMany({ where, data: { displayName } });
+    }, RECORD_TRANSACTION);
+  if (input.forwarding)
+    recordCoreWarning(
+      {
+        operation: "mailbox_inbox_updated",
+        mailboxId: mailbox.id,
+        workspaceId: mailbox.workspaceId,
+      },
+      {
+        message: "A Mailbox's inbox forwards its mail",
+        why: "Someone switched on forwarding in Resend, so its mail also goes where the roster does not apply",
+        fix: "Turn forwarding off for this inbox in Resend.",
+      },
+    );
+  return "followed";
+}

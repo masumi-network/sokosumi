@@ -17,6 +17,7 @@ import prisma from "@/lib/db/prisma";
 import { retriedTransaction } from "@/lib/db/transaction";
 
 import { createCoreLogger } from "@/lib/evlog";
+import { inboxDisplayName } from "@/lib/mailbox/address";
 import {
   MAILBOX_ACCESS,
   MAILBOX_STATE,
@@ -169,7 +170,7 @@ export async function listConnectableInboxes(env: RegistrationEnv) {
         inboxes.push({
           id: inbox.id,
           address,
-          name: inbox.from_name?.trim() || inbox.name || "",
+          name: inboxDisplayName(inbox),
         });
     }
     after = page.has_more ? page.data.at(-1)?.id : undefined;
@@ -301,7 +302,7 @@ export async function inspectInbox(
     );
   return {
     address,
-    displayName: inbox.from_name?.trim() || inbox.name || address.split("@")[0],
+    displayName: inboxDisplayName(inbox) || address.split("@")[0],
     hasHistory,
     isReserved,
   };

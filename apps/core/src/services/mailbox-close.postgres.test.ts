@@ -19,6 +19,7 @@ import {
 } from "./mailbox-disconnect.service";
 import {
   dispatchMailboxInboundEmail,
+  followMailboxInbox,
   recordMailboxEmail,
   reportDeletedMailboxInbox,
   resetMailboxRouteCache,
@@ -293,6 +294,54 @@ describe.skipIf(!enabled)("closing a Mailbox", () => {
     expect(await reportDeletedMailboxInbox("inbox-unknown")).toBe(
       "not_mailbox",
     );
+  });
+
+  it("follows an inbox renamed in Resend, and nothing else changes", async () => {
+    const mailbox = await fixture();
+    const untouched = await mailbox.neighbor();
+    const before = await mailbox.row();
+    const rename = {
+      inboxId: mailbox.inboxId,
+      displayName: "Ada from Sales",
+      forwarding: false,
+    };
+    for (let delivery = 0; delivery < 2; delivery += 1)
+      expect(await followMailboxInbox(rename)).toBe("followed");
+    expect(await mailbox.row()).toEqual({
+      ...before,
+      displayName: "Ada from Sales",
+    });
+    await untouched();
+    expect(await followMailboxInbox({ ...rename, inboxId: "unknown" })).toBe(
+      "not_mailbox",
+    );
+  });
+
+  it("warns the admins when forwarding is on in Resend", async () => {
+    const mailbox = await fixture();
+    const before = await mailbox.row();
+    expectCoreLog("warn", "A Mailbox's inbox forwards its mail");
+    await followMailboxInbox({
+      inboxId: mailbox.inboxId,
+      displayName: "Sales",
+      forwarding: true,
+    });
+    expect(await mailbox.row()).toEqual(before);
+  });
+
+  it("leaves the name of a closed Mailbox alone", async () => {
+    const mailbox = await fixture();
+    resend.deleteInbox.mockRejectedValue(failure(500));
+    expectCoreLog("warn", UNFINISHED);
+    await mailbox.close().catch(() => {});
+    expect(
+      await followMailboxInbox({
+        inboxId: mailbox.inboxId,
+        displayName: "Late",
+        forwarding: true,
+      }),
+    ).toBe("not_mailbox");
+    expect(await mailbox.row()).toMatchObject({ displayName: "Sales" });
   });
 
   it("on a disconnect removes roster and read state and keeps the emails", async () => {

@@ -1,5 +1,11 @@
 import { domainToASCII } from "node:url";
 
+/** What a Mailbox is called: the name recipients see, else the inbox's own. */
+export const inboxDisplayName = (inbox: {
+  from_name?: string | null;
+  name?: string | null;
+}) => inbox.from_name?.trim() || inbox.name?.trim() || "";
+
 /** RFC 5322 dot-atom of atext: no quoted local part, no leading, trailing or doubled dot. */
 const ATEXT = "[A-Za-z0-9!#$%&'*+\\-/=?^_`{|}~]";
 const LOCAL_PART = new RegExp(`^${ATEXT}+(?:\\.${ATEXT}+)*$`);
