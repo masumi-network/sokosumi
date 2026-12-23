@@ -1647,8 +1647,7 @@ textarea:focus {
   color: var(--muted);
 }
 
-.avatar,
-.mav {
+.avatar {
   display: grid;
   flex: none;
   place-items: center;
@@ -3029,17 +3028,6 @@ button.cuso-says:focus-visible {
   .mbody {
     padding: 10px 12px;
   }
-}
-
-.mav {
-  width: 36px;
-  height: 36px;
-}
-
-.mav.user {
-  border: 0;
-  background: var(--surface);
-  color: var(--foreground);
 }
 
 .meta {
@@ -5858,10 +5846,6 @@ dialog.share-dialog::backdrop {
   outline-offset: 2px;
 }
 
-.sheet-sent {
-  margin-top: 20px;
-}
-
 /* Calendar: the month as piece cards by week. */
 .cal {
   display: flex;
@@ -6583,24 +6567,6 @@ button.cal-card:disabled {
   border-style: dashed;
   border-color: var(--border);
   cursor: default;
-}
-
-/* Parked unconnected channels: quiet bar inside the calendar header. */
-.cal-parked {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-  padding-top: 10px;
-  border-top: var(--line-width) solid var(--border);
-}
-
-.cal-parked-channels {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
 }
 
 /* A planned post parked until its channel is connected: dashed and quiet. */
@@ -7472,58 +7438,6 @@ button.cal-card.cal-placeholder:hover {
 .today-week {
   flex: 1 0 auto;
   grid-template-rows: auto minmax(200px, 1fr);
-}
-
-.today-parked {
-  display: grid;
-  gap: 12px;
-  padding: 20px 24px;
-}
-
-.today-parked .today-section-head .note {
-  margin-left: auto;
-}
-
-.today-parked > .note {
-  max-width: none;
-  margin: 0;
-}
-
-.today-parked-list {
-  display: grid;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.today-parked .today-parked-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  max-width: none;
-  padding: 12px 0;
-  border-top: var(--line-width) solid var(--border);
-}
-
-.today-parked .today-parked-row:first-child {
-  padding-top: 4px;
-  border-top: 0;
-}
-
-.today-parked .today-parked-row:last-child {
-  padding-bottom: 0;
-}
-
-.today-parked-name {
-  display: grid;
-  flex: 1 1 160px;
-  gap: 2px;
-}
-
-.today-parked-name b {
-  font-size: 0.875rem;
-  font-weight: 600;
 }
 
 .month-upcoming-note {

@@ -1,6 +1,6 @@
 import type { CmoSeo, CmoSeoSuggestion } from "@sokosumi/core-client";
 import { AGENT_NAME } from "./agent";
-import { isSiteFix, NEXT_SHOWN, type SeoStep, seoSteps } from "./seo-next";
+import { NEXT_SHOWN, type SeoStep, seoSteps } from "./seo-next";
 
 /**
  * What waits on the owner's yes, most valuable first, and the rest. Core
@@ -131,12 +131,4 @@ export function brandShare(seo: CmoSeo): number | null {
   // Rounded down: the page says "at least".
   const share = Math.floor((clicks.brand / all) * 10);
   return share >= 6 ? share : null;
-}
-
-/** The open technical fixes are forwarded by hand, so they do not count as waiting on a yes. */
-export function needsOkCount(seo: CmoSeo): number {
-  return (
-    seo.pageChanges.filter((c) => c.status === "open" && !isSiteFix(c)).length +
-    seo.articles.filter((a) => a.status === "open").length
-  );
 }
