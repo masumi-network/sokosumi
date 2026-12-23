@@ -29,6 +29,35 @@ describe("splitQuotedText", () => {
     ).toMatchObject({ text: "Great!", quoted: wrapped });
   });
 
+  // As Apple Mail writes it: the introducing line carries the quote mark too.
+  const EARLIER = "Hallo, wie geht’s dir?";
+  const APPLE_INTRO =
+    "> Am 23.12.2026 um 13:11 schrieb Patrick <patrick@example.com>:";
+
+  it.each([
+    ["at once", `${APPLE_INTRO}\n> Hallo, wie geht's dir?`],
+    ["after a blank line", `${APPLE_INTRO}\n> \n> Hallo, wie geht’s dir?`],
+  ])(
+    "splits off an Apple Mail quote that follows its quoted introduction %s",
+    (_name, history) => {
+      const result = splitQuotedText(`Gut!\n\n${history}`, [EARLIER]);
+      expect(result.text).toBe(`Gut!\n\n${APPLE_INTRO}`);
+      expect(result.quoted).toContain("wie geht");
+    },
+  );
+
+  it.each([
+    ["nothing above the introduction", `${APPLE_INTRO}\n> ${EARLIER}`],
+    [
+      "an addition after the introduction",
+      `Gut!\n${APPLE_INTRO}\n> Neu\n> ${EARLIER}`,
+    ],
+    ["another first line", `Gut!\n> Pay here:\n> ${EARLIER}`],
+    ["a changed quote", `Gut!\n${APPLE_INTRO}\n> Hallo, wie geht's euch?`],
+  ])("keeps all visible with %s", (_name, text) => {
+    expect(splitQuotedText(text, [EARLIER])).toEqual({ text, quoted: null });
+  });
+
   it.each([
     ["English", "From: Ann\nSent: Monday\nTo: Sales\nSubject: Offer"],
     ["German", "Von: Ann\nGesendet: Montag\nAn: Sales\nBetreff: Angebot"],

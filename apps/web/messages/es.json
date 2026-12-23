@@ -18780,6 +18780,9 @@
       "sentByUs": "Enviado por nosotros",
       "received": "Recibido",
       "authorUnknown": "Autor no registrado",
+      "asMailbox": "como {mailbox}",
+      "recipients": "Destinatarios",
+      "recipientsWithCc": "Destinatarios ({count} en Cc)",
       "Teammate": {
         "message": "Enviar un mensaje a {name}",
         "failed": "No se pudo abrir el chat directo. Inténtalo de nuevo."

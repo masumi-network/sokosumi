@@ -30,7 +30,7 @@ import {
   sendMailboxReplyAction,
 } from "@/lib/actions/mailbox/action";
 import { cn } from "@/lib/utils";
-import { EmailSide, threadItemClass } from "./email-side";
+import { bubbleClass } from "./email-side";
 
 /** The email a reply answers. */
 interface AnsweredEmail {
@@ -260,7 +260,7 @@ export function MailboxReply({
       <form
         onSubmit={handleSubmit}
         onKeyDown={handleKeyDown}
-        className="border-border flex flex-col gap-3 border-t pt-3"
+        className="flex w-11/12 flex-col gap-3 md:w-3/4"
       >
         <p className="text-sm break-all">
           <span className="text-muted-foreground">{t("to")}</span>{" "}
@@ -362,10 +362,8 @@ function SentReply({
 }) {
   const t = useTranslations("App.Mailboxes");
   return (
-    <div
-      className={cn(threadItemClass(true), "flex flex-col gap-3 p-4 text-sm")}
-    >
-      <EmailSide isOurs label={t("sentByUs")} />
+    <div className={cn(bubbleClass(true), "text-sm")}>
+      <span className="sr-only">{t("sentByUs")}</span>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <bdi className="min-w-0 font-medium break-all">{from}</bdi>
         <span role="status" className="text-muted-foreground text-xs">
