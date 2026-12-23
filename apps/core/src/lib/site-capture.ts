@@ -1055,7 +1055,8 @@ async function fullPageShot(
  * draws the fixed elements further down. A header that follows the scroll is
  * pinned where it sits at the top, so it shows once and not over a section
  * further down; one that covers a heading even there (Odrivyn's offer page,
- * Dec 2026), and every other fixed element, is hidden.
+ * Dec 2026), and every other small fixed element (a cookie bar, a chat
+ * bubble), is hidden.
  */
 export function pinHeaders(): number {
   const root = document.documentElement;
@@ -1096,7 +1097,12 @@ export function pinHeaders(): number {
       const moved =
         fixed && Math.abs(element.getBoundingClientRect().top - before.top) > 2;
       if (!moved && !covers(element)) continue;
-    }
+    } else if (
+      // A fixed app shell or hero is the page itself: hiding it blanks the shot.
+      before.height >= window.innerHeight * 0.4 ||
+      headings.some((heading) => element.contains(heading))
+    )
+      continue;
     element.style.setProperty("visibility", "hidden", "important");
   }
   return root.scrollHeight;

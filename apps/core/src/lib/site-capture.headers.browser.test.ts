@@ -16,7 +16,7 @@ interface Pinned {
   scrollY: number;
   height: number;
   header: { position: string; visibility: string; top: number };
-  bar: string | null;
+  other: string | null;
 }
 
 /** Scrolls a phone page down, then pins its headers as a tall capture does. */
@@ -39,11 +39,11 @@ async function pin(body: string): Promise<Pinned> {
       ...((await page.evaluate(`(() => {
         const header = document.querySelector("header");
         const style = getComputedStyle(header);
-        const bar = document.querySelector("#bar");
+        const other = document.querySelector("#other");
         return {
           scrollY: window.scrollY,
           header: { position: style.position, visibility: style.visibility, top: header.getBoundingClientRect().top },
-          bar: bar && getComputedStyle(bar).visibility,
+          other: other && getComputedStyle(other).visibility,
         };
       })()`)) as Omit<Pinned, "height">),
     };
@@ -67,7 +67,7 @@ describe.runIf(Boolean(CHROME))("headers on a tall capture", () => {
 
   it("pins a fixed header at the page's top, at once even with smooth scrolling", async () => {
     const pinned = await pin(
-      `<header style="position:fixed;top:16px;left:0;right:0;height:56px;background:#fff">Logo</header><main style="padding-top:96px"><h1>Stay sharp</h1><section></section></main><div id="bar" style="position:fixed;bottom:12px;left:12px;right:12px;height:200px">Cookies</div>`,
+      `<header style="position:fixed;top:16px;left:0;right:0;height:56px;background:#fff">Logo</header><main style="padding-top:96px"><h1>Stay sharp</h1><section></section></main><div id="other" style="position:fixed;bottom:12px;left:12px;right:12px;height:200px">Cookies</div>`,
     );
     expect(pinned.scrollY).toBe(0);
     expect(pinned.height).toBeGreaterThan(3000);
@@ -76,7 +76,7 @@ describe.runIf(Boolean(CHROME))("headers on a tall capture", () => {
       visibility: "visible",
       top: 16,
     });
-    expect(pinned.bar).toBe("hidden");
+    expect(pinned.other).toBe("hidden");
   });
 
   it("hides a fixed header that covers the headline even at the top (Odrivyn's offer page)", async () => {
@@ -84,6 +84,13 @@ describe.runIf(Boolean(CHROME))("headers on a tall capture", () => {
       `<header style="position:fixed;top:16px;left:0;right:0;height:56px;background:#fff">Logo</header><main style="padding-top:56px"><h1>Try Odrivyn in one real meeting for $3</h1><section></section></main>`,
     );
     expect(pinned.header.visibility).toBe("hidden");
+  });
+
+  it("keeps a full-screen fixed app shell, which is the page itself", async () => {
+    const pinned = await pin(
+      `<header style="height:56px">Logo</header><div id="other" style="position:fixed;inset:0;overflow:auto"><h1>Your dashboard</h1><section></section></div>`,
+    );
+    expect(pinned.other).toBe("visible");
   });
 
   it("puts a sticky header back in the page's flow", async () => {
