@@ -7,6 +7,7 @@ import { getFormatter, getTranslations } from "next-intl/server";
 import { Fragment } from "react";
 import { mailboxService } from "@/lib/services/mailbox.service";
 import { formatBytes } from "@/lib/utils/format-bytes";
+import { mailboxNames } from "@/lib/utils/mailbox-names";
 import { RefreshOnNewMail } from "../../../refresh-on-new-mail.client";
 import { bubbleClass, elementId } from "./email-side";
 import { MailboxEmailBody } from "./mailbox-email-body.client";
@@ -103,6 +104,7 @@ export default async function MailboxThreadPage({
 
   // Core decides again on every reply; this only hides what it would refuse.
   const mailbox = list?.mailboxes.find((candidate) => candidate.id === id);
+  const names = mailbox && mailboxNames(mailbox);
   const firstUnread = thread.emails.findIndex((email) => email.unread);
   const startIndex =
     firstUnread === -1 ? thread.emails.length - 1 : firstUnread;
@@ -192,15 +194,17 @@ export default async function MailboxThreadPage({
                         <>
                           <Author email={email} unknown={t("authorUnknown")} />
                           <span className="text-muted-foreground">
-                            {mailbox ? (
+                            {names ? (
                               <>
                                 <bdi>
-                                  {t("asMailbox", {
-                                    mailbox: mailbox.displayName,
-                                  })}
+                                  {t("asMailbox", { mailbox: names.name })}
                                 </bdi>
-                                {" · "}
-                                <bdi>{mailbox.address}</bdi>
+                                {names.detail ? (
+                                  <>
+                                    {" · "}
+                                    <bdi>{names.detail}</bdi>
+                                  </>
+                                ) : null}
                               </>
                             ) : (
                               <bdi>{email.from}</bdi>
