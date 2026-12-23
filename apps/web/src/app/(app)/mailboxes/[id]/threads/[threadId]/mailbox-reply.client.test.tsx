@@ -148,4 +148,35 @@ describe("MailboxReply", () => {
     });
     expect(new Set(drafts()).size).toBe(2);
   });
+
+  it("says so when the email takes no reply any more, and keeps the text", async () => {
+    const user = await open();
+    await user.type(await screen.findByLabelText(copy.label), "Hi");
+    mocks.send.mockResolvedValueOnce({
+      ok: false,
+      error: {
+        code: "BAD_INPUT",
+        kind: "mailbox_email_takes_no_reply",
+        status: 422,
+      },
+    });
+    await user.click(sendButton());
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "You can't reply to this email from here after all.",
+    );
+    expect(screen.getByLabelText(copy.label)).toHaveValue("Hi");
+    expect(screen.queryByRole("button", { name: copy.send })).toBeNull();
+  });
+
+  it("calls only a refused text empty or too long", async () => {
+    const user = await open();
+    await user.type(await screen.findByLabelText(copy.label), "Hi");
+    mocks.send.mockResolvedValueOnce({
+      ok: false,
+      error: { code: "BAD_INPUT", status: 422 },
+    });
+    await user.click(sendButton());
+    expect(await screen.findByRole("alert")).toHaveTextContent(copy.tooLong);
+    expect(sendButton()).toBeEnabled();
+  });
 });

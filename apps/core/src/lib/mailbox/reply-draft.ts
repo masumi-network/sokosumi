@@ -61,8 +61,8 @@ const sha256 = (value: string) =>
  * - `draft:sent:<hash>:<email id>`: out; that email has its own row too.
  * - `draft:abandoned:<hash>`: its writer sent another reply past it, not knowing.
  */
-export const REPLY_DRAFT_PREFIX = "draft:";
-export const PENDING_REPLY_PREFIX = `${REPLY_DRAFT_PREFIX}pending:`;
+const REPLY_DRAFT_PREFIX = "draft:";
+const PENDING_REPLY_PREFIX = `${REPLY_DRAFT_PREFIX}pending:`;
 
 /** A version 8 UUID, whose bits are the draft's hash. */
 export function replyDraftRowId(draft: ReplyDraft): string {
@@ -130,6 +130,51 @@ export async function recordSentReply(
     where: { id: draft.id, resendEmailId: draft.resendEmailId },
     data: { resendEmailId: `${REPLY_DRAFT_PREFIX}sent:${hash}:${email.id}` },
   });
+}
+
+/** A reply sent from the app, by anyone. */
+export interface ThreadReply {
+  id: string;
+  /** The email it went out as; null while that is unconfirmed. */
+  emailId: string | null;
+  sentByName: string | null;
+  sentAt: Date;
+}
+
+/** The thread's unconfirmed replies, and those confirmed since `since`, oldest first. */
+export async function threadReplies(
+  db: Pick<Prisma.TransactionClient, "mailboxEmail">,
+  where: { mailboxId: string; resendThreadId: string },
+  since: Date,
+): Promise<ThreadReply[]> {
+  const rows = await db.mailboxEmail.findMany({
+    where: {
+      ...where,
+      direction: "outbound",
+      OR: [
+        { resendEmailId: { startsWith: PENDING_REPLY_PREFIX } },
+        {
+          receivedAt: { gte: since },
+          NOT: { resendEmailId: { startsWith: REPLY_DRAFT_PREFIX } },
+        },
+      ],
+    },
+    select: {
+      id: true,
+      resendEmailId: true,
+      receivedAt: true,
+      sentBy: { select: { name: true } },
+    },
+    orderBy: { receivedAt: "asc" },
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    emailId: row.resendEmailId.startsWith(PENDING_REPLY_PREFIX)
+      ? null
+      : row.resendEmailId,
+    sentByName: row.sentBy?.name ?? null,
+    sentAt: row.receivedAt,
+  }));
 }
 
 /**

@@ -18804,6 +18804,7 @@
         "unresolved": "Eine frühere Antwort von dir in diesem Thread wurde nicht bestätigt und ist vielleicht schon raus. Prüfe den Thread und sende diese nur, wenn du sie noch senden willst.",
         "busy": "Gerade gibt es zu viele Antworten. Dein Text bleibt erhalten. Versuche es später erneut.",
         "gone": "Du kannst aus diesem Postfach nicht mehr antworten, oder die E-Mail ist nicht mehr da.",
+        "takesNoReply": "Du kannst auf diese E-Mail doch nicht von hier aus antworten. Sie wurde automatisch gesendet oder nennt keine eindeutige Antwortadresse. Dein Text bleibt hier stehen, damit du ihn kopieren kannst.",
         "tooLong": "Diese Antwort ist leer oder zu lang.",
         "unconfirmed": "Das Senden wurde nicht bestätigt. Versuche es mit unverändertem Text erneut: Die Antwort geht nicht doppelt raus.",
         "targetFailed": "Der Empfänger dieser Antwort konnte nicht geladen werden. Versuche es erneut."

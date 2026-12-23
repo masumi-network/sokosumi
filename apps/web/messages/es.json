@@ -18804,6 +18804,7 @@
         "unresolved": "Una respuesta anterior tuya en este hilo no se confirmó y puede que ya haya salido. Revisa el hilo y envía esta solo si todavía quieres hacerlo.",
         "busy": "Hay demasiadas respuestas en este momento. Tu texto se conserva. Inténtalo más tarde.",
         "gone": "Ya no puedes responder desde este buzón, o el correo ya no está.",
+        "takesNoReply": "Al final no puedes responder a este correo desde aquí. Se envió automáticamente o no indica una dirección de respuesta clara. Tu texto se queda aquí para que puedas copiarlo.",
         "tooLong": "Esta respuesta está vacía o es demasiado larga.",
         "unconfirmed": "No se confirmó el envío. Inténtalo de nuevo sin cambiar el texto: no se enviará dos veces.",
         "targetFailed": "No se pudo cargar a quién va esta respuesta. Inténtalo de nuevo."

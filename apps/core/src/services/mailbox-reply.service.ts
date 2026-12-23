@@ -137,36 +137,82 @@ const REPEAT_MS = 23 * 3_600_000;
 
 export interface MailboxReplyInput {
   caller: MailboxCaller;
-  mailbox: { id: string; resendInboxId: string };
+  mailbox: { id: string; address: string; resendInboxId: string };
   /** The request's own contexts: the caller is decided again before the send. */
   auth: AuthenticationContext;
   workspace: WorkspaceContext | null;
   threadId: string;
   emailId: string;
-  /** From `readMailboxReplyTarget`, and what the sender saw. */
-  recipient: string;
+  /** Everyone the person saw the reply would reach. */
+  expectedRecipients: string[];
   text: string;
   draftId: string;
   /** The unconfirmed reply the person chose to send past. */
   unresolvedReplyId?: string;
 }
 
+function takesNoReply() {
+  return unprocessableEntity("This email cannot be replied to from here", {
+    kind: CORE_API_ERROR_KINDS.MAILBOX_EMAIL_TAKES_NO_REPLY,
+  });
+}
+
+/** Decides again, uncached, that the caller replies from this Mailbox and inbox. */
+async function requireReplyAccess(
+  { auth, workspace, mailbox }: MailboxReplyInput,
+  db: Pick<typeof prisma, "$queryRaw">,
+): Promise<void> {
+  const now = await resolveMailboxCaller(auth, workspace, db);
+  const current = now && findReadableMailbox(now, mailbox.id);
+  if (
+    current?.access !== "reply" ||
+    current.resendInboxId !== mailbox.resendInboxId
+  )
+    throw notFound("Not Found");
+}
+
+/** The one recipient, if it is exactly who the person saw (spec T11). */
+async function requireSeenRecipient(input: MailboxReplyInput): Promise<string> {
+  const target = await readMailboxReplyTarget(
+    input.mailbox,
+    input.threadId,
+    input.emailId,
+  );
+  // The read can wait on Resend: whoever lost access meanwhile learns nothing.
+  await requireReplyAccess(input, prisma);
+  if (!target) throw notFound("Not Found");
+  const { recipient } = target;
+  if (!recipient) throw takesNoReply();
+  if (
+    input.expectedRecipients.length !== 1 ||
+    input.expectedRecipients[0] !== recipient
+  )
+    throw conflict("The reply would reach someone else than shown", {
+      kind: CORE_API_ERROR_KINDS.MAILBOX_RECIPIENTS_CHANGED,
+      extensions: { recipients: [recipient] },
+    });
+  return recipient;
+}
+
 /**
- * Sends one reply, once per draft. Redis must answer: the lock and the caps
- * fail closed. A draft whose outcome is unknown stops that person's next reply
- * in the thread until a repeat settles it or another one they chose to send
- * past it is out.
+ * Sends one reply, once per draft, and only to who the person saw. Redis must
+ * answer: the lock and the caps fail closed. A draft whose outcome is unknown
+ * stops that person's next reply in the thread until a repeat settles it or
+ * another one they chose to send past it is out.
  */
 export async function sendMailboxReply(
   input: MailboxReplyInput,
 ): Promise<{ emailId: string }> {
+  const recipient = await requireSeenRecipient(input);
   const draft: ReplyDraft = {
     mailboxId: input.mailbox.id,
     userId: input.caller.userId,
     draftId: input.draftId,
   };
   try {
-    const run = await withReplyLock(draft, () => sendLocked(input, draft));
+    const run = await withReplyLock(draft, () =>
+      sendLocked(input, recipient, draft),
+    );
     if (!run) throw busy("Another reply of yours is still being sent");
     return run.result;
   } catch (error) {
@@ -207,11 +253,12 @@ function isForeignKeyFailure(error: unknown): boolean {
 
 async function sendLocked(
   input: MailboxReplyInput,
+  recipient: string,
   draft: ReplyDraft,
 ): Promise<{ emailId: string }> {
   const { mailbox, caller, threadId, emailId, text } = input;
   const id = replyDraftRowId(draft);
-  const hash = replyDraftHash(id, input);
+  const hash = replyDraftHash(id, { threadId, emailId, recipient, text });
   const bound = await prisma.mailboxEmail.findUnique({
     where: { id },
     select: { resendEmailId: true, receivedAt: true },
@@ -311,15 +358,8 @@ async function sendLocked(
         WHERE "userId" = ${caller.userId} AND "organizationId" = ${caller.organizationId}
         FOR SHARE`;
       await tx.$executeRaw`SELECT "id" FROM ${sharedTable("mailbox")} WHERE "id" = ${mailbox.id}::uuid FOR SHARE`;
-      const now = await resolveMailboxCaller(input.auth, input.workspace, tx);
-      const current = now && findReadableMailbox(now, mailbox.id);
-      if (
-        current?.access !== "reply" ||
-        current.resendInboxId !== mailbox.resendInboxId
-      )
-        throw notFound("Not Found");
-      if (await isGuarded(tx, mailbox.id, emailId))
-        throw unprocessableEntity("This email cannot be replied to from here");
+      await requireReplyAccess(input, tx);
+      if (await isGuarded(tx, mailbox.id, emailId)) throw takesNoReply();
       mayBeOut = true;
       const outcome = await send(
         {
