@@ -312,6 +312,27 @@ it("reads a reply's 409 as unclear: its own first request may still run", async 
   });
 });
 
+it("sends one reply per reservation, however often it is called", async () => {
+  answer(200, { id: "sent-1" });
+  const { reserveMailboxReply } = await import("./mailbox-resend.client");
+  const send = await reserveMailboxReply(NO_WAIT);
+
+  const calls = await Promise.allSettled(
+    ["a", "b", "c", "d"].map((idempotencyKey) =>
+      send({ ...REPLY, idempotencyKey }, 15_000),
+    ),
+  );
+
+  expect(calls.map(({ status }) => status)).toEqual([
+    "fulfilled",
+    "rejected",
+    "rejected",
+    "rejected",
+  ]);
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(redis.count).toHaveBeenCalledOnce();
+});
+
 it("a raw download takes a slot, and a third at once is turned away", async () => {
   vi.doMock("@sokosumi/net", async () =>
     (await import("@/test-fixtures/mailbox-resend")).fakeResendDownloads({

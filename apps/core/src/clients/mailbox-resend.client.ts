@@ -360,6 +360,7 @@ const SEND_PAUSE_MS = 1_000;
 /**
  * Takes the slot of a reply's first attempt and answers the function that
  * sends it, so the caller waits for the window before it takes its locks.
+ * The slot pays for one reply: a second call throws and asks Resend nothing.
  */
 export async function reserveMailboxReply(
   patience: Patience,
@@ -367,7 +368,12 @@ export async function reserveMailboxReply(
   (reply: MailboxReply, budgetMs: number) => Promise<MailboxReplyOutcome>
 > {
   await takeSlot("inbox reply", patience);
-  return (reply, budgetMs) => sendUntilClear(reply, budgetMs, patience);
+  let used = false;
+  return async (reply, budgetMs) => {
+    if (used) throw new Error("A reply reservation sends one reply");
+    used = true;
+    return sendUntilClear(reply, budgetMs, patience);
+  };
 }
 
 /**
