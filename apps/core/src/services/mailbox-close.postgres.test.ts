@@ -119,7 +119,52 @@ async function fixture() {
       lastReadAt: new Date(),
     },
   });
+  /** A second Mailbox with the same person's rows: cleanup must not reach it. */
+  const neighbor = async () => {
+    const other = `support-${suffix}@cmo.test`;
+    const mailbox = await prisma.mailbox.create({
+      data: {
+        workspaceId: workspace.id,
+        address: other,
+        displayName: "Support",
+        resendInboxId: `other-${suffix}`,
+        state: "ACTIVE",
+        members: { create: { userId: user.id, access: "reply" } },
+        emails: {
+          create: {
+            resendEmailId: "other",
+            resendThreadId: "thread",
+            direction: "inbound",
+            senderCheck: "verified",
+            receivedAt: new Date(),
+          },
+        },
+        reads: {
+          create: {
+            userId: user.id,
+            resendThreadId: "thread",
+            lastReadAt: new Date(),
+          },
+        },
+      },
+    });
+    onTestFinished(async () => {
+      await prisma.mailbox.deleteMany({ where: { address: other } });
+    });
+    return async () =>
+      expect(
+        await prisma.mailbox.findUniqueOrThrow({
+          where: { id: mailbox.id },
+          include: { members: true, emails: true, reads: true },
+        }),
+      ).toMatchObject({
+        members: [{ userId: user.id }],
+        emails: [{ resendEmailId: "other" }],
+        reads: [{ userId: user.id }],
+      });
+  };
   return {
+    neighbor,
     id,
     inboxId,
     address,
@@ -153,6 +198,7 @@ describe.skipIf(!enabled)("closing a Mailbox", () => {
 
   it("deletes the inbox after access has ended, then the copies, and keeps the address taken", async () => {
     const mailbox = await fixture();
+    const untouched = await mailbox.neighbor();
     resend.deleteInbox.mockImplementation(async () => {
       // Committed before Resend is asked; no late mail is recorded.
       expect(await mailbox.row()).toMatchObject({
@@ -170,6 +216,7 @@ describe.skipIf(!enabled)("closing a Mailbox", () => {
       mailbox.inboxId,
       expect.any(AbortSignal),
     );
+    await untouched();
     expect(await mailbox.row()).toMatchObject({
       state: "CLOSED",
       address: mailbox.address,
@@ -213,13 +260,20 @@ describe.skipIf(!enabled)("closing a Mailbox", () => {
     await expect(mailbox.close()).rejects.toMatchObject({ status: 404 });
   });
 
-  it("leaves nobody's read state when a Mailbox is disconnected", async () => {
+  it("on a disconnect removes roster and read state and keeps the emails", async () => {
     const mailbox = await fixture();
+    const untouched = await mailbox.neighbor();
     await disconnectMailbox(
       { mailboxId: mailbox.id, reason: "test", operatorUserId: mailbox.userId },
       async () => {},
     );
-    expect(await mailbox.row()).toMatchObject({ state: "CLOSED", reads: [] });
+    expect(await mailbox.row()).toMatchObject({
+      state: "CLOSED",
+      members: [],
+      reads: [],
+      emails: [{ mailboxId: mailbox.id }],
+    });
+    await untouched();
   });
 
   it.each([

@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 
 /**
  * What closing and disconnecting do with each table that has a `mailboxId`.
- * A new table needs both decisions here; `delete` also needs the service's
- * `deleteMany`.
+ * A new table needs both decisions here, and its rows asserted in
+ * `mailbox-close.postgres.test.ts`.
  */
 const CLEANUP = {
   MailboxMember: { close: "delete", disconnect: "delete" },
@@ -32,20 +32,4 @@ describe("Mailbox cleanup", () => {
   it("has a close and disconnect decision for every table with mailboxId", () => {
     expect(tables.sort()).toEqual(Object.keys(CLEANUP).sort());
   });
-
-  it.each(["close", "disconnect"] as const)(
-    "%s deletes exactly the rows decided as delete",
-    (action) => {
-      const source = readFileSync(
-        join(import.meta.dirname, `mailbox-${action}.service.ts`),
-        "utf8",
-      );
-      for (const [model, decision] of Object.entries(CLEANUP)) {
-        const delegate = model[0].toLowerCase() + model.slice(1);
-        expect(source.includes(`.${delegate}.deleteMany(`), model).toBe(
-          decision[action] === "delete",
-        );
-      }
-    },
-  );
 });

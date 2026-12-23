@@ -40,6 +40,10 @@ END IF; END $cross$;
 RESET lock_timeout;
 ```
 
+## Times in SQL
+
+Prisma stores UTC in `timestamp` columns. In hand-written SQL that stores the current time, write `CURRENT_TIMESTAMP AT TIME ZONE 'UTC'`: a bare `now()` stores the session's local time. No check covers this.
+
 ## Network triggers
 
 A SQL-only `pnpm prisma:migrate:dev network --name update_trigger` supplies this wrapper. For mixed changes append it after the table DDL. Keep schema names in the stored function body explicit. Test the trigger on each Network.
@@ -124,7 +128,5 @@ Prisma 7.10.1 fails with `25001` when a migration file contains `DROP INDEX CONC
 For a concurrent build, omit `lock_timeout` because it can cancel the build and leave an invalid index, and omit `IF NOT EXISTS` because it hides an invalid index. A failed build blocks every later production deploy with `P3009` until a human recovers it. Check `pg_stat_activity` first for a still-running `CREATE INDEX` targeting the index. Once the build has stopped and the cause is fixed, run `DROP INDEX CONCURRENTLY IF EXISTS "<index>"` on the affected schema and follow the [reconcile steps](#lock-timeouts) before deploying again.
 
 ## CI checks on migration text
-
-`src/helpers/migration-utc-timestamp.test.ts` fails a new migration that writes `now()`, `CURRENT_TIMESTAMP` or `clock_timestamp()` without `AT TIME ZONE 'UTC'`: a `timestamp` column would get the session's local time. It skips `CREATE TABLE` defaults, which Prisma writes, and lines naming `timestamptz`. For another `timestamptz` target, add `-- utc: not needed, <reason>` on its own line.
 
 `src/types/__tests__/partial-unique-schema-coverage.test.ts` replays migration SQL with a regex, so it misses an index renamed inside a `DO` block or loop. Add a literal `ALTER INDEX "<old>" RENAME TO "<new>"` for each such rename.
