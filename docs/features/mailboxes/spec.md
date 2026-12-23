@@ -102,6 +102,8 @@ New emails from a Mailbox pause for 7 days after a spam report, or while its ema
 
 `GET …/threads?folder=sent` lists the threads nobody has answered, only to those who may write; an answer moves a thread to the inbox.
 
+Without it the list holds the threads of Resend's inbox and archive folders: a thread archived in Resend stays listed and keeps counting as unread (owner decision, 2026-12-23).
+
 ### UI
 
 A Mailboxes navigation section for people with a Mailbox to open or manage: thread list, thread, reply, new email, sent list, and roster and sharing for managers. Each list names a Mailbox by its display name and address, or by the address alone when no name is set or it only repeats it. Unread threads are bold with a dot, each Mailbox has a count and the section a dot. Pages refresh on window focus and when the Mailbox's polled unread count goes up.
@@ -114,6 +116,7 @@ Every received email that no loop guard caught has its own Reply, on every page;
 
 - A request already handed to Resend may complete after access is revoked. A download already started continues.
 - If a webhook attempt dies after a retry was answered 200, that email gets no row. Nothing sweeps for it.
+- A thread moved to spam or trash in Resend keeps its unread count for anyone who had not read it. To clear it, move it back to the inbox or archive in Resend, and each such person opens it here.
 - Mail without a row never shows as unread. Badges can be 60 seconds late. Auto-replies recorded without loop guards (sender limit, Resend failure, unparseable `From`) do count as unread.
 - Within a minute of reconnecting an inbox, mail can skip the sender check. Cautions do not carry over to the new Mailbox.
 - During a close: an admin demoted after the last check does not stop the delete; a read in flight can leave a cached copy and a reply its draft row; cached reply recipients expire within 10 minutes.
@@ -144,6 +147,7 @@ Tests use a fake Resend. Not checked live:
   - It fires for a reply, a new email, a forward and a sent draft from the dashboard, once per email and not per recipient, and only after the email is accepted.
   - A failure event's `from` is the inbox's address (else nothing pauses).
 - `inbox.deleted` carries `data.inbox_id` as documented, and getting a deleted inbox or listing its threads answers 404.
+- Listing `folders=inbox,archive` returns both in one order, newest first, and pages with one cursor.
 - Production `CUSO_EMAIL_INBOX_ID` equals the id of `cuso@cmo.xyz`.
 
 Checked on a sandbox domain (2026-12-21): a thread read through another inbox answers 404; one mail to two inboxes gets two email ids and one thread id; a reply goes to `Reply-To`, else `From`; deleting an inbox leaves received mail readable by id.

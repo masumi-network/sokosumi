@@ -645,6 +645,10 @@ describe("Mailbox threads", () => {
     rosterLookup(USER_ID, [], [MAILBOX_ID]);
     const app = createApp(session);
     await app.request(`/${MAILBOX_ID}/threads`);
+    // Archived in Resend stays visible (owner decision).
+    expect(mocks.listInboxThreads.mock.calls).toEqual([
+      [{ inboxId: INBOX_ID, limit: 20, folders: ["inbox", "archive"] }],
+    ]);
     const [received] = (await mocks.listInboxThreads()).data;
     mocks.listInboxThreads.mockClear().mockResolvedValue({
       data: [{ ...received, id: "sent-1", to: ["bob@customer.test"] }],

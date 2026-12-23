@@ -299,7 +299,8 @@ interface ProviderThreadPage {
 
 /**
  * One page of a Mailbox's threads, newest first, with Core's sender checks.
- * `sent` holds those with no received mail, which `inbox` leaves out.
+ * `sent` holds those with no received mail, which `inbox` leaves out; `inbox`
+ * holds the archived ones too, but no spam or trash.
  * The inbox id comes from the Mailbox row, never the request.
  */
 export async function listMailboxThreads(
@@ -313,7 +314,7 @@ export async function listMailboxThreads(
       {
         inboxId: mailbox.resendInboxId,
         limit: THREAD_PAGE,
-        ...(folder === "sent" ? { folders: ["sent" as const] } : {}),
+        folders: folder === "sent" ? ["sent"] : ["inbox", "archive"],
         ...(cursor ? { after: cursor } : {}),
       },
       patience,
