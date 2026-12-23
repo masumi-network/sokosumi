@@ -53,6 +53,7 @@ type Notice =
   | "draftChanged"
   | "unresolved"
   | "answered"
+  | "answeredOrOwn"
   | "busy"
   | "gone"
   | "none"
@@ -104,10 +105,12 @@ interface Draft {
   isTextLocked?: boolean;
   unresolvedReplyId?: string;
   /**
-   * What the thread showed when the form opened, and the answers warned about
-   * since. Not what a refresh adds meanwhile: nobody may have looked.
+   * What the thread showed when the form opened. Not what a refresh adds
+   * meanwhile: nobody may have looked.
    */
   shownIds: string[];
+  /** The answers warned about, which `sendAnyway` goes past. */
+  answersKey?: string;
 }
 
 /**
@@ -146,7 +149,8 @@ export function MailboxReply({
         text: "",
         id: crypto.randomUUID(),
         next: "send",
-        shownIds: listedIds,
+        // Core's limit; a missing id only warns once more than needed.
+        shownIds: listedIds.slice(0, 1_000),
       });
     });
   }
@@ -187,6 +191,7 @@ export function MailboxReply({
         draftId: draft.id,
         unresolvedReplyId: draft.unresolvedReplyId,
         shownIds: draft.shownIds,
+        answersKey: draft.answersKey,
       }).catch(() => null);
       if (result?.ok) {
         toast.success(t("sent"));
@@ -215,9 +220,11 @@ export function MailboxReply({
         setDraft({
           ...draft,
           next: "sendAnyway",
-          shownIds: [...draft.shownIds, ...(result?.error.answerIds ?? [])],
+          answersKey: result?.error.answersKey,
         });
-      setNotice(next);
+      setNotice(
+        next === "answered" && draft.isTextLocked ? "answeredOrOwn" : next,
+      );
     });
   }
 

@@ -38,6 +38,7 @@ import { mailboxReplyCap } from "@/lib/mailbox/limits";
 import {
   abandonedReply,
   answersByOthers,
+  answersKeyOf,
   parseReplyDraft,
   pendingReplies,
   pendingReply,
@@ -157,6 +158,8 @@ export interface MailboxReplyInput extends MailboxSendInput {
   expectedRecipients: string[];
   /** The emails and unlisted replies the person was shown; unset by an older page. */
   shownIds?: string[];
+  /** The answers the person was warned about and sends past. */
+  answersKey?: string;
 }
 
 function takesNoReply() {
@@ -222,23 +225,25 @@ async function requireSeenRecipient(input: MailboxReplyInput): Promise<string> {
 /** Stops a second answer to the thread, unless the person was shown the first (spec, Replies). */
 async function requireNoUnseenAnswer(
   tx: Prisma.TransactionClient,
-  { mailbox, caller, threadId, emailId, shownIds }: MailboxReplyInput,
-  isRepeat: boolean,
+  input: MailboxReplyInput,
 ): Promise<void> {
+  const { mailbox, caller, threadId, emailId, shownIds } = input;
   if (!shownIds) return;
   const answers = await answersByOthers(
     tx,
     { mailboxId: mailbox.id, resendThreadId: threadId },
-    { emailId, userId: caller.userId, isRepeat },
+    { emailId, userId: caller.userId },
   );
   const shown = new Set(shownIds);
   const unseen = answers.filter(
     ({ id, resendEmailId }) => !shown.has(id) && !shown.has(resendEmailId),
   );
-  if (unseen.length > 0)
+  if (unseen.length === 0) return;
+  const answersKey = answersKeyOf(unseen);
+  if (answersKey !== input.answersKey)
     throw conflict("Someone else answered this thread", {
       kind: CORE_API_ERROR_KINDS.MAILBOX_THREAD_ANSWERED,
-      extensions: { answerIds: unseen.map(({ id }) => id) },
+      extensions: { answersKey },
     });
 }
 
@@ -274,9 +279,9 @@ export async function sendMailboxReply(
           ),
       };
     },
-    recheck: async (tx, isRepeat) => {
+    recheck: async (tx) => {
       if (await isGuarded(tx, mailbox.id, emailId)) throw takesNoReply();
-      await requireNoUnseenAnswer(tx, input, isRepeat);
+      await requireNoUnseenAnswer(tx, input);
     },
   });
 }
@@ -307,11 +312,8 @@ export interface MailboxSend {
     /** Nothing went out and nothing will: cleans up. */
     discard?: () => Promise<void>;
   }>;
-  /**
-   * A last look under the locks; throws to send nothing. `isRepeat`: an earlier
-   * attempt of the same draft may be out.
-   */
-  recheck?: (tx: Prisma.TransactionClient, isRepeat: boolean) => Promise<void>;
+  /** A last look under the locks; throws to send nothing. */
+  recheck?: (tx: Prisma.TransactionClient) => Promise<void>;
 }
 
 /**
@@ -491,7 +493,7 @@ async function sendLocked(
       // The locks may have waited into the next hour, or Redis gone away.
       await requireCap();
       // Last, so nothing it looks for can begin while the cap is read.
-      await email.recheck?.(tx, bound !== null);
+      await email.recheck?.(tx);
       mayBeOut = true;
       const outcome = await prepared.send(SEND_BUDGET_MS);
       if ("refused" in outcome) {

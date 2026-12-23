@@ -90,7 +90,7 @@ Mailbox calls share a ceiling of 3 of Resend's 10 requests a second (Q5). When f
 
 Plain text from the Mailbox's address, in the thread, with `X-Auto-Response-Suppress` and no `Auto-Submitted`. One `draftId` sends once. If Resend gives no clear answer in 15 seconds the reply stays unconfirmed: the same draft can be retried for 23 hours, and a new one needs "Send anyway". Under the locks, right before a reply or new email goes out, Core checks the session row, the access and the caps again; if Redis is down, nothing goes out.
 
-A reply stops once when someone else answered since the email it answers, in Resend or in the app, or has a reply on its way, and the person was not shown it: the form sends the ids the thread listed when it opened, and Core compares them with its rows under the same locks. The 409 names the answers, the page shows them, the text stays, and "Send anyway" goes past exactly those. The person's own replies never warn.
+A reply stops once when someone else answered since the email it answers, in Resend or in the app, or has a reply on its way, and the person was not shown it: the form sends the ids the thread listed when it opened, and Core compares them with its rows under the same locks. The 409 carries a key for those answers, the page shows them, the text stays, and "Send anyway" sends the key back, which goes past exactly those. The person's own replies never warn, except that an unconfirmed one can come back from Resend without a name; repeating it then asks first and still sends once.
 
 ### New emails
 

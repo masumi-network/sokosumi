@@ -18864,6 +18864,7 @@
         "recipientsChanged": "The reply would now go to someone else. Check “To”, then send again.",
         "draftChanged": "An earlier version of this reply may already be out. Check the thread. To send something else, cancel and reply again.",
         "answered": "Someone else already answered in this thread, or is sending an answer right now. Check the thread, and send yours only if you still want it.",
+        "answeredOrOwn": "There is a new answer in this thread. It may be your own reply, which wasn't confirmed, or someone else's. Check the thread. If yours is already out, sending again won't send it twice.",
         "unresolved": "An earlier reply of yours in this thread wasn't confirmed and may already be out. Check the thread, and send this one only if you still want it.",
         "busy": "Too many replies right now. Your text is kept. Try again later.",
         "gone": "You can't reply from this Mailbox any more, or the email is gone.",

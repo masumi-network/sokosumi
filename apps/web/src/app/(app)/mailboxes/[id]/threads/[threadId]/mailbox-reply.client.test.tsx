@@ -175,7 +175,7 @@ describe("MailboxReply", () => {
         code: "BAD_INPUT",
         kind: "mailbox_thread_answered",
         status: 409,
-        answerIds: ["answer-row"],
+        answersKey: "key-1",
       },
     });
     await user.click(sendButton());
@@ -189,7 +189,8 @@ describe("MailboxReply", () => {
     await user.click(screen.getByRole("button", { name: copy.sendAnyway }));
     expect(mocks.send.mock.calls[1]?.[0]).toMatchObject({
       text: "Hi Ann",
-      shownIds: ["e1", "answer-row"],
+      shownIds: ["e1"],
+      answersKey: "key-1",
     });
     expect(new Set(drafts()).size).toBe(1);
   });
@@ -205,7 +206,7 @@ describe("MailboxReply", () => {
           code: "BAD_INPUT",
           kind: "mailbox_thread_answered",
           status: 409,
-          answerIds: ["answer-row"],
+          answersKey: "key-1",
         },
       });
     await user.click(sendButton());
@@ -213,7 +214,26 @@ describe("MailboxReply", () => {
       await screen.findByRole("button", { name: copy.sendAgain }),
     );
     await screen.findByRole("button", { name: copy.sendAnyway });
+    expect(screen.getByRole("alert")).toHaveTextContent(copy.answeredOrOwn);
     expect(screen.getByLabelText(copy.label)).toHaveAttribute("readonly");
+  });
+
+  it("names no more shown ids than Core takes", async () => {
+    mocks.target.mockResolvedValue({
+      ok: true,
+      value: { recipients: [ANN], from: ANN },
+    });
+    const user = userEvent.setup();
+    render(
+      tree(
+        "e1",
+        Array.from({ length: 1_001 }, (_, index) => `e${index}`),
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: copy.open }));
+    await user.type(await screen.findByLabelText(copy.label), "Hi");
+    await user.click(sendButton());
+    expect(mocks.send.mock.calls[0]?.[0].shownIds).toHaveLength(1_000);
   });
 
   it("says so when the email takes no reply any more, and keeps the text", async () => {

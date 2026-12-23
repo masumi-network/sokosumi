@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import prisma from "@/lib/db/prisma";
 import { resolveMailboxCaller } from "@/lib/mailbox/access";
+import { answersKeyOf } from "@/lib/mailbox/reply-draft";
 import type { AuthenticationContext } from "@/middleware/auth";
 import { expectCoreLog } from "@/test/core-log";
 
@@ -163,6 +164,7 @@ async function replyFixture() {
     draftId: string = randomUUID(),
     seen: string = ANN,
     shownIds?: string[],
+    answersKey?: string,
   ) =>
     sendMailboxReply({
       ...from,
@@ -172,6 +174,7 @@ async function replyFixture() {
       text: "Hi",
       draftId,
       shownIds,
+      answersKey,
     });
   return { user, organization, mailbox, send, compose };
 }
@@ -493,11 +496,11 @@ describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
 
   describe("when someone else answered the thread", () => {
     const ASKED_AT = Date.now() - 600_000;
-    const answered = (ids: unknown = [expect.any(String)]) => ({
+    const answered = (...answers: { id: string }[]) => ({
       status: 409,
       cause: {
         kind: "mailbox_thread_answered",
-        extensions: { answerIds: ids },
+        extensions: { answersKey: answersKeyOf(answers) },
       },
     });
 
@@ -543,16 +546,17 @@ describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
     it("stops once for an answer from Resend, and keeps no draft row", async () => {
       const { mailbox, send } = await askedFixture();
       await sentEvent(mailbox, "outside-1");
-      const [row] = await rowsOf(mailbox.id, "outside-1");
+      const rows = await rowsOf(mailbox.id, "outside-1");
       const draftId = randomUUID();
       await expect(send(draftId, ANN, ["email-1"])).rejects.toMatchObject(
-        answered([row?.id]),
+        answered(...rows),
       );
       expect(mocks.replyFromMailbox).not.toHaveBeenCalled();
       expect(
         await prisma.mailboxEmail.count({ where: { mailboxId: mailbox.id } }),
       ).toBe(2);
-      expect(await send(draftId, ANN, ["email-1", row?.id ?? ""])).toEqual({
+      const key = answersKeyOf(rows);
+      expect(await send(draftId, ANN, ["email-1"], key)).toEqual({
         emailId: "sent-1",
       });
     });
@@ -564,7 +568,7 @@ describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
       const { teammate, add, send } = await askedFixture();
       const { id } = await add(emailId, teammate.id);
       await expect(send(randomUUID(), ANN, ["email-1"])).rejects.toMatchObject(
-        answered([id]),
+        answered({ id }),
       );
       expect(mocks.replyFromMailbox).not.toHaveBeenCalled();
     });
@@ -587,22 +591,52 @@ describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
       expect(await send()).toEqual({ emailId: "sent-1" });
     });
 
-    it("repeats an unconfirmed reply past its own nameless email, not past a teammate's", async () => {
+    it("asks before it repeats an unconfirmed reply past an email that names nobody", async () => {
       expectCoreLog("warn", "A Mailbox reply was not confirmed");
-      const { mailbox, teammate, add, send } = await askedFixture();
+      const { mailbox, send } = await askedFixture();
       const draftId = randomUUID();
       mocks.slot.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
       mocks.replyFromMailbox.mockRejectedValueOnce(new Error("timed out"));
       await expect(send(draftId, ANN, ["email-1"])).rejects.toMatchObject({
         status: 503,
       });
-      // It was out after all, and Resend's event names nobody.
+      // This reply after all, or a teammate's answer in Resend: it doesn't say.
       await sentEvent(mailbox, "sent-1");
-      const { id } = await add("bea-1", teammate.id);
+      const rows = await rowsOf(mailbox.id, "sent-1");
       await expect(send(draftId, ANN, ["email-1"])).rejects.toMatchObject(
-        answered([id]),
+        answered(...rows),
       );
-      expect(await send(draftId, ANN, ["email-1", id])).toEqual({
+      expect(mocks.replyFromMailbox).toHaveBeenCalledTimes(1);
+      const key = answersKeyOf(rows);
+      expect(await send(draftId, ANN, ["email-1"], key)).toEqual({
+        emailId: "sent-1",
+      });
+    });
+
+    it("goes past more answers than a request can name, but not past a newer one", async () => {
+      const { mailbox, add, send } = await askedFixture();
+      await prisma.mailboxEmail.createMany({
+        data: Array.from({ length: 1_001 }, (_, index) => ({
+          mailboxId: mailbox.id,
+          resendEmailId: `outside-${index}`,
+          resendThreadId: "thread-1",
+          direction: "outbound",
+          senderCheck: "unchecked",
+          receivedAt: new Date(),
+        })),
+      });
+      const warned = async (key?: string): Promise<string> => {
+        const error = await send(randomUUID(), ANN, ["email-1"], key).catch(
+          (thrown) => thrown,
+        );
+        return error.cause.extensions.answersKey;
+      };
+      const first = await warned();
+      expect(first).toHaveLength(64);
+      await add("newer-1", null);
+      const second = await warned(first);
+      expect(second).not.toBe(first);
+      expect(await send(randomUUID(), ANN, ["email-1"], second)).toEqual({
         emailId: "sent-1",
       });
     });

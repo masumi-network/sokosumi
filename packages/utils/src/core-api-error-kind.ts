@@ -77,7 +77,7 @@ export const CORE_API_ERROR_KINDS = {
   MAILBOX_RECIPIENTS_CHANGED: "mailbox_recipients_changed",
   /** The email takes no reply: no person wrote it, or it names no one clear address. */
   MAILBOX_EMAIL_TAKES_NO_REPLY: "mailbox_email_takes_no_reply",
-  /** Someone else answered the thread, or is answering it, and the sender was not shown it; `answerIds` lists them. */
+  /** Someone else answered the thread, or is answering it, and the sender was not shown it; `answersKey` stands for those answers. */
   MAILBOX_THREAD_ANSWERED: "mailbox_thread_answered",
   /** The inbox already holds mail; connecting it needs a stated reason. */
   MAILBOX_HISTORY_REASON_REQUIRED: "mailbox_history_reason_required",

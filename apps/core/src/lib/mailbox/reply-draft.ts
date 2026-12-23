@@ -193,13 +193,13 @@ export async function threadReplies(
 
 /**
  * Answers of others since the email being answered: sent in Resend or the app,
- * or a teammate's reply that may still be on its way. A repeated draft can meet
- * its own email before anyone is named on it, so `isRepeat` skips the nameless.
+ * or a teammate's reply that may still be on its way. An email without a person
+ * counts even when a draft is repeated: nothing tells whether it is that draft.
  */
 export async function answersByOthers(
   db: Pick<Prisma.TransactionClient, "mailboxEmail">,
   thread: { mailboxId: string; resendThreadId: string },
-  input: { emailId: string; userId: string; isRepeat: boolean },
+  input: { emailId: string; userId: string },
 ): Promise<{ id: string; resendEmailId: string }[]> {
   const answered = await db.mailboxEmail.findFirst({
     where: { mailboxId: thread.mailboxId, resendEmailId: input.emailId },
@@ -213,10 +213,7 @@ export async function answersByOthers(
       ...(answered && { receivedAt: { gte: answered.receivedAt } }),
       AND: [
         {
-          OR: [
-            { sentByUserId: { not: input.userId } },
-            ...(input.isRepeat ? [] : [{ sentByUserId: null }]),
-          ],
+          OR: [{ sentByUserId: { not: input.userId } }, { sentByUserId: null }],
         },
         {
           OR: [
@@ -228,6 +225,11 @@ export async function answersByOthers(
     },
     select: { id: true, resendEmailId: true },
   });
+}
+
+/** Stands for exactly these answers, at one length however many there are. */
+export function answersKeyOf(answers: { id: string }[]): string {
+  return sha256(JSON.stringify(answers.map(({ id }) => id).toSorted()));
 }
 
 /**

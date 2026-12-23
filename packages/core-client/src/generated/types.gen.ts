@@ -8542,9 +8542,9 @@ export type MailboxReplyConflict = {
      */
     unresolvedReplyId?: string;
     /**
-     * With kind mailbox_thread_answered: the answers of others that shownIds did not name.
+     * With kind mailbox_thread_answered: stands for the answers of others that shownIds did not name.
      */
-    answerIds?: Array<string>;
+    answersKey?: string;
     meta: {
         timestamp: Date;
         requestId: string;
@@ -8569,9 +8569,13 @@ export type PostMailboxReply = {
      */
     unresolvedReplyId?: string;
     /**
-     * The ids of the emails and unlisted replies the sender was shown, plus the answerIds of a mailbox_thread_answered conflict they send past. Without it, nothing warns of another answer.
+     * The ids of the emails and unlisted replies the sender was shown. Without it, nothing warns of another answer.
      */
     shownIds?: Array<string>;
+    /**
+     * From a mailbox_thread_answered conflict: the person checked the thread and sends past exactly those answers.
+     */
+    answersKey?: string;
 };
 
 export type PostMailboxEmail = {

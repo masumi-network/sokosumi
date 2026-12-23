@@ -234,25 +234,57 @@ describe("Mailbox reply actions", () => {
   });
 
   it("hands on the answers of others, and what was shown to Core", async () => {
-    const answerIds = ["0193a5b0-0000-7000-8000-0000000000f1"];
+    const answersKey = "a".repeat(64);
     service.reply.mockRejectedValueOnce(
       new CoreApiRequestError("answered", {
         status: 409,
         kind: "mailbox_thread_answered",
-        details: { answerIds },
+        details: { answersKey },
       }),
     );
     await expect(
       sendMailboxReplyAction({ ...reply, shownIds: ["e-1"] }),
     ).resolves.toMatchObject({
       ok: false,
-      error: { kind: "mailbox_thread_answered", answerIds },
+      error: { kind: "mailbox_thread_answered", answersKey },
     });
     expect(service.reply.mock.calls[0]?.[2]).toMatchObject({
       shownIds: ["e-1"],
     });
     // The thread shows the other answer.
     expect(revalidatePath).toHaveBeenCalledWith("/mailboxes", "layout");
+    const shownIds = Array.from({ length: 1_000 }, (_, index) => `e-${index}`);
+    await sendMailboxReplyAction({ ...reply, shownIds, answersKey });
+    expect(service.reply.mock.calls[1]?.[2]).toMatchObject({
+      shownIds,
+      answersKey,
+    });
+  });
+
+  it.each(['key: "shownIds"', 'keys: "shownIds", "answersKey"'])(
+    "sends without the new fields to an older Core that refuses the %s",
+    async (keys) => {
+      service.reply.mockRejectedValueOnce(
+        new CoreApiRequestError(`Unrecognized ${keys}`, { status: 422 }),
+      );
+      await expect(
+        sendMailboxReplyAction({ ...reply, shownIds: ["e-1"] }),
+      ).resolves.toMatchObject({ ok: true });
+      expect(service.reply).toHaveBeenCalledTimes(2);
+      const again = service.reply.mock.calls[1]?.[2];
+      expect(again).toMatchObject({ draftId: reply.draftId, text: "Hi" });
+      expect(again).not.toHaveProperty("shownIds");
+      expect(again).not.toHaveProperty("answersKey");
+    },
+  );
+
+  it("never drops the check over any other refusal", async () => {
+    service.reply.mockRejectedValueOnce(
+      new CoreApiRequestError("Key: shownIds.0 - Invalid", { status: 422 }),
+    );
+    const sent = await sendMailboxReplyAction({ ...reply, shownIds: ["e-1"] });
+    expect(sent.ok).toBe(false);
+    expect(service.reply).toHaveBeenCalledOnce();
   });
 
   it("refuses an id that is not one path segment before calling Core", async () => {
