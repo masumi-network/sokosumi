@@ -478,10 +478,7 @@ async function capture(
     if (screens > 1) {
       await scrollThrough();
       await loadLazyImages(page);
-      const pageHeight = await page.evaluate(() => {
-        window.scrollTo(0, 0);
-        return document.documentElement.scrollHeight;
-      });
+      const pageHeight = await page.evaluate(pinHeaders);
       clip = {
         x: 0,
         y: 0,
@@ -1037,10 +1034,7 @@ async function fullPageShot(
 ): Promise<Buffer | undefined> {
   try {
     await loadLazyImages(page);
-    const pageHeight = await page.evaluate(() => {
-      window.scrollTo(0, 0);
-      return document.documentElement.scrollHeight;
-    });
+    const pageHeight = await page.evaluate(pinHeaders);
     const shotHeight = Math.min(pageHeight, maxHeight);
     await waitForContent(page, { areaHeight: shotHeight });
     return Buffer.from(
@@ -1053,6 +1047,65 @@ async function fullPageShot(
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Runs in the page before a shot taller than the screen; returns the page's
+ * height. Scrolls to the top at once, since a smooth scroll still under way
+ * draws the fixed elements further down. A header that follows the scroll is
+ * pinned where it sits at the top, so it shows once and not over a section
+ * further down; one that covers a heading even there (Odrivyn's offer page,
+ * Dec 2026), and every other small fixed element (a cookie bar, a chat
+ * bubble), is hidden.
+ */
+export function pinHeaders(): number {
+  const root = document.documentElement;
+  root.style.setProperty("scroll-behavior", "auto", "important");
+  window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  const headings = [...document.querySelectorAll("h1, h2, h3")];
+  const covers = (element: Element) => {
+    const box = element.getBoundingClientRect();
+    return headings.some((heading) => {
+      if (element.contains(heading)) return false;
+      const words = heading.getBoundingClientRect();
+      return (
+        words.width > 0 &&
+        words.top < box.bottom &&
+        words.bottom > box.top &&
+        words.left < box.right &&
+        words.right > box.left
+      );
+    });
+  };
+  for (const element of document.querySelectorAll<HTMLElement>("body *")) {
+    const { position, visibility } = getComputedStyle(element);
+    if (visibility === "hidden") continue;
+    if (position !== "fixed" && position !== "sticky") continue;
+    const before = element.getBoundingClientRect();
+    const header =
+      before.top < window.innerHeight * 0.2 &&
+      before.height < window.innerHeight * 0.3;
+    if (header) {
+      const fixed = position === "fixed";
+      element.style.setProperty(
+        "position",
+        fixed ? "absolute" : "static",
+        "important",
+      );
+      element.setAttribute("data-capture-pinned", "");
+      // A fixed header placed against an ancestor other than the page moves.
+      const moved =
+        fixed && Math.abs(element.getBoundingClientRect().top - before.top) > 2;
+      if (!moved && !covers(element)) continue;
+    } else if (
+      // A fixed app shell or hero is the page itself: hiding it blanks the shot.
+      before.height >= window.innerHeight * 0.4 ||
+      headings.some((heading) => element.contains(heading))
+    )
+      continue;
+    element.style.setProperty("visibility", "hidden", "important");
+  }
+  return root.scrollHeight;
 }
 
 const MAX_LINKS = 80;
@@ -1177,12 +1230,17 @@ async function pageSections(page: Page, limit: number): Promise<SiteSection[]> {
   const boxes = await page
     .evaluate(findSections, MIN_SECTION_HEIGHT, limit)
     .catch(() => [] as SectionBox[]);
-  // A header that follows the scroll would sit on top of every section.
+  // A header that follows the scroll would sit on top of every section, and
+  // one `pinHeaders` pinned to the page's top would sit on the first.
   await page
     .evaluate(() => {
       for (const element of document.querySelectorAll<HTMLElement>("body *")) {
         const position = getComputedStyle(element).position;
-        if (position === "fixed" || position === "sticky")
+        if (
+          position === "fixed" ||
+          position === "sticky" ||
+          element.hasAttribute("data-capture-pinned")
+        )
           element.style.setProperty("visibility", "hidden", "important");
       }
     })
