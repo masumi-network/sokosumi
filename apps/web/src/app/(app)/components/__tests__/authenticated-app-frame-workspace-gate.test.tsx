@@ -368,7 +368,9 @@ describe("AuthenticatedAppFrame workspace gate", () => {
 
   it("hands the sidebar the reader's Mailbox navigation", async () => {
     const mailboxes = {
-      openable: [{ id: "mb-1", displayName: "Support" }],
+      openable: [
+        { id: "mb-1", displayName: "Support", address: "support@mail.test" },
+      ],
       manages: true,
     };
     mailboxNavigationMock.mockResolvedValue(mailboxes);

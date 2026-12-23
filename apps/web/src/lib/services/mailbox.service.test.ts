@@ -60,11 +60,11 @@ describe("mailboxService", () => {
       data: { enabled: true },
     });
     client.getMailboxes.mockResolvedValue({ data: { mailboxes, cap } });
-    // No address leaves the service for the navigation.
     await expect(mailboxService.navigation()).resolves.toStrictEqual({
       openable: ids.map((id) => ({
         id,
         displayName: id,
+        address: `${id}@mail.test`,
         unreadThreadCount: 2,
       })),
       manages,
