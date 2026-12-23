@@ -72,7 +72,6 @@ export function VendorsTable({ vendors }: VendorsTableProps) {
             containerClassName="space-y-0"
             tableHeaderClassName="bg-card-background"
             showPagination={false}
-            enableRowSelection={false}
             disableHover
             defaultSort={[{ id: "createdAt", desc: true }]}
           />
