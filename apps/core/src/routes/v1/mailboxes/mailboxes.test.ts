@@ -619,7 +619,12 @@ describe("Mailbox threads", () => {
     "says nothing about one email's sender when Core recorded %s",
     async (senderCheck) => {
       mocks.mailboxEmailFindMany.mockResolvedValue([
-        { resendEmailId: "email-a", senderCheck, guard: null },
+        {
+          resendEmailId: "email-a",
+          senderCheck,
+          guard: null,
+          receivedAt: new Date("2026-12-20T10:00:00.000Z"),
+        },
       ]);
       const body = await (
         await createApp(session).request(`/${MAILBOX_ID}/threads/thread-1`)
@@ -1357,19 +1362,18 @@ describe("Mailbox unread state", () => {
     );
     expect(await thread()).toMatchObject({
       unreadThrough: THROUGH,
-      emails: [{ unread: true, seen: false }],
+      emails: [{ unread: true }],
     });
     expect(mocks.readUntil).toHaveBeenLastCalledWith(
       USER_ID,
       MAILBOX_ID,
       "thread-1",
     );
-    // Unread mail that this page does not show is not marked read by it.
-    mocks.mailboxEmailFindMany.mockResolvedValue([]);
-    expect(await thread()).toMatchObject({
-      unreadThrough: null,
-      emails: [{ unread: false, seen: false }],
-    });
+    // A cached page without the newest mail marks only what it shows.
+    mocks.unreadThreads.mockResolvedValue(
+      new Map([["thread-1", new Date("2026-12-20T11:00:00.000Z")]]),
+    );
+    expect(await thread()).toMatchObject({ unreadThrough: THROUGH });
     expect(mocks.listInboxThreads).toHaveBeenCalledOnce();
     expect(mocks.markRead).not.toHaveBeenCalled();
   });

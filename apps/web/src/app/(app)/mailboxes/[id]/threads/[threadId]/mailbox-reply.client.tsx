@@ -23,7 +23,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -31,7 +30,7 @@ import {
   sendMailboxReplyAction,
 } from "@/lib/actions/mailbox/action";
 import { cn } from "@/lib/utils";
-import { EmailSide, threadItemClass } from "./thread-email.client";
+import { EmailSide, threadItemClass } from "./email-side";
 
 /** The email a reply answers. */
 interface AnsweredEmail {
@@ -43,8 +42,7 @@ interface AnsweredEmail {
 }
 
 interface MailboxReplyProps {
-  /** Null when this page has none to answer; an open draft stays. */
-  email: AnsweredEmail | null;
+  email: AnsweredEmail;
   mailboxAddress: string;
   /** The emails the thread shows, to know when it lists a sent reply. */
   listedEmailIds: string[];
@@ -89,8 +87,6 @@ function bareAddress(value: string): string {
 }
 
 interface Draft {
-  /** Kept from when it was opened: newer mail must not redirect the reply. */
-  email: AnsweredEmail;
   target: MailboxReplyTarget;
   text: string;
   /** One id per draft: Core sends a repeated one once. */
@@ -105,8 +101,7 @@ interface Draft {
 }
 
 /**
- * The end of a thread's list: replies just sent, then a plain-text reply to
- * one email, inline so session replay keeps skipping it (the layout's
+ * Under one email: replies to it just sent, then a plain-text reply, inline so session replay keeps skipping it (the layout's
  * `data-sentry-block`). It shows every recipient before a send, and only
  * sends to those.
  */
@@ -126,7 +121,6 @@ export function MailboxReply({
   const [hasClosed, setHasClosed] = useState(false);
 
   function handleOpen() {
-    if (!email) return;
     startOpening(async () => {
       setNotice(null);
       const { mailboxId, threadId, emailId } = email;
@@ -138,7 +132,6 @@ export function MailboxReply({
       if (!result?.ok) return setNotice("targetFailed");
       if (result.value.recipients.length === 0) return setNotice("none");
       setDraft({
-        email,
         target: result.value,
         text: "",
         id: crypto.randomUUID(),
@@ -173,7 +166,7 @@ export function MailboxReply({
     if (!draft?.next || isSending || !draft.text.trim()) return;
     startSending(async () => {
       setNotice(null);
-      const { mailboxId, threadId, emailId } = draft.email;
+      const { mailboxId, threadId, emailId } = email;
       const result = await sendMailboxReplyAction({
         mailboxId,
         threadId,
@@ -234,36 +227,30 @@ export function MailboxReply({
           status={t("sending")}
           text={draft.text}
         />
+      ) : draft ? (
+        renderForm(draft)
       ) : (
-        (draft || email) && (
-          <li className={cn(HOLDER_ITEM_CLASS, "p-4")}>
-            {draft ? (
-              renderForm(draft)
-            ) : (
-              <div className="flex flex-col items-start gap-2">
-                <Button
-                  size="sm"
-                  // The form that had the focus is gone.
-                  autoFocus={hasClosed}
-                  loading={isOpening}
-                  onClick={handleOpen}
-                >
-                  {t("open")}
-                </Button>
-                {alert}
-              </div>
-            )}
-          </li>
-        )
+        <div className="flex flex-col items-start gap-2">
+          <Button
+            size="sm"
+            // The form that had the focus is gone.
+            autoFocus={hasClosed}
+            loading={isOpening}
+            onClick={handleOpen}
+          >
+            {t("open")}
+          </Button>
+          {alert}
+        </div>
       )}
     </>
   );
 
   function renderForm(current: Draft) {
-    const { email: answered, target, text, next } = current;
+    const { target, text, next } = current;
     const recipient = target.recipients.join(", ");
     const reached = new Set(target.recipients.map(bareAddress));
-    const leftOff = answered.addressed.filter((address) => {
+    const leftOff = email.addressed.filter((address) => {
       const bare = bareAddress(address);
       // The Mailbox's own address is ours, so its case never matters.
       if (bare.toLowerCase() === mailboxAddress.toLowerCase()) return false;
@@ -273,7 +260,7 @@ export function MailboxReply({
       <form
         onSubmit={handleSubmit}
         onKeyDown={handleKeyDown}
-        className="flex flex-col gap-3"
+        className="border-border flex flex-col gap-3 border-t pt-3"
       >
         <p className="text-sm break-all">
           <span className="text-muted-foreground">{t("to")}</span>{" "}
@@ -375,7 +362,7 @@ function SentReply({
 }) {
   const t = useTranslations("App.Mailboxes");
   return (
-    <li
+    <div
       className={cn(threadItemClass(true), "flex flex-col gap-3 p-4 text-sm")}
     >
       <EmailSide isOurs label={t("sentByUs")} />
@@ -388,6 +375,6 @@ function SentReply({
       <p dir="auto" className="whitespace-pre-wrap [overflow-wrap:anywhere]">
         {text}
       </p>
-    </li>
+    </div>
   );
 }

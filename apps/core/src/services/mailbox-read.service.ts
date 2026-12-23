@@ -327,12 +327,6 @@ export interface MailboxThreadEmail {
   sentByUserId: string | null;
   /** New to the caller, by the rule that makes its thread unread. */
   unread: boolean;
-  /**
-   * From no later than what the caller has read, or than the start of their
-   * access. False for everything newer, unread or not (a colleague's reply, an
-   * auto-reply), so a view may fold only these.
-   */
-  seen: boolean;
   /** It has a formatted version, read on its own by `readMailboxEmailHtml`. */
   hasHtml: boolean;
   attachments: MailboxAttachment[];
@@ -358,8 +352,8 @@ export interface MailboxThreadEmailPage {
   /** Pass it to read the newer emails after this page. */
   nextCursor: string | null;
   /**
-   * The caller's newest unread email on this page, to mark the thread read
-   * through; null when the page has none. Never mail the page does not show.
+   * On the last page only: the thread's newest unread email, to mark it read
+   * through, but no later than the newest email shown. Null when none is unread.
    */
   unreadThrough: string | null;
 }
@@ -367,7 +361,7 @@ export interface MailboxThreadEmailPage {
 interface ProviderEmailPage {
   emails: Omit<
     MailboxThreadEmail,
-    "guard" | "sentByName" | "sentByUserId" | "unread" | "seen"
+    "guard" | "sentByName" | "sentByUserId" | "unread"
   >[];
   nextCursor: string | null;
 }
@@ -498,75 +492,62 @@ export async function readMailboxThread(
     throw error;
   }
   if (!page) return null;
-  const rows = await prisma.mailboxEmail.findMany({
-    where: {
-      mailboxId: mailbox.id,
-      resendEmailId: { in: page.emails.map((email) => email.id) },
-    },
-    select: {
-      resendEmailId: true,
-      direction: true,
-      guard: true,
-      receivedAt: true,
-      sentBy: {
-        select: {
-          id: true,
-          name: true,
-          members: {
-            where: {
-              organization: {
-                workspace: { mailboxes: { some: { id: mailbox.id } } },
+  const [rows, unread] = await Promise.all([
+    prisma.mailboxEmail.findMany({
+      where: {
+        mailboxId: mailbox.id,
+        resendEmailId: { in: page.emails.map((email) => email.id) },
+      },
+      select: {
+        resendEmailId: true,
+        direction: true,
+        guard: true,
+        receivedAt: true,
+        sentBy: {
+          select: {
+            id: true,
+            name: true,
+            members: {
+              where: {
+                organization: {
+                  workspace: { mailboxes: { some: { id: mailbox.id } } },
+                },
               },
+              select: { id: true },
+              take: 1,
             },
-            select: { id: true },
-            take: 1,
           },
         },
       },
-    },
-  });
+    }),
+    // Only the last page marks the thread read: its reader is at the end.
+    page.nextCursor === null
+      ? unreadThreads(userId, mailbox.id, [threadId])
+      : null,
+  ]);
+  const newestUnread = unread?.get(threadId);
   const recorded = new Map(rows.map((row) => [row.resendEmailId, row]));
   // As in `unreadEmails`: recorded, inbound and past the loop guards.
-  const unreadTimes = new Map(
-    rows.flatMap((row) =>
-      row.direction === "inbound" &&
+  const isUnread = (emailId: string) => {
+    const row = recorded.get(emailId);
+    return (
+      row?.direction === "inbound" &&
       row.guard === null &&
       readUntil !== null &&
       row.receivedAt > readUntil
-        ? [[row.resendEmailId, row.receivedAt.getTime()] as const]
-        : [],
-    ),
-  );
+    );
+  };
   const messageable = (emailId: string) => {
     const sender = recorded.get(emailId)?.sentBy;
     return sender && sender.id !== userId && sender.members.length > 0
       ? sender.id
       : null;
   };
-  const seen = (email: { id: string; receivedAt: string }) =>
-    readUntil !== null &&
-    (recorded.get(email.id)?.receivedAt.getTime() ??
-      Date.parse(email.receivedAt)) <= readUntil.getTime();
-
-  // The read mark covers all mail before it. Only a cursor can skip unread
-  // mail; older than the oldest unread here, it is on an earlier page.
-  const skipsUnread =
-    cursor !== undefined &&
-    readUntil !== null &&
-    unreadTimes.size > 0 &&
-    (await prisma.mailboxEmail.findFirst({
-      where: {
-        mailboxId: mailbox.id,
-        resendThreadId: threadId,
-        direction: "inbound",
-        guard: null,
-        receivedAt: {
-          gt: readUntil,
-          lt: new Date(Math.min(...unreadTimes.values())),
-        },
-      },
-      select: { id: true },
-    })) !== null;
+  const shownAt = page.emails.map(
+    (email) =>
+      recorded.get(email.id)?.receivedAt.getTime() ??
+      Date.parse(email.receivedAt),
+  );
   const missing = replies.filter(
     ({ emailId }) => emailId === null || !recorded.has(emailId),
   );
@@ -578,8 +559,7 @@ export async function readMailboxThread(
         guard: recorded.get(email.id)?.guard ?? null,
         sentByName: recorded.get(email.id)?.sentBy?.name ?? null,
         sentByUserId: messageable(email.id),
-        unread: unreadTimes.has(email.id),
-        seen: seen(email),
+        unread: isUnread(email.id),
       }))
       .toSorted(
         (a, b) =>
@@ -607,10 +587,11 @@ export async function readMailboxThread(
           })
         : [],
     nextCursor: page.nextCursor,
-    unreadThrough:
-      unreadTimes.size > 0 && !skipsUnread
-        ? new Date(Math.max(...unreadTimes.values())).toISOString()
-        : null,
+    unreadThrough: newestUnread
+      ? new Date(
+          Math.min(newestUnread.getTime(), Math.max(...shownAt)),
+        ).toISOString()
+      : null,
   };
 }
 

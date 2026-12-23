@@ -46,8 +46,8 @@ vi.mock("./[id]/members/mailbox-sharing.client", () => ({
   MailboxSharing: () => <p>sharing</p>,
 }));
 vi.mock("./[id]/threads/[threadId]/mailbox-reply.client", () => ({
-  MailboxReply: ({ email }: { email: { emailId: string } | null }) => (
-    <li data-testid="reply">{email ? `reply ${email.emailId}` : null}</li>
+  MailboxReply: ({ email }: { email: { emailId: string } }) => (
+    <p data-testid="reply">{`reply ${email.emailId}`}</p>
   ),
 }));
 vi.mock("./[id]/threads/[threadId]/mailbox-email-body.client", () => ({
@@ -470,7 +470,6 @@ describe("Mailbox pages", () => {
       sentByName: null,
       truncated: false,
       unread: false,
-      seen: true,
       ...rest,
     });
     const show = async (
@@ -480,10 +479,6 @@ describe("Mailbox pages", () => {
       service.thread.mockResolvedValue({ emails, unlisted: [], nextCursor });
       return render(await MailboxThreadPage(threadProps()));
     };
-    const folds = () =>
-      [...document.querySelectorAll("li > details")].map(
-        (node) => !(node as HTMLDetailsElement).open,
-      );
     const scrolledTo = vi.fn();
     beforeEach(() => {
       Element.prototype.scrollIntoView = function (this: Element) {
@@ -492,50 +487,39 @@ describe("Mailbox pages", () => {
       scrolledTo.mockClear();
     });
 
-    it("folds what was seen, opens at the first unread and leaves all new mail open", async () => {
+    it("folds no email and opens at the first unread", async () => {
       await show([
         email("e1"),
-        email("e2", { seen: false, direction: "outbound" }),
-        email("e3", { seen: false, guard: "auto_reply" }),
-        email("e4", { seen: false, unread: true }),
-        email("e5", { seen: false, unread: true }),
+        email("e2", { direction: "outbound" }),
+        email("e3", { unread: true }),
+        email("e4", { unread: true }),
       ]);
-      expect(folds()).toEqual([true, false, false, false, false]);
+      expect(document.querySelector("details")).toBeNull();
+      for (const id of ["e1", "e2", "e3", "e4"])
+        expect(screen.getByText(`Text ${id}`)).toBeVisible();
       expect(scrolledTo).toHaveBeenCalledExactlyOnceWith(
-        expect.stringContaining("Text e4"),
+        expect.stringContaining("Text e3"),
       );
-      expect(document.activeElement).toHaveTextContent("e4@example.com");
+      expect(document.activeElement).toHaveTextContent(
+        /^receivedfrom e3@example\.comwhen$/,
+      );
     });
 
-    it("opens a read thread at its last email, which is never folded", async () => {
+    it("opens a read thread at its last email", async () => {
       await show([email("e1"), email("e2"), email("e3")]);
-      expect(folds()).toEqual([true, true, false]);
       expect(scrolledTo).toHaveBeenCalledExactlyOnceWith(
         expect.stringContaining("Text e3"),
       );
     });
 
-    it("folds nothing when Core does not say what was seen", async () => {
-      await show([
-        email("e1", { seen: undefined, unread: undefined }),
-        email("e2", { seen: undefined, unread: undefined }),
-      ]);
-      expect(folds()).toEqual([false, false]);
-    });
-
-    it("neither folds nor moves what is on screen once it is marked read", async () => {
-      const view = await show([
-        email("e1"),
-        email("e2", { seen: false, unread: true }),
-        email("e3", { seen: false, unread: true }),
-      ]);
+    it("does not move what is on screen once it is marked read", async () => {
+      const view = await show([email("e1"), email("e2", { unread: true })]);
       service.thread.mockResolvedValue({
-        emails: [email("e1"), email("e2"), email("e3")],
+        emails: [email("e1"), email("e2")],
         unlisted: [],
         nextCursor: null,
       });
       view.rerender(await MailboxThreadPage(threadProps()));
-      expect(folds()).toEqual([true, false, false]);
       expect(scrolledTo).toHaveBeenCalledOnce();
     });
 
@@ -545,7 +529,7 @@ describe("Mailbox pages", () => {
         (document.activeElement as HTMLElement).blur();
         scrolledTo.mockClear();
         service.thread.mockResolvedValue({
-          emails: [...first, email("e9", { seen: false, unread: true })],
+          emails: [...first, email("e9", { unread: true })],
           unlisted: [],
           nextCursor: null,
         });
@@ -557,12 +541,9 @@ describe("Mailbox pages", () => {
       }
     });
 
-    it("keeps the sender and a different reply address in view on a folded email", async () => {
-      await show([email("e1", { replyTo: ["other@evil.test"] }), email("e2")]);
-      const summary = document.querySelector("li > details > summary");
-      expect(summary).toHaveTextContent("e1@example.com");
-      expect(summary).toHaveTextContent("replyTo other@evil.test");
-      expect(summary).toHaveTextContent("Text e1");
+    it("shows a reply address that differs from the sender", async () => {
+      await show([email("e1", { replyTo: ["other@evil.test"] })]);
+      expect(screen.getByText("other@evil.test")).toBeVisible();
     });
 
     it("folds a repeated quote, but never an answer around it or a changed one", async () => {
@@ -585,16 +566,14 @@ describe("Mailbox pages", () => {
       expect(
         screen
           .getByText(/The answer below\./, { selector: "p" })
-          .closest("details details"),
+          .closest("details"),
       ).toBeNull();
       expect(
-        screen
-          .getByText(/fifty chairs/, { selector: "p" })
-          .closest("details details"),
+        screen.getByText(/fifty chairs/, { selector: "p" }).closest("details"),
       ).toBeNull();
     });
 
-    it("says whose each email is and who of us wrote it, folded or not", async () => {
+    it("says whose each email is and who of us wrote it", async () => {
       const ours = { direction: "outbound" };
       await show([
         email("e1"),
@@ -605,7 +584,11 @@ describe("Mailbox pages", () => {
         email("e5", ours),
       ]);
       const items = screen.getAllByRole("listitem").slice(0, 5);
-      expect(items.map((item) => item.firstElementChild?.textContent)).toEqual([
+      expect(
+        items.map(
+          (item) => item.firstElementChild?.firstElementChild?.textContent,
+        ),
+      ).toEqual([
         "received",
         "sentByUsBea u-bea",
         "sentByUsGone",
@@ -613,17 +596,6 @@ describe("Mailbox pages", () => {
         "sentByUsauthorUnknown",
       ]);
       expect(screen.getAllByRole("button")).toHaveLength(1);
-      // Said again on the control that opens the email.
-      expect(items.map((item) => item.querySelector("summary"))).toSatisfy(
-        (summaries: HTMLElement[]) => {
-          for (const [index, summary] of summaries.entries())
-            expect(summary).toHaveAccessibleDescription(
-              index === 0 ? "received" : "sentByUs",
-            );
-          return true;
-        },
-      );
-      expect(document.querySelector("summary button")).toBeNull();
     });
 
     it("shows who an email was sent and copied to", async () => {
@@ -636,33 +608,25 @@ describe("Mailbox pages", () => {
       );
     });
 
-    it("offers one reply, to the newest email that takes one, on the last page only", async () => {
+    it("offers a reply under every received email the guards let through, on any page", async () => {
       service.list.mockResolvedValue({
         mailboxes: [{ ...MAILBOX, access: "reply" }],
       });
-      const emails = [
-        email("e1"),
-        email("e2"),
-        email("e3", { guard: "auto_reply" }),
-        email("e4", { direction: "outbound" }),
-      ];
-      const last = await show(emails);
-      expect(screen.getAllByText(/^reply /)).toHaveLength(1);
-      expect(screen.getByText("reply e2")).toBeInTheDocument();
-      last.unmount();
-      await show(emails, "e4");
-      expect(screen.queryByText(/^reply /)).toBeNull();
-    });
-
-    it("skips an email that names two reply addresses, which Core refuses", async () => {
-      service.list.mockResolvedValue({
-        mailboxes: [{ ...MAILBOX, access: "reply" }],
-      });
-      await show([
-        email("e1", { replyTo: ["one@example.com"] }),
-        email("e2", { replyTo: ["one@example.com", "two@example.com"] }),
+      await show(
+        [
+          email("e1"),
+          email("e2"),
+          email("e3", { guard: "auto_reply" }),
+          email("e4", { direction: "outbound" }),
+        ],
+        "e4",
+      );
+      const replies = screen.getAllByTestId("reply");
+      expect(replies.map((reply) => reply.textContent)).toEqual([
+        "reply e1",
+        "reply e2",
       ]);
-      expect(screen.getByText("reply e1")).toBeInTheDocument();
+      expect(replies[0]?.closest("li")).toHaveTextContent("Text e1");
     });
 
     it("keeps the reply form mounted when new mail adds a page", async () => {

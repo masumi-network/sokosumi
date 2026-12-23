@@ -70,7 +70,7 @@ vi.mock("resend", async () =>
           resendThreadId: threadId,
           mailbox: { resendInboxId: inboxId },
         },
-        orderBy: { receivedAt: "asc" },
+        orderBy: [{ receivedAt: "asc" }, { id: "asc" }],
       });
       const from = rows.findIndex((row) => row.resendEmailId === after) + 1;
       return {
@@ -258,12 +258,10 @@ async function fixture() {
           .map((thread: { id: string }) => thread.id);
       },
       read,
-      /** Each email of the thread, oldest first, as Web decides what to fold. */
+      /** Whether each email of the thread is unread, oldest first. */
       async emails(threadId = "one", mailboxId = sales) {
         const { emails } = await get(`/${mailboxId}/threads/${threadId}`);
-        return emails.map((email: { unread: boolean; seen: boolean }) =>
-          email.unread ? "unread" : email.seen ? "seen" : "new",
-        );
+        return emails.map((email: { unread: boolean }) => email.unread);
       },
       /** Who sent each email, and whom of them the person may write to. */
       async senders(threadId = "one", mailboxId = sales) {
@@ -354,30 +352,19 @@ describe.skipIf(!enabled)("Mailbox unread state", () => {
     expect(await as(ann).open()).toBeNull();
   });
 
-  it("calls seen only what the person was shown, or what is older than their access", async () => {
+  it("calls unread only received mail newer than what the person read, or than their access", async () => {
     const { person, onRoster, mail, as } = await fixture();
     const [ann, ben] = [await person(), await person()];
     await onRoster(ann, at(2));
     await onRoster(ben, at(2));
     await mail(1);
     await mail(3);
-    await mail(4);
-    expect(await as(ann).emails()).toEqual(["seen", "unread", "unread"]);
     await as(ann).open();
-    expect(await as(ann).emails()).toEqual(["seen", "seen", "seen"]);
-    expect(await as(ben).emails()).toEqual(["seen", "unread", "unread"]);
-    // Neither makes the thread unread, but Ann was never shown them.
     await mail(5, { direction: "outbound" });
     await mail(6, { guard: "auto_submitted" });
     await mail(7);
-    expect(await as(ann).emails()).toEqual([
-      "seen",
-      "seen",
-      "seen",
-      "new",
-      "new",
-      "unread",
-    ]);
+    expect(await as(ann).emails()).toEqual([false, false, false, false, true]);
+    expect(await as(ben).emails()).toEqual([false, true, false, false, true]);
   });
 
   it("names who sent each reply, and whom of them the reader may write to", async () => {
@@ -428,21 +415,46 @@ describe.skipIf(!enabled)("Mailbox unread state", () => {
     expect(await as(ann).counts()).toMatchObject({ sales: 0 });
   });
 
-  it("reads a later page only once the mail before it was shown", async () => {
+  /** Page one full of mail, hours 1 to 50, and the cursor to page two. */
+  async function fullPage(mail: Awaited<ReturnType<typeof fixture>>["mail"]) {
+    let last = await mail(1);
+    for (let hours = 2; hours <= 50; hours += 1) last = await mail(hours);
+    return last.resendEmailId;
+  }
+
+  it("marks a long thread read on its last page only", async () => {
     const { sales, person, onRoster, mail, as } = await fixture();
     const ann = await person();
     await onRoster(ann);
-    const mails = [];
-    for (let index = 0; index < 51; index += 1)
-      mails.push(await mail(1 + index));
-    const cursor = mails[49]?.resendEmailId;
-    // A saved link to page two: page one was never shown.
-    expect(await as(ann).open("one", sales, cursor)).toBeNull();
-    expect(await as(ann).emails()).toEqual(Array(50).fill("unread"));
-
-    expect(await as(ann).open()).toBe(at(50).toISOString());
+    const cursor = await fullPage(mail);
+    await mail(51);
+    expect(await as(ann).open()).toBeNull();
     expect(await as(ann).counts()).toMatchObject({ sales: 1 });
     expect(await as(ann).open("one", sales, cursor)).toBe(at(51).toISOString());
+    expect(await as(ann).counts()).toMatchObject({ sales: 0 });
+    expect(await as(ann).open("one", sales, cursor)).toBeNull();
+  });
+
+  it("marks both of two emails that share a time across two pages", async () => {
+    const { sales, person, onRoster, mail, as } = await fixture();
+    const ann = await person();
+    await onRoster(ann);
+    // Resend's order within one time is its own; the fake lists them as added.
+    const cursor = await fullPage(mail);
+    await mail(50);
+    expect(await as(ann).open()).toBeNull();
+    expect(await as(ann).open("one", sales, cursor)).toBe(at(50).toISOString());
+    expect(await as(ann).counts()).toMatchObject({ sales: 0 });
+  });
+
+  it("marks page one read from a last page that holds only our reply", async () => {
+    const { sales, person, onRoster, mail, as } = await fixture();
+    const ann = await person();
+    await onRoster(ann);
+    const cursor = await fullPage(mail);
+    await mail(51, { direction: "outbound" });
+    expect(await as(ann).open()).toBeNull();
+    expect(await as(ann).open("one", sales, cursor)).toBe(at(50).toISOString());
     expect(await as(ann).counts()).toMatchObject({ sales: 0 });
   });
 

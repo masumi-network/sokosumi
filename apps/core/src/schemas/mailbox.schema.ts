@@ -112,11 +112,6 @@ export const mailboxThreadEmailSchema = z
         "That person's user id, when the caller may start a direct chat with them; null for the caller, and once that person left the Organization.",
       ),
     unread: z.boolean().describe("Incoming mail the caller has not read."),
-    seen: z
-      .boolean()
-      .describe(
-        "No newer than what the caller has read of the thread, or than the start of their access. Only these may be folded away.",
-      ),
     hasHtml: z
       .boolean()
       .describe("The email has a formatted version, read on its own."),
@@ -175,7 +170,7 @@ export const mailboxThreadSchema = z
       .datetime()
       .nullable()
       .describe(
-        "The caller's newest unread email on this page, to post to the read route once it is shown; null when the page has none, or when older mail on an earlier page is still unread.",
+        "Up to where the caller has unread mail in this thread, no later than the newest email shown; post it to the read route once the page is shown. On the last page only; null on any other, and when nothing is unread.",
       ),
   })
   .openapi("MailboxThread");

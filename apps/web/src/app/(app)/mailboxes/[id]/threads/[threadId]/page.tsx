@@ -10,12 +10,13 @@ import { mailboxService } from "@/lib/services/mailbox.service";
 import { cn } from "@/lib/utils";
 import { formatBytes } from "@/lib/utils/format-bytes";
 import { RefreshOnNewMail } from "../../../refresh-on-new-mail.client";
+import { EmailSide, elementId, threadItemClass } from "./email-side";
 import { MailboxEmailBody } from "./mailbox-email-body.client";
 import { MailboxReply } from "./mailbox-reply.client";
 import { MarkThreadRead } from "./mark-thread-read.client";
 import { MessageTeammate } from "./message-teammate.client";
+import { OpenAtEmail } from "./open-at-email.client";
 import { splitQuotedText } from "./quoted-text";
-import { OpenAtEmail, ThreadEmail } from "./thread-email.client";
 
 // Wait for the gate and the roster before rendering (ADR 0098).
 export const instant = false;
@@ -29,9 +30,6 @@ interface MailboxThreadPageProps {
   params: Promise<{ id: string; threadId: string }>;
   searchParams: Promise<{ cursor?: string | string[] }>;
 }
-
-/** Enough of a folded email for one line. */
-const PREVIEW_CHARS = 200;
 
 /** Addresses as the sender wrote them, each kept apart from what follows. */
 function Addresses({ addresses }: { addresses: readonly string[] }) {
@@ -65,8 +63,7 @@ function Author({
 
 /**
  * One page of a thread, oldest first, as plain text; the formatted version is
- * one click away. It opens at the first unread email, else at the last. Only
- * mail Core calls seen starts folded, and never the last one.
+ * one click away. It opens at the first unread email, else at the last.
  */
 export default async function MailboxThreadPage({
   params,
@@ -95,20 +92,9 @@ export default async function MailboxThreadPage({
 
   // Core decides again on every reply; this only hides what it would refuse.
   const mailbox = list?.mailboxes.find((candidate) => candidate.id === id);
-  // One reply per thread, to the newest email that takes one.
-  const replyable =
-    mailbox?.access === "reply" && !thread.nextCursor
-      ? thread.emails.findLast(
-          (email) =>
-            email.direction === "inbound" &&
-            !email.guard &&
-            // Two reply addresses are ambiguous: Core refuses them (spec T11).
-            email.replyTo.length <= 1,
-        )
-      : undefined;
-  const lastIndex = thread.emails.length - 1;
   const firstUnread = thread.emails.findIndex((email) => email.unread);
-  const startIndex = firstUnread === -1 ? lastIndex : firstUnread;
+  const startIndex =
+    firstUnread === -1 ? thread.emails.length - 1 : firstUnread;
   // The first email needs no jump: the page starts there.
   const start = startIndex > 0 ? thread.emails[startIndex] : undefined;
 
@@ -175,49 +161,52 @@ export default async function MailboxThreadPage({
             <p className="text-muted-foreground text-sm">{t("noText")}</p>
           );
           return (
-            <ThreadEmail
+            <li
               key={email.id}
-              emailId={email.id}
-              isOurs={isOurs}
-              sideLabel={t(isOurs ? "sentByUs" : "received")}
-              author={
-                isOurs ? (
-                  <Author email={email} unknown={t("authorUnknown")} />
-                ) : null
-              }
-              isInitiallyOpen={!email.seen || index === lastIndex}
-              preview={
-                text.slice(0, PREVIEW_CHARS).toWellFormed() || t("noText")
-              }
-              header={
-                <>
-                  <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                    {/* As the sender wrote it: nothing here vouches for it. */}
-                    <span className="min-w-0 flex-1 basis-48 font-medium break-all">
-                      <span className="sr-only">{t("from")} </span>
-                      <bdi>{email.from}</bdi>
-                    </span>
-                    <time
-                      dateTime={email.receivedAt}
-                      className="text-muted-foreground shrink-0 text-xs"
-                    >
-                      {format.dateTime(
-                        new Date(email.receivedAt),
-                        "dateTimeMedium",
-                      )}
-                    </time>
-                  </span>
-                  {replyTo.length > 0 ? (
-                    <span className="break-all">
-                      <span className="text-muted-foreground">
-                        {t("replyTo")}
-                      </span>{" "}
-                      <Addresses addresses={replyTo} />
-                    </span>
-                  ) : null}
-                </>
-              }
+              id={elementId(email.id)}
+              className={cn(
+                threadItemClass(isOurs),
+                "flex scroll-mt-4 flex-col gap-3 p-4",
+              )}
             >
+              {/* Takes the focus when the thread opens here. */}
+              <div
+                tabIndex={-1}
+                className="flex flex-col gap-1 text-sm outline-none"
+              >
+                <EmailSide
+                  isOurs={isOurs}
+                  label={t(isOurs ? "sentByUs" : "received")}
+                >
+                  {isOurs ? (
+                    <Author email={email} unknown={t("authorUnknown")} />
+                  ) : null}
+                </EmailSide>
+                <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  {/* As the sender wrote it: nothing here vouches for it. */}
+                  <span className="min-w-0 flex-1 basis-48 font-medium break-all">
+                    <span className="sr-only">{t("from")} </span>
+                    <bdi>{email.from}</bdi>
+                  </span>
+                  <time
+                    dateTime={email.receivedAt}
+                    className="text-muted-foreground shrink-0 text-xs"
+                  >
+                    {format.dateTime(
+                      new Date(email.receivedAt),
+                      "dateTimeMedium",
+                    )}
+                  </time>
+                </span>
+                {replyTo.length > 0 ? (
+                  <span className="break-all">
+                    <span className="text-muted-foreground">
+                      {t("replyTo")}
+                    </span>{" "}
+                    <Addresses addresses={replyTo} />
+                  </span>
+                ) : null}
+              </div>
               <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
                 {(["to", "cc"] as const).map((field) =>
                   email[field].length > 0 ? (
@@ -280,26 +269,21 @@ export default async function MailboxThreadPage({
                   ))}
                 </p>
               ) : null}
-            </ThreadEmail>
-          );
-        })}
-        {/* Mounted without an email too: a refresh that adds a page must not drop a draft. */}
-        {mailbox ? (
-          <MailboxReply
-            mailboxAddress={mailbox.address}
-            email={
-              replyable
-                ? {
+              {mailbox?.access === "reply" && !isOurs && !email.guard ? (
+                <MailboxReply
+                  mailboxAddress={mailbox.address}
+                  email={{
                     mailboxId: id,
                     threadId,
-                    emailId: replyable.id,
-                    addressed: [...replyable.to, ...replyable.cc],
-                  }
-                : null
-            }
-            listedEmailIds={thread.emails.map((email) => email.id)}
-          />
-        ) : null}
+                    emailId: email.id,
+                    addressed: [...email.to, ...email.cc],
+                  }}
+                  listedEmailIds={thread.emails.map(({ id }) => id)}
+                />
+              ) : null}
+            </li>
+          );
+        })}
       </ol>
       <OpenAtEmail
         key={`${threadId}-${cursor ?? ""}`}

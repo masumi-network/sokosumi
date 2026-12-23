@@ -19,19 +19,11 @@ const copy = en.App.Mailboxes.Reply;
 
 const BOX = "team@cmo.xyz";
 
-function tree(
-  emailId: string | null = "e1",
-  listedEmailIds = ["e1"],
-  addressed = [BOX],
-) {
+function tree(emailId = "e1", listedEmailIds = ["e1"], addressed = [BOX]) {
   return (
     <NextIntlClientProvider locale="en" messages={en}>
       <MailboxReply
-        email={
-          emailId === null
-            ? null
-            : { mailboxId: "mb", threadId: "th", emailId, addressed }
-        }
+        email={{ mailboxId: "mb", threadId: "th", emailId, addressed }}
         mailboxAddress={BOX}
         listedEmailIds={listedEmailIds}
       />
@@ -316,30 +308,5 @@ describe("MailboxReply", () => {
     await open();
     await screen.findByLabelText(copy.label);
     expect(screen.queryByText(copy.leftOff)).toBeNull();
-  });
-
-  it("keeps the draft when the thread grows past this page, and offers no new one", async () => {
-    const user = await open();
-    await user.type(await screen.findByLabelText(copy.label), "Hi");
-    user.rerender(tree(null, ["e1"]));
-    expect(screen.getByLabelText(copy.label)).toHaveValue("Hi");
-    await user.click(sendButton());
-    expect(mocks.send.mock.calls[0]?.[0]).toMatchObject({
-      emailId: "e1",
-      text: "Hi",
-    });
-    expect(screen.getByText("Hi")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: copy.open })).toBeNull();
-  });
-
-  it("keeps answering the email it was opened for when newer mail arrives", async () => {
-    const user = await open();
-    await user.type(await screen.findByLabelText(copy.label), "Hi");
-    user.rerender(tree("e2", ["e1", "e2"]));
-    await user.click(sendButton());
-    expect(mocks.send.mock.calls[0]?.[0]).toMatchObject({
-      emailId: "e1",
-      text: "Hi",
-    });
   });
 });
