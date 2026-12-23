@@ -20,13 +20,13 @@ Not exercised: a right-click in the signed, signed-in app. The test host cannot 
 
 ### M6 one-command regression runner — 2026-09-21
 
-Draft [#5009](https://github.com/masumi-network/sokosumi/pull/5009) makes the [existing account-free harness](docs/scrolling-performance-harness.md#one-command-regression-check) runnable through `python3 apps/apple/scripts/run-scrolling-performance.py`. It extracts the retained probes, builds a disposable Release app, checks all 12 room/thread × 50/500/2,000 × plain/mixed cases and 24 live updates, and preserves logs, sources, binary and a JSON report. The checker rejects incomplete/duplicate matrices and shortened scroll phases. Runner tests execute in the existing Apple lint job; no product source, dependency or Xcode target changes.
+Draft [#5009](https://github.com/masumi-network/sokosumi/pull/5009) makes the [existing account-free harness](https://github.com/masumi-network/sokosumi/blob/150772ef1d/apps/apple/docs/scrolling-performance-harness.md#one-command-regression-check) runnable through `python3 apps/apple/scripts/run-scrolling-performance.py`. It extracts the retained probes, builds a disposable Release app, checks all 12 room/thread × 50/500/2,000 × plain/mixed cases and 24 live updates, and preserves logs, sources, binary and a JSON report. The checker rejects incomplete/duplicate matrices and shortened scroll phases. Runner tests execute in the existing Apple lint job; no product source, dependency or Xcode target changes.
 
 Local verification on macOS 27 / arm64 against product baseline `bffb2add5`: the complete command passed with zero scroll-driven projections or preparations in all 12 cases, and all 24 live-update checks passed. Seven runner/checker tests and 71 repository CI-configuration tests passed. Replaying the saved pre-#4988 measurements fails for nonzero projections; the saved post-fix measurements pass. Workflow validation passes with the existing custom `xcode-27` runner label allowed. This is repeatable CPU-work regression evidence; M6 remains Partial pending live acceptance and presented-frame smoothness measurement.
 
 ### M6 stable-scroll projection — 2026-09-21
 
-Draft [#4988](https://github.com/masumi-network/sokosumi/pull/4988) removes scroll-driven live-projection rebuilding through ordinary SwiftUI view boundaries; `ThreadSession.clearJump()` also skips an already-nil publication. Account-free, real-view Release measurements compare `ccc120c80` with product commit `87d5c4893`: all 12 room/thread × 50/500/2,000 × plain/mixed cells go from one projection construction per scroll-content evaluation to zero. Two longer 2,000-message sweeps also construct zero projections; live-update checks pass before and after. Full workspace tests pass before (892) and after (893), with no failures/skips; Release harness builds, shared iOS 17 build, strict uncached lint and pinned uncached format pass. Four light/dark jump images were inspected and their target OCR checks pass. The [audit](docs/scrolling-performance-audit.md#stable-scroll-projection-follow-up--2026-09-21) retains the method, limits, counter evidence and rerunnable harness. This establishes removal of CPU work. Presented-frame smoothness, live M6 regression-gate acceptance and the existing geometry warning remain open.
+Draft [#4988](https://github.com/masumi-network/sokosumi/pull/4988) removes scroll-driven live-projection rebuilding through ordinary SwiftUI view boundaries; `ThreadSession.clearJump()` also skips an already-nil publication. Account-free, real-view Release measurements compare `ccc120c80` with product commit `87d5c4893`: all 12 room/thread × 50/500/2,000 × plain/mixed cells go from one projection construction per scroll-content evaluation to zero. Two longer 2,000-message sweeps also construct zero projections; live-update checks pass before and after. Full workspace tests pass before (892) and after (893), with no failures/skips; Release harness builds, shared iOS 17 build, strict uncached lint and pinned uncached format pass. Four light/dark jump images were inspected and their target OCR checks pass. The [audit](https://github.com/masumi-network/sokosumi/blob/150772ef1d/apps/apple/docs/scrolling-performance-audit.md#stable-scroll-projection-follow-up--2026-09-21) retains the method, limits, counter evidence and rerunnable harness. This establishes removal of CPU work. Presented-frame smoothness, live M6 regression-gate acceptance and the existing geometry warning remain open.
 
 Iteration 0 changed only this Markdown file. Its source links, dependency order and diff boundary were validated; it did not claim Swift build/test results.
 
@@ -4676,7 +4676,7 @@ How to test: open a long room, rest the pointer over the transcript and scroll w
 
 ## Slice M6 — scrolling under a resting pointer
 
-Branch `claude/apple-transcript-lighter-rows-main`, on `origin/main` `bb6cf0bc9` (M8's [#5898](https://github.com/masumi-network/sokosumi/pull/5898) and the title bar's [#5911](https://github.com/masumi-network/sokosumi/pull/5911) merged; the work was measured on #5898's head `4d6c1232d` and moved over as one change). Draft [#5915](https://github.com/masumi-network/sokosumi/pull/5915). Web and Core were read-only. Harness, sources and method: [scrolling-hover-harness.md](docs/scrolling-hover-harness.md).
+Branch `claude/apple-transcript-lighter-rows-main`, on `origin/main` `bb6cf0bc9` (M8's [#5898](https://github.com/masumi-network/sokosumi/pull/5898) and the title bar's [#5911](https://github.com/masumi-network/sokosumi/pull/5911) merged; the work was measured on #5898's head `4d6c1232d` and moved over as one change). Draft [#5915](https://github.com/masumi-network/sokosumi/pull/5915). Web and Core were read-only. Harness, sources and method: [scrolling-hover-harness.md](https://github.com/masumi-network/sokosumi/blob/150772ef1d/apps/apple/docs/scrolling-hover-harness.md).
 
 ### The recording, checked frame by frame
 
@@ -4722,7 +4722,7 @@ How to test: in a long room, rest the pointer over the transcript and flick: the
 
 ## Slice M6 — older pages while scrolling
 
-Branch `claude/apple-older-page-scroll-hitch` on `origin/main` `6d23da936` (#5915 merged). Web and Core were read-only. Harness, sources and method: "Older pages under a scroll" in [scrolling-hover-harness.md](docs/scrolling-hover-harness.md).
+Branch `claude/apple-older-page-scroll-hitch` on `origin/main` `6d23da936` (#5915 merged). Web and Core were read-only. Harness, sources and method: "Older pages under a scroll" in [scrolling-hover-harness.md](https://github.com/masumi-network/sokosumi/blob/150772ef1d/apps/apple/docs/scrolling-hover-harness.md).
 
 ### The measurement
 
@@ -4802,7 +4802,7 @@ Unverified: the row in a running app, including toggling the filter, was not exe
 
 ## Slice M6 — row build cost
 
-Follow-up to [#5923](https://github.com/masumi-network/sokosumi/pull/5923) (older pages land once the scroll rests), measured on its head `c66626657`. Draft [#5931](https://github.com/masumi-network/sokosumi/pull/5931). Findings only: no app change (user decision, 2026-10-09, asked with the numbers below). Web and Core were read-only. Harness, sources and the full tables: "What a landing pays per row" in [scrolling-hover-harness.md](docs/scrolling-hover-harness.md).
+Follow-up to [#5923](https://github.com/masumi-network/sokosumi/pull/5923) (older pages land once the scroll rests), measured on its head `c66626657`. Draft [#5931](https://github.com/masumi-network/sokosumi/pull/5931). Findings only: no app change (user decision, 2026-10-09, asked with the numbers below). Web and Core were read-only. Harness, sources and the full tables: "What a landing pays per row" in [scrolling-hover-harness.md](https://github.com/masumi-network/sokosumi/blob/150772ef1d/apps/apple/docs/scrolling-hover-harness.md).
 
 ### What a landing pays
 

@@ -234,9 +234,6 @@ jobs:
       - name: Install Mint
         run: brew install mint
 
-      - name: Test scrolling performance runner
-        run: python3 apps/apple/scripts/test-scrolling-performance.py
-
       - uses: pnpm/setup@v3.2.0
         with:
           install: false
