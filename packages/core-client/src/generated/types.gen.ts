@@ -8426,7 +8426,7 @@ export type MailboxThread = {
      */
     nextCursor: string | null;
     /**
-     * The caller's newest unread email of the thread, to post to the read route once it is shown; null when nothing is unread.
+     * The caller's newest unread email on this page, to post to the read route once it is shown; null when the page has none.
      */
     unreadThrough: Date | null;
 };
@@ -8446,6 +8446,14 @@ export type MailboxThreadEmail = {
      * Who sent this reply from the app; null for any other email, or once that person's account is deleted.
      */
     sentByName: string | null;
+    /**
+     * Incoming mail the caller has not read.
+     */
+    unread: boolean;
+    /**
+     * No newer than what the caller has read of the thread, or than the start of their access. Only these may be folded away.
+     */
+    seen: boolean;
     /**
      * The email has a formatted version, read on its own.
      */

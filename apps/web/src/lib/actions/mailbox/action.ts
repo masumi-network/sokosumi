@@ -2,6 +2,7 @@
 
 import type {
   MailboxEmailHtml,
+  MailboxReplySent,
   MailboxReplyTarget,
 } from "@sokosumi/core-client";
 import { err, ok } from "neverthrow";
@@ -203,7 +204,10 @@ type SendMailboxReplyRequest = AuthenticatedRequest &
 /** Sends one reply. A conflict names the new recipients or the unconfirmed earlier reply. */
 export const sendMailboxReplyAction = withSession<
   SendMailboxReplyRequest,
-  ActionResultDto<{ sent: true }, ActionError & z.infer<typeof conflictDetails>>
+  ActionResultDto<
+    MailboxReplySent,
+    ActionError & z.infer<typeof conflictDetails>
+  >
 >(async (params) => {
   const parsed = replySchema.safeParse(params);
   if (!parsed.success)
@@ -211,8 +215,9 @@ export const sendMailboxReplyAction = withSession<
       err({ code: CommonErrorCode.BAD_INPUT, status: 422 }),
     );
   const { mailboxId, threadId, emailId, ...reply } = parsed.data;
+  let sent: MailboxReplySent;
   try {
-    await mailboxService.reply(mailboxId, threadId, {
+    sent = await mailboxService.reply(mailboxId, threadId, {
       ...reply,
       inReplyToEmailId: emailId,
     });
@@ -234,5 +239,5 @@ export const sendMailboxReplyAction = withSession<
     );
   }
   revalidatePath("/mailboxes", "layout");
-  return toActionResult(ok({ sent: true }));
+  return toActionResult(ok(sent));
 });

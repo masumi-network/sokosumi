@@ -46,7 +46,9 @@ vi.mock("./[id]/members/mailbox-sharing.client", () => ({
   MailboxSharing: () => <p>sharing</p>,
 }));
 vi.mock("./[id]/threads/[threadId]/mailbox-reply.client", () => ({
-  MailboxReply: ({ emailId }: { emailId: string }) => <p>reply {emailId}</p>,
+  MailboxReply: ({ email }: { email: { emailId: string } }) => (
+    <li>reply {email.emailId}</li>
+  ),
 }));
 vi.mock("./[id]/threads/[threadId]/mailbox-email-body.client", () => ({
   MailboxEmailBody: ({ children }: { children: ReactNode }) => (
@@ -286,13 +288,12 @@ describe("Mailbox pages", () => {
       nextCursor: null,
     });
     render(await MailboxPage(mailboxProps()));
-    expect(screen.getByText("Subject t1")).toHaveClass("font-semibold");
-    expect(screen.getByText("t1@example.com")).toHaveClass("font-semibold");
-    expect(screen.getByRole("link", { name: /^unread, / })).toHaveAttribute(
-      "href",
-      "/mailboxes/mb-1/threads/t1",
+    const unread = screen.getByRole("link", { name: /^unread, / });
+    expect(unread).toHaveAttribute("href", "/mailboxes/mb-1/threads/t1");
+    expect(unread).toHaveClass("font-semibold");
+    expect(screen.getByRole("link", { name: /Subject t2/ })).not.toHaveClass(
+      "font-semibold",
     );
-    expect(screen.getByText("Subject t2")).not.toHaveClass("font-semibold");
   });
 
   it("marks a thread read only when it has unread mail", async () => {
@@ -449,7 +450,203 @@ describe("Mailbox pages", () => {
     expect(screen.queryByRole("link", { name: /setup/ })).toBeNull();
   });
 
-  it("offers a reply per received email, only to who may reply, and names who sent ours", async () => {
+  describe("a thread of several emails", () => {
+    const email = (id: string, rest: Record<string, unknown> = {}) => ({
+      id,
+      direction: "inbound",
+      from: `${id}@example.com`,
+      replyTo: [],
+      to: ["team@cmo.xyz"],
+      cc: [],
+      subject: "Hello",
+      text: `Text ${id}`,
+      receivedAt: "2026-12-21T10:00:00.000Z",
+      guard: null,
+      sentByName: null,
+      truncated: false,
+      unread: false,
+      seen: true,
+      ...rest,
+    });
+    const show = async (
+      emails: unknown[],
+      nextCursor: string | null = null,
+    ) => {
+      service.thread.mockResolvedValue({ emails, unlisted: [], nextCursor });
+      return render(await MailboxThreadPage(threadProps()));
+    };
+    const folds = () =>
+      [...document.querySelectorAll("li > details")].map(
+        (node) => !(node as HTMLDetailsElement).open,
+      );
+    const scrolledTo = vi.fn();
+    beforeEach(() => {
+      Element.prototype.scrollIntoView = function (this: Element) {
+        scrolledTo(this.textContent);
+      };
+      scrolledTo.mockClear();
+    });
+
+    it("folds what was seen, opens at the first unread and leaves all new mail open", async () => {
+      await show([
+        email("e1"),
+        email("e2", { seen: false, direction: "outbound" }),
+        email("e3", { seen: false, guard: "auto_reply" }),
+        email("e4", { seen: false, unread: true }),
+        email("e5", { seen: false, unread: true }),
+      ]);
+      expect(folds()).toEqual([true, false, false, false, false]);
+      expect(scrolledTo).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining("Text e4"),
+      );
+      expect(document.activeElement).toHaveTextContent("e4@example.com");
+    });
+
+    it("opens a read thread at its last email, which is never folded", async () => {
+      await show([email("e1"), email("e2"), email("e3")]);
+      expect(folds()).toEqual([true, true, false]);
+      expect(scrolledTo).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining("Text e3"),
+      );
+    });
+
+    it("folds nothing when Core does not say what was seen", async () => {
+      await show([
+        email("e1", { seen: undefined, unread: undefined }),
+        email("e2", { seen: undefined, unread: undefined }),
+      ]);
+      expect(folds()).toEqual([false, false]);
+    });
+
+    it("neither folds nor moves what is on screen once it is marked read", async () => {
+      const view = await show([
+        email("e1"),
+        email("e2", { seen: false, unread: true }),
+        email("e3", { seen: false, unread: true }),
+      ]);
+      service.thread.mockResolvedValue({
+        emails: [email("e1"), email("e2"), email("e3")],
+        unlisted: [],
+        nextCursor: null,
+      });
+      view.rerender(await MailboxThreadPage(threadProps()));
+      expect(folds()).toEqual([true, false, false]);
+      expect(scrolledTo).toHaveBeenCalledOnce();
+    });
+
+    it("does not move or take the focus when mail arrives later, even into a one-email thread", async () => {
+      for (const first of [[email("e1")], [email("e1"), email("e2")]]) {
+        const view = await show(first);
+        (document.activeElement as HTMLElement).blur();
+        scrolledTo.mockClear();
+        service.thread.mockResolvedValue({
+          emails: [...first, email("e9", { seen: false, unread: true })],
+          unlisted: [],
+          nextCursor: null,
+        });
+        view.rerender(await MailboxThreadPage(threadProps()));
+        expect(screen.getByText("Text e9")).toBeInTheDocument();
+        expect(scrolledTo).not.toHaveBeenCalled();
+        expect(document.body).toHaveFocus();
+        view.unmount();
+      }
+    });
+
+    it("keeps the sender and a different reply address in view on a folded email", async () => {
+      await show([email("e1", { replyTo: ["other@evil.test"] }), email("e2")]);
+      const summary = document.querySelector("li > details > summary");
+      expect(summary).toHaveTextContent("e1@example.com");
+      expect(summary).toHaveTextContent("replyTo other@evil.test");
+      expect(summary).toHaveTextContent("Text e1");
+    });
+
+    it("folds a repeated quote, but never an answer around it or a changed one", async () => {
+      const first = "Could you send us the offer for forty chairs by Friday?";
+      await show([
+        email("e1", { text: first }),
+        email("e2", { text: `Here it is.\n> ${first}` }),
+        email("e3", { text: `> ${first}\nThe answer below.` }),
+        email("e4", { text: `Hi\n> ${first.replace("forty", "fifty")}` }),
+      ]);
+      const quotes = screen
+        .getAllByText("showQuoted")
+        .map((node) => node.closest("details"));
+      expect(quotes).toHaveLength(1);
+      expect(quotes[0]).not.toHaveAttribute("open");
+      expect(quotes[0]).toHaveTextContent(`> ${first}`);
+      expect(
+        screen.getByText(/^Here it is\.$/, { selector: "p" }),
+      ).toBeInTheDocument();
+      expect(
+        screen
+          .getByText(/The answer below\./, { selector: "p" })
+          .closest("details details"),
+      ).toBeNull();
+      expect(
+        screen
+          .getByText(/fifty chairs/, { selector: "p" })
+          .closest("details details"),
+      ).toBeNull();
+    });
+
+    it("shows who an email was sent and copied to", async () => {
+      await show([email("e1", { cc: ["Jonas <jonas@example.com>"] })]);
+      expect(screen.getByText("to").nextSibling).toHaveTextContent(
+        "team@cmo.xyz",
+      );
+      expect(screen.getByText("cc").nextSibling).toHaveTextContent(
+        "Jonas <jonas@example.com>",
+      );
+    });
+
+    it("offers one reply, to the newest email that takes one, on the last page only", async () => {
+      service.list.mockResolvedValue({
+        mailboxes: [{ ...MAILBOX, access: "reply" }],
+      });
+      const emails = [
+        email("e1"),
+        email("e2"),
+        email("e3", { guard: "auto_reply" }),
+        email("e4", { direction: "outbound" }),
+      ];
+      const last = await show(emails);
+      expect(screen.getAllByText(/^reply /)).toHaveLength(1);
+      expect(screen.getByText("reply e2")).toBeInTheDocument();
+      last.unmount();
+      await show(emails, "e4");
+      expect(screen.queryByText(/^reply /)).toBeNull();
+    });
+  });
+
+  it("reads the open Mailbox again when the polled count goes up", async () => {
+    service.threads.mockResolvedValue({ threads: [], nextCursor: null });
+    getMailboxes.mockResolvedValue({
+      data: { mailboxes: [{ id: "mb-1", unreadThreadCount: 2 }] },
+    });
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const page = await MailboxPage(mailboxProps());
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MailboxUnreadProvider
+          scope={{ userId: "user-1", organizationId: "org-1" }}
+          mailboxes={{
+            openable: [
+              { id: "mb-1", displayName: "Team", unreadThreadCount: 1 },
+            ],
+            manages: false,
+          }}
+        >
+          {page}
+        </MailboxUnreadProvider>
+      </QueryClientProvider>,
+    );
+    expect(refreshMock).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(60_010));
+    expect(refreshMock).toHaveBeenCalledOnce();
+  });
+
+  it("offers a reply only to who may reply, and names who sent ours", async () => {
     const email = {
       direction: "inbound",
       from: "a@example.com",

@@ -31263,7 +31263,7 @@ export const MailboxThreadSchema = {
                 'null'
             ],
             format: 'date-time',
-            description: 'The caller\'s newest unread email of the thread, to post to the read route once it is shown; null when nothing is unread.'
+            description: 'The caller\'s newest unread email on this page, to post to the read route once it is shown; null when the page has none.'
         }
     },
     required: [
@@ -31330,6 +31330,14 @@ export const MailboxThreadEmailSchema = {
             ],
             description: 'Who sent this reply from the app; null for any other email, or once that person\'s account is deleted.'
         },
+        unread: {
+            type: 'boolean',
+            description: 'Incoming mail the caller has not read.'
+        },
+        seen: {
+            type: 'boolean',
+            description: 'No newer than what the caller has read of the thread, or than the start of their access. Only these may be folded away.'
+        },
         hasHtml: {
             type: 'boolean',
             description: 'The email has a formatted version, read on its own.'
@@ -31389,6 +31397,8 @@ export const MailboxThreadEmailSchema = {
         'receivedAt',
         'guard',
         'sentByName',
+        'unread',
+        'seen',
         'hasHtml',
         'attachments',
         'attachmentsLeftOut',

@@ -36,7 +36,11 @@ import {
 import { threadReplies } from "@/lib/mailbox/reply-draft";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { htmlToText } from "@/soko-bot-runner/local-tools";
-import { countUnreadThreads, unreadThreads } from "./mailbox-unread.service";
+import {
+  countUnreadThreads,
+  threadReadUntil,
+  unreadThreads,
+} from "./mailbox-unread.service";
 
 export interface MailboxListItem {
   id: string;
@@ -116,9 +120,9 @@ export interface MailboxThreadPage {
 
 const THREAD_PAGE = 20;
 
-/** A list or thread is polled: it answers 429 rather than wait for the window. */
+/** There is a cached copy to show: never wait for the window. */
 const POLL: Patience = { waitSeconds: 0 };
-/** A click, not a poll: it waits for the next second instead of failing. */
+/** Someone waits with nothing to show: ask again next second instead of failing. */
 const CLICK: Patience = { waitSeconds: 2 };
 
 function warnRead(mailboxId: string, error: unknown) {
@@ -175,7 +179,7 @@ async function cachedRead<T>(input: {
   key: string;
   freshMs: number;
   mailboxId: string;
-  load: () => Promise<T | null>;
+  load: (patience: Patience) => Promise<T | null>;
   write?: (value: T) => Promise<void>;
   /** A cached copy known to miss something: asked again now, kept if that fails. */
   isBehind?: (cached: CachedValue<T>) => boolean;
@@ -183,14 +187,14 @@ async function cachedRead<T>(input: {
   const cached = await readCachedValue<T>(input.key).catch(() => null);
   const write =
     input.write ?? ((value: T) => writeCachedValue(input.key, value));
-  const refresh = async () => {
-    const value = await input.load();
+  const refresh = async (patience: Patience) => {
+    const value = await input.load(patience);
     if (value !== null) await write(value).catch(() => {});
     return value;
   };
   if (cached && input.isBehind?.(cached)) {
     try {
-      return (await refresh()) ?? cached.value;
+      return (await refresh(POLL)) ?? cached.value;
     } catch (error) {
       if (isGone(error)) throw error;
       if (!isBusy(error)) warnRead(input.mailboxId, error);
@@ -200,7 +204,7 @@ async function cachedRead<T>(input: {
   if (cached) {
     if (Date.now() - cached.at > input.freshMs) {
       const background = runAsBackgroundWork(() =>
-        refresh().catch((error: unknown) => {
+        refresh(POLL).catch((error: unknown) => {
           if (isBusy(error)) return;
           warnRead(input.mailboxId, error);
         }),
@@ -209,7 +213,7 @@ async function cachedRead<T>(input: {
     }
     return cached.value;
   }
-  return coldRead(input.mailboxId, refresh);
+  return coldRead(input.mailboxId, () => refresh(CLICK));
 }
 
 /** Threads of the page with a recorded inbound email that failed its sender check. */
@@ -252,14 +256,14 @@ export async function listMailboxThreads(
   userId: string,
   cursor: string | undefined,
 ): Promise<MailboxThreadPage> {
-  const load = async (): Promise<ProviderThreadPage> => {
+  const load = async (patience: Patience): Promise<ProviderThreadPage> => {
     const page = await listInboxThreads(
       {
         inboxId: mailbox.resendInboxId,
         limit: THREAD_PAGE,
         ...(cursor ? { after: cursor } : {}),
       },
-      POLL,
+      patience,
     );
     const threads: ProviderThread[] = page.data.map((thread) => ({
       id: thread.id,
@@ -274,7 +278,7 @@ export async function listMailboxThreads(
     };
   };
   const page = cursor
-    ? await coldRead(mailbox.id, load)
+    ? await coldRead(mailbox.id, () => load(CLICK))
     : await cachedRead({
         key: threadListCacheKey(mailbox.id),
         freshMs: MAILBOX_THREAD_LIST_FRESH_MS,
@@ -316,6 +320,14 @@ export interface MailboxThreadEmail {
   guard: string | null;
   /** Who sent a reply from the app; null for any other email. */
   sentByName: string | null;
+  /** New to the caller, by the rule that makes its thread unread. */
+  unread: boolean;
+  /**
+   * From no later than what the caller has read, or than the start of their
+   * access. False for everything newer, unread or not (a colleague's reply, an
+   * auto-reply), so a view may fold only these.
+   */
+  seen: boolean;
   /** It has a formatted version, read on its own by `readMailboxEmailHtml`. */
   hasHtml: boolean;
   attachments: MailboxAttachment[];
@@ -341,14 +353,17 @@ export interface MailboxThreadEmailPage {
   /** Pass it to read the newer emails after this page. */
   nextCursor: string | null;
   /**
-   * The caller's newest unread email when this was read, to mark the thread
-   * read through; null when nothing is unread.
+   * The caller's newest unread email on this page, to mark the thread read
+   * through; null when the page has none. Never mail the page does not show.
    */
   unreadThrough: string | null;
 }
 
 interface ProviderEmailPage {
-  emails: Omit<MailboxThreadEmail, "guard" | "sentByName">[];
+  emails: Omit<
+    MailboxThreadEmail,
+    "guard" | "sentByName" | "unread" | "seen"
+  >[];
   nextCursor: string | null;
 }
 
@@ -421,7 +436,9 @@ export async function readMailboxThread(
   threadId: string,
   cursor: string | undefined,
 ): Promise<MailboxThreadEmailPage | null> {
-  const load = async (): Promise<ProviderEmailPage | null> => {
+  const load = async (
+    patience: Patience,
+  ): Promise<ProviderEmailPage | null> => {
     const result = await listInboxThreadMessages(
       {
         inboxId: mailbox.resendInboxId,
@@ -429,7 +446,7 @@ export async function readMailboxThread(
         limit: THREAD_EMAIL_PAGE,
         ...(cursor ? { after: cursor } : {}),
       },
-      POLL,
+      patience,
     );
     const emails: ProviderEmailPage["emails"] = [];
     let bytes = 0;
@@ -444,19 +461,18 @@ export async function readMailboxThread(
     const more = result.has_more || emails.length < result.data.length;
     return { emails, nextCursor: more ? last.id : null };
   };
-  // Before the mail: an email recorded meanwhile may not be shown, so it stays unread.
-  const [replies, unread] = await Promise.all([
+  const [replies, readUntil] = await Promise.all([
     threadReplies(
       prisma,
       { mailboxId: mailbox.id, resendThreadId: threadId },
       new Date(Date.now() - RECENT_REPLY_MS),
     ),
-    unreadThreads(userId, mailbox.id, [threadId]),
+    threadReadUntil(userId, mailbox.id, threadId),
   ]);
   let page: ProviderEmailPage | null;
   try {
     page = cursor
-      ? await coldRead(mailbox.id, load)
+      ? await coldRead(mailbox.id, () => load(CLICK))
       : await cachedRead({
           key: threadCacheKey(mailbox.id, threadId),
           freshMs: MAILBOX_THREAD_FRESH_MS,
@@ -484,11 +500,28 @@ export async function readMailboxThread(
     },
     select: {
       resendEmailId: true,
+      direction: true,
       guard: true,
+      receivedAt: true,
       sentBy: { select: { name: true } },
     },
   });
   const recorded = new Map(rows.map((row) => [row.resendEmailId, row]));
+  // As in `unreadEmails`: recorded, inbound and past the loop guards.
+  const unreadTimes = new Map(
+    rows.flatMap((row) =>
+      row.direction === "inbound" &&
+      row.guard === null &&
+      readUntil !== null &&
+      row.receivedAt > readUntil
+        ? [[row.resendEmailId, row.receivedAt.getTime()] as const]
+        : [],
+    ),
+  );
+  const seen = (email: { id: string; receivedAt: string }) =>
+    readUntil !== null &&
+    (recorded.get(email.id)?.receivedAt.getTime() ??
+      Date.parse(email.receivedAt)) <= readUntil.getTime();
   const missing = replies.filter(
     ({ emailId }) => emailId === null || !recorded.has(emailId),
   );
@@ -499,6 +532,8 @@ export async function readMailboxThread(
         ...email,
         guard: recorded.get(email.id)?.guard ?? null,
         sentByName: recorded.get(email.id)?.sentBy?.name ?? null,
+        unread: unreadTimes.has(email.id),
+        seen: seen(email),
       }))
       .toSorted(
         (a, b) =>
@@ -526,7 +561,10 @@ export async function readMailboxThread(
           })
         : [],
     nextCursor: page.nextCursor,
-    unreadThrough: unread.get(threadId)?.toISOString() ?? null,
+    unreadThrough:
+      unreadTimes.size > 0
+        ? new Date(Math.max(...unreadTimes.values())).toISOString()
+        : null,
   };
 }
 

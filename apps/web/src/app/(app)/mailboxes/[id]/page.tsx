@@ -12,6 +12,8 @@ import {
 } from "@/components/ui/holder-surface";
 import { mailboxService } from "@/lib/services/mailbox.service";
 import { cn } from "@/lib/utils";
+import { mailDateLabel } from "../mail-date-label";
+import { RefreshOnNewMail } from "../refresh-on-new-mail.client";
 
 // Wait for the gate and the roster before rendering (ADR 0098).
 export const instant = false;
@@ -51,6 +53,7 @@ export default async function MailboxPage({
 
   return (
     <>
+      <RefreshOnNewMail mailboxId={id} />
       <div className="flex min-w-0 flex-col gap-1">
         <Link
           href="/mailboxes"
@@ -105,57 +108,67 @@ function ThreadList({
   t: Awaited<ReturnType<typeof getTranslations<"App.Mailboxes">>>;
   format: Awaited<ReturnType<typeof getFormatter>>;
 }) {
+  const now = new Date();
   return (
-    <ul className={cn(HOLDER_CLASS, "flex flex-col gap-2")}>
-      {threads.map((thread) => (
-        <li key={thread.id} className={HOLDER_ITEM_CLASS}>
-          <Link
-            href={`/mailboxes/${mailboxId}/threads/${encodeURIComponent(thread.id)}`}
-            className={cn(
-              HOLDER_ITEM_HOVER_CLASS,
-              "flex flex-col gap-1 rounded-lg p-4",
-            )}
-          >
-            <span className="flex min-w-0 items-center gap-2">
+    <ul className={cn(HOLDER_CLASS, "@container flex flex-col gap-1")}>
+      {threads.map((thread) => {
+        const receivedAt = new Date(thread.receivedAt);
+        return (
+          <li key={thread.id} className={HOLDER_ITEM_CLASS}>
+            {/* Narrow: sender and date, subject and count, caution. Wide: one line. */}
+            <Link
+              href={`/mailboxes/${mailboxId}/threads/${encodeURIComponent(thread.id)}`}
+              className={cn(
+                HOLDER_ITEM_HOVER_CLASS,
+                "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-lg px-3 py-2.5 text-sm @3xl:flex",
+                thread.unread && "font-semibold",
+              )}
+            >
               {thread.unread ? (
                 <span className="sr-only">{t("unread")}, </span>
               ) : null}
+              <span
+                aria-hidden
+                className={cn(
+                  "col-start-1 row-start-1 size-2 shrink-0 rounded-full",
+                  thread.unread && "bg-foreground",
+                )}
+              />
               {/* <bdi>: a right-to-left override in mail cannot reorder what follows. */}
               <bdi
-                className={cn(
-                  "min-w-0 truncate text-sm",
-                  thread.unread && "font-semibold",
-                )}
+                title={thread.from}
+                className="col-start-2 row-start-1 truncate @3xl:w-72 @3xl:shrink-0"
               >
                 {thread.from}
               </bdi>
+              <bdi className="col-start-2 row-start-2 min-w-0 truncate @3xl:flex-1">
+                {thread.subject || t("noSubject")}
+              </bdi>
               {/* The only sender signal: nothing marks a sender as trusted. */}
               {thread.caution ? (
-                <Badge variant="outline">{t("caution")}</Badge>
+                <Badge
+                  variant="outline"
+                  className="col-span-2 col-start-2 row-start-3 max-w-full shrink whitespace-normal"
+                >
+                  {t("caution")}
+                </Badge>
+              ) : null}
+              {thread.emailCount > 1 ? (
+                <span className="text-muted-foreground col-start-3 row-start-2 shrink-0 text-xs font-normal">
+                  {t("emailCount", { count: thread.emailCount })}
+                </span>
               ) : null}
               <time
                 dateTime={thread.receivedAt}
-                className="text-muted-foreground ms-auto shrink-0 text-xs"
+                title={format.dateTime(receivedAt, "dateTimeMedium")}
+                className="text-muted-foreground col-start-3 row-start-1 shrink-0 text-end text-xs font-normal @3xl:w-20"
               >
-                {format.dateTime(new Date(thread.receivedAt), "dateTimeMedium")}
+                {mailDateLabel(format, receivedAt, now)}
               </time>
-            </span>
-            <span className="flex min-w-0 items-center gap-2">
-              <bdi
-                className={cn(
-                  "min-w-0 truncate",
-                  thread.unread && "font-semibold",
-                )}
-              >
-                {thread.subject || t("noSubject")}
-              </bdi>
-              <span className="text-muted-foreground shrink-0 text-xs">
-                {t("emailCount", { count: thread.emailCount })}
-              </span>
-            </span>
-          </Link>
-        </li>
-      ))}
+            </Link>
+          </li>
+        );
+      })}
     </ul>
   );
 }

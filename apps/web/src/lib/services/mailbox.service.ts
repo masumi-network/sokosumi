@@ -4,6 +4,7 @@ import type {
   MailboxEmailHtml,
   MailboxList,
   MailboxMember,
+  MailboxReplySent,
   MailboxReplyTarget,
   MailboxThread,
   MailboxThreadPage,
@@ -122,8 +123,8 @@ export const mailboxService = {
     id: string,
     threadId: string,
     reply: PostMailboxReply,
-  ): Promise<void> {
-    await coreClient.postMailboxReply(id, threadId, reply);
+  ): Promise<MailboxReplySent> {
+    return (await coreClient.postMailboxReply(id, threadId, reply)).data;
   },
 
   /** `through` is the `unreadThrough` of the thread as it was shown. */

@@ -52,12 +52,27 @@ vi.mock("resend", async () =>
         email_count: 1,
       })),
     }),
-    listInboxThreadMessages: async () => ({
-      has_more: false,
-      data: [
-        {
-          id: "listed",
-          direction: "inbound",
+    // What Core recorded of the thread. Resend's own time is a little earlier.
+    listInboxThreadMessages: async ({
+      inboxId,
+      threadId,
+    }: {
+      inboxId: string;
+      threadId: string;
+    }) => {
+      const { default: db } = await import("@/lib/db/prisma");
+      const rows = await db.mailboxEmail.findMany({
+        where: {
+          resendThreadId: threadId,
+          mailbox: { resendInboxId: inboxId },
+        },
+        orderBy: { receivedAt: "asc" },
+      });
+      return {
+        has_more: false,
+        data: rows.map((row) => ({
+          id: row.resendEmailId,
+          direction: row.direction,
           from: "ann@customer.test",
           to: [],
           cc: [],
@@ -65,10 +80,10 @@ vi.mock("resend", async () =>
           subject: "Hi",
           text: "Hi",
           html: null,
-          received_at: "2026-12-20T10:00:00Z",
-        },
-      ],
-    }),
+          received_at: new Date(row.receivedAt.getTime() - 1_000).toISOString(),
+        })),
+      };
+    },
   }),
 );
 
@@ -236,6 +251,13 @@ async function fixture() {
           .map((thread: { id: string }) => thread.id);
       },
       read,
+      /** Each email of the thread, oldest first, as Web decides what to fold. */
+      async emails(threadId = "one", mailboxId = sales) {
+        const { emails } = await get(`/${mailboxId}/threads/${threadId}`);
+        return emails.map((email: { unread: boolean; seen: boolean }) =>
+          email.unread ? "unread" : email.seen ? "seen" : "new",
+        );
+      },
       /** What Web does: read the thread, then mark what it was shown. */
       async open(threadId = "one", mailboxId = sales) {
         const { unreadThrough } = await get(
@@ -315,6 +337,32 @@ describe.skipIf(!enabled)("Mailbox unread state", () => {
     await mail(3, { thread: "two", guard: "bounce" });
     expect(await as(ann).counts()).toEqual({ sales: 0, press: 0 });
     expect(await as(ann).open()).toBeNull();
+  });
+
+  it("calls seen only what the person was shown, or what is older than their access", async () => {
+    const { person, onRoster, mail, as } = await fixture();
+    const [ann, ben] = [await person(), await person()];
+    await onRoster(ann, at(2));
+    await onRoster(ben, at(2));
+    await mail(1);
+    await mail(3);
+    await mail(4);
+    expect(await as(ann).emails()).toEqual(["seen", "unread", "unread"]);
+    await as(ann).open();
+    expect(await as(ann).emails()).toEqual(["seen", "seen", "seen"]);
+    expect(await as(ben).emails()).toEqual(["seen", "unread", "unread"]);
+    // Neither makes the thread unread, but Ann was never shown them.
+    await mail(5, { direction: "outbound" });
+    await mail(6, { guard: "auto_submitted" });
+    await mail(7);
+    expect(await as(ann).emails()).toEqual([
+      "seen",
+      "seen",
+      "seen",
+      "new",
+      "new",
+      "unread",
+    ]);
   });
 
   it("leaves mail that came after the thread was shown unread", async () => {
