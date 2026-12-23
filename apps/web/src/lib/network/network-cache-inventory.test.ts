@@ -396,6 +396,7 @@ src/queries/needs-you-tasks.ts#needsYouTasksQueryOptions|query|queryOptions|1
 `,
   shared: `
 src/app/(app)/components/activity/activity-model.ts#readActivity|fetch|fetch|1
+src/app/(app)/components/sidebar/components/mailbox-unread.client.tsx#MailboxUnreadProvider|query-wrapper|useScopedQuery|1
 src/components/documents/document-page.tsx#DocumentPage/fetchRemote|fetch|fetch|1
 src/app/(app)/components/use-tag-search-group.ts#useTagSearchGroup|query-wrapper|useWorkspaceTags|1
 src/app/(app)/components/project-scope/use-scope-projects.ts#useScopeProjects|map|Map|1

@@ -7,6 +7,7 @@ const { client } = vi.hoisted(() => ({
     getMailboxes: vi.fn(),
     getMailboxThreads: vi.fn(),
     getMailboxThread: vi.fn(),
+    postMailboxThreadRead: vi.fn(),
   },
 }));
 
@@ -20,6 +21,15 @@ import { CoreApiRequestError } from "@/lib/clients/core.request";
 import { mailboxService } from "./mailbox.service";
 
 describe("mailboxService", () => {
+  it("sends the read mark to Core", async () => {
+    await mailboxService.markThreadRead("mb-1", "th", "2026-12-21T10:00:00Z");
+    expect(client.postMailboxThreadRead).toHaveBeenCalledWith(
+      "mb-1",
+      "th",
+      new Date("2026-12-21T10:00:00Z"),
+    );
+  });
+
   beforeEach(() => vi.clearAllMocks());
 
   it("hides the feature when the availability read fails", async () => {
@@ -32,6 +42,7 @@ describe("mailboxService", () => {
     displayName: id,
     address: `${id}@mail.test`,
     access,
+    unreadThreadCount: access && 2,
   });
 
   it.each([
@@ -51,7 +62,11 @@ describe("mailboxService", () => {
     client.getMailboxes.mockResolvedValue({ data: { mailboxes, cap } });
     // No address leaves the service for the navigation.
     await expect(mailboxService.navigation()).resolves.toStrictEqual({
-      openable: ids.map((id) => ({ id, displayName: id })),
+      openable: ids.map((id) => ({
+        id,
+        displayName: id,
+        unreadThreadCount: 2,
+      })),
       manages,
     });
   });

@@ -25,6 +25,10 @@ import type { MailboxNavigation } from "@/lib/services/mailbox.service";
 import { cn } from "@/lib/utils";
 import { CalendarSidebarSlot } from "./calendar-sidebar-slot";
 import { useMarkFeatureSeen } from "./feature-badges";
+import {
+  MailboxUnreadCount,
+  useMailboxesWithUnread,
+} from "./mailbox-unread.client";
 import { useSidebarPanel } from "./sidebar-context-panel";
 import {
   SIDEBAR_FEATURE_LABEL_CLASS,
@@ -133,6 +137,8 @@ function ScopedMenuItems({
   const markFeatureSeen = useMarkFeatureSeen();
   const subGroupIdPrefix = useId();
 
+  const mailboxesWithUnread = useMailboxesWithUnread(mailboxes);
+
   const { section: group } = useSidebarPanel();
   if (group === "chats") return null;
 
@@ -187,6 +193,9 @@ function ScopedMenuItems({
                 ) : (
                   <span className="min-w-0 truncate">{label}</span>
                 )}
+                <MailboxUnreadCount
+                  count={destination.unreadThreadCount ?? 0}
+                />
               </span>
             </RestingIntentLink>
           </SheetClose>
@@ -197,7 +206,7 @@ function ScopedMenuItems({
 
   const sections = groupDestinationsForDisplay(
     group === "mailboxes"
-      ? mailboxRows(mailboxes, isMobile)
+      ? mailboxRows(mailboxesWithUnread, isMobile)
       : visibleSidebarDestinations(
           { newsletterEnabled, companyManage, omiBetaEnabled },
           isMobile,

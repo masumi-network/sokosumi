@@ -6491,7 +6491,10 @@
           "omi": "Omi",
           "beta": "Beta",
           "mailboxes": "Mailboxes",
-          "allMailboxes": "All mailboxes"
+          "allMailboxes": "All mailboxes",
+          "unreadMail": "Unread mail",
+          "unreadMailThreads": "{count, plural, one {# unread thread} other {# unread threads}}",
+          "unreadMailThreadsCapped": "More than {max} unread threads"
         },
         "SeatRequired": {
           "title": "Assigned seat required",
@@ -18746,6 +18749,7 @@
     },
     "Mailboxes": {
       "title": "Mailboxes",
+      "unread": "Unread",
       "noAccess": "Not on the roster",
       "access": {
         "read": "Read",

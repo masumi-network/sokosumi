@@ -74,7 +74,11 @@ function renderMenu(
   newsletterEnabled = false,
   companyManage = false,
   omiBetaEnabled = false,
-  openable: { id: string; displayName: string }[] = [],
+  openable: {
+    id: string;
+    displayName: string;
+    unreadThreadCount: number;
+  }[] = [],
   manages = false,
 ) {
   sidebarIsMobile = isMobile;
@@ -435,8 +439,8 @@ describe("MenuItems groups", () => {
   });
 
   // Closed by default (ADR 0098): only Core's availability shows the row.
-  const support = { id: "mb-1", displayName: "Support" };
-  const sales = { id: "mb-2", displayName: "Sales" };
+  const support = { id: "mb-1", displayName: "Support", unreadThreadCount: 0 };
+  const sales = { id: "mb-2", displayName: "Sales", unreadThreadCount: 0 };
 
   it.each([
     ["one", false, [support]],
@@ -480,6 +484,19 @@ describe("MenuItems groups", () => {
     renderMenu(true, true, false, false, false, [], true);
 
     expect(screen.getByRole("link")).not.toHaveAttribute("aria-current");
+  });
+
+  it("counts a Mailbox's unread threads on its row, in words too", () => {
+    pathnameRef.current = "/mailboxes";
+    renderMenu(true, false, false, false, false, [
+      { ...support, unreadThreadCount: 120 },
+      { ...sales, unreadThreadCount: 3 },
+    ]);
+    const [first, second] = screen.getAllByRole("link");
+    expect(first).toHaveAccessibleName(/^Support ?, unreadMailThreadsCapped$/);
+    expect(first).toHaveTextContent("99+");
+    expect(second).toHaveAccessibleName(/^Sales ?, unreadMailThreads$/);
+    expect(second).toHaveTextContent("3");
   });
 
   it("lists only openable Mailboxes in a manager's desktop column", () => {

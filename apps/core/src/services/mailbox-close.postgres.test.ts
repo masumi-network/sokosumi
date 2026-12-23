@@ -111,6 +111,14 @@ async function fixture() {
       receivedAt: new Date(),
     });
   expect(await record()).toBe(true);
+  await prisma.mailboxThreadReadState.create({
+    data: {
+      mailboxId: id,
+      userId: user.id,
+      resendThreadId: "thread",
+      lastReadAt: new Date(),
+    },
+  });
   return {
     id,
     inboxId,
@@ -127,7 +135,7 @@ async function fixture() {
     row: () =>
       prisma.mailbox.findUniqueOrThrow({
         where: { id },
-        include: { members: true, emails: true },
+        include: { members: true, emails: true, reads: true },
       }),
   };
 }
@@ -169,6 +177,7 @@ describe.skipIf(!enabled)("closing a Mailbox", () => {
       closedAt: expect.any(Date),
       members: [],
       emails: [],
+      reads: [],
       registrationReason: `Pilot\nClosing, with inbox ${mailbox.inboxId}, by ${mailbox.userId}: Pilot over`,
     });
     const input = {
@@ -202,6 +211,15 @@ describe.skipIf(!enabled)("closing a Mailbox", () => {
       ),
     ).rejects.toThrow("already mapped");
     await expect(mailbox.close()).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("leaves nobody's read state when a Mailbox is disconnected", async () => {
+    const mailbox = await fixture();
+    await disconnectMailbox(
+      { mailboxId: mailbox.id, reason: "test", operatorUserId: mailbox.userId },
+      async () => {},
+    );
+    expect(await mailbox.row()).toMatchObject({ state: "CLOSED", reads: [] });
   });
 
   it.each([

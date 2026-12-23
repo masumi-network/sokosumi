@@ -1,3 +1,4 @@
+import { PrismaRaw as Prisma } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 
 import { getEnv } from "@/config/env";
@@ -126,6 +127,33 @@ export async function resolveMailboxCaller(
     canManage,
     mailboxes,
   };
+}
+
+/**
+ * The read rule above as rows, for a statement that must decide access and use
+ * it at once: those of `mailboxIds` that `userId` reads now, and when their
+ * unread mail starts. That is when their access did (on the roster, or once
+ * both sharing and membership held, whichever came first), but never before
+ * unread state shipped. LEAST and GREATEST skip nulls, so a missing grant
+ * drops out.
+ */
+export function readableMailboxes(userId: string, mailboxIds: string[]) {
+  return Prisma.sql`
+    SELECT b."id", GREATEST(b."unreadSince", LEAST(
+      r."createdAt",
+      CASE WHEN b."sharedWithEveryone"
+        THEN GREATEST(b."sharedWithEveryoneAt", m."createdAt") END
+    )) AS "since"
+    FROM ${sharedTable("mailbox")} b
+    JOIN ${sharedTable("workspace")} w ON w."id" = b."workspaceId"
+    JOIN ${sharedTable("member")} m
+      ON m."organizationId" = w."organizationId" AND m."userId" = ${userId}
+    JOIN ${sharedTable("user")} u ON u."id" = m."userId" AND u."emailVerified"
+    LEFT JOIN ${sharedTable("mailbox_member")} r
+      ON r."mailboxId" = b."id" AND r."userId" = m."userId"
+    WHERE b."id" = ANY(${mailboxIds}::uuid[])
+      AND b."state" = ${MAILBOX_STATE.ACTIVE}
+      AND (b."sharedWithEveryone" OR r."id" IS NOT NULL)`;
 }
 
 /** The Mailbox `mailboxId` names, when the caller reads it. */

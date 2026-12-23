@@ -1,7 +1,13 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+const { getMailboxes } = vi.hoisted(() => ({ getMailboxes: vi.fn() }));
+vi.mock("@/lib/clients/core.browser.client", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  coreClient: { getMailboxes },
+}));
 const { service, notFoundMock, redirectMock, refreshMock } = vi.hoisted(() => ({
   refreshMock: vi.fn(),
   service: {
@@ -47,6 +53,10 @@ vi.mock("./[id]/threads/[threadId]/mailbox-email-body.client", () => ({
     <div data-testid="formattable">{children}</div>
   ),
 }));
+vi.mock("./[id]/threads/[threadId]/mark-thread-read.client", () => ({
+  MarkThreadRead: ({ through }: { through: string }) => <p>read {through}</p>,
+}));
+vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
 vi.mock("next/server", () => ({ connection: async () => {} }));
 vi.mock("next-intl/server", () => ({
   getTranslations: async () => (key: string) => key,
@@ -54,6 +64,8 @@ vi.mock("next-intl/server", () => ({
 }));
 vi.mock("@/lib/services/mailbox.service", () => ({ mailboxService: service }));
 
+import { MailboxUnreadProvider } from "@/app/components/sidebar/components/mailbox-unread.client";
+import { CoreApiRequestError } from "@/lib/clients/core.browser.client";
 import MailboxMembersPage from "./[id]/members/page";
 import MailboxPage, { generateMetadata as mailboxMetadata } from "./[id]/page";
 import MailboxThreadPage, {
@@ -197,6 +209,109 @@ describe("Mailbox pages", () => {
     for (const metadata of [listMetadata, mailboxMetadata, threadMetadata]) {
       await expect(metadata()).resolves.toEqual({ title: "title" });
     }
+  });
+
+  it("counts unread threads on the Mailboxes the reader can open", async () => {
+    service.list.mockResolvedValue({
+      mailboxes: [
+        { ...MAILBOX, unreadThreadCount: 4 },
+        { ...MAILBOX, id: "mb-2", displayName: "Quiet", unreadThreadCount: 0 },
+        {
+          ...MAILBOX,
+          id: "mb-3",
+          displayName: "Other",
+          access: null,
+          unreadThreadCount: null,
+        },
+      ],
+    });
+    render(await MailboxesPage());
+    expect(screen.getByRole("link", { name: /Team/ })).toHaveTextContent("4");
+    expect(screen.getAllByText(/unreadMailThreads/)).toHaveLength(1);
+  });
+
+  it.each([
+    [
+      "the count the navigation polled",
+      () =>
+        getMailboxes.mockResolvedValue({
+          data: { mailboxes: [{ id: "mb-1", unreadThreadCount: 7 }] },
+        }),
+      "7",
+    ],
+    [
+      "no count once the reader lost their last Mailbox",
+      () =>
+        getMailboxes.mockRejectedValue(
+          new CoreApiRequestError("none", { status: 404 }),
+        ),
+      null,
+    ],
+  ])("shows %s, not what the page was sent", async (_case, answer, shown) => {
+    service.list.mockResolvedValue({
+      mailboxes: [{ ...MAILBOX, unreadThreadCount: 1 }],
+    });
+    answer();
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const page = await MailboxesPage();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MailboxUnreadProvider
+          scope={{ userId: "user-1", organizationId: "org-1" }}
+          mailboxes={{
+            openable: [
+              { id: "mb-1", displayName: "Team", unreadThreadCount: 1 },
+            ],
+            manages: false,
+          }}
+        >
+          {page}
+        </MailboxUnreadProvider>
+      </QueryClientProvider>,
+    );
+    const row = screen.getByRole("link", { name: /Team/ });
+    expect(row).toHaveTextContent("1");
+    await act(() => vi.advanceTimersByTimeAsync(60_010));
+    if (shown) expect(row).toHaveTextContent(shown);
+    else expect(row).not.toHaveTextContent(/unreadMailThreads/);
+  });
+
+  it("draws an unread thread bold, and says so", async () => {
+    service.threads.mockResolvedValue({
+      threads: [
+        { ...thread("t1"), unread: true },
+        { ...thread("t2"), unread: false },
+      ],
+      nextCursor: null,
+    });
+    render(await MailboxPage(mailboxProps()));
+    expect(screen.getByText("Subject t1")).toHaveClass("font-semibold");
+    expect(screen.getByText("t1@example.com")).toHaveClass("font-semibold");
+    expect(screen.getByRole("link", { name: /^unread, / })).toHaveAttribute(
+      "href",
+      "/mailboxes/mb-1/threads/t1",
+    );
+    expect(screen.getByText("Subject t2")).not.toHaveClass("font-semibold");
+  });
+
+  it("marks a thread read only when it has unread mail", async () => {
+    const unread = {
+      emails: [],
+      unlisted: [],
+      nextCursor: null,
+      unreadThrough: new Date("2026-12-21T10:00:00.000Z"),
+    };
+    service.thread.mockResolvedValue(unread);
+    const { unmount } = render(await MailboxThreadPage(threadProps()));
+    expect(
+      screen.getByText("read 2026-12-21T10:00:00.000Z"),
+    ).toBeInTheDocument();
+    unmount();
+
+    service.thread.mockResolvedValue({ ...unread, unreadThrough: null });
+    render(await MailboxThreadPage(threadProps()));
+    expect(screen.queryByText(/^read /)).toBeNull();
   });
 
   it("isolates mail text in the list so a bidi override cannot spoof it", async () => {

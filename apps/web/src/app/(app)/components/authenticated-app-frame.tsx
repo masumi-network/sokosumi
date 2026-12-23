@@ -64,6 +64,7 @@ import {
   type BadgeCampaignSummary,
   FeatureBadgesProvider,
 } from "./sidebar/components/feature-badges";
+import { MailboxUnreadProvider } from "./sidebar/components/mailbox-unread.client";
 import { SidebarNewTaskButton } from "./sidebar/components/sidebar-new-task-button.client";
 import { SidebarSearchButton } from "./sidebar/components/sidebar-search-button.client";
 import SidebarDeferredAccount, {
@@ -234,124 +235,136 @@ export default async function AuthenticatedAppFrame({
                             userId={session.user.id}
                             campaigns={loadBadgeCampaigns()}
                           >
-                            <SidebarWorkspaceRow
-                              actions={
-                                <>
-                                  <SidebarSearchButton />
-                                  <SidebarNewTaskButton mobile={false} />
-                                </>
-                              }
-                            >
-                              <WorkspaceSwitcherMenu placement="sidebar" />
-                            </SidebarWorkspaceRow>
-                            <RailWorkspaceCell>
-                              <WorkspaceSwitcherMenu placement="rail" />
-                            </RailWorkspaceCell>
-                            <SidebarAccountRow>
-                              <Suspense
-                                fallback={<SidebarAccountChipFallback />}
-                              >
-                                <SidebarDeferredAccount
-                                  sessionUser={session.user}
-                                  activeOrganizationId={activeOrganizationId}
-                                  adminMenuEnabled={adminMenuEnabled}
-                                />
-                              </Suspense>
-                            </SidebarAccountRow>
-                            <GlobalRail
+                            <MailboxUnreadProvider
                               scope={{
                                 userId: session.user.id,
                                 organizationId: activeOrganizationId,
                               }}
-                              newsletterEnabled={newsletterEnabled}
-                              companyManage={companyManage}
-                              omiBetaEnabled={omiBetaEnabled}
                               mailboxes={mailboxes}
-                            />
-                            <PrivateCachedAppSidebar
-                              sessionUser={session.user}
-                              activeOrganizationId={activeOrganizationId}
-                              newsletterEnabled={newsletterEnabled}
-                              companyManage={companyManage}
-                              omiBetaEnabled={omiBetaEnabled}
-                              mailboxes={mailboxes}
-                            />
-                            {/* Right after the sidebar: it follows the sidebar's
-                          `data-state` as its peer. */}
-                            <SidebarEdgeHandle />
-                            <Suspense fallback={null}>
-                              <AppShellOverlays />
-                            </Suspense>
-                            {/* Reads the project scope from the URL's search
-                            params, which wait for the request. */}
-                            <Suspense fallback={null}>
-                              <WarmLikelyPages />
-                            </Suspense>
-                            <div
-                              className={cn(
-                                "flex min-w-0 flex-1 overflow-clip",
-                                APP_CONTENT_MD_PT_CLASS,
-                              )}
-                              data-app-content
-                              style={
-                                isPreprod ? APP_PREPROD_STRIP_STYLE : undefined
-                              }
                             >
-                              <div
-                                className="flex min-w-0 flex-1 flex-col overflow-clip"
-                                data-app-content-inner
+                              <SidebarWorkspaceRow
+                                actions={
+                                  <>
+                                    <SidebarSearchButton />
+                                    <SidebarNewTaskButton mobile={false} />
+                                  </>
+                                }
                               >
-                                <ImpersonationBanner
-                                  name={session.user.name}
-                                  email={session.user.email}
-                                  impersonatedBy={
-                                    session.session.impersonatedBy ?? null
-                                  }
-                                />
-                                <Header
-                                  // Horizontal pad only on md: vertical py would fight the
-                                  // shared h-16 hairline with SidebarHeader.
-                                  className="px-4 py-3 md:px-4 md:py-0"
-                                  isPreprod={isPreprod}
-                                />
-                                <main
-                                  id="main-content"
-                                  tabIndex={-1}
-                                  className={cn(
-                                    // p-4 is the app's single horizontal gutter. Pages must not add one
-                                    // of their own: a rule that spans the view escapes exactly this
-                                    // much, so a second level of padding leaves it short.
-                                    //
-                                    // scrollbar-gutter: stable reserves the scrollbar's width whether
-                                    // or not it is showing. Without it this scroll container takes that
-                                    // width out of the content box on the right only, and every
-                                    // full-bleed rule stops further from the right edge than the left.
-                                    "app-scrollbar relative flex max-h-dvh min-h-dvh flex-1 flex-col overflow-x-hidden overflow-y-auto p-4 [scrollbar-gutter:stable] outline-hidden md:pt-4",
-                                    APP_MAIN_MOBILE_PT_CLASS,
-                                    APP_MAIN_MOBILE_SCROLL_PT_CLASS,
-                                    APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS,
-                                    APP_SHELL_BELOW_HEADER_MD_MAX_HEIGHT_CLASS,
-                                  )}
-                                  data-app-main
+                                <WorkspaceSwitcherMenu placement="sidebar" />
+                              </SidebarWorkspaceRow>
+                              <RailWorkspaceCell>
+                                <WorkspaceSwitcherMenu placement="rail" />
+                              </RailWorkspaceCell>
+                              <SidebarAccountRow>
+                                <Suspense
+                                  fallback={<SidebarAccountChipFallback />}
                                 >
-                                  <EmergencyDialog />
-                                  <div
-                                    className="flex min-h-full flex-1 flex-col overflow-visible"
-                                    data-app-main-inner
+                                  <SidebarDeferredAccount
+                                    sessionUser={session.user}
+                                    activeOrganizationId={activeOrganizationId}
+                                    adminMenuEnabled={adminMenuEnabled}
+                                  />
+                                </Suspense>
+                              </SidebarAccountRow>
+                              <GlobalRail
+                                scope={{
+                                  userId: session.user.id,
+                                  organizationId: activeOrganizationId,
+                                }}
+                                newsletterEnabled={newsletterEnabled}
+                                companyManage={companyManage}
+                                omiBetaEnabled={omiBetaEnabled}
+                                mailboxes={mailboxes}
+                              />
+                              <PrivateCachedAppSidebar
+                                sessionUser={session.user}
+                                activeOrganizationId={activeOrganizationId}
+                                newsletterEnabled={newsletterEnabled}
+                                companyManage={companyManage}
+                                omiBetaEnabled={omiBetaEnabled}
+                                mailboxes={mailboxes}
+                              />
+                              {/* Right after the sidebar: it follows the sidebar's
+                          `data-state` as its peer. */}
+                              <SidebarEdgeHandle />
+                              <Suspense fallback={null}>
+                                <AppShellOverlays />
+                              </Suspense>
+                              {/* Reads the project scope from the URL's search
+                            params, which wait for the request. */}
+                              <Suspense fallback={null}>
+                                <WarmLikelyPages />
+                              </Suspense>
+                              <div
+                                className={cn(
+                                  "flex min-w-0 flex-1 overflow-clip",
+                                  APP_CONTENT_MD_PT_CLASS,
+                                )}
+                                data-app-content
+                                style={
+                                  isPreprod
+                                    ? APP_PREPROD_STRIP_STYLE
+                                    : undefined
+                                }
+                              >
+                                <div
+                                  className="flex min-w-0 flex-1 flex-col overflow-clip"
+                                  data-app-content-inner
+                                >
+                                  <ImpersonationBanner
+                                    name={session.user.name}
+                                    email={session.user.email}
+                                    impersonatedBy={
+                                      session.session.impersonatedBy ?? null
+                                    }
+                                  />
+                                  <Header
+                                    // Horizontal pad only on md: vertical py would fight the
+                                    // shared h-16 hairline with SidebarHeader.
+                                    className="px-4 py-3 md:px-4 md:py-0"
+                                    isPreprod={isPreprod}
+                                  />
+                                  <main
+                                    id="main-content"
+                                    tabIndex={-1}
+                                    className={cn(
+                                      // p-4 is the app's single horizontal gutter. Pages must not add one
+                                      // of their own: a rule that spans the view escapes exactly this
+                                      // much, so a second level of padding leaves it short.
+                                      //
+                                      // scrollbar-gutter: stable reserves the scrollbar's width whether
+                                      // or not it is showing. Without it this scroll container takes that
+                                      // width out of the content box on the right only, and every
+                                      // full-bleed rule stops further from the right edge than the left.
+                                      "app-scrollbar relative flex max-h-dvh min-h-dvh flex-1 flex-col overflow-x-hidden overflow-y-auto p-4 [scrollbar-gutter:stable] outline-hidden md:pt-4",
+                                      APP_MAIN_MOBILE_PT_CLASS,
+                                      APP_MAIN_MOBILE_SCROLL_PT_CLASS,
+                                      APP_SHELL_BELOW_HEADER_MD_MIN_HEIGHT_CLASS,
+                                      APP_SHELL_BELOW_HEADER_MD_MAX_HEIGHT_CLASS,
+                                    )}
+                                    data-app-main
                                   >
-                                    <SocialProviderAvailabilityProvider
-                                      enabledProviders={enabledSocialProviders}
+                                    <EmergencyDialog />
+                                    <div
+                                      className="flex min-h-full flex-1 flex-col overflow-visible"
+                                      data-app-main-inner
                                     >
-                                      <ActivityProvider>
-                                        <AppMobileChrome>
-                                          {children}
-                                        </AppMobileChrome>
-                                      </ActivityProvider>
-                                    </SocialProviderAvailabilityProvider>
-                                  </div>
-                                </main>
+                                      <SocialProviderAvailabilityProvider
+                                        enabledProviders={
+                                          enabledSocialProviders
+                                        }
+                                      >
+                                        <ActivityProvider>
+                                          <AppMobileChrome>
+                                            {children}
+                                          </AppMobileChrome>
+                                        </ActivityProvider>
+                                      </SocialProviderAvailabilityProvider>
+                                    </div>
+                                  </main>
+                                </div>
                               </div>
-                            </div>
+                            </MailboxUnreadProvider>
                           </FeatureBadgesProvider>
                         </WorkspaceSwitcherProvider>
                       </AuthenticatedRoomCache>

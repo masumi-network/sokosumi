@@ -6491,7 +6491,10 @@
           "omi": "Omi",
           "beta": "Beta",
           "mailboxes": "Postfächer",
-          "allMailboxes": "Alle Postfächer"
+          "allMailboxes": "Alle Postfächer",
+          "unreadMail": "Ungelesene E-Mails",
+          "unreadMailThreads": "{count, plural, one {# ungelesener Verlauf} other {# ungelesene Verläufe}}",
+          "unreadMailThreadsCapped": "Mehr als {max} ungelesene Verläufe"
         },
         "SeatRequired": {
           "title": "Zugewiesener Seat erforderlich",
@@ -18746,6 +18749,7 @@
     },
     "Mailboxes": {
       "title": "Postfächer",
+      "unread": "Ungelesen",
       "noAccess": "Nicht auf der Liste",
       "access": {
         "read": "Lesen",

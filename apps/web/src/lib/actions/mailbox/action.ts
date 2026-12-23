@@ -137,6 +137,28 @@ const conflictDetails = z.object({
   unresolvedReplyId: z.string().optional(),
 });
 
+const threadReadSchema = emailSchema
+  .omit({ emailId: true })
+  .extend({ through: z.iso.datetime() });
+
+/** Marks the thread read for this person, up to the mail they were shown. */
+export const markMailboxThreadReadAction = withSession<
+  AuthenticatedRequest & z.infer<typeof threadReadSchema>,
+  ActionResultDto<{ read: true }, ActionError>
+>(async (params) => {
+  const parsed = threadReadSchema.safeParse(params);
+  if (!parsed.success)
+    return toActionResult(err({ code: CommonErrorCode.BAD_INPUT }));
+  const { mailboxId, threadId, through } = parsed.data;
+  try {
+    await mailboxService.markThreadRead(mailboxId, threadId, through);
+  } catch (error) {
+    return toActionResult(err(toCoreApiActionError(error)));
+  }
+  revalidatePath("/mailboxes", "layout");
+  return toActionResult(ok({ read: true }));
+});
+
 type MailboxEmailRequest = AuthenticatedRequest & z.infer<typeof emailSchema>;
 
 /** The email's untrusted HTML; the caller cleans and sandboxes it. */

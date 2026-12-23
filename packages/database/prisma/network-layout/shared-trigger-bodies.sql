@@ -165,8 +165,8 @@ BEGIN
   SELECT string_agg(p.oid::regprocedure::text, ', ' ORDER BY p.oid::regprocedure::text) INTO problem
   FROM pg_proc p
   WHERE p.pronamespace = 'shared'::regnamespace AND p.oid <> ALL (checked)
-    -- 20261221130928_add_mailboxes
-    AND p.proname <> ALL (ARRAY['mailbox_member_leave_on_organization_member_delete'])
+    -- 20261221130928_add_mailboxes, 20261223004410_mailbox_thread_read_state
+    AND p.proname <> ALL (ARRAY['mailbox_member_leave_on_organization_member_delete', 'mailbox_shared_with_everyone_at'])
     AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e');
   IF problem IS NOT NULL THEN
     RAISE EXCEPTION 'no digest for %: add its line to the guard of % and its body below. If a trigger or CHECK on a Network table runs it, add it to networkFunctions in packages/database/prisma/network-tables.json and to network-trigger-bodies/ instead',

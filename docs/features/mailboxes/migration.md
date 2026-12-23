@@ -24,3 +24,17 @@ Revert the application, not the schema. Code without Mailboxes never reads the t
 ## `sharedWithEveryone`
 
 `20261222105732_mailbox_shared_with_everyone` adds one column with a constant default under a 5-second lock timeout. It is a single statement: after `55P03` nothing is applied, so mark it rolled back and deploy again. Code from before the column ignores it, so an application rollback closes a shared Mailbox to its roster. Deploying the feature again reopens it to everyone.
+
+## Unread state
+
+`20261223004410_mailbox_thread_read_state` adds `mailbox."sharedWithEveryoneAt"` and `mailbox."unreadSince"`, creates `mailbox_thread_read_state` and `mailbox_email_unread_idx`, adds the trigger `mailbox_shared_with_everyone_at`, and stamps every already shared Mailbox with the time the migration ran. Building the index blocks writes to `mailbox_email` while it runs. After a failure, undo what was applied; it holds no more than who read what:
+
+```sql
+DROP TRIGGER IF EXISTS mailbox_shared_with_everyone_at ON shared."mailbox";
+DROP FUNCTION IF EXISTS shared.mailbox_shared_with_everyone_at();
+DROP INDEX IF EXISTS shared."mailbox_email_unread_idx";
+DROP TABLE IF EXISTS shared."mailbox_thread_read_state";
+ALTER TABLE shared."mailbox" DROP COLUMN IF EXISTS "sharedWithEveryoneAt", DROP COLUMN IF EXISTS "unreadSince";
+```
+
+Then mark it rolled back and deploy again. Code from before it ignores all of this, so roll back the application, not the schema. The trigger stamps every sharing, also one that older code switches on.

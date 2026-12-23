@@ -79,6 +79,9 @@ export async function disconnectMailbox(
       select: { id: true },
     });
     await tx.mailboxMember.deleteMany({ where: { mailboxId: mailbox.id } });
+    await tx.mailboxThreadReadState.deleteMany({
+      where: { mailboxId: mailbox.id },
+    });
     return mailbox.workspaceId;
   }, "The Mailbox changed at the same time. Try again.");
   // Ids only (spec T16).

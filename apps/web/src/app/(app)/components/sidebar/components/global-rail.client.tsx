@@ -35,6 +35,7 @@ import { useRememberSidebarDestination } from "@/hooks/effects/use-remember-side
 import useIsClient from "@/hooks/use-is-client";
 import { isRoomOfWorkspace } from "@/lib/chat/room-workspace-scope";
 import { cn } from "@/lib/utils";
+import { useMailboxesWithUnread } from "./mailbox-unread.client";
 import { useSidebarPanel } from "./sidebar-context-panel";
 import {
   readSidebarDestination,
@@ -141,6 +142,14 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
     },
   );
   const { showUnreadDot } = useChatTabUnreadPresence();
+  const hasUnreadMail = useMailboxesWithUnread(access.mailboxes)?.openable.some(
+    ({ unreadThreadCount }) => unreadThreadCount > 0,
+  );
+  // What each section's dot says in words.
+  const unreadLabels: Partial<Record<SidebarSection, string>> = {
+    ...(isClient && showUnreadDot && { chats: nav("chatsUnread") }),
+    ...(hasUnreadMail && { mailboxes: t("unreadMail") }),
+  };
   const { section, selectSection } = useSidebarPanel();
   const sections = [
     {
@@ -176,7 +185,7 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
         .map(({ id, Icon, label }) => {
           const isActive = id === section && (mobile ? openMobile : open);
           const isCurrent = id === currentSection;
-          const unread = isClient && id === "chats" && showUnreadDot;
+          const unread = unreadLabels[id];
           // Calendar and Mailboxes have no desktop rows: the icon opens the page.
           const opensPage = id === "calendar" || id === "mailboxes";
           const isLink =
@@ -249,7 +258,7 @@ function RailControls({ mobile, scope, ...access }: GlobalRailProps) {
                   ? "bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                   : "hover:bg-sidebar-hover hover:text-sidebar-accent-foreground",
               )}
-              aria-label={unread ? `${label}, ${nav("chatsUnread")}` : label}
+              aria-label={unread ? `${label}, ${unread}` : label}
               aria-controls="app-sidebar-panel"
               aria-current={isCurrent ? "location" : undefined}
               aria-pressed={isLink ? undefined : isActive}

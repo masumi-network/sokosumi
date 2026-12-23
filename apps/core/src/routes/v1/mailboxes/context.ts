@@ -3,6 +3,7 @@ import type { Context } from "hono";
 import { forbidden, notFound } from "@/helpers/error";
 import type { EnvVariables } from "@/lib/hono";
 import {
+  type CallerMailbox,
   findReadableMailbox,
   type MailboxCaller,
   resolveMailboxCaller,
@@ -57,15 +58,18 @@ export async function requireReadableMailbox(
 export async function readThroughMailbox<T>(
   c: Context<EnvVariables>,
   mailboxId: string,
-  read: (mailbox: {
-    id: string;
-    address: string;
-    resendInboxId: string;
-  }) => Promise<T>,
+  read: (
+    mailbox: CallerMailbox & { resendInboxId: string },
+    userId: string,
+  ) => Promise<T>,
   access: MailboxAccess = "read",
 ): Promise<T> {
-  const { mailbox } = await requireReadableMailbox(c, mailboxId, access);
-  const mail = await read(mailbox);
+  const { mailbox, caller } = await requireReadableMailbox(
+    c,
+    mailboxId,
+    access,
+  );
+  const mail = await read(mailbox, caller.userId);
   const { mailbox: now } = await requireReadableMailbox(c, mailboxId, access);
   if (now.resendInboxId !== mailbox.resendInboxId) throw notFound("Not Found");
   return mail;

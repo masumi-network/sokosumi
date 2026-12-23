@@ -7,6 +7,7 @@ import mountAttachmentGet from "./[id]/threads/[threadId]/emails/[emailId]/attac
 import mountEmailHtmlGet from "./[id]/threads/[threadId]/emails/[emailId]/html/get.js";
 import mountReplyTargetGet from "./[id]/threads/[threadId]/emails/[emailId]/reply-target/get.js";
 import mountThreadGet from "./[id]/threads/[threadId]/get.js";
+import mountReadPost from "./[id]/threads/[threadId]/read/post.js";
 import mountReplyPost from "./[id]/threads/[threadId]/reply/post.js";
 import mountThreadsGet from "./[id]/threads/get.js";
 import mountAvailability from "./availability/get.js";
@@ -22,6 +23,7 @@ mountEmailHtmlGet(app);
 mountAttachmentGet(app);
 mountReplyTargetGet(app);
 mountReplyPost(app);
+mountReadPost(app);
 mountPatch(app);
 mountMembersGet(app);
 mountMemberPut(app);

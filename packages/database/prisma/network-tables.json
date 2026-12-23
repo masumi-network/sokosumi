@@ -191,6 +191,7 @@
     "Mailbox": "mailbox",
     "MailboxEmail": "mailbox_email",
     "MailboxMember": "mailbox_member",
+    "MailboxThreadReadState": "mailbox_thread_read_state",
     "MarketingStrategy": "marketing_strategy",
     "MarketingStrategyFile": "marketing_strategy_file",
     "Member": "member",

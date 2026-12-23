@@ -16,7 +16,7 @@ import { CoreApiRequestError, coreClient } from "@/lib/clients/core.client";
 export type NavMailbox = Pick<
   MailboxList["mailboxes"][number],
   "id" | "displayName"
->;
+> & { unreadThreadCount: number };
 
 /** What the reader has under Mailboxes; neither means no navigation entry. */
 export interface MailboxNavigation {
@@ -74,7 +74,12 @@ export const mailboxService = {
       // Managers also get the Mailboxes they cannot open, with access null.
       openable: mailboxes
         .filter(({ access }) => access !== null)
-        .map(({ id, displayName }) => ({ id, displayName })),
+        .map(({ id, displayName, unreadThreadCount }) => ({
+          id,
+          displayName,
+          // A Core deployed before this page sends no count.
+          unreadThreadCount: unreadThreadCount ?? 0,
+        })),
       // Core sends the cap to managers only.
       manages: list?.cap !== undefined,
     };
@@ -119,6 +124,15 @@ export const mailboxService = {
     reply: PostMailboxReply,
   ): Promise<void> {
     await coreClient.postMailboxReply(id, threadId, reply);
+  },
+
+  /** `through` is the `unreadThrough` of the thread as it was shown. */
+  async markThreadRead(
+    id: string,
+    threadId: string,
+    through: string,
+  ): Promise<void> {
+    await coreClient.postMailboxThreadRead(id, threadId, new Date(through));
   },
 
   /** The roster, or null for anyone who does not manage the Mailbox. */

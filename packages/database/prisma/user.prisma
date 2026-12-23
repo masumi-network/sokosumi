@@ -62,6 +62,7 @@ model User {
   mailboxMemberships      MailboxMember[]         @relation("MailboxMemberUser")
   mailboxMembersAdded     MailboxMember[]         @relation("MailboxMemberAddedBy")
   mailboxEmailsSent       MailboxEmail[]          @relation("MailboxEmailSentBy")
+  mailboxThreadReads      MailboxThreadReadState[] @relation("MailboxThreadReader")
   notificationPreferences NotificationPreference[]
   notifications           Notification[]
 

@@ -66,6 +66,8 @@ export interface NavDestination extends MenuItemConfig {
   group: NavGroup;
   /** A name shown as it is, for a row that is data: a Mailbox. */
   label?: string;
+  /** Unread threads of the Mailbox the row opens. */
+  unreadThreadCount?: number;
   /** Optional sub-group heading within the section (e.g. Marketing). */
   subGroup?: NavSubGroup;
   /** Render a divider above this row when preceded by another visible row. */
@@ -382,10 +384,11 @@ export function mailboxRows(
   isMobile: boolean,
 ): NavDestination[] {
   const rows = (mailboxes?.openable ?? []).map(
-    ({ id, displayName }): NavDestination => ({
+    ({ id, displayName, unreadThreadCount }): NavDestination => ({
       key: id,
       href: `/mailboxes/${id}`,
       label: displayName,
+      unreadThreadCount,
       labelKey: "mailboxes",
       Icon: Mail,
       group: "mailboxes",

@@ -31134,6 +31134,13 @@ export const MailboxSchema = {
         sharedWithEveryone: {
             type: 'boolean',
             description: 'Every organization member with a verified email reads and replies, on the roster or not.'
+        },
+        unreadThreadCount: {
+            type: [
+                'integer',
+                'null'
+            ],
+            description: 'Threads with incoming mail the caller has not read since they got access, automatic mail aside; counting stops at 100; null when they cannot read the Mailbox.'
         }
     },
     required: [
@@ -31141,7 +31148,8 @@ export const MailboxSchema = {
         'address',
         'displayName',
         'access',
-        'sharedWithEveryone'
+        'sharedWithEveryone',
+        'unreadThreadCount'
     ]
 } as const;
 
@@ -31188,6 +31196,10 @@ export const MailboxThreadSummarySchema = {
         caution: {
             type: 'boolean',
             description: 'Some recorded inbound email of the thread failed its sender check (mismatch or unverified). No response says a sender is verified.'
+        },
+        unread: {
+            type: 'boolean',
+            description: 'The thread has incoming mail the caller has not read.'
         }
     },
     required: [
@@ -31196,7 +31208,8 @@ export const MailboxThreadSummarySchema = {
         'from',
         'receivedAt',
         'emailCount',
-        'caution'
+        'caution',
+        'unread'
     ]
 } as const;
 
@@ -31243,12 +31256,21 @@ export const MailboxThreadSchema = {
                 'null'
             ],
             description: 'Reads the newer emails after this page; null on the last.'
+        },
+        unreadThrough: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            description: 'The caller\'s newest unread email of the thread, to post to the read route once it is shown; null when nothing is unread.'
         }
     },
     required: [
         'emails',
         'unlisted',
-        'nextCursor'
+        'nextCursor',
+        'unreadThrough'
     ]
 } as const;
 
@@ -31534,6 +31556,21 @@ export const PostMailboxReplySchema = {
         'expectedRecipients',
         'text',
         'draftId'
+    ],
+    additionalProperties: false
+} as const;
+
+export const PostMailboxThreadReadSchema = {
+    type: 'object',
+    properties: {
+        through: {
+            type: 'string',
+            format: 'date-time',
+            description: 'The unreadThrough of the thread as it was shown.'
+        }
+    },
+    required: [
+        'through'
     ],
     additionalProperties: false
 } as const;

@@ -1,0 +1,123 @@
+import { PrismaRaw as Prisma } from "@sokosumi/database/client";
+import { sharedTable } from "@sokosumi/database/sql-tables";
+import { v7 as uuidv7 } from "uuid";
+
+import prisma from "@/lib/db/prisma";
+import { retriedTransaction } from "@/lib/db/transaction";
+import { readableMailboxes } from "@/lib/mailbox/access";
+
+/** One more than a badge shows ("99+"): counting stops here. */
+export const UNREAD_COUNT_LIMIT = 100;
+
+/**
+ * The one unread rule, as FROM and WHERE beside a `readableMailboxes` row `b`:
+ * `e` is a recorded inbound email the loop guards let through, newer than what
+ * the person read of its thread and than the start of their access. An email
+ * without a row never counts, so neither does mail over a cap (spec T15).
+ * The two `…_unread_idx` indexes hold every column it reads, in one order: a
+ * merge of two index-only scans.
+ */
+function unreadEmails(userId: string) {
+  return Prisma.sql`
+    FROM ${sharedTable("mailbox_email")} e
+    LEFT JOIN ${sharedTable("mailbox_thread_read_state")} s
+      ON s."userId" = ${userId}
+      AND s."mailboxId" = b."id"
+      AND s."resendThreadId" = e."resendThreadId"
+    WHERE e."mailboxId" = b."id"
+      AND e."direction" = 'inbound'
+      AND e."guard" IS NULL
+      AND e."receivedAt" > b."since"
+      AND (s."lastReadAt" IS NULL OR e."receivedAt" > s."lastReadAt")`;
+}
+
+/**
+ * Unread threads per Mailbox, up to `UNREAD_COUNT_LIMIT`. Access is decided in
+ * the same statement: a Mailbox the person no longer reads is absent.
+ * shortcut: with nothing unread it walks every recorded thread (p95 135 ms at
+ * 500,000), store a count per person when Mailboxes near a million.
+ */
+export async function countUnreadThreads(
+  userId: string,
+  mailboxIds: string[],
+): Promise<Map<string, number>> {
+  if (mailboxIds.length === 0) return new Map();
+  const rows = await prisma.$queryRaw<{ mailboxId: string; count: number }[]>`
+    WITH b AS MATERIALIZED (${readableMailboxes(userId, mailboxIds)})
+    SELECT b."id" AS "mailboxId", (
+      SELECT count(*)::int FROM (
+        SELECT 1 ${unreadEmails(userId)}
+        GROUP BY e."resendThreadId"
+        LIMIT ${UNREAD_COUNT_LIMIT}
+      ) t
+    ) AS "count"
+    FROM b
+  `;
+  return new Map(rows.map(({ mailboxId, count }) => [mailboxId, count]));
+}
+
+/** The newest unread email's time for each of these threads that is unread. */
+export async function unreadThreads(
+  userId: string,
+  mailboxId: string,
+  threadIds: string[],
+): Promise<Map<string, Date>> {
+  if (threadIds.length === 0) return new Map();
+  const rows = await prisma.$queryRaw<{ threadId: string; through: Date }[]>`
+    WITH b AS MATERIALIZED (${readableMailboxes(userId, [mailboxId])})
+    SELECT t."threadId", t."through"
+    FROM b CROSS JOIN LATERAL (
+      SELECT e."resendThreadId" AS "threadId", max(e."receivedAt") AS "through"
+      ${unreadEmails(userId)}
+        AND e."resendThreadId" = ANY(${threadIds}::text[])
+      GROUP BY e."resendThreadId"
+    ) t
+  `;
+  return new Map(rows.map(({ threadId, through }) => [threadId, through]));
+}
+
+/**
+ * Records that the person was shown the thread up to `through`, never moving
+ * back. It stops at an email Core recorded, so it can neither hide later mail
+ * nor store a thread the Mailbox does not have.
+ *
+ * The locks wait for whatever is ending the access (a roster change, a leave,
+ * a close or a disconnect) and hold off the next, in `lockRoster`'s order. The
+ * insert is its own statement so that it sees what the locks waited for, and
+ * writes nothing once the person no longer reads the Mailbox.
+ */
+export async function markMailboxThreadRead(
+  userId: string,
+  mailboxId: string,
+  threadId: string,
+  through: string,
+): Promise<void> {
+  await retriedTransaction(async (tx) => {
+    await tx.$executeRaw`
+      SELECT 1
+      FROM ${sharedTable("mailbox")} b
+      JOIN ${sharedTable("workspace")} w ON w."id" = b."workspaceId"
+      JOIN ${sharedTable("member")} m
+        ON m."organizationId" = w."organizationId" AND m."userId" = ${userId}
+      JOIN ${sharedTable("user")} u ON u."id" = m."userId"
+      WHERE b."id" = ${mailboxId}::uuid
+      FOR SHARE OF u, m, b
+    `;
+    await tx.$executeRaw`
+      WITH b AS (${readableMailboxes(userId, [mailboxId])})
+      INSERT INTO ${sharedTable("mailbox_thread_read_state")} AS s
+        ("id", "userId", "mailboxId", "resendThreadId", "lastReadAt")
+      SELECT ${uuidv7()}::uuid, ${userId}, b."id", ${threadId}, max(e."receivedAt")
+      FROM b
+      JOIN ${sharedTable("mailbox_email")} e
+        ON e."mailboxId" = b."id"
+        AND e."resendThreadId" = ${threadId}
+        AND e."direction" = 'inbound'
+        AND e."receivedAt" <= ${through}::text::timestamp
+      GROUP BY b."id"
+      ON CONFLICT ("userId", "mailboxId", "resendThreadId")
+        DO UPDATE SET "lastReadAt" = EXCLUDED."lastReadAt"
+        WHERE s."lastReadAt" < EXCLUDED."lastReadAt"
+    `;
+  }, "The Mailbox changed at the same time. Try again.");
+}
