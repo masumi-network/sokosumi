@@ -23,6 +23,7 @@ const m = vi.hoisted(() => ({
   handle: vi.fn(),
   dispatch: vi.fn(),
   sent: vi.fn(),
+  inboxDeleted: vi.fn(),
   delivery: vi.fn(),
 }));
 
@@ -54,6 +55,7 @@ vi.mock("@/services/cuso-email-inbound.service", () => ({
 vi.mock("@/services/mailbox-inbound.service", () => ({
   dispatchMailboxInboundEmail: m.dispatch,
   recordMailboxSentEmail: m.sent,
+  reportDeletedMailboxInbox: m.inboxDeleted,
 }));
 vi.mock("@/services/mailbox-delivery.service", () => ({
   recordMailboxDeliveryProblem: m.delivery,
@@ -108,6 +110,7 @@ beforeEach(() => {
   m.handle.mockReset().mockResolvedValue("done");
   m.dispatch.mockReset().mockResolvedValue("not_mailbox");
   m.sent.mockReset().mockResolvedValue("recorded");
+  m.inboxDeleted.mockReset().mockResolvedValue("reported");
   m.delivery.mockReset().mockResolvedValue("not_mailbox");
 });
 
@@ -540,6 +543,45 @@ describe("an email sent from an inbox", () => {
     expectCoreLog("error", "Ignored an inbox email event that does not parse");
     expect((await deliver(sent({ email_id: "" }))).status).toBe(200);
     expect(m.sent).not.toHaveBeenCalled();
+  });
+});
+
+describe("an inbox deleted in Resend", () => {
+  // As documented at resend.com/docs/webhooks/inboxes/deleted.
+  const deleted = (inboxId: unknown = MAILBOX_INBOX_ID) => ({
+    type: "inbox.deleted",
+    created_at: "2026-12-23T10:00:00.000Z",
+    data: { source: "dashboard", inbox_id: inboxId },
+  });
+  const deliver = (body: object) => app().request(URL, signedRequest(body));
+
+  it("is reported for its Mailbox and handled as no email", async () => {
+    expect((await deliver(deleted())).status).toBe(200);
+    expect(m.inboxDeleted).toHaveBeenCalledExactlyOnceWith(MAILBOX_INBOX_ID);
+    expect(m.dispatch).not.toHaveBeenCalled();
+    expect(m.sent).not.toHaveBeenCalled();
+    expect(m.handle).not.toHaveBeenCalled();
+  });
+
+  it("is ignored for Cuso's inbox", async () => {
+    expect((await deliver(deleted(CUSO_INBOX_ID))).status).toBe(200);
+    expect(m.inboxDeleted).not.toHaveBeenCalled();
+    expect(m.handle).not.toHaveBeenCalled();
+  });
+
+  it("is asked for again when the database does not answer", async () => {
+    expectCoreLog("warn", "Could not look up a deleted inbox yet");
+    m.inboxDeleted.mockRejectedValue(new Error("connection refused"));
+    expect((await deliver(deleted())).status).toBe(503);
+  });
+
+  it("answers 200 for an event that does not parse", async () => {
+    expectCoreLog(
+      "error",
+      "Ignored an inbox.deleted event that does not parse",
+    );
+    expect((await deliver(deleted(""))).status).toBe(200);
+    expect(m.inboxDeleted).not.toHaveBeenCalled();
   });
 });
 

@@ -35,6 +35,7 @@ const mocks = vi.hoisted(() => ({
   unreadThreads: vi.fn(),
   readUntil: vi.fn(),
   markRead: vi.fn(),
+  getInbox: vi.fn(),
   listInboxThreads: vi.fn(),
   listInboxThreadMessages: vi.fn(),
   getInboxThreadMessage: vi.fn(),
@@ -98,6 +99,7 @@ vi.mock("@/services/mailbox-unread.service", () => ({
 }));
 vi.mock("resend", async () =>
   (await import("@/test-fixtures/mailbox-resend")).fakeResendSdk({
+    getInbox: mocks.getInbox,
     listInboxThreads: mocks.listInboxThreads,
     listInboxThreadMessages: mocks.listInboxThreadMessages,
     getInboxThreadMessage: mocks.getInboxThreadMessage,
@@ -248,6 +250,7 @@ beforeEach(() => {
   mocks.unreadThreads.mockResolvedValue(new Map());
   mocks.readUntil.mockResolvedValue(null);
   mocks.takeSlot.mockResolvedValue(true);
+  mocks.getInbox.mockResolvedValue({ id: INBOX_ID });
   mocks.listInboxThreads.mockResolvedValue({
     object: "list",
     has_more: false,
@@ -726,6 +729,94 @@ describe("Mailbox threads", () => {
     expect(
       (await response.json()).data.emails.map((e: { id: string }) => e.id),
     ).toEqual(["email-a"]);
+  });
+
+  it.each(["", "?folder=sent"])(
+    "says the inbox was deleted in Resend, asking again each time (%s)",
+    async (query) => {
+      rosterLookup(USER_ID);
+      for (const mailbox of mocks.mailboxes) mailbox.rosterAccess = "reply";
+      const app = createApp(session);
+      const read = async () => {
+        const response = await app.request(`/${MAILBOX_ID}/threads${query}`);
+        expect(response.status).toBe(200);
+        return (await response.json()).data;
+      };
+      mocks.listInboxThreads.mockRejectedValueOnce(
+        Object.assign(new Error("Not found"), { statusCode: 404 }),
+      );
+      mocks.getInbox.mockRejectedValueOnce(
+        Object.assign(new Error("Inbox not found"), { statusCode: 404 }),
+      );
+      expect(await read()).toEqual({
+        threads: [],
+        nextCursor: null,
+        inboxDeleted: true,
+      });
+      expect(mocks.captureException).not.toHaveBeenCalled();
+      const next = await read();
+      expect(next.threads).toHaveLength(1);
+      expect(next.inboxDeleted).toBeUndefined();
+    },
+  );
+
+  it.each([
+    ["still has the inbox", () => {}, 503],
+    [
+      "does not say whether it has the inbox",
+      () =>
+        mocks.getInbox.mockRejectedValue(
+          Object.assign(new Error("Internal error"), { statusCode: 500 }),
+        ),
+      503,
+    ],
+    [
+      "cannot be asked for the inbox",
+      () => mocks.takeSlot.mockResolvedValueOnce(true).mockResolvedValue(false),
+      429,
+    ],
+  ])(
+    "calls no inbox deleted for a list 404 when Resend %s",
+    async (_case, arrange, status) => {
+      if (status === 503)
+        expectCoreLog("warn", "Could not refresh a Mailbox from Resend");
+      mocks.listInboxThreads.mockRejectedValue(
+        Object.assign(new Error("Not found"), { statusCode: 404 }),
+      );
+      arrange();
+      const response = await createApp(session).request(
+        `/${MAILBOX_ID}/threads`,
+      );
+      expect(response.status).toBe(status);
+      expect(mocks.captureException).not.toHaveBeenCalled();
+    },
+  );
+
+  it("answers a dead cursor 503 while Resend still has the inbox", async () => {
+    expectCoreLog("warn", "Could not refresh a Mailbox from Resend");
+    mocks.listInboxThreads.mockRejectedValue(
+      Object.assign(new Error("Not found"), { statusCode: 404 }),
+    );
+    const response = await createApp(session).request(
+      `/${MAILBOX_ID}/threads?cursor=thread-moved`,
+    );
+    expect(response.status).toBe(503);
+    expect(mocks.getInbox).toHaveBeenCalledExactlyOnceWith(INBOX_ID);
+    expect(mocks.listInboxThreads).toHaveBeenCalledOnce();
+    expect(mocks.captureException).not.toHaveBeenCalled();
+  });
+
+  it("says the inbox was deleted behind a dead cursor, whatever is cached", async () => {
+    const app = createApp(session);
+    await app.request(`/${MAILBOX_ID}/threads`);
+    const gone = Object.assign(new Error("Not found"), { statusCode: 404 });
+    mocks.listInboxThreads.mockRejectedValue(gone);
+    mocks.getInbox.mockRejectedValue(gone);
+    const response = await app.request(
+      `/${MAILBOX_ID}/threads?cursor=thread-1`,
+    );
+    expect((await response.json()).data).toMatchObject({ inboxDeleted: true });
+    expect(mocks.getInbox).toHaveBeenCalledWith(INBOX_ID);
   });
 
   it("answers 429 without calling Resend when the window is full and nothing is cached", async () => {

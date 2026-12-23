@@ -1,6 +1,7 @@
 import { waitUntil } from "@vercel/functions";
 
 import {
+  getInbox,
   getInboxThreadMessage,
   isMailboxResendFailure,
   listInboxThreadMessages,
@@ -143,6 +144,8 @@ export interface MailboxThreadSummary {
 export interface MailboxThreadPage {
   threads: MailboxThreadSummary[];
   nextCursor: string | null;
+  /** Resend no longer has the Mailbox's inbox, so there is nothing to list. */
+  inboxDeleted?: true;
 }
 
 const THREAD_PAGE = 20;
@@ -188,11 +191,29 @@ async function coldRead<T>(
         retryAfterSeconds: 1,
         reportToSentry: false,
       });
-    warnRead(mailboxId, error);
-    throw serviceUnavailable("Could not read this Mailbox; try again shortly", {
-      retryAfterSeconds: 5,
-      reportToSentry: false,
-    });
+    throw readFailed(mailboxId, error);
+  }
+}
+
+function readFailed(mailboxId: string, error: unknown) {
+  warnRead(mailboxId, error);
+  return serviceUnavailable("Could not read this Mailbox; try again shortly", {
+    retryAfterSeconds: 5,
+    reportToSentry: false,
+  });
+}
+
+/** Whether Resend itself says the inbox is gone; a thread list's 404 does not. */
+async function isInboxDeleted(mailbox: {
+  id: string;
+  resendInboxId: string;
+}): Promise<boolean> {
+  try {
+    await coldRead(mailbox.id, () => getInbox(mailbox.resendInboxId, CLICK));
+    return false;
+  } catch (error) {
+    if (isGone(error)) return true;
+    throw error;
   }
 }
 
@@ -310,17 +331,25 @@ export async function listMailboxThreads(
       nextCursor: page.has_more ? (threads.at(-1)?.id ?? null) : null,
     };
   };
-  const page = cursor
-    ? await coldRead(mailbox.id, () => load(CLICK))
-    : await cachedRead({
-        key:
-          folder === "sent"
-            ? sentListCacheKey(mailbox.id)
-            : threadListCacheKey(mailbox.id),
-        freshMs: MAILBOX_THREAD_LIST_FRESH_MS,
-        mailboxId: mailbox.id,
-        load,
-      });
+  let page: ProviderThreadPage | null;
+  try {
+    page = cursor
+      ? await coldRead(mailbox.id, () => load(CLICK))
+      : await cachedRead({
+          key:
+            folder === "sent"
+              ? sentListCacheKey(mailbox.id)
+              : threadListCacheKey(mailbox.id),
+          freshMs: MAILBOX_THREAD_LIST_FRESH_MS,
+          mailboxId: mailbox.id,
+          load,
+        });
+  } catch (error) {
+    if (!isGone(error)) throw error;
+    if (await isInboxDeleted(mailbox))
+      return { threads: [], nextCursor: null, inboxDeleted: true };
+    throw readFailed(mailbox.id, error);
+  }
   if (!page) return { threads: [], nextCursor: null };
   const threadIds = page.threads.map((thread) => thread.id);
   const [caution, unread] = await Promise.all([

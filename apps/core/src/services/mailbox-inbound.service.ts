@@ -15,7 +15,10 @@ import {
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning, tryUseLogger } from "@/lib/evlog";
 import { parseSingleSender } from "@/lib/mailbox/address";
-import { invalidateMailboxThreadCaches } from "@/lib/mailbox/cache";
+import {
+  deleteMailboxCaches,
+  invalidateMailboxThreadCaches,
+} from "@/lib/mailbox/cache";
 import {
   LIVE_MAILBOX_WHERE,
   MAILBOX_STATE,
@@ -391,4 +394,36 @@ export async function recordMailboxSentEmail(
   if (mailbox)
     await invalidateMailboxThreadCaches(mailbox.id, threadId).catch(() => {});
   return outcome;
+}
+
+/**
+ * Tells the platform admins that a live Mailbox's inbox was deleted in Resend,
+ * and drops the cached mail, so its page says so on the next load. The Mailbox
+ * stays: closing it would block its address for good, which only an admin
+ * decides. A close deletes its inbox after the Mailbox stopped being live, so
+ * its own event reports nothing.
+ */
+export async function reportDeletedMailboxInbox(
+  inboxId: string,
+): Promise<"not_mailbox" | "reported"> {
+  const mailbox = await prisma.mailbox.findFirst({
+    where: { resendInboxId: inboxId, ...LIVE_MAILBOX_WHERE },
+    select: { id: true, workspaceId: true },
+  });
+  if (!mailbox) return "not_mailbox";
+  // Without Redis the copies expire within ten minutes.
+  await deleteMailboxCaches(mailbox.id).catch(() => {});
+  recordCoreWarning(
+    {
+      operation: "mailbox_inbox_deleted",
+      mailboxId: mailbox.id,
+      workspaceId: mailbox.workspaceId,
+    },
+    {
+      message: "A Mailbox's inbox was deleted in Resend",
+      why: "Someone deleted it in Resend, not by closing the Mailbox in Sokosumi",
+      fix: "At /admin/mailboxes, disconnect it to use the address again with a new inbox, or close it to retire the address for good.",
+    },
+  );
+  return "reported";
 }

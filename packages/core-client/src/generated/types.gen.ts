@@ -8403,6 +8403,10 @@ export type Mailbox = {
 export type MailboxThreadPage = {
     threads: Array<MailboxThreadSummary>;
     nextCursor: string | null;
+    /**
+     * Set when the Mailbox's inbox was deleted in Resend: there is no mail to list until an admin disconnects or closes the Mailbox
+     */
+    inboxDeleted?: true;
 };
 
 export type MailboxThreadSummary = {

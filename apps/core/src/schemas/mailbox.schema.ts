@@ -105,6 +105,12 @@ export const mailboxThreadPageSchema = z
   .object({
     threads: z.array(mailboxThreadSummarySchema),
     nextCursor: z.string().nullable(),
+    inboxDeleted: z
+      .literal(true)
+      .optional()
+      .describe(
+        "Set when the Mailbox's inbox was deleted in Resend: there is no mail to list until an admin disconnects or closes the Mailbox",
+      ),
   })
   .openapi("MailboxThreadPage");
 

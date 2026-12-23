@@ -18756,6 +18756,8 @@
         "reply": "Read and reply"
       },
       "threadsEmpty": "No mail yet.",
+      "inboxDeleted": "This inbox was deleted in Resend",
+      "inboxDeletedHint": "Its emails can't be shown, and nothing can be sent from it. Ask a Sokosumi admin to connect a new inbox or close this Mailbox.",
       "olderThreads": "Older threads",
       "newestThreads": "Newest threads",
       "backToMailboxes": "All mailboxes",

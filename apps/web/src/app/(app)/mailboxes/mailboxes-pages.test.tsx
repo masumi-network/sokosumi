@@ -232,6 +232,24 @@ describe("Mailbox pages", () => {
     expect(screen.getByText(/^compose /)).toBeInTheDocument();
   });
 
+  it("says the inbox was deleted in Resend instead of an empty list", async () => {
+    service.list.mockResolvedValue({
+      mailboxes: [{ ...MAILBOX, canCompose: true }],
+    });
+    service.threads.mockResolvedValue({
+      threads: [],
+      nextCursor: null,
+      inboxDeleted: true,
+    });
+    render(await MailboxPage(mailboxProps()));
+    expect(screen.getByRole("status")).toHaveTextContent("inboxDeleted");
+    expect(screen.getByText("team@cmo.xyz")).toBeInTheDocument();
+    expect(screen.queryByText("threadsEmpty")).toBeNull();
+    // Nothing can be written from it, and Sent is gone with it.
+    expect(screen.queryByRole("link", { name: "newEmail" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "sent" })).toBeNull();
+  });
+
   it("links managers, and only them, to each Mailbox's members", async () => {
     service.list.mockResolvedValue({
       mailboxes: [{ ...MAILBOX, access: null }],

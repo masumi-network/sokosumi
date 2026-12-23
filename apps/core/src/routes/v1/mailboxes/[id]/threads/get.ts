@@ -18,7 +18,7 @@ const route = createRoute({
   path: "/{id}/threads",
   tags: ["Mailboxes"],
   description:
-    "One page of a Mailbox's threads, newest first: those with received mail, or with folder sent those holding only mail it sent. No sender is ever marked verified; caution flags a thread with a recorded inbound email that failed its sender check, unread one with mail the caller has not read. Only for people who read the Mailbox; anything else is 404. The sent folder is only for those who may write new emails: 403 for readers, 404 while MAILBOX_COMPOSE_ENABLED is off. The first page is cached for a minute and refreshed in the background; 429 with Retry-After when the Mailbox share of Resend is busy, 503 when Resend fails a read nothing cached can answer.",
+    "One page of a Mailbox's threads, newest first: those with received mail, or with folder sent those holding only mail it sent. No sender is ever marked verified; caution flags a thread with a recorded inbound email that failed its sender check, unread one with mail the caller has not read. Only for people who read the Mailbox; anything else is 404. The sent folder is only for those who may write new emails: 403 for readers, 404 while MAILBOX_COMPOSE_ENABLED is off. inboxDeleted says the inbox itself was deleted in Resend. The first page is cached for a minute and refreshed in the background; 429 with Retry-After when the Mailbox share of Resend is busy, 503 when Resend fails a read nothing cached can answer.",
   request: { params: mailboxIdParamsSchema, query: mailboxThreadsQuerySchema },
   responses: {
     200: jsonSuccessResponse(mailboxThreadPageSchema, "Threads"),
