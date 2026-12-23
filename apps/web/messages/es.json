@@ -18821,6 +18821,7 @@
         "recipientInvalid": "Esta dirección no puede recibir correo. Revisa “Para”. Admite una sola dirección, sin nombre.",
         "draftChanged": "Puede que una versión anterior de este correo ya haya salido. Revisa Enviados. Para enviar otra cosa, descarta este correo y escribe uno nuevo.",
         "unresolved": "Un correo nuevo tuyo anterior no se confirmó y puede que ya haya salido. Revisa Enviados y envía este solo si todavía quieres hacerlo.",
+        "paused": "Los correos nuevos de este buzón están en pausa por ahora. Tu texto se queda aquí para que puedas copiarlo.",
         "busy": "Hay demasiados correos nuevos en este momento. Tu texto se conserva. Inténtalo más tarde.",
         "gone": "Ya no puedes escribir correos nuevos desde este buzón. Tu texto se queda aquí para que puedas copiarlo.",
         "invalid": "El asunto o el mensaje está vacío o es demasiado largo.",
@@ -18831,6 +18832,18 @@
           "keep": "Seguir escribiendo",
           "confirm": "Descartar"
         }
+      },
+      "ComposePause": {
+        "title": "Los correos nuevos están en pausa",
+        "complained": "Alguien marcó como spam un correo de este buzón.",
+        "bounced": "Los correos de este buzón a al menos 3 direcciones distintas fallaron definitivamente.",
+        "until": "Podrás volver a escribir correos nuevos a partir del {time}, salvo que fallen más. Todavía puedes responder a los correos."
+      },
+      "DeliveryProblem": {
+        "failed": "Este correo no llegó.",
+        "suppressed": "Este correo no se envió. Un correo anterior a esta dirección falló o se marcó como spam, así que la dirección está bloqueada.",
+        "bounced": "Este correo no llegó. El servidor del destinatario lo rechazó. Revisa la dirección.",
+        "complained": "El destinatario marcó este correo como spam."
       },
       "Reply": {
         "open": "Responder",

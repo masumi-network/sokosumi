@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
+import { Activity } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import en from "@/messages/en.json";
@@ -9,12 +10,17 @@ const mocks = vi.hoisted(() => ({
   send: vi.fn(),
   push: vi.fn(),
   replace: vi.fn(),
+  refresh: vi.fn(),
 }));
 vi.mock("@/lib/actions/mailbox/action", () => ({
   sendMailboxEmailAction: mocks.send,
 }));
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: mocks.push, replace: mocks.replace }),
+  useRouter: () => ({
+    push: mocks.push,
+    replace: mocks.replace,
+    refresh: mocks.refresh,
+  }),
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
 
@@ -29,18 +35,22 @@ const refuse = (error: object) =>
   });
 const drafts = () => mocks.send.mock.calls.map(([sent]) => sent.draftId);
 
+const page = (mode: "visible" | "hidden" = "visible") => (
+  <NextIntlClientProvider locale="en" messages={en}>
+    <Activity mode={mode}>
+      <MailboxCompose mailboxId="mb" from="Sales <sales@cmo.xyz>" />
+    </Activity>
+  </NextIntlClientProvider>
+);
+
 async function write() {
   const user = userEvent.setup();
-  render(
-    <NextIntlClientProvider locale="en" messages={en}>
-      <MailboxCompose mailboxId="mb" from="Sales <sales@cmo.xyz>" />
-    </NextIntlClientProvider>,
-  );
+  const { rerender } = render(page());
   expect(button(copy.send)).toBeDisabled();
   await user.type(screen.getByLabelText(copy.to), "ann@example.com");
   await user.type(screen.getByLabelText(copy.subject), "Hello");
   await user.type(screen.getByLabelText(copy.message), "Hi Ann");
-  return user;
+  return Object.assign(user, { rerender });
 }
 
 describe("MailboxCompose", () => {
@@ -75,6 +85,7 @@ describe("MailboxCompose", () => {
     ["busy", { status: 429 }],
     ["gone", { status: 404 }],
     ["draftChanged", { status: 409, kind: "mailbox_draft_changed" }],
+    ["paused", { status: 409, kind: "mailbox_compose_paused" }],
   ] as const)("says %s and keeps the text", async (notice, error) => {
     const user = await write();
     refuse(error);
@@ -82,6 +93,20 @@ describe("MailboxCompose", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(copy[notice]);
     expect(screen.getByLabelText(copy.message)).toHaveValue("Hi Ann");
     expect(mocks.replace).not.toHaveBeenCalled();
+    // Only a pause changes what the page around it says.
+    expect(mocks.refresh).toHaveBeenCalledTimes(notice === "paused" ? 1 : 0);
+  });
+
+  it("sends the kept text after a pause that ended while the page was hidden", async () => {
+    const user = await write();
+    refuse({ status: 409, kind: "mailbox_compose_paused" });
+    await user.click(button(copy.send));
+    await screen.findByRole("alert");
+    user.rerender(page("hidden"));
+    user.rerender(page("visible"));
+    await user.click(button(copy.send));
+    expect(mocks.send.mock.calls[1]).toEqual(mocks.send.mock.calls[0]);
+    expect(mocks.replace).toHaveBeenCalledWith("/mailboxes/mb?folder=sent");
   });
 
   it("repeats an unconfirmed email unchanged, under the same draft", async () => {

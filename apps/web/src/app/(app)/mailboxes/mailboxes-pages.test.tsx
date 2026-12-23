@@ -72,6 +72,12 @@ vi.mock("next-intl/server", () => ({
   getTranslations: async () => (key: string) => key,
   getFormatter: async () => ({ dateTime: () => "when" }),
 }));
+// An async Server Component, which this renderer cannot draw.
+vi.mock("./[id]/compose-pause", () => ({
+  ComposePause: ({ pause }: { pause: { reason: string } }) => (
+    <p>paused: {pause.reason}</p>
+  ),
+}));
 vi.mock("@/lib/services/mailbox.service", () => ({ mailboxService: service }));
 
 import { MailboxUnreadProvider } from "@/app/components/sidebar/components/mailbox-unread.client";
@@ -193,6 +199,29 @@ describe("Mailbox pages", () => {
     );
     render(await NewMailboxEmailPage(newProps));
     expect(screen.getByText("compose Team <team@cmo.xyz>")).toBeInTheDocument();
+  });
+
+  it("says why new emails are paused and still opens the form", async () => {
+    service.threads.mockResolvedValue({ threads: [], nextCursor: null });
+    service.list.mockResolvedValue({
+      mailboxes: [
+        {
+          ...MAILBOX,
+          canCompose: true,
+          composePause: { reason: "bounced", until: new Date() },
+        },
+      ],
+    });
+    const { unmount } = render(await MailboxPage(mailboxProps()));
+    expect(screen.getByText("paused: bounced")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "newEmail" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "sent" })).toBeInTheDocument();
+    unmount();
+    render(
+      await NewMailboxEmailPage({ params: Promise.resolve({ id: "mb-1" }) }),
+    );
+    expect(screen.getByText("paused: bounced")).toBeInTheDocument();
+    expect(screen.getByText(/^compose /)).toBeInTheDocument();
   });
 
   it("links managers, and only them, to each Mailbox's members", async () => {
@@ -757,7 +786,13 @@ describe("Mailbox pages", () => {
       emails: [
         { ...email, id: "e1" },
         { ...email, id: "e2", guard: "auto_reply" },
-        { ...email, id: "e3", direction: "outbound", sentByName: "Bea" },
+        {
+          ...email,
+          id: "e3",
+          direction: "outbound",
+          sentByName: "Bea",
+          deliveryProblem: "bounced",
+        },
       ],
       unlisted: [
         {
@@ -780,6 +815,8 @@ describe("Mailbox pages", () => {
     expect(screen.getByText("replyUnlisted")).toBeInTheDocument();
     expect(screen.getByText("replyUnconfirmed")).toBeInTheDocument();
     expect(screen.getAllByText("Bea")).toHaveLength(1);
+    expect(screen.getAllByText(/^DeliveryProblem\./)).toHaveLength(1);
+    expect(screen.getByText("DeliveryProblem.bounced")).toBeInTheDocument();
     reader.unmount();
 
     service.list.mockResolvedValue({

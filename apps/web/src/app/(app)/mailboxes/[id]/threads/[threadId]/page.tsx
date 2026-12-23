@@ -219,6 +219,11 @@ export default async function MailboxThreadPage({
                   ) : null,
                 )}
               </dl>
+              {email.deliveryProblem ? (
+                <p className="text-destructive text-sm">
+                  {t(`DeliveryProblem.${email.deliveryProblem}`)}
+                </p>
+              ) : null}
               {email.hasHtml ? (
                 <MailboxEmailBody
                   mailboxId={id}

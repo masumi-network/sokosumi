@@ -22,6 +22,7 @@ const m = vi.hoisted(() => ({
   redisDown: false,
   handle: vi.fn(),
   dispatch: vi.fn(),
+  delivery: vi.fn(),
 }));
 
 vi.mock("@/config/env", async (importOriginal) => {
@@ -51,6 +52,9 @@ vi.mock("@/services/cuso-email-inbound.service", () => ({
 }));
 vi.mock("@/services/mailbox-inbound.service", () => ({
   dispatchMailboxInboundEmail: m.dispatch,
+}));
+vi.mock("@/services/mailbox-delivery.service", () => ({
+  recordMailboxDeliveryProblem: m.delivery,
 }));
 
 const MAILBOX_INBOX_ID = "7c1e2f3a-4b5c-4d6e-8f90-a1b2c3d4e5f6";
@@ -101,6 +105,7 @@ beforeEach(() => {
   m.redisDown = false;
   m.handle.mockReset().mockResolvedValue("done");
   m.dispatch.mockReset().mockResolvedValue("not_mailbox");
+  m.delivery.mockReset().mockResolvedValue("not_mailbox");
 });
 
 describe("POST /v1/webhooks/resend/inbound", () => {
@@ -487,4 +492,80 @@ describe("POST /v1/webhooks/resend/inbound", () => {
       expect(m.deliveries.size).toBe(0);
     },
   );
+});
+
+describe("an email that failed", () => {
+  const failedAt = "2026-12-23T10:00:00.000Z";
+  const event = (type: string, data: object = {}) => ({
+    type,
+    created_at: failedAt,
+    data: {
+      created_at: failedAt,
+      email_id: "sent-1",
+      from: "Sales <sales@cmo.test>",
+      to: ["ann@customer.test"],
+      subject: "Hello",
+      ...data,
+    },
+  });
+  const bounce = (type: string, subType = "General") => ({
+    bounce: { type, subType, message: "canary" },
+  });
+  const deliver = (body: object) => app().request(URL, signedRequest(body));
+
+  it.each([
+    ["complained", event("email.complained")],
+    ["failed", event("email.failed", { failed: { reason: "x" } })],
+    ["suppressed", event("email.suppressed")],
+    ["bounced", event("email.bounced", bounce("Permanent"))],
+    ["failed", event("email.bounced", bounce("Undetermined"))],
+    ["failed", event("email.bounced", bounce("Unheard of"))],
+    ["failed", event("email.bounced")],
+    ["suppressed", event("email.bounced", bounce("Permanent", "Suppressed"))],
+    ["failed", event("email.bounced", bounce("Transient", "MailboxFull"))],
+    ["failed", event("email.bounced", bounce("Temporary"))],
+  ])("is noted as %s", async (problem, body) => {
+    expect((await deliver(body)).status).toBe(200);
+    expect(m.delivery).toHaveBeenCalledExactlyOnceWith({
+      emailId: "sent-1",
+      from: "Sales <sales@cmo.test>",
+      to: "ann@customer.test",
+      problem,
+      createdAt: new Date(failedAt),
+    });
+    expect(m.handle).not.toHaveBeenCalled();
+    expect(m.dispatch).not.toHaveBeenCalled();
+  });
+
+  it("is asked for again while Core may not know the email yet", async () => {
+    m.delivery.mockResolvedValue("early");
+    expect((await deliver(event("email.bounced"))).status).toBe(503);
+  });
+
+  it("is asked for again when the database does not answer", async () => {
+    expectCoreLog("warn", "Could not record a Mailbox delivery problem yet");
+    m.delivery.mockRejectedValue(new Error("connection refused"));
+    expect((await deliver(event("email.bounced"))).status).toBe(503);
+  });
+
+  it("answers 200 for an event that does not parse", async () => {
+    expectCoreLog(
+      "error",
+      "Ignored an email delivery event that does not parse",
+    );
+    const response = await deliver(event("email.bounced", { from: null }));
+    expect(response.status).toBe(200);
+    expect(m.delivery).not.toHaveBeenCalled();
+  });
+
+  it("is not believed without a valid signature", async () => {
+    const response = await app().request(
+      URL,
+      signedRequest(event("email.complained"), {
+        secret: "whsec_d3Jvbmctc2VjcmV0",
+      }),
+    );
+    expect(response.status).toBe(401);
+    expect(m.delivery).not.toHaveBeenCalled();
+  });
 });

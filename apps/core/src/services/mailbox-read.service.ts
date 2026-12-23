@@ -34,10 +34,15 @@ import {
 import {
   MAILBOXES_PER_WORKSPACE,
   type MailboxAccess,
+  type MailboxDeliveryProblem,
 } from "@/lib/mailbox/config";
 import { threadReplies } from "@/lib/mailbox/reply-draft";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { htmlToText } from "@/soko-bot-runner/local-tools";
+import {
+  type MailboxComposePause,
+  mailboxComposePauses,
+} from "./mailbox-delivery.service";
 import {
   countUnreadThreads,
   threadReadUntil,
@@ -53,6 +58,8 @@ export interface MailboxListItem {
   sharedWithEveryone: boolean;
   /** They may write a new email from it. */
   canCompose: boolean;
+  /** Why those who may write new emails cannot right now; replies go on. */
+  composePause: MailboxComposePause | null;
   /** Threads with mail the caller has not read, 100 at most; null when they cannot read it. */
   unreadThreadCount: number | null;
 }
@@ -66,10 +73,22 @@ export async function listMailboxes({
   canManage,
   mailboxes,
 }: MailboxCaller) {
-  const unread = await countUnreadThreads(
-    userId,
-    mailboxes.filter(({ access }) => access).map(({ id }) => id),
-  );
+  const composeEnabled = getEnv().MAILBOX_COMPOSE_ENABLED;
+  const composable = composeEnabled
+    ? mailboxes.filter(({ access }) => access === "reply")
+    : [];
+  const [unread, pauses] = await Promise.all([
+    countUnreadThreads(
+      userId,
+      mailboxes.filter(({ access }) => access).map(({ id }) => id),
+    ),
+    composable.length > 0
+      ? mailboxComposePauses(
+          prisma,
+          composable.map(({ id }) => id),
+        )
+      : new Map<string, MailboxComposePause>(),
+  ]);
   // The count decides access again: a read lost since the first check is none.
   const listed = mailboxes
     .map((mailbox) =>
@@ -91,7 +110,8 @@ export async function listMailboxes({
         displayName,
         access,
         sharedWithEveryone,
-        canCompose: access === "reply" && getEnv().MAILBOX_COMPOSE_ENABLED,
+        canCompose: access === "reply" && composeEnabled,
+        composePause: (access === "reply" && pauses.get(id)) || null,
         unreadThreadCount: access ? (unread.get(id) ?? 0) : null,
       }),
     ),
@@ -337,6 +357,8 @@ export interface MailboxThreadEmail {
   guard: string | null;
   /** Who sent a reply from the app; null for any other email. */
   sentByName: string | null;
+  /** Why an email sent from the app failed; null when no failure is known. */
+  deliveryProblem: MailboxDeliveryProblem | null;
   /**
    * That person, when the caller may write to them: someone else who is still
    * a member of the Mailbox's Organization, as the caller is.
@@ -378,7 +400,7 @@ export interface MailboxThreadEmailPage {
 interface ProviderEmailPage {
   emails: Omit<
     MailboxThreadEmail,
-    "guard" | "sentByName" | "sentByUserId" | "unread"
+    "guard" | "sentByName" | "deliveryProblem" | "sentByUserId" | "unread"
   >[];
   nextCursor: string | null;
 }
@@ -519,6 +541,7 @@ export async function readMailboxThread(
         resendEmailId: true,
         direction: true,
         guard: true,
+        deliveryProblem: true,
         receivedAt: true,
         sentBy: {
           select: {
@@ -575,6 +598,9 @@ export async function readMailboxThread(
         ...email,
         guard: recorded.get(email.id)?.guard ?? null,
         sentByName: recorded.get(email.id)?.sentBy?.name ?? null,
+        // The SQL CHECK holds it to these values.
+        deliveryProblem: (recorded.get(email.id)?.deliveryProblem ??
+          null) as MailboxDeliveryProblem | null,
         sentByUserId: messageable(email.id),
         unread: isUnread(email.id),
       }))

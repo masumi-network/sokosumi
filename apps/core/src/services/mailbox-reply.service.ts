@@ -458,9 +458,10 @@ async function sendLocked(
         FOR SHARE`;
       await tx.$executeRaw`SELECT "id" FROM ${sharedTable("mailbox")} WHERE "id" = ${mailbox.id}::uuid FOR SHARE`;
       await requireReplyAccess(input, tx);
-      await email.recheck?.(tx);
       // The locks may have waited into the next hour, or Redis gone away.
       await requireCap();
+      // Last, so nothing it looks for can begin while the cap is read.
+      await email.recheck?.(tx);
       mayBeOut = true;
       const outcome = await prepared.send(SEND_BUDGET_MS);
       if ("refused" in outcome) {

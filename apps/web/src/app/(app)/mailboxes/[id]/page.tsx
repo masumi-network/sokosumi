@@ -19,6 +19,7 @@ import { mailboxService } from "@/lib/services/mailbox.service";
 import { cn } from "@/lib/utils";
 import { mailDateLabel } from "../mail-date-label";
 import { RefreshOnNewMail } from "../refresh-on-new-mail.client";
+import { ComposePause } from "./compose-pause";
 
 // Wait for the gate and the roster before rendering (ADR 0098).
 export const instant = false;
@@ -103,10 +104,14 @@ export default async function MailboxPage({
               </Link>
             ))}
           </nav>
+          {/* Also while paused: a page kept open would hide it for too long. */}
           <Button asChild variant="primary">
             <Link href={`/mailboxes/${id}/new`}>{t("newEmail")}</Link>
           </Button>
         </div>
+      ) : null}
+      {mailbox.composePause ? (
+        <ComposePause pause={mailbox.composePause} />
       ) : null}
       {page.threads.length === 0 ? (
         <p className="text-muted-foreground text-sm">

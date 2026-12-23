@@ -15,7 +15,7 @@ A Mailbox is a shared team address on `cmo.xyz`. Each one is its own Resend Inbo
 5. **Mailbox traffic has a ceiling.** Core counts every Resend call made for Mailboxes, pages and retries included, against a Redis window of 3 requests a second. It caps Mailboxes; it reserves nothing for Cuso or other mail, which a team-wide limiter would.
 6. **A closed Mailbox's address is never reused; a disconnected one is.** Closing and disconnecting are separate platform-admin actions: close deletes the Resend inbox, Core's email and read rows and the cached threads (cached reply targets expire within 10 minutes), and only an admin's own request does so, never a cron. A closed Mailbox keeps its row, without roster or inbox, so its address stays taken and mail meant for the old team never reaches a new one. A platform admin's disconnect, which undoes a registration and leaves the Resend inbox alone, frees both address and inbox so they can be connected again, to any Workspace, with the earlier mail authorized by a recorded reason. The owner decided that disconnect stays this way.
 7. **No agent access.** No Soko Bot tool, CLI command or MCP tool reads or sends from a Mailbox in v1, and no bot turn, a personal bot's owner turns included, gets Mailbox content or context. A later bot opt-in is read-only, a shared bot never sends from a Mailbox, and a turn without a role is a guest turn.
-8. **People may write to anyone, within caps.** The owner decided on 2026-12-23 that whoever may reply may also start a thread with any one address, without a consent step, through the same Resend account. Caps and `MAILBOX_COMPOSE_ENABLED` limit the risk to the shared account, whose provider does not allow cold email. A new email is created as a Resend draft and then sent, so a repeat cannot go out twice.
+8. **People may write to anyone, within caps.** The owner decided on 2026-12-23 that whoever may reply may also start a thread with any one address, without a consent step, through the same Resend account. Caps, `MAILBOX_COMPOSE_ENABLED` and a pause of new emails after a spam report or three failed addresses in 7 days limit the risk to the shared account, whose provider does not allow cold email. A new email is created as a Resend draft and then sent, so a repeat cannot go out twice.
 
 ## Considered options
 
@@ -26,7 +26,7 @@ A Mailbox is a shared team address on `cmo.xyz`. Each one is its own Resend Inbo
 ## Consequences
 
 - Mailbox reads depend on Resend being up; a cache softens it but does not remove it.
-- A Mailbox flood uses at most 3 of Resend's 10 requests a second and its limits never make the shared webhook answer 5xx (a Postgres failure still does); other mail can still use all 10 and slow Mailboxes.
+- A Mailbox flood uses at most 3 of Resend's 10 requests a second and its limits never make the shared webhook answer 5xx (a Postgres failure still does, and for two minutes so does a delivery event whose email Core may not have saved yet); other mail can still use all 10 and slow Mailboxes.
 - The webhook route's Cuso-off early return moves behind the signature check, so Mailboxes work while Cuso email is off; a missing secret still answers `received: false`.
 - A thread id is shared by every inbox a message reached, so a Mailbox thread is always the pair (inbox, thread).
 - Resend's reply goes to the original `Reply-To`, so inbound mail decides who a reply reaches; the reply is bound to the recipients the person saw.

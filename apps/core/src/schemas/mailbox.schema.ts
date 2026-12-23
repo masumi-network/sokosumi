@@ -1,7 +1,11 @@
 import { z } from "@hono/zod-openapi";
 
 import { errorResponseWithExtensionsSchema } from "@/helpers/error";
-import { MAILBOX_ACCESS } from "@/lib/mailbox/config";
+import {
+  MAILBOX_ACCESS,
+  MAILBOX_COMPOSE_PAUSE_REASONS,
+  MAILBOX_DELIVERY_PROBLEMS,
+} from "@/lib/mailbox/config";
 
 export const mailboxAvailabilitySchema = z
   .object({
@@ -36,7 +40,18 @@ export const mailboxSchema = z
       ),
     canCompose: z
       .boolean()
-      .describe("The caller may write a new email from it."),
+      .describe(
+        "The caller may write new emails from it, once composePause is null.",
+      ),
+    composePause: z
+      .object({
+        reason: z.enum(MAILBOX_COMPOSE_PAUSE_REASONS),
+        until: z.date().describe("When it ends by itself."),
+      })
+      .nullable()
+      .describe(
+        "New emails are paused after 1 spam report (complained) or 3 different failed addresses (bounced) in 7 days; replies go on. Null for those who may not write them.",
+      ),
     unreadThreadCount: z
       .number()
       .int()
@@ -110,6 +125,12 @@ export const mailboxThreadEmailSchema = z
       .nullable()
       .describe(
         "Who sent this reply from the app; null for any other email, or once that person's account is deleted.",
+      ),
+    deliveryProblem: z
+      .enum(MAILBOX_DELIVERY_PROBLEMS)
+      .nullable()
+      .describe(
+        "Why an email sent from the app failed: failed, suppressed (the address is blocked after an earlier failure), bounced (refused for good) or complained (reported as spam). Null when no failure is known.",
       ),
     sentByUserId: z
       .string()
