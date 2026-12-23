@@ -50,7 +50,7 @@ A person **reads** only when all hold: their own browser session (no impersonati
 | T12 | Another credential gets in.                                         | API keys, OAuth and MCP tokens, Coworkers, bot turns and impersonation are refused. The group is off the agent surface; an import-boundary test keeps it out of Soko Bot code.                                                                                                                                                                                                                                                                    |
 | T13 | Mail survives closing or deletion.                                  | Close deletes the inbox, the email and read rows, and the cached threads; cached reply targets expire on their own within 10 minutes. Resend keeps received mail for a period it does not document, and the close confirm says so. A deleted Workspace ends access at once. Routing can treat its Mailbox as live for up to a minute, but the write rechecks the row and records nothing. Its Mailboxes wait for an admin to close or disconnect. |
 | T14 | Spam from `cmo.xyz`.                                                | Replies only answer inbound mail; 30 per person and 60 per Mailbox an hour. New emails may go to anyone (owner decision): 10 an hour and 20 a day per person, 30 a day per Mailbox, 100 a day in total, the switch `MAILBOX_COMPOSE_ENABLED`, and a pause after spam reports or failed addresses. Every email records who sent it.                                                                                                                |
-| T15 | Cuso breaks, or a flood disables the shared webhook.                | Cuso's inbox id is matched first. The Mailbox handler answers 5xx only when Postgres fails, or for two minutes on a delivery event whose email Core may not have saved yet.                                                                                                                                                                                                                                                                       |
+| T15 | Cuso breaks, or a flood disables the shared webhook.                | Cuso's inbox id is matched first. The Mailbox handler answers 5xx only when Postgres fails, while a send holds the Mailbox for over 5 seconds, or for two minutes on a delivery event whose email Core may not have saved yet.                                                                                                                                                                                                                    |
 | T16 | Mail content in logs or error reports.                              | Ids, outcomes, limit names, statuses and error classes only. No Sentry bodies; session replay blocks Mailbox pages.                                                                                                                                                                                                                                                                                                                               |
 
 ## 2. How it works
@@ -71,6 +71,8 @@ The handler applies the caps and limits of T4, reads the email, downloads the ra
 
 `email.bounced`, `email.complained`, `email.suppressed` and `email.failed` come to the same route for every email of the Resend account. Core finds the live Mailbox by `from` and its sent email by id, keeps the gravest problem on that row, with a keyed hash of the recipient instead of the address, and drops everything else.
 
+`inbox.email.sent` comes for every email that leaves an inbox, sent in Resend or by the app, and names no person. Core records it for the live Mailbox of that inbox and clears the cached lists and thread, so it shows on the next load and its bounces and spam reports count toward the pause. It takes no cap and no Resend call. The event and the app's own save come in either order: the save adds the person, the event adds the real thread of a new email.
+
 ### Provisioning
 
 - **Connect** takes an inbox that exists in Resend (T6a).
@@ -90,7 +92,7 @@ Plain text from the Mailbox's address, in the thread, with `X-Auto-Response-Supp
 
 ### New emails
 
-Off until `MAILBOX_COMPOSE_ENABLED=true`; the list's `canCompose` then says who may write, the same people who may reply. One plain address, a subject and plain text, from the Mailbox's address. Core commits a pending row, creates a Resend draft, saves its id in the row and sends that draft; every retry sends the same draft, and Resend refuses to send one twice. The row's thread is `draft:new`, since Resend returns no thread id. An unconfirmed new email needs "Send anyway" before the person's next one; it never blocks replies. A domain that takes no mail is refused.
+Off until `MAILBOX_COMPOSE_ENABLED=true`; the list's `canCompose` then says who may write, the same people who may reply. One plain address, a subject and plain text, from the Mailbox's address. Core commits a pending row, creates a Resend draft, saves its id in the row and sends that draft; every retry sends the same draft, and Resend refuses to send one twice. The row's thread is `draft:new`, since Resend returns no thread id; the sent event adds it to the email's own row. An unconfirmed new email needs "Send anyway" before the person's next one; it never blocks replies. A domain that takes no mail is refused.
 
 New emails from a Mailbox pause for 7 days after a spam report, or while its emails to 3 different addresses bounced for good in the last 7 days. An address counts once, by its latest bounce, and only a bounce Resend calls `Permanent` counts. Core counts this on every list and again right before a send, so nothing stores or lifts a pause. The send and the webhook lock the same Mailbox row, so a failure recorded first stops the send; the list's `composePause` names the reason and the end. Replies count but are never paused.
 
@@ -114,7 +116,7 @@ Every received email that no loop guard caught has its own Reply, on every page;
 - A reply Resend took whose transaction failed is not recorded if the Mailbox was closed or disconnected meanwhile.
 - A second email in a thread that is already unread changes no count, so an open page shows it on the next focus.
 - An unconfirmed reply does not settle from the thread list. An unconfirmed new email shows nowhere; its sender is warned at the next one. A crash during a send can leave an unsent draft in Resend.
-- A failed email is named in its thread, not in the Sent list. Gmail reports few spam complaints, so the pause misses some. An event for an email whose send was still unconfirmed after two minutes is lost.
+- A failed email is named in its thread, not in the Sent list. Gmail reports few spam complaints, so the pause misses some. A failure is lost if Core still does not know its email after two minutes. An email sent in Resend to several people counts as one address, its first, with its gravest problem: three bad addresses on it do not pause, one spam report does. An unconfirmed email that did go out reads "Sent in Resend" until its sender repeats it.
 - Core buffers one Resend page (up to 50 emails) before cutting it; bound this before general traffic. `htmlToText` is quadratic on hostile HTML, so input is cut to 100,000 characters.
 
 ## Out of scope
@@ -129,6 +131,13 @@ Tests use a fake Resend. Not checked live:
 - An inbox email's attachment id works on the received-attachment endpoint (else downloads answer 404).
 - Creating an existing address answers 409.
 - For new emails: Send Draft returns the id the thread lists; sending a sent draft again answers 409 and Get Draft then names the email; `folders=sent` lists the new thread with its `to`; an answer from Gmail and Outlook lands in the same thread and moves it to the inbox.
+- **Before `inbox.email.sent` is added to the webhook**, on a sandbox inbox:
+  - `data` holds `inbox_id`, `thread_id` and `email_id` as non-empty strings and `created_at` is ISO 8601 with an offset (else the event is logged and dropped).
+  - `email_id` equals the id a reply and Send Draft return, the id the thread lists, and the `email_id` of `email.bounced`, `email.complained`, `email.suppressed` and `email.failed` (else rows double, "Sent by" is lost and nothing pauses).
+  - `thread_id` equals the id the thread API lists, for a reply and for a new email.
+  - Mail between two inboxes, or from an inbox to itself, gives the sent and the received copy different `email_id`s (else one of the two rows is missing).
+  - It fires for a reply, a new email, a forward and a sent draft from the dashboard, once per email and not per recipient, and only after the email is accepted.
+  - A failure event's `from` is the inbox's address (else nothing pauses).
 - Production `CUSO_EMAIL_INBOX_ID` equals the id of `cuso@cmo.xyz`.
 
 Checked on a sandbox domain (2026-12-21): a thread read through another inbox answers 404; one mail to two inboxes gets two email ids and one thread id; a reply goes to `Reply-To`, else `From`; deleting an inbox leaves received mail readable by id.

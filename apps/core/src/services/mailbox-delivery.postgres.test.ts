@@ -3,11 +3,11 @@ import { describe, expect, it, onTestFinished } from "vitest";
 
 import prisma from "@/lib/db/prisma";
 import type { MailboxDeliveryProblem } from "@/lib/mailbox/config";
-
 import {
   mailboxComposePauses,
   recordMailboxDeliveryProblem,
 } from "./mailbox-delivery.service";
+import { recordMailboxSentEmail } from "./mailbox-inbound.service";
 
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
@@ -117,6 +117,23 @@ describe.skipIf(!enabled)("Mailbox delivery problems on PostgreSQL", () => {
     expect(
       await report("unsaved", "bounced", new Date(Date.now() - 121_000)),
     ).toBe("unknown");
+  });
+
+  it("counts a failure that came before its email once Resend retries it", async () => {
+    const { mailbox, report, pause } = await deliveryFixture();
+    const failedAt = new Date();
+    expect(await report("sent-early", "complained", failedAt)).toBe("early");
+    expect(
+      await prisma.mailboxEmail.count({ where: { mailboxId: mailbox.id } }),
+    ).toBe(0);
+    await recordMailboxSentEmail({
+      inboxId: mailbox.resendInboxId ?? "",
+      threadId: "thread-1",
+      emailId: "sent-early",
+      createdAt: failedAt,
+    });
+    expect(await report("sent-early", "complained", failedAt)).toBe("recorded");
+    expect(await pause()).toMatchObject({ reason: "complained" });
   });
 
   it("pauses after the third failed address and ends as they age out", async () => {

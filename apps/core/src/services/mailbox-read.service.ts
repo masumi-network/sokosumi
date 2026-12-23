@@ -357,7 +357,7 @@ export interface MailboxThreadEmail {
   guard: string | null;
   /** Who sent a reply from the app; null for any other email. */
   sentByName: string | null;
-  /** Why an email sent from the app failed; null when no failure is known. */
+  /** Why an email sent from the Mailbox failed; null when no failure is known. */
   deliveryProblem: MailboxDeliveryProblem | null;
   /**
    * That person, when the caller may write to them: someone else who is still
