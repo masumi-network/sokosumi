@@ -31276,7 +31276,7 @@ export const MailboxThreadSchema = {
                 'null'
             ],
             format: 'date-time',
-            description: 'The caller\'s newest unread email of the thread, to post to the read route once it is shown; null when nothing is unread.'
+            description: 'Up to where the caller has unread mail in this thread, no later than the newest email shown; post it to the read route once the page is shown. On the last page only; null on any other, and when nothing is unread.'
         }
     },
     required: [
@@ -31343,6 +31343,17 @@ export const MailboxThreadEmailSchema = {
             ],
             description: 'Who sent this reply from the app; null for any other email, or once that person\'s account is deleted.'
         },
+        sentByUserId: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'That person\'s user id, when the caller may start a direct chat with them; null for the caller, and once that person left the Organization.'
+        },
+        unread: {
+            type: 'boolean',
+            description: 'Incoming mail the caller has not read.'
+        },
         hasHtml: {
             type: 'boolean',
             description: 'The email has a formatted version, read on its own.'
@@ -31402,6 +31413,8 @@ export const MailboxThreadEmailSchema = {
         'receivedAt',
         'guard',
         'sentByName',
+        'sentByUserId',
+        'unread',
         'hasHtml',
         'attachments',
         'attachmentsLeftOut',

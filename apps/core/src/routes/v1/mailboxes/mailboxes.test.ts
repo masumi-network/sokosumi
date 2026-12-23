@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => ({
   mailboxEmailFindMany: vi.fn(),
   countUnread: vi.fn(),
   unreadThreads: vi.fn(),
+  readUntil: vi.fn(),
   markRead: vi.fn(),
   listInboxThreads: vi.fn(),
   listInboxThreadMessages: vi.fn(),
@@ -92,6 +93,7 @@ vi.mock("@/lib/db/prisma", () => ({
 vi.mock("@/services/mailbox-unread.service", () => ({
   countUnreadThreads: mocks.countUnread,
   unreadThreads: mocks.unreadThreads,
+  threadReadUntil: mocks.readUntil,
   markMailboxThreadRead: mocks.markRead,
 }));
 vi.mock("resend", async () =>
@@ -244,6 +246,7 @@ beforeEach(() => {
     async (_userId: string, ids: string[]) => new Map(ids.map((id) => [id, 0])),
   );
   mocks.unreadThreads.mockResolvedValue(new Map());
+  mocks.readUntil.mockResolvedValue(null);
   mocks.takeSlot.mockResolvedValue(true);
   mocks.listInboxThreads.mockResolvedValue({
     object: "list",
@@ -657,7 +660,12 @@ describe("Mailbox threads", () => {
     "says nothing about one email's sender when Core recorded %s",
     async (senderCheck) => {
       mocks.mailboxEmailFindMany.mockResolvedValue([
-        { resendEmailId: "email-a", senderCheck, guard: null },
+        {
+          resendEmailId: "email-a",
+          senderCheck,
+          guard: null,
+          receivedAt: new Date("2026-12-20T10:00:00.000Z"),
+        },
       ]);
       const body = await (
         await createApp(session).request(`/${MAILBOX_ID}/threads/thread-1`)
@@ -707,6 +715,25 @@ describe("Mailbox threads", () => {
     expect(response.status).toBe(429);
     expect(response.headers.get("retry-after")).toBe("1");
     expect(mocks.listInboxThreads).not.toHaveBeenCalled();
+  });
+
+  it("waits for the window only when there is nothing to show", async () => {
+    const app = createApp(session);
+    const paths = ["/threads", "/threads/thread-1"];
+    const waits = () => mocks.takeSlot.mock.calls.map(([seconds]) => seconds);
+    for (const path of [...paths, "/threads?cursor=thread-1"])
+      await app.request(`/${MAILBOX_ID}${path}`);
+    expect(waits()).toEqual([2, 2, 2]);
+
+    // Stale copies are served at once and refreshed without waiting.
+    mocks.takeSlot.mockClear();
+    for (const [key, value] of mocks.cache)
+      mocks.cache.set(
+        key,
+        JSON.stringify({ ...JSON.parse(value), at: Date.now() - 601_000 }),
+      );
+    for (const path of paths) await app.request(`/${MAILBOX_ID}${path}`);
+    await vi.waitFor(() => expect(waits()).toEqual([0, 0]));
   });
 
   it("serves the cached first page without asking Resend again", async () => {
@@ -822,7 +849,7 @@ describe("Mailbox reads: bounds and failures", () => {
       resendEmailId: "email-1",
       guard: null,
       receivedAt: sentAt,
-      sentBy: { name: "Bea" },
+      sentBy: { id: "bea", name: "Bea", members: [{ id: "m1" }] },
     };
     // The list by thread names the reply; the lookup by page ids comes second.
     mocks.mailboxEmailFindMany.mockImplementation(async ({ where }) =>
@@ -846,7 +873,10 @@ describe("Mailbox reads: bounds and failures", () => {
 
     resendThread([{}, { direction: "outbound" }]);
     expect((await readPage()).body.data).toMatchObject({
-      emails: [{ id: "email-0" }, { id: "email-1", sentByName: "Bea" }],
+      emails: [
+        { id: "email-0" },
+        { id: "email-1", sentByName: "Bea", sentByUserId: "bea" },
+      ],
       unlisted: [],
     });
   });
@@ -1356,10 +1386,37 @@ describe("Mailbox unread state", () => {
       new Map([["thread-1", new Date(THROUGH)]]),
     );
     expect((await list()).threads).toMatchObject([{ unread: true }]);
-    expect(await thread()).toMatchObject({ unreadThrough: THROUGH });
     expect(mocks.unreadThreads).toHaveBeenLastCalledWith(USER_ID, MAILBOX_ID, [
       "thread-1",
     ]);
+    mocks.readUntil.mockResolvedValue(new Date("2026-12-20T09:00:00.000Z"));
+    mocks.mailboxEmailFindMany.mockImplementation(async ({ where }) =>
+      "OR" in where || !where.resendEmailId
+        ? []
+        : [
+            {
+              resendEmailId: "email-a",
+              direction: "inbound",
+              guard: null,
+              receivedAt: new Date(THROUGH),
+              sentBy: null,
+            },
+          ],
+    );
+    expect(await thread()).toMatchObject({
+      unreadThrough: THROUGH,
+      emails: [{ unread: true }],
+    });
+    expect(mocks.readUntil).toHaveBeenLastCalledWith(
+      USER_ID,
+      MAILBOX_ID,
+      "thread-1",
+    );
+    // A cached page without the newest mail marks only what it shows.
+    mocks.unreadThreads.mockResolvedValue(
+      new Map([["thread-1", new Date("2026-12-20T11:00:00.000Z")]]),
+    );
+    expect(await thread()).toMatchObject({ unreadThrough: THROUGH });
     expect(mocks.listInboxThreads).toHaveBeenCalledOnce();
     expect(mocks.markRead).not.toHaveBeenCalled();
   });

@@ -80,7 +80,7 @@ The handler applies the caps and limits of T4, reads the email, downloads the ra
 
 ### Resend budget
 
-Mailbox calls share a ceiling of 3 of Resend's 10 requests a second (Q5). When full, the webhook records `unchecked`, reads serve the cache or answer 429, and replies wait up to two seconds. Thread lists are fresh for 60 seconds, threads for 10 minutes; every cached copy is gone within 10 minutes.
+Mailbox calls share a ceiling of 3 of Resend's 10 requests a second (Q5). When full, the webhook records `unchecked`, reads serve the cache, and a read with nothing cached waits up to two seconds, as replies do, before it answers 429. Refreshing a cached copy never waits. A Mailbox page that still fails tries again by itself four times, then shows an error with a button. Thread lists are fresh for 60 seconds, threads for 10 minutes; every cached copy is gone within 10 minutes.
 
 ### Replies
 
@@ -92,7 +92,11 @@ Off until `MAILBOX_COMPOSE_ENABLED=true`; the list's `canCompose` then says who 
 
 ### UI
 
-A Mailboxes navigation section for people with a Mailbox to open or manage: thread list, thread, reply, new email, sent list, and roster and sharing for managers. Unread threads are bold, each Mailbox has a count and the section a dot. Pages refresh on window focus.
+A Mailboxes navigation section for people with a Mailbox to open or manage: thread list, thread, reply, new email, sent list, and roster and sharing for managers. Unread threads are bold with a dot, each Mailbox has a count and the section a dot. Pages refresh on window focus and when the Mailbox's polled unread count goes up.
+
+A thread opens at its first unread email, else at the last. No email is folded. Every email says in words whether we sent it or received it, and ours sit to the right. Ours name the teammate who wrote them, from `sentByUserId`; the name opens a direct chat unless it is the reader or someone who left the Organization. Where Core recorded nobody (sent outside the app, or a deleted account) it says so. The history at the end of a reply is folded only when it is one whole earlier email on the page, word for word; anything else, such as an answer between quoted lines or a shortened quote, stays visible. Only the last page of a thread marks it read, up to its newest unread email but never past the newest email shown.
+
+Every received email that no loop guard caught has its own Reply, on every page; Core may still refuse it. The form names the people in `To` and `Cc` who are left off. A sent reply shows at once and is replaced by the listed email.
 
 ## Accepted limits
 
@@ -102,6 +106,7 @@ A Mailboxes navigation section for people with a Mailbox to open or manage: thre
 - Within a minute of reconnecting an inbox, mail can skip the sender check. Cautions do not carry over to the new Mailbox.
 - During a close: an admin demoted after the last check does not stop the delete; a read in flight can leave a cached copy and a reply its draft row; cached reply recipients expire within 10 minutes.
 - A reply Resend took whose transaction failed is not recorded if the Mailbox was closed or disconnected meanwhile.
+- A second email in a thread that is already unread changes no count, so an open page shows it on the next focus.
 - An unconfirmed reply does not settle from the thread list. An unconfirmed new email shows nowhere; its sender is warned at the next one. A crash during a send can leave an unsent draft in Resend.
 - Nothing shows yet that a new email bounced or was reported as spam; the pause for that is ticket 03 of the compose plan.
 - Core buffers one Resend page (up to 50 emails) before cutting it; bound this before general traffic. `htmlToText` is quadratic on hostile HTML, so input is cut to 100,000 characters.

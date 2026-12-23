@@ -177,12 +177,13 @@ describe("Mailbox reply actions", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    service.reply.mockResolvedValue(undefined);
+    service.reply.mockResolvedValue({ emailId: "sent-1" });
   });
 
   it("sends exactly the draft and refreshes the thread", async () => {
     await expect(sendMailboxReplyAction(reply)).resolves.toMatchObject({
       ok: true,
+      value: { emailId: "sent-1" },
     });
     expect(service.reply).toHaveBeenCalledWith(mailboxId, "th-1", {
       inReplyToEmailId: "e-1",

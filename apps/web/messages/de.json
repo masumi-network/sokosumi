@@ -18765,7 +18765,10 @@
       "noSubject": "(kein Betreff)",
       "from": "Von",
       "replyTo": "Antworten gehen an",
-      "received": "Empfangen",
+      "to": "An",
+      "cc": "Cc",
+      "showQuoted": "Zitierten Text anzeigen",
+      "hideQuoted": "Zitierten Text ausblenden",
       "noText": "Diese E-Mail hat keinen Klartext.",
       "truncated": "Diese E-Mail ist zu lang, um sie ganz anzuzeigen.",
       "pagination": "Verlaufsseiten",
@@ -18774,11 +18777,23 @@
       "newerEmails": "Neuere E-Mails",
       "manageMembers": "Mitglieder",
       "manageMembersOf": "Mitglieder von {name}",
-      "sentBy": "Gesendet von {name}",
+      "sentByUs": "Von uns gesendet",
+      "received": "Empfangen",
+      "authorUnknown": "Verfasser nicht erfasst",
+      "Teammate": {
+        "message": "Nachricht an {name}",
+        "failed": "Der Direktchat konnte nicht geöffnet werden. Versuche es erneut."
+      },
       "replyUnlisted": "Die Antwort, die {name} am {time} gesendet hat, ist raus. Resend zeigt sie in diesem Thread noch nicht an.",
       "replyUnconfirmed": "{name} hat am {time} eine Antwort gesendet, sie wurde aber nicht bestätigt. Sie ist vielleicht schon raus, vielleicht nicht.",
       "attachments": "Anhänge",
       "attachmentsLeftOut": "Nicht zum Download verfügbar:",
+      "Error": {
+        "retrying": "Der E-Mail-Dienst ist gerade ausgelastet. Es wird erneut versucht …",
+        "retryNow": "Jetzt versuchen",
+        "title": "Deine E-Mails konnten nicht geladen werden",
+        "description": "Der E-Mail-Dienst ist ausgelastet oder antwortet nicht. Warte einen Moment und versuche es dann erneut."
+      },
       "Formatted": {
         "show": "Formatiert anzeigen",
         "hide": "Nur Text anzeigen",
@@ -18837,7 +18852,16 @@
         "takesNoReply": "Du kannst auf diese E-Mail doch nicht von hier aus antworten. Sie wurde automatisch gesendet oder nennt keine eindeutige Antwortadresse. Dein Text bleibt hier stehen, damit du ihn kopieren kannst.",
         "tooLong": "Diese Antwort ist leer oder zu lang.",
         "unconfirmed": "Das Senden wurde nicht bestätigt. Versuche es mit unverändertem Text erneut: Die Antwort geht nicht doppelt raus.",
-        "targetFailed": "Der Empfänger dieser Antwort konnte nicht geladen werden. Versuche es erneut."
+        "targetFailed": "Der Empfänger dieser Antwort konnte nicht geladen werden. Versuche es erneut.",
+        "leftOff": "Bekommen diese Antwort nicht:",
+        "sending": "Wird gesendet …",
+        "sentStatus": "Gesendet",
+        "Discard": {
+          "title": "Diese Antwort verwerfen?",
+          "description": "Dein Text geht verloren.",
+          "keep": "Weiterschreiben",
+          "confirm": "Verwerfen"
+        }
       },
       "Sharing": {
         "label": "Mit allen in der Organisation teilen",
