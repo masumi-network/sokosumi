@@ -3,6 +3,7 @@
  * RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… pnpm --filter core test src/services/mailbox-close.postgres.test.ts
  */
 import { randomUUID } from "node:crypto";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { forbidden } from "@/helpers/error";
@@ -19,6 +20,7 @@ import {
 } from "./mailbox-disconnect.service";
 import {
   dispatchMailboxInboundEmail,
+  followMailboxInbox,
   recordMailboxEmail,
   reportDeletedMailboxInbox,
   resetMailboxRouteCache,
@@ -293,6 +295,101 @@ describe.skipIf(!enabled)("closing a Mailbox", () => {
     expect(await reportDeletedMailboxInbox("inbox-unknown")).toBe(
       "not_mailbox",
     );
+  });
+
+  const inResend = (inboxId: string, fields: object) =>
+    resend.getInbox.mockResolvedValue({
+      id: inboxId,
+      name: "Internal",
+      from_name: "Sales",
+      receiving_address: null,
+      ...fields,
+    });
+
+  it.each([
+    ["the sender name", { from_name: "Ada from Sales" }, "Ada from Sales"],
+    ["the inbox name without one", { from_name: null }, "Internal"],
+    ["the old name when Resend has none", { name: "", from_name: "" }, "Sales"],
+    [
+      "the old name when PostgreSQL would refuse the new one",
+      { name: "\u0000", from_name: "Ada\u0000" },
+      "Sales",
+    ],
+  ])(
+    "follows a rename in Resend and changes nothing else: %s",
+    async (_, fields, displayName) => {
+      const mailbox = await fixture();
+      const untouched = await mailbox.neighbor();
+      const before = await mailbox.row();
+      inResend(mailbox.inboxId, fields);
+      for (let delivery = 0; delivery < 2; delivery += 1)
+        expect(await followMailboxInbox(mailbox.inboxId)).toBe("followed");
+      expect(await mailbox.row()).toEqual({ ...before, displayName });
+      await untouched();
+    },
+  );
+
+  it("keeps the newest name when an older rename event is handled at the same time or late", async () => {
+    const mailbox = await fixture();
+    inResend(mailbox.inboxId, { from_name: "Newest" });
+    const reading = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<object>();
+    resend.getInbox.mockImplementationOnce(() => {
+      reading.resolve();
+      return answer.promise;
+    });
+    const older = followMailboxInbox(mailbox.inboxId);
+    await reading.promise;
+    // A send takes this lock, so it must not wait for Resend's answer.
+    await prisma.$queryRaw`SELECT "id" FROM ${sharedTable("mailbox")} WHERE "id" = ${mailbox.id}::uuid FOR SHARE NOWAIT`;
+    // Renamed again while Resend's answer to the first event is on its way.
+    await followMailboxInbox(mailbox.inboxId);
+    answer.resolve({ id: mailbox.inboxId, from_name: "Older" });
+    await expect(older).rejects.toThrow("changed during a rename");
+    expect(await mailbox.row()).toMatchObject({ displayName: "Newest" });
+    // Resend repeats the older event.
+    await followMailboxInbox(mailbox.inboxId);
+    expect(await mailbox.row()).toMatchObject({ displayName: "Newest" });
+  });
+
+  it.each([
+    ["fails", () => resend.getInbox.mockRejectedValue(failure(500))],
+    ["is over its window", () => resend.slot.mockResolvedValue(false)],
+  ])(
+    "keeps the name and throws for a retry when Resend %s",
+    async (_, arrange) => {
+      const mailbox = await fixture();
+      const before = await mailbox.row();
+      arrange();
+      await expect(followMailboxInbox(mailbox.inboxId)).rejects.toThrow();
+      expect(await mailbox.row()).toEqual(before);
+    },
+  );
+
+  it("asks for no retry when the renamed inbox is gone", async () => {
+    const mailbox = await fixture();
+    resend.getInbox.mockRejectedValue(failure(404));
+    expect(await followMailboxInbox(mailbox.inboxId)).toBe("gone");
+  });
+
+  it("warns the admins when forwarding is on in Resend", async () => {
+    const mailbox = await fixture();
+    const before = await mailbox.row();
+    inResend(mailbox.inboxId, { receiving_address: "x@in.test" });
+    expectCoreLog("warn", "A Mailbox's inbox forwards its mail");
+    await followMailboxInbox(mailbox.inboxId);
+    expect(await mailbox.row()).toEqual(before);
+  });
+
+  it("asks Resend nothing for an unknown inbox or a closing Mailbox", async () => {
+    const mailbox = await fixture();
+    resend.deleteInbox.mockRejectedValue(failure(500));
+    expectCoreLog("warn", UNFINISHED);
+    await mailbox.close().catch(() => {});
+    for (const inboxId of [mailbox.inboxId, "inbox-unknown"])
+      expect(await followMailboxInbox(inboxId)).toBe("not_mailbox");
+    expect(resend.getInbox).not.toHaveBeenCalled();
+    expect(await mailbox.row()).toMatchObject({ displayName: "Sales" });
   });
 
   it("on a disconnect removes roster and read state and keeps the emails", async () => {

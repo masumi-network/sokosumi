@@ -248,6 +248,15 @@ describe("the shared window", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("gives an inbox read a deadline", async () => {
+    answer(200, { id: "inbox-1" });
+    const { getInbox } = await import("./mailbox-resend.client");
+    await getInbox("inbox-1", NO_WAIT);
+    expect(vi.mocked(fetch).mock.calls[0]?.[1]?.signal).toBeInstanceOf(
+      AbortSignal,
+    );
+  });
+
   it("tries once in each second a caller can wait", async () => {
     vi.useFakeTimers({ now: 10_400 });
     answer(200, { id: "inbox-1" });

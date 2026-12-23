@@ -1,12 +1,26 @@
 import { describe, expect, it } from "vitest";
 
-import { parseSingleSender } from "./address";
+import { inboxDisplayName, parseSingleSender } from "./address";
 
 /** The test's own oracle: an RFC 5322 dot-atom local part and an LDH domain. */
 const ATEXT = "[a-z0-9!#$%&'*+\\-/=?^_`{|}~]";
 const ACCEPTED = new RegExp(
   `^(?=[^@]{1,64}@)${ATEXT}+(?:\\.${ATEXT}+)*@(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`,
 );
+
+describe("inboxDisplayName", () => {
+  it.each([
+    [{ from_name: " Ada ", name: "Sales" }, "Ada"],
+    [{ from_name: "Ada 👩‍💻", name: "Sales" }, "Ada 👩‍💻"],
+    [{ from_name: null, name: "Sales" }, "Sales"],
+    // PostgreSQL stores neither.
+    [{ from_name: "Ada\u0000", name: "Sales" }, "Sales"],
+    [{ from_name: "Ada\ud800", name: "Sales" }, "Sales"],
+    [{ from_name: "\u0000", name: "\u0000" }, ""],
+  ])("of %j is %j", (inbox, name) => {
+    expect(inboxDisplayName(inbox)).toBe(name);
+  });
+});
 
 describe("parseSingleSender", () => {
   it.each([

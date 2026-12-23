@@ -19,6 +19,7 @@ import { handleCusoInboundEmail } from "@/services/cuso-email-inbound.service";
 import { recordMailboxDeliveryProblem } from "@/services/mailbox-delivery.service";
 import {
   dispatchMailboxInboundEmail,
+  followMailboxInbox,
   recordMailboxSentEmail,
   reportDeletedMailboxInbox,
 } from "@/services/mailbox-inbound.service";
@@ -62,8 +63,9 @@ const deliveryEventSchema = z.object({
 });
 type DeliveryEvent = z.infer<typeof deliveryEventSchema>;
 
-const inboxDeletedEventSchema = z.object({
-  type: z.literal("inbox.deleted"),
+/** What happened to an inbox itself, not to its mail. */
+const inboxEventSchema = z.object({
+  type: z.enum(["inbox.deleted", "inbox.updated"]),
   data: z.object({ inbox_id: z.string().min(1) }),
 });
 
@@ -92,7 +94,7 @@ const route = createRoute({
   tags: ["Webhooks"],
   security: [],
   description:
-    "Receive an email to a Resend Inbox: Cuso's (ADR 0094) or, later, a Mailbox's. Without RESEND_INBOUND_WEBHOOK_SECRET it answers 200 received: false and reads nothing, so Resend keeps the webhook enabled. Otherwise it first verifies the raw body with the secret and the svix-id, svix-timestamp and svix-signature headers (401 on failure), and answers 200 for other events and outbound emails. It then routes `inbox.email.received` by inbox id, first match terminal: CUSO_EMAIL_INBOX_ID always goes to Cuso, handled before answering, or answered received: false while CUSO_EMAIL_FROM is unset; no Mailbox lookup runs for it. Every other inbox goes to the Mailbox handler (ADR 0098): a live Mailbox's email is capped, checked and recorded, any other inbox is dropped, and a limit, Resend or Redis failure still answers 200. `inbox.email.sent` records the email for the live Mailbox that owns the inbox, whether the app or someone in Resend sent it, and is ignored for every other inbox, Cuso's included. `inbox.deleted` drops the cached mail of the live Mailbox that owns the inbox and logs a warning for the admins; it never closes the Mailbox. `email.bounced`, `email.complained`, `email.suppressed` and `email.failed` are noted on the email a live Mailbox sent and ignored for all other mail; one under two minutes old that names no email Core knows yet answers 503. Answers 503 only for a temporary failure, so Resend retries it; every other outcome answers 200.",
+    "Receive an email to a Resend Inbox: Cuso's (ADR 0094) or, later, a Mailbox's. Without RESEND_INBOUND_WEBHOOK_SECRET it answers 200 received: false and reads nothing, so Resend keeps the webhook enabled. Otherwise it first verifies the raw body with the secret and the svix-id, svix-timestamp and svix-signature headers (401 on failure), and answers 200 for other events and outbound emails. It then routes `inbox.email.received` by inbox id, first match terminal: CUSO_EMAIL_INBOX_ID always goes to Cuso, handled before answering, or answered received: false while CUSO_EMAIL_FROM is unset; no Mailbox lookup runs for it. Every other inbox goes to the Mailbox handler (ADR 0098): a live Mailbox's email is capped, checked and recorded, any other inbox is dropped, and a limit, Resend or Redis failure still answers 200. `inbox.email.sent` records the email for the live Mailbox that owns the inbox, whether the app or someone in Resend sent it, and is ignored for every other inbox, Cuso's included. `inbox.deleted` drops the cached mail of the live Mailbox that owns the inbox and logs a warning for the admins; it never closes the Mailbox. `inbox.updated` reads the inbox from Resend and gives that Mailbox the name it has now, and logs a warning when the inbox forwards its mail. `email.bounced`, `email.complained`, `email.suppressed` and `email.failed` are noted on the email a live Mailbox sent and ignored for all other mail; one under two minutes old that names no email Core knows yet answers 503. Answers 503 only for a temporary failure, so Resend retries it; every other outcome answers 200.",
   responses: {
     200: jsonSuccessResponse(z.object({ received: z.boolean() }), "Received"),
     401: jsonErrorResponse("Invalid webhook signature"),
@@ -184,28 +186,36 @@ app.openapi(route, async (c) => {
     if (outcome === "early") retryLater();
     return ok(c, { received: true });
   }
-  if (payload?.type === "inbox.deleted") {
-    const event = inboxDeletedEventSchema.safeParse(payload);
+  if (payload?.type === "inbox.deleted" || payload?.type === "inbox.updated") {
+    const operation =
+      payload.type === "inbox.deleted"
+        ? "mailbox_inbox_deleted"
+        : "mailbox_inbox_updated";
+    const event = inboxEventSchema.safeParse(payload);
     if (!event.success) {
       // A retry cannot fix it, so Resend gets its 200.
       recordCoreError(
-        { operation: "mailbox_inbox_deleted" },
+        { operation },
         {
-          message: "Ignored an inbox.deleted event that does not parse",
+          message: `Ignored an ${payload.type} event that does not parse`,
           why: "Resend sent a payload Core does not know",
-          fix: "Compare the event in Resend's webhook log with inboxDeletedEventSchema in this route.",
+          fix: "Compare the event in Resend's webhook log with inboxEventSchema in this route.",
         },
       );
       return ok(c, { received: true });
     }
     const inboxId = event.data.data.inbox_id;
+    const handle =
+      event.data.type === "inbox.deleted"
+        ? reportDeletedMailboxInbox
+        : followMailboxInbox;
     if (inboxId !== env.CUSO_EMAIL_INBOX_ID)
-      await reportDeletedMailboxInbox(inboxId).catch((error: unknown) => {
+      await handle(inboxId).catch((error: unknown) => {
         recordCoreWarning(
-          { operation: "mailbox_inbox_deleted" },
+          { operation },
           {
-            message: "Could not look up a deleted inbox yet",
-            why: "The database did not answer",
+            message: `Could not handle an ${payload.type} event yet`,
+            why: "The database or Resend did not answer, or a send held the Mailbox",
             fix: "None needed: Resend retries the webhook for about a day.",
           },
           { failure: messageSafeErrorFields(error) },

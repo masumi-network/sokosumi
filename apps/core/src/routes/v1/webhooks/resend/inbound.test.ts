@@ -24,6 +24,7 @@ const m = vi.hoisted(() => ({
   dispatch: vi.fn(),
   sent: vi.fn(),
   inboxDeleted: vi.fn(),
+  inboxUpdated: vi.fn(),
   delivery: vi.fn(),
 }));
 
@@ -56,6 +57,7 @@ vi.mock("@/services/mailbox-inbound.service", () => ({
   dispatchMailboxInboundEmail: m.dispatch,
   recordMailboxSentEmail: m.sent,
   reportDeletedMailboxInbox: m.inboxDeleted,
+  followMailboxInbox: m.inboxUpdated,
 }));
 vi.mock("@/services/mailbox-delivery.service", () => ({
   recordMailboxDeliveryProblem: m.delivery,
@@ -111,6 +113,7 @@ beforeEach(() => {
   m.dispatch.mockReset().mockResolvedValue("not_mailbox");
   m.sent.mockReset().mockResolvedValue("recorded");
   m.inboxDeleted.mockReset().mockResolvedValue("reported");
+  m.inboxUpdated.mockReset().mockResolvedValue("followed");
   m.delivery.mockReset().mockResolvedValue("not_mailbox");
 });
 
@@ -570,7 +573,7 @@ describe("an inbox deleted in Resend", () => {
   });
 
   it("is asked for again when the database does not answer", async () => {
-    expectCoreLog("warn", "Could not look up a deleted inbox yet");
+    expectCoreLog("warn", "Could not handle an inbox.deleted event yet");
     m.inboxDeleted.mockRejectedValue(new Error("connection refused"));
     expect((await deliver(deleted())).status).toBe(503);
   });
@@ -582,6 +585,62 @@ describe("an inbox deleted in Resend", () => {
     );
     expect((await deliver(deleted(""))).status).toBe(200);
     expect(m.inboxDeleted).not.toHaveBeenCalled();
+  });
+});
+
+describe("an inbox renamed in Resend", () => {
+  // As documented at resend.com/docs/webhooks/inboxes/updated.
+  const updated = (inboxId = MAILBOX_INBOX_ID, inbox: object | null = {}) => ({
+    type: "inbox.updated",
+    created_at: "2026-12-23T10:00:00.000Z",
+    data: {
+      source: "dashboard",
+      inbox_id: inboxId,
+      inbox: inbox && {
+        object: "inbox",
+        id: inboxId,
+        name: "Customer Support",
+        email_address: "support@cmo.test",
+        receiving_address: null,
+        from_name: "Ada from Support",
+        updated_at: "2026-12-23T10:00:00.000Z",
+        ...inbox,
+      },
+    },
+  });
+  const deliver = (body: object) => app().request(URL, signedRequest(body));
+
+  it.each([
+    ["as documented", {}],
+    ["with an inbox of an unknown shape", { id: 7, name: 7 }],
+    ["without the inbox", null],
+  ])("passes on only the inbox id, %s", async (_, inbox) => {
+    const body = updated(MAILBOX_INBOX_ID, inbox);
+    expect((await deliver(body)).status).toBe(200);
+    expect(m.inboxUpdated).toHaveBeenCalledExactlyOnceWith(MAILBOX_INBOX_ID);
+    expect(m.dispatch).not.toHaveBeenCalled();
+    expect(m.inboxDeleted).not.toHaveBeenCalled();
+  });
+
+  it("is ignored for Cuso's inbox", async () => {
+    expect((await deliver(updated(CUSO_INBOX_ID))).status).toBe(200);
+    expect(m.inboxUpdated).not.toHaveBeenCalled();
+    expect(m.handle).not.toHaveBeenCalled();
+  });
+
+  it("is asked for again when the name could not be read or saved", async () => {
+    expectCoreLog("warn", "Could not handle an inbox.updated event yet");
+    m.inboxUpdated.mockRejectedValue(new Error("Resend inbox get failed"));
+    expect((await deliver(updated())).status).toBe(503);
+  });
+
+  it("answers 200 and changes nothing when it names no inbox", async () => {
+    expectCoreLog(
+      "error",
+      "Ignored an inbox.updated event that does not parse",
+    );
+    expect((await deliver(updated(""))).status).toBe(200);
+    expect(m.inboxUpdated).not.toHaveBeenCalled();
   });
 });
 
