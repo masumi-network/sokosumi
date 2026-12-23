@@ -1,6 +1,7 @@
 import { waitUntil } from "@vercel/functions";
 
 import {
+  getInbox,
   getInboxThreadMessage,
   isMailboxResendFailure,
   listInboxThreadMessages,
@@ -190,11 +191,29 @@ async function coldRead<T>(
         retryAfterSeconds: 1,
         reportToSentry: false,
       });
-    warnRead(mailboxId, error);
-    throw serviceUnavailable("Could not read this Mailbox; try again shortly", {
-      retryAfterSeconds: 5,
-      reportToSentry: false,
-    });
+    throw readFailed(mailboxId, error);
+  }
+}
+
+function readFailed(mailboxId: string, error: unknown) {
+  warnRead(mailboxId, error);
+  return serviceUnavailable("Could not read this Mailbox; try again shortly", {
+    retryAfterSeconds: 5,
+    reportToSentry: false,
+  });
+}
+
+/** Whether Resend itself says the inbox is gone; a thread list's 404 does not. */
+async function isInboxDeleted(mailbox: {
+  id: string;
+  resendInboxId: string;
+}): Promise<boolean> {
+  try {
+    await coldRead(mailbox.id, () => getInbox(mailbox.resendInboxId, CLICK));
+    return false;
+  } catch (error) {
+    if (isGone(error)) return true;
+    throw error;
   }
 }
 
@@ -212,8 +231,12 @@ async function cachedRead<T>(input: {
   write?: (value: T) => Promise<void>;
   /** A cached copy known to miss something: asked again now, kept if that fails. */
   isBehind?: (cached: CachedValue<T>) => boolean;
+  /** The cached copy may be wrong: ask again and never serve it. */
+  skipCached?: boolean;
 }): Promise<T | null> {
-  const cached = await readCachedValue<T>(input.key).catch(() => null);
+  const cached = input.skipCached
+    ? null
+    : await readCachedValue<T>(input.key).catch(() => null);
   const write =
     input.write ?? ((value: T) => writeCachedValue(input.key, value));
   const refresh = async (patience: Patience) => {
@@ -289,13 +312,16 @@ export async function listMailboxThreads(
   cursor: string | undefined,
   folder: "inbox" | "sent" = "inbox",
 ): Promise<MailboxThreadPage> {
-  const load = async (patience: Patience): Promise<ProviderThreadPage> => {
+  const load = async (
+    patience: Patience,
+    after?: string,
+  ): Promise<ProviderThreadPage> => {
     const page = await listInboxThreads(
       {
         inboxId: mailbox.resendInboxId,
         limit: THREAD_PAGE,
         ...(folder === "sent" ? { folders: ["sent" as const] } : {}),
-        ...(cursor ? { after: cursor } : {}),
+        ...(after ? { after } : {}),
       },
       patience,
     );
@@ -312,24 +338,34 @@ export async function listMailboxThreads(
       nextCursor: page.has_more ? (threads.at(-1)?.id ?? null) : null,
     };
   };
+  const older = cursor
+    ? await coldRead(mailbox.id, () => load(CLICK, cursor)).catch(
+        (error: unknown) => {
+          if (isGone(error)) return null;
+          throw error;
+        },
+      )
+    : null;
   let page: ProviderThreadPage | null;
   try {
-    page = cursor
-      ? await coldRead(mailbox.id, () => load(CLICK))
-      : await cachedRead({
-          key:
-            folder === "sent"
-              ? sentListCacheKey(mailbox.id)
-              : threadListCacheKey(mailbox.id),
-          freshMs: MAILBOX_THREAD_LIST_FRESH_MS,
-          mailboxId: mailbox.id,
-          load,
-        });
+    page =
+      older ??
+      (await cachedRead({
+        key:
+          folder === "sent"
+            ? sentListCacheKey(mailbox.id)
+            : threadListCacheKey(mailbox.id),
+        freshMs: MAILBOX_THREAD_LIST_FRESH_MS,
+        mailboxId: mailbox.id,
+        load,
+        // The cursor's thread left the folder: a cached page one may end at it too.
+        skipCached: cursor !== undefined,
+      }));
   } catch (error) {
     if (!isGone(error)) throw error;
-    // The cursor's thread may have left the folder; page one tells that from a deleted inbox.
-    if (cursor) return listMailboxThreads(mailbox, userId, undefined, folder);
-    return { threads: [], nextCursor: null, inboxDeleted: true };
+    if (await isInboxDeleted(mailbox))
+      return { threads: [], nextCursor: null, inboxDeleted: true };
+    throw readFailed(mailbox.id, error);
   }
   if (!page) return { threads: [], nextCursor: null };
   const threadIds = page.threads.map((thread) => thread.id);
