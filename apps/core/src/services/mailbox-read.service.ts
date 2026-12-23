@@ -9,6 +9,7 @@ import {
   type ResendInboxMessagePage,
   streamReceivedEmailAttachment,
 } from "@/clients/mailbox-resend.client";
+import { getEnv } from "@/config/env";
 import { notFound, serviceUnavailable, tooManyRequests } from "@/helpers/error";
 import { CUSO_EMAIL_ATTACHMENT_MAX_BYTES } from "@/lib/cuso-email/attachments";
 import prisma from "@/lib/db/prisma";
@@ -24,6 +25,7 @@ import {
   MAILBOX_THREAD_FRESH_MS,
   MAILBOX_THREAD_LIST_FRESH_MS,
   readCachedValue,
+  sentListCacheKey,
   threadCacheKey,
   threadListCacheKey,
   writeCachedThread,
@@ -45,6 +47,8 @@ export interface MailboxListItem {
   /** The caller's level, or null for a manager who cannot read it. */
   access: MailboxAccess | null;
   sharedWithEveryone: boolean;
+  /** They may write a new email from it. */
+  canCompose: boolean;
   /** Threads with mail the caller has not read, 100 at most; null when they cannot read it. */
   unreadThreadCount: number | null;
 }
@@ -83,6 +87,7 @@ export async function listMailboxes({
         displayName,
         access,
         sharedWithEveryone,
+        canCompose: access === "reply" && getEnv().MAILBOX_COMPOSE_ENABLED,
         unreadThreadCount: access ? (unread.get(id) ?? 0) : null,
       }),
     ),
@@ -97,6 +102,8 @@ export interface MailboxThreadSummary {
   subject: string;
   /** The full sender address as Resend shows it, never only a name. */
   from: string;
+  /** The recipients of its newest email. */
+  to: string[];
   receivedAt: string;
   emailCount: number;
   /**
@@ -234,6 +241,8 @@ interface ProviderThread {
   id: string;
   subject: string | null;
   from: string | null;
+  /** Absent in a page cached before it was kept. */
+  to?: string[];
   received_at: string;
   email_count: number;
 }
@@ -245,18 +254,21 @@ interface ProviderThreadPage {
 
 /**
  * One page of a Mailbox's threads, newest first, with Core's sender checks.
+ * `sent` holds those with no received mail, which `inbox` leaves out.
  * The inbox id comes from the Mailbox row, never the request.
  */
 export async function listMailboxThreads(
   mailbox: { id: string; resendInboxId: string },
   userId: string,
   cursor: string | undefined,
+  folder: "inbox" | "sent" = "inbox",
 ): Promise<MailboxThreadPage> {
   const load = async (): Promise<ProviderThreadPage> => {
     const page = await listInboxThreads(
       {
         inboxId: mailbox.resendInboxId,
         limit: THREAD_PAGE,
+        ...(folder === "sent" ? { folders: ["sent" as const] } : {}),
         ...(cursor ? { after: cursor } : {}),
       },
       POLL,
@@ -265,6 +277,7 @@ export async function listMailboxThreads(
       id: thread.id,
       subject: thread.subject,
       from: thread.from,
+      to: thread.to,
       received_at: thread.received_at,
       email_count: thread.email_count,
     }));
@@ -276,7 +289,10 @@ export async function listMailboxThreads(
   const page = cursor
     ? await coldRead(mailbox.id, load)
     : await cachedRead({
-        key: threadListCacheKey(mailbox.id),
+        key:
+          folder === "sent"
+            ? sentListCacheKey(mailbox.id)
+            : threadListCacheKey(mailbox.id),
         freshMs: MAILBOX_THREAD_LIST_FRESH_MS,
         mailboxId: mailbox.id,
         load,
@@ -292,6 +308,7 @@ export async function listMailboxThreads(
       id: thread.id,
       subject: thread.subject ?? "",
       from: thread.from ?? "",
+      to: thread.to ?? [],
       receivedAt: thread.received_at,
       emailCount: thread.email_count,
       caution: caution.has(thread.id),

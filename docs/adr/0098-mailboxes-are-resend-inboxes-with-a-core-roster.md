@@ -4,7 +4,7 @@
 - Date: 2026-12-21
 - Spec: [Mailboxes](../features/mailboxes/spec.md)
 
-A Mailbox is a shared team address on `cmo.xyz`. Each one is its own Resend Inbox in the same Resend team as Cuso's. Resend keeps the mail, as for Cuso ([ADR 0094](0094-cuso-email-threads-live-in-resend-inboxes.md)). Core keeps four slim tables: the address-to-inbox mapping, a per-Mailbox roster, one row per email with its sender check and, for replies, who sent it, and how far each person has read each thread. The one inbound webhook routes by Resend inbox id. Who may read is decided by the roster, or by a manager sharing the Mailbox with everyone in the Organization.
+A Mailbox is a shared team address on `cmo.xyz`. Each one is its own Resend Inbox in the same Resend team as Cuso's. Resend keeps the mail, as for Cuso ([ADR 0094](0094-cuso-email-threads-live-in-resend-inboxes.md)). Core keeps four slim tables: the address-to-inbox mapping, a per-Mailbox roster, one row per email with its sender check and, for sent ones, who sent it, and how far each person has read each thread. The one inbound webhook routes by Resend inbox id. Who may read is decided by the roster, or by a manager sharing the Mailbox with everyone in the Organization.
 
 ## Decisions
 
@@ -15,6 +15,7 @@ A Mailbox is a shared team address on `cmo.xyz`. Each one is its own Resend Inbo
 5. **Mailbox traffic has a ceiling.** Core counts every Resend call made for Mailboxes, pages and retries included, against a Redis window of 3 requests a second. It caps Mailboxes; it reserves nothing for Cuso or other mail, which a team-wide limiter would.
 6. **A closed Mailbox's address is never reused; a disconnected one is.** Closing and disconnecting are separate platform-admin actions: close deletes the Resend inbox, Core's email and read rows and the cached threads (cached reply targets expire within 10 minutes), and only an admin's own request does so, never a cron. A closed Mailbox keeps its row, without roster or inbox, so its address stays taken and mail meant for the old team never reaches a new one. A platform admin's disconnect, which undoes a registration and leaves the Resend inbox alone, frees both address and inbox so they can be connected again, to any Workspace, with the earlier mail authorized by a recorded reason. The owner decided that disconnect stays this way.
 7. **No agent access.** No Soko Bot tool, CLI command or MCP tool reads or sends from a Mailbox in v1, and no bot turn, a personal bot's owner turns included, gets Mailbox content or context. A later bot opt-in is read-only, a shared bot never sends from a Mailbox, and a turn without a role is a guest turn.
+8. **People may write to anyone, within caps.** The owner decided on 2026-12-23 that whoever may reply may also start a thread with any one address, without a consent step, through the same Resend account. Caps and `MAILBOX_COMPOSE_ENABLED` limit the risk to the shared account, whose provider does not allow cold email. A new email is created as a Resend draft and then sent, so a repeat cannot go out twice.
 
 ## Considered options
 

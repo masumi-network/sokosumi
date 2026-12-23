@@ -235,6 +235,7 @@ export const ROUTE_MESSAGE_PATHS = {
   fundraising: ["App.Fundraising"],
   history: ["App.TransactionHistory"],
   mailboxes: [
+    "App.Mailboxes.Compose",
     "App.Mailboxes.Reply",
     "App.Mailboxes.Formatted",
     "App.Mailboxes.access",

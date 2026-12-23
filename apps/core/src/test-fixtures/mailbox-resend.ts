@@ -16,6 +16,11 @@ export interface FakeMailboxResend {
   deleteInbox?: Fake;
   /** Gets the reply with its `idempotencyKey` and `signal`. */
   reply?: Fake;
+  createDraft?: Fake;
+  /** Gets the draft's ids with its `idempotencyKey` and `signal`. */
+  sendDraft?: Fake;
+  getDraft?: Fake;
+  deleteDraft?: Fake;
   /** Answers a `ReceivedEmail`. */
   getReceivedEmail?: Fake;
 }
@@ -53,6 +58,13 @@ export function fakeResendSdk(fake: FakeMailboxResend) {
           sdk(fake.createInbox)(input, signal),
         remove: (id: string, { signal }: { signal: AbortSignal }) =>
           sdk(fake.deleteInbox)(id, signal),
+        drafts: {
+          create: (draft: unknown) => sdk(fake.createDraft)(draft),
+          send: (draft: object, options: object) =>
+            sdk(fake.sendDraft)({ ...draft, ...options }),
+          get: sdk(fake.getDraft),
+          remove: sdk(fake.deleteDraft),
+        },
         threads: {
           list: sdk(fake.listInboxThreads),
           emails: {

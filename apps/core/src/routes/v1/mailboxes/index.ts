@@ -1,4 +1,5 @@
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
+import mountEmailPost from "./[id]/emails/post.js";
 import mountMemberDelete from "./[id]/members/[userId]/delete.js";
 import mountMemberPut from "./[id]/members/[userId]/put.js";
 import mountMembersGet from "./[id]/members/get.js";
@@ -23,6 +24,7 @@ mountEmailHtmlGet(app);
 mountAttachmentGet(app);
 mountReplyTargetGet(app);
 mountReplyPost(app);
+mountEmailPost(app);
 mountReadPost(app);
 mountPatch(app);
 mountMembersGet(app);

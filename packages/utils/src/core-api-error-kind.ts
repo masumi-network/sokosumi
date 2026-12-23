@@ -67,7 +67,9 @@ export const CORE_API_ERROR_KINDS = {
   MAINNET_ONLY_FEATURE: "mainnet_only_feature",
   /** The draft was sent, or may have been, with another text or recipient. */
   MAILBOX_DRAFT_CHANGED: "mailbox_draft_changed",
-  /** An earlier reply of the person in the thread may be out; `unresolvedReplyId` names it. */
+  /** Not one plain email address, or Resend refuses to send to it. */
+  MAILBOX_RECIPIENT_INVALID: "mailbox_recipient_invalid",
+  /** An earlier reply of the person in the thread, or new email, may be out; `unresolvedReplyId` names it. */
   MAILBOX_REPLY_UNRESOLVED: "mailbox_reply_unresolved",
   /** A reply would reach others than the sender saw; `recipients` lists them. */
   MAILBOX_RECIPIENTS_CHANGED: "mailbox_recipients_changed",

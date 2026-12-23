@@ -57,7 +57,8 @@ const sha256 = (value: string) =>
  * which never has a colon:
  *
  * - `draft:pending:<hash>`: may be out, or not. Only the id Resend answers a
- *   send with settles it: another email can have the same text and time.
+ *   send with settles it: another email can have the same text and time. A new
+ *   email adds `:<Resend draft id>`, the only draft a repeat ever sends.
  * - `draft:sent:<hash>:<email id>`: out; that email has its own row too.
  * - `draft:abandoned:<hash>`: its writer sent another reply past it, not knowing.
  */
@@ -72,22 +73,19 @@ export function replyDraftRowId(draft: ReplyDraft): string {
   );
 }
 
+/**
+ * The `resendThreadId` of a new email's rows: Resend names no thread when it
+ * takes one. No Resend id has a colon, so no thread read ever finds it.
+ */
+export const NEW_EMAIL_THREAD = "draft:new";
+
 /** What a draft says and to whom. The row holds no mail content, only salted hashes. */
-export function replyDraftHash(
-  rowId: string,
-  input: {
-    threadId: string;
-    emailId: string;
-    recipient: string;
-    text: string;
-  },
-): string {
-  const { threadId, emailId, recipient, text } = input;
-  return sha256(JSON.stringify([rowId, threadId, emailId, recipient, text]));
+export function replyDraftHash(rowId: string, content: string[]): string {
+  return sha256(JSON.stringify([rowId, ...content]));
 }
 
-export function pendingReply(hash: string): string {
-  return `${PENDING_REPLY_PREFIX}${hash}`;
+export function pendingReply(hash: string, resendDraftId?: string): string {
+  return `${PENDING_REPLY_PREFIX}${hash}${resendDraftId ? `:${resendDraftId}` : ""}`;
 }
 
 export function abandonedReply(pending: string): string {
@@ -96,7 +94,12 @@ export function abandonedReply(pending: string): string {
 
 export function parseReplyDraft(resendEmailId: string) {
   const [, state, hash, value] = resendEmailId.split(":");
-  return { hash, sentEmailId: state === "sent" ? value : null, state };
+  return {
+    hash,
+    state,
+    sentEmailId: state === "sent" ? value : null,
+    resendDraftId: state === "pending" ? value : undefined,
+  };
 }
 
 /** Settles a pending draft as out: its state, and the email's own row for "Sent by". */

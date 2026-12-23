@@ -31135,6 +31135,10 @@ export const MailboxSchema = {
             type: 'boolean',
             description: 'Every organization member with a verified email reads and replies, on the roster or not.'
         },
+        canCompose: {
+            type: 'boolean',
+            description: 'The caller may write a new email from it.'
+        },
         unreadThreadCount: {
             type: [
                 'integer',
@@ -31149,6 +31153,7 @@ export const MailboxSchema = {
         'displayName',
         'access',
         'sharedWithEveryone',
+        'canCompose',
         'unreadThreadCount'
     ]
 } as const;
@@ -31187,6 +31192,13 @@ export const MailboxThreadSummarySchema = {
         from: {
             type: 'string'
         },
+        to: {
+            type: 'array',
+            items: {
+                type: 'string'
+            },
+            description: 'The recipients of the thread\'s newest email.'
+        },
         receivedAt: {
             type: 'string'
         },
@@ -31206,6 +31218,7 @@ export const MailboxThreadSummarySchema = {
         'id',
         'subject',
         'from',
+        'to',
         'receivedAt',
         'emailCount',
         'caution',
@@ -31554,6 +31567,49 @@ export const PostMailboxReplySchema = {
     required: [
         'inReplyToEmailId',
         'expectedRecipients',
+        'text',
+        'draftId'
+    ],
+    additionalProperties: false
+} as const;
+
+export const PostMailboxEmailSchema = {
+    type: 'object',
+    properties: {
+        to: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 320
+            },
+            description: 'One plain address, without a name.'
+        },
+        subject: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 2000,
+            pattern: '^[^\\p{Cc}\ \ ]+$/u'
+        },
+        text: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 50000
+        },
+        draftId: {
+            type: 'string',
+            format: 'uuid',
+            description: 'One per email: repeating the request sends it once.'
+        },
+        unresolvedReplyId: {
+            type: 'string',
+            format: 'uuid',
+            description: 'From a mailbox_reply_unresolved conflict: the person sends this email although an earlier one may be out.'
+        }
+    },
+    required: [
+        'to',
+        'subject',
         'text',
         'draftId'
     ],

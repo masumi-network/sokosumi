@@ -99,6 +99,15 @@ async function replyFixture() {
       members: { create: { userId: user.id, access: "reply" } },
     },
   });
+  const session = await prisma.session.create({
+    data: {
+      userId: user.id,
+      token: suffix,
+      expiresAt: new Date(Date.now() + 3_600_000),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    },
+  });
   onTestFinished(async () => {
     await prisma.mailbox.deleteMany({ where: { id: mailbox.id } });
     await prisma.workspace.deleteMany({ where: { id: workspace.id } });
@@ -111,6 +120,7 @@ async function replyFixture() {
     organizationId: organization.id,
     role: "user",
     authenticationMethod: "session",
+    sessionId: session.id,
   };
   const workspaceContext = {
     workspaceId: workspace.id,

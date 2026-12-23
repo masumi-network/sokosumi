@@ -18787,6 +18787,36 @@
         "truncated": "Este correo es demasiado largo para mostrarlo completo.",
         "failed": "No se pudo cargar el correo con formato. Inténtalo de nuevo."
       },
+      "newEmail": "Nuevo correo",
+      "folders": "Carpetas",
+      "inbox": "Recibidos",
+      "sent": "Enviados",
+      "sentEmpty": "Ningún correo enviado espera respuesta.",
+      "toRecipient": "Para {recipient}",
+      "Compose": {
+        "from": "De",
+        "to": "Para",
+        "subject": "Asunto",
+        "message": "Mensaje",
+        "send": "Enviar",
+        "sendAgain": "Reintentar",
+        "sendAnyway": "Enviar de todos modos",
+        "discard": "Descartar",
+        "sent": "Correo enviado. Puede tardar un minuto en aparecer en Enviados.",
+        "recipientInvalid": "Esta dirección no puede recibir correo. Revisa “Para”. Admite una sola dirección, sin nombre.",
+        "draftChanged": "Puede que una versión anterior de este correo ya haya salido. Revisa Enviados. Para enviar otra cosa, descarta este correo y escribe uno nuevo.",
+        "unresolved": "Un correo nuevo tuyo anterior no se confirmó y puede que ya haya salido. Revisa Enviados y envía este solo si todavía quieres hacerlo.",
+        "busy": "Hay demasiados correos nuevos en este momento. Tu texto se conserva. Inténtalo más tarde.",
+        "gone": "Ya no puedes escribir correos nuevos desde este buzón. Tu texto se queda aquí para que puedas copiarlo.",
+        "invalid": "El asunto o el mensaje está vacío o es demasiado largo.",
+        "unconfirmed": "No se confirmó el envío. Inténtalo de nuevo sin cambiar nada: no se enviará dos veces.",
+        "Discard": {
+          "title": "¿Descartar este correo?",
+          "description": "Perderás el texto.",
+          "keep": "Seguir escribiendo",
+          "confirm": "Descartar"
+        }
+      },
       "Reply": {
         "open": "Responder",
         "to": "Para",
