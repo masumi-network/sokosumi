@@ -77,8 +77,7 @@ jobs:
           SPLIT_LAYOUT_RUN: must-pass
         run: pnpm --filter @sokosumi/core exec tsx scripts/check-parity-run.mts
 
-  # Test Web prints missing sites from the Network switch's classification
-  # list by default; this job fails on them.
+  # Test Web fails on these too; this job puts them behind the required check.
   cache-inventory:
     needs: changes
     if: needs.changes.outputs.relevant == 'true'
@@ -86,13 +85,10 @@ jobs:
     steps:
       - *checkout
       - *setup
-      # Test Web's turbo task builds these first; vitest runs directly so a
-      # cached pass without the variable is never replayed.
+      # Test Web's turbo task builds these first; this job runs the one file.
       - name: Build Web dependencies
         run: pnpm exec turbo run build prisma:generate --filter=web^... --output-logs=errors-only
       - name: Check the cache-site classification
-        env:
-          NETWORK_CACHE_INVENTORY: "1"
         # Web's vitest config passes on no match; fail closed if the file moves.
         run: |
           test -f apps/web/src/lib/network/network-cache-inventory.test.ts

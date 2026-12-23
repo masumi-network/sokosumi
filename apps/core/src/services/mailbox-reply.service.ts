@@ -4,11 +4,15 @@ import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
 
 import {
-  downloadMailboxReceivedEmailRaw,
   getInboxThreadMessage,
   getMailboxReceivedEmail,
-  replyFromMailbox,
-} from "@/clients/email.client";
+  isMailboxResendFailure,
+  type MailboxReplyOutcome,
+  MailboxResendError,
+  type Patience,
+  readMailboxRawEmail,
+  reserveMailboxReply,
+} from "@/clients/mailbox-resend.client";
 import {
   conflict,
   notFound,
@@ -30,13 +34,11 @@ import {
   writeCachedValue,
 } from "@/lib/mailbox/cache";
 import { MAILBOX_STATE } from "@/lib/mailbox/config";
-import {
-  mailboxReplyCap,
-  waitForMailboxResendSlot,
-  withRawDownloadSlot,
-} from "@/lib/mailbox/limits";
+import { mailboxReplyCap } from "@/lib/mailbox/limits";
 import {
   abandonedReply,
+  answersByOthers,
+  answersKeyOf,
   parseReplyDraft,
   pendingReplies,
   pendingReply,
@@ -49,19 +51,18 @@ import {
 } from "@/lib/mailbox/reply-draft";
 import { type ReplyTarget, replyTarget } from "@/lib/mailbox/reply-target";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
-import type { AuthenticationContext } from "@/middleware/auth";
+import { type AuthenticationContext, isPersonSession } from "@/middleware/auth";
+import { isActiveUser } from "@/middleware/auth-active-user";
 import type { WorkspaceContext } from "@/middleware/workspace";
-import { coldRead, isNotFound } from "@/services/mailbox-read.service";
+import { coldReadOrNull } from "@/services/mailbox-read.service";
 
 function busy(message: string, retryAfterSeconds = 1) {
   return tooManyRequests(message, { retryAfterSeconds, reportToSentry: false });
 }
 
 /** A cold reply needs four calls and a second allows three, so it waits for the next one. */
-async function takeReplySlot() {
-  if (!(await waitForMailboxResendSlot(2)))
-    throw busy("Mailbox replies are busy; try again shortly");
-}
+export const REPLY: Patience = { waitSeconds: 2 };
+const REPLIES_BUSY = "Mailbox replies are busy; try again shortly";
 
 const NO_REPLY: ReplyTarget = { recipient: null, from: null };
 
@@ -93,42 +94,37 @@ export async function readMailboxReplyTarget(
   const key = replyTargetCacheKey(mailbox.id, threadId, emailId);
   const cached = await readCachedValue<ReplyTarget>(key).catch(() => null);
   if (cached) return cached.value;
-  try {
-    return await coldRead(mailbox.id, async () => {
-      await takeReplySlot();
+  return coldReadOrNull(
+    mailbox.id,
+    async () => {
       // First, so no email outside this inbox and thread is ever read.
-      const message = await getInboxThreadMessage({
-        inboxId: mailbox.resendInboxId,
-        threadId,
-        emailId,
-      });
-      if (message.direction !== "inbound") return NO_REPLY;
-      await takeReplySlot();
-      const email = await getMailboxReceivedEmail(emailId);
-      const rawUrl = email.rawDownloadUrl;
-      if (!rawUrl) return NO_REPLY;
-      await takeReplySlot();
-      const raw = await withRawDownloadSlot(() =>
-        downloadMailboxReceivedEmailRaw(rawUrl),
+      const message = await getInboxThreadMessage(
+        { inboxId: mailbox.resendInboxId, threadId, emailId },
+        REPLY,
       );
-      if (!raw) throw busy("Mailbox replies are busy; try again shortly");
-      const target = replyTarget({
-        raw,
-        provider: {
-          from: message.from,
-          replyTo: message.reply_to,
-          subject: email.subject,
-          headers: email.headers,
-        },
-        ownAddress: mailbox.address,
-      });
+      if (message.direction !== "inbound") return NO_REPLY;
+      const email = await getMailboxReceivedEmail(emailId, REPLY);
+      if (!email.rawDownloadUrl) return NO_REPLY;
+      const target = await readMailboxRawEmail(
+        email.rawDownloadUrl,
+        REPLY,
+        (raw) =>
+          replyTarget({
+            raw,
+            provider: {
+              from: message.from,
+              replyTo: message.reply_to,
+              subject: email.subject,
+              headers: email.headers,
+            },
+            ownAddress: mailbox.address,
+          }),
+      );
       await writeCachedValue(key, target).catch(() => {});
       return target;
-    });
-  } catch (error) {
-    if (isNotFound(error)) return null;
-    throw error;
-  }
+    },
+    REPLIES_BUSY,
+  );
 }
 
 /**
@@ -137,72 +133,198 @@ export async function readMailboxReplyTarget(
  * request Resend already has may still complete, even once access has ended.
  */
 const SEND_BUDGET_MS = 15_000;
-const SEND_ATTEMPT_MS = 8_000;
-const SEND_PAUSE_MS = 1_000;
 /** Three lock waits, the send budget and the writes. */
 const LOCK_TIMEOUT = "5s";
 const SEND_TRANSACTION = { maxWait: 5_000, timeout: 45_000 };
 /** An hour less than Resend remembers a key: later, a repeat would be a second email. */
 const REPEAT_MS = 23 * 3_600_000;
 
-/** Resend took nothing: any other failure may hide a sent reply. */
-const REFUSED = new Set([400, 401, 403, 404, 422, 429]);
-
-function failureStatus(error: unknown): number | null {
-  return typeof error === "object" &&
-    error !== null &&
-    "statusCode" in error &&
-    typeof error.statusCode === "number"
-    ? error.statusCode
-    : null;
-}
-
-/** Sends until the outcome is clear or the budget is spent. `unclear`: the reply may be out. */
-async function sendUntilClear(
-  send: (signal: AbortSignal) => Promise<{ id: string }>,
-): Promise<{ id: string } | { refused: unknown } | { unclear: unknown }> {
-  const deadline = Date.now() + SEND_BUDGET_MS;
-  let unclear: unknown;
-  for (;;) {
-    try {
-      const left = Math.min(SEND_ATTEMPT_MS, deadline - Date.now());
-      return await send(AbortSignal.timeout(left));
-    } catch (error) {
-      // After an unclear attempt, a refusal says nothing about that one.
-      if (!unclear && REFUSED.has(failureStatus(error) ?? 0))
-        return { refused: error };
-      unclear = error;
-    }
-    await new Promise((resolve) => setTimeout(resolve, SEND_PAUSE_MS));
-    const slot = await waitForMailboxResendSlot(2).catch(() => false);
-    if (!slot || deadline - Date.now() < SEND_PAUSE_MS) return { unclear };
-  }
-}
-
-export interface MailboxReplyInput {
+export interface MailboxSendInput {
   caller: MailboxCaller;
-  mailbox: { id: string; resendInboxId: string };
+  mailbox: { id: string; address: string; resendInboxId: string };
   /** The request's own contexts: the caller is decided again before the send. */
   auth: AuthenticationContext;
   workspace: WorkspaceContext | null;
-  threadId: string;
-  emailId: string;
-  /** From `readMailboxReplyTarget`, and what the sender saw. */
-  recipient: string;
   text: string;
   draftId: string;
-  /** The unconfirmed reply the person chose to send past. */
+  /** The unconfirmed reply or new email the person chose to send past. */
   unresolvedReplyId?: string;
 }
 
+export interface MailboxReplyInput extends MailboxSendInput {
+  threadId: string;
+  emailId: string;
+  /** Everyone the person saw the reply would reach. */
+  expectedRecipients: string[];
+  /** The emails and unlisted replies the person was shown; unset by an older page. */
+  shownIds?: string[];
+  /** The answers the person was warned about and sends past. */
+  answersKey?: string;
+}
+
+function takesNoReply() {
+  return unprocessableEntity("This email cannot be replied to from here", {
+    kind: CORE_API_ERROR_KINDS.MAILBOX_EMAIL_TAKES_NO_REPLY,
+  });
+}
+
 /**
- * Sends one reply, once per draft. Redis must answer: the lock and the caps
- * fail closed. A draft whose outcome is unknown stops that person's next reply
+ * Decides again, uncached, that the caller replies from this Mailbox and inbox.
+ * The request's own session may come from a cookie minutes after it was
+ * revoked (ADR 0069), so its row must still be there.
+ */
+async function requireReplyAccess(
+  { auth, workspace, mailbox }: MailboxSendInput,
+  db: Pick<Prisma.TransactionClient, "$queryRaw" | "session">,
+): Promise<void> {
+  const session =
+    isPersonSession(auth) && auth.sessionId
+      ? await db.session.findFirst({
+          where: {
+            id: auth.sessionId,
+            userId: auth.userId,
+            impersonatedBy: null,
+            expiresAt: { gt: new Date() },
+          },
+          select: { user: { select: { banned: true, banExpires: true } } },
+        })
+      : null;
+  if (!isActiveUser(session?.user)) throw notFound("Not Found");
+  const now = await resolveMailboxCaller(auth, workspace, db);
+  const current = now && findReadableMailbox(now, mailbox.id);
+  if (
+    current?.access !== "reply" ||
+    current.resendInboxId !== mailbox.resendInboxId
+  )
+    throw notFound("Not Found");
+}
+
+/** The one recipient, if it is exactly who the person saw (spec T11). */
+async function requireSeenRecipient(input: MailboxReplyInput): Promise<string> {
+  const target = await readMailboxReplyTarget(
+    input.mailbox,
+    input.threadId,
+    input.emailId,
+  );
+  // The read can wait on Resend: whoever lost access meanwhile learns nothing.
+  await requireReplyAccess(input, prisma);
+  if (!target) throw notFound("Not Found");
+  const { recipient } = target;
+  if (!recipient) throw takesNoReply();
+  if (
+    input.expectedRecipients.length !== 1 ||
+    input.expectedRecipients[0] !== recipient
+  )
+    throw conflict("The reply would reach someone else than shown", {
+      kind: CORE_API_ERROR_KINDS.MAILBOX_RECIPIENTS_CHANGED,
+      extensions: { recipients: [recipient] },
+    });
+  return recipient;
+}
+
+/** Stops a second answer to the thread, unless the person was shown the first (spec, Replies). */
+async function requireNoUnseenAnswer(
+  tx: Prisma.TransactionClient,
+  input: MailboxReplyInput,
+): Promise<void> {
+  const { mailbox, caller, threadId, emailId, shownIds } = input;
+  if (!shownIds) return;
+  const answers = await answersByOthers(
+    tx,
+    { mailboxId: mailbox.id, resendThreadId: threadId },
+    { emailId, userId: caller.userId },
+  );
+  const shown = new Set(shownIds);
+  const unseen = answers.filter(
+    ({ id, resendEmailId }) => !shown.has(id) && !shown.has(resendEmailId),
+  );
+  if (unseen.length === 0) return;
+  const answersKey = answersKeyOf(unseen);
+  if (answersKey !== input.answersKey)
+    throw conflict("Someone else answered this thread", {
+      kind: CORE_API_ERROR_KINDS.MAILBOX_THREAD_ANSWERED,
+      extensions: { answersKey },
+    });
+}
+
+/** Sends one reply, and only to who the person saw. */
+export async function sendMailboxReply(
+  input: MailboxReplyInput,
+): Promise<{ emailId: string }> {
+  const { threadId, emailId, text, mailbox } = input;
+  const recipient = await requireSeenRecipient(input);
+  return sendOnce(input, {
+    operation: "mailbox_reply",
+    noun: "reply",
+    threadId,
+    content: [threadId, emailId, recipient, text],
+    repeatMs: REPEAT_MS,
+    cap: async (draft) => {
+      const name = await mailboxReplyCap(draft);
+      return name && { name, retryAfterSeconds: 3_600 };
+    },
+    prepare: async (idempotencyKey) => {
+      const send = await reserveMailboxReply(REPLY);
+      return {
+        send: (budgetMs) =>
+          send(
+            {
+              inboxId: mailbox.resendInboxId,
+              threadId,
+              emailId,
+              text,
+              idempotencyKey,
+            },
+            budgetMs,
+          ),
+      };
+    },
+    recheck: async (tx) => {
+      if (await isGuarded(tx, mailbox.id, emailId)) throw takesNoReply();
+      await requireNoUnseenAnswer(tx, input);
+    },
+  });
+}
+
+/** What a reply and a new email do differently. */
+export interface MailboxSend {
+  operation: string;
+  noun: string;
+  /** The `resendThreadId` of its rows; an unknown one stops the next one there. */
+  threadId: string;
+  /** What the draft says and to whom: a repeat must say the same. */
+  content: string[];
+  /** How long a repeat is safe; unset, always. */
+  repeatMs?: number;
+  cap: (
+    draft: ReplyDraft,
+  ) => Promise<{ name: string; retryAfterSeconds: number } | null>;
+  /**
+   * Everything that waits for the Resend window, before the row and the locks.
+   * `resendDraftId` is the one an earlier attempt of the same draft kept.
+   */
+  prepare: (
+    idempotencyKey: string,
+    resendDraftId?: string,
+  ) => Promise<{
+    resendDraftId?: string;
+    send: (budgetMs: number) => Promise<MailboxReplyOutcome>;
+    /** Nothing went out and nothing will: cleans up. */
+    discard?: () => Promise<void>;
+  }>;
+  /** A last look under the locks; throws to send nothing. */
+  recheck?: (tx: Prisma.TransactionClient) => Promise<void>;
+}
+
+/**
+ * Sends one email, once per draft. Redis must answer: the lock and the caps
+ * fail closed. A draft whose outcome is unknown stops that person's next one
  * in the thread until a repeat settles it or another one they chose to send
  * past it is out.
  */
-export async function sendMailboxReply(
-  input: MailboxReplyInput,
+export async function sendOnce(
+  input: MailboxSendInput,
+  email: MailboxSend,
 ): Promise<{ emailId: string }> {
   const draft: ReplyDraft = {
     mailboxId: input.mailbox.id,
@@ -210,25 +332,30 @@ export async function sendMailboxReply(
     draftId: input.draftId,
   };
   try {
-    const run = await withReplyLock(draft, () => sendLocked(input, draft));
-    if (!run) throw busy("Another reply of yours is still being sent");
+    const run = await withReplyLock(draft, () =>
+      sendLocked(input, email, draft),
+    );
+    if (!run) throw busy("Another email of yours is still being sent");
     return run.result;
   } catch (error) {
     if (error instanceof HTTPException) throw error;
-    const status = failureStatus(error);
+    if (isMailboxResendFailure(error, "busy")) throw busy(REPLIES_BUSY);
+    const status =
+      error instanceof MailboxResendError ? error.statusCode : null;
     // Ids and the error class only (spec T16).
     recordCoreWarning(
-      { operation: "mailbox_reply", mailboxId: draft.mailboxId },
+      { operation: email.operation, mailboxId: draft.mailboxId },
       {
-        message: "A Mailbox reply was not confirmed",
+        message: `A Mailbox ${email.noun} was not confirmed`,
         why: "Resend, Redis or Postgres failed or timed out",
         fix: "None needed: repeating the same draft is safe. For status 401 or 403, check the Resend key's permissions.",
       },
       { failure: messageSafeErrorFields(error), status },
     );
-    if (status === 429) throw busy("Resend is busy; try again shortly");
-    if (status === 404) throw notFound("Not Found");
-    throw serviceUnavailable("The reply was not confirmed; try again", {
+    if (isMailboxResendFailure(error, "throttled"))
+      throw busy("Resend is busy; try again shortly");
+    if (isMailboxResendFailure(error, "gone")) throw notFound("Not Found");
+    throw serviceUnavailable(`The ${email.noun} was not confirmed; try again`, {
       retryAfterSeconds: 5,
       reportToSentry: false,
     });
@@ -236,7 +363,7 @@ export async function sendMailboxReply(
 }
 
 function unresolved(replyId: string) {
-  return conflict("An earlier reply may already be out", {
+  return conflict("An earlier email may already be out", {
     kind: CORE_API_ERROR_KINDS.MAILBOX_REPLY_UNRESOLVED,
     extensions: { unresolvedReplyId: replyId },
   });
@@ -247,12 +374,15 @@ function isForeignKeyFailure(error: unknown): boolean {
 }
 
 async function sendLocked(
-  input: MailboxReplyInput,
+  input: MailboxSendInput,
+  email: MailboxSend,
   draft: ReplyDraft,
 ): Promise<{ emailId: string }> {
-  const { mailbox, caller, threadId, emailId, text } = input;
+  const { mailbox, caller } = input;
+  const { operation, noun, threadId } = email;
   const id = replyDraftRowId(draft);
-  const hash = replyDraftHash(id, input);
+  const hash = replyDraftHash(id, email.content);
+  let resendDraftId: string | undefined;
   const bound = await prisma.mailboxEmail.findUnique({
     where: { id },
     select: { resendEmailId: true, receivedAt: true },
@@ -264,8 +394,12 @@ async function sendLocked(
         kind: CORE_API_ERROR_KINDS.MAILBOX_DRAFT_CHANGED,
       });
     if (known.sentEmailId) return { emailId: known.sentEmailId };
-    if (Date.now() - bound.receivedAt.getTime() > REPEAT_MS)
+    if (
+      email.repeatMs &&
+      Date.now() - bound.receivedAt.getTime() > email.repeatMs
+    )
       throw unresolved(id);
+    resendDraftId = known.resendDraftId;
   }
   const others = (
     await pendingReplies(prisma, {
@@ -287,26 +421,29 @@ async function sendLocked(
   );
   const sentPast = chosen < 0 ? [] : others.slice(chosen);
 
-  const cap = await mailboxReplyCap(draft);
-  if (cap) {
+  const requireCap = async () => {
+    const cap = await email.cap(draft);
+    if (!cap) return;
     recordCoreWarning(
-      { operation: "mailbox_reply", mailboxId: mailbox.id },
+      { operation, mailboxId: mailbox.id },
       {
-        message: "A Mailbox reply was over its cap",
-        why: "The hourly reply cap is full",
-        fix: "None needed: the cap frees up within the hour.",
+        message: `A Mailbox ${noun} was over its cap`,
+        why: "The cap is full",
+        fix: "None needed: the cap frees up by itself.",
       },
-      { limit: cap },
+      { limit: cap.name },
     );
-    throw busy("Too many replies this hour; try again later", 3_600);
-  }
-  await takeReplySlot();
+    throw busy("Too many emails; try again later", cap.retryAfterSeconds);
+  };
+  await requireCap();
+  // Before the row and the locks: neither waits for the window.
+  const prepared = await email.prepare(replyDraftKey(draft), resendDraftId);
 
   const row = {
     id,
     mailboxId: mailbox.id,
     resendThreadId: threadId,
-    resendEmailId: pendingReply(hash),
+    resendEmailId: pendingReply(hash, prepared.resendDraftId),
     sentByUserId: caller.userId,
   };
   if (!bound)
@@ -322,6 +459,7 @@ async function sendLocked(
         select: { id: true },
       });
     } catch (error) {
+      await prepared.discard?.().catch(() => {});
       // The person's account is gone.
       if (isForeignKeyFailure(error)) throw notFound("Not Found");
       throw error;
@@ -351,26 +489,13 @@ async function sendLocked(
         WHERE "userId" = ${caller.userId} AND "organizationId" = ${caller.organizationId}
         FOR SHARE`;
       await tx.$executeRaw`SELECT "id" FROM ${sharedTable("mailbox")} WHERE "id" = ${mailbox.id}::uuid FOR SHARE`;
-      const now = await resolveMailboxCaller(input.auth, input.workspace, tx);
-      const current = now && findReadableMailbox(now, mailbox.id);
-      if (
-        current?.access !== "reply" ||
-        current.resendInboxId !== mailbox.resendInboxId
-      )
-        throw notFound("Not Found");
-      if (await isGuarded(tx, mailbox.id, emailId))
-        throw unprocessableEntity("This email cannot be replied to from here");
+      await requireReplyAccess(input, tx);
+      // The locks may have waited into the next hour, or Redis gone away.
+      await requireCap();
+      // Last, so nothing it looks for can begin while the cap is read.
+      await email.recheck?.(tx);
       mayBeOut = true;
-      const outcome = await sendUntilClear((signal) =>
-        replyFromMailbox({
-          inboxId: mailbox.resendInboxId,
-          threadId,
-          emailId,
-          text,
-          idempotencyKey: replyDraftKey(draft),
-          signal,
-        }),
-      );
+      const outcome = await prepared.send(SEND_BUDGET_MS);
       if ("refused" in outcome) {
         mayBeOut = false;
         throw outcome.refused;
@@ -392,18 +517,20 @@ async function sendLocked(
       });
     } else {
       // An earlier attempt may be out: only this one's own row may go.
-      if (!bound && !mayBeOut)
+      if (!bound && !mayBeOut) {
         await prisma.mailboxEmail
           .deleteMany({ where: { id, resendEmailId: row.resendEmailId } })
           .catch(() => {});
+        await prepared.discard?.().catch(() => {});
+      }
       throw error;
     }
   }
-  if (!sentId) throw new Error("A sent reply has an id");
+  if (!sentId) throw new Error("A sent email has an id");
 
   await invalidateMailboxThreadCaches(mailbox.id, threadId).catch(() => {});
   createCoreLogger({
-    operation: "mailbox_reply",
+    operation,
     mailboxId: mailbox.id,
     workspaceId: caller.workspaceId,
     actorUserId: caller.userId,

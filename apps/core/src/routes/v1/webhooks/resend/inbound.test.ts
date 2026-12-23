@@ -22,6 +22,9 @@ const m = vi.hoisted(() => ({
   redisDown: false,
   handle: vi.fn(),
   dispatch: vi.fn(),
+  sent: vi.fn(),
+  inboxDeleted: vi.fn(),
+  delivery: vi.fn(),
 }));
 
 vi.mock("@/config/env", async (importOriginal) => {
@@ -51,6 +54,11 @@ vi.mock("@/services/cuso-email-inbound.service", () => ({
 }));
 vi.mock("@/services/mailbox-inbound.service", () => ({
   dispatchMailboxInboundEmail: m.dispatch,
+  recordMailboxSentEmail: m.sent,
+  reportDeletedMailboxInbox: m.inboxDeleted,
+}));
+vi.mock("@/services/mailbox-delivery.service", () => ({
+  recordMailboxDeliveryProblem: m.delivery,
 }));
 
 const MAILBOX_INBOX_ID = "7c1e2f3a-4b5c-4d6e-8f90-a1b2c3d4e5f6";
@@ -101,6 +109,9 @@ beforeEach(() => {
   m.redisDown = false;
   m.handle.mockReset().mockResolvedValue("done");
   m.dispatch.mockReset().mockResolvedValue("not_mailbox");
+  m.sent.mockReset().mockResolvedValue("recorded");
+  m.inboxDeleted.mockReset().mockResolvedValue("reported");
+  m.delivery.mockReset().mockResolvedValue("not_mailbox");
 });
 
 describe("POST /v1/webhooks/resend/inbound", () => {
@@ -449,10 +460,7 @@ describe("POST /v1/webhooks/resend/inbound", () => {
   });
 
   it("answers 200 and logs an error for an event that does not parse", async () => {
-    expectCoreLog(
-      "error",
-      "Ignored an inbound Cuso email event that does not parse",
-    );
+    expectCoreLog("error", "Ignored an inbox email event that does not parse");
 
     const response = await app().request(
       URL,
@@ -473,7 +481,7 @@ describe("POST /v1/webhooks/resend/inbound", () => {
     async (_, data) => {
       expectCoreLog(
         "error",
-        "Ignored an inbound Cuso email event that does not parse",
+        "Ignored an inbox email event that does not parse",
       );
 
       const response = await app().request(
@@ -487,4 +495,168 @@ describe("POST /v1/webhooks/resend/inbound", () => {
       expect(m.deliveries.size).toBe(0);
     },
   );
+});
+
+describe("an email sent from an inbox", () => {
+  const sentAt = "2026-12-23T10:00:00.000Z";
+  const sent = (data: object = {}) => ({
+    ...inboxEmailReceivedEvent(
+      {
+        inbox_id: MAILBOX_INBOX_ID,
+        email: { id: RECEIVED_EMAIL_ID, direction: "outbound" },
+        ...data,
+      },
+      sentAt,
+    ),
+    type: "inbox.email.sent",
+  });
+  const deliver = (body: object) => app().request(URL, signedRequest(body));
+
+  it("records it for the Mailbox, as sent and not as received", async () => {
+    expect((await deliver(sent())).status).toBe(200);
+    expect(m.sent).toHaveBeenCalledExactlyOnceWith({
+      inboxId: MAILBOX_INBOX_ID,
+      threadId: RESEND_THREAD_ID,
+      emailId: RECEIVED_EMAIL_ID,
+      createdAt: new Date(sentAt),
+    });
+    expect(m.dispatch).not.toHaveBeenCalled();
+    expect(m.handle).not.toHaveBeenCalled();
+  });
+
+  it("ignores Cuso's own emails, also while his email is off", async () => {
+    expect((await deliver(sent({ inbox_id: CUSO_INBOX_ID }))).status).toBe(200);
+    m.env.CUSO_EMAIL_FROM = undefined;
+    expect((await deliver(sent({ inbox_id: CUSO_INBOX_ID }))).status).toBe(200);
+    expect(m.sent).not.toHaveBeenCalled();
+    expect(m.handle).not.toHaveBeenCalled();
+    expect(m.deliveries.size).toBe(0);
+  });
+
+  it("answers 503 while it cannot be saved, so Resend asks again", async () => {
+    expectCoreLog("warn", "Could not record a Mailbox email yet");
+    m.sent.mockRejectedValue(new Error("lock timeout"));
+    expect((await deliver(sent())).status).toBe(503);
+  });
+
+  it("answers 200 for one that does not parse", async () => {
+    expectCoreLog("error", "Ignored an inbox email event that does not parse");
+    expect((await deliver(sent({ email_id: "" }))).status).toBe(200);
+    expect(m.sent).not.toHaveBeenCalled();
+  });
+});
+
+describe("an inbox deleted in Resend", () => {
+  // As documented at resend.com/docs/webhooks/inboxes/deleted.
+  const deleted = (inboxId: unknown = MAILBOX_INBOX_ID) => ({
+    type: "inbox.deleted",
+    created_at: "2026-12-23T10:00:00.000Z",
+    data: { source: "dashboard", inbox_id: inboxId },
+  });
+  const deliver = (body: object) => app().request(URL, signedRequest(body));
+
+  it("is reported for its Mailbox and handled as no email", async () => {
+    expect((await deliver(deleted())).status).toBe(200);
+    expect(m.inboxDeleted).toHaveBeenCalledExactlyOnceWith(MAILBOX_INBOX_ID);
+    expect(m.dispatch).not.toHaveBeenCalled();
+    expect(m.sent).not.toHaveBeenCalled();
+    expect(m.handle).not.toHaveBeenCalled();
+  });
+
+  it("is ignored for Cuso's inbox", async () => {
+    expect((await deliver(deleted(CUSO_INBOX_ID))).status).toBe(200);
+    expect(m.inboxDeleted).not.toHaveBeenCalled();
+    expect(m.handle).not.toHaveBeenCalled();
+  });
+
+  it("is asked for again when the database does not answer", async () => {
+    expectCoreLog("warn", "Could not look up a deleted inbox yet");
+    m.inboxDeleted.mockRejectedValue(new Error("connection refused"));
+    expect((await deliver(deleted())).status).toBe(503);
+  });
+
+  it("answers 200 for an event that does not parse", async () => {
+    expectCoreLog(
+      "error",
+      "Ignored an inbox.deleted event that does not parse",
+    );
+    expect((await deliver(deleted(""))).status).toBe(200);
+    expect(m.inboxDeleted).not.toHaveBeenCalled();
+  });
+});
+
+describe("an email that failed", () => {
+  const failedAt = "2026-12-23T10:00:00.000Z";
+  const event = (type: string, data: object = {}) => ({
+    type,
+    created_at: failedAt,
+    data: {
+      created_at: failedAt,
+      email_id: "sent-1",
+      from: "Sales <sales@cmo.test>",
+      to: ["ann@customer.test"],
+      subject: "Hello",
+      ...data,
+    },
+  });
+  const bounce = (type: string, subType = "General") => ({
+    bounce: { type, subType, message: "canary" },
+  });
+  const deliver = (body: object) => app().request(URL, signedRequest(body));
+
+  it.each([
+    ["complained", event("email.complained")],
+    ["failed", event("email.failed", { failed: { reason: "x" } })],
+    ["suppressed", event("email.suppressed")],
+    ["bounced", event("email.bounced", bounce("Permanent"))],
+    ["failed", event("email.bounced", bounce("Undetermined"))],
+    ["failed", event("email.bounced", bounce("Unheard of"))],
+    ["failed", event("email.bounced")],
+    ["suppressed", event("email.bounced", bounce("Permanent", "Suppressed"))],
+    ["failed", event("email.bounced", bounce("Transient", "MailboxFull"))],
+    ["failed", event("email.bounced", bounce("Temporary"))],
+  ])("is noted as %s", async (problem, body) => {
+    expect((await deliver(body)).status).toBe(200);
+    expect(m.delivery).toHaveBeenCalledExactlyOnceWith({
+      emailId: "sent-1",
+      from: "Sales <sales@cmo.test>",
+      to: "ann@customer.test",
+      problem,
+      createdAt: new Date(failedAt),
+    });
+    expect(m.handle).not.toHaveBeenCalled();
+    expect(m.dispatch).not.toHaveBeenCalled();
+  });
+
+  it("is asked for again while Core may not know the email yet", async () => {
+    m.delivery.mockResolvedValue("early");
+    expect((await deliver(event("email.bounced"))).status).toBe(503);
+  });
+
+  it("is asked for again when the database does not answer", async () => {
+    expectCoreLog("warn", "Could not record a Mailbox delivery problem yet");
+    m.delivery.mockRejectedValue(new Error("connection refused"));
+    expect((await deliver(event("email.bounced"))).status).toBe(503);
+  });
+
+  it("answers 200 for an event that does not parse", async () => {
+    expectCoreLog(
+      "error",
+      "Ignored an email delivery event that does not parse",
+    );
+    const response = await deliver(event("email.bounced", { from: null }));
+    expect(response.status).toBe(200);
+    expect(m.delivery).not.toHaveBeenCalled();
+  });
+
+  it("is not believed without a valid signature", async () => {
+    const response = await app().request(
+      URL,
+      signedRequest(event("email.complained"), {
+        secret: "whsec_d3Jvbmctc2VjcmV0",
+      }),
+    );
+    expect(response.status).toBe(401);
+    expect(m.delivery).not.toHaveBeenCalled();
+  });
 });

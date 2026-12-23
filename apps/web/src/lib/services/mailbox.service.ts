@@ -4,9 +4,11 @@ import type {
   MailboxEmailHtml,
   MailboxList,
   MailboxMember,
+  MailboxReplySent,
   MailboxReplyTarget,
   MailboxThread,
   MailboxThreadPage,
+  PostMailboxEmail,
   PostMailboxReply,
 } from "@sokosumi/core-client";
 import { cache } from "react";
@@ -15,7 +17,7 @@ import { CoreApiRequestError, coreClient } from "@/lib/clients/core.client";
 /** What the navigation shows of a Mailbox. */
 export type NavMailbox = Pick<
   MailboxList["mailboxes"][number],
-  "id" | "displayName"
+  "id" | "displayName" | "address"
 > & { unreadThreadCount: number };
 
 /** What the reader has under Mailboxes; neither means no navigation entry. */
@@ -74,9 +76,10 @@ export const mailboxService = {
       // Managers also get the Mailboxes they cannot open, with access null.
       openable: mailboxes
         .filter(({ access }) => access !== null)
-        .map(({ id, displayName, unreadThreadCount }) => ({
+        .map(({ id, displayName, address, unreadThreadCount }) => ({
           id,
           displayName,
+          address,
           // A Core deployed before this page sends no count.
           unreadThreadCount: unreadThreadCount ?? 0,
         })),
@@ -89,8 +92,12 @@ export const mailboxService = {
     return unlessGone(coreClient.getMailboxes());
   },
 
-  threads(id: string, cursor?: string): Promise<MailboxThreadPage | null> {
-    return unlessGone(coreClient.getMailboxThreads(id, cursor));
+  threads(
+    id: string,
+    cursor?: string,
+    folder?: "inbox" | "sent",
+  ): Promise<MailboxThreadPage | null> {
+    return unlessGone(coreClient.getMailboxThreads(id, cursor, folder));
   },
 
   thread(
@@ -122,8 +129,12 @@ export const mailboxService = {
     id: string,
     threadId: string,
     reply: PostMailboxReply,
-  ): Promise<void> {
-    await coreClient.postMailboxReply(id, threadId, reply);
+  ): Promise<MailboxReplySent> {
+    return (await coreClient.postMailboxReply(id, threadId, reply)).data;
+  },
+
+  async sendNew(id: string, email: PostMailboxEmail): Promise<void> {
+    await coreClient.postMailboxEmail(id, email);
   },
 
   /** `through` is the `unreadThrough` of the thread as it was shown. */

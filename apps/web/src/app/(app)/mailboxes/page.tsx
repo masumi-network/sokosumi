@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/holder-surface";
 import { mailboxService } from "@/lib/services/mailbox.service";
 import { cn } from "@/lib/utils";
+import { mailboxNames } from "@/lib/utils/mailbox-names";
 
 // Wait for the gate and the roster before rendering (ADR 0098).
 export const instant = false;
@@ -38,20 +39,26 @@ export default async function MailboxesPage() {
       <h1 className="text-2xl font-light tracking-tight">{t("title")}</h1>
       <ul className={cn(HOLDER_CLASS, "flex flex-col gap-2")}>
         {list.mailboxes.map((mailbox) => {
+          const { name, detail } = mailboxNames(mailbox);
           const body = (
             <>
               <span className="flex min-w-0 items-center gap-2">
-                <span className="min-w-0 truncate font-medium">
-                  {mailbox.displayName}
+                <span className="min-w-0 truncate font-medium" title={name}>
+                  {name}
                 </span>
                 <MailboxPageUnreadCount
                   mailboxId={mailbox.id}
                   count={mailbox.unreadThreadCount ?? 0}
                 />
               </span>
-              <span className="text-muted-foreground min-w-0 truncate text-sm">
-                {mailbox.address}
-              </span>
+              {detail ? (
+                <span
+                  className="text-muted-foreground min-w-0 truncate text-sm"
+                  title={detail}
+                >
+                  {detail}
+                </span>
+              ) : null}
               <span className="text-muted-foreground text-xs">
                 {mailbox.access ? t(`access.${mailbox.access}`) : t("noAccess")}
               </span>
@@ -82,7 +89,7 @@ export default async function MailboxesPage() {
                   <Link
                     href={`/mailboxes/${mailbox.id}/members`}
                     aria-label={t("manageMembersOf", {
-                      name: mailbox.displayName,
+                      name,
                     })}
                   >
                     {t("manageMembers")}

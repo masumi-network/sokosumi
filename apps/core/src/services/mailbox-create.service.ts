@@ -4,7 +4,10 @@ import type { Prisma } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { HTTPException } from "hono/http-exception";
 
-import { createInbox } from "@/clients/email.client";
+import {
+  createInbox,
+  MailboxResendError,
+} from "@/clients/mailbox-resend.client";
 import prisma from "@/lib/db/prisma";
 import { retriedTransaction } from "@/lib/db/transaction";
 import { createCoreLogger, recordCoreWarning } from "@/lib/evlog";
@@ -15,13 +18,12 @@ import {
   insertMailbox,
   inspectInbox,
   MailboxRegistrationRefused,
+  OPERATOR,
+  orRefuseBusy,
   type RegistrationEnv,
   refuse,
   requireRegistrationEnv,
-  throughWindow,
 } from "./mailbox-register.service";
-
-const CREATE_TIMEOUT_MS = 15_000;
 
 /** By then a create has ended; one that has not finds its claim released. */
 const STALE_CLAIM_MS = 5 * 60_000;
@@ -51,18 +53,6 @@ export interface MailboxCreateInput {
   /** Why a reserved address may be used, if it is one. Never Cuso's. */
   allowReserved: string | null;
   operatorUserId: string;
-}
-
-/** The status of a refusal that proves Resend made no inbox, or null. */
-function refusedStatus(error: unknown): number | null {
-  if (!(error instanceof Error) || !("statusCode" in error)) return null;
-  const { statusCode } = error;
-  return typeof statusCode === "number" &&
-    statusCode >= 400 &&
-    statusCode < 500 &&
-    statusCode !== 408
-    ? statusCode
-    : null;
 }
 
 /**
@@ -110,19 +100,23 @@ export async function createMailbox(
   let inboxId: string | null = null;
   let asked = false;
   try {
-    const created = await throughWindow(async () => {
-      await asAdmin(async () => {});
-      asked = true;
-      return createInbox(
+    const created = await orRefuseBusy(
+      createInbox(
         {
           emailAddress: address,
           name: displayName,
           fromName: displayName,
           forwarding: false,
         },
-        AbortSignal.timeout(CREATE_TIMEOUT_MS),
-      );
-    });
+        {
+          ...OPERATOR,
+          beforeCall: async () => {
+            await asAdmin(async () => {});
+            asked = true;
+          },
+        },
+      ),
+    );
     inboxId = created.id;
     // Whatever the state: a claim released meanwhile still names its inbox.
     await prisma.mailbox.updateMany({
@@ -149,16 +143,22 @@ export async function createMailbox(
     );
     if (count === 0) refuse("The Mailbox was released or its team is gone");
   } catch (error) {
-    const status = inboxId ? null : refusedStatus(error);
-    if (!asked || status !== null) {
+    // Any answer but an unclear one proves that Resend made no inbox.
+    const refusal =
+      !inboxId &&
+      error instanceof MailboxResendError &&
+      error.failure !== "unclear"
+        ? error
+        : null;
+    if (!asked || refusal) {
       await prisma.mailbox.deleteMany({
         where: { id, state: MAILBOX_STATE.PROVISIONING },
       });
-      if (status === null) throw error;
+      if (!refusal) throw error;
       refuse(
-        status === 409
+        refusal.failure === "taken"
           ? "Resend already has an inbox with this address. Connect that inbox instead"
-          : `Resend refused to create the inbox (status ${status})`,
+          : `Resend refused to create the inbox (status ${refusal.statusCode})`,
       );
     }
     const why =

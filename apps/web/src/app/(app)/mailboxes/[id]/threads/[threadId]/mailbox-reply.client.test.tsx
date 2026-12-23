@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,16 +17,30 @@ import { MailboxReply } from "./mailbox-reply.client";
 const ANN = "ann@example.com";
 const copy = en.App.Mailboxes.Reply;
 
-async function open(recipients = [ANN], from: string | null = ANN) {
+const BOX = "team@cmo.xyz";
+
+function tree(emailId = "e1", listedIds = ["e1"], addressed = [BOX]) {
+  return (
+    <NextIntlClientProvider locale="en" messages={en}>
+      <MailboxReply
+        email={{ mailboxId: "mb", threadId: "th", emailId, addressed }}
+        mailboxAddress={BOX}
+        listedIds={listedIds}
+      />
+    </NextIntlClientProvider>
+  );
+}
+
+async function open(
+  recipients = [ANN],
+  from: string | null = ANN,
+  addressed?: string[],
+) {
   mocks.target.mockResolvedValue({ ok: true, value: { recipients, from } });
   const user = userEvent.setup();
-  render(
-    <NextIntlClientProvider locale="en" messages={en}>
-      <MailboxReply mailboxId="mb" threadId="th" emailId="e1" />
-    </NextIntlClientProvider>,
-  );
+  const { rerender } = render(tree("e1", ["e1"], addressed));
   await user.click(screen.getByRole("button", { name: copy.open }));
-  return user;
+  return Object.assign(user, { rerender });
 }
 
 const sendButton = () => screen.getByRole("button", { name: copy.send });
@@ -35,7 +49,7 @@ const drafts = () => mocks.send.mock.calls.map(([sent]) => sent.draftId);
 describe("MailboxReply", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.send.mockResolvedValue({ ok: true, value: { sent: true } });
+    mocks.send.mockResolvedValue({ ok: true, value: { emailId: "r1" } });
   });
 
   it("shows who gets the reply, sends to exactly them and closes", async () => {
@@ -52,6 +66,7 @@ describe("MailboxReply", () => {
       expectedRecipients: [ANN],
       text: "Hi",
       draftId: expect.any(String),
+      shownIds: ["e1"],
     });
     expect(screen.queryByLabelText(copy.label)).toBeNull();
   });
@@ -147,5 +162,224 @@ describe("MailboxReply", () => {
       unresolvedReplyId: "earlier",
     });
     expect(new Set(drafts()).size).toBe(2);
+  });
+
+  it("warns once about an answer that came after the form opened", async () => {
+    const user = await open();
+    await user.type(await screen.findByLabelText(copy.label), "Hi");
+    // The page refreshed on focus meanwhile and lists the other answer.
+    user.rerender(tree("e1", ["e1", "other"]));
+    mocks.send.mockResolvedValueOnce({
+      ok: false,
+      error: {
+        code: "BAD_INPUT",
+        kind: "mailbox_thread_answered",
+        status: 409,
+        answersKey: "key-1",
+      },
+    });
+    await user.click(sendButton());
+    expect(await screen.findByRole("alert")).toHaveTextContent(copy.answered);
+    expect(mocks.send.mock.calls[0]?.[0].shownIds).toEqual(["e1"]);
+    const field = screen.getByLabelText(copy.label);
+    expect(field).toHaveValue("Hi");
+    await user.type(field, " Ann");
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    expect(mocks.send).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole("button", { name: copy.sendAnyway }));
+    expect(mocks.send.mock.calls[1]?.[0]).toMatchObject({
+      text: "Hi Ann",
+      shownIds: ["e1"],
+      answersKey: "key-1",
+    });
+    expect(new Set(drafts()).size).toBe(1);
+  });
+
+  it("keeps the text of a reply that may be out locked past that warning", async () => {
+    const user = await open();
+    await user.type(await screen.findByLabelText(copy.label), "Hi");
+    mocks.send
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({
+        ok: false,
+        error: {
+          code: "BAD_INPUT",
+          kind: "mailbox_thread_answered",
+          status: 409,
+          answersKey: "key-1",
+        },
+      });
+    await user.click(sendButton());
+    await user.click(
+      await screen.findByRole("button", { name: copy.sendAgain }),
+    );
+    await screen.findByRole("button", { name: copy.sendAnyway });
+    expect(screen.getByRole("alert")).toHaveTextContent(copy.answeredOrOwn);
+    expect(screen.getByLabelText(copy.label)).toHaveAttribute("readonly");
+  });
+
+  it("names no more shown ids than Core takes", async () => {
+    mocks.target.mockResolvedValue({
+      ok: true,
+      value: { recipients: [ANN], from: ANN },
+    });
+    const user = userEvent.setup();
+    render(
+      tree(
+        "e1",
+        Array.from({ length: 1_001 }, (_, index) => `e${index}`),
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: copy.open }));
+    await user.type(await screen.findByLabelText(copy.label), "Hi");
+    await user.click(sendButton());
+    expect(mocks.send.mock.calls[0]?.[0].shownIds).toHaveLength(1_000);
+  });
+
+  it("says so when the email takes no reply any more, and keeps the text", async () => {
+    const user = await open();
+    await user.type(await screen.findByLabelText(copy.label), "Hi");
+    mocks.send.mockResolvedValueOnce({
+      ok: false,
+      error: {
+        code: "BAD_INPUT",
+        kind: "mailbox_email_takes_no_reply",
+        status: 422,
+      },
+    });
+    await user.click(sendButton());
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "You can't reply to this email from here after all.",
+    );
+    expect(screen.getByLabelText(copy.label)).toHaveValue("Hi");
+    expect(screen.queryByRole("button", { name: copy.send })).toBeNull();
+  });
+
+  it("calls only a refused text empty or too long", async () => {
+    const user = await open();
+    await user.type(await screen.findByLabelText(copy.label), "Hi");
+    mocks.send.mockResolvedValueOnce({
+      ok: false,
+      error: { code: "BAD_INPUT", status: 422 },
+    });
+    await user.click(sendButton());
+    expect(await screen.findByRole("alert")).toHaveTextContent(copy.tooLong);
+    expect(sendButton()).toBeEnabled();
+  });
+
+  it("shows the reply at once, until the thread lists it", async () => {
+    const user = await open();
+    await user.type(await screen.findByLabelText(copy.label), "Hi Ann");
+    let answer = (_: unknown) => {};
+    mocks.send.mockReturnValueOnce(new Promise((done) => (answer = done)));
+    await user.click(sendButton());
+    expect(await screen.findByText("Hi Ann")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(copy.sending);
+    expect(screen.queryByLabelText(copy.label)).toBeNull();
+
+    await act(async () => answer({ ok: true, value: { emailId: "r1" } }));
+    expect(screen.getByText("Hi Ann")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(copy.sentStatus);
+    expect(screen.getByRole("button", { name: copy.open })).toHaveFocus();
+
+    user.rerender(tree("e1", ["e1", "r1"]));
+    expect(screen.queryByText("Hi Ann")).toBeNull();
+  });
+
+  it("puts the text back into the form when it was not sent", async () => {
+    const user = await open();
+    await user.type(await screen.findByLabelText(copy.label), "Hi");
+    mocks.send.mockResolvedValueOnce({
+      ok: false,
+      error: { code: "BAD_INPUT", status: 429 },
+    });
+    await user.click(sendButton());
+    expect(await screen.findByRole("alert")).toHaveTextContent(copy.busy);
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByLabelText(copy.label)).toHaveValue("Hi");
+    expect(screen.getByLabelText(copy.label)).toHaveFocus();
+  });
+
+  it.each(["Meta", "Control"])("sends with %s+Enter, once", async (key) => {
+    const user = await open();
+    await screen.findByLabelText(copy.label);
+    await user.keyboard(`{${key}>}{Enter}{/${key}}`);
+    expect(mocks.send).not.toHaveBeenCalled();
+    await user.keyboard("Hi{Enter}there");
+    expect(mocks.send).not.toHaveBeenCalled();
+    await user.keyboard(`{${key}>}{Enter}{/${key}}`);
+    expect(mocks.send).toHaveBeenCalledOnce();
+    expect(mocks.send.mock.calls[0]?.[0].text).toBe("Hi\nthere");
+  });
+
+  it("goes past an unknown earlier reply with the button only", async () => {
+    const user = await open();
+    await user.type(await screen.findByLabelText(copy.label), "Hi");
+    mocks.send.mockResolvedValueOnce({
+      ok: false,
+      error: {
+        code: "BAD_INPUT",
+        kind: "mailbox_reply_unresolved",
+        status: 409,
+        unresolvedReplyId: "earlier",
+      },
+    });
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    await screen.findByRole("alert");
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    expect(mocks.send).toHaveBeenCalledOnce();
+  });
+
+  it("asks before it discards text, and only then", async () => {
+    const user = await open();
+    const field = await screen.findByLabelText(copy.label);
+    await user.type(field, "Hi");
+    await user.click(screen.getByRole("button", { name: copy.cancel }));
+    expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+      copy.Discard.title,
+    );
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    expect(mocks.send).not.toHaveBeenCalled();
+    if (!screen.queryByRole("alertdialog"))
+      await user.click(screen.getByRole("button", { name: copy.cancel }));
+    await user.click(screen.getByRole("button", { name: copy.Discard.keep }));
+    expect(screen.getByLabelText(copy.label)).toHaveValue("Hi");
+    await waitFor(() =>
+      expect(screen.getByLabelText(copy.label)).toHaveFocus(),
+    );
+
+    await user.click(screen.getByRole("button", { name: copy.cancel }));
+    await user.click(
+      screen.getByRole("button", { name: copy.Discard.confirm }),
+    );
+    expect(screen.queryByLabelText(copy.label)).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: copy.open }));
+    await screen.findByLabelText(copy.label);
+    await user.click(screen.getByRole("button", { name: copy.cancel }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByLabelText(copy.label)).toBeNull();
+  });
+
+  it("names everyone the reply leaves off, once and without the Mailbox", async () => {
+    await open([ANN], ANN, [
+      "Team <TEAM@cmo.xyz>",
+      "Jonas <jonas@example.com>",
+      "jonas@example.com",
+      "Ann <Ann@example.com>",
+      "bea@example.com",
+      "bea@EXAMPLE.com",
+    ]);
+    expect(
+      (await screen.findByText(copy.leftOff)).parentElement,
+    ).toHaveTextContent(
+      `${copy.leftOff} Jonas <jonas@example.com>, Ann <Ann@example.com>, bea@example.com`,
+    );
+  });
+
+  it("says nothing about others when nobody is left off", async () => {
+    await open();
+    await screen.findByLabelText(copy.label);
+    expect(screen.queryByText(copy.leftOff)).toBeNull();
   });
 });

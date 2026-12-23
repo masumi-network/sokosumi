@@ -156,7 +156,12 @@ it("hands the phone rail the reader's access", () => {
         companyManage={false}
         mailboxes={{
           openable: [
-            { id: "mb-1", displayName: "Support", unreadThreadCount: 0 },
+            {
+              id: "mb-1",
+              displayName: "Support",
+              address: "support@mail.test",
+              unreadThreadCount: 0,
+            },
           ],
           manages: false,
         }}
@@ -168,7 +173,12 @@ it("hands the phone rail the reader's access", () => {
       mobile: true,
       mailboxes: {
         openable: [
-          { id: "mb-1", displayName: "Support", unreadThreadCount: 0 },
+          {
+            id: "mb-1",
+            displayName: "Support",
+            address: "support@mail.test",
+            unreadThreadCount: 0,
+          },
         ],
         manages: false,
       },

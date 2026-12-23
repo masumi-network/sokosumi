@@ -1,7 +1,11 @@
 import { z } from "@hono/zod-openapi";
 
 import { errorResponseWithExtensionsSchema } from "@/helpers/error";
-import { MAILBOX_ACCESS } from "@/lib/mailbox/config";
+import {
+  MAILBOX_ACCESS,
+  MAILBOX_COMPOSE_PAUSE_REASONS,
+  MAILBOX_DELIVERY_PROBLEMS,
+} from "@/lib/mailbox/config";
 
 export const mailboxAvailabilitySchema = z
   .object({
@@ -33,6 +37,20 @@ export const mailboxSchema = z
       .boolean()
       .describe(
         "Every organization member with a verified email reads and replies, on the roster or not.",
+      ),
+    canCompose: z
+      .boolean()
+      .describe(
+        "The caller may write new emails from it, once composePause is null.",
+      ),
+    composePause: z
+      .object({
+        reason: z.enum(MAILBOX_COMPOSE_PAUSE_REASONS),
+        until: z.date().describe("When it ends by itself."),
+      })
+      .nullable()
+      .describe(
+        "New emails are paused after 1 spam report (complained) or 3 different failed addresses (bounced) in 7 days; replies go on. Null for those who may not write them.",
       ),
     unreadThreadCount: z
       .number()
@@ -67,6 +85,9 @@ export const mailboxThreadSummarySchema = z
     id: z.string(),
     subject: z.string(),
     from: z.string(),
+    to: z
+      .array(z.string())
+      .describe("The recipients of the thread's newest email."),
     receivedAt: z.string(),
     emailCount: z.number().int(),
     caution: z
@@ -84,6 +105,12 @@ export const mailboxThreadPageSchema = z
   .object({
     threads: z.array(mailboxThreadSummarySchema),
     nextCursor: z.string().nullable(),
+    inboxDeleted: z
+      .literal(true)
+      .optional()
+      .describe(
+        "Set when the Mailbox's inbox was deleted in Resend: there is no mail to list until an admin disconnects or closes the Mailbox",
+      ),
   })
   .openapi("MailboxThreadPage");
 
@@ -105,6 +132,19 @@ export const mailboxThreadEmailSchema = z
       .describe(
         "Who sent this reply from the app; null for any other email, or once that person's account is deleted.",
       ),
+    deliveryProblem: z
+      .enum(MAILBOX_DELIVERY_PROBLEMS)
+      .nullable()
+      .describe(
+        "Why an email sent from the Mailbox failed: failed, suppressed (the address is blocked after an earlier failure), bounced (refused for good) or complained (reported as spam). Null when no failure is known.",
+      ),
+    sentByUserId: z
+      .string()
+      .nullable()
+      .describe(
+        "That person's user id, when the caller may start a direct chat with them; null for the caller, and once that person left the Organization.",
+      ),
+    unread: z.boolean().describe("Incoming mail the caller has not read."),
     hasHtml: z
       .boolean()
       .describe("The email has a formatted version, read on its own."),
@@ -163,7 +203,7 @@ export const mailboxThreadSchema = z
       .datetime()
       .nullable()
       .describe(
-        "The caller's newest unread email of the thread, to post to the read route once it is shown; null when nothing is unread.",
+        "Up to where the caller has unread mail in this thread, no later than the newest email shown; post it to the read route once the page is shown. On the last page only; null on any other, and when nothing is unread.",
       ),
   })
   .openapi("MailboxThread");
@@ -262,8 +302,48 @@ export const postMailboxReplySchema = z
       .describe(
         "From a mailbox_reply_unresolved conflict: the person checked the thread and sends this reply anyway.",
       ),
+    shownIds: z
+      .array(resendIdSchema)
+      .max(1_000)
+      .optional()
+      .describe(
+        "The ids of the emails and unlisted replies the sender was shown. Without it, nothing warns of another answer.",
+      ),
+    answersKey: z
+      .string()
+      .max(64)
+      .optional()
+      .describe(
+        "From a mailbox_thread_answered conflict: the person checked the thread and sends past exactly those answers.",
+      ),
   })
   .openapi("PostMailboxReply");
+
+export const postMailboxEmailSchema = z
+  .strictObject({
+    to: z
+      .array(z.string().trim().min(1).max(320))
+      .length(1)
+      .describe("One plain address, without a name."),
+    subject: z
+      .string()
+      .trim()
+      .min(1)
+      .max(2_000)
+      // It becomes a header: one line, no control characters.
+      .regex(/^[^\p{Cc}\u2028\u2029]+$/u),
+    text: z.string().trim().min(1).max(50_000),
+    draftId: z
+      .uuid()
+      .describe("One per email: repeating the request sends it once."),
+    unresolvedReplyId: z
+      .uuid()
+      .optional()
+      .describe(
+        "From a mailbox_reply_unresolved conflict: the person sends this email although an earlier one may be out.",
+      ),
+  })
+  .openapi("PostMailboxEmail");
 
 export const mailboxReplySentSchema = z
   .object({ emailId: z.string() })
@@ -283,12 +363,25 @@ export const mailboxReplyConflictSchema = errorResponseWithExtensionsSchema(
       .describe(
         "With kind mailbox_reply_unresolved: the earlier reply that may be out.",
       ),
+    answersKey: z
+      .string()
+      .optional()
+      .describe(
+        "With kind mailbox_thread_answered: stands for the answers of others that shownIds did not name.",
+      ),
   },
   "MailboxReplyConflict",
 );
 
 export const mailboxCursorQuerySchema = z.object({
   cursor: z.string().min(1).max(200).optional(),
+});
+
+export const mailboxThreadsQuerySchema = mailboxCursorQuerySchema.extend({
+  folder: z
+    .enum(["inbox", "sent"])
+    .default("inbox")
+    .describe("sent: the threads nobody has answered yet."),
 });
 
 const operatorReasonSchema = z.string().trim().min(1).max(500);

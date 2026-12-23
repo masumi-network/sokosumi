@@ -8381,6 +8381,20 @@ export type Mailbox = {
      */
     sharedWithEveryone: boolean;
     /**
+     * The caller may write new emails from it, once composePause is null.
+     */
+    canCompose: boolean;
+    /**
+     * New emails are paused after 1 spam report (complained) or 3 different failed addresses (bounced) in 7 days; replies go on. Null for those who may not write them.
+     */
+    composePause: {
+        reason: 'complained' | 'bounced';
+        /**
+         * When it ends by itself.
+         */
+        until: Date;
+    } | null;
+    /**
      * Threads with incoming mail the caller has not read since they got access, automatic mail aside; counting stops at 100; null when they cannot read the Mailbox.
      */
     unreadThreadCount: number | null;
@@ -8389,12 +8403,20 @@ export type Mailbox = {
 export type MailboxThreadPage = {
     threads: Array<MailboxThreadSummary>;
     nextCursor: string | null;
+    /**
+     * Set when the Mailbox's inbox was deleted in Resend: there is no mail to list until an admin disconnects or closes the Mailbox
+     */
+    inboxDeleted?: true;
 };
 
 export type MailboxThreadSummary = {
     id: string;
     subject: string;
     from: string;
+    /**
+     * The recipients of the thread's newest email.
+     */
+    to: Array<string>;
     receivedAt: string;
     emailCount: number;
     /**
@@ -8426,7 +8448,7 @@ export type MailboxThread = {
      */
     nextCursor: string | null;
     /**
-     * The caller's newest unread email of the thread, to post to the read route once it is shown; null when nothing is unread.
+     * Up to where the caller has unread mail in this thread, no later than the newest email shown; post it to the read route once the page is shown. On the last page only; null on any other, and when nothing is unread.
      */
     unreadThrough: Date | null;
 };
@@ -8446,6 +8468,18 @@ export type MailboxThreadEmail = {
      * Who sent this reply from the app; null for any other email, or once that person's account is deleted.
      */
     sentByName: string | null;
+    /**
+     * Why an email sent from the Mailbox failed: failed, suppressed (the address is blocked after an earlier failure), bounced (refused for good) or complained (reported as spam). Null when no failure is known.
+     */
+    deliveryProblem: 'failed' | 'suppressed' | 'bounced' | 'complained' | null;
+    /**
+     * That person's user id, when the caller may start a direct chat with them; null for the caller, and once that person left the Organization.
+     */
+    sentByUserId: string | null;
+    /**
+     * Incoming mail the caller has not read.
+     */
+    unread: boolean;
     /**
      * The email has a formatted version, read on its own.
      */
@@ -8511,6 +8545,10 @@ export type MailboxReplyConflict = {
      * With kind mailbox_reply_unresolved: the earlier reply that may be out.
      */
     unresolvedReplyId?: string;
+    /**
+     * With kind mailbox_thread_answered: stands for the answers of others that shownIds did not name.
+     */
+    answersKey?: string;
     meta: {
         timestamp: Date;
         requestId: string;
@@ -8532,6 +8570,31 @@ export type PostMailboxReply = {
     draftId: string;
     /**
      * From a mailbox_reply_unresolved conflict: the person checked the thread and sends this reply anyway.
+     */
+    unresolvedReplyId?: string;
+    /**
+     * The ids of the emails and unlisted replies the sender was shown. Without it, nothing warns of another answer.
+     */
+    shownIds?: Array<string>;
+    /**
+     * From a mailbox_thread_answered conflict: the person checked the thread and sends past exactly those answers.
+     */
+    answersKey?: string;
+};
+
+export type PostMailboxEmail = {
+    /**
+     * One plain address, without a name.
+     */
+    to: Array<string>;
+    subject: string;
+    text: string;
+    /**
+     * One per email: repeating the request sends it once.
+     */
+    draftId: string;
+    /**
+     * From a mailbox_reply_unresolved conflict: the person sends this email although an earlier one may be out.
      */
     unresolvedReplyId?: string;
 };
@@ -66261,6 +66324,10 @@ export type GetMailboxesByIdThreadsData = {
     };
     query?: {
         cursor?: string;
+        /**
+         * sent: the threads nobody has answered yet.
+         */
+        folder?: 'inbox' | 'sent';
     };
     url: '/mailboxes/{id}/threads';
 };
@@ -66270,6 +66337,21 @@ export type GetMailboxesByIdThreadsErrors = {
      * Unauthorized
      */
     401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
         error: string;
         message: string;
         kind?: string;
@@ -66781,7 +66863,7 @@ export type PostMailboxesByIdThreadsByThreadIdReplyErrors = {
         };
     };
     /**
-     * The recipients or the draft changed
+     * The recipients or the draft changed, or an answer may already be out
      */
     409: MailboxReplyConflict;
     /**
@@ -66848,6 +66930,130 @@ export type PostMailboxesByIdThreadsByThreadIdReplyResponses = {
 };
 
 export type PostMailboxesByIdThreadsByThreadIdReplyResponse = PostMailboxesByIdThreadsByThreadIdReplyResponses[keyof PostMailboxesByIdThreadsByThreadIdReplyResponses];
+
+export type PostMailboxesByIdEmailsData = {
+    body: PostMailboxEmail;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/mailboxes/{id}/emails';
+};
+
+export type PostMailboxesByIdEmailsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The draft changed, an earlier email is unconfirmed, or new emails are paused
+     */
+    409: MailboxReplyConflict;
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Too Many Requests
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not confirmed; repeat the same request
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostMailboxesByIdEmailsError = PostMailboxesByIdEmailsErrors[keyof PostMailboxesByIdEmailsErrors];
+
+export type PostMailboxesByIdEmailsResponses = {
+    /**
+     * Email sent
+     */
+    201: {
+        data: MailboxReplySent;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostMailboxesByIdEmailsResponse = PostMailboxesByIdEmailsResponses[keyof PostMailboxesByIdEmailsResponses];
 
 export type PostMailboxesByIdThreadsByThreadIdReadData = {
     body: PostMailboxThreadRead;

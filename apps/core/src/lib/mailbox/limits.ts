@@ -1,6 +1,5 @@
 import { countOnce } from "@/lib/cuso-email/redis";
 import { parseSingleSender } from "@/lib/mailbox/address";
-import { incrementRedisRateLimit } from "@/lib/redis-rate-limit";
 
 const HOUR_SECONDS = 3_600;
 
@@ -72,7 +71,15 @@ export async function mailboxSenderLimit(input: {
   return { over: null, validSender: sender !== null };
 }
 
-/** Replies per hour (spec T14). A retry of one draft counts once. */
+/**
+ * The current hour or day in a cap's key, and so in its once-per-draft marker:
+ * a draft refused in one window counts again in the one it goes out in.
+ */
+function inWindow(key: string, windowSeconds: number): string {
+  return `${key}:${Math.floor(Date.now() / 1_000 / windowSeconds)}`;
+}
+
+/** Replies per clock hour (spec T14). A draft counts once in each hour it is tried. */
 export const MAILBOX_REPLY_CAPS = { person: 30, mailbox: 60 } as const;
 
 /**
@@ -91,7 +98,7 @@ export async function mailboxReplyCap(input: {
   ];
   for (const [name, key] of caps) {
     const count = await countOnce({
-      key,
+      key: inWindow(key, HOUR_SECONDS),
       windowSeconds: HOUR_SECONDS,
       once: `${input.mailboxId}:${input.userId}:${input.draftId}`,
       cap: MAILBOX_REPLY_CAPS[name],
@@ -101,55 +108,40 @@ export async function mailboxReplyCap(input: {
   return null;
 }
 
-/** Mailbox calls to Resend per second, across every Core instance (spec "Resend budget"). */
-export const MAILBOX_RESEND_PER_SECOND = 3;
+/** New emails per clock hour and UTC day (spec T14). A draft counts once in each it is tried. */
+export const MAILBOX_COMPOSE_CAPS = {
+  "person-hour": 10,
+  "person-day": 20,
+  "mailbox-day": 30,
+  "all-day": 100,
+} as const;
 
 /**
- * Takes one request from the Mailbox Resend window without waiting: every
- * SDK call, page and retry takes one. False when the second is full or Redis
- * does not answer (the window fails closed).
+ * Counts a new email against its caps. The first cap it exceeds and how long
+ * that lasts at most, or null. Throws when Redis cannot count; the caller
+ * sends nothing.
  */
-export async function takeMailboxResendSlot(
-  now = Date.now(),
-): Promise<boolean> {
-  const second = Math.floor(now / 1_000);
-  const count = await incrementRedisRateLimit(
-    `mailbox-resend-window:${second}`,
-    2,
-  );
-  return typeof count === "number" && count <= MAILBOX_RESEND_PER_SECOND;
-}
-
-/**
- * Waits for a slot into the next seconds, for the operator script and for a
- * reply, which needs more calls than one second allows. False after `seconds`
- * full seconds.
- */
-export async function waitForMailboxResendSlot(seconds = 5): Promise<boolean> {
-  for (let attempt = 0; attempt < seconds; attempt += 1) {
-    if (await takeMailboxResendSlot()) return true;
-    await new Promise((resolve) =>
-      setTimeout(resolve, 1_000 - (Date.now() % 1_000)),
-    );
+export async function mailboxComposeCap(input: {
+  mailboxId: string;
+  userId: string;
+  draftId: string;
+}): Promise<{ name: string; retryAfterSeconds: number } | null> {
+  const { mailboxId, userId, draftId } = input;
+  const caps: [keyof typeof MAILBOX_COMPOSE_CAPS, string, number][] = [
+    ["person-hour", userId, HOUR_SECONDS],
+    ["person-day", userId, 24 * HOUR_SECONDS],
+    ["mailbox-day", mailboxId, 24 * HOUR_SECONDS],
+    ["all-day", "all", 24 * HOUR_SECONDS],
+  ];
+  for (const [name, subject, windowSeconds] of caps) {
+    const cap = MAILBOX_COMPOSE_CAPS[name];
+    const count = await countOnce({
+      key: inWindow(`mailbox-compose:${name}:${subject}`, windowSeconds),
+      windowSeconds,
+      once: `${mailboxId}:${userId}:${draftId}`,
+      cap,
+    });
+    if (count > cap) return { name, retryAfterSeconds: windowSeconds };
   }
-  return false;
-}
-
-const RAW_DOWNLOADS_PER_INSTANCE = 2;
-let rawDownloadsRunning = 0;
-
-/**
- * Runs a raw MIME download when fewer than two run on this instance, or
- * returns null without running it.
- */
-export async function withRawDownloadSlot<T>(
-  run: () => Promise<T>,
-): Promise<T | null> {
-  if (rawDownloadsRunning >= RAW_DOWNLOADS_PER_INSTANCE) return null;
-  rawDownloadsRunning += 1;
-  try {
-    return await run();
-  } finally {
-    rawDownloadsRunning -= 1;
-  }
+  return null;
 }

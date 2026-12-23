@@ -65,12 +65,20 @@ export const CORE_API_ERROR_KINDS = {
   INSUFFICIENT_SCOPE: "insufficient_scope",
   /** The feature is available on Mainnet only, not Preprod. */
   MAINNET_ONLY_FEATURE: "mainnet_only_feature",
+  /** New emails from the Mailbox are paused after a spam report or failed addresses; replies go on. */
+  MAILBOX_COMPOSE_PAUSED: "mailbox_compose_paused",
   /** The draft was sent, or may have been, with another text or recipient. */
   MAILBOX_DRAFT_CHANGED: "mailbox_draft_changed",
-  /** An earlier reply of the person in the thread may be out; `unresolvedReplyId` names it. */
+  /** Not one plain email address, or it takes no mail, or Resend refuses to send to it. */
+  MAILBOX_RECIPIENT_INVALID: "mailbox_recipient_invalid",
+  /** An earlier reply of the person in the thread, or new email, may be out; `unresolvedReplyId` names it. */
   MAILBOX_REPLY_UNRESOLVED: "mailbox_reply_unresolved",
   /** A reply would reach others than the sender saw; `recipients` lists them. */
   MAILBOX_RECIPIENTS_CHANGED: "mailbox_recipients_changed",
+  /** The email takes no reply: no person wrote it, or it names no one clear address. */
+  MAILBOX_EMAIL_TAKES_NO_REPLY: "mailbox_email_takes_no_reply",
+  /** Someone else answered the thread, or is answering it, and the sender was not shown it; `answersKey` stands for those answers. */
+  MAILBOX_THREAD_ANSWERED: "mailbox_thread_answered",
   /** The inbox already holds mail; connecting it needs a stated reason. */
   MAILBOX_HISTORY_REASON_REQUIRED: "mailbox_history_reason_required",
   /** The inbox's address is reserved; connecting it needs a stated reason. */

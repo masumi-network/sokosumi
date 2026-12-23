@@ -77,6 +77,28 @@ export async function unreadThreads(
 }
 
 /**
+ * Where the person's reading of one thread stands: mail after this time is new
+ * to them. Their read mark, or the start of their access when that is later.
+ * Null when they do not read the Mailbox.
+ */
+export async function threadReadUntil(
+  userId: string,
+  mailboxId: string,
+  threadId: string,
+): Promise<Date | null> {
+  const rows = await prisma.$queryRaw<{ readUntil: Date }[]>`
+    WITH b AS MATERIALIZED (${readableMailboxes(userId, [mailboxId])})
+    SELECT GREATEST(b."since", s."lastReadAt") AS "readUntil"
+    FROM b
+    LEFT JOIN ${sharedTable("mailbox_thread_read_state")} s
+      ON s."userId" = ${userId}
+      AND s."mailboxId" = b."id"
+      AND s."resendThreadId" = ${threadId}
+  `;
+  return rows[0]?.readUntil ?? null;
+}
+
+/**
  * Records that the person was shown the thread up to `through`, never moving
  * back. It stops at an email Core recorded, so it can neither hide later mail
  * nor store a thread the Mailbox does not have.

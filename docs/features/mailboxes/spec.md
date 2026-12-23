@@ -1,0 +1,160 @@
+# Mailboxes: spec
+
+Status: live. A **Mailbox** is a shared team email address on `cmo.xyz` that belongs to an Organization workspace. Its people read it, and some reply from it or write new emails. Resend keeps the mail, as for Cuso ([ADR 0094](../../adr/0094-cuso-email-threads-live-in-resend-inboxes.md)); Core keeps the address-to-inbox mapping, the roster, slim per-email rows and read state. Cuso's inbox and his **Email threads** are separate. Decisions: [ADR 0098](../../adr/0098-mailboxes-are-resend-inboxes-with-a-core-roster.md). Built in [tickets/](./tickets/). New emails: [compose plan](./compose-plan.md). Migration recovery: [migration.md](./migration.md).
+
+## Owner decisions
+
+1. Shared team Mailboxes first; personal ones later. Gmail and Outlook through Soko Bot stay separate.
+2. Domain `cmo.xyz`, same Resend team and API key as `cuso@cmo.xyz`. There is no email allowlist: access is the roster or a Mailbox shared with everyone. Unset `MAILBOX_DOMAIN` turns the feature off.
+3. Resend is the message store. Core stores no subject, body, outside address or file.
+4. Access is a per-Mailbox roster with **read** or **read and reply**, or sharing with every verified Organization member.
+5. A simple mail view, not chat messages.
+6. No Soko Bot access in v1. Later it is opt-in and read-only, a shared bot never sends from a Mailbox, and a turn without a role is a guest.
+7. One inbound webhook, routed by inbox id. Cuso's channel is untouched.
+8. Core never adopts an existing inbox by address.
+9. No view marks a sender as verified; the thread list only carries a caution.
+10. A disconnected inbox may be connected again, to any Workspace. A closed address is never reused.
+11. The name is "Mailbox". "Email thread" stays Cuso's.
+
+12. People who may reply may also write to anyone, without a consent step (2026-12-23).
+
+Unread state has its own decisions in [ticket 08](./tickets/08-unread-state-and-badges.md).
+
+## Who can do what
+
+| Who                                                                                 | Can                                                                                    |
+| ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Platform admin (`/admin/mailboxes`; own session, not impersonating, verified email) | Create, connect, disconnect and close Mailboxes                                        |
+| Operator (`apps/core/scripts/mailbox-register.mts`)                                 | Connect an inbox; release an unfinished create                                         |
+| Organization owner or admin                                                         | Change the roster and sharing. Not read, unless on the roster or the Mailbox is shared |
+| Roster member, or any verified member of a shared Mailbox                           | Read; reply with **read and reply** (sharing gives it)                                 |
+
+A person **reads** only when all hold: their own browser session (no impersonation), `MAILBOX_DOMAIN`, a verified email, the Mailbox is live (`ACTIVE`, Workspace not deleted) and in their active Workspace, a `Member` row in its Organization, and a roster row or `sharedWithEveryone`. Nothing is cached. Personal workspaces have no Mailboxes.
+
+## 1. Threats and the access design
+
+| #   | Threat                                                              | Guard                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| --- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T1  | Someone without access reads mail, or an admin reads it implicitly. | One guard for every Mailbox route (above). Admins get no implicit read. Creating or connecting names the first roster member.                                                                                                                                                                                                                                                                                                                     |
+| T2  | Cross-Workspace or cross-Mailbox leak through ids or caches.        | The Mailbox is found by id and active Workspace; its inbox id comes from its row. A thread id is shared by every inbox a message reached, so a thread is always (inbox, thread). Email and attachment ids must come from that inbox's thread read; visible `To`/`Cc` never count. Anything else is a 404. Cache keys carry the Mailbox id. Access and inbox are checked again after waiting on Resend. No Resend URL or inbox id in responses.    |
+| T3  | Spoofed sender, display name or `Reply-To`.                         | Aligned DKIM (`verifyAlignedDkim`) on the raw MIME. Full address shown, `Reply-To` when different. No per-email mark; a thread-wide caution when a recorded inbound email is `mismatch` or `unverified`.                                                                                                                                                                                                                                          |
+| T4  | Mail bomb.                                                          | Hourly caps per email before any Resend call: 2,000 global, 300 per Mailbox; over them, no row. Best-effort sender limits per Mailbox: 30 per address, 150 per domain, 30 for an unparseable `From`; over them, the row is `unchecked`. Sender limits never drop mail.                                                                                                                                                                            |
+| T5  | Address probing and look-alikes.                                    | A Mailbox never auto-replies or bounces. Reserved names (compared without separators) need a stated reason; Cuso's address and inbox are always refused. Only platform admins and the operator create or connect.                                                                                                                                                                                                                                 |
+| T6  | A closed address is taken by another team.                          | A closed Mailbox keeps its row and address. A disconnect frees both on purpose (owner decision).                                                                                                                                                                                                                                                                                                                                                  |
+| T6a | An inbox lands with the wrong team, or shows its earlier mail.      | Connect needs a check, then a confirm bound to it for ten minutes. Refused: address outside `MAILBOX_DOMAIN` or not plain ASCII, already mapped, personal workspace, cap reached, forwarding on (`receiving_address` not `null`), agent settings, unverified first member. Mail in any folder needs a recorded reason.                                                                                                                            |
+| T7  | A removed person keeps access, or gets it back on rejoining.        | Every request reads roster, sharing and membership. Organization exit and a trigger on `Member` delete remove roster rows. Grants and replies lock the rows they depend on.                                                                                                                                                                                                                                                                       |
+| T8  | Webhook replay or shared ids.                                       | Signature, `svix-id` claim, unique `(mailboxId, resendEmailId)`; a checked verdict is never downgraded.                                                                                                                                                                                                                                                                                                                                           |
+| T9  | Hostile attachments.                                                | At most 5 per email, 10 MiB each, allowed types, type taken from the file name. Sanitized names, `.txt` and `text/plain` for active types, `attachment`, `nosniff`, streamed, never stored.                                                                                                                                                                                                                                                       |
+| T10 | Script or tracking in HTML mail.                                    | Plain text by default. "Show formatted" cleans with DOMPurify plus CSS rules in the browser and renders in a sandboxed iframe without scripts, with a `default-src 'none'` CSP. Real-browser tests assert no network requests.                                                                                                                                                                                                                    |
+| T11 | A reply reaches someone the sender did not see.                     | One target from the raw headers: one `Reply-To` address, else one `From` address; anything ambiguous, loop-guard mail or a recipient on the Mailbox's domain is refused. The person sees it first; a changed target answers 409. No `cc`, `bcc` or reply-all.                                                                                                                                                                                     |
+| T12 | Another credential gets in.                                         | API keys, OAuth and MCP tokens, Coworkers, bot turns and impersonation are refused. The group is off the agent surface; an import-boundary test keeps it out of Soko Bot code.                                                                                                                                                                                                                                                                    |
+| T13 | Mail survives closing or deletion.                                  | Close deletes the inbox, the email and read rows, and the cached threads; cached reply targets expire on their own within 10 minutes. Resend keeps received mail for a period it does not document, and the close confirm says so. A deleted Workspace ends access at once. Routing can treat its Mailbox as live for up to a minute, but the write rechecks the row and records nothing. Its Mailboxes wait for an admin to close or disconnect. |
+| T14 | Spam from `cmo.xyz`.                                                | Replies only answer inbound mail; 30 per person and 60 per Mailbox an hour. New emails may go to anyone (owner decision): 10 an hour and 20 a day per person, 30 a day per Mailbox, 100 a day in total, the switch `MAILBOX_COMPOSE_ENABLED`, and a pause after spam reports or failed addresses. Every email records who sent it.                                                                                                                |
+| T15 | Cuso breaks, or a flood disables the shared webhook.                | Cuso's inbox id is matched first. The Mailbox handler answers 5xx only when Postgres fails, while a send holds the Mailbox for over 5 seconds, or for two minutes on a delivery event whose email Core may not have saved yet.                                                                                                                                                                                                                    |
+| T16 | Mail content in logs or error reports.                              | Ids, outcomes, limit names, statuses and error classes only. No Sentry bodies; session replay blocks Mailbox pages.                                                                                                                                                                                                                                                                                                                               |
+
+## 2. How it works
+
+### Data
+
+Four shared-schema tables, described in `packages/database/prisma/mailbox.prisma`: `mailbox`, `mailbox_member`, `mailbox_email` (one row per email Core checked or sent; an unsent reply's draft state too) and `mailbox_thread_read_state`. A Workspace has at most 3 Mailboxes that are not `CLOSED` (Q3).
+
+### API
+
+`/v1/mailboxes`: availability, list, threads, thread, mark read, an email's formatted HTML, attachment download, reply target, reply, new email (`emails`), roster (`members`) and `PATCH { sharedWithEveryone }`. `/v1/admin/mailboxes`: list, free inboxes, check, connect, create, disconnect, close. All `no-store`, off the CLI and MCP.
+
+### Webhook routing
+
+`/v1/webhooks/resend/inbound`, after the signature check, by `inbox_id`: Cuso's configured id goes to Cuso's path even while his email is off; a live Mailbox to the Mailbox handler; a Mailbox that is not live is logged `closed` and nothing is recorded; anything else is dropped. Both answer 200 `received: true`. The inbox-id lookup is cached for a minute and the write re-reads the row.
+
+The handler applies the caps and limits of T4, reads the email, downloads the raw MIME (two at once per instance), runs loop guards and DKIM, and upserts the row. A full Resend window or a Resend failure records `unchecked`. With Redis down nothing is written. The mail still shows, read from Resend.
+
+`email.bounced`, `email.complained`, `email.suppressed` and `email.failed` come to the same route for every email of the Resend account. Core finds the live Mailbox by `from` and its sent email by id, keeps the gravest problem on that row, with a keyed hash of the recipient instead of the address, and drops everything else.
+
+`inbox.email.sent` comes for every email that leaves an inbox, sent in Resend or by the app, and names no person. Core records it for the live Mailbox of that inbox and clears the cached lists and thread, so it shows on the next load and its bounces and spam reports count toward the pause. It takes no cap and no Resend call. The event and the app's own save come in either order: the save adds the person, the event adds the real thread of a new email.
+
+`inbox.deleted` comes when an inbox is deleted. For a live Mailbox Core clears its cached mail and logs a warning for the admins; the inbox of a close, Cuso's and unknown ones are ignored. The Mailbox is never closed by itself, since a close retires the address for good: an admin disconnects it to use the address again with a new inbox, or closes it. Without the event nobody is warned, but the page still finds out from Resend's 404 once the cached list is gone.
+
+### Provisioning
+
+- **Connect** takes an inbox that exists in Resend (T6a).
+- **Create**: a `PROVISIONING` row claims the address, then Core asks Resend once. An address Resend already has is refused; connect it instead. A lost answer, or a new inbox that fails the checks, leaves the claim: nobody can read it, and an operator releases it with `mailbox-register.mts --reconcile <mailboxId> --reason "<why>"`, then connects the inbox if there is one. Core never deletes an inbox here.
+- **Disconnect** ends access at once, deletes the roster and read state, and frees address and inbox. Core keeps the email rows and the closed Mailbox row as the audit record; cached content ages out within 10 minutes. Resend keeps both inbox and mail.
+- **Close** is final: access ends, then the Resend inbox, the email and read rows and the cached threads are deleted. Cached reply targets expire on their own within 10 minutes. If a step fails the Mailbox stays `CLOSING`, unreadable, until an admin closes it again.
+
+`/sync/mailboxes` (every 5 minutes) only warns about unfinished creates and closes. It never creates, adopts or deletes.
+
+### Resend budget
+
+Mailbox calls share a ceiling of 3 of Resend's 10 requests a second (Q5). When full, the webhook records `unchecked`, reads serve the cache, and a read with nothing cached waits up to two seconds, as replies do, before it answers 429. Refreshing a cached copy never waits. A Mailbox page that still fails tries again by itself four times, then shows an error with a button. Thread lists are fresh for 60 seconds, threads for 10 minutes; every cached copy is gone within 10 minutes. When the list answers 404, Core asks Resend for the inbox itself: only its 404 makes the list say the inbox was deleted (`inboxDeleted`), anything else is a failed read.
+
+### Replies
+
+Plain text from the Mailbox's address, in the thread, with `X-Auto-Response-Suppress` and no `Auto-Submitted`. One `draftId` sends once. If Resend gives no clear answer in 15 seconds the reply stays unconfirmed: the same draft can be retried for 23 hours, and a new one needs "Send anyway". Under the locks, right before a reply or new email goes out, Core checks the session row, the access and the caps again; if Redis is down, nothing goes out.
+
+A reply stops once when someone else answered since the email it answers, in Resend or in the app, or has a reply on its way, and the person was not shown it: the form sends the ids the thread listed when it opened, and Core compares them with its rows under the same locks. The 409 carries a key for those answers, the page shows them, the text stays, and "Send anyway" sends the key back, which goes past exactly those. The person's own replies never warn, except that an unconfirmed one can come back from Resend without a name; repeating it then asks first and still sends once.
+
+### New emails
+
+Off until `MAILBOX_COMPOSE_ENABLED=true`; the list's `canCompose` then says who may write, the same people who may reply. One plain address, a subject and plain text, from the Mailbox's address. Core commits a pending row, creates a Resend draft, saves its id in the row and sends that draft; every retry sends the same draft, and Resend refuses to send one twice. The row's thread is `draft:new`, since Resend returns no thread id; the sent event adds it to the email's own row. An unconfirmed new email needs "Send anyway" before the person's next one; it never blocks replies. A domain that takes no mail is refused.
+
+New emails from a Mailbox pause for 7 days after a spam report, or while its emails to 3 different addresses bounced for good in the last 7 days. An address counts once, by its latest bounce, and only a bounce Resend calls `Permanent` counts. Core counts this on every list and again right before a send, so nothing stores or lifts a pause. The send and the webhook lock the same Mailbox row, so a failure recorded first stops the send; the list's `composePause` names the reason and the end. Replies count but are never paused.
+
+`GET …/threads?folder=sent` lists the threads nobody has answered, only to those who may write; an answer moves a thread to the inbox.
+
+### UI
+
+A Mailboxes navigation section for people with a Mailbox to open or manage: thread list, thread, reply, new email, sent list, and roster and sharing for managers. Each list names a Mailbox by its display name and address, or by the address alone when no name is set or it only repeats it. Unread threads are bold with a dot, each Mailbox has a count and the section a dot. Pages refresh on window focus and when the Mailbox's polled unread count goes up.
+
+A thread opens at its first unread email, else at the last. No email is folded. Emails read as a chat: ours sit on the right in an Iris tint, theirs on the left in gray, and screen readers hear whether each was sent or received. To and Cc open on click; the closed row says how many are in Cc, and a differing reply address is always shown. Ours name the teammate who wrote them, from `sentByUserId`, then the Mailbox; the name opens a direct chat unless it is the reader or someone who left the Organization. Where Core recorded nobody (sent outside the app, or a deleted account) it says so. The history at the end of a reply is folded only when it is one whole earlier email on the page, word for word; anything else, such as an answer between quoted lines or a shortened quote, stays visible. Only the last page of a thread marks it read, up to its newest unread email but never past the newest email shown.
+
+Every received email that no loop guard caught has its own Reply, on every page; Core may still refuse it. The form names the people in `To` and `Cc` who are left off. A sent reply shows at once and is replaced by the listed email.
+
+## Accepted limits
+
+- A request already handed to Resend may complete after access is revoked. A download already started continues.
+- If a webhook attempt dies after a retry was answered 200, that email gets no row. Nothing sweeps for it.
+- Mail without a row never shows as unread. Badges can be 60 seconds late. Auto-replies recorded without loop guards (sender limit, Resend failure, unparseable `From`) do count as unread.
+- Within a minute of reconnecting an inbox, mail can skip the sender check. Cautions do not carry over to the new Mailbox.
+- During a close: an admin demoted after the last check does not stop the delete; a read in flight can leave a cached copy and a reply its draft row; cached reply recipients expire within 10 minutes.
+- A reply Resend took whose transaction failed is not recorded if the Mailbox was closed or disconnected meanwhile.
+- A second email in a thread that is already unread changes no count, so an open page shows it on the next focus.
+- The warning about another answer knows an email sent in Resend only once its sent event arrived. Two people who send at the same moment can both be warned. A teammate's reply on its way warns before the page shows it, and again once it is out.
+- An unconfirmed reply does not settle from the thread list. An unconfirmed new email shows nowhere; its sender is warned at the next one. A crash during a send can leave an unsent draft in Resend.
+- A failed email is named in its thread, not in the Sent list. Gmail reports few spam complaints, so the pause misses some. A failure is lost if Core still does not know its email after two minutes. An email sent in Resend to several people counts as one address, its first, with its gravest problem: three bad addresses on it do not pause, one spam report does. An unconfirmed email that did go out reads "Sent in Resend" until its sender repeats it.
+- Core buffers one Resend page (up to 50 emails) before cutting it; bound this before general traffic. `htmlToText` is quadratic on hostile HTML, so input is cut to 100,000 characters.
+
+## Out of scope
+
+Personal Mailboxes; more than one recipient, `Cc`, `Bcc`, forwarding, rich text, outgoing attachments, saved drafts, following up an unanswered email, signatures; Soko Bot, Cuso, CLI or MCP access; custom domains and renames; push or email notifications, search, labels, assignment; remote or `cid:` images; malware scanning; the Apple app.
+
+## Unverified against real Resend
+
+Tests use a fake Resend. Not checked live:
+
+- The id a reply returns is the id the thread lists (else "Sent by" is missing).
+- An inbox email's attachment id works on the received-attachment endpoint (else downloads answer 404).
+- Creating an existing address answers 409.
+- For new emails: Send Draft returns the id the thread lists; sending a sent draft again answers 409 and Get Draft then names the email; `folders=sent` lists the new thread with its `to`; an answer from Gmail and Outlook lands in the same thread and moves it to the inbox.
+- **Before `inbox.email.sent` is added to the webhook**, on a sandbox inbox:
+  - `data` holds `inbox_id`, `thread_id` and `email_id` as non-empty strings and `created_at` is ISO 8601 with an offset (else the event is logged and dropped).
+  - `email_id` equals the id a reply and Send Draft return, the id the thread lists, and the `email_id` of `email.bounced`, `email.complained`, `email.suppressed` and `email.failed` (else rows double, "Sent by" is lost and nothing pauses).
+  - `thread_id` equals the id the thread API lists, for a reply and for a new email.
+  - Mail between two inboxes, or from an inbox to itself, gives the sent and the received copy different `email_id`s (else one of the two rows is missing).
+  - It fires for a reply, a new email, a forward and a sent draft from the dashboard, once per email and not per recipient, and only after the email is accepted.
+  - A failure event's `from` is the inbox's address (else nothing pauses).
+- `inbox.deleted` carries `data.inbox_id` as documented, and getting a deleted inbox or listing its threads answers 404.
+- Production `CUSO_EMAIL_INBOX_ID` equals the id of `cuso@cmo.xyz`.
+
+Checked on a sandbox domain (2026-12-21): a thread read through another inbox answers 404; one mail to two inboxes gets two email ids and one thread id; a reply goes to `Reply-To`, else `From`; deleting an inbox leaves received mail readable by id.
+
+## Open questions for the owner
+
+| Q   | Question                                                        | Current behaviour or recommendation                                                         |
+| --- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Q1  | Must addresses start with the Organization slug?                | Free plus reserved names while only platform admins create. Decide before customers create. |
+| Q3  | Cap per Workspace?                                              | 3.                                                                                          |
+| Q4  | Is it acceptable that Resend keeps received mail after a close? | Mail stays until close, no auto-expiry; the confirm says Resend keeps copies.               |
+| Q5  | Team-wide Resend limiter?                                       | 3 of 10 ceiling only; add a limiter with Cuso priority before general traffic.              |
+| Q6  | Malware scanning?                                               | None for staff; scan before any non-staff rollout.                                          |
+| Q7  | Domain for preview and preprod?                                 | `MAILBOX_DOMAIN` unset there.                                                               |

@@ -4,18 +4,24 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import prisma from "@/lib/db/prisma";
 import { resolveMailboxCaller } from "@/lib/mailbox/access";
+import { answersKeyOf } from "@/lib/mailbox/reply-draft";
 import type { AuthenticationContext } from "@/middleware/auth";
 import { expectCoreLog } from "@/test/core-log";
 
 import { closeMailbox } from "./mailbox-close.service";
+import { sendNewMailboxEmail } from "./mailbox-compose.service";
+import { recordMailboxDeliveryProblem } from "./mailbox-delivery.service";
 import { disconnectMailbox } from "./mailbox-disconnect.service";
+import { recordMailboxSentEmail } from "./mailbox-inbound.service";
 import { readMailboxThread } from "./mailbox-read.service";
 import { sendMailboxReply } from "./mailbox-reply.service";
 
+const ANN = vi.hoisted(() => "ann@customer.test");
 const mocks = vi.hoisted(() => ({
   replyFromMailbox: vi.fn(),
   list: vi.fn(),
   slot: vi.fn(),
+  sendDraft: vi.fn(),
 }));
 
 vi.mock("@/config/env", async (importOriginal) => {
@@ -25,24 +31,40 @@ vi.mock("@/config/env", async (importOriginal) => {
     getEnv: () => ({
       ...actual.getEnv(),
       MAILBOX_DOMAIN: "cmo.test",
+      MAILBOX_COMPOSE_ENABLED: true,
     }),
   };
 });
-vi.mock("@/clients/email.client", () => ({
-  deleteInbox: async () => {},
-  replyFromMailbox: mocks.replyFromMailbox,
-  listInboxThreadMessages: mocks.list,
-}));
+vi.mock("resend", async () =>
+  (await import("@/test-fixtures/mailbox-resend")).fakeResendSdk({
+    deleteInbox: async () => {},
+    reply: mocks.replyFromMailbox,
+    listInboxThreadMessages: mocks.list,
+    createDraft: async () => ({ id: "draft-1" }),
+    sendDraft: mocks.sendDraft,
+    deleteDraft: async () => ({}),
+  }),
+);
 vi.mock("@/lib/mailbox/limits", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/mailbox/limits")>()),
   mailboxReplyCap: async () => null,
-  waitForMailboxResendSlot: mocks.slot,
-  takeMailboxResendSlot: async () => true,
+  mailboxComposeCap: async () => null,
 }));
-/** Redis is not under test here: nothing is cached and no other reply runs. */
+vi.mock("@/lib/mailbox/recipient-domain", () => ({
+  domainTakesMail: async () => true,
+}));
+vi.mock("@/lib/mailbox/resend-window", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/mailbox/resend-window")>()),
+  takeMailboxResendSlot: mocks.slot,
+}));
+/** Redis is not under test here: only who the reply reaches is cached, and no other reply runs. */
 vi.mock("@/lib/mailbox/cache", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/mailbox/cache")>()),
   deleteMailboxCaches: async () => {},
+  readCachedValue: async (key: string) =>
+    key.startsWith("mailbox-reply-target:")
+      ? { at: 0, value: { recipient: ANN, from: ANN } }
+      : null,
 }));
 vi.mock("@/lib/mailbox/reply-draft", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/mailbox/reply-draft")>()),
@@ -90,6 +112,15 @@ async function replyFixture() {
       members: { create: { userId: user.id, access: "reply" } },
     },
   });
+  const session = await prisma.session.create({
+    data: {
+      userId: user.id,
+      token: suffix,
+      expiresAt: new Date(Date.now() + 3_600_000),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    },
+  });
   onTestFinished(async () => {
     await prisma.mailbox.deleteMany({ where: { id: mailbox.id } });
     await prisma.workspace.deleteMany({ where: { id: workspace.id } });
@@ -102,6 +133,7 @@ async function replyFixture() {
     organizationId: organization.id,
     role: "user",
     authenticationMethod: "session",
+    sessionId: session.id,
   };
   const workspaceContext = {
     workspaceId: workspace.id,
@@ -110,19 +142,41 @@ async function replyFixture() {
   };
   const caller = await resolveMailboxCaller(auth, workspaceContext);
   if (!caller) throw new Error("The member replies from the Mailbox");
-  const send = (draftId: string = randomUUID()) =>
+  const from = {
+    caller,
+    mailbox: {
+      id: mailbox.id,
+      address: mailbox.address,
+      resendInboxId: inboxId,
+    },
+    auth,
+    workspace: workspaceContext,
+  };
+  const compose = () =>
+    sendNewMailboxEmail({
+      ...from,
+      to: ANN,
+      subject: "Hello",
+      text: "Hi",
+      draftId: randomUUID(),
+    });
+  const send = (
+    draftId: string = randomUUID(),
+    seen: string = ANN,
+    shownIds?: string[],
+    answersKey?: string,
+  ) =>
     sendMailboxReply({
-      caller,
-      mailbox: { id: mailbox.id, resendInboxId: inboxId },
-      auth,
-      workspace: workspaceContext,
+      ...from,
       threadId: "thread-1",
       emailId: "email-1",
-      recipient: "ann@customer.test",
+      expectedRecipients: [seen],
       text: "Hi",
       draftId,
+      shownIds,
+      answersKey,
     });
-  return { user, organization, mailbox, send };
+  return { user, organization, mailbox, send, compose };
 }
 
 type Fixture = Awaited<ReturnType<typeof replyFixture>>;
@@ -166,6 +220,7 @@ describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
   beforeEach(() => {
     mocks.slot.mockReset().mockResolvedValue(true);
     mocks.replyFromMailbox.mockReset().mockResolvedValue({ id: "sent-1" });
+    mocks.sendDraft.mockReset().mockResolvedValue({ id: "sent-1" });
   });
 
   it.each(ENDS)("%s that commits first sends nothing", async (_case, end) => {
@@ -206,6 +261,67 @@ describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
     await ending;
     await expect(fixture.send()).rejects.toMatchObject({ status: 404 });
     expect(mocks.replyFromMailbox).toHaveBeenCalledTimes(1);
+  });
+
+  it("notes a failure that comes while the email is still being saved", async () => {
+    const { mailbox, compose } = await replyFixture();
+    let finish: (sent: { id: string }) => void = () => {};
+    mocks.sendDraft.mockImplementationOnce(
+      () => new Promise((resolve) => (finish = resolve)),
+    );
+    const sending = compose();
+    await vi.waitFor(() => expect(mocks.sendDraft).toHaveBeenCalled(), {
+      timeout: 4_000,
+    });
+    // Too old for "early": without the lock it would be dropped as unknown.
+    const noted = recordMailboxDeliveryProblem({
+      emailId: "sent-1",
+      from: mailbox.address,
+      to: ANN,
+      problem: "complained",
+      createdAt: new Date(Date.now() - 180_000),
+    });
+    await pause(400);
+    finish({ id: "sent-1" });
+    expect(await sending).toEqual({ emailId: "sent-1" });
+    expect(await noted).toBe("recorded");
+    await expect(compose()).rejects.toMatchObject({ status: 409 });
+    expect(mocks.sendDraft).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends no new email when a spam report commits first", async () => {
+    const { mailbox, send, compose } = await replyFixture();
+    await send();
+    let sending: Promise<unknown> = Promise.resolve();
+    // Both statements of the webhook, held open between them and its commit.
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT 1 FROM "shared"."mailbox" WHERE "id" = ${mailbox.id}::uuid FOR NO KEY UPDATE`;
+        await tx.mailboxEmail.updateMany({
+          where: { mailboxId: mailbox.id, resendEmailId: "sent-1" },
+          data: {
+            deliveryProblem: "complained",
+            deliveryProblemAt: new Date(),
+          },
+        });
+        sending = compose().catch((error: unknown) => error);
+        await pause(400);
+      },
+      { timeout: 10_000 },
+    );
+    expect(await sending).toMatchObject({ status: 409 });
+    expect(mocks.sendDraft).not.toHaveBeenCalled();
+  });
+
+  it("refuses any caller whose person saw another recipient", async () => {
+    const { mailbox, send } = await replyFixture();
+    await expect(send(randomUUID(), "bob@x.test")).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(mocks.replyFromMailbox).not.toHaveBeenCalled();
+    expect(
+      await prisma.mailboxEmail.count({ where: { mailboxId: mailbox.id } }),
+    ).toBe(0);
   });
 
   it("records who sent it, and a disconnect keeps that row", async () => {
@@ -263,6 +379,267 @@ describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
         where: { mailboxId: mailbox.id, resendEmailId: "sent-1" },
       }),
     ).toBe(1);
+  });
+
+  /** Resend's `inbox.email.sent`, which also comes for the app's own emails. */
+  const sentEvent = (
+    mailbox: { resendInboxId: string | null },
+    emailId: string,
+    threadId = "thread-1",
+  ) =>
+    recordMailboxSentEmail({
+      inboxId: mailbox.resendInboxId ?? "",
+      threadId,
+      emailId,
+      createdAt: new Date(),
+    });
+  const rowsOf = (mailboxId: string, resendEmailId: string) =>
+    prisma.mailboxEmail.findMany({ where: { mailboxId, resendEmailId } });
+
+  it("records an email sent in Resend once, without a person", async () => {
+    const { user, mailbox } = await replyFixture();
+    await Promise.all([
+      sentEvent(mailbox, "outside-1"),
+      sentEvent(mailbox, "outside-1"),
+    ]);
+    expect(await rowsOf(mailbox.id, "outside-1")).toMatchObject([
+      {
+        resendThreadId: "thread-1",
+        direction: "outbound",
+        senderCheck: "unchecked",
+        guard: null,
+        sentByUserId: null,
+      },
+    ]);
+    await disconnectMailbox(
+      { mailboxId: mailbox.id, reason: "test", operatorUserId: user.id },
+      async () => {},
+    );
+    expect(await sentEvent(mailbox, "outside-2")).toBe("not_mailbox");
+    expect(await rowsOf(mailbox.id, "outside-2")).toEqual([]);
+    // The same inbox, registered again: no cached mapping may lose its email.
+    const again = await prisma.mailbox.create({
+      data: {
+        workspaceId: mailbox.workspaceId,
+        address: `again-${mailbox.address}`,
+        displayName: "Sales",
+        resendInboxId: mailbox.resendInboxId,
+        state: "ACTIVE",
+        registrationReason: "test",
+      },
+    });
+    onTestFinished(async () => {
+      await prisma.mailbox.deleteMany({ where: { id: again.id } });
+    });
+    expect(await sentEvent(mailbox, "outside-3")).toBe("recorded");
+    expect(await rowsOf(again.id, "outside-3")).toHaveLength(1);
+  });
+
+  it("pauses new emails after a spam report on one sent in Resend", async () => {
+    const { mailbox, compose } = await replyFixture();
+    await sentEvent(mailbox, "outside-1");
+    expect(
+      await recordMailboxDeliveryProblem({
+        emailId: "outside-1",
+        from: mailbox.address,
+        to: ANN,
+        problem: "complained",
+        createdAt: new Date(),
+      }),
+    ).toBe("recorded");
+    await expect(compose()).rejects.toMatchObject({ status: 409 });
+    expect(mocks.sendDraft).not.toHaveBeenCalled();
+  });
+
+  it.each(["before", "after"])(
+    "keeps person and thread of a new email whose event comes %s its row",
+    async (order) => {
+      const { user, mailbox, compose } = await replyFixture();
+      if (order === "before")
+        rollBackSend(() => sentEvent(mailbox, "sent-1", "thread-new"));
+      expect(await compose()).toEqual({ emailId: "sent-1" });
+      if (order === "after") await sentEvent(mailbox, "sent-1", "thread-new");
+      expect(await rowsOf(mailbox.id, "sent-1")).toMatchObject([
+        {
+          resendThreadId: "thread-new",
+          direction: "outbound",
+          sentByUserId: user.id,
+        },
+      ]);
+    },
+  );
+
+  it("waits for a reply on its way and keeps who sent it", async () => {
+    const { user, mailbox, send } = await replyFixture();
+    let finish: (sent: { id: string }) => void = () => {};
+    mocks.replyFromMailbox.mockImplementationOnce(
+      () => new Promise((resolve) => (finish = resolve)),
+    );
+    const reply = send();
+    await vi.waitFor(() => expect(mocks.replyFromMailbox).toHaveBeenCalled(), {
+      timeout: 4_000,
+    });
+    let recorded = false;
+    const event = sentEvent(mailbox, "sent-1").then(() => {
+      recorded = true;
+    });
+    await pause(400);
+    // Fails without the no-op update in `recordMailboxSentEmail`.
+    expect(recorded).toBe(false);
+    expect(await rowsOf(mailbox.id, "sent-1")).toEqual([]);
+    finish({ id: "sent-1" });
+    await Promise.all([reply, event]);
+    expect(await rowsOf(mailbox.id, "sent-1")).toMatchObject([
+      { sentByUserId: user.id },
+    ]);
+  });
+
+  describe("when someone else answered the thread", () => {
+    const ASKED_AT = Date.now() - 600_000;
+    const answered = (...answers: { id: string }[]) => ({
+      status: 409,
+      cause: {
+        kind: "mailbox_thread_answered",
+        extensions: { answersKey: answersKeyOf(answers) },
+      },
+    });
+
+    /** The Mailbox, a teammate, and the email everyone answers. */
+    async function askedFixture() {
+      const fixture = await replyFixture();
+      const teammate = await prisma.user.create({
+        data: {
+          name: "Bea",
+          email: `bea-${randomUUID()}@listed.test`,
+          emailVerified: true,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      });
+      onTestFinished(async () => {
+        await prisma.user.deleteMany({ where: { id: teammate.id } });
+      });
+      const add = (
+        resendEmailId: string,
+        sentByUserId: string | null,
+        row: Partial<Prisma.MailboxEmailUncheckedCreateInput> = {},
+      ) =>
+        prisma.mailboxEmail.create({
+          data: {
+            mailboxId: fixture.mailbox.id,
+            resendEmailId,
+            resendThreadId: "thread-1",
+            direction: "outbound",
+            senderCheck: "unchecked",
+            sentByUserId,
+            receivedAt: new Date(),
+            ...row,
+          },
+        });
+      await add("email-1", null, {
+        direction: "inbound",
+        receivedAt: new Date(ASKED_AT),
+      });
+      return { ...fixture, teammate, add };
+    }
+
+    it("stops once for an answer from Resend, and keeps no draft row", async () => {
+      const { mailbox, send } = await askedFixture();
+      await sentEvent(mailbox, "outside-1");
+      const rows = await rowsOf(mailbox.id, "outside-1");
+      const draftId = randomUUID();
+      await expect(send(draftId, ANN, ["email-1"])).rejects.toMatchObject(
+        answered(...rows),
+      );
+      expect(mocks.replyFromMailbox).not.toHaveBeenCalled();
+      expect(
+        await prisma.mailboxEmail.count({ where: { mailboxId: mailbox.id } }),
+      ).toBe(2);
+      const key = answersKeyOf(rows);
+      expect(await send(draftId, ANN, ["email-1"], key)).toEqual({
+        emailId: "sent-1",
+      });
+    });
+
+    it.each([
+      ["sent", "bea-1"],
+      ["still on its way", "draft:pending:hash"],
+    ])("stops for a teammate's reply that is %s", async (_case, emailId) => {
+      const { teammate, add, send } = await askedFixture();
+      const { id } = await add(emailId, teammate.id);
+      await expect(send(randomUUID(), ANN, ["email-1"])).rejects.toMatchObject(
+        answered({ id }),
+      );
+      expect(mocks.replyFromMailbox).not.toHaveBeenCalled();
+    });
+
+    it("goes on past answers that were shown, are older or are the person's own", async () => {
+      const { user, teammate, add, send } = await askedFixture();
+      await add("shown-1", null);
+      await add("own-1", user.id);
+      await add("older-1", null, { receivedAt: new Date(ASKED_AT - 1_000) });
+      await add("elsewhere-1", null, { resendThreadId: "thread-2" });
+      await add("draft:sent:hash:shown-1", teammate.id);
+      expect(await send(randomUUID(), ANN, ["email-1", "shown-1"])).toEqual({
+        emailId: "sent-1",
+      });
+    });
+
+    it("sends as before for a page that names nothing it showed", async () => {
+      const { add, send } = await askedFixture();
+      await add("outside-1", null);
+      expect(await send()).toEqual({ emailId: "sent-1" });
+    });
+
+    it("asks before it repeats an unconfirmed reply past an email that names nobody", async () => {
+      expectCoreLog("warn", "A Mailbox reply was not confirmed");
+      const { mailbox, send } = await askedFixture();
+      const draftId = randomUUID();
+      mocks.slot.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+      mocks.replyFromMailbox.mockRejectedValueOnce(new Error("timed out"));
+      await expect(send(draftId, ANN, ["email-1"])).rejects.toMatchObject({
+        status: 503,
+      });
+      // This reply after all, or a teammate's answer in Resend: it doesn't say.
+      await sentEvent(mailbox, "sent-1");
+      const rows = await rowsOf(mailbox.id, "sent-1");
+      await expect(send(draftId, ANN, ["email-1"])).rejects.toMatchObject(
+        answered(...rows),
+      );
+      expect(mocks.replyFromMailbox).toHaveBeenCalledTimes(1);
+      const key = answersKeyOf(rows);
+      expect(await send(draftId, ANN, ["email-1"], key)).toEqual({
+        emailId: "sent-1",
+      });
+    });
+
+    it("goes past more answers than a request can name, but not past a newer one", async () => {
+      const { mailbox, add, send } = await askedFixture();
+      await prisma.mailboxEmail.createMany({
+        data: Array.from({ length: 1_001 }, (_, index) => ({
+          mailboxId: mailbox.id,
+          resendEmailId: `outside-${index}`,
+          resendThreadId: "thread-1",
+          direction: "outbound",
+          senderCheck: "unchecked",
+          receivedAt: new Date(),
+        })),
+      });
+      const warned = async (key?: string): Promise<string> => {
+        const error = await send(randomUUID(), ANN, ["email-1"], key).catch(
+          (thrown) => thrown,
+        );
+        return error.cause.extensions.answersKey;
+      };
+      const first = await warned();
+      expect(first).toHaveLength(64);
+      await add("newer-1", null);
+      const second = await warned(first);
+      expect(second).not.toBe(first);
+      expect(await send(randomUUID(), ANN, ["email-1"], second)).toEqual({
+        emailId: "sent-1",
+      });
+    });
   });
 
   it("brings no row back when a close purged the Mailbox after the rollback", async () => {

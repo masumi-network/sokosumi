@@ -21,6 +21,32 @@ export const MAILBOX_SENDER_CHECKS = [
 export type MailboxSenderCheck = (typeof MAILBOX_SENDER_CHECKS)[number];
 
 /**
+ * What Resend reported about an email we sent, the graver later: a later event
+ * only replaces a lighter one. `suppressed`: the account blocks the address
+ * after an earlier bounce or complaint, so nothing went out.
+ */
+export const MAILBOX_DELIVERY_PROBLEMS = [
+  "failed",
+  "suppressed",
+  "bounced",
+  "complained",
+] as const;
+export type MailboxDeliveryProblem = (typeof MAILBOX_DELIVERY_PROBLEMS)[number];
+
+export const MAILBOX_COMPOSE_PAUSE_REASONS = ["complained", "bounced"] as const;
+export type MailboxComposePauseReason =
+  (typeof MAILBOX_COMPOSE_PAUSE_REASONS)[number];
+
+/** So many of one problem within the window stop a Mailbox's new emails (compose plan). */
+export const MAILBOX_COMPOSE_PAUSE: {
+  windowMs: number;
+  limits: Record<MailboxComposePauseReason, number>;
+} = {
+  windowMs: 7 * 24 * 3_600_000,
+  limits: { complained: 1, bounced: 3 },
+};
+
+/**
  * Addresses no Mailbox may take (spec T5). Only an operator registration (the
  * script or `/v1/admin/mailboxes`) may pass one, with a stated reason, and
  * never Cuso's (spec T6a).

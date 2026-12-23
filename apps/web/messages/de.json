@@ -18756,6 +18756,8 @@
         "reply": "Lesen und antworten"
       },
       "threadsEmpty": "Noch keine E-Mails.",
+      "inboxDeleted": "Dieses Postfach wurde in Resend gelöscht",
+      "inboxDeletedHint": "Seine E-Mails können nicht angezeigt werden, und es kann nichts mehr gesendet werden. Bitte einen Sokosumi-Admin, ein neues Postfach zu verbinden oder dieses zu schließen.",
       "olderThreads": "Ältere Verläufe",
       "newestThreads": "Neueste Verläufe",
       "backToMailboxes": "Alle Postfächer",
@@ -18765,7 +18767,10 @@
       "noSubject": "(kein Betreff)",
       "from": "Von",
       "replyTo": "Antworten gehen an",
-      "received": "Empfangen",
+      "to": "An",
+      "cc": "Cc",
+      "showQuoted": "Zitierten Text anzeigen",
+      "hideQuoted": "Zitierten Text ausblenden",
       "noText": "Diese E-Mail hat keinen Klartext.",
       "truncated": "Diese E-Mail ist zu lang, um sie ganz anzuzeigen.",
       "pagination": "Verlaufsseiten",
@@ -18774,11 +18779,27 @@
       "newerEmails": "Neuere E-Mails",
       "manageMembers": "Mitglieder",
       "manageMembersOf": "Mitglieder von {name}",
-      "sentBy": "Gesendet von {name}",
+      "sentByUs": "Von uns gesendet",
+      "received": "Empfangen",
+      "authorUnknown": "In Resend oder von einem gelöschten Konto gesendet",
+      "asMailbox": "als {mailbox}",
+      "recipients": "Empfänger",
+      "recipientsWithCc": "Empfänger ({count} in Cc)",
+      "recipientsWithMoreCc": "Empfänger (mindestens {count} in Cc)",
+      "Teammate": {
+        "message": "Nachricht an {name}",
+        "failed": "Der Direktchat konnte nicht geöffnet werden. Versuche es erneut."
+      },
       "replyUnlisted": "Die Antwort, die {name} am {time} gesendet hat, ist raus. Resend zeigt sie in diesem Thread noch nicht an.",
       "replyUnconfirmed": "{name} hat am {time} eine Antwort gesendet, sie wurde aber nicht bestätigt. Sie ist vielleicht schon raus, vielleicht nicht.",
       "attachments": "Anhänge",
       "attachmentsLeftOut": "Nicht zum Download verfügbar:",
+      "Error": {
+        "retrying": "Der E-Mail-Dienst ist gerade ausgelastet. Es wird erneut versucht …",
+        "retryNow": "Jetzt versuchen",
+        "title": "Deine E-Mails konnten nicht geladen werden",
+        "description": "Der E-Mail-Dienst ist ausgelastet oder antwortet nicht. Warte einen Moment und versuche es dann erneut."
+      },
       "Formatted": {
         "show": "Formatiert anzeigen",
         "hide": "Nur Text anzeigen",
@@ -18786,6 +18807,49 @@
         "imagesBlocked": "Bilder aus dem Internet werden nicht geladen, damit der Absender nicht sieht, dass du diese E-Mail geöffnet hast.",
         "truncated": "Diese E-Mail ist zu lang, um sie ganz anzuzeigen.",
         "failed": "Die formatierte E-Mail konnte nicht geladen werden. Versuche es erneut."
+      },
+      "newEmail": "Neue E-Mail",
+      "folders": "Ordner",
+      "inbox": "Posteingang",
+      "sent": "Gesendet",
+      "sentEmpty": "Keine gesendete E-Mail wartet auf eine Antwort.",
+      "toRecipient": "An {recipient}",
+      "Compose": {
+        "from": "Von",
+        "to": "An",
+        "subject": "Betreff",
+        "message": "Nachricht",
+        "send": "Senden",
+        "sendAgain": "Erneut versuchen",
+        "sendAnyway": "Trotzdem senden",
+        "discard": "Verwerfen",
+        "sent": "E-Mail gesendet. Es kann eine Minute dauern, bis sie unter „Gesendet“ erscheint.",
+        "recipientInvalid": "Diese Adresse kann keine E-Mails empfangen. Prüfe „An“. Dort steht genau eine Adresse, ohne Namen.",
+        "draftChanged": "Eine frühere Fassung dieser E-Mail ist vielleicht schon raus. Prüfe „Gesendet“. Um etwas anderes zu senden, verwirf diese E-Mail und schreib eine neue.",
+        "unresolved": "Eine frühere neue E-Mail von dir wurde nicht bestätigt und ist vielleicht schon raus. Prüfe „Gesendet“ und sende diese nur, wenn du sie noch senden willst.",
+        "paused": "Neue E-Mails aus diesem Postfach sind gerade pausiert. Dein Text bleibt hier stehen, damit du ihn kopieren kannst.",
+        "busy": "Gerade gibt es zu viele neue E-Mails. Dein Text bleibt erhalten. Versuche es später erneut.",
+        "gone": "Du kannst aus diesem Postfach keine neuen E-Mails mehr schreiben. Dein Text bleibt hier stehen, damit du ihn kopieren kannst.",
+        "invalid": "Der Betreff oder die Nachricht ist leer oder zu lang.",
+        "unconfirmed": "Das Senden wurde nicht bestätigt. Versuche es unverändert erneut: Die E-Mail geht nicht doppelt raus.",
+        "Discard": {
+          "title": "Diese E-Mail verwerfen?",
+          "description": "Dein Text geht verloren.",
+          "keep": "Weiterschreiben",
+          "confirm": "Verwerfen"
+        }
+      },
+      "ComposePause": {
+        "title": "Neue E-Mails sind pausiert",
+        "complained": "Jemand hat eine E-Mail aus diesem Postfach als Spam gemeldet.",
+        "bounced": "E-Mails aus diesem Postfach an mindestens 3 verschiedene Adressen sind endgültig fehlgeschlagen.",
+        "until": "Ab {time} kannst du wieder neue E-Mails schreiben, wenn nicht weitere fehlschlagen. Antworten kannst du weiterhin."
+      },
+      "DeliveryProblem": {
+        "failed": "Diese E-Mail ist nicht angekommen.",
+        "suppressed": "Diese E-Mail wurde nicht gesendet. Eine frühere E-Mail an diese Adresse ist fehlgeschlagen oder wurde als Spam gemeldet, deshalb ist die Adresse gesperrt.",
+        "bounced": "Diese E-Mail ist nicht angekommen. Der Mailserver des Empfängers hat sie abgelehnt. Prüfe die Adresse.",
+        "complained": "Der Empfänger hat diese E-Mail als Spam gemeldet."
       },
       "Reply": {
         "open": "Antworten",
@@ -18801,12 +18865,24 @@
         "sent": "Antwort gesendet.",
         "recipientsChanged": "Die Antwort ginge jetzt an jemand anderen. Prüfe „An“ und sende dann erneut.",
         "draftChanged": "Eine frühere Fassung dieser Antwort ist vielleicht schon raus. Prüfe den Thread. Um etwas anderes zu senden, brich ab und antworte neu.",
+        "answered": "Jemand anderes hat in diesem Thread schon geantwortet oder sendet gerade eine Antwort. Prüfe den Thread und sende deine nur, wenn du sie noch senden willst.",
+        "answeredOrOwn": "In diesem Thread gibt es eine neue Antwort. Sie kann deine eigene, noch nicht bestätigte sein oder von jemand anderem. Prüfe den Thread. Ist deine schon raus, wird sie nicht doppelt gesendet.",
         "unresolved": "Eine frühere Antwort von dir in diesem Thread wurde nicht bestätigt und ist vielleicht schon raus. Prüfe den Thread und sende diese nur, wenn du sie noch senden willst.",
         "busy": "Gerade gibt es zu viele Antworten. Dein Text bleibt erhalten. Versuche es später erneut.",
         "gone": "Du kannst aus diesem Postfach nicht mehr antworten, oder die E-Mail ist nicht mehr da.",
+        "takesNoReply": "Du kannst auf diese E-Mail doch nicht von hier aus antworten. Sie wurde automatisch gesendet oder nennt keine eindeutige Antwortadresse. Dein Text bleibt hier stehen, damit du ihn kopieren kannst.",
         "tooLong": "Diese Antwort ist leer oder zu lang.",
         "unconfirmed": "Das Senden wurde nicht bestätigt. Versuche es mit unverändertem Text erneut: Die Antwort geht nicht doppelt raus.",
-        "targetFailed": "Der Empfänger dieser Antwort konnte nicht geladen werden. Versuche es erneut."
+        "targetFailed": "Der Empfänger dieser Antwort konnte nicht geladen werden. Versuche es erneut.",
+        "leftOff": "Bekommen diese Antwort nicht:",
+        "sending": "Wird gesendet …",
+        "sentStatus": "Gesendet",
+        "Discard": {
+          "title": "Diese Antwort verwerfen?",
+          "description": "Dein Text geht verloren.",
+          "keep": "Weiterschreiben",
+          "confirm": "Verwerfen"
+        }
       },
       "Sharing": {
         "label": "Mit allen in der Organisation teilen",

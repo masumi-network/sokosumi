@@ -428,7 +428,14 @@ it.each([
   [
     "a Mailbox to open",
     true,
-    [{ id: "mb-1", displayName: "Support", unreadThreadCount: 0 }],
+    [
+      {
+        id: "mb-1",
+        displayName: "Support",
+        address: "support@mail.test",
+        unreadThreadCount: 0,
+      },
+    ],
     false,
   ],
   ["only Mailboxes to manage", true, [], true],
@@ -462,8 +469,18 @@ it.each([false, true])(
     const rail = (unreadThreadCount: number) => ({
       mailboxes: {
         openable: [
-          { id: "mb-1", displayName: "Support", unreadThreadCount: 0 },
-          { id: "mb-2", displayName: "Sales", unreadThreadCount },
+          {
+            id: "mb-1",
+            displayName: "Support",
+            address: "support@mail.test",
+            unreadThreadCount: 0,
+          },
+          {
+            id: "mb-2",
+            displayName: "Sales",
+            address: "sales@mail.test",
+            unreadThreadCount,
+          },
         ],
         manages: false,
       },

@@ -1,12 +1,16 @@
 import { waitUntil } from "@vercel/functions";
 
 import {
+  getInbox,
   getInboxThreadMessage,
+  isMailboxResendFailure,
   listInboxThreadMessages,
   listInboxThreads,
+  type Patience,
   type ResendInboxMessagePage,
   streamReceivedEmailAttachment,
-} from "@/clients/email.client";
+} from "@/clients/mailbox-resend.client";
+import { getEnv } from "@/config/env";
 import { notFound, serviceUnavailable, tooManyRequests } from "@/helpers/error";
 import { CUSO_EMAIL_ATTACHMENT_MAX_BYTES } from "@/lib/cuso-email/attachments";
 import prisma from "@/lib/db/prisma";
@@ -22,6 +26,7 @@ import {
   MAILBOX_THREAD_FRESH_MS,
   MAILBOX_THREAD_LIST_FRESH_MS,
   readCachedValue,
+  sentListCacheKey,
   threadCacheKey,
   threadListCacheKey,
   writeCachedThread,
@@ -30,18 +35,20 @@ import {
 import {
   MAILBOXES_PER_WORKSPACE,
   type MailboxAccess,
+  type MailboxDeliveryProblem,
 } from "@/lib/mailbox/config";
-import {
-  takeMailboxResendSlot,
-  waitForMailboxResendSlot,
-} from "@/lib/mailbox/limits";
-import {
-  PENDING_REPLY_PREFIX,
-  REPLY_DRAFT_PREFIX,
-} from "@/lib/mailbox/reply-draft";
+import { threadReplies } from "@/lib/mailbox/reply-draft";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { htmlToText } from "@/soko-bot-runner/local-tools";
-import { countUnreadThreads, unreadThreads } from "./mailbox-unread.service";
+import {
+  type MailboxComposePause,
+  mailboxComposePauses,
+} from "./mailbox-delivery.service";
+import {
+  countUnreadThreads,
+  threadReadUntil,
+  unreadThreads,
+} from "./mailbox-unread.service";
 
 export interface MailboxListItem {
   id: string;
@@ -50,6 +57,10 @@ export interface MailboxListItem {
   /** The caller's level, or null for a manager who cannot read it. */
   access: MailboxAccess | null;
   sharedWithEveryone: boolean;
+  /** They may write a new email from it. */
+  canCompose: boolean;
+  /** Why those who may write new emails cannot right now; replies go on. */
+  composePause: MailboxComposePause | null;
   /** Threads with mail the caller has not read, 100 at most; null when they cannot read it. */
   unreadThreadCount: number | null;
 }
@@ -63,10 +74,22 @@ export async function listMailboxes({
   canManage,
   mailboxes,
 }: MailboxCaller) {
-  const unread = await countUnreadThreads(
-    userId,
-    mailboxes.filter(({ access }) => access).map(({ id }) => id),
-  );
+  const composeEnabled = getEnv().MAILBOX_COMPOSE_ENABLED;
+  const composable = composeEnabled
+    ? mailboxes.filter(({ access }) => access === "reply")
+    : [];
+  const [unread, pauses] = await Promise.all([
+    countUnreadThreads(
+      userId,
+      mailboxes.filter(({ access }) => access).map(({ id }) => id),
+    ),
+    composable.length > 0
+      ? mailboxComposePauses(
+          prisma,
+          composable.map(({ id }) => id),
+        )
+      : new Map<string, MailboxComposePause>(),
+  ]);
   // The count decides access again: a read lost since the first check is none.
   const listed = mailboxes
     .map((mailbox) =>
@@ -88,6 +111,8 @@ export async function listMailboxes({
         displayName,
         access,
         sharedWithEveryone,
+        canCompose: access === "reply" && composeEnabled,
+        composePause: (access === "reply" && pauses.get(id)) || null,
         unreadThreadCount: access ? (unread.get(id) ?? 0) : null,
       }),
     ),
@@ -102,6 +127,8 @@ export interface MailboxThreadSummary {
   subject: string;
   /** The full sender address as Resend shows it, never only a name. */
   from: string;
+  /** The recipients of its newest email. */
+  to: string[];
   receivedAt: string;
   emailCount: number;
   /**
@@ -117,17 +144,16 @@ export interface MailboxThreadSummary {
 export interface MailboxThreadPage {
   threads: MailboxThreadSummary[];
   nextCursor: string | null;
+  /** Resend no longer has the Mailbox's inbox, so there is nothing to list. */
+  inboxDeleted?: true;
 }
 
 const THREAD_PAGE = 20;
 
-async function takeSlotOr429(take = takeMailboxResendSlot) {
-  if (!(await take()))
-    throw tooManyRequests("Mailbox reads are busy; try again shortly", {
-      retryAfterSeconds: 1,
-      reportToSentry: false,
-    });
-}
+/** There is a cached copy to show: never wait for the window. */
+const POLL: Patience = { waitSeconds: 0 };
+/** Someone waits with nothing to show: ask again next second instead of failing. */
+const CLICK: Patience = { waitSeconds: 2 };
 
 function warnRead(mailboxId: string, error: unknown) {
   recordCoreWarning(
@@ -141,28 +167,53 @@ function warnRead(mailboxId: string, error: unknown) {
   );
 }
 
-function isRetryLater(error: unknown): boolean {
-  return error instanceof Error && "status" in error && error.status === 429;
-}
+/** Core's own limits were full: Resend did not fail. */
+const isBusy = (error: unknown) =>
+  isMailboxResendFailure(error, "busy", "downloads-busy");
+const isGone = (error: unknown) => isMailboxResendFailure(error, "gone");
 
 /**
  * A cold read Resend failed: logged without content and answered 503, an
- * expected failure that never reaches Sentry (spec T16). A 429 from the
- * window and a 404 pass through.
+ * expected failure that never reaches Sentry (spec T16). A full window
+ * answers 429, and `gone` passes through.
  */
-export async function coldRead<T>(
+async function coldRead<T>(
   mailboxId: string,
   run: () => Promise<T>,
+  busyMessage = "Mailbox reads are busy; try again shortly",
 ): Promise<T> {
   try {
     return await run();
   } catch (error) {
-    if (isRetryLater(error) || isNotFound(error)) throw error;
-    warnRead(mailboxId, error);
-    throw serviceUnavailable("Could not read this Mailbox; try again shortly", {
-      retryAfterSeconds: 5,
-      reportToSentry: false,
-    });
+    if (isGone(error)) throw error;
+    if (isBusy(error))
+      throw tooManyRequests(busyMessage, {
+        retryAfterSeconds: 1,
+        reportToSentry: false,
+      });
+    throw readFailed(mailboxId, error);
+  }
+}
+
+function readFailed(mailboxId: string, error: unknown) {
+  warnRead(mailboxId, error);
+  return serviceUnavailable("Could not read this Mailbox; try again shortly", {
+    retryAfterSeconds: 5,
+    reportToSentry: false,
+  });
+}
+
+/** Whether Resend itself says the inbox is gone; a thread list's 404 does not. */
+async function isInboxDeleted(mailbox: {
+  id: string;
+  resendInboxId: string;
+}): Promise<boolean> {
+  try {
+    await coldRead(mailbox.id, () => getInbox(mailbox.resendInboxId, CLICK));
+    return false;
+  } catch (error) {
+    if (isGone(error)) return true;
+    throw error;
   }
 }
 
@@ -176,7 +227,7 @@ async function cachedRead<T>(input: {
   key: string;
   freshMs: number;
   mailboxId: string;
-  load: () => Promise<T | null>;
+  load: (patience: Patience) => Promise<T | null>;
   write?: (value: T) => Promise<void>;
   /** A cached copy known to miss something: asked again now, kept if that fails. */
   isBehind?: (cached: CachedValue<T>) => boolean;
@@ -184,26 +235,25 @@ async function cachedRead<T>(input: {
   const cached = await readCachedValue<T>(input.key).catch(() => null);
   const write =
     input.write ?? ((value: T) => writeCachedValue(input.key, value));
-  const refresh = async () => {
-    await takeSlotOr429();
-    const value = await input.load();
+  const refresh = async (patience: Patience) => {
+    const value = await input.load(patience);
     if (value !== null) await write(value).catch(() => {});
     return value;
   };
   if (cached && input.isBehind?.(cached)) {
     try {
-      return (await refresh()) ?? cached.value;
+      return (await refresh(POLL)) ?? cached.value;
     } catch (error) {
-      if (isNotFound(error)) throw error;
-      if (!isRetryLater(error)) warnRead(input.mailboxId, error);
+      if (isGone(error)) throw error;
+      if (!isBusy(error)) warnRead(input.mailboxId, error);
       return cached.value;
     }
   }
   if (cached) {
     if (Date.now() - cached.at > input.freshMs) {
       const background = runAsBackgroundWork(() =>
-        refresh().catch((error: unknown) => {
-          if (isRetryLater(error)) return;
+        refresh(POLL).catch((error: unknown) => {
+          if (isBusy(error)) return;
           warnRead(input.mailboxId, error);
         }),
       );
@@ -211,7 +261,7 @@ async function cachedRead<T>(input: {
     }
     return cached.value;
   }
-  return coldRead(input.mailboxId, refresh);
+  return coldRead(input.mailboxId, () => refresh(CLICK));
 }
 
 /** Threads of the page with a recorded inbound email that failed its sender check. */
@@ -236,6 +286,8 @@ interface ProviderThread {
   id: string;
   subject: string | null;
   from: string | null;
+  /** Absent in a page cached before it was kept. */
+  to?: string[];
   received_at: string;
   email_count: number;
 }
@@ -247,23 +299,30 @@ interface ProviderThreadPage {
 
 /**
  * One page of a Mailbox's threads, newest first, with Core's sender checks.
+ * `sent` holds those with no received mail, which `inbox` leaves out.
  * The inbox id comes from the Mailbox row, never the request.
  */
 export async function listMailboxThreads(
   mailbox: { id: string; resendInboxId: string },
   userId: string,
   cursor: string | undefined,
+  folder: "inbox" | "sent" = "inbox",
 ): Promise<MailboxThreadPage> {
-  const load = async (): Promise<ProviderThreadPage> => {
-    const page = await listInboxThreads({
-      inboxId: mailbox.resendInboxId,
-      limit: THREAD_PAGE,
-      ...(cursor ? { after: cursor } : {}),
-    });
+  const load = async (patience: Patience): Promise<ProviderThreadPage> => {
+    const page = await listInboxThreads(
+      {
+        inboxId: mailbox.resendInboxId,
+        limit: THREAD_PAGE,
+        ...(folder === "sent" ? { folders: ["sent" as const] } : {}),
+        ...(cursor ? { after: cursor } : {}),
+      },
+      patience,
+    );
     const threads: ProviderThread[] = page.data.map((thread) => ({
       id: thread.id,
       subject: thread.subject,
       from: thread.from,
+      to: thread.to,
       received_at: thread.received_at,
       email_count: thread.email_count,
     }));
@@ -272,14 +331,25 @@ export async function listMailboxThreads(
       nextCursor: page.has_more ? (threads.at(-1)?.id ?? null) : null,
     };
   };
-  const page = cursor
-    ? await coldRead(mailbox.id, () => takeSlotOr429().then(load))
-    : await cachedRead({
-        key: threadListCacheKey(mailbox.id),
-        freshMs: MAILBOX_THREAD_LIST_FRESH_MS,
-        mailboxId: mailbox.id,
-        load,
-      });
+  let page: ProviderThreadPage | null;
+  try {
+    page = cursor
+      ? await coldRead(mailbox.id, () => load(CLICK))
+      : await cachedRead({
+          key:
+            folder === "sent"
+              ? sentListCacheKey(mailbox.id)
+              : threadListCacheKey(mailbox.id),
+          freshMs: MAILBOX_THREAD_LIST_FRESH_MS,
+          mailboxId: mailbox.id,
+          load,
+        });
+  } catch (error) {
+    if (!isGone(error)) throw error;
+    if (await isInboxDeleted(mailbox))
+      return { threads: [], nextCursor: null, inboxDeleted: true };
+    throw readFailed(mailbox.id, error);
+  }
   if (!page) return { threads: [], nextCursor: null };
   const threadIds = page.threads.map((thread) => thread.id);
   const [caution, unread] = await Promise.all([
@@ -291,6 +361,7 @@ export async function listMailboxThreads(
       id: thread.id,
       subject: thread.subject ?? "",
       from: thread.from ?? "",
+      to: thread.to ?? [],
       receivedAt: thread.received_at,
       emailCount: thread.email_count,
       caution: caution.has(thread.id),
@@ -315,6 +386,15 @@ export interface MailboxThreadEmail {
   guard: string | null;
   /** Who sent a reply from the app; null for any other email. */
   sentByName: string | null;
+  /** Why an email sent from the Mailbox failed; null when no failure is known. */
+  deliveryProblem: MailboxDeliveryProblem | null;
+  /**
+   * That person, when the caller may write to them: someone else who is still
+   * a member of the Mailbox's Organization, as the caller is.
+   */
+  sentByUserId: string | null;
+  /** New to the caller, by the rule that makes its thread unread. */
+  unread: boolean;
   /** It has a formatted version, read on its own by `readMailboxEmailHtml`. */
   hasHtml: boolean;
   attachments: MailboxAttachment[];
@@ -340,14 +420,17 @@ export interface MailboxThreadEmailPage {
   /** Pass it to read the newer emails after this page. */
   nextCursor: string | null;
   /**
-   * The caller's newest unread email when this was read, to mark the thread
-   * read through; null when nothing is unread.
+   * On the last page only: the thread's newest unread email, to mark it read
+   * through, but no later than the newest email shown. Null when none is unread.
    */
   unreadThrough: string | null;
 }
 
 interface ProviderEmailPage {
-  emails: Omit<MailboxThreadEmail, "guard" | "sentByName">[];
+  emails: Omit<
+    MailboxThreadEmail,
+    "guard" | "sentByName" | "deliveryProblem" | "sentByUserId" | "unread"
+  >[];
   nextCursor: string | null;
 }
 
@@ -356,31 +439,6 @@ const RECENT_REPLY_MS = 60 * 60_000;
 const RECENT_REPLY_READ_MS = 10_000;
 /** A younger pending reply may simply be on its way. */
 const REPLY_IN_FLIGHT_MS = 15_000;
-
-/** The thread's replies from the app that a read must account for. */
-function recentReplies(mailboxId: string, threadId: string) {
-  return prisma.mailboxEmail.findMany({
-    where: {
-      mailboxId,
-      resendThreadId: threadId,
-      direction: "outbound",
-      OR: [
-        { resendEmailId: { startsWith: PENDING_REPLY_PREFIX } },
-        {
-          receivedAt: { gte: new Date(Date.now() - RECENT_REPLY_MS) },
-          NOT: { resendEmailId: { startsWith: REPLY_DRAFT_PREFIX } },
-        },
-      ],
-    },
-    select: {
-      id: true,
-      resendEmailId: true,
-      receivedAt: true,
-      sentBy: { select: { name: true } },
-    },
-    orderBy: { receivedAt: "asc" },
-  });
-}
 
 const THREAD_EMAIL_PAGE = 50;
 /**
@@ -445,13 +503,18 @@ export async function readMailboxThread(
   threadId: string,
   cursor: string | undefined,
 ): Promise<MailboxThreadEmailPage | null> {
-  const load = async (): Promise<ProviderEmailPage | null> => {
-    const result = await listInboxThreadMessages({
-      inboxId: mailbox.resendInboxId,
-      threadId,
-      limit: THREAD_EMAIL_PAGE,
-      ...(cursor ? { after: cursor } : {}),
-    });
+  const load = async (
+    patience: Patience,
+  ): Promise<ProviderEmailPage | null> => {
+    const result = await listInboxThreadMessages(
+      {
+        inboxId: mailbox.resendInboxId,
+        threadId,
+        limit: THREAD_EMAIL_PAGE,
+        ...(cursor ? { after: cursor } : {}),
+      },
+      patience,
+    );
     const emails: ProviderEmailPage["emails"] = [];
     let bytes = 0;
     for (const message of result.data) {
@@ -465,15 +528,18 @@ export async function readMailboxThread(
     const more = result.has_more || emails.length < result.data.length;
     return { emails, nextCursor: more ? last.id : null };
   };
-  // Before the mail: an email recorded meanwhile may not be shown, so it stays unread.
-  const [replies, unread] = await Promise.all([
-    recentReplies(mailbox.id, threadId),
-    unreadThreads(userId, mailbox.id, [threadId]),
+  const [replies, readUntil] = await Promise.all([
+    threadReplies(
+      prisma,
+      { mailboxId: mailbox.id, resendThreadId: threadId },
+      new Date(Date.now() - RECENT_REPLY_MS),
+    ),
+    threadReadUntil(userId, mailbox.id, threadId),
   ]);
   let page: ProviderEmailPage | null;
   try {
     page = cursor
-      ? await coldRead(mailbox.id, () => takeSlotOr429().then(load))
+      ? await coldRead(mailbox.id, () => load(CLICK))
       : await cachedRead({
           key: threadCacheKey(mailbox.id, threadId),
           freshMs: MAILBOX_THREAD_FRESH_MS,
@@ -484,29 +550,76 @@ export async function readMailboxThread(
             value.nextCursor === null &&
             replies.some(
               (reply) =>
-                Date.now() - reply.receivedAt.getTime() < RECENT_REPLY_MS &&
-                !value.emails.some(({ id }) => id === reply.resendEmailId),
+                Date.now() - reply.sentAt.getTime() < RECENT_REPLY_MS &&
+                !value.emails.some(({ id }) => id === reply.emailId),
             ),
           load,
         });
   } catch (error) {
-    if (isNotFound(error)) return null;
+    if (isGone(error)) return null;
     throw error;
   }
   if (!page) return null;
-  const rows = await prisma.mailboxEmail.findMany({
-    where: {
-      mailboxId: mailbox.id,
-      resendEmailId: { in: page.emails.map((email) => email.id) },
-    },
-    select: {
-      resendEmailId: true,
-      guard: true,
-      sentBy: { select: { name: true } },
-    },
-  });
+  const [rows, unread] = await Promise.all([
+    prisma.mailboxEmail.findMany({
+      where: {
+        mailboxId: mailbox.id,
+        resendEmailId: { in: page.emails.map((email) => email.id) },
+      },
+      select: {
+        resendEmailId: true,
+        direction: true,
+        guard: true,
+        deliveryProblem: true,
+        receivedAt: true,
+        sentBy: {
+          select: {
+            id: true,
+            name: true,
+            members: {
+              where: {
+                organization: {
+                  workspace: { mailboxes: { some: { id: mailbox.id } } },
+                },
+              },
+              select: { id: true },
+              take: 1,
+            },
+          },
+        },
+      },
+    }),
+    // Only the last page marks the thread read: its reader is at the end.
+    page.nextCursor === null
+      ? unreadThreads(userId, mailbox.id, [threadId])
+      : null,
+  ]);
+  const newestUnread = unread?.get(threadId);
   const recorded = new Map(rows.map((row) => [row.resendEmailId, row]));
-  const missing = replies.filter((reply) => !recorded.has(reply.resendEmailId));
+  // As in `unreadEmails`: recorded, inbound and past the loop guards.
+  const isUnread = (emailId: string) => {
+    const row = recorded.get(emailId);
+    return (
+      row?.direction === "inbound" &&
+      row.guard === null &&
+      readUntil !== null &&
+      row.receivedAt > readUntil
+    );
+  };
+  const messageable = (emailId: string) => {
+    const sender = recorded.get(emailId)?.sentBy;
+    return sender && sender.id !== userId && sender.members.length > 0
+      ? sender.id
+      : null;
+  };
+  const shownAt = page.emails.map(
+    (email) =>
+      recorded.get(email.id)?.receivedAt.getTime() ??
+      Date.parse(email.receivedAt),
+  );
+  const missing = replies.filter(
+    ({ emailId }) => emailId === null || !recorded.has(emailId),
+  );
   const pageStart = cursor ? Date.parse(page.emails[0]?.receivedAt ?? "") : 0;
   return {
     emails: page.emails
@@ -514,6 +627,11 @@ export async function readMailboxThread(
         ...email,
         guard: recorded.get(email.id)?.guard ?? null,
         sentByName: recorded.get(email.id)?.sentBy?.name ?? null,
+        // The SQL CHECK holds it to these values.
+        deliveryProblem: (recorded.get(email.id)?.deliveryProblem ??
+          null) as MailboxDeliveryProblem | null,
+        sentByUserId: messageable(email.id),
+        unread: isUnread(email.id),
       }))
       .toSorted(
         (a, b) =>
@@ -522,11 +640,10 @@ export async function readMailboxThread(
     unlisted:
       page.nextCursor === null
         ? missing.flatMap((reply) => {
-            const confirmed =
-              !reply.resendEmailId.startsWith(PENDING_REPLY_PREFIX);
-            const at = reply.receivedAt.getTime();
+            const confirmed = reply.emailId !== null;
+            const at = reply.sentAt.getTime();
             if (
-              !reply.sentBy ||
+              reply.sentByName === null ||
               at < pageStart ||
               (!confirmed && Date.now() - at < REPLY_IN_FLIGHT_MS)
             )
@@ -534,33 +651,30 @@ export async function readMailboxThread(
             return [
               {
                 id: reply.id,
-                sentByName: reply.sentBy.name,
-                sentAt: reply.receivedAt.toISOString(),
+                sentByName: reply.sentByName,
+                sentAt: reply.sentAt.toISOString(),
                 confirmed,
               },
             ];
           })
         : [],
     nextCursor: page.nextCursor,
-    unreadThrough: unread.get(threadId)?.toISOString() ?? null,
+    unreadThrough: newestUnread
+      ? new Date(
+          Math.min(newestUnread.getTime(), Math.max(...shownAt)),
+        ).toISOString()
+      : null,
   };
 }
 
-/** A click, not a poll: it waits for the next second instead of failing. */
-const takeClickSlot = () => takeSlotOr429(() => waitForMailboxResendSlot(2));
-
-/** What Resend answers for a click, or null when it does not know it. */
-async function clickRead<T>(
-  mailboxId: string,
-  read: () => Promise<T>,
+/** {@link coldRead}, or null when Resend does not know it. */
+export async function coldReadOrNull<T>(
+  ...args: Parameters<typeof coldRead<T>>
 ): Promise<T | null> {
   try {
-    return await coldRead(mailboxId, async () => {
-      await takeClickSlot();
-      return read();
-    });
+    return await coldRead(...args);
   } catch (error) {
-    if (isNotFound(error)) return null;
+    if (isGone(error)) return null;
     throw error;
   }
 }
@@ -571,12 +685,11 @@ function readInboxEmail(
   threadId: string,
   emailId: string,
 ) {
-  return clickRead(mailbox.id, () =>
-    getInboxThreadMessage({
-      inboxId: mailbox.resendInboxId,
-      threadId,
-      emailId,
-    }),
+  return coldReadOrNull(mailbox.id, () =>
+    getInboxThreadMessage(
+      { inboxId: mailbox.resendInboxId, threadId, emailId },
+      CLICK,
+    ),
   );
 }
 
@@ -623,22 +736,16 @@ export async function openMailboxAttachment(
       ({ id }) => id === attachmentId,
     );
   if (!file) return null;
-  const response = await clickRead(mailbox.id, () =>
-    streamReceivedEmailAttachment({
-      emailId,
-      attachmentId,
-      maxBytes: CUSO_EMAIL_ATTACHMENT_MAX_BYTES,
-      signal,
-    }),
+  const response = await coldReadOrNull(mailbox.id, () =>
+    streamReceivedEmailAttachment(
+      {
+        emailId,
+        attachmentId,
+        maxBytes: CUSO_EMAIL_ATTACHMENT_MAX_BYTES,
+        signal,
+      },
+      CLICK,
+    ),
   );
   return response && { file, body: response.body };
-}
-
-export function isNotFound(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "statusCode" in error &&
-    error.statusCode === 404
-  );
 }

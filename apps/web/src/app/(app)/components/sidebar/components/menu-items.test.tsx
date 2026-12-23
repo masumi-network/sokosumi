@@ -77,6 +77,7 @@ function renderMenu(
   openable: {
     id: string;
     displayName: string;
+    address: string;
     unreadThreadCount: number;
   }[] = [],
   manages = false,
@@ -439,8 +440,14 @@ describe("MenuItems groups", () => {
   });
 
   // Closed by default (ADR 0098): only Core's availability shows the row.
-  const support = { id: "mb-1", displayName: "Support", unreadThreadCount: 0 };
-  const sales = { id: "mb-2", displayName: "Sales", unreadThreadCount: 0 };
+  const mailbox = (id: string, displayName: string) => ({
+    id,
+    displayName,
+    address: `${displayName.toLowerCase()}@mail.test`,
+    unreadThreadCount: 0,
+  });
+  const support = mailbox("mb-1", "Support");
+  const sales = mailbox("mb-2", "Sales");
 
   it.each([
     ["one", false, [support]],
@@ -457,7 +464,10 @@ describe("MenuItems groups", () => {
         .getAllByRole("link")
         .map((link) => [link.textContent, link.getAttribute("href")]),
     ).toEqual(
-      list.map(({ id, displayName }) => [displayName, `/mailboxes/${id}`]),
+      list.map(({ id, displayName, address }) => [
+        `${displayName}, ${address}`,
+        `/mailboxes/${id}`,
+      ]),
     );
     expect(nav.querySelector("[aria-current]")).toBeNull();
   });
@@ -493,11 +503,29 @@ describe("MenuItems groups", () => {
       { ...sales, unreadThreadCount: 3 },
     ]);
     const [first, second] = screen.getAllByRole("link");
-    expect(first).toHaveAccessibleName(/^Support ?, unreadMailThreadsCapped$/);
+    expect(first).toHaveAccessibleName(
+      /^Support ?, ?support@mail\.test ?, unreadMailThreadsCapped$/,
+    );
     expect(first).toHaveTextContent("99+");
-    expect(second).toHaveAccessibleName(/^Sales ?, unreadMailThreads$/);
+    expect(second).toHaveAccessibleName(
+      /^Sales ?, ?sales@mail\.test ?, unreadMailThreads$/,
+    );
     expect(second).toHaveTextContent("3");
   });
+
+  it.each(["", "Team@Mail.test"])(
+    "shows the address once for the display name %j",
+    (displayName) => {
+      pathnameRef.current = "/mailboxes";
+      renderMenu(true, true, false, false, false, [
+        { ...mailbox("mb-1", "Team"), displayName, address: "team@mail.test" },
+      ]);
+
+      const link = screen.getByRole("link");
+      expect(link.textContent).toBe("team@mail.test");
+      expect(within(link).getByTitle("team@mail.test")).toBeInTheDocument();
+    },
+  );
 
   it("lists only openable Mailboxes in a manager's desktop column", () => {
     pathnameRef.current = "/mailboxes";
@@ -512,13 +540,13 @@ describe("MenuItems groups", () => {
       pathnameRef.current = path;
       renderMenu(true, false, false, false, false, [support, sales]);
 
-      expect(screen.getByRole("link", { name: "Sales" })).toHaveAttribute(
+      expect(screen.getByRole("link", { name: /^Sales/ })).toHaveAttribute(
         "aria-current",
         "page",
       );
-      expect(screen.getByRole("link", { name: "Support" })).not.toHaveAttribute(
-        "aria-current",
-      );
+      expect(
+        screen.getByRole("link", { name: /^Support/ }),
+      ).not.toHaveAttribute("aria-current");
     },
   );
 

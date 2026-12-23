@@ -10,10 +10,15 @@ const MAX_AGE_SECONDS = 600;
 /**
  * Keys always carry the Mailbox id: one thread id is shared by every inbox a
  * message reached (spec T2). Only a list's first page is cached, which keeps
- * at most one cached page per Mailbox.
+ * at most one cached page per list.
  */
 export function threadListCacheKey(mailboxId: string): string {
   return `mailbox-threads:${mailboxId}`;
+}
+
+/** The first page of the threads nobody has answered. */
+export function sentListCacheKey(mailboxId: string): string {
+  return `mailbox-sent:${mailboxId}`;
 }
 
 /** `v3` holds one bounded page. Raise it when the cached shape changes: a deploy meets the old values. */
@@ -56,7 +61,7 @@ export function writeCachedValue<T>(key: string, value: T): Promise<void> {
   );
 }
 
-/** Cached pages per Mailbox, its thread list's first page included (spec "Resend budget"). */
+/** Cached pages per Mailbox, the first page of its two lists included (spec "Resend budget"). */
 export const MAILBOX_CACHED_PAGES = 20;
 
 function threadIndexKey(mailboxId: string): string {
@@ -101,13 +106,13 @@ export async function writeCachedThread<T>(
     JSON.stringify({ at: Date.now(), value } satisfies CachedValue<T>),
     MAX_AGE_SECONDS,
     threadId,
-    // The list's first page takes one of the pages.
-    MAILBOX_CACHED_PAGES - 1,
+    // The first page of each list takes one of the pages.
+    MAILBOX_CACHED_PAGES - 2,
     threadCacheKey(mailboxId, ""),
   );
 }
 
-/** Drops a Mailbox's thread list and one thread after an email is recorded. */
+/** Drops a Mailbox's two lists and one thread after an email is recorded. */
 export async function invalidateMailboxThreadCaches(
   mailboxId: string,
   threadId: string,
@@ -116,6 +121,7 @@ export async function invalidateMailboxThreadCaches(
   if (redis?.status !== "ready") return;
   await redis.del(
     threadListCacheKey(mailboxId),
+    sentListCacheKey(mailboxId),
     threadCacheKey(mailboxId, threadId),
   );
 }
@@ -129,6 +135,7 @@ export async function deleteMailboxCaches(mailboxId: string): Promise<void> {
     const threadIds = await redis.zrange(threadIndexKey(mailboxId), 0, -1);
     await redis.del(
       threadListCacheKey(mailboxId),
+      sentListCacheKey(mailboxId),
       threadIndexKey(mailboxId),
       ...threadIds.map((threadId) => threadCacheKey(mailboxId, threadId)),
     );

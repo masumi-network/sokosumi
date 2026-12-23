@@ -89,6 +89,11 @@ export function useRefreshMailboxUnread(): () => void {
   return context?.refresh ?? (() => {});
 }
 
+/** One Mailbox's current unread threads, as last polled. */
+export function useMailboxUnreadThreads(mailboxId: string): number {
+  return use(MailboxUnreadContext)?.counts[mailboxId] ?? 0;
+}
+
 /** The Mailboxes the reader can open, each with its current unread count. */
 export function useMailboxesWithUnread(
   mailboxes: MailboxNavigation | undefined,

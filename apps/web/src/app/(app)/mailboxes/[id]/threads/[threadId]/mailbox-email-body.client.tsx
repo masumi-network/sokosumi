@@ -76,6 +76,8 @@ export function MailboxEmailBody({
         type="button"
         size="sm"
         variant="ghost"
+        // The default hover gray is the gray of a received bubble.
+        className="hover:bg-background"
         loading={isPending}
         onClick={handleToggle}
       >

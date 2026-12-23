@@ -57,12 +57,13 @@ const sha256 = (value: string) =>
  * which never has a colon:
  *
  * - `draft:pending:<hash>`: may be out, or not. Only the id Resend answers a
- *   send with settles it: another email can have the same text and time.
+ *   send with settles it: another email can have the same text and time. A new
+ *   email adds `:<Resend draft id>`, the only draft a repeat ever sends.
  * - `draft:sent:<hash>:<email id>`: out; that email has its own row too.
  * - `draft:abandoned:<hash>`: its writer sent another reply past it, not knowing.
  */
-export const REPLY_DRAFT_PREFIX = "draft:";
-export const PENDING_REPLY_PREFIX = `${REPLY_DRAFT_PREFIX}pending:`;
+const REPLY_DRAFT_PREFIX = "draft:";
+const PENDING_REPLY_PREFIX = `${REPLY_DRAFT_PREFIX}pending:`;
 
 /** A version 8 UUID, whose bits are the draft's hash. */
 export function replyDraftRowId(draft: ReplyDraft): string {
@@ -72,22 +73,20 @@ export function replyDraftRowId(draft: ReplyDraft): string {
   );
 }
 
+/**
+ * The `resendThreadId` of a new email's rows: Resend names no thread when it
+ * takes one. No Resend id has a colon, so no thread read ever finds it. The
+ * sent event then gives the email's own row its real thread.
+ */
+export const NEW_EMAIL_THREAD = "draft:new";
+
 /** What a draft says and to whom. The row holds no mail content, only salted hashes. */
-export function replyDraftHash(
-  rowId: string,
-  input: {
-    threadId: string;
-    emailId: string;
-    recipient: string;
-    text: string;
-  },
-): string {
-  const { threadId, emailId, recipient, text } = input;
-  return sha256(JSON.stringify([rowId, threadId, emailId, recipient, text]));
+export function replyDraftHash(rowId: string, content: string[]): string {
+  return sha256(JSON.stringify([rowId, ...content]));
 }
 
-export function pendingReply(hash: string): string {
-  return `${PENDING_REPLY_PREFIX}${hash}`;
+export function pendingReply(hash: string, resendDraftId?: string): string {
+  return `${PENDING_REPLY_PREFIX}${hash}${resendDraftId ? `:${resendDraftId}` : ""}`;
 }
 
 export function abandonedReply(pending: string): string {
@@ -96,7 +95,12 @@ export function abandonedReply(pending: string): string {
 
 export function parseReplyDraft(resendEmailId: string) {
   const [, state, hash, value] = resendEmailId.split(":");
-  return { hash, sentEmailId: state === "sent" ? value : null, state };
+  return {
+    hash,
+    state,
+    sentEmailId: state === "sent" ? value : null,
+    resendDraftId: state === "pending" ? value : undefined,
+  };
 }
 
 /** Settles a pending draft as out: its state, and the email's own row for "Sent by". */
@@ -125,11 +129,107 @@ export async function recordSentReply(
     ],
     skipDuplicates: true,
   });
+  // Resend's sent event can come first; it names nobody.
+  if (draft.sentByUserId)
+    await db.mailboxEmail.updateMany({
+      where: {
+        mailboxId: draft.mailboxId,
+        resendEmailId: email.id,
+        sentByUserId: null,
+      },
+      data: { sentByUserId: draft.sentByUserId },
+    });
   const { hash } = parseReplyDraft(draft.resendEmailId);
   await db.mailboxEmail.updateMany({
     where: { id: draft.id, resendEmailId: draft.resendEmailId },
     data: { resendEmailId: `${REPLY_DRAFT_PREFIX}sent:${hash}:${email.id}` },
   });
+}
+
+/** A reply sent from the app, by anyone. */
+export interface ThreadReply {
+  id: string;
+  /** The email it went out as; null while that is unconfirmed. */
+  emailId: string | null;
+  sentByName: string | null;
+  sentAt: Date;
+}
+
+/** The thread's unconfirmed replies, and those confirmed since `since`, oldest first. */
+export async function threadReplies(
+  db: Pick<Prisma.TransactionClient, "mailboxEmail">,
+  where: { mailboxId: string; resendThreadId: string },
+  since: Date,
+): Promise<ThreadReply[]> {
+  const rows = await db.mailboxEmail.findMany({
+    where: {
+      ...where,
+      direction: "outbound",
+      OR: [
+        { resendEmailId: { startsWith: PENDING_REPLY_PREFIX } },
+        {
+          receivedAt: { gte: since },
+          NOT: { resendEmailId: { startsWith: REPLY_DRAFT_PREFIX } },
+        },
+      ],
+    },
+    select: {
+      id: true,
+      resendEmailId: true,
+      receivedAt: true,
+      sentBy: { select: { name: true } },
+    },
+    orderBy: { receivedAt: "asc" },
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    emailId: row.resendEmailId.startsWith(PENDING_REPLY_PREFIX)
+      ? null
+      : row.resendEmailId,
+    sentByName: row.sentBy?.name ?? null,
+    sentAt: row.receivedAt,
+  }));
+}
+
+/**
+ * Answers of others since the email being answered: sent in Resend or the app,
+ * or a teammate's reply that may still be on its way. An email without a person
+ * counts even when a draft is repeated: nothing tells whether it is that draft.
+ */
+export async function answersByOthers(
+  db: Pick<Prisma.TransactionClient, "mailboxEmail">,
+  thread: { mailboxId: string; resendThreadId: string },
+  input: { emailId: string; userId: string },
+): Promise<{ id: string; resendEmailId: string }[]> {
+  const answered = await db.mailboxEmail.findFirst({
+    where: { mailboxId: thread.mailboxId, resendEmailId: input.emailId },
+    select: { receivedAt: true },
+  });
+  return db.mailboxEmail.findMany({
+    where: {
+      ...thread,
+      direction: "outbound",
+      // Mail from before the Mailbox has no row: then every answer counts.
+      ...(answered && { receivedAt: { gte: answered.receivedAt } }),
+      AND: [
+        {
+          OR: [{ sentByUserId: { not: input.userId } }, { sentByUserId: null }],
+        },
+        {
+          OR: [
+            { resendEmailId: { startsWith: PENDING_REPLY_PREFIX } },
+            { NOT: { resendEmailId: { startsWith: REPLY_DRAFT_PREFIX } } },
+          ],
+        },
+      ],
+    },
+    select: { id: true, resendEmailId: true },
+  });
+}
+
+/** Stands for exactly these answers, at one length however many there are. */
+export function answersKeyOf(answers: { id: string }[]): string {
+  return sha256(JSON.stringify(answers.map(({ id }) => id).toSorted()));
 }
 
 /**

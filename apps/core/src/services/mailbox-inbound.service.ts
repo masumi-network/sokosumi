@@ -1,8 +1,10 @@
+import type { ReceivedEmail } from "@/clients/email.client";
 import {
-  downloadMailboxReceivedEmailRaw,
   getMailboxReceivedEmail,
-  type ReceivedEmail,
-} from "@/clients/email.client";
+  isMailboxResendFailure,
+  type Patience,
+  readMailboxRawEmail,
+} from "@/clients/mailbox-resend.client";
 import { verifyAlignedDkim } from "@/lib/cuso-email/dkim";
 import { loopGuardReason } from "@/lib/cuso-email/guards";
 import {
@@ -13,19 +15,20 @@ import {
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning, tryUseLogger } from "@/lib/evlog";
 import { parseSingleSender } from "@/lib/mailbox/address";
-import { invalidateMailboxThreadCaches } from "@/lib/mailbox/cache";
+import {
+  deleteMailboxCaches,
+  invalidateMailboxThreadCaches,
+} from "@/lib/mailbox/cache";
 import {
   LIVE_MAILBOX_WHERE,
   MAILBOX_STATE,
   type MailboxSenderCheck,
 } from "@/lib/mailbox/config";
-import {
-  mailboxInboundCap,
-  mailboxSenderLimit,
-  takeMailboxResendSlot,
-  withRawDownloadSlot,
-} from "@/lib/mailbox/limits";
+import { mailboxInboundCap, mailboxSenderLimit } from "@/lib/mailbox/limits";
+import { NEW_EMAIL_THREAD } from "@/lib/mailbox/reply-draft";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+
+import { LOCK_TIMEOUT, RECORD_TRANSACTION } from "./mailbox-delivery.service";
 
 export interface MailboxInboundEvent {
   inboxId: string;
@@ -184,6 +187,9 @@ export async function dispatchMailboxInboundEmail(
   return outcome;
 }
 
+/** An email is recorded `unchecked` rather than kept waiting for the window. */
+const NO_WAIT: Patience = { waitSeconds: 0 };
+
 async function handle(
   mailbox: RoutedMailbox,
   event: MailboxInboundEvent,
@@ -232,12 +238,12 @@ async function handle(
     validSender = limit.validSender;
   }
 
-  if (!(await takeMailboxResendSlot()))
-    return record("unchecked", null, "resend_window");
   let email: ReceivedEmail;
   try {
-    email = await getMailboxReceivedEmail(event.emailId);
+    email = await getMailboxReceivedEmail(event.emailId, NO_WAIT);
   } catch (error) {
+    if (isMailboxResendFailure(error, "busy"))
+      return record("unchecked", null, "resend_window");
     warn(
       mailbox.id,
       event.emailId,
@@ -269,19 +275,20 @@ async function handle(
   if (!validSender || !sender)
     return record("unverified", guard, "invalid_sender");
   if (!email.rawDownloadUrl) return record("unchecked", guard, "no_raw");
-  if (!(await takeMailboxResendSlot()))
-    return record("unchecked", guard, "resend_window");
-  const rawUrl = email.rawDownloadUrl;
-  let verdict: MailboxSenderCheck | null;
+  let verdict: MailboxSenderCheck;
   try {
-    verdict = await withRawDownloadSlot(async () => {
-      const dkim = await verifyAlignedDkim(
-        await downloadMailboxReceivedEmailRaw(rawUrl),
-      );
-      if (dkim.verdict === "FAIL" || !dkim.from) return "unverified";
-      return dkim.from === sender.address ? "verified" : "mismatch";
-    });
+    const dkim = await readMailboxRawEmail(
+      email.rawDownloadUrl,
+      NO_WAIT,
+      verifyAlignedDkim,
+    );
+    if (dkim.verdict === "FAIL" || !dkim.from) verdict = "unverified";
+    else verdict = dkim.from === sender.address ? "verified" : "mismatch";
   } catch (error) {
+    if (isMailboxResendFailure(error, "busy"))
+      return record("unchecked", guard, "resend_window");
+    if (isMailboxResendFailure(error, "downloads-busy"))
+      return record("unchecked", guard, "raw_busy");
     warn(
       mailbox.id,
       event.emailId,
@@ -291,7 +298,6 @@ async function handle(
     );
     return record("unchecked", guard, "raw_failed");
   }
-  if (!verdict) return record("unchecked", guard, "raw_busy");
   return record(verdict, guard, "checked");
 }
 
@@ -331,4 +337,93 @@ export async function recordMailboxEmail(input: {
       });
     return true;
   });
+}
+
+/**
+ * Records an email that left a Mailbox's inbox. Resend sends this event for
+ * the app's own emails too and never says who sent one, so the row names
+ * nobody; `recordSentReply` names the person, whichever comes first. It takes
+ * no cap and no Resend call: only people with the inbox can cause it.
+ */
+export async function recordMailboxSentEmail(
+  event: Pick<
+    MailboxInboundEvent,
+    "inboxId" | "threadId" | "emailId" | "createdAt"
+  >,
+): Promise<"not_mailbox" | "recorded"> {
+  const { emailId, threadId } = event;
+  const mailbox = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('lock_timeout', ${LOCK_TIMEOUT}, true)`;
+    // Not from the route cache: an inbox can move to another Mailbox. The
+    // no-op update waits for a send on its way and holds off a close.
+    const where = { resendInboxId: event.inboxId, ...LIVE_MAILBOX_WHERE };
+    const { count } = await tx.mailbox.updateMany({
+      where,
+      data: { state: MAILBOX_STATE.ACTIVE },
+    });
+    if (count === 0) return null;
+    const live = await tx.mailbox.findFirst({ where, select: { id: true } });
+    if (!live) return null;
+    const email = { mailboxId: live.id, resendEmailId: emailId };
+    await tx.mailboxEmail.createMany({
+      data: [
+        {
+          ...email,
+          resendThreadId: threadId,
+          direction: "outbound",
+          senderCheck: "unchecked",
+          receivedAt: event.createdAt,
+        },
+      ],
+      skipDuplicates: true,
+    });
+    // The app did not know the thread of its new email.
+    await tx.mailboxEmail.updateMany({
+      where: { ...email, resendThreadId: NEW_EMAIL_THREAD },
+      data: { resendThreadId: threadId },
+    });
+    return live;
+  }, RECORD_TRANSACTION);
+  const outcome = mailbox ? "recorded" : "not_mailbox";
+  tryUseLogger()?.set({
+    mailboxSent: {
+      outcome,
+      ...(mailbox && { mailboxId: mailbox.id, emailId }),
+    },
+  });
+  if (mailbox)
+    await invalidateMailboxThreadCaches(mailbox.id, threadId).catch(() => {});
+  return outcome;
+}
+
+/**
+ * Tells the platform admins that a live Mailbox's inbox was deleted in Resend,
+ * and drops the cached mail, so its page says so on the next load. The Mailbox
+ * stays: closing it would block its address for good, which only an admin
+ * decides. A close deletes its inbox after the Mailbox stopped being live, so
+ * its own event reports nothing.
+ */
+export async function reportDeletedMailboxInbox(
+  inboxId: string,
+): Promise<"not_mailbox" | "reported"> {
+  const mailbox = await prisma.mailbox.findFirst({
+    where: { resendInboxId: inboxId, ...LIVE_MAILBOX_WHERE },
+    select: { id: true, workspaceId: true },
+  });
+  if (!mailbox) return "not_mailbox";
+  // Without Redis the copies expire within ten minutes.
+  await deleteMailboxCaches(mailbox.id).catch(() => {});
+  recordCoreWarning(
+    {
+      operation: "mailbox_inbox_deleted",
+      mailboxId: mailbox.id,
+      workspaceId: mailbox.workspaceId,
+    },
+    {
+      message: "A Mailbox's inbox was deleted in Resend",
+      why: "Someone deleted it in Resend, not by closing the Mailbox in Sokosumi",
+      fix: "At /admin/mailboxes, disconnect it to use the address again with a new inbox, or close it to retire the address for good.",
+    },
+  );
+  return "reported";
 }

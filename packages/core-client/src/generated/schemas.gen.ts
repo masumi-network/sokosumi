@@ -31135,6 +31135,35 @@ export const MailboxSchema = {
             type: 'boolean',
             description: 'Every organization member with a verified email reads and replies, on the roster or not.'
         },
+        canCompose: {
+            type: 'boolean',
+            description: 'The caller may write new emails from it, once composePause is null.'
+        },
+        composePause: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                reason: {
+                    type: 'string',
+                    enum: [
+                        'complained',
+                        'bounced'
+                    ]
+                },
+                until: {
+                    type: 'string',
+                    format: 'date-time',
+                    description: 'When it ends by itself.'
+                }
+            },
+            required: [
+                'reason',
+                'until'
+            ],
+            description: 'New emails are paused after 1 spam report (complained) or 3 different failed addresses (bounced) in 7 days; replies go on. Null for those who may not write them.'
+        },
         unreadThreadCount: {
             type: [
                 'integer',
@@ -31149,6 +31178,8 @@ export const MailboxSchema = {
         'displayName',
         'access',
         'sharedWithEveryone',
+        'canCompose',
+        'composePause',
         'unreadThreadCount'
     ]
 } as const;
@@ -31167,6 +31198,13 @@ export const MailboxThreadPageSchema = {
                 'string',
                 'null'
             ]
+        },
+        inboxDeleted: {
+            type: 'boolean',
+            enum: [
+                true
+            ],
+            description: 'Set when the Mailbox\'s inbox was deleted in Resend: there is no mail to list until an admin disconnects or closes the Mailbox'
         }
     },
     required: [
@@ -31187,6 +31225,13 @@ export const MailboxThreadSummarySchema = {
         from: {
             type: 'string'
         },
+        to: {
+            type: 'array',
+            items: {
+                type: 'string'
+            },
+            description: 'The recipients of the thread\'s newest email.'
+        },
         receivedAt: {
             type: 'string'
         },
@@ -31206,6 +31251,7 @@ export const MailboxThreadSummarySchema = {
         'id',
         'subject',
         'from',
+        'to',
         'receivedAt',
         'emailCount',
         'caution',
@@ -31263,7 +31309,7 @@ export const MailboxThreadSchema = {
                 'null'
             ],
             format: 'date-time',
-            description: 'The caller\'s newest unread email of the thread, to post to the read route once it is shown; null when nothing is unread.'
+            description: 'Up to where the caller has unread mail in this thread, no later than the newest email shown; post it to the read route once the page is shown. On the last page only; null on any other, and when nothing is unread.'
         }
     },
     required: [
@@ -31330,6 +31376,31 @@ export const MailboxThreadEmailSchema = {
             ],
             description: 'Who sent this reply from the app; null for any other email, or once that person\'s account is deleted.'
         },
+        deliveryProblem: {
+            type: [
+                'string',
+                'null'
+            ],
+            enum: [
+                'failed',
+                'suppressed',
+                'bounced',
+                'complained',
+                null
+            ],
+            description: 'Why an email sent from the Mailbox failed: failed, suppressed (the address is blocked after an earlier failure), bounced (refused for good) or complained (reported as spam). Null when no failure is known.'
+        },
+        sentByUserId: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'That person\'s user id, when the caller may start a direct chat with them; null for the caller, and once that person left the Organization.'
+        },
+        unread: {
+            type: 'boolean',
+            description: 'Incoming mail the caller has not read.'
+        },
         hasHtml: {
             type: 'boolean',
             description: 'The email has a formatted version, read on its own.'
@@ -31389,6 +31460,9 @@ export const MailboxThreadEmailSchema = {
         'receivedAt',
         'guard',
         'sentByName',
+        'deliveryProblem',
+        'sentByUserId',
+        'unread',
         'hasHtml',
         'attachments',
         'attachmentsLeftOut',
@@ -31481,6 +31555,10 @@ export const MailboxReplyConflictSchema = {
             type: 'string',
             description: 'With kind mailbox_reply_unresolved: the earlier reply that may be out.'
         },
+        answersKey: {
+            type: 'string',
+            description: 'With kind mailbox_thread_answered: stands for the answers of others that shownIds did not name.'
+        },
         meta: {
             type: 'object',
             properties: {
@@ -31549,11 +31627,68 @@ export const PostMailboxReplySchema = {
             type: 'string',
             format: 'uuid',
             description: 'From a mailbox_reply_unresolved conflict: the person checked the thread and sends this reply anyway.'
+        },
+        shownIds: {
+            type: 'array',
+            items: {
+                type: 'string',
+                pattern: '^[A-Za-z0-9_-]{1,200}$'
+            },
+            maxItems: 1000,
+            description: 'The ids of the emails and unlisted replies the sender was shown. Without it, nothing warns of another answer.'
+        },
+        answersKey: {
+            type: 'string',
+            maxLength: 64,
+            description: 'From a mailbox_thread_answered conflict: the person checked the thread and sends past exactly those answers.'
         }
     },
     required: [
         'inReplyToEmailId',
         'expectedRecipients',
+        'text',
+        'draftId'
+    ],
+    additionalProperties: false
+} as const;
+
+export const PostMailboxEmailSchema = {
+    type: 'object',
+    properties: {
+        to: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 320
+            },
+            description: 'One plain address, without a name.'
+        },
+        subject: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 2000,
+            pattern: '^[^\\p{Cc}\ \ ]+$/u'
+        },
+        text: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 50000
+        },
+        draftId: {
+            type: 'string',
+            format: 'uuid',
+            description: 'One per email: repeating the request sends it once.'
+        },
+        unresolvedReplyId: {
+            type: 'string',
+            format: 'uuid',
+            description: 'From a mailbox_reply_unresolved conflict: the person sends this email although an earlier one may be out.'
+        }
+    },
+    required: [
+        'to',
+        'subject',
         'text',
         'draftId'
     ],

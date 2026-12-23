@@ -18756,6 +18756,8 @@
         "reply": "Lectura y respuesta"
       },
       "threadsEmpty": "Aún no hay correo.",
+      "inboxDeleted": "Este buzón se eliminó en Resend",
+      "inboxDeletedHint": "No se pueden mostrar sus correos ni enviar nada desde él. Pide a un administrador de Sokosumi que conecte un buzón nuevo o cierre este.",
       "olderThreads": "Hilos anteriores",
       "newestThreads": "Hilos recientes",
       "backToMailboxes": "Todos los buzones",
@@ -18765,7 +18767,10 @@
       "noSubject": "(sin asunto)",
       "from": "De",
       "replyTo": "Las respuestas van a",
-      "received": "Recibido",
+      "to": "Para",
+      "cc": "Cc",
+      "showQuoted": "Mostrar texto citado",
+      "hideQuoted": "Ocultar texto citado",
       "noText": "Este correo no tiene texto sin formato.",
       "truncated": "Este correo es demasiado largo para mostrarlo completo.",
       "pagination": "Páginas de hilos",
@@ -18774,11 +18779,27 @@
       "newerEmails": "Correos más recientes",
       "manageMembers": "Miembros",
       "manageMembersOf": "Miembros de {name}",
-      "sentBy": "Enviado por {name}",
+      "sentByUs": "Enviado por nosotros",
+      "received": "Recibido",
+      "authorUnknown": "Enviado en Resend o por una cuenta eliminada",
+      "asMailbox": "como {mailbox}",
+      "recipients": "Destinatarios",
+      "recipientsWithCc": "Destinatarios ({count} en Cc)",
+      "recipientsWithMoreCc": "Destinatarios (al menos {count} en Cc)",
+      "Teammate": {
+        "message": "Enviar un mensaje a {name}",
+        "failed": "No se pudo abrir el chat directo. Inténtalo de nuevo."
+      },
       "replyUnlisted": "La respuesta que {name} envió el {time} ya ha salido. Resend todavía no la muestra en este hilo.",
       "replyUnconfirmed": "{name} envió una respuesta el {time}, pero no se confirmó. Puede que haya salido o puede que no.",
       "attachments": "Archivos adjuntos",
       "attachmentsLeftOut": "No disponibles para descargar:",
+      "Error": {
+        "retrying": "El correo está saturado en este momento. Reintentando…",
+        "retryNow": "Reintentar ahora",
+        "title": "No se pudo cargar tu correo",
+        "description": "El servicio de correo está saturado o no responde. Espera un momento y vuelve a intentarlo."
+      },
       "Formatted": {
         "show": "Mostrar con formato",
         "hide": "Mostrar solo texto",
@@ -18786,6 +18807,49 @@
         "imagesBlocked": "Las imágenes de internet no se cargan, así el remitente no puede ver que abriste este correo.",
         "truncated": "Este correo es demasiado largo para mostrarlo completo.",
         "failed": "No se pudo cargar el correo con formato. Inténtalo de nuevo."
+      },
+      "newEmail": "Nuevo correo",
+      "folders": "Carpetas",
+      "inbox": "Recibidos",
+      "sent": "Enviados",
+      "sentEmpty": "Ningún correo enviado espera respuesta.",
+      "toRecipient": "Para {recipient}",
+      "Compose": {
+        "from": "De",
+        "to": "Para",
+        "subject": "Asunto",
+        "message": "Mensaje",
+        "send": "Enviar",
+        "sendAgain": "Reintentar",
+        "sendAnyway": "Enviar de todos modos",
+        "discard": "Descartar",
+        "sent": "Correo enviado. Puede tardar un minuto en aparecer en Enviados.",
+        "recipientInvalid": "Esta dirección no puede recibir correo. Revisa “Para”. Admite una sola dirección, sin nombre.",
+        "draftChanged": "Puede que una versión anterior de este correo ya haya salido. Revisa Enviados. Para enviar otra cosa, descarta este correo y escribe uno nuevo.",
+        "unresolved": "Un correo nuevo tuyo anterior no se confirmó y puede que ya haya salido. Revisa Enviados y envía este solo si todavía quieres hacerlo.",
+        "paused": "Los correos nuevos de este buzón están en pausa por ahora. Tu texto se queda aquí para que puedas copiarlo.",
+        "busy": "Hay demasiados correos nuevos en este momento. Tu texto se conserva. Inténtalo más tarde.",
+        "gone": "Ya no puedes escribir correos nuevos desde este buzón. Tu texto se queda aquí para que puedas copiarlo.",
+        "invalid": "El asunto o el mensaje está vacío o es demasiado largo.",
+        "unconfirmed": "No se confirmó el envío. Inténtalo de nuevo sin cambiar nada: no se enviará dos veces.",
+        "Discard": {
+          "title": "¿Descartar este correo?",
+          "description": "Perderás el texto.",
+          "keep": "Seguir escribiendo",
+          "confirm": "Descartar"
+        }
+      },
+      "ComposePause": {
+        "title": "Los correos nuevos están en pausa",
+        "complained": "Alguien marcó como spam un correo de este buzón.",
+        "bounced": "Los correos de este buzón a al menos 3 direcciones distintas fallaron definitivamente.",
+        "until": "Podrás volver a escribir correos nuevos a partir del {time}, salvo que fallen más. Todavía puedes responder a los correos."
+      },
+      "DeliveryProblem": {
+        "failed": "Este correo no llegó.",
+        "suppressed": "Este correo no se envió. Un correo anterior a esta dirección falló o se marcó como spam, así que la dirección está bloqueada.",
+        "bounced": "Este correo no llegó. El servidor del destinatario lo rechazó. Revisa la dirección.",
+        "complained": "El destinatario marcó este correo como spam."
       },
       "Reply": {
         "open": "Responder",
@@ -18801,12 +18865,24 @@
         "sent": "Respuesta enviada.",
         "recipientsChanged": "La respuesta iría ahora a otra persona. Revisa “Para” y vuelve a enviarla.",
         "draftChanged": "Puede que una versión anterior de esta respuesta ya haya salido. Revisa el hilo. Para enviar otra cosa, cancela y vuelve a responder.",
+        "answered": "Otra persona ya respondió en este hilo o está enviando una respuesta ahora mismo. Revisa el hilo y envía la tuya solo si todavía quieres hacerlo.",
+        "answeredOrOwn": "Hay una respuesta nueva en este hilo. Puede ser la tuya, que no se confirmó, o la de otra persona. Revisa el hilo. Si la tuya ya salió, no se enviará dos veces.",
         "unresolved": "Una respuesta anterior tuya en este hilo no se confirmó y puede que ya haya salido. Revisa el hilo y envía esta solo si todavía quieres hacerlo.",
         "busy": "Hay demasiadas respuestas en este momento. Tu texto se conserva. Inténtalo más tarde.",
         "gone": "Ya no puedes responder desde este buzón, o el correo ya no está.",
+        "takesNoReply": "Al final no puedes responder a este correo desde aquí. Se envió automáticamente o no indica una dirección de respuesta clara. Tu texto se queda aquí para que puedas copiarlo.",
         "tooLong": "Esta respuesta está vacía o es demasiado larga.",
         "unconfirmed": "No se confirmó el envío. Inténtalo de nuevo sin cambiar el texto: no se enviará dos veces.",
-        "targetFailed": "No se pudo cargar a quién va esta respuesta. Inténtalo de nuevo."
+        "targetFailed": "No se pudo cargar a quién va esta respuesta. Inténtalo de nuevo.",
+        "leftOff": "No recibirán esta respuesta:",
+        "sending": "Enviando…",
+        "sentStatus": "Enviada",
+        "Discard": {
+          "title": "¿Descartar esta respuesta?",
+          "description": "Perderás el texto.",
+          "keep": "Seguir escribiendo",
+          "confirm": "Descartar"
+        }
       },
       "Sharing": {
         "label": "Compartir con toda la organización",

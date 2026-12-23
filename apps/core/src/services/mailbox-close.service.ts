@@ -2,7 +2,10 @@ import type { Prisma } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { HTTPException } from "hono/http-exception";
 
-import { deleteInbox } from "@/clients/email.client";
+import {
+  deleteInbox,
+  isMailboxResendFailure,
+} from "@/clients/mailbox-resend.client";
 import { notFound } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
 import { retriedTransaction } from "@/lib/db/transaction";
@@ -11,23 +14,15 @@ import { deleteMailboxCaches } from "@/lib/mailbox/cache";
 import { MAILBOX_STATE } from "@/lib/mailbox/config";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import {
+  OPERATOR,
+  orRefuseBusy,
   type RegistrationEnv,
   refuse,
   requireRegistrationEnv,
-  throughWindow,
 } from "./mailbox-register.service";
-
-const DELETE_TIMEOUT_MS = 15_000;
 
 /** By then the request that began a close has ended. */
 const UNFINISHED_CLOSE_MS = 5 * 60_000;
-
-/** Resend has no such inbox: it is gone. No proof that its mail is (spec T13). */
-function isInboxGone(error: unknown): boolean {
-  return (
-    error instanceof Error && "statusCode" in error && error.statusCode === 404
-  );
-}
 
 /**
  * Closes a Mailbox for good: ends every read, then deletes its Resend inbox
@@ -98,14 +93,14 @@ export async function closeMailbox(
 
   try {
     if (resendInboxId)
-      await throughWindow(async () => {
-        await prisma.$transaction(recheckOperator);
-        await deleteInbox(
-          resendInboxId,
-          AbortSignal.timeout(DELETE_TIMEOUT_MS),
-        ).catch((error: unknown) => {
-          if (!isInboxGone(error)) throw error;
-        });
+      await orRefuseBusy(
+        deleteInbox(resendInboxId, {
+          ...OPERATOR,
+          beforeCall: () => prisma.$transaction(recheckOperator),
+        }),
+      ).catch((error: unknown) => {
+        // The inbox is gone. No proof that its mail is (spec T13).
+        if (!isMailboxResendFailure(error, "gone")) throw error;
       });
     await prisma.mailboxEmail.deleteMany({ where: { mailboxId } });
     await prisma.mailboxThreadReadState.deleteMany({ where: { mailboxId } });

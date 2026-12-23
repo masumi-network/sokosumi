@@ -65,6 +65,7 @@
   --color-on-media-quaternary: var(--on-media-quaternary);
   --color-background-muted: var(--background-muted);
   --color-popover: var(--popover);
+  --color-mail-ours: var(--mail-ours);
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
@@ -328,6 +329,8 @@
   --popover: #ffffff; /* White */
   --popover-foreground: #171717; /* Neutral 900 */
   --primary: #ff51ff; /* Iris Flower */
+  /* Our emails in a Mailbox thread. The owner's exception to "never a tint". */
+  --mail-ours: color-mix(in srgb, var(--primary) 12%, var(--background));
   --primary-foreground: #0c0c0c; /* Neutral 950 */
   --primary-hover: #ff51ff; /* Iris Flower */
   /* No hover pink: a primary keeps its fill and answers with the press. */
@@ -458,6 +461,7 @@
   /* Dark Iris (Proposed, off-guide): Iris Flower reads three times louder
      on Neutral 950, so dark rests on this and hover lifts to full Iris. */
   --primary: #d141d1; /* Dark Iris */
+  --mail-ours: color-mix(in srgb, var(--primary) 15%, var(--background));
   --primary-foreground: #0c0c0c; /* Neutral 950 */
   --primary-hover: #ff51ff; /* Iris Flower */
   --secondary: #fafafa; /* Neutral 50 */

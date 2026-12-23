@@ -11,6 +11,7 @@ const service = vi.hoisted(() => ({
   replyTarget: vi.fn(),
   markThreadRead: vi.fn(),
   reply: vi.fn(),
+  sendNew: vi.fn(),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/services/mailbox.service", () => ({ mailboxService: service }));
@@ -27,6 +28,7 @@ import {
   getMailboxReplyTargetAction,
   markMailboxThreadReadAction,
   removeMailboxMemberAction,
+  sendMailboxEmailAction,
   sendMailboxReplyAction,
   setMailboxMembersAction,
   setMailboxSharedWithEveryoneAction,
@@ -175,12 +177,13 @@ describe("Mailbox reply actions", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    service.reply.mockResolvedValue(undefined);
+    service.reply.mockResolvedValue({ emailId: "sent-1" });
   });
 
   it("sends exactly the draft and refreshes the thread", async () => {
     await expect(sendMailboxReplyAction(reply)).resolves.toMatchObject({
       ok: true,
+      value: { emailId: "sent-1" },
     });
     expect(service.reply).toHaveBeenCalledWith(mailboxId, "th-1", {
       inReplyToEmailId: "e-1",
@@ -230,6 +233,60 @@ describe("Mailbox reply actions", () => {
     });
   });
 
+  it("hands on the answers of others, and what was shown to Core", async () => {
+    const answersKey = "a".repeat(64);
+    service.reply.mockRejectedValueOnce(
+      new CoreApiRequestError("answered", {
+        status: 409,
+        kind: "mailbox_thread_answered",
+        details: { answersKey },
+      }),
+    );
+    await expect(
+      sendMailboxReplyAction({ ...reply, shownIds: ["e-1"] }),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: { kind: "mailbox_thread_answered", answersKey },
+    });
+    expect(service.reply.mock.calls[0]?.[2]).toMatchObject({
+      shownIds: ["e-1"],
+    });
+    // The thread shows the other answer.
+    expect(revalidatePath).toHaveBeenCalledWith("/mailboxes", "layout");
+    const shownIds = Array.from({ length: 1_000 }, (_, index) => `e-${index}`);
+    await sendMailboxReplyAction({ ...reply, shownIds, answersKey });
+    expect(service.reply.mock.calls[1]?.[2]).toMatchObject({
+      shownIds,
+      answersKey,
+    });
+  });
+
+  it.each(['key: "shownIds"', 'keys: "shownIds", "answersKey"'])(
+    "sends without the new fields to an older Core that refuses the %s",
+    async (keys) => {
+      service.reply.mockRejectedValueOnce(
+        new CoreApiRequestError(`Unrecognized ${keys}`, { status: 422 }),
+      );
+      await expect(
+        sendMailboxReplyAction({ ...reply, shownIds: ["e-1"] }),
+      ).resolves.toMatchObject({ ok: true });
+      expect(service.reply).toHaveBeenCalledTimes(2);
+      const again = service.reply.mock.calls[1]?.[2];
+      expect(again).toMatchObject({ draftId: reply.draftId, text: "Hi" });
+      expect(again).not.toHaveProperty("shownIds");
+      expect(again).not.toHaveProperty("answersKey");
+    },
+  );
+
+  it("never drops the check over any other refusal", async () => {
+    service.reply.mockRejectedValueOnce(
+      new CoreApiRequestError("Key: shownIds.0 - Invalid", { status: 422 }),
+    );
+    const sent = await sendMailboxReplyAction({ ...reply, shownIds: ["e-1"] });
+    expect(sent.ok).toBe(false);
+    expect(service.reply).toHaveBeenCalledOnce();
+  });
+
   it("refuses an id that is not one path segment before calling Core", async () => {
     const bad = { emailId: "../x" };
     expect((await sendMailboxReplyAction({ ...reply, ...bad })).ok).toBe(false);
@@ -238,5 +295,37 @@ describe("Mailbox reply actions", () => {
     );
     expect(service.reply).not.toHaveBeenCalled();
     expect(service.replyTarget).not.toHaveBeenCalled();
+  });
+});
+
+describe("sendMailboxEmailAction", () => {
+  const email = {
+    mailboxId,
+    to: " ann@example.com ",
+    subject: "Hello",
+    text: "Hi",
+    draftId: "0193a5b0-0000-7000-8000-0000000000d1",
+  };
+
+  it("sends to the one address and hands on a refused one", async () => {
+    await expect(sendMailboxEmailAction(email)).resolves.toMatchObject({
+      ok: true,
+    });
+    expect(service.sendNew).toHaveBeenCalledWith(mailboxId, {
+      to: ["ann@example.com"],
+      subject: "Hello",
+      text: "Hi",
+      draftId: email.draftId,
+    });
+    service.sendNew.mockRejectedValueOnce(
+      new CoreApiRequestError("refused", {
+        status: 422,
+        kind: "mailbox_recipient_invalid",
+      }),
+    );
+    await expect(sendMailboxEmailAction(email)).resolves.toMatchObject({
+      ok: false,
+      error: { status: 422, kind: "mailbox_recipient_invalid" },
+    });
   });
 });

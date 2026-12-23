@@ -18756,6 +18756,8 @@
         "reply": "Read and reply"
       },
       "threadsEmpty": "No mail yet.",
+      "inboxDeleted": "This inbox was deleted in Resend",
+      "inboxDeletedHint": "Its emails can't be shown, and nothing can be sent from it. Ask a Sokosumi admin to connect a new inbox or close this Mailbox.",
       "olderThreads": "Older threads",
       "newestThreads": "Newest threads",
       "backToMailboxes": "All mailboxes",
@@ -18765,7 +18767,10 @@
       "noSubject": "(no subject)",
       "from": "From",
       "replyTo": "Replies go to",
-      "received": "Received",
+      "to": "To",
+      "cc": "Cc",
+      "showQuoted": "Show quoted text",
+      "hideQuoted": "Hide quoted text",
       "noText": "This email has no plain text.",
       "truncated": "This email is too long to show in full.",
       "pagination": "Thread pages",
@@ -18774,11 +18779,27 @@
       "newerEmails": "Newer emails",
       "manageMembers": "Members",
       "manageMembersOf": "Members of {name}",
-      "sentBy": "Sent by {name}",
+      "sentByUs": "Sent by us",
+      "received": "Received",
+      "authorUnknown": "Sent in Resend, or by a deleted account",
+      "asMailbox": "as {mailbox}",
+      "recipients": "Recipients",
+      "recipientsWithCc": "Recipients ({count} in Cc)",
+      "recipientsWithMoreCc": "Recipients (at least {count} in Cc)",
+      "Teammate": {
+        "message": "Message {name}",
+        "failed": "The direct chat couldn't be opened. Try again."
+      },
       "replyUnlisted": "The reply {name} sent on {time} is out. Resend doesn't show it in this thread yet.",
       "replyUnconfirmed": "{name} sent a reply on {time}, but it wasn't confirmed. It may or may not be out.",
       "attachments": "Attachments",
       "attachmentsLeftOut": "Not available to download:",
+      "Error": {
+        "retrying": "Mail is busy right now. Trying again…",
+        "retryNow": "Try now",
+        "title": "Failed to load your mail",
+        "description": "The mail service is busy or not answering. Wait a moment, then try again."
+      },
       "Formatted": {
         "show": "Show formatted",
         "hide": "Show plain text",
@@ -18786,6 +18807,49 @@
         "imagesBlocked": "Images from the internet are not loaded, so the sender can't see that you opened this email.",
         "truncated": "This email is too long to show in full.",
         "failed": "Failed to load the formatted email. Try again."
+      },
+      "newEmail": "New email",
+      "folders": "Folders",
+      "inbox": "Inbox",
+      "sent": "Sent",
+      "sentEmpty": "No sent emails are waiting for an answer.",
+      "toRecipient": "To {recipient}",
+      "Compose": {
+        "from": "From",
+        "to": "To",
+        "subject": "Subject",
+        "message": "Message",
+        "send": "Send",
+        "sendAgain": "Try again",
+        "sendAnyway": "Send anyway",
+        "discard": "Discard",
+        "sent": "Email sent. It can take a minute to appear in Sent.",
+        "recipientInvalid": "This address can't receive email. Check the address under “To”. It takes one, without a name.",
+        "draftChanged": "An earlier version of this email may already be out. Check the Sent list. To send something else, discard this email and write a new one.",
+        "unresolved": "An earlier new email of yours wasn't confirmed and may already be out. Check the Sent list, and send this one only if you still want it.",
+        "paused": "New emails from this Mailbox are paused for now. Your text stays here so you can copy it.",
+        "busy": "Too many new emails right now. Your text is kept. Try again later.",
+        "gone": "You can't write new emails from this Mailbox any more. Your text stays here so you can copy it.",
+        "invalid": "The subject or the message is empty or too long.",
+        "unconfirmed": "Sending wasn't confirmed. Try again without changing anything: it won't go out twice.",
+        "Discard": {
+          "title": "Discard this email?",
+          "description": "Your text will be lost.",
+          "keep": "Keep writing",
+          "confirm": "Discard"
+        }
+      },
+      "ComposePause": {
+        "title": "New emails are paused",
+        "complained": "Someone reported an email from this Mailbox as spam.",
+        "bounced": "Emails from this Mailbox to at least 3 different addresses failed for good.",
+        "until": "You can write new emails again from {time}, unless more of them fail. You can still reply to emails."
+      },
+      "DeliveryProblem": {
+        "failed": "This email didn't arrive.",
+        "suppressed": "This email wasn't sent. An earlier email to this address failed or was reported as spam, so the address is blocked.",
+        "bounced": "This email didn't arrive. The recipient's mail server refused it. Check the address.",
+        "complained": "The recipient reported this email as spam."
       },
       "Reply": {
         "open": "Reply",
@@ -18801,12 +18865,24 @@
         "sent": "Reply sent.",
         "recipientsChanged": "The reply would now go to someone else. Check “To”, then send again.",
         "draftChanged": "An earlier version of this reply may already be out. Check the thread. To send something else, cancel and reply again.",
+        "answered": "Someone else already answered in this thread, or is sending an answer right now. Check the thread, and send yours only if you still want it.",
+        "answeredOrOwn": "There is a new answer in this thread. It may be your own reply, which wasn't confirmed, or someone else's. Check the thread. If yours is already out, sending again won't send it twice.",
         "unresolved": "An earlier reply of yours in this thread wasn't confirmed and may already be out. Check the thread, and send this one only if you still want it.",
         "busy": "Too many replies right now. Your text is kept. Try again later.",
         "gone": "You can't reply from this Mailbox any more, or the email is gone.",
+        "takesNoReply": "You can't reply to this email from here after all. It was sent automatically, or it doesn't name one clear address to reply to. Your text stays here so you can copy it.",
         "tooLong": "This reply is empty or too long.",
         "unconfirmed": "Sending wasn't confirmed. Try again without changing the text: it won't go out twice.",
-        "targetFailed": "Failed to load who this reply goes to. Try again."
+        "targetFailed": "Failed to load who this reply goes to. Try again.",
+        "leftOff": "Won't get this reply:",
+        "sending": "Sending…",
+        "sentStatus": "Sent",
+        "Discard": {
+          "title": "Discard this reply?",
+          "description": "Your text will be lost.",
+          "keep": "Keep writing",
+          "confirm": "Discard"
+        }
       },
       "Sharing": {
         "label": "Share with everyone in the organization",
