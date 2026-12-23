@@ -399,7 +399,6 @@ export function Subscribers({
               <DataTable
                 columns={columns}
                 data={shownSubscribers}
-                enableRowSelection={false}
                 showPagination={false}
                 manualSorting
                 tableClassName={HOLDER_ITEM_CLASS}

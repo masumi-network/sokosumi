@@ -149,7 +149,6 @@ export default function MembersTable({
             // The organization finder also reads roles, seat labels and translated dates on later pages.
             showPagination={!query && rows.length > 10}
             showRowsPerPage={false}
-            enableRowSelection={false}
             initialPageSize={10}
           />
           <MemberActionsModal />

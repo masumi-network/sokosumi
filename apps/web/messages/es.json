@@ -253,7 +253,6 @@
         "hide": "Ocultar"
       },
       "Pagination": {
-        "rowsSelected": "{selected} de {total, plural, =1 {# fila} other {# filas}} seleccionadas",
         "rowsPerPage": "Filas por página",
         "page": "Página {page} de {totalPages}",
         "firstPage": "Primera página",
