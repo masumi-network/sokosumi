@@ -43,8 +43,6 @@ vi.mock("@/lib/db/prisma", () => ({
           findFirst: mocks.mailboxFindUnique,
         },
         mailboxEmail: {
-          findFirst: async () => null,
-          findMany: async () => [],
           createMany: mocks.createMany,
           updateMany: mocks.upgradeMany,
         },

@@ -55,9 +55,8 @@ vi.mock("@/config/env", () => ({
   }),
 }));
 vi.mock("@/lib/db/prisma", () => {
-  const fits = (row: Row, where: Record<string, unknown>): boolean =>
+  const fits = (row: Row, where: Record<string, unknown>) =>
     Object.entries(where).every(([key, want]) => {
-      if (key === "NOT") return !fits(row, want as Record<string, unknown>);
       const value = row[key] ?? null;
       if (typeof want !== "object" || want === null) return value === want;
       if ("startsWith" in want)

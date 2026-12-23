@@ -25,11 +25,7 @@ import { mailboxInboundCap, mailboxSenderLimit } from "@/lib/mailbox/limits";
 import { NEW_EMAIL_THREAD } from "@/lib/mailbox/reply-draft";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 
-import {
-  lockLiveMailbox,
-  RECORD_TRANSACTION,
-  settleDeliveryProblems,
-} from "./mailbox-delivery.service";
+import { LOCK_TIMEOUT, RECORD_TRANSACTION } from "./mailbox-delivery.service";
 
 export interface MailboxInboundEvent {
   inboxId: string;
@@ -354,7 +350,16 @@ export async function recordMailboxSentEmail(
 ): Promise<"not_mailbox" | "recorded"> {
   const { emailId, threadId } = event;
   const mailbox = await prisma.$transaction(async (tx) => {
-    const live = await lockLiveMailbox(tx, { resendInboxId: event.inboxId });
+    await tx.$executeRaw`SELECT set_config('lock_timeout', ${LOCK_TIMEOUT}, true)`;
+    // Not from the route cache: an inbox can move to another Mailbox. The
+    // no-op update waits for a send on its way and holds off a close.
+    const where = { resendInboxId: event.inboxId, ...LIVE_MAILBOX_WHERE };
+    const { count } = await tx.mailbox.updateMany({
+      where,
+      data: { state: MAILBOX_STATE.ACTIVE },
+    });
+    if (count === 0) return null;
+    const live = await tx.mailbox.findFirst({ where, select: { id: true } });
     if (!live) return null;
     const email = { mailboxId: live.id, resendEmailId: emailId };
     await tx.mailboxEmail.createMany({
@@ -374,7 +379,6 @@ export async function recordMailboxSentEmail(
       where: { ...email, resendThreadId: NEW_EMAIL_THREAD },
       data: { resendThreadId: threadId },
     });
-    await settleDeliveryProblems(tx, live.id, emailId);
     return live;
   }, RECORD_TRANSACTION);
   const outcome = mailbox ? "recorded" : "not_mailbox";

@@ -59,22 +59,8 @@ async function deliveryFixture() {
     problem: MailboxDeliveryProblem,
     createdAt = new Date(),
     from = `Sales, Berlin <${mailbox.address}>`,
-    ...to: string[]
-  ) =>
-    recordMailboxDeliveryProblem({
-      emailId,
-      from,
-      to: to.length > 0 ? to : [`${emailId}@customer.test`],
-      problem,
-      createdAt,
-    });
-  const sentEvent = (emailId: string) =>
-    recordMailboxSentEmail({
-      inboxId: mailbox.resendInboxId ?? "",
-      threadId: "thread-1",
-      emailId,
-      createdAt: new Date(),
-    });
+    to = `${emailId}@customer.test`,
+  ) => recordMailboxDeliveryProblem({ emailId, from, to, problem, createdAt });
   const problemOf = (emailId: string) =>
     prisma.mailboxEmail.findFirst({
       where: { mailboxId: mailbox.id, resendEmailId: emailId },
@@ -82,7 +68,7 @@ async function deliveryFixture() {
     });
   const pause = async () =>
     (await mailboxComposePauses(prisma, [mailbox.id])).get(mailbox.id);
-  return { mailbox, send, report, sentEvent, problemOf, pause };
+  return { mailbox, send, report, problemOf, pause };
 }
 
 describe.skipIf(!enabled)("Mailbox delivery problems on PostgreSQL", () => {
@@ -92,8 +78,8 @@ describe.skipIf(!enabled)("Mailbox delivery problems on PostgreSQL", () => {
     const bouncedAt = daysAgo(2);
     expect(await report(emailId, "failed", daysAgo(3))).toBe("recorded");
     expect(await report(emailId, "bounced", bouncedAt)).toBe("recorded");
-    await report(emailId, "bounced");
-    await report(emailId, "suppressed");
+    expect(await report(emailId, "bounced")).toBe("duplicate");
+    expect(await report(emailId, "suppressed")).toBe("duplicate");
     expect(await problemOf(emailId)).toEqual({
       deliveryProblem: "bounced",
       deliveryProblemAt: bouncedAt,
@@ -113,8 +99,8 @@ describe.skipIf(!enabled)("Mailbox delivery problems on PostgreSQL", () => {
     expect(
       await report(emailId, "complained", old, "Cuso <cuso@cmo.test>"),
     ).toBe("not_mailbox");
-    expect(await other.report(emailId, "complained", old)).toBe("early");
-    expect(await report(received, "complained", old)).toBe("early");
+    expect(await other.report(emailId, "complained", old)).toBe("unknown");
+    expect(await report(received, "complained", old)).toBe("unknown");
     await prisma.mailbox.update({
       where: { id: mailbox.id },
       data: { state: "CLOSING" },
@@ -125,45 +111,29 @@ describe.skipIf(!enabled)("Mailbox delivery problems on PostgreSQL", () => {
     expect(await other.pause()).toBeUndefined();
   });
 
-  it("keeps a failure that comes long before its email and counts it then", async () => {
-    const { report, sentEvent, problemOf, pause } = await deliveryFixture();
-    const at = new Date(Date.now() - 6 * 60_000);
-    expect(await report("late-1", "failed", at)).toBe("early");
-    expect(await report("late-1", "complained", at)).toBe("early");
-    expect(await pause()).toBeUndefined();
-    await sentEvent("another");
-    expect(await pause()).toBeUndefined();
-    await sentEvent("late-1");
-    expect(await problemOf("late-1")).toEqual({
-      deliveryProblem: "complained",
-      deliveryProblemAt: at,
-    });
-    expect(await pause()).toMatchObject({ reason: "complained" });
+  it("asks again only while the email may still be on its way into Core", async () => {
+    const { report } = await deliveryFixture();
+    expect(await report("unsaved", "bounced")).toBe("early");
+    expect(
+      await report("unsaved", "bounced", new Date(Date.now() - 121_000)),
+    ).toBe("unknown");
   });
 
-  it("counts every address of one email, in one event or in several", async () => {
-    const { mailbox, send, report, pause } = await deliveryFixture();
-    const emailId = await send();
-    const bounce = (...to: string[]) =>
-      report(emailId, "bounced", new Date(), mailbox.address, ...to);
-    await bounce("ann@customer.test");
-    await bounce("ann@customer.test");
-    await bounce("bob@customer.test", "Ann@customer.test");
-    expect(await pause()).toBeUndefined();
-    await bounce("cy@customer.test");
-    expect(await pause()).toMatchObject({ reason: "bounced" });
-  });
-
-  it("leaves nothing in a Mailbox that closed", async () => {
-    const { mailbox, report } = await deliveryFixture();
-    await prisma.mailbox.update({
-      where: { id: mailbox.id },
-      data: { state: "CLOSED" },
-    });
-    expect(await report("late-1", "bounced")).toBe("not_mailbox");
+  it("counts a failure that came before its email once Resend retries it", async () => {
+    const { mailbox, report, pause } = await deliveryFixture();
+    const failedAt = new Date();
+    expect(await report("sent-early", "complained", failedAt)).toBe("early");
     expect(
       await prisma.mailboxEmail.count({ where: { mailboxId: mailbox.id } }),
     ).toBe(0);
+    await recordMailboxSentEmail({
+      inboxId: mailbox.resendInboxId ?? "",
+      threadId: "thread-1",
+      emailId: "sent-early",
+      createdAt: failedAt,
+    });
+    expect(await report("sent-early", "complained", failedAt)).toBe("recorded");
+    expect(await pause()).toMatchObject({ reason: "complained" });
   });
 
   it("pauses after the third failed address and ends as they age out", async () => {

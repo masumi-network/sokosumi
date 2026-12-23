@@ -265,11 +265,11 @@ describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
     await vi.waitFor(() => expect(mocks.sendDraft).toHaveBeenCalled(), {
       timeout: 4_000,
     });
-    // Without the lock it would come first and be "early".
+    // Too old for "early": without the lock it would be dropped as unknown.
     const noted = recordMailboxDeliveryProblem({
       emailId: "sent-1",
       from: mailbox.address,
-      to: [ANN],
+      to: ANN,
       problem: "complained",
       createdAt: new Date(Date.now() - 180_000),
     });
@@ -434,7 +434,7 @@ describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
       await recordMailboxDeliveryProblem({
         emailId: "outside-1",
         from: mailbox.address,
-        to: [ANN],
+        to: ANN,
         problem: "complained",
         createdAt: new Date(),
       }),
@@ -476,7 +476,7 @@ describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
       recorded = true;
     });
     await pause(400);
-    // Fails when `lockLiveMailbox` reads the row without its no-op update.
+    // Fails without the no-op update in `recordMailboxSentEmail`.
     expect(recorded).toBe(false);
     expect(await rowsOf(mailbox.id, "sent-1")).toEqual([]);
     finish({ id: "sent-1" });
