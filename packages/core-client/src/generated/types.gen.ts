@@ -8444,7 +8444,7 @@ export type MailboxThread = {
      */
     nextCursor: string | null;
     /**
-     * The caller's newest unread email of the thread, to post to the read route once it is shown; null when nothing is unread.
+     * Up to where the caller has unread mail in this thread, no later than the newest email shown; post it to the read route once the page is shown. On the last page only; null on any other, and when nothing is unread.
      */
     unreadThrough: Date | null;
 };
@@ -8468,6 +8468,14 @@ export type MailboxThreadEmail = {
      * Why an email sent from the app failed: failed, suppressed (the address is blocked after an earlier failure), bounced (refused for good) or complained (reported as spam). Null when no failure is known.
      */
     deliveryProblem: 'failed' | 'suppressed' | 'bounced' | 'complained' | null;
+    /**
+     * That person's user id, when the caller may start a direct chat with them; null for the caller, and once that person left the Organization.
+     */
+    sentByUserId: string | null;
+    /**
+     * Incoming mail the caller has not read.
+     */
+    unread: boolean;
     /**
      * The email has a formatted version, read on its own.
      */

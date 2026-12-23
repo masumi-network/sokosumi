@@ -52,12 +52,32 @@ vi.mock("resend", async () =>
         email_count: 1,
       })),
     }),
-    listInboxThreadMessages: async () => ({
-      has_more: false,
-      data: [
-        {
-          id: "listed",
-          direction: "inbound",
+    // What Core recorded of the thread. Resend's own time is a little earlier.
+    listInboxThreadMessages: async ({
+      inboxId,
+      threadId,
+      limit = 50,
+      after,
+    }: {
+      inboxId: string;
+      threadId: string;
+      limit?: number;
+      after?: string;
+    }) => {
+      const { default: db } = await import("@/lib/db/prisma");
+      const rows = await db.mailboxEmail.findMany({
+        where: {
+          resendThreadId: threadId,
+          mailbox: { resendInboxId: inboxId },
+        },
+        orderBy: [{ receivedAt: "asc" }, { id: "asc" }],
+      });
+      const from = rows.findIndex((row) => row.resendEmailId === after) + 1;
+      return {
+        has_more: rows.length > from + limit,
+        data: rows.slice(from, from + limit).map((row) => ({
+          id: row.resendEmailId,
+          direction: row.direction,
           from: "ann@customer.test",
           to: [],
           cc: [],
@@ -65,10 +85,10 @@ vi.mock("resend", async () =>
           subject: "Hi",
           text: "Hi",
           html: null,
-          received_at: "2026-12-20T10:00:00Z",
-        },
-      ],
-    }),
+          received_at: new Date(row.receivedAt.getTime() - 1_000).toISOString(),
+        })),
+      };
+    },
   }),
 );
 
@@ -176,6 +196,7 @@ async function fixture() {
       thread?: string;
       direction?: string;
       guard?: string;
+      sentBy?: string;
     } = {},
   ) =>
     prisma.mailboxEmail.create({
@@ -186,6 +207,7 @@ async function fixture() {
         direction: row.direction ?? "inbound",
         senderCheck: "verified",
         guard: row.guard ?? null,
+        sentByUserId: row.sentBy ?? null,
         receivedAt: at(hours),
       },
     });
@@ -236,10 +258,23 @@ async function fixture() {
           .map((thread: { id: string }) => thread.id);
       },
       read,
+      /** Whether each email of the thread is unread, oldest first. */
+      async emails(threadId = "one", mailboxId = sales) {
+        const { emails } = await get(`/${mailboxId}/threads/${threadId}`);
+        return emails.map((email: { unread: boolean }) => email.unread);
+      },
+      /** Who sent each email, and whom of them the person may write to. */
+      async senders(threadId = "one", mailboxId = sales) {
+        const { emails } = await get(`/${mailboxId}/threads/${threadId}`);
+        return emails.map(
+          (email: { sentByName: string | null; sentByUserId: string | null }) =>
+            [email.sentByName, email.sentByUserId] as const,
+        );
+      },
       /** What Web does: read the thread, then mark what it was shown. */
-      async open(threadId = "one", mailboxId = sales) {
+      async open(threadId = "one", mailboxId = sales, cursor = "") {
         const { unreadThrough } = await get(
-          `/${mailboxId}/threads/${threadId}`,
+          `/${mailboxId}/threads/${threadId}${cursor && `?cursor=${cursor}`}`,
         );
         if (unreadThrough === null) return null;
         const response = await read(mailboxId, threadId, unreadThrough);
@@ -317,6 +352,55 @@ describe.skipIf(!enabled)("Mailbox unread state", () => {
     expect(await as(ann).open()).toBeNull();
   });
 
+  it("calls unread only received mail newer than what the person read, or than their access", async () => {
+    const { person, onRoster, mail, as } = await fixture();
+    const [ann, ben] = [await person(), await person()];
+    await onRoster(ann, at(2));
+    await onRoster(ben, at(2));
+    await mail(1);
+    await mail(3);
+    await as(ann).open();
+    await mail(5, { direction: "outbound" });
+    await mail(6, { guard: "auto_submitted" });
+    await mail(7);
+    expect(await as(ann).emails()).toEqual([false, false, false, false, true]);
+    expect(await as(ben).emails()).toEqual([false, true, false, false, true]);
+  });
+
+  it("names who sent each reply, and whom of them the reader may write to", async () => {
+    const { organization, person, onRoster, mail, as } = await fixture();
+    const [ann, ben, left, deleted] = [
+      await person(),
+      await person(),
+      await person(),
+      await person(),
+    ];
+    await onRoster(ann);
+    await mail(1);
+    for (const [index, sentBy] of [
+      ann,
+      ben,
+      left,
+      deleted,
+      undefined,
+    ].entries())
+      await mail(2 + index, { direction: "outbound", sentBy });
+    await prisma.member.deleteMany({
+      where: { userId: left, organizationId: organization.id },
+    });
+    await prisma.user.delete({ where: { id: deleted } });
+    expect(await as(ann).senders()).toEqual([
+      [null, null],
+      ["Reader", null],
+      ["Reader", ben],
+      ["Reader", null],
+      [null, null],
+      [null, null],
+    ]);
+    // On no roster: no name of anyone.
+    expect(await as(ben).counts()).toBe(404);
+  });
+
   it("leaves mail that came after the thread was shown unread", async () => {
     const { sales, person, onRoster, mail, as } = await fixture();
     const ann = await person();
@@ -328,6 +412,49 @@ describe.skipIf(!enabled)("Mailbox unread state", () => {
     await as(ann).open();
     // An older page answering late does not make it unread again.
     await as(ann).read(sales, "one", at(1).toISOString());
+    expect(await as(ann).counts()).toMatchObject({ sales: 0 });
+  });
+
+  /** Page one full of mail, hours 1 to 50, and the cursor to page two. */
+  async function fullPage(mail: Awaited<ReturnType<typeof fixture>>["mail"]) {
+    let last = await mail(1);
+    for (let hours = 2; hours <= 50; hours += 1) last = await mail(hours);
+    return last.resendEmailId;
+  }
+
+  it("marks a long thread read on its last page only", async () => {
+    const { sales, person, onRoster, mail, as } = await fixture();
+    const ann = await person();
+    await onRoster(ann);
+    const cursor = await fullPage(mail);
+    await mail(51);
+    expect(await as(ann).open()).toBeNull();
+    expect(await as(ann).counts()).toMatchObject({ sales: 1 });
+    expect(await as(ann).open("one", sales, cursor)).toBe(at(51).toISOString());
+    expect(await as(ann).counts()).toMatchObject({ sales: 0 });
+    expect(await as(ann).open("one", sales, cursor)).toBeNull();
+  });
+
+  it("marks both of two emails that share a time across two pages", async () => {
+    const { sales, person, onRoster, mail, as } = await fixture();
+    const ann = await person();
+    await onRoster(ann);
+    // Resend's order within one time is its own; the fake lists them as added.
+    const cursor = await fullPage(mail);
+    await mail(50);
+    expect(await as(ann).open()).toBeNull();
+    expect(await as(ann).open("one", sales, cursor)).toBe(at(50).toISOString());
+    expect(await as(ann).counts()).toMatchObject({ sales: 0 });
+  });
+
+  it("marks page one read from a last page that holds only our reply", async () => {
+    const { sales, person, onRoster, mail, as } = await fixture();
+    const ann = await person();
+    await onRoster(ann);
+    const cursor = await fullPage(mail);
+    await mail(51, { direction: "outbound" });
+    expect(await as(ann).open()).toBeNull();
+    expect(await as(ann).open("one", sales, cursor)).toBe(at(50).toISOString());
     expect(await as(ann).counts()).toMatchObject({ sales: 0 });
   });
 

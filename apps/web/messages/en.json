@@ -18765,7 +18765,10 @@
       "noSubject": "(no subject)",
       "from": "From",
       "replyTo": "Replies go to",
-      "received": "Received",
+      "to": "To",
+      "cc": "Cc",
+      "showQuoted": "Show quoted text",
+      "hideQuoted": "Hide quoted text",
       "noText": "This email has no plain text.",
       "truncated": "This email is too long to show in full.",
       "pagination": "Thread pages",
@@ -18774,11 +18777,23 @@
       "newerEmails": "Newer emails",
       "manageMembers": "Members",
       "manageMembersOf": "Members of {name}",
-      "sentBy": "Sent by {name}",
+      "sentByUs": "Sent by us",
+      "received": "Received",
+      "authorUnknown": "Author not recorded",
+      "Teammate": {
+        "message": "Message {name}",
+        "failed": "The direct chat couldn't be opened. Try again."
+      },
       "replyUnlisted": "The reply {name} sent on {time} is out. Resend doesn't show it in this thread yet.",
       "replyUnconfirmed": "{name} sent a reply on {time}, but it wasn't confirmed. It may or may not be out.",
       "attachments": "Attachments",
       "attachmentsLeftOut": "Not available to download:",
+      "Error": {
+        "retrying": "Mail is busy right now. Trying again…",
+        "retryNow": "Try now",
+        "title": "Failed to load your mail",
+        "description": "The mail service is busy or not answering. Wait a moment, then try again."
+      },
       "Formatted": {
         "show": "Show formatted",
         "hide": "Show plain text",
@@ -18850,7 +18865,16 @@
         "takesNoReply": "You can't reply to this email from here after all. It was sent automatically, or it doesn't name one clear address to reply to. Your text stays here so you can copy it.",
         "tooLong": "This reply is empty or too long.",
         "unconfirmed": "Sending wasn't confirmed. Try again without changing the text: it won't go out twice.",
-        "targetFailed": "Failed to load who this reply goes to. Try again."
+        "targetFailed": "Failed to load who this reply goes to. Try again.",
+        "leftOff": "Won't get this reply:",
+        "sending": "Sending…",
+        "sentStatus": "Sent",
+        "Discard": {
+          "title": "Discard this reply?",
+          "description": "Your text will be lost.",
+          "keep": "Keep writing",
+          "confirm": "Discard"
+        }
       },
       "Sharing": {
         "label": "Share with everyone in the organization",

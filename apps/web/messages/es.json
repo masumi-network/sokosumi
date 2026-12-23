@@ -18765,7 +18765,10 @@
       "noSubject": "(sin asunto)",
       "from": "De",
       "replyTo": "Las respuestas van a",
-      "received": "Recibido",
+      "to": "Para",
+      "cc": "Cc",
+      "showQuoted": "Mostrar texto citado",
+      "hideQuoted": "Ocultar texto citado",
       "noText": "Este correo no tiene texto sin formato.",
       "truncated": "Este correo es demasiado largo para mostrarlo completo.",
       "pagination": "Páginas de hilos",
@@ -18774,11 +18777,23 @@
       "newerEmails": "Correos más recientes",
       "manageMembers": "Miembros",
       "manageMembersOf": "Miembros de {name}",
-      "sentBy": "Enviado por {name}",
+      "sentByUs": "Enviado por nosotros",
+      "received": "Recibido",
+      "authorUnknown": "Autor no registrado",
+      "Teammate": {
+        "message": "Enviar un mensaje a {name}",
+        "failed": "No se pudo abrir el chat directo. Inténtalo de nuevo."
+      },
       "replyUnlisted": "La respuesta que {name} envió el {time} ya ha salido. Resend todavía no la muestra en este hilo.",
       "replyUnconfirmed": "{name} envió una respuesta el {time}, pero no se confirmó. Puede que haya salido o puede que no.",
       "attachments": "Archivos adjuntos",
       "attachmentsLeftOut": "No disponibles para descargar:",
+      "Error": {
+        "retrying": "El correo está saturado en este momento. Reintentando…",
+        "retryNow": "Reintentar ahora",
+        "title": "No se pudo cargar tu correo",
+        "description": "El servicio de correo está saturado o no responde. Espera un momento y vuelve a intentarlo."
+      },
       "Formatted": {
         "show": "Mostrar con formato",
         "hide": "Mostrar solo texto",
@@ -18850,7 +18865,16 @@
         "takesNoReply": "Al final no puedes responder a este correo desde aquí. Se envió automáticamente o no indica una dirección de respuesta clara. Tu texto se queda aquí para que puedas copiarlo.",
         "tooLong": "Esta respuesta está vacía o es demasiado larga.",
         "unconfirmed": "No se confirmó el envío. Inténtalo de nuevo sin cambiar el texto: no se enviará dos veces.",
-        "targetFailed": "No se pudo cargar a quién va esta respuesta. Inténtalo de nuevo."
+        "targetFailed": "No se pudo cargar a quién va esta respuesta. Inténtalo de nuevo.",
+        "leftOff": "No recibirán esta respuesta:",
+        "sending": "Enviando…",
+        "sentStatus": "Enviada",
+        "Discard": {
+          "title": "¿Descartar esta respuesta?",
+          "description": "Perderás el texto.",
+          "keep": "Seguir escribiendo",
+          "confirm": "Descartar"
+        }
       },
       "Sharing": {
         "label": "Compartir con toda la organización",
