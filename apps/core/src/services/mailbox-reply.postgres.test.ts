@@ -265,11 +265,11 @@ describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
     await vi.waitFor(() => expect(mocks.sendDraft).toHaveBeenCalled(), {
       timeout: 4_000,
     });
-    // Too old for "early": without the lock it would be dropped as unknown.
+    // Without the lock it would come first and be "early".
     const noted = recordMailboxDeliveryProblem({
       emailId: "sent-1",
       from: mailbox.address,
-      to: ANN,
+      to: [ANN],
       problem: "complained",
       createdAt: new Date(Date.now() - 180_000),
     });
@@ -407,9 +407,24 @@ describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
       { mailboxId: mailbox.id, reason: "test", operatorUserId: user.id },
       async () => {},
     );
-    // Its inbox is still routed for a minute: the write itself must refuse.
-    expect(await sentEvent(mailbox, "outside-2")).toBe("closed");
+    expect(await sentEvent(mailbox, "outside-2")).toBe("not_mailbox");
     expect(await rowsOf(mailbox.id, "outside-2")).toEqual([]);
+    // The same inbox, registered again: no cached mapping may lose its email.
+    const again = await prisma.mailbox.create({
+      data: {
+        workspaceId: mailbox.workspaceId,
+        address: `again-${mailbox.address}`,
+        displayName: "Sales",
+        resendInboxId: mailbox.resendInboxId,
+        state: "ACTIVE",
+        registrationReason: "test",
+      },
+    });
+    onTestFinished(async () => {
+      await prisma.mailbox.deleteMany({ where: { id: again.id } });
+    });
+    expect(await sentEvent(mailbox, "outside-3")).toBe("recorded");
+    expect(await rowsOf(again.id, "outside-3")).toHaveLength(1);
   });
 
   it("pauses new emails after a spam report on one sent in Resend", async () => {
@@ -419,7 +434,7 @@ describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
       await recordMailboxDeliveryProblem({
         emailId: "outside-1",
         from: mailbox.address,
-        to: ANN,
+        to: [ANN],
         problem: "complained",
         createdAt: new Date(),
       }),
@@ -456,8 +471,14 @@ describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
     await vi.waitFor(() => expect(mocks.replyFromMailbox).toHaveBeenCalled(), {
       timeout: 4_000,
     });
-    const event = sentEvent(mailbox, "sent-1");
+    let recorded = false;
+    const event = sentEvent(mailbox, "sent-1").then(() => {
+      recorded = true;
+    });
     await pause(400);
+    // Fails when `lockLiveMailbox` reads the row without its no-op update.
+    expect(recorded).toBe(false);
+    expect(await rowsOf(mailbox.id, "sent-1")).toEqual([]);
     finish({ id: "sent-1" });
     await Promise.all([reply, event]);
     expect(await rowsOf(mailbox.id, "sent-1")).toMatchObject([

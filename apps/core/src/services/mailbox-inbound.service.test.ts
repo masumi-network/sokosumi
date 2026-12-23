@@ -38,8 +38,13 @@ vi.mock("@/lib/db/prisma", () => ({
     $transaction: async (run: (tx: unknown) => unknown) =>
       run({
         $executeRaw: async () => 0,
-        mailbox: { updateMany: mocks.lockUpdateMany },
+        mailbox: {
+          updateMany: mocks.lockUpdateMany,
+          findFirst: mocks.mailboxFindUnique,
+        },
         mailboxEmail: {
+          findFirst: async () => null,
+          findMany: async () => [],
           createMany: mocks.createMany,
           updateMany: mocks.upgradeMany,
         },
@@ -257,9 +262,6 @@ describe("an email sent from a Mailbox's inbox", () => {
 
   it("is dropped when no live Mailbox owns the inbox", async () => {
     mocks.lockUpdateMany.mockResolvedValue({ count: 0 });
-    expect(await recordMailboxSentEmail(sent)).toBe("closed");
-    resetMailboxRouteCache();
-    mocks.mailboxFindUnique.mockResolvedValue(null);
     expect(await recordMailboxSentEmail(sent)).toBe("not_mailbox");
     expect(mocks.createMany).not.toHaveBeenCalled();
     expect(mocks.invalidate).not.toHaveBeenCalled();

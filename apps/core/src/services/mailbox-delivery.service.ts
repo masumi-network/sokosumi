@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { sharedTable } from "@sokosumi/database/sql-tables";
+import type { Prisma } from "@sokosumi/database";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 
 import { getEnv } from "@/config/env";
@@ -11,6 +11,7 @@ import {
   LIVE_MAILBOX_WHERE,
   MAILBOX_COMPOSE_PAUSE,
   MAILBOX_DELIVERY_PROBLEMS,
+  MAILBOX_STATE,
   type MailboxComposePauseReason,
   type MailboxDeliveryProblem,
 } from "@/lib/mailbox/config";
@@ -19,8 +20,8 @@ export interface MailboxDeliveryEvent {
   emailId: string;
   /** The sender as Resend sent it, perhaps with a display name. */
   from: string;
-  /** Who it was for, in the same form. */
-  to: string;
+  /** Who it failed for, in the same form. */
+  to: string[];
   problem: MailboxDeliveryProblem;
   createdAt: Date;
 }
@@ -29,18 +30,11 @@ export interface MailboxDeliveryEvent {
 export type MailboxDeliveryOutcome =
   | "not_mailbox"
   | "recorded"
-  /** The email already has this problem or a graver one. */
-  | "duplicate"
-  /** Core may not have saved the email's id yet: Resend should ask again. */
-  | "early"
-  /** Not an email Core sent from that Mailbox. */
-  | "unknown";
-
-/** Longer than one send takes, short enough that no failing event disables the webhook (spec T15). */
-const EARLY_EVENT_MS = 2 * 60_000;
+  /** Kept, but counted only once Core records that the Mailbox sent the email. */
+  | "early";
 
 /** A send holds the Mailbox for up to 45 s: past this wait, Resend asks again. */
-export const LOCK_TIMEOUT = "5s";
+const LOCK_TIMEOUT = "5s";
 export const RECORD_TRANSACTION = { maxWait: 5_000, timeout: 10_000 };
 
 /** The address alone: a Mailbox's name may hold what the parser refuses. */
@@ -58,9 +52,99 @@ const recipientKey = (mailboxId: string, to: string) =>
     .digest("base64url");
 
 /**
- * Notes on an email sent from a Mailbox that it failed. Events come for the
- * whole Resend account, so only one that names an email Core sent from that
- * Mailbox counts (spec T21). They can come twice and in any order.
+ * The live Mailbox, locked by a no-op update until `tx` ends: it waits for a
+ * send on its way and holds off a close. Looked up here and never from a
+ * cache, since an address or inbox can move to another Mailbox.
+ */
+export async function lockLiveMailbox(
+  tx: Prisma.TransactionClient,
+  owner: { address: string } | { resendInboxId: string },
+): Promise<{ id: string } | null> {
+  await tx.$executeRaw`SELECT set_config('lock_timeout', ${LOCK_TIMEOUT}, true)`;
+  const where = { ...owner, ...LIVE_MAILBOX_WHERE };
+  const { count } = await tx.mailbox.updateMany({
+    where,
+    data: { state: MAILBOX_STATE.ACTIVE },
+  });
+  if (count === 0) return null;
+  return tx.mailbox.findFirst({ where, select: { id: true } });
+}
+
+/**
+ * One row per recipient an email failed for, beside the email's own row. Its
+ * `resendEmailId` is `failure:<email id>:<recipient hash>` and these are its
+ * `resendThreadId`, before and after Core knows the email. No Resend id has a
+ * colon, so nothing takes the row for an email or a thread.
+ * shortcut: a failure of mail that never went through the inbox stays, uncounted, until a close; sweep them if they pile up.
+ */
+const EARLY_FAILURE = "failure:early:";
+const earlyFailure = (emailId: string) => `${EARLY_FAILURE}${emailId}`;
+const knownFailure = (emailId: string) => `failure:known:${emailId}`;
+
+/** An email keeps its gravest problem, whatever the order events come in. */
+const lessGraveThan = (problem: MailboxDeliveryProblem) => ({
+  OR: [
+    { deliveryProblem: null },
+    {
+      deliveryProblem: {
+        in: MAILBOX_DELIVERY_PROBLEMS.slice(
+          0,
+          MAILBOX_DELIVERY_PROBLEMS.indexOf(problem),
+        ),
+      },
+    },
+  ],
+});
+
+/**
+ * Puts the failures kept for an email on its own row and lets them count.
+ * Call it whenever either side is written, under the Mailbox lock. False
+ * while Core does not know the email.
+ */
+export async function settleDeliveryProblems(
+  tx: Pick<Prisma.TransactionClient, "mailboxEmail">,
+  mailboxId: string,
+  emailId: string,
+): Promise<boolean> {
+  const sent = { mailboxId, resendEmailId: emailId, direction: "outbound" };
+  const known = await tx.mailboxEmail.findFirst({
+    where: sent,
+    select: { id: true },
+  });
+  if (!known) return false;
+  const kept = await tx.mailboxEmail.findMany({
+    where: {
+      mailboxId,
+      resendThreadId: { in: [earlyFailure(emailId), knownFailure(emailId)] },
+    },
+    select: {
+      deliveryProblem: true,
+      deliveryProblemAt: true,
+      deliveryProblemRecipient: true,
+    },
+  });
+  for (const failure of kept)
+    await tx.mailboxEmail.updateMany({
+      where: {
+        ...sent,
+        // The SQL CHECK holds it to these values.
+        ...lessGraveThan(failure.deliveryProblem as MailboxDeliveryProblem),
+      },
+      data: failure,
+    });
+  if (kept.length > 0)
+    await tx.mailboxEmail.updateMany({
+      where: { mailboxId, resendThreadId: earlyFailure(emailId) },
+      data: { resendThreadId: knownFailure(emailId) },
+    });
+  return true;
+}
+
+/**
+ * Keeps that an email from a Mailbox failed for these recipients. Events come
+ * for the whole Resend account, so one counts only once Core knows the email
+ * as sent from that Mailbox (spec T21). They can come twice, in any order and
+ * before the email's own event.
  */
 export async function recordMailboxDeliveryProblem({
   emailId,
@@ -78,57 +162,36 @@ export async function recordMailboxDeliveryProblem({
     });
     return outcome;
   };
-  const sender = addressOf(from);
-  const mailbox =
-    sender &&
-    (await prisma.mailbox.findFirst({
-      where: { address: sender, ...LIVE_MAILBOX_WHERE },
-      select: { id: true },
+  const address = addressOf(from);
+  if (!address) return settle("not_mailbox");
+  return prisma.$transaction(async (tx) => {
+    const mailbox = await lockLiveMailbox(tx, { address });
+    if (!mailbox) return settle("not_mailbox");
+    const failure = { deliveryProblem: problem, deliveryProblemAt: createdAt };
+    const rows = [
+      ...new Set(to.map((recipient) => recipientKey(mailbox.id, recipient))),
+    ].map((recipient) => ({
+      ...failure,
+      mailboxId: mailbox.id,
+      resendEmailId: `failure:${emailId}:${recipient}`,
+      resendThreadId: earlyFailure(emailId),
+      direction: "outbound",
+      senderCheck: "unchecked",
+      receivedAt: createdAt,
+      deliveryProblemRecipient: recipient,
     }));
-  if (!mailbox) return settle("not_mailbox");
-  const sent = {
-    mailboxId: mailbox.id,
-    resendEmailId: emailId,
-    direction: "outbound",
-  };
-  const outcome = await prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT set_config('lock_timeout', ${LOCK_TIMEOUT}, true)`;
-    // Every send holds this row FOR SHARE from its pause check until it has
-    // saved the email's id. So a send sees this problem, or comes first and
-    // this finds its email.
-    await tx.$executeRaw`SELECT "id" FROM ${sharedTable("mailbox")} WHERE "id" = ${mailbox.id}::uuid FOR NO KEY UPDATE`;
-    const { count } = await tx.mailboxEmail.updateMany({
+    await tx.mailboxEmail.createMany({ data: rows, skipDuplicates: true });
+    await tx.mailboxEmail.updateMany({
       where: {
-        ...sent,
-        OR: [
-          { deliveryProblem: null },
-          {
-            deliveryProblem: {
-              in: MAILBOX_DELIVERY_PROBLEMS.slice(
-                0,
-                MAILBOX_DELIVERY_PROBLEMS.indexOf(problem),
-              ),
-            },
-          },
-        ],
+        mailboxId: mailbox.id,
+        resendEmailId: { in: rows.map((row) => row.resendEmailId) },
+        ...lessGraveThan(problem),
       },
-      data: {
-        deliveryProblem: problem,
-        deliveryProblemAt: createdAt,
-        deliveryProblemRecipient: recipientKey(mailbox.id, to),
-      },
+      data: failure,
     });
-    if (count > 0) return "recorded";
-    const known = await tx.mailboxEmail.findFirst({
-      where: sent,
-      select: { id: true },
-    });
-    if (known) return "duplicate";
-    return Date.now() - createdAt.getTime() < EARLY_EVENT_MS
-      ? "early"
-      : "unknown";
+    const known = await settleDeliveryProblems(tx, mailbox.id, emailId);
+    return settle(known ? "recorded" : "early", mailbox.id);
   }, RECORD_TRANSACTION);
-  return settle(outcome, mailbox.id);
 }
 
 export interface MailboxComposePause {
@@ -155,6 +218,7 @@ export async function mailboxComposePauses(
       // `not: null` lets it use the partial index.
       deliveryProblem: { in: reasons, not: null },
       deliveryProblemAt: { gt: new Date(Date.now() - windowMs) },
+      NOT: { resendThreadId: { startsWith: EARLY_FAILURE } },
     },
     select: {
       mailboxId: true,

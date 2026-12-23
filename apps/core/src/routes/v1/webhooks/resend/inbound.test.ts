@@ -578,7 +578,7 @@ describe("an email that failed", () => {
     expect(m.delivery).toHaveBeenCalledExactlyOnceWith({
       emailId: "sent-1",
       from: "Sales <sales@cmo.test>",
-      to: "ann@customer.test",
+      to: ["ann@customer.test"],
       problem,
       createdAt: new Date(failedAt),
     });
@@ -586,9 +586,9 @@ describe("an email that failed", () => {
     expect(m.dispatch).not.toHaveBeenCalled();
   });
 
-  it("is asked for again while Core may not know the email yet", async () => {
+  it("is acknowledged once kept for an email Core does not know yet", async () => {
     m.delivery.mockResolvedValue("early");
-    expect((await deliver(event("email.bounced"))).status).toBe(503);
+    expect((await deliver(event("email.bounced"))).status).toBe(200);
   });
 
   it("is asked for again when the database does not answer", async () => {

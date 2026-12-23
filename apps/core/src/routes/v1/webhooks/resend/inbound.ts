@@ -53,8 +53,7 @@ const deliveryEventSchema = z.object({
   data: z.object({
     email_id: z.string().min(1),
     from: z.string(),
-    // The app writes to one address at a time; an email sent in Resend to
-    // several counts under its first.
+    // Only the recipients this event is about (Resend's docs).
     to: z.array(z.string()).min(1),
     bounce: z.object({ type: z.string(), subType: z.string() }).optional(),
   }),
@@ -86,7 +85,7 @@ const route = createRoute({
   tags: ["Webhooks"],
   security: [],
   description:
-    "Receive an email to a Resend Inbox: Cuso's (ADR 0094) or, later, a Mailbox's. Without RESEND_INBOUND_WEBHOOK_SECRET it answers 200 received: false and reads nothing, so Resend keeps the webhook enabled. Otherwise it first verifies the raw body with the secret and the svix-id, svix-timestamp and svix-signature headers (401 on failure), and answers 200 for other events and outbound emails. It then routes `inbox.email.received` by inbox id, first match terminal: CUSO_EMAIL_INBOX_ID always goes to Cuso, handled before answering, or answered received: false while CUSO_EMAIL_FROM is unset; no Mailbox lookup runs for it. Every other inbox goes to the Mailbox handler (ADR 0098): a live Mailbox's email is capped, checked and recorded, any other inbox is dropped, and a limit, Resend or Redis failure still answers 200. `inbox.email.sent` records the email for the live Mailbox that owns the inbox, whether the app or someone in Resend sent it, and is ignored for every other inbox, Cuso's included. `email.bounced`, `email.complained`, `email.suppressed` and `email.failed` are noted on the email a live Mailbox sent and ignored for all other mail; one under two minutes old that names no email Core knows yet answers 503. Answers 503 only for a temporary failure, so Resend retries it; every other outcome answers 200.",
+    "Receive an email to a Resend Inbox: Cuso's (ADR 0094) or, later, a Mailbox's. Without RESEND_INBOUND_WEBHOOK_SECRET it answers 200 received: false and reads nothing, so Resend keeps the webhook enabled. Otherwise it first verifies the raw body with the secret and the svix-id, svix-timestamp and svix-signature headers (401 on failure), and answers 200 for other events and outbound emails. It then routes `inbox.email.received` by inbox id, first match terminal: CUSO_EMAIL_INBOX_ID always goes to Cuso, handled before answering, or answered received: false while CUSO_EMAIL_FROM is unset; no Mailbox lookup runs for it. Every other inbox goes to the Mailbox handler (ADR 0098): a live Mailbox's email is capped, checked and recorded, any other inbox is dropped, and a limit, Resend or Redis failure still answers 200. `inbox.email.sent` records the email for the live Mailbox that owns the inbox, whether the app or someone in Resend sent it, and is ignored for every other inbox, Cuso's included. `email.bounced`, `email.complained`, `email.suppressed` and `email.failed` are kept for each recipient of an email from a live Mailbox's address, count once Core knows that email, and are ignored for all other mail. Answers 503 only for a temporary failure, so Resend retries it; every other outcome answers 200.",
   responses: {
     200: jsonSuccessResponse(z.object({ received: z.boolean() }), "Received"),
     401: jsonErrorResponse("Invalid webhook signature"),
@@ -157,10 +156,10 @@ app.openapi(route, async (c) => {
       );
       return ok(c, { received: true });
     }
-    const outcome = await recordMailboxDeliveryProblem({
+    await recordMailboxDeliveryProblem({
       emailId: event.data.data.email_id,
       from: event.data.data.from,
-      to: event.data.data.to[0] ?? "",
+      to: event.data.data.to,
       problem: deliveryProblem(event.data),
       createdAt: new Date(event.data.created_at),
     }).catch((error: unknown) => {
@@ -175,7 +174,6 @@ app.openapi(route, async (c) => {
       );
       return retryLater();
     });
-    if (outcome === "early") retryLater();
     return ok(c, { received: true });
   }
   if (!payload || !INBOX_EMAIL_EVENTS.has(payload.type))

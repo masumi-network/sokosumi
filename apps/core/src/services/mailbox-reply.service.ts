@@ -54,6 +54,8 @@ import { isActiveUser } from "@/middleware/auth-active-user";
 import type { WorkspaceContext } from "@/middleware/workspace";
 import { coldReadOrNull } from "@/services/mailbox-read.service";
 
+import { settleDeliveryProblems } from "./mailbox-delivery.service";
+
 function busy(message: string, retryAfterSeconds = 1) {
   return tooManyRequests(message, { retryAfterSeconds, reportToSentry: false });
 }
@@ -436,6 +438,7 @@ async function sendLocked(
   /** Only a reply that is out ends the warning about those before it. */
   const settle = async (tx: Prisma.TransactionClient, emailId: string) => {
     await recordSentReply(tx, row, { id: emailId, receivedAt: new Date() });
+    await settleDeliveryProblems(tx, mailbox.id, emailId);
     for (const reply of sentPast)
       await tx.mailboxEmail.updateMany({
         where: { id: reply.id, resendEmailId: reply.resendEmailId },

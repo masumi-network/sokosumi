@@ -25,7 +25,11 @@ import { mailboxInboundCap, mailboxSenderLimit } from "@/lib/mailbox/limits";
 import { NEW_EMAIL_THREAD } from "@/lib/mailbox/reply-draft";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 
-import { LOCK_TIMEOUT, RECORD_TRANSACTION } from "./mailbox-delivery.service";
+import {
+  lockLiveMailbox,
+  RECORD_TRANSACTION,
+  settleDeliveryProblems,
+} from "./mailbox-delivery.service";
 
 export interface MailboxInboundEvent {
   inboxId: string;
@@ -347,23 +351,17 @@ export async function recordMailboxSentEmail(
     MailboxInboundEvent,
     "inboxId" | "threadId" | "emailId" | "createdAt"
   >,
-): Promise<"not_mailbox" | "closed" | "recorded"> {
-  const mailbox = await routeInbox(event.inboxId);
-  if (!mailbox) return "not_mailbox";
-  const email = { mailboxId: mailbox.id, resendEmailId: event.emailId };
-  const written = await prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT set_config('lock_timeout', ${LOCK_TIMEOUT}, true)`;
-    // A no-op update waits for a send on its way and holds off a close.
-    const { count } = await tx.mailbox.updateMany({
-      where: { id: mailbox.id, ...LIVE_MAILBOX_WHERE },
-      data: { state: MAILBOX_STATE.ACTIVE },
-    });
-    if (count === 0) return false;
+): Promise<"not_mailbox" | "recorded"> {
+  const { emailId, threadId } = event;
+  const mailbox = await prisma.$transaction(async (tx) => {
+    const live = await lockLiveMailbox(tx, { resendInboxId: event.inboxId });
+    if (!live) return null;
+    const email = { mailboxId: live.id, resendEmailId: emailId };
     await tx.mailboxEmail.createMany({
       data: [
         {
           ...email,
-          resendThreadId: event.threadId,
+          resendThreadId: threadId,
           direction: "outbound",
           senderCheck: "unchecked",
           receivedAt: event.createdAt,
@@ -374,20 +372,19 @@ export async function recordMailboxSentEmail(
     // The app did not know the thread of its new email.
     await tx.mailboxEmail.updateMany({
       where: { ...email, resendThreadId: NEW_EMAIL_THREAD },
-      data: { resendThreadId: event.threadId },
+      data: { resendThreadId: threadId },
     });
-    return true;
+    await settleDeliveryProblems(tx, live.id, emailId);
+    return live;
   }, RECORD_TRANSACTION);
+  const outcome = mailbox ? "recorded" : "not_mailbox";
   tryUseLogger()?.set({
     mailboxSent: {
-      mailboxId: mailbox.id,
-      emailId: event.emailId,
-      outcome: written ? "recorded" : "closed",
+      outcome,
+      ...(mailbox && { mailboxId: mailbox.id, emailId }),
     },
   });
-  if (!written) return "closed";
-  await invalidateMailboxThreadCaches(mailbox.id, event.threadId).catch(
-    () => {},
-  );
-  return "recorded";
+  if (mailbox)
+    await invalidateMailboxThreadCaches(mailbox.id, threadId).catch(() => {});
+  return outcome;
 }
