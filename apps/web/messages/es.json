@@ -18756,6 +18756,8 @@
         "reply": "Lectura y respuesta"
       },
       "threadsEmpty": "Aún no hay correo.",
+      "inboxDeleted": "Este buzón se eliminó en Resend",
+      "inboxDeletedHint": "No se pueden mostrar sus correos ni enviar nada desde él. Pide a un administrador de Sokosumi que conecte un buzón nuevo o cierre este.",
       "olderThreads": "Hilos anteriores",
       "newestThreads": "Hilos recientes",
       "backToMailboxes": "Todos los buzones",

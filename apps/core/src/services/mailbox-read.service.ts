@@ -143,6 +143,8 @@ export interface MailboxThreadSummary {
 export interface MailboxThreadPage {
   threads: MailboxThreadSummary[];
   nextCursor: string | null;
+  /** Resend no longer has the Mailbox's inbox, so there is nothing to list. */
+  inboxDeleted?: true;
 }
 
 const THREAD_PAGE = 20;
@@ -310,17 +312,25 @@ export async function listMailboxThreads(
       nextCursor: page.has_more ? (threads.at(-1)?.id ?? null) : null,
     };
   };
-  const page = cursor
-    ? await coldRead(mailbox.id, () => load(CLICK))
-    : await cachedRead({
-        key:
-          folder === "sent"
-            ? sentListCacheKey(mailbox.id)
-            : threadListCacheKey(mailbox.id),
-        freshMs: MAILBOX_THREAD_LIST_FRESH_MS,
-        mailboxId: mailbox.id,
-        load,
-      });
+  let page: ProviderThreadPage | null;
+  try {
+    page = cursor
+      ? await coldRead(mailbox.id, () => load(CLICK))
+      : await cachedRead({
+          key:
+            folder === "sent"
+              ? sentListCacheKey(mailbox.id)
+              : threadListCacheKey(mailbox.id),
+          freshMs: MAILBOX_THREAD_LIST_FRESH_MS,
+          mailboxId: mailbox.id,
+          load,
+        });
+  } catch (error) {
+    if (!isGone(error)) throw error;
+    // The cursor's thread may have left the folder; page one tells that from a deleted inbox.
+    if (cursor) return listMailboxThreads(mailbox, userId, undefined, folder);
+    return { threads: [], nextCursor: null, inboxDeleted: true };
+  }
   if (!page) return { threads: [], nextCursor: null };
   const threadIds = page.threads.map((thread) => thread.id);
   const [caution, unread] = await Promise.all([

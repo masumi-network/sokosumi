@@ -20,6 +20,7 @@ import {
 import {
   dispatchMailboxInboundEmail,
   recordMailboxEmail,
+  reportDeletedMailboxInbox,
   resetMailboxRouteCache,
 } from "./mailbox-inbound.service";
 import { planMailboxRegistration } from "./mailbox-register.service";
@@ -260,6 +261,38 @@ describe.skipIf(!enabled)("closing a Mailbox", () => {
       ),
     ).rejects.toThrow("already mapped");
     await expect(mailbox.close()).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("only reports an inbox deleted in Resend: the Mailbox and its rows stay", async () => {
+    const mailbox = await fixture();
+    const before = await mailbox.row();
+    // Redis down as well: the copies expire on their own.
+    redis.del.mockRejectedValueOnce(new Error("Redis is down"));
+    for (let delivery = 0; delivery < 2; delivery += 1)
+      expect(await reportDeletedMailboxInbox(mailbox.inboxId)).toBe("reported");
+    expect(redis.del).toHaveBeenLastCalledWith(
+      expect.stringContaining(`mailbox-threads:${mailbox.id}`),
+      expect.stringContaining(mailbox.id),
+      expect.stringContaining(mailbox.id),
+      expect.stringContaining(`${mailbox.id}:thread`),
+    );
+    expectCoreLog("warn", "A Mailbox's inbox was deleted in Resend", 2);
+    expect(await mailbox.row()).toEqual(before);
+    expect(resend.deleteInbox).not.toHaveBeenCalled();
+  });
+
+  it("does not report the inbox a close deletes, nor an unknown one", async () => {
+    const mailbox = await fixture();
+    resend.deleteInbox.mockImplementation(async () => {
+      expect(await reportDeletedMailboxInbox(mailbox.inboxId)).toBe(
+        "not_mailbox",
+      );
+    });
+    expect(await mailbox.close()).toEqual({ closed: true });
+    expect(resend.deleteInbox).toHaveBeenCalledOnce();
+    expect(await reportDeletedMailboxInbox("inbox-unknown")).toBe(
+      "not_mailbox",
+    );
   });
 
   it("on a disconnect removes roster and read state and keeps the emails", async () => {

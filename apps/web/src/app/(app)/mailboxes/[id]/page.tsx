@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { getFormatter, getTranslations } from "next-intl/server";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -83,7 +84,7 @@ export default async function MailboxPage({
           <bdi>{mailbox.address}</bdi>
         </p>
       </div>
-      {mailbox.canCompose ? (
+      {mailbox.canCompose && !page.inboxDeleted ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <nav
             aria-label={t("folders")}
@@ -110,10 +111,15 @@ export default async function MailboxPage({
           </Button>
         </div>
       ) : null}
-      {mailbox.composePause ? (
+      {mailbox.composePause && !page.inboxDeleted ? (
         <ComposePause pause={mailbox.composePause} />
       ) : null}
-      {page.threads.length === 0 ? (
+      {page.inboxDeleted ? (
+        <Alert role="status">
+          <AlertTitle>{t("inboxDeleted")}</AlertTitle>
+          <AlertDescription>{t("inboxDeletedHint")}</AlertDescription>
+        </Alert>
+      ) : page.threads.length === 0 ? (
         <p className="text-muted-foreground text-sm">
           {t(folder === "sent" ? "sentEmpty" : "threadsEmpty")}
         </p>

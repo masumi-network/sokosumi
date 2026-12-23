@@ -728,6 +728,52 @@ describe("Mailbox threads", () => {
     ).toEqual(["email-a"]);
   });
 
+  it.each(["", "?folder=sent"])(
+    "says the inbox was deleted in Resend, asking again each time (%s)",
+    async (query) => {
+      rosterLookup(USER_ID);
+      for (const mailbox of mocks.mailboxes) mailbox.rosterAccess = "reply";
+      const app = createApp(session);
+      const read = async () => {
+        const response = await app.request(`/${MAILBOX_ID}/threads${query}`);
+        expect(response.status).toBe(200);
+        return (await response.json()).data;
+      };
+      mocks.listInboxThreads.mockRejectedValueOnce(
+        Object.assign(new Error("Inbox not found"), { statusCode: 404 }),
+      );
+      expect(await read()).toEqual({
+        threads: [],
+        nextCursor: null,
+        inboxDeleted: true,
+      });
+      expect(mocks.captureException).not.toHaveBeenCalled();
+      const next = await read();
+      expect(next.threads).toHaveLength(1);
+      expect(next.inboxDeleted).toBeUndefined();
+    },
+  );
+
+  it("answers page one for a page that starts at a thread Resend no longer lists", async () => {
+    const list = mocks.listInboxThreads.getMockImplementation();
+    mocks.listInboxThreads.mockImplementation(
+      async (options: { after?: string }) => {
+        if (options.after)
+          throw Object.assign(new Error("Not found"), { statusCode: 404 });
+        return list?.(options);
+      },
+    );
+    const app = createApp(session);
+    const response = await app.request(
+      `/${MAILBOX_ID}/threads?cursor=thread-moved`,
+    );
+    expect(response.status).toBe(200);
+    expect((await response.json()).data.threads).toMatchObject([
+      { id: "thread-1" },
+    ]);
+    expect(mocks.listInboxThreads).toHaveBeenCalledTimes(2);
+  });
+
   it("answers 429 without calling Resend when the window is full and nothing is cached", async () => {
     mocks.takeSlot.mockResolvedValue(false);
     const response = await createApp(session).request(`/${MAILBOX_ID}/threads`);

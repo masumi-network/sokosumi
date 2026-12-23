@@ -18756,6 +18756,8 @@
         "reply": "Lesen und antworten"
       },
       "threadsEmpty": "Noch keine E-Mails.",
+      "inboxDeleted": "Dieses Postfach wurde in Resend gelöscht",
+      "inboxDeletedHint": "Seine E-Mails können nicht angezeigt werden, und es kann nichts mehr gesendet werden. Bitte einen Sokosumi-Admin, ein neues Postfach zu verbinden oder dieses zu schließen.",
       "olderThreads": "Ältere Verläufe",
       "newestThreads": "Neueste Verläufe",
       "backToMailboxes": "Alle Postfächer",

@@ -31198,6 +31198,13 @@ export const MailboxThreadPageSchema = {
                 'string',
                 'null'
             ]
+        },
+        inboxDeleted: {
+            type: 'boolean',
+            enum: [
+                true
+            ],
+            description: 'Set when the Mailbox\'s inbox was deleted in Resend: there is no mail to list until an admin disconnects or closes the Mailbox'
         }
     },
     required: [

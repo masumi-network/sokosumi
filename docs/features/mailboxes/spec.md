@@ -73,6 +73,8 @@ The handler applies the caps and limits of T4, reads the email, downloads the ra
 
 `inbox.email.sent` comes for every email that leaves an inbox, sent in Resend or by the app, and names no person. Core records it for the live Mailbox of that inbox and clears the cached lists and thread, so it shows on the next load and its bounces and spam reports count toward the pause. It takes no cap and no Resend call. The event and the app's own save come in either order: the save adds the person, the event adds the real thread of a new email.
 
+`inbox.deleted` comes when an inbox is deleted. For a live Mailbox Core clears its cached mail and logs a warning for the admins; the inbox of a close, Cuso's and unknown ones are ignored. The Mailbox is never closed by itself, since a close retires the address for good: an admin disconnects it to use the address again with a new inbox, or closes it. Without the event nobody is warned, but the page still finds out from Resend's 404 once the cached list is gone.
+
 ### Provisioning
 
 - **Connect** takes an inbox that exists in Resend (T6a).
@@ -84,7 +86,7 @@ The handler applies the caps and limits of T4, reads the email, downloads the ra
 
 ### Resend budget
 
-Mailbox calls share a ceiling of 3 of Resend's 10 requests a second (Q5). When full, the webhook records `unchecked`, reads serve the cache, and a read with nothing cached waits up to two seconds, as replies do, before it answers 429. Refreshing a cached copy never waits. A Mailbox page that still fails tries again by itself four times, then shows an error with a button. Thread lists are fresh for 60 seconds, threads for 10 minutes; every cached copy is gone within 10 minutes.
+Mailbox calls share a ceiling of 3 of Resend's 10 requests a second (Q5). When full, the webhook records `unchecked`, reads serve the cache, and a read with nothing cached waits up to two seconds, as replies do, before it answers 429. Refreshing a cached copy never waits. A Mailbox page that still fails tries again by itself four times, then shows an error with a button. Thread lists are fresh for 60 seconds, threads for 10 minutes; every cached copy is gone within 10 minutes. When Resend no longer has the inbox, the list says so (`inboxDeleted`) instead of failing; an "Older threads" link whose thread moved away opens the first page.
 
 ### Replies
 
@@ -141,6 +143,7 @@ Tests use a fake Resend. Not checked live:
   - Mail between two inboxes, or from an inbox to itself, gives the sent and the received copy different `email_id`s (else one of the two rows is missing).
   - It fires for a reply, a new email, a forward and a sent draft from the dashboard, once per email and not per recipient, and only after the email is accepted.
   - A failure event's `from` is the inbox's address (else nothing pauses).
+- `inbox.deleted` carries `data.inbox_id` as documented, and listing the threads of a deleted inbox, or after a thread that left the folder, answers 404.
 - Production `CUSO_EMAIL_INBOX_ID` equals the id of `cuso@cmo.xyz`.
 
 Checked on a sandbox domain (2026-12-21): a thread read through another inbox answers 404; one mail to two inboxes gets two email ids and one thread id; a reply goes to `Reply-To`, else `From`; deleting an inbox leaves received mail readable by id.
