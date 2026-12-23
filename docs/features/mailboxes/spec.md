@@ -86,7 +86,7 @@ Plain text from the Mailbox's address, in the thread, with `X-Auto-Response-Supp
 
 ### UI
 
-A Mailboxes navigation section for people with a Mailbox to open or manage: thread list, thread, reply, and roster and sharing for managers. Unread threads are bold with a dot, each Mailbox has a count and the section a dot. Pages refresh on window focus and when the Mailbox's polled unread count goes up.
+A Mailboxes navigation section for people with a Mailbox to open or manage: thread list, thread, reply, and roster and sharing for managers. Each list names a Mailbox by its display name and address, or by the address alone when no name is set or it only repeats it. Unread threads are bold with a dot, each Mailbox has a count and the section a dot. Pages refresh on window focus and when the Mailbox's polled unread count goes up.
 
 A thread opens at its first unread email, else at the last. No email is folded. Every email says in words whether we sent it or received it, and ours sit to the right. Ours name the teammate who wrote them, from `sentByUserId`; the name opens a direct chat unless it is the reader or someone who left the Organization. Where Core recorded nobody (sent outside the app, or a deleted account) it says so. The history at the end of a reply is folded only when it is one whole earlier email on the page, word for word; anything else, such as an answer between quoted lines or a shortened quote, stays visible. Only the last page of a thread marks it read, up to its newest unread email but never past the newest email shown.
 
