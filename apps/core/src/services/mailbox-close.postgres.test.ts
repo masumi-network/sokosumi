@@ -111,6 +111,7 @@ async function fixture() {
       resendThreadId: "thread",
       senderCheck: "verified",
       guard: null,
+      hidden: false,
       receivedAt: new Date(),
     });
   expect(await record()).toBe(true);
@@ -493,6 +494,7 @@ describe.skipIf(!enabled)("closing a Mailbox", () => {
         threadId: "thread",
         emailId: "late",
         from: "ann@customer.test",
+        hidden: false,
         svixId: randomUUID(),
         createdAt: new Date(),
       }),

@@ -33,6 +33,7 @@ import {
   writeCachedValue,
 } from "@/lib/mailbox/cache";
 import {
+  loopGuardOf,
   MAILBOXES_PER_WORKSPACE,
   type MailboxAccess,
   type MailboxDeliveryProblem,
@@ -299,7 +300,8 @@ interface ProviderThreadPage {
 
 /**
  * One page of a Mailbox's threads, newest first, with Core's sender checks.
- * `sent` holds those with no received mail, which `inbox` leaves out.
+ * `sent` holds those with no received mail, which `inbox` leaves out; `inbox`
+ * holds the archived ones too, but no spam or trash.
  * The inbox id comes from the Mailbox row, never the request.
  */
 export async function listMailboxThreads(
@@ -313,7 +315,7 @@ export async function listMailboxThreads(
       {
         inboxId: mailbox.resendInboxId,
         limit: THREAD_PAGE,
-        ...(folder === "sent" ? { folders: ["sent" as const] } : {}),
+        folders: folder === "sent" ? ["sent"] : ["inbox", "archive"],
         ...(cursor ? { after: cursor } : {}),
       },
       patience,
@@ -596,7 +598,7 @@ export async function readMailboxThread(
   ]);
   const newestUnread = unread?.get(threadId);
   const recorded = new Map(rows.map((row) => [row.resendEmailId, row]));
-  // As in `unreadEmails`: recorded, inbound and past the loop guards.
+  // As in `unreadEmails`: recorded, inbound and without any guard.
   const isUnread = (emailId: string) => {
     const row = recorded.get(emailId);
     return (
@@ -625,7 +627,7 @@ export async function readMailboxThread(
     emails: page.emails
       .map((email) => ({
         ...email,
-        guard: recorded.get(email.id)?.guard ?? null,
+        guard: loopGuardOf(recorded.get(email.id)?.guard),
         sentByName: recorded.get(email.id)?.sentBy?.name ?? null,
         // The SQL CHECK holds it to these values.
         deliveryProblem: (recorded.get(email.id)?.deliveryProblem ??

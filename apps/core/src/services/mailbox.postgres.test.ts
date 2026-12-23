@@ -315,6 +315,7 @@ describe.skipIf(!enabled)("Mailboxes against PostgreSQL", () => {
         resendThreadId: "thread",
         senderCheck: "verified",
         guard: null,
+        hidden: false,
         receivedAt: new Date(),
       }),
     ).toBe(false);
@@ -613,6 +614,7 @@ describe.skipIf(!enabled)("Mailboxes against PostgreSQL", () => {
       resendEmailId: "email-1",
       resendThreadId: "thread-1",
       guard: null,
+      hidden: false,
       receivedAt: new Date(),
     };
     await Promise.all([
@@ -638,6 +640,7 @@ describe.skipIf(!enabled)("Mailboxes against PostgreSQL", () => {
       resendThreadId: "thread-2",
       senderCheck: "verified",
       guard: null,
+      hidden: false,
       receivedAt: new Date(),
     });
     expect(written).toBe(false);

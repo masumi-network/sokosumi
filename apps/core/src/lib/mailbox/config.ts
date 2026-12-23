@@ -21,6 +21,18 @@ export const MAILBOX_SENDER_CHECKS = [
 export type MailboxSenderCheck = (typeof MAILBOX_SENDER_CHECKS)[number];
 
 /**
+ * `MailboxEmail.guard` of an email whose thread sits in Resend's spam or
+ * trash, unless a loop guard caught it: the unread count skips every guarded
+ * email, and no list shows its thread to read it.
+ */
+export const HIDDEN_THREAD_GUARD = "hidden_thread";
+
+/** Why no person wrote an email, or null; a hidden thread is no such reason. */
+export function loopGuardOf(guard: string | null | undefined): string | null {
+  return guard && guard !== HIDDEN_THREAD_GUARD ? guard : null;
+}
+
+/**
  * What Resend reported about an email we sent, the graver later: a later event
  * only replaces a lighter one. `suppressed`: the account blocks the address
  * after an earlier bounce or complaint, so nothing went out.

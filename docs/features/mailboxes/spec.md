@@ -75,6 +75,8 @@ The handler applies the caps and limits of T4, reads the email, downloads the ra
 
 `inbox.deleted` comes when an inbox is deleted. For a live Mailbox Core clears its cached mail and logs a warning for the admins; the inbox of a close, Cuso's and unknown ones are ignored. The Mailbox is never closed by itself, since a close retires the address for good: an admin disconnects it to use the address again with a new inbox, or closes it. Without the event nobody is warned, but the page still finds out from Resend's 404 once the cached list is gone.
 
+`inbox.thread.folder.updated` comes when a thread changes folder in Resend, by hand or by itself. For a live Mailbox Core marks the thread's received emails while it is in spam or trash, so they stop counting as unread, and unmarks them once it is back; what each person had read stays. It goes by the folder the thread has when Resend sends the event. A new email whose event says its thread is in spam or trash is recorded that way. The mark takes the `guard` column, below a loop guard's reason, and never stops a reply. Archived threads stay in the list and keep counting (owner decision, 2026-12-23).
+
 ### Provisioning
 
 - **Connect** takes an inbox that exists in Resend (T6a).
@@ -114,6 +116,8 @@ Every received email that no loop guard caught has its own Reply, on every page;
 
 - A request already handed to Resend may complete after access is revoked. A download already started continues.
 - If a webhook attempt dies after a retry was answered 200, that email gets no row. Nothing sweeps for it.
+- Threads already in spam or trash when `inbox.thread.folder.updated` was switched on keep their count until someone moves them to the inbox and back. The same goes for one missed event. A folder event that arrives after a later one of the same thread, or is replayed by hand, applies its older folder until the next move.
+- Reading a thread in Resend does not mark it read here: Resend has no event for it.
 - Mail without a row never shows as unread. Badges can be 60 seconds late. Auto-replies recorded without loop guards (sender limit, Resend failure, unparseable `From`) do count as unread.
 - Within a minute of reconnecting an inbox, mail can skip the sender check. Cautions do not carry over to the new Mailbox.
 - During a close: an admin demoted after the last check does not stop the delete; a read in flight can leave a cached copy and a reply its draft row; cached reply recipients expire within 10 minutes.
@@ -144,6 +148,13 @@ Tests use a fake Resend. Not checked live:
   - It fires for a reply, a new email, a forward and a sent draft from the dashboard, once per email and not per recipient, and only after the email is accepted.
   - A failure event's `from` is the inbox's address (else nothing pauses).
 - `inbox.deleted` carries `data.inbox_id` as documented, and getting a deleted inbox or listing its threads answers 404.
+- **Before `inbox.thread.folder.updated` is added to the webhook**, on a sandbox inbox:
+  - `data` holds `inbox_id` and `thread_id` as non-empty strings, `to` is `inbox`, `archive`, `spam` or `trash`, and `thread`, when there is one, has a `folder` that is one of these or `sent` (else the event is logged and changes nothing).
+  - `thread.folder` is the folder at the time of sending, and `thread` is absent only once the thread is deleted; then `to` decides.
+  - `thread_id` equals the one of `inbox.email.received` (else nothing is marked and the count stays).
+  - It fires for every way to move a thread: the dashboard, the API, deleting it, the inbox agent, and Resend itself, such as new mail that brings an archived or trashed thread back to the inbox (else that thread's older mail stays uncounted).
+  - `inbox.email.received` comes for mail Resend files as spam on arrival and names the folder in `thread.folder` (without it the mail counts until a folder event).
+- Listing `folders=inbox,archive` returns both in one order, newest first, and pages with one cursor.
 - Production `CUSO_EMAIL_INBOX_ID` equals the id of `cuso@cmo.xyz`.
 
 Checked on a sandbox domain (2026-12-21): a thread read through another inbox answers 404; one mail to two inboxes gets two email ids and one thread id; a reply goes to `Reply-To`, else `From`; deleting an inbox leaves received mail readable by id.

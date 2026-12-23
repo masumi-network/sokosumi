@@ -11,6 +11,10 @@ import prisma from "@/lib/db/prisma";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { resolveMailboxCaller } from "@/lib/mailbox/access";
 import mailboxRoutes from "@/routes/v1/mailboxes/index";
+import {
+  recordMailboxEmail,
+  recordMailboxThreadMove,
+} from "./mailbox-inbound.service";
 import { listMailboxes } from "./mailbox-read.service";
 import {
   removeMailboxMember,
@@ -238,6 +242,7 @@ async function fixture() {
         body: JSON.stringify({ through }),
       });
     return {
+      get,
       /** The unread count of each Mailbox, or the refusal's status. */
       async counts() {
         const list = await get("/");
@@ -284,6 +289,10 @@ async function fixture() {
     };
   }
 
+  /** Someone moved a thread of sales in Resend. */
+  const move = (hidden: boolean, threadId = "one") =>
+    recordMailboxThreadMove({ inboxId: `sales-${suffix}`, threadId, hidden });
+
   async function callerOf(userId: string) {
     const caller = await resolveMailboxCaller(...contexts(userId));
     if (!caller) throw new Error("They read or manage a Mailbox");
@@ -301,6 +310,7 @@ async function fixture() {
     onRoster,
     share,
     mail,
+    move,
     as,
     callerOf,
     manager,
@@ -350,6 +360,87 @@ describe.skipIf(!enabled)("Mailbox unread state", () => {
     await mail(3, { thread: "two", guard: "bounce" });
     expect(await as(ann).counts()).toEqual({ sales: 0, press: 0 });
     expect(await as(ann).open()).toBeNull();
+  });
+
+  it("stops counting a thread moved to spam or trash, until it comes back", async () => {
+    const { press, person, onRoster, mail, move, as } = await fixture();
+    const [ann, ben] = [await person(), await person()];
+    await onRoster(ann);
+    await onRoster(ben);
+    await mail(1);
+    await mail(1, { thread: "two" });
+    await mail(1, { mailboxId: press });
+    await as(ben).open();
+    await mail(2);
+    await mail(3, { guard: "auto_submitted" });
+
+    expect(await move(true)).toBe("recorded");
+    // Resend can send an event twice.
+    await move(true);
+    expect(await as(ann).counts()).toEqual({ sales: 1, press: 1 });
+    expect(await as(ann).unread()).toEqual(["two"]);
+    expect(await as(ann).emails()).toEqual([false, false, false]);
+
+    await move(false);
+    expect(await as(ann).counts()).toEqual({ sales: 2, press: 1 });
+    expect(await as(ann).emails()).toEqual([true, true, false]);
+    // What each person had read still holds.
+    expect(await as(ben).emails()).toEqual([false, true, false]);
+  });
+
+  it("keeps a hidden email hidden through a late sender check, and a returned one counted", async () => {
+    const { sales, person, onRoster, move, as } = await fixture();
+    const ann = await person();
+    await onRoster(ann);
+    const arrive = (senderCheck: "unchecked" | "verified", hidden: boolean) =>
+      recordMailboxEmail({
+        mailboxId: sales,
+        resendEmailId: "email-1",
+        resendThreadId: "one",
+        senderCheck,
+        guard: null,
+        hidden,
+        receivedAt: at(1),
+      });
+    await arrive("unchecked", false);
+    await move(true);
+    await arrive("verified", false);
+    expect(await as(ann).counts()).toMatchObject({ sales: 0 });
+
+    await move(false);
+    await prisma.mailboxEmail.updateMany({
+      where: { mailboxId: sales },
+      data: { senderCheck: "unchecked" },
+    });
+    await arrive("verified", true);
+    expect(await as(ann).counts()).toMatchObject({ sales: 1 });
+  });
+
+  it("shows no guard for a hidden email", async () => {
+    const { sales, person, onRoster, mail, move, as } = await fixture();
+    const ann = await person();
+    await onRoster(ann);
+    await mail(1);
+    await move(true);
+    const { emails } = await as(ann).get(`/${sales}/threads/one`);
+    expect(emails).toMatchObject([{ guard: null, unread: false }]);
+  });
+
+  it("ignores a move in an inbox without a live Mailbox", async () => {
+    const { sales, person, onRoster, mail, move } = await fixture();
+    await onRoster(await person());
+    await mail(1);
+    await prisma.mailbox.update({
+      where: { id: sales },
+      data: { state: "CLOSING" },
+    });
+    expect(await move(true)).toBe("not_mailbox");
+    expect(
+      await prisma.mailboxEmail.findMany({
+        where: { mailboxId: sales },
+        select: { guard: true },
+      }),
+    ).toEqual([{ guard: null }]);
   });
 
   it("calls unread only received mail newer than what the person read, or than their access", async () => {
