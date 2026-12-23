@@ -7,8 +7,6 @@ import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { gatewayCostUsd } from "./gateway-cost";
 import { type ModelCallRole, modelCallRoleOf } from "./model-call-roles";
 
-export type { ModelCallRole };
-
 /**
  * Every AI Gateway call made for a turn lands in `soko_bot_model_call`: what
  * was asked for, what the Gateway says answered, and what it cost there.

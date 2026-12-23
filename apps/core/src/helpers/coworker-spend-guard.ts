@@ -21,16 +21,12 @@ import {
   resolveBillingWorkspaceId,
   tryLockCoworkerGrantPolicy,
 } from "@/helpers/coworker-grants";
-import {
-  parkTaskSpendApprovalCommitted,
-  SPEND_APPROVAL_PENDING_TTL_MS,
-} from "@/helpers/coworker-spend-approval-park";
+import { parkTaskSpendApprovalCommitted } from "@/helpers/coworker-spend-approval-park";
 import { conflict, forbidden } from "@/helpers/error";
 import type { NetworkScope, SharedDb } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { AuthenticationContext } from "@/middleware/auth";
 
-export { SPEND_APPROVAL_PENDING_TTL_MS };
 export const SPEND_APPROVAL_APPROVED_TTL_MS = 24 * 60 * 60 * 1_000;
 const PREFLIGHT_RELOCK_MAX_ATTEMPTS = 3;
 

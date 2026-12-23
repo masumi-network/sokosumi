@@ -182,8 +182,6 @@ function errorToolResult(
   };
 }
 
-export { sanitizeCmoErrorMessage };
-
 function mapToolError(error: unknown): CallToolResult {
   if (error instanceof ZodError) {
     const issue = error.issues[0];

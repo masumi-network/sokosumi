@@ -283,7 +283,7 @@ function referenceSpeechProblem(
   }
 }
 
-function shortVideoInstructions(reference?: ShortVideoReference) {
+export function shortVideoInstructions(reference?: ShortVideoReference) {
   const script = reference
     ? "a concise voiceover and exactly the shots in REFERENCE EDIT, in order"
     : "a tight spoken voiceover (30 to 52 words for 12 to 18 seconds, written to sound like natural spoken founder/creator speech), and 4 to 5 fast-paced visual beats (2.0 to 4.0s each, never sluggish slideshow cards)";
@@ -326,7 +326,6 @@ function shortVideoInstructions(reference?: ShortVideoReference) {
       : "Step 4: when draft_video_script returns real voiceoverDurationSec and sentence start/end timings, cut every talking_character_clip cleanly on exact sentence boundaries (set Beat 1 durationSec >= sentences[0].end + 0.15s so the presenter finishes their sentence before cutting away, and end every talking beat at or before voiceoverDurationSec so the presenter never talks over silence) and make total video duration at least voiceoverDurationSec + 0.5s. Repair every p0 finding from audioSyncAudit, videoReview (Gemini), or claudeReview (Claude) with render_short_video before calling finalize_video.",
   ].join("\n");
 }
-export const SHORT_VIDEO_HARNESS_INSTRUCTIONS = shortVideoInstructions();
 
 export interface ShortVideoCharacterContext {
   id: string;
