@@ -715,6 +715,7 @@ src/app/(app)/fundraising/use-fundraising.ts#useProspectUpdate/run|query-client|
 src/app/(app)/fundraising/use-fundraising.ts#useProspectUpdate/run|query-client|setQueryData|1
 src/app/(app)/fundraising/use-fundraising.ts#useProspectUpdate/write|query-client|setQueryData|1
 src/app/(app)/history/utils/group-soko-bot-turns.ts#groupSokoBotTurns|map|Map|1
+src/app/(app)/mailboxes/[id]/threads/[threadId]/email-actions.client.tsx#EmailActionsProvider|map|Map|1
 src/app/(app)/newsletter/issues/issue-preview.tsx#NewsletterIssuePreview/queryFn|fetch|fetch|1
 src/app/(app)/newsletter/issues/issue-preview.tsx#NewsletterIssuePreview|query|useQuery|1
 src/app/(app)/newsletter/sending-domain-card.tsx#ConnectedDomain|query-wrapper|useDomainConnect|1
