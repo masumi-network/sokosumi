@@ -45,19 +45,37 @@ vi.mock("@/lib/ably/publish", () => ({
   publishNotificationEvent: publishNotificationEventMock,
 }));
 
-vi.mock("@/lib/db/prisma", () => ({
-  default: {
-    user: {
-      findUnique: userFindUniqueMock,
+/** `createManyAndReturn` over one row, answered by the `create` mock. */
+const { insertThrough } = vi.hoisted(() => ({
+  insertThrough:
+    (create: (args: { data: unknown }) => unknown) =>
+    async ({ data }: { data: unknown[] }) => {
+      try {
+        return [await create({ data: data[0] })];
+      } catch (error) {
+        if ((error as { code?: string }).code === "P2002") return [];
+        throw error;
+      }
     },
-    notification: {
-      create: vi.fn(),
-      findFirst: vi.fn(),
-      findUnique: vi.fn(),
-      findMany: notificationFindManyMock,
-    },
-  },
 }));
+
+vi.mock("@/lib/db/prisma", () => {
+  const create = vi.fn();
+  return {
+    default: {
+      user: {
+        findUnique: userFindUniqueMock,
+      },
+      notification: {
+        create,
+        createManyAndReturn: insertThrough(create),
+        findFirst: vi.fn(),
+        findUnique: vi.fn(),
+        findMany: notificationFindManyMock,
+      },
+    },
+  };
+});
 
 const { captureExceptionMock } = vi.hoisted(() => ({
   captureExceptionMock: vi.fn(),
@@ -147,13 +165,15 @@ function createNotificationRecord(
 }
 
 function createPrismaMock() {
+  const create = vi.fn();
   return {
     projectSeoAnalysis: { findFirst: vi.fn() },
     projectSeoObservation: { findFirst: vi.fn().mockResolvedValue(null) },
     $executeRaw: vi.fn().mockResolvedValue(0),
     $queryRaw: vi.fn().mockResolvedValue([]),
     notification: {
-      create: vi.fn(),
+      create,
+      createManyAndReturn: insertThrough(create),
       findFirst: vi.fn(),
       findMany: notificationFindManyMock,
       findUnique: vi.fn(),
@@ -674,9 +694,11 @@ describe("createNotification push gating", () => {
     // Shaped like a Prisma.TransactionClient handed in by a caller mid-transaction.
     // A read on this client that fails would abort the transaction and lose the
     // row we just created, so the opt-in read must not touch it at all.
+    const create = vi.fn().mockResolvedValue(createChatRecord());
     const txMock = {
       notification: {
-        create: vi.fn().mockResolvedValue(createChatRecord()),
+        create,
+        createManyAndReturn: insertThrough(create),
         findUnique: vi.fn(),
       },
     };

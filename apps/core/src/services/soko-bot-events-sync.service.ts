@@ -66,6 +66,7 @@ import {
 } from "@/lib/soko-bot/system-routes";
 import { roundCredits, taskCreditsCharged } from "@/lib/soko-bot/task-charges";
 import { INVOLVING_DELEGATION } from "@/lib/soko-bot/task-involvement";
+import { SokoBotBillingAccessError } from "@/services/soko-bot-billing.service";
 import {
   SokoBotBusyError,
   sokoBotControlPlane,
@@ -1903,9 +1904,11 @@ export class SokoBotEventsSyncService {
         } catch (error) {
           if (
             error instanceof SokoBotBusyError ||
+            error instanceof SokoBotBillingAccessError ||
             isTemporaryDetachedRefusal(work.network, error)
           ) {
-            // The bot is mid-turn; the drift stays unseen and retries next tick.
+            // The bot is mid-turn or cannot pay, which its owner was told;
+            // the drift stays unseen and retries next tick.
             result.deferred += 1;
             continue;
           }
