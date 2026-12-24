@@ -8,8 +8,10 @@ Every action has one place. Check this table before adding one. "Wide" means the
 - **List row**: state only (unread, caution, done, assignee). The row is one link, so it holds no buttons.
 - **Thread header**: what concerns the whole thread. Subject, assignee, Done or Reopen. Wide: it stays in view while the emails scroll. Narrow: it is at the top, below "All threads".
 - **Email header**: what answers that email. A reply icon and a ⋮ menu, both with a spoken name that says whose email it is.
-- **Under an email**: the form its header opened, in place, never a floating window. Nothing while it is closed.
-- **Reply bar**: at the end of the thread, one slim box "Reply to <name>…" with labelled buttons beside it. It answers the newest received email that takes a reply, also when our own or automatic emails follow it, and gives way to the form it opens. Only on the last page of a long thread.
+- **Under an email**: the form its header opened, in place, also when later emails follow. Never a floating window. Nothing while it is closed.
+- **Reply bar**: at the end of the thread, one slim box "Reply to <name>…" with labelled buttons beside it. It answers the newest received email that takes a reply, also when our own or automatic emails follow it, and gives way to the form while one is open for that email. Only on the last page of a long thread.
+
+An email has one reply and one forward at most. Asked for again from the other place, an open form moves there with its text. The button that was pressed shows the loading, and gets the focus back when the form closes.
 
 ## Built
 

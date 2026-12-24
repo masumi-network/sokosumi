@@ -17,6 +17,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
 
+import { ReplyBar, ThreadEmails } from "./email-actions.client";
 import { MailboxReply } from "./mailbox-reply.client";
 
 const copy = en.App.Mailboxes.Forward;
@@ -32,16 +33,33 @@ async function open(files = [{ filename: "invoice.pdf", allowed: true }]) {
   const user = userEvent.setup();
   render(
     <NextIntlClientProvider locale="en" messages={en}>
-      <MailboxReply
-        email={email}
-        mailboxAddress="team@cmo.xyz"
-        name="Ann"
-        canReply={false}
-        forwardFiles={files}
-        hasBar
-        canCopy
-        canAttach
-        listedIds={["e1"]}
+      <ThreadEmails
+        answeredId="e1"
+        bar={
+          <ReplyBar
+            emailId="e1"
+            name="Ann"
+            canReply={false}
+            canCopy
+            canForward
+          />
+        }
+        emails={[
+          {
+            id: "e1",
+            email: null,
+            forms: (
+              <MailboxReply
+                email={email}
+                mailboxAddress="team@cmo.xyz"
+                forwardFiles={files}
+                canCopy
+                canAttach
+                listedIds={["e1"]}
+              />
+            ),
+          },
+        ]}
       />
     </NextIntlClientProvider>,
   );

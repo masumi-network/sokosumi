@@ -53,25 +53,17 @@ vi.mock("./[id]/members/mailbox-sharing.client", () => ({
 vi.mock("./[id]/threads/[threadId]/mailbox-reply.client", () => ({
   MailboxReply: ({
     email,
-    name,
-    canReply,
     forwardFiles,
-    hasBar,
     listedIds,
   }: {
     email: { emailId: string };
-    name: string;
-    canReply: boolean;
     forwardFiles?: { filename: string }[];
-    hasBar: boolean;
     listedIds: string[];
   }) => (
     <li>
-      {canReply ? (
-        <p data-testid="reply" data-listed={listedIds?.join()} data-name={name}>
-          {`reply ${email.emailId}${hasBar ? " bar" : ""}`}
-        </p>
-      ) : null}
+      <p data-testid="reply" data-listed={listedIds.join()}>
+        {`reply ${email.emailId}`}
+      </p>
       {forwardFiles ? (
         <p>{`forward ${email.emailId}: ${forwardFiles.map((file) => file.filename)}`}</p>
       ) : null}
@@ -976,6 +968,7 @@ describe("Mailbox pages", () => {
         screen.getAllByRole("button", { name: "Reply.openTo" }),
       ).toHaveLength(2);
       expect(screen.queryByRole("button", { name: "Reply.more" })).toBeNull();
+      expect(screen.queryByText("Reply.bar")).toBeNull();
       expect(replies.map((reply) => reply.textContent)).toEqual([
         "reply e1",
         "reply e2",
@@ -985,22 +978,25 @@ describe("Mailbox pages", () => {
       );
     });
 
-    it("puts the newest received email's actions below our answers, in the same form", async () => {
+    it("ends with the reply bar, and keeps each form at its email when mail comes in", async () => {
       service.list.mockResolvedValue({
         mailboxes: [{ ...MAILBOX, access: "reply" }],
       });
       const order = () =>
-        screen.getAllByText(/^(Text|reply) /).map((item) => item.textContent);
+        screen
+          .getAllByText(/^(Text |reply |Reply\.bar)/)
+          .map((item) => item.textContent);
       const ours = email("e3", { direction: "outbound" });
       const view = await show([email("e1"), email("e2"), ours]);
       expect(order()).toEqual([
         "Text e1",
         "reply e1",
         "Text e2",
+        "reply e2",
         "Text e3",
-        "reply e2 bar",
+        "Reply.bar",
       ]);
-      const form = screen.getByText("reply e2 bar");
+      const form = screen.getByText("reply e2");
       service.thread.mockResolvedValue({
         emails: [email("e1"), email("e2"), ours, email("e4")],
         unlisted: [],
@@ -1012,7 +1008,8 @@ describe("Mailbox pages", () => {
         "reply e2",
         "Text e3",
         "Text e4",
-        "reply e4 bar",
+        "reply e4",
+        "Reply.bar",
       ]);
       expect(screen.getByText("reply e2")).toBe(form);
     });
@@ -1162,7 +1159,7 @@ describe("Mailbox pages", () => {
     render(await MailboxThreadPage(threadProps()));
     expect(screen.getAllByText(/^reply /)).toHaveLength(1);
     // Replies known only by a line below the emails count as shown too.
-    expect(screen.getByText("reply e1 bar")).toHaveAttribute(
+    expect(screen.getByText("reply e1")).toHaveAttribute(
       "data-listed",
       "e1,e2,e3,e4,r1,r2",
     );

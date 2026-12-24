@@ -10,8 +10,9 @@ import { formatBytes } from "@/lib/utils/format-bytes";
 import { mailboxNames } from "@/lib/utils/mailbox-names";
 import { listHref } from "../../list-query";
 import {
-  EmailActionsProvider,
   EmailHeaderActions,
+  ReplyBar,
+  ThreadEmails,
 } from "./email-actions.client";
 import { elementId, emailCardClass } from "./email-side";
 import { MailboxEmailBody } from "./mailbox-email-body.client";
@@ -192,20 +193,22 @@ export default async function MailboxThreadPage({
     const forwardFiles = mailbox.canCompose ? email.forwardFiles : undefined;
     if (email.guard && !forwardFiles) return null;
     return {
-      name: senderParts(email.from)?.name ?? email.from,
-      canReply: !email.guard,
-      canCopy: mailbox.canCompose,
       forwardFiles,
+      buttons: {
+        emailId: email.id,
+        name: senderParts(email.from)?.name ?? email.from,
+        canReply: !email.guard,
+        canCopy: mailbox.canCompose,
+        canForward: Boolean(forwardFiles),
+      },
     };
   };
-  /** Siblings of the emails, so a form being written stays when mail comes in between. */
   const formsOf = (email: MailboxThread["emails"][number]) => {
     const actions = actionsFor(email);
     return mailbox && actions ? (
       <MailboxReply
-        key={`actions-${email.id}`}
-        {...actions}
-        hasBar={email === answered}
+        forwardFiles={actions.forwardFiles}
+        canCopy={mailbox.canCompose}
         mailboxAddress={mailbox.address}
         canAttach={mailbox.canAttach}
         email={{ mailboxId: id, threadId, emailId: email.id }}
@@ -215,9 +218,10 @@ export default async function MailboxThreadPage({
       />
     ) : null;
   };
+  const barActions = answered && actionsFor(answered);
 
   return (
-    <EmailActionsProvider>
+    <>
       {thread.unreadThrough ? (
         <MarkThreadRead
           mailboxId={id}
@@ -254,9 +258,10 @@ export default async function MailboxThreadPage({
           )}
         </div>
       </div>
-      <ol className="flex flex-col gap-4 @4xl/mail:**:scroll-mt-32">
-        {/* One array: React keeps a form that moves only among the same siblings. */}
-        {thread.emails.flatMap((email, index) => {
+      <ThreadEmails
+        answeredId={answered?.id}
+        bar={barActions ? <ReplyBar {...barActions.buttons} /> : null}
+        emails={thread.emails.map((email, index) => {
           const replyTo = email.replyTo.filter(
             (address) => address !== email.from,
           );
@@ -302,175 +307,168 @@ export default async function MailboxThreadPage({
           ) : (
             <p className="text-muted-foreground text-sm">{t("noText")}</p>
           );
-          return [
-            <li
-              key={email.id}
-              id={elementId(email.id)}
-              className="min-w-0 scroll-mt-4"
-            >
-              <div className={emailCardClass(isOurs)}>
-                {/* Takes the focus when the thread opens here. */}
-                <div
-                  tabIndex={-1}
-                  className="flex flex-col gap-1 text-sm outline-none"
-                >
-                  <div className="flex flex-wrap items-baseline gap-x-3 md:flex-nowrap">
-                    <span className="sr-only">
-                      {t(isOurs ? "sentByUs" : "received")}
-                    </span>
-                    <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 [overflow-wrap:anywhere]">
-                      {isOurs ? (
-                        <>
-                          <Author email={email} unknown={t("authorUnknown")} />
-                          <span className="text-muted-foreground">
-                            {names ? (
-                              <>
-                                <bdi>
-                                  {t("asMailbox", { mailbox: names.name })}
-                                </bdi>
-                                {names.detail ? (
-                                  <>
-                                    {" · "}
-                                    <bdi>{names.detail}</bdi>
-                                  </>
-                                ) : null}
-                              </>
-                            ) : (
-                              <bdi>{email.from}</bdi>
-                            )}
-                          </span>
-                        </>
-                      ) : (
-                        // As the sender wrote it: nothing here vouches for it.
-                        <span className="min-w-0">
-                          <span className="sr-only">{t("from")} </span>
-                          <Sender from={email.from} />
-                        </span>
-                      )}
-                    </span>
-                    {email.delivered ? (
-                      <span className="text-muted-foreground shrink-0 text-xs">
-                        {t("delivered")}
+          return {
+            id: email.id,
+            forms: formsOf(email),
+            email: (
+              <li id={elementId(email.id)} className="min-w-0 scroll-mt-4">
+                <div className={emailCardClass(isOurs)}>
+                  {/* Takes the focus when the thread opens here. */}
+                  <div
+                    tabIndex={-1}
+                    className="flex flex-col gap-1 text-sm outline-none"
+                  >
+                    <div className="flex flex-wrap items-baseline gap-x-3 md:flex-nowrap">
+                      <span className="sr-only">
+                        {t(isOurs ? "sentByUs" : "received")}
                       </span>
-                    ) : null}
-                    <time
-                      dateTime={email.receivedAt}
-                      className="text-muted-foreground shrink-0 text-xs max-md:order-last max-md:basis-full"
-                    >
-                      {format.dateTime(
-                        new Date(email.receivedAt),
-                        "dateTimeMedium",
-                      )}
-                    </time>
-                    {actions ? (
-                      <EmailHeaderActions
-                        emailId={email.id}
-                        name={actions.name}
-                        canReply={actions.canReply}
-                        canCopy={actions.canCopy}
-                        canForward={Boolean(actions.forwardFiles)}
-                      />
+                      <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 [overflow-wrap:anywhere]">
+                        {isOurs ? (
+                          <>
+                            <Author
+                              email={email}
+                              unknown={t("authorUnknown")}
+                            />
+                            <span className="text-muted-foreground">
+                              {names ? (
+                                <>
+                                  <bdi>
+                                    {t("asMailbox", { mailbox: names.name })}
+                                  </bdi>
+                                  {names.detail ? (
+                                    <>
+                                      {" · "}
+                                      <bdi>{names.detail}</bdi>
+                                    </>
+                                  ) : null}
+                                </>
+                              ) : (
+                                <bdi>{email.from}</bdi>
+                              )}
+                            </span>
+                          </>
+                        ) : (
+                          // As the sender wrote it: nothing here vouches for it.
+                          <span className="min-w-0">
+                            <span className="sr-only">{t("from")} </span>
+                            <Sender from={email.from} />
+                          </span>
+                        )}
+                      </span>
+                      {email.delivered ? (
+                        <span className="text-muted-foreground shrink-0 text-xs">
+                          {t("delivered")}
+                        </span>
+                      ) : null}
+                      <time
+                        dateTime={email.receivedAt}
+                        className="text-muted-foreground shrink-0 text-xs max-md:order-last max-md:basis-full"
+                      >
+                        {format.dateTime(
+                          new Date(email.receivedAt),
+                          "dateTimeMedium",
+                        )}
+                      </time>
+                      {actions ? (
+                        <EmailHeaderActions {...actions.buttons} />
+                      ) : null}
+                    </div>
+                    {replyTo.length > 0 ? (
+                      <span className="break-all">
+                        <span className="text-muted-foreground">
+                          {t("replyTo")}
+                        </span>{" "}
+                        <Addresses addresses={replyTo} />
+                      </span>
                     ) : null}
                   </div>
-                  {replyTo.length > 0 ? (
-                    <span className="break-all">
-                      <span className="text-muted-foreground">
-                        {t("replyTo")}
-                      </span>{" "}
-                      <Addresses addresses={replyTo} />
-                    </span>
+                  {Object.values(recipients).flat().length > 0 ? (
+                    <details className="text-sm">
+                      {/* Says how many are in Cc, so none goes unnoticed. */}
+                      <summary className="text-muted-foreground focus-visible:ring-ring w-fit cursor-pointer rounded py-2 outline-hidden hover:underline focus-visible:ring-2 md:py-1">
+                        {email.cc.length > 0
+                          ? t(
+                              // Core sends at most 50 and marks the email cut.
+                              email.truncated && email.cc.length >= 50
+                                ? "recipientsWithMoreCc"
+                                : "recipientsWithCc",
+                              { count: email.cc.length },
+                            )
+                          : t("recipients")}
+                      </summary>
+                      <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+                        {(["to", "cc", "bcc"] as const).map((field) =>
+                          recipients[field].length > 0 ? (
+                            <Fragment key={field}>
+                              <dt className="text-muted-foreground">
+                                {t(field)}
+                              </dt>
+                              <dd className="min-w-0 break-all">
+                                <Addresses addresses={recipients[field]} />
+                              </dd>
+                            </Fragment>
+                          ) : null,
+                        )}
+                      </dl>
+                    </details>
+                  ) : null}
+                  <DeliveryProblem email={email} t={t} />
+                  {email.hasHtml ? (
+                    <MailboxEmailBody
+                      mailboxId={id}
+                      threadId={threadId}
+                      emailId={email.id}
+                    >
+                      {plainText}
+                    </MailboxEmailBody>
+                  ) : (
+                    plainText
+                  )}
+                  {email.truncated ? (
+                    <p className="text-muted-foreground text-sm">
+                      {t("truncated")}
+                    </p>
+                  ) : null}
+                  {/* A Core deployed before this page sends no attachments. */}
+                  {email.attachments?.length ? (
+                    <ul
+                      aria-label={t("attachments")}
+                      className="flex flex-col gap-1 text-sm"
+                    >
+                      {email.attachments.map((file) => (
+                        <li key={file.id} className="min-w-0 break-all">
+                          <a
+                            href={`/api/mailboxes/${id}/threads/${encodeURIComponent(threadId)}/emails/${encodeURIComponent(email.id)}/attachments/${encodeURIComponent(file.id)}`}
+                            download
+                            className="underline underline-offset-4"
+                          >
+                            <bdi>{file.filename}</bdi>
+                          </a>{" "}
+                          <span className="text-muted-foreground">
+                            {formatBytes(file.size)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  {email.attachmentsLeftOut?.length ? (
+                    <p className="text-muted-foreground text-sm break-all">
+                      {t(isOurs ? "attached" : "attachmentsLeftOut")}{" "}
+                      {email.attachmentsLeftOut.map((name, index) => (
+                        // Two files may share a name, and the list never reorders.
+                        <span key={`${index}-${name}`}>
+                          {index > 0 ? ", " : null}
+                          <bdi>{name}</bdi>
+                        </span>
+                      ))}
+                    </p>
                   ) : null}
                 </div>
-                {Object.values(recipients).flat().length > 0 ? (
-                  <details className="text-sm">
-                    {/* Says how many are in Cc, so none goes unnoticed. */}
-                    <summary className="text-muted-foreground focus-visible:ring-ring w-fit cursor-pointer rounded py-2 outline-hidden hover:underline focus-visible:ring-2 md:py-1">
-                      {email.cc.length > 0
-                        ? t(
-                            // Core sends at most 50 and marks the email cut.
-                            email.truncated && email.cc.length >= 50
-                              ? "recipientsWithMoreCc"
-                              : "recipientsWithCc",
-                            { count: email.cc.length },
-                          )
-                        : t("recipients")}
-                    </summary>
-                    <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-                      {(["to", "cc", "bcc"] as const).map((field) =>
-                        recipients[field].length > 0 ? (
-                          <Fragment key={field}>
-                            <dt className="text-muted-foreground">
-                              {t(field)}
-                            </dt>
-                            <dd className="min-w-0 break-all">
-                              <Addresses addresses={recipients[field]} />
-                            </dd>
-                          </Fragment>
-                        ) : null,
-                      )}
-                    </dl>
-                  </details>
-                ) : null}
-                <DeliveryProblem email={email} t={t} />
-                {email.hasHtml ? (
-                  <MailboxEmailBody
-                    mailboxId={id}
-                    threadId={threadId}
-                    emailId={email.id}
-                  >
-                    {plainText}
-                  </MailboxEmailBody>
-                ) : (
-                  plainText
-                )}
-                {email.truncated ? (
-                  <p className="text-muted-foreground text-sm">
-                    {t("truncated")}
-                  </p>
-                ) : null}
-                {/* A Core deployed before this page sends no attachments. */}
-                {email.attachments?.length ? (
-                  <ul
-                    aria-label={t("attachments")}
-                    className="flex flex-col gap-1 text-sm"
-                  >
-                    {email.attachments.map((file) => (
-                      <li key={file.id} className="min-w-0 break-all">
-                        <a
-                          href={`/api/mailboxes/${id}/threads/${encodeURIComponent(threadId)}/emails/${encodeURIComponent(email.id)}/attachments/${encodeURIComponent(file.id)}`}
-                          download
-                          className="underline underline-offset-4"
-                        >
-                          <bdi>{file.filename}</bdi>
-                        </a>{" "}
-                        <span className="text-muted-foreground">
-                          {formatBytes(file.size)}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-                {email.attachmentsLeftOut?.length ? (
-                  <p className="text-muted-foreground text-sm break-all">
-                    {t(isOurs ? "attached" : "attachmentsLeftOut")}{" "}
-                    {email.attachmentsLeftOut.map((name, index) => (
-                      // Two files may share a name, and the list never reorders.
-                      <span key={`${index}-${name}`}>
-                        {index > 0 ? ", " : null}
-                        <bdi>{name}</bdi>
-                      </span>
-                    ))}
-                  </p>
-                ) : null}
-              </div>
-            </li>,
-            email === answered ? null : formsOf(email),
-            answered && index === thread.emails.length - 1
-              ? formsOf(answered)
-              : null,
-          ];
+              </li>
+            ),
+          };
         })}
-      </ol>
+      />
       <OpenAtEmail
         key={`${threadId}-${cursor ?? ""}`}
         emailId={start?.id ?? null}
@@ -506,6 +504,6 @@ export default async function MailboxThreadPage({
           </Link>
         ) : null}
       </nav>
-    </EmailActionsProvider>
+    </>
   );
 }

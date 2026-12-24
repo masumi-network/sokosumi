@@ -23,8 +23,9 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({}) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
 
 import {
-  EmailActionsProvider,
   EmailHeaderActions,
+  ReplyBar,
+  ThreadEmails,
 } from "./email-actions.client";
 import { MailboxReply } from "./mailbox-reply.client";
 
@@ -43,20 +44,33 @@ function tree(
   return (
     <NextIntlClientProvider locale="en" messages={en}>
       <Activity mode={mode}>
-        <MailboxReply
-          email={{
-            mailboxId: "mb",
-            threadId: "th",
-            emailId,
-          }}
-          mailboxAddress={BOX}
-          name="Ann"
-          canReply
-          forwardFiles={undefined}
-          hasBar
-          canCopy={canCopy}
-          canAttach
-          listedIds={listedIds}
+        <ThreadEmails
+          answeredId={emailId}
+          bar={
+            <ReplyBar
+              emailId={emailId}
+              name="Ann"
+              canReply
+              canCopy={canCopy}
+              canForward={false}
+            />
+          }
+          emails={[
+            {
+              id: emailId,
+              email: null,
+              forms: (
+                <MailboxReply
+                  email={{ mailboxId: "mb", threadId: "th", emailId }}
+                  mailboxAddress={BOX}
+                  forwardFiles={undefined}
+                  canCopy={canCopy}
+                  canAttach
+                  listedIds={listedIds}
+                />
+              ),
+            },
+          ]}
         />
       </Activity>
     </NextIntlClientProvider>
@@ -574,37 +588,52 @@ describe("MailboxReply", () => {
     const replyIcon = () =>
       screen.getByRole("button", { name: "Reply to Ann" });
     const more = copy.more.replace("{name}", "Ann");
-    /** An older email: nothing stands below it until the header asks. */
-    function show(files = [{ filename: "invoice.pdf", allowed: true }]) {
+    /** Ann's email with a later one of ours; the bar only where it answers. */
+    function show(
+      files = [{ filename: "invoice.pdf", allowed: true }],
+      hasBar = false,
+    ) {
       mocks.target.mockResolvedValue({
         ok: true,
         value: { recipients: [ANN], from: ANN, replyAll: [JONAS], leftOff: [] },
       });
+      const buttons = {
+        emailId: "e1",
+        name: "Ann",
+        canReply: true,
+        canCopy: true,
+        canForward: true,
+      };
       render(
         <NextIntlClientProvider locale="en" messages={en}>
-          <EmailActionsProvider>
-            <EmailHeaderActions
-              emailId="e1"
-              name="Ann"
-              canReply
-              canCopy
-              canForward
-            />
-            <MailboxReply
-              email={{ mailboxId: "mb", threadId: "th", emailId: "e1" }}
-              mailboxAddress={BOX}
-              name="Ann"
-              canReply
-              forwardFiles={files}
-              hasBar={false}
-              canCopy
-              canAttach
-              listedIds={["e1"]}
-            />
-          </EmailActionsProvider>
+          <ThreadEmails
+            answeredId={hasBar ? "e1" : undefined}
+            bar={hasBar ? <ReplyBar {...buttons} /> : null}
+            emails={[
+              {
+                id: "e1",
+                email: (
+                  <li>
+                    <EmailHeaderActions {...buttons} />
+                  </li>
+                ),
+                forms: (
+                  <MailboxReply
+                    email={{ mailboxId: "mb", threadId: "th", emailId: "e1" }}
+                    mailboxAddress={BOX}
+                    forwardFiles={files}
+                    canCopy
+                    canAttach
+                    listedIds={["e1", "e2"]}
+                  />
+                ),
+              },
+              { id: "e2", email: <li>Later email</li>, forms: null },
+            ]}
+          />
         </NextIntlClientProvider>,
       );
-      expect(screen.getAllByRole("button")).toHaveLength(2);
+      expect(screen.getAllByRole("button")).toHaveLength(hasBar ? 5 : 2);
       const user = userEvent.setup();
       return Object.assign(user, {
         pick: async (name: string) => {
@@ -640,6 +669,71 @@ describe("MailboxReply", () => {
       );
       expect(screen.getByLabelText(copy.label)).toHaveValue("Hi");
       expect(mocks.target).toHaveBeenCalledOnce();
+    });
+
+    const isAboveLaterEmail = (element: HTMLElement) =>
+      Boolean(
+        element.compareDocumentPosition(screen.getByText("Later email")) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+
+    it("stands where it was asked for: at the email, or at the end from the bar", async () => {
+      const user = show(undefined, true);
+      await user.click(replyIcon());
+      const cancel = () =>
+        user.click(screen.getByRole("button", { name: copy.cancel }));
+      const text = () => screen.findByLabelText(copy.label);
+      expect(isAboveLaterEmail(await text())).toBe(true);
+      expect(screen.queryByRole("button", { name: BAR })).toBeNull();
+      await cancel();
+      expect(replyIcon()).toHaveFocus();
+      await user.click(screen.getByRole("button", { name: BAR }));
+      expect(isAboveLaterEmail(await text())).toBe(false);
+      await user.type(await text(), "Hi");
+      const written = await text();
+      // The header asks for the open form: it comes over with its text.
+      await user.click(replyIcon());
+      expect(await text()).toBe(written);
+      expect(written).toHaveValue("Hi");
+      expect(written).toHaveFocus();
+      expect(isAboveLaterEmail(written)).toBe(true);
+      expect(mocks.target).toHaveBeenCalledTimes(2);
+    });
+
+    it("loads on the button that asked, and shows no bar where there is none", async () => {
+      const user = show();
+      const target = Promise.withResolvers<unknown>();
+      mocks.target.mockReturnValueOnce(target.promise);
+      await user.pick(copy.openAll);
+      const menu = screen.getByRole("button", { name: more });
+      await waitFor(() => expect(menu).toHaveAttribute("aria-busy", "true"));
+      expect(screen.getAllByRole("button")).toHaveLength(2);
+      await act(async () => target.resolve(null));
+      expect(screen.getByRole("alert")).toHaveTextContent(copy.targetFailed);
+      expect(menu).not.toHaveAttribute("aria-busy");
+      expect(menu).toHaveFocus();
+    });
+
+    it("gives the focus back to what opened each form", async () => {
+      const user = show(undefined, true);
+      const cancel = (name: string) =>
+        user.click(screen.getByRole("button", { name }));
+      const menu = () => screen.getByRole("button", { name: more });
+      await user.pick(forward.open);
+      await screen.findByLabelText(forward.to);
+      await cancel(forward.cancel);
+      expect(menu()).toHaveFocus();
+      for (const name of [copy.openAll, forward.open]) {
+        await user.click(screen.getByRole("button", { name }));
+        if (name === forward.open) await cancel(forward.cancel);
+        else {
+          await screen.findByLabelText(copy.label);
+          await cancel(copy.cancel);
+          // Everyone in Cc counts as written.
+          await cancel(copy.Discard.confirm);
+        }
+        expect(screen.getByRole("button", { name })).toHaveFocus();
+      }
     });
 
     it("says below the email why it cannot be answered or forwarded", async () => {
