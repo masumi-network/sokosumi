@@ -48,6 +48,7 @@ const deliveryEventSchema = z.object({
   type: z.enum([
     "email.bounced",
     "email.complained",
+    "email.delivered",
     "email.failed",
     "email.suppressed",
   ]),
@@ -75,7 +76,8 @@ const DELIVERY_EVENTS = new Set<string>(deliveryEventSchema.shape.type.options);
 function deliveryProblem({
   type,
   data,
-}: DeliveryEvent): MailboxDeliveryProblem {
+}: DeliveryEvent): MailboxDeliveryProblem | "delivered" {
+  if (type === "email.delivered") return "delivered";
   if (type === "email.complained") return "complained";
   if (type === "email.failed") return "failed";
   if (type === "email.suppressed" || data.bounce?.subType === "Suppressed")
@@ -94,7 +96,7 @@ const route = createRoute({
   tags: ["Webhooks"],
   security: [],
   description:
-    "Receive an email to a Resend Inbox: Cuso's (ADR 0094) or, later, a Mailbox's. Without RESEND_INBOUND_WEBHOOK_SECRET it answers 200 received: false and reads nothing, so Resend keeps the webhook enabled. Otherwise it first verifies the raw body with the secret and the svix-id, svix-timestamp and svix-signature headers (401 on failure), and answers 200 for other events and outbound emails. It then routes `inbox.email.received` by inbox id, first match terminal: CUSO_EMAIL_INBOX_ID always goes to Cuso, handled before answering, or answered received: false while CUSO_EMAIL_FROM is unset; no Mailbox lookup runs for it. Every other inbox goes to the Mailbox handler (ADR 0098): a live Mailbox's email is capped, checked and recorded, any other inbox is dropped, and a limit, Resend or Redis failure still answers 200. `inbox.email.sent` records the email for the live Mailbox that owns the inbox, whether the app or someone in Resend sent it, and is ignored for every other inbox, Cuso's included. `inbox.deleted` drops the cached mail of the live Mailbox that owns the inbox and logs a warning for the admins; it never closes the Mailbox. `inbox.updated` reads the inbox from Resend and gives that Mailbox the name it has now, and logs a warning when the inbox forwards its mail. `email.bounced`, `email.complained`, `email.suppressed` and `email.failed` are noted on the email a live Mailbox sent and ignored for all other mail; one under two minutes old that names no email Core knows yet answers 503. Answers 503 only for a temporary failure, so Resend retries it; every other outcome answers 200.",
+    "Receive an email to a Resend Inbox: Cuso's (ADR 0094) or, later, a Mailbox's. Without RESEND_INBOUND_WEBHOOK_SECRET it answers 200 received: false and reads nothing, so Resend keeps the webhook enabled. Otherwise it first verifies the raw body with the secret and the svix-id, svix-timestamp and svix-signature headers (401 on failure), and answers 200 for other events and outbound emails. It then routes `inbox.email.received` by inbox id, first match terminal: CUSO_EMAIL_INBOX_ID always goes to Cuso, handled before answering, or answered received: false while CUSO_EMAIL_FROM is unset; no Mailbox lookup runs for it. Every other inbox goes to the Mailbox handler (ADR 0098): a live Mailbox's email is capped, checked and recorded, any other inbox is dropped, and a limit, Resend or Redis failure still answers 200. `inbox.email.sent` records the email for the live Mailbox that owns the inbox, whether the app or someone in Resend sent it, and is ignored for every other inbox, Cuso's included. `inbox.deleted` drops the cached mail of the live Mailbox that owns the inbox and logs a warning for the admins; it never closes the Mailbox. `inbox.updated` reads the inbox from Resend and gives that Mailbox the name it has now, and logs a warning when the inbox forwards its mail. `email.delivered`, `email.bounced`, `email.complained`, `email.suppressed` and `email.failed` are noted on the email a live Mailbox sent and ignored for all other mail; one under two minutes old that names no email Core knows yet answers 503. Answers 503 only for a temporary failure, so Resend retries it; every other outcome answers 200.",
   responses: {
     200: jsonSuccessResponse(z.object({ received: z.boolean() }), "Received"),
     401: jsonErrorResponse("Invalid webhook signature"),
@@ -175,7 +177,7 @@ app.openapi(route, async (c) => {
       recordCoreWarning(
         { operation: "mailbox_delivery" },
         {
-          message: "Could not record a Mailbox delivery problem yet",
+          message: "Could not record a Mailbox delivery event yet",
           why: "The database did not answer, or a send held the Mailbox",
           fix: "None needed: Resend retries the webhook for about a day.",
         },

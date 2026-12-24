@@ -838,6 +838,7 @@ describe("Mailbox pages", () => {
           sentByName: "Bea",
           deliveryProblem: "bounced",
         },
+        { ...email, id: "e4", direction: "outbound", delivered: true },
       ],
       unlisted: [
         {
@@ -862,6 +863,7 @@ describe("Mailbox pages", () => {
     expect(screen.getAllByText("Bea")).toHaveLength(1);
     expect(screen.getAllByText(/^DeliveryProblem\./)).toHaveLength(1);
     expect(screen.getByText("DeliveryProblem.bounced")).toBeInTheDocument();
+    expect(screen.getAllByText("delivered")).toHaveLength(1);
     reader.unmount();
 
     service.list.mockResolvedValue({
@@ -872,7 +874,7 @@ describe("Mailbox pages", () => {
     // Replies known only by a line below the emails count as shown too.
     expect(screen.getByText("reply e1")).toHaveAttribute(
       "data-listed",
-      "e1,e2,e3,r1,r2",
+      "e1,e2,e3,e4,r1,r2",
     );
   });
 

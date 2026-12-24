@@ -56,7 +56,7 @@ async function deliveryFixture() {
   };
   const report = (
     emailId: string,
-    problem: MailboxDeliveryProblem,
+    problem: MailboxDeliveryProblem | "delivered",
     createdAt = new Date(),
     from = `Sales, Berlin <${mailbox.address}>`,
     to = `${emailId}@customer.test`,
@@ -64,7 +64,11 @@ async function deliveryFixture() {
   const problemOf = (emailId: string) =>
     prisma.mailboxEmail.findFirst({
       where: { mailboxId: mailbox.id, resendEmailId: emailId },
-      select: { deliveryProblem: true, deliveryProblemAt: true },
+      select: {
+        deliveredAt: true,
+        deliveryProblem: true,
+        deliveryProblemAt: true,
+      },
     });
   const pause = async () =>
     (await mailboxComposePauses(prisma, [mailbox.id])).get(mailbox.id);
@@ -81,6 +85,7 @@ describe.skipIf(!enabled)("Mailbox delivery problems on PostgreSQL", () => {
     expect(await report(emailId, "bounced")).toBe("duplicate");
     expect(await report(emailId, "suppressed")).toBe("duplicate");
     expect(await problemOf(emailId)).toEqual({
+      deliveredAt: null,
       deliveryProblem: "bounced",
       deliveryProblemAt: bouncedAt,
     });
@@ -88,6 +93,32 @@ describe.skipIf(!enabled)("Mailbox delivery problems on PostgreSQL", () => {
     expect(await problemOf(emailId)).toMatchObject({
       deliveryProblem: "complained",
     });
+  });
+
+  it("shows an email as delivered once, whatever else came before or after", async () => {
+    const { send, report, problemOf, pause } = await deliveryFixture();
+    const delivered = await send();
+    const bounced = await send();
+    const deliveredAt = daysAgo(1);
+    expect(await report(delivered, "delivered", deliveredAt)).toBe("recorded");
+    expect(await report(delivered, "delivered")).toBe("duplicate");
+    expect(await problemOf(delivered)).toEqual({
+      deliveredAt,
+      deliveryProblem: null,
+      deliveryProblemAt: null,
+    });
+    await report(bounced, "bounced");
+    expect(await report(bounced, "delivered")).toBe("recorded");
+    expect(await report(delivered, "complained")).toBe("recorded");
+    expect(await problemOf(bounced)).toMatchObject({
+      deliveryProblem: "bounced",
+    });
+    expect(await problemOf(delivered)).toMatchObject({
+      deliveredAt,
+      deliveryProblem: "complained",
+    });
+    expect(await pause()).toMatchObject({ reason: "complained" });
+    expect(await report("unsaved", "delivered")).toBe("early");
   });
 
   it("notes nothing for mail Core did not send from that Mailbox", async () => {

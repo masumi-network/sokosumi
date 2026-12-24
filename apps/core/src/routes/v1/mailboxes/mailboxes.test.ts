@@ -989,16 +989,34 @@ describe("Mailbox reads: bounds and failures", () => {
     resendThread([{}, { direction: "outbound" }]);
     expect((await readPage()).body.data).toMatchObject({
       emails: [
-        { id: "email-0", deliveryProblem: null },
+        { id: "email-0", deliveryProblem: null, delivered: false },
         {
           id: "email-1",
           sentByName: "Bea",
           sentByUserId: "bea",
           deliveryProblem: "bounced",
+          delivered: false,
         },
       ],
       unlisted: [],
     });
+  });
+
+  it("says an email was delivered unless a problem is known", async () => {
+    resendThread([{ direction: "outbound" }, { direction: "outbound" }]);
+    mocks.mailboxEmailFindMany.mockResolvedValue(
+      [null, "complained"].map((deliveryProblem, index) => ({
+        resendEmailId: `email-${index}`,
+        deliveredAt: new Date(),
+        deliveryProblem,
+        receivedAt: new Date(),
+        sentBy: null,
+      })),
+    );
+    expect((await readPage()).body.data.emails).toMatchObject([
+      { id: "email-0", delivered: true },
+      { id: "email-1", delivered: false },
+    ]);
   });
 
   it("serves a thread that Resend did not know a moment ago", async () => {
