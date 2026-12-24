@@ -12,6 +12,8 @@ Required when the matching trigger in [AGENTS.md](../../AGENTS.md) applies. Core
 
 Better Auth uses Redis for per-IP, per-endpoint counters. An atomic increment starts the endpoint's fixed window on the first request. A denied request reports the full window in `X-Retry-After`. Sessions and verification values use PostgreSQL.
 
+`/auth/get-session` is not counted (`rateLimit.customRules` in `auth.ts`), because Web's server reads sessions for many visitors from one address.
+
 After Better Auth verifies a User API key, Core enforces its stored maximum over the last 60 seconds. Redis keeps the accepted request timestamps per key and supplies the clock. A denial returns HTTP 429 with `Retry-After` set to the number of seconds until a slot opens. A key with rate limiting disabled or a missing limit remains exempt.
 
 The API-key plugin's own counter is disabled and stays off. It is not a rolling window: it resets only after a 60-second gap with no request. A steady poller (every 15 s) therefore reached its default 100-request cap about every 25 minutes and was refused as HTTP 401 ([#8979](https://github.com/masumi-network/sokosumi/pull/8979)).
