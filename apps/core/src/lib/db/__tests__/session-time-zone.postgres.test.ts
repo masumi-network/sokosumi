@@ -115,6 +115,32 @@ describe.runIf(enabled).each(["UTC", "Europe/Berlin", "America/New_York"])(
       return { workspaceId, userId, sokoBotId: null };
     }
 
+    it("dates a Mailbox note in UTC", async () => {
+      await inSession(async (tx, now) => {
+        const { workspaceId, userId } = await owner(tx, now);
+        const { id: mailboxId } = await tx.mailbox.create({
+          data: {
+            workspaceId,
+            address: `${randomUUID()}@cmo.test`,
+            displayName: "Sales",
+            resendInboxId: randomUUID(),
+            state: "ACTIVE",
+          },
+        });
+        const { createdAt } = await tx.mailboxThreadNote.create({
+          data: {
+            id: randomUUID(),
+            mailboxId,
+            resendThreadId: "one",
+            authorUserId: userId,
+            text: "Hi",
+          },
+        });
+        // The column rounds to the millisecond, the read of `now` cuts it off.
+        expect(Math.abs(+createdAt - +now)).toBeLessThanOrEqual(1);
+      });
+    });
+
     it("keeps an open task's worked time in the UTC reporting window", async () => {
       await inSession(async (tx, now) => {
         const { workspaceId, userId } = await owner(tx, now);

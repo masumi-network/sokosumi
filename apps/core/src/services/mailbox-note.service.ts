@@ -1,8 +1,13 @@
 import { sharedTable } from "@sokosumi/database/sql-tables";
+import { USER_NAME_MAX_LENGTH } from "@sokosumi/utils";
+import { HTTPException } from "hono/http-exception";
 
 import { notFound, unprocessableEntity } from "@/helpers/error";
+import { isPoolCheckoutTimeout } from "@/helpers/error-handler";
 import prisma from "@/lib/db/prisma";
+import { shouldSuppressSentryForExternalError } from "@/lib/external-service-errors";
 import type { MailboxCaller } from "@/lib/mailbox/access";
+import { safeErrorCode, safeErrorName } from "@/lib/safe-error-fields";
 import { asMailboxReplier } from "./mailbox-thread.service";
 
 /**
@@ -26,11 +31,14 @@ interface NoteThread {
 
 const MAX_NOTES = 200;
 /**
- * JSON bytes of one thread's notes: beside the largest page of emails they
- * stay under Vercel's 4.5 MB response limit. 200 full notes of plain English
- * fit; in a script of three bytes a character it is reached earlier.
+ * JSON bytes of one thread's note texts. With 200 authors at their caps (0.4
+ * MB) and the largest page of emails (1.6 MB) they stay under Vercel's 4.5 MB
+ * response limit. 200 full notes of plain English fit; in a script of three
+ * bytes a character it is reached earlier.
  */
-const MAX_NOTES_BYTES = 2_500_000;
+const MAX_NOTES_BYTES = 2_200_000;
+/** Fits a picture's address; an inline image, repeated on each note, is left out. */
+const MAX_IMAGE_BYTES = 1_000;
 
 const NOTE_SELECT = {
   id: true,
@@ -39,9 +47,40 @@ const NOTE_SELECT = {
   author: { select: { id: true, name: true, image: true } },
 } as const;
 
+const jsonBytes = (value: string) => Buffer.byteLength(JSON.stringify(value));
+
+const boundedAuthor = ({
+  id,
+  name,
+  image,
+}: NonNullable<MailboxThreadNote["author"]>) => ({
+  id,
+  name: name.slice(0, USER_NAME_MAX_LENGTH).toWellFormed(),
+  image: image && jsonBytes(image) <= MAX_IMAGE_BYTES ? image : null,
+});
+
+/**
+ * An unexpected error for Sentry without its message, stack and cause: Prisma
+ * quotes the call's arguments there, the note's text included. Those the error
+ * handler answers in its own words or keeps out of Sentry pass as they are.
+ */
+function withoutNoteText(error: unknown): unknown {
+  if (
+    error instanceof HTTPException ||
+    (error instanceof Error && isPoolCheckoutTimeout(error)) ||
+    shouldSuppressSentryForExternalError(error)
+  )
+    return error;
+  return Object.assign(new Error("Saving an internal note failed"), {
+    name: safeErrorName(error),
+    code: safeErrorCode(error),
+  });
+}
+
 const toNote = (
   {
     createdAt,
+    author,
     ...note
   }: Omit<MailboxThreadNote, "createdAt" | "mine"> & {
     createdAt: Date;
@@ -49,8 +88,9 @@ const toNote = (
   userId: string,
 ): MailboxThreadNote => ({
   ...note,
+  author: author && boundedAuthor(author),
   createdAt: createdAt.toISOString(),
-  mine: note.author?.id === userId,
+  mine: author?.id === userId,
 });
 
 /** The thread's notes from `from` up to, not including, `before`; oldest first. */
@@ -94,7 +134,7 @@ export function saveMailboxThreadNote(
       if (
         !used ||
         used.notes >= MAX_NOTES ||
-        used.bytes + Buffer.byteLength(JSON.stringify(text)) > MAX_NOTES_BYTES
+        used.bytes + jsonBytes(text) > MAX_NOTES_BYTES
       )
         throw unprocessableEntity("This thread cannot hold more notes");
       await tx.mailboxThreadNote.createMany({
@@ -120,6 +160,8 @@ export function saveMailboxThreadNote(
     });
     if (!saved) throw notFound("Not Found");
     return toNote(saved, caller.userId);
+  }).catch((error: unknown) => {
+    throw withoutNoteText(error);
   });
 }
 

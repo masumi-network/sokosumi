@@ -764,22 +764,29 @@ describe("Mailbox threads", () => {
     expect(mocks.listInboxThreadMessages).not.toHaveBeenCalled();
   });
 
-  it("treats a thread cached by an earlier release as a miss", async () => {
-    mocks.cache.set(
-      `mailbox-thread:${MAILBOX_ID}:thread-1`,
-      JSON.stringify({
-        at: Date.now(),
-        value: { emails: [{ id: "email-old", text: "x".repeat(5_000_000) }] },
-      }),
-    );
-    const response = await createApp(session).request(
-      `/${MAILBOX_ID}/threads/thread-1`,
-    );
-    expect(response.status).toBe(200);
-    expect(
-      (await response.json()).data.emails.map((e: { id: string }) => e.id),
-    ).toEqual(["email-a"]);
-  });
+  it.each([
+    "mailbox-thread",
+    // Without the next page's start, a note would show on both pages.
+    "mailbox-thread:v5",
+  ])(
+    "treats a thread cached by an earlier release as a miss (%s)",
+    async (key) => {
+      mocks.cache.set(
+        `${key}:${MAILBOX_ID}:thread-1`,
+        JSON.stringify({
+          at: Date.now(),
+          value: { emails: [{ id: "email-old", text: "x".repeat(5_000_000) }] },
+        }),
+      );
+      const response = await createApp(session).request(
+        `/${MAILBOX_ID}/threads/thread-1`,
+      );
+      expect(response.status).toBe(200);
+      expect(
+        (await response.json()).data.emails.map((e: { id: string }) => e.id),
+      ).toEqual(["email-a"]);
+    },
+  );
 
   it.each(["", "?folder=sent"])(
     "says the inbox was deleted in Resend, asking again each time (%s)",
@@ -1100,10 +1107,10 @@ describe("Mailbox reads: bounds and failures", () => {
       key.includes(MAILBOX_ID),
     );
     expect(cachedPages).toHaveLength(20);
-    expect(mocks.cache.has(`mailbox-thread:v5:${MAILBOX_ID}:thread-24`)).toBe(
+    expect(mocks.cache.has(`mailbox-thread:v6:${MAILBOX_ID}:thread-24`)).toBe(
       true,
     );
-    expect(mocks.cache.has(`mailbox-thread:v5:${MAILBOX_ID}:thread-0`)).toBe(
+    expect(mocks.cache.has(`mailbox-thread:v6:${MAILBOX_ID}:thread-0`)).toBe(
       false,
     );
   });

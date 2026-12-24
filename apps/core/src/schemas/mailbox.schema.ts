@@ -225,8 +225,9 @@ export const mailboxEmailHtmlSchema = z
 export const mailboxThreadNoteSchema = z
   .object({
     id: z.string(),
-    author: mailboxAssigneeSchema
-      .nullable()
+    // Not `.nullable()`: the generated type would leave null out.
+    author: z
+      .union([mailboxAssigneeSchema, z.null()])
       .describe("Null once their account is deleted."),
     text: z.string().describe("Plain text."),
     createdAt: z.iso.datetime(),

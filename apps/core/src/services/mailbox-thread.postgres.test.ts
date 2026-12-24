@@ -1000,9 +1000,13 @@ describe.skipIf(!enabled)("Mailbox internal notes", () => {
   });
 
   /** Notes already on the sales thread. */
-  const store = (mailboxId: string, notes: { text: string; at?: Date }[]) =>
+  const store = (
+    mailboxId: string,
+    notes: { text: string; at?: Date; authorUserId?: string }[],
+  ) =>
     prisma.mailboxThreadNote.createMany({
-      data: notes.map(({ text, at: createdAt = new Date() }) => ({
+      data: notes.map(({ text, at: createdAt = new Date(), authorUserId }) => ({
+        ...(authorUserId ? { authorUserId } : {}),
         id: randomUUID(),
         mailboxId,
         resendThreadId: "one",
@@ -1073,9 +1077,39 @@ describe.skipIf(!enabled)("Mailbox internal notes", () => {
     await mail(1);
     await store(
       sales,
-      Array.from({ length: 83 }, () => ({ text: "字".repeat(10_000) })),
+      Array.from({ length: 73 }, () => ({ text: "字".repeat(10_000) })),
     );
     expect(await status(as(ann).note("字".repeat(10_000)))).toBe(422);
     expect(await status(as(ann).note("Short"))).toBe(201);
+  });
+
+  it("leaves an inline image out and cuts a long name, so 200 short notes stay small", async () => {
+    const { sales, person, mail, as } = await fixture();
+    const ann = await person("Ann");
+    await mail(1);
+    const image = "https://images.test/ann.png";
+    await prisma.user.update({ where: { id: ann }, data: { image } });
+    expect((await (await as(ann).note("Hi")).json()).data.author.image).toBe(
+      image,
+    );
+    await prisma.user.update({
+      where: { id: ann },
+      data: {
+        name: "a".repeat(25_000),
+        image: `data:image/png;base64,${"A".repeat(25_000)}`,
+      },
+    });
+    await store(
+      sales,
+      Array.from({ length: 199 }, () => ({ text: "Hi", authorUserId: ann })),
+    );
+    const { notes } = await as(ann).thread();
+    expect(notes).toHaveLength(200);
+    expect(notes[0].author).toEqual({
+      id: ann,
+      name: "a".repeat(128),
+      image: null,
+    });
+    expect(Buffer.byteLength(JSON.stringify(notes))).toBeLessThan(100_000);
   });
 });

@@ -89,15 +89,15 @@ describe.skipIf(!redis)("Mailbox Redis scripts against Redis", () => {
         writeCachedThread("mb", `thread-${index}`, { index }),
       ),
     );
-    expect(await redis?.keys("mailbox-thread:v5:mb:*")).toHaveLength(
+    expect(await redis?.keys("mailbox-thread:v6:mb:*")).toHaveLength(
       MAILBOX_CACHED_PAGES - 3,
     );
     // A refreshed thread becomes the newest and survives the next evictions.
     await writeCachedThread("mb", "thread-29", { index: 29 });
     for (let index = 30; index < 30 + MAILBOX_CACHED_PAGES - 4; index += 1)
       await writeCachedThread("mb", `thread-${index}`, { index });
-    expect(await redis?.exists("mailbox-thread:v5:mb:thread-29")).toBe(1);
-    expect(await redis?.keys("mailbox-thread:v5:mb:*")).toHaveLength(
+    expect(await redis?.exists("mailbox-thread:v6:mb:thread-29")).toBe(1);
+    expect(await redis?.keys("mailbox-thread:v6:mb:*")).toHaveLength(
       MAILBOX_CACHED_PAGES - 3,
     );
     expect(await redis?.zcard("mailbox-thread-index:v4:mb")).toBe(

@@ -28,7 +28,7 @@ export function viewListCacheKey(mailboxId: string): string {
 
 /** Holds one bounded page. Raise the version when the cached shape changes: a deploy meets the old values. */
 export function threadCacheKey(mailboxId: string, threadId: string): string {
-  return `mailbox-thread:v5:${mailboxId}:${threadId}`;
+  return `mailbox-thread:v6:${mailboxId}:${threadId}`;
 }
 
 /** Who a reply to one email reaches. A received email never changes. */

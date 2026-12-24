@@ -539,7 +539,7 @@ describe.skipIf(!enabled)("closing a Mailbox", () => {
         `mailbox-sent:${mailbox.id}`,
         `mailbox-views:${mailbox.id}`,
         `mailbox-thread-index:v4:${mailbox.id}`,
-        `mailbox-thread:v5:${mailbox.id}:thread`,
+        `mailbox-thread:v6:${mailbox.id}:thread`,
       );
       expect(await mailbox.row()).toMatchObject({ state: "CLOSED" });
     },

@@ -31606,14 +31606,15 @@ export const MailboxThreadNoteSchema = {
             type: 'string'
         },
         author: {
-            allOf: [
+            anyOf: [
                 {
                     $ref: '#/components/schemas/MailboxAssignee'
                 },
                 {
-                    description: 'Null once their account is deleted.'
+                    type: 'null'
                 }
-            ]
+            ],
+            description: 'Null once their account is deleted.'
         },
         text: {
             type: 'string',

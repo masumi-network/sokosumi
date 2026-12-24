@@ -8,7 +8,7 @@ CREATE TABLE "mailbox_thread_note" (
     "resendThreadId" TEXT NOT NULL,
     "authorUserId" TEXT,
     "text" TEXT NOT NULL,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'),
 
     CONSTRAINT "mailbox_thread_note_pkey" PRIMARY KEY ("id")
 );

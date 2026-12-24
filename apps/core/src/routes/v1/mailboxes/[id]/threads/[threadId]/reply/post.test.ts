@@ -351,7 +351,7 @@ describe("reply from a Mailbox", () => {
 
   it("drops the thread's cached copies once the reply is out", async () => {
     mocks.redis.set(`mailbox-threads:${MAILBOX_ID}`, "{}");
-    mocks.redis.set(`mailbox-thread:v5:${MAILBOX_ID}:thread-1`, "{}");
+    mocks.redis.set(`mailbox-thread:v6:${MAILBOX_ID}:thread-1`, "{}");
     await reply();
     expect([...mocks.redis.keys()].join()).not.toMatch(/mailbox-threads?:/);
   });

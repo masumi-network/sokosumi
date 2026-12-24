@@ -2073,7 +2073,7 @@ model MailboxThreadNote {
   /// Null once the account is deleted.
   authorUserId   String?
   text           String
-  createdAt      DateTime @default(now())
+  createdAt      DateTime @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC'::text)"))
 
   mailbox Mailbox @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
   author  User?   @relation("MailboxThreadNoteAuthor", fields: [authorUserId], references: [id], onDelete: SetNull)

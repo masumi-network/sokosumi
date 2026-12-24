@@ -141,7 +141,7 @@ Built in Core; the page does not show them yet. A note is plain text of 1 to 10,
 
 Everyone who reads the thread gets its notes, with the author's name and `mine`. Only those who may reply add one, and only its author deletes it, for good. A deleted account leaves its notes without a name. A note changes nothing else: not unread, done, assignee, the reply target or the thread's place in the list. Nobody is notified.
 
-The client picks the note's id, so a repeated save returns the first one. The same id on another thread or by another person is a 404. A thread holds 200 notes and 2.5 MB of note text, so a page of it stays below Vercel's response limit; beyond that a save is a 422.
+The client picks the note's id, so a repeated save returns the first one. The same id on another thread or by another person is a 404. A thread holds 200 notes and 2.2 MB of note text, and an author's picture is left out when its address is over 1,000 bytes, as an inline image is, so a page of it stays below Vercel's response limit; beyond that a save is a 422.
 
 Notes come with the thread's pages, by time. Each is on exactly one page: from the time of the page's first email up to the next page's first one. The first page also has earlier notes, the last all later ones. They are read beside the cached page and never put in Redis. Disconnect and close delete them.
 

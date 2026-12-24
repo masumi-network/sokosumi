@@ -8565,7 +8565,10 @@ export type MailboxThreadEmail = {
 
 export type MailboxThreadNote = {
     id: string;
-    author: MailboxAssignee & unknown;
+    /**
+     * Null once their account is deleted.
+     */
+    author: MailboxAssignee | null;
     /**
      * Plain text.
      */
