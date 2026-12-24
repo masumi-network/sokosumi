@@ -7,7 +7,7 @@ vi.mock("@/config/env", () => ({
 }));
 
 import { runBefore, tryTakeHeavySlot } from "./heavy-work";
-import { BrowserBusy, withBrowser } from "./site-capture";
+import { BrowserBusy, readPageText, withBrowser } from "./site-capture";
 
 interface FakeBrowser {
   gone: Promise<void>;
@@ -298,5 +298,32 @@ describe("the instance's one browser", () => {
       BrowserBusy,
     );
     await expect(withBrowser(async () => "next")).resolves.toBe("next");
+  });
+});
+
+describe("a page that cannot be set up", () => {
+  it("gives its place back, also when closing fails", async () => {
+    const page = {
+      setViewport: async () => undefined,
+      setRequestInterception: async () => {
+        throw new Error("no interception");
+      },
+      close: vi.fn(async () => {
+        throw new Error("no close");
+      }),
+    };
+    const newPage = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("no page"))
+      .mockResolvedValue(page);
+    const browser = { newPage } as unknown as Parameters<
+      typeof readPageText
+    >[0];
+    // One more than the places there are.
+    for (let read = 0; read < 4; read++) {
+      expect(await readPageText(browser, "https://site.test/")).toBeNull();
+    }
+    expect(newPage).toHaveBeenCalledTimes(4);
+    expect(page.close).toHaveBeenCalledTimes(3);
   });
 });

@@ -237,10 +237,32 @@ export class BrowserBusy extends Error {
 
 const browserBusy = (reason: unknown) => new BrowserBusy(reason);
 
-async function launchBrowser(softwareRendering?: boolean): Promise<Browser> {
+/**
+ * A browser without a network of its own: its proxy is a closed port, for
+ * loopback addresses too, and WebRTC follows it. Set at launch, so it holds
+ * for the browser's whole life. The headless shell of the production pack
+ * reads the first WebRTC name, a full Chrome the second.
+ */
+const NO_NETWORK_ARGS = [
+  "--proxy-server=http://127.0.0.1:9",
+  "--proxy-bypass-list=<-loopback>",
+  "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+  "--webrtc-ip-handling-policy=disable_non_proxied_udp",
+];
+
+interface BrowserOptions {
+  softwareRendering?: boolean;
+  /** Pages load addresses themselves. Never for a page from a site. */
+  network?: boolean;
+}
+
+async function launchBrowser(options?: BrowserOptions): Promise<Browser> {
   const env = getEnv();
   const puppeteer = await import("puppeteer-core");
-  const args = softwareRendering ? ["--disable-gpu"] : [];
+  const args = [
+    ...(options?.network ? [] : NO_NETWORK_ARGS),
+    ...(options?.softwareRendering ? ["--disable-gpu"] : []),
+  ];
   const launching = env.CHROMIUM_EXECUTABLE_PATH
     ? puppeteer.launch({
         headless: true,
@@ -277,7 +299,8 @@ async function launchBrowser(softwareRendering?: boolean): Promise<Browser> {
  * Runs `work` with a headless Chromium: a local Chrome when
  * `CHROMIUM_EXECUTABLE_PATH` is set, else the `@sparticuz/chromium-min` pack
  * (Vercel). One at a time per instance; the rest wait their turn. The
- * browser always closes.
+ * browser always closes. Without `network`, its pages get only what request
+ * interception answers.
  *
  * `signal` is the caller's whole budget, wait and work together, capped by
  * the invocation's deadline (`runBefore`). Aborted before `work` starts
@@ -290,7 +313,7 @@ async function launchBrowser(softwareRendering?: boolean): Promise<Browser> {
  */
 export async function withBrowser<T>(
   work: (browser: Browser, signal: AbortSignal | undefined) => Promise<T>,
-  options?: { softwareRendering?: boolean; signal?: AbortSignal },
+  options?: BrowserOptions & { signal?: AbortSignal },
 ): Promise<T> {
   const deadline = deadlineSignal();
   const signals = [options?.signal, deadline].filter(
@@ -306,7 +329,7 @@ export async function withBrowser<T>(
     leaveHeavy();
     throw error;
   }
-  const browser = launchBrowser(options?.softwareRendering);
+  const browser = launchBrowser(options);
   let shutting: Promise<void> | undefined;
   const shut = () => {
     shutting ??= (async () => {
@@ -447,6 +470,7 @@ async function capture(
     page.on("request", (request) => {
       void guardRequest(request, abort.signal);
     });
+    closeWindows(page);
     const load = () => loadPage(page, target);
     let response = await load();
     let away = response && (await turnedAwayBy(page, response));
@@ -539,14 +563,16 @@ export async function readPageText(
   url: string,
 ): Promise<string | null> {
   const release = await openSlot();
-  const page = await browser.newPage();
   const abort = new AbortController();
+  let page: Page | undefined;
   try {
+    page = await browser.newPage();
     await page.setViewport({ ...DESKTOP, deviceScaleFactor: 1 });
     await page.setRequestInterception(true);
     page.on("request", (request) => {
       void guardRequest(request, abort.signal);
     });
+    closeWindows(page);
     const response = await loadPage(page, await finalUrl(url));
     if (!response || response.status() >= 400) return null;
     await declineCookies(page);
@@ -564,9 +590,30 @@ export async function readPageText(
     return null;
   } finally {
     abort.abort();
-    await page.close().catch(() => undefined);
+    await page?.close().catch(() => undefined);
     release();
   }
+}
+
+/**
+ * Closes every window the page opens. A full Chrome on Linux does not draw
+ * the page behind one, and `page.screenshot` waits for that drawing, holding
+ * the browser slot. By target, as Puppeteer's own `close` waits for that same
+ * screenshot.
+ */
+function closeWindows(page: Page): void {
+  const closeTarget = async (popup: Page) => {
+    const [own, browser] = await Promise.all([
+      popup.createCDPSession(),
+      popup.browser().target().createCDPSession(),
+    ]);
+    const { targetInfo } = await own.send("Target.getTargetInfo");
+    await browser.send("Target.closeTarget", { targetId: targetInfo.targetId });
+    await browser.detach();
+  };
+  page.on("popup", (popup) => {
+    if (popup) void closeTarget(popup).catch(() => undefined);
+  });
 }
 
 async function guardRequest(
