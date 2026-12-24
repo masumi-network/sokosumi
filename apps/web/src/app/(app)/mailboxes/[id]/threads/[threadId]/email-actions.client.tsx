@@ -9,7 +9,6 @@ import {
 import { useTranslations } from "next-intl";
 import {
   createContext,
-  Fragment,
   type ReactNode,
   type RefObject,
   useContext,
@@ -30,91 +29,41 @@ type EmailAction = "reply" | "replyAll" | "forward";
 
 export interface EmailAsk {
   action: EmailAction;
-  /** What was pressed; it gets the focus back. */
+  /** What was pressed; the form it opens gives the focus back to it. */
   control: HTMLElement | null;
-  isFromBar: boolean;
 }
 
 /** Settles once the form is open or has said why not. */
 type RunAsk = (ask: EmailAsk) => Promise<void> | undefined;
 
-/** What the list needs to know of the forms of one email. */
-interface FormsState {
-  /** Asked for from the reply bar, else from the email's header. */
-  isFromBar?: boolean;
-  hasReply?: boolean;
-  hasForward?: boolean;
-}
+const EmailActionsContext = createContext<RefObject<
+  Map<string, RunAsk>
+> | null>(null);
 
-const EmailActionsContext = createContext<{
-  runners: RefObject<Map<string, RunAsk>>;
-  forms: Record<string, FormsState>;
-  update: (emailId: string, patch: FormsState) => void;
-} | null>(null);
-
-interface ThreadEmailsProps {
-  /** Each an `<li>`, with the forms that answer it. */
-  emails: { id: string; email: ReactNode; forms: ReactNode }[];
-  /** The email the reply bar answers. */
-  answeredId: string | undefined;
-  bar: ReactNode;
-}
-
-/**
- * The emails, each with one place for its forms: right below it, or at the end
- * of the thread when the reply bar opened them.
- */
-export function ThreadEmails({ emails, answeredId, bar }: ThreadEmailsProps) {
+/** Lets the headers and the reply bar open the forms at the end of the thread. */
+export function EmailActionsProvider({ children }: { children: ReactNode }) {
   const runners = useRef(new Map<string, RunAsk>());
-  const [forms, setForms] = useState<Record<string, FormsState>>({});
-  const update = (emailId: string, patch: FormsState) =>
-    setForms((all) => ({ ...all, [emailId]: { ...all[emailId], ...patch } }));
-  const atEnd = emails.find(
-    ({ id }) => id === answeredId && forms[id]?.isFromBar,
-  );
-  const formsOf = ({ id, forms }: ThreadEmailsProps["emails"][number]) => (
-    <Fragment key={`forms-${id}`}>{forms}</Fragment>
-  );
-  return (
-    <EmailActionsContext value={{ runners, forms, update }}>
-      <ol className="flex flex-col gap-4 @4xl/mail:**:scroll-mt-32">
-        {/* One array: React keeps a form that moves only among the same siblings. */}
-        {[
-          ...emails.flatMap((item) => [
-            <Fragment key={item.id}>{item.email}</Fragment>,
-            item === atEnd ? null : formsOf(item),
-          ]),
-          atEnd ? formsOf(atEnd) : null,
-          <Fragment key="bar">{bar}</Fragment>,
-        ]}
-      </ol>
-    </EmailActionsContext>
-  );
+  return <EmailActionsContext value={runners}>{children}</EmailActionsContext>;
 }
 
-/** Runs what is asked for this email, and tells the list what is open. */
-export function useEmailForms(emailId: string, run: RunAsk) {
-  const context = useContext(EmailActionsContext);
+/** Runs what is asked for this email. */
+export function useEmailActionRunner(emailId: string, run: RunAsk) {
+  const runners = useContext(EmailActionsContext);
   useImperativeHandle(
     (current: RunAsk | null) => {
-      if (current) context?.runners.current.set(emailId, current);
-      else context?.runners.current.delete(emailId);
+      if (current) runners?.current.set(emailId, current);
+      else runners?.current.delete(emailId);
     },
     () => run,
   );
-  return (patch: FormsState) => context?.update(emailId, patch);
 }
 
 /** Asks for a form, and says which action is loading. */
-function useAsk(emailId: string, isFromBar: boolean) {
-  const context = useContext(EmailActionsContext);
+function useAsk(emailId: string) {
+  const runners = useContext(EmailActionsContext);
   const [loading, setLoading] = useState<EmailAction | null>(null);
   async function ask(action: EmailAction, control: HTMLElement | null) {
-    const opening = context?.runners.current.get(emailId)?.({
-      action,
-      control,
-      isFromBar,
-    });
+    const opening = runners?.current.get(emailId)?.({ action, control });
     if (!opening) return;
     setLoading(action);
     await opening.finally(() => setLoading(null));
@@ -152,7 +101,7 @@ export function EmailHeaderActions({
   canForward,
 }: EmailActionsProps) {
   const t = useTranslations("App.Mailboxes");
-  const { ask, loading } = useAsk(emailId, false);
+  const { ask, loading } = useAsk(emailId);
   const menuButton = useRef<HTMLButtonElement>(null);
   const picked = useRef<EmailAction>(null);
   const canReplyAll = canReply && canCopy;
@@ -230,10 +179,7 @@ export function EmailHeaderActions({
   );
 }
 
-/**
- * The end of the thread: answers the newest received email that takes a reply.
- * Only hidden while a form of that email is open, so the focus can come back.
- */
+/** The end of the thread: answers the newest received email that takes a reply. */
 export function ReplyBar({
   emailId,
   name,
@@ -242,13 +188,9 @@ export function ReplyBar({
   canForward,
 }: EmailActionsProps) {
   const t = useTranslations("App.Mailboxes");
-  const forms = useContext(EmailActionsContext)?.forms[emailId];
-  const { ask, loading } = useAsk(emailId, true);
+  const { ask, loading } = useAsk(emailId);
   return (
-    <li
-      hidden={forms?.hasReply || forms?.hasForward}
-      className="flex flex-wrap gap-2"
-    >
+    <li className="flex flex-wrap gap-2">
       {canReply ? (
         <Button
           variant="outline"

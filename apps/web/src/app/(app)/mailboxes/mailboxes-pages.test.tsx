@@ -949,7 +949,7 @@ describe("Mailbox pages", () => {
       expect(screen.queryByText("recipientsWithCc")).toBeNull();
     });
 
-    it("offers a reply under every received email the guards let through, on any page", async () => {
+    it("offers a reply to every received email the guards let through, on any page", async () => {
       service.list.mockResolvedValue({
         mailboxes: [{ ...MAILBOX, access: "reply" }],
       });
@@ -974,11 +974,11 @@ describe("Mailbox pages", () => {
         "reply e2",
       ]);
       expect(replies[0]?.closest("li")?.previousSibling).toHaveTextContent(
-        "Text e1",
+        "Text e4",
       );
     });
 
-    it("ends with the reply bar, and keeps each form at its email when mail comes in", async () => {
+    it("ends with every form and the reply bar, also when mail comes in", async () => {
       service.list.mockResolvedValue({
         mailboxes: [{ ...MAILBOX, access: "reply" }],
       });
@@ -990,10 +990,10 @@ describe("Mailbox pages", () => {
       const view = await show([email("e1"), email("e2"), ours]);
       expect(order()).toEqual([
         "Text e1",
-        "reply e1",
         "Text e2",
-        "reply e2",
         "Text e3",
+        "reply e1",
+        "reply e2",
         "Reply.bar",
       ]);
       const form = screen.getByText("reply e2");
@@ -1004,17 +1004,17 @@ describe("Mailbox pages", () => {
       });
       view.rerender(await MailboxThreadPage(threadProps()));
       expect(order().slice(2)).toEqual([
-        "Text e2",
-        "reply e2",
         "Text e3",
         "Text e4",
+        "reply e1",
+        "reply e2",
         "reply e4",
         "Reply.bar",
       ]);
       expect(screen.getByText("reply e2")).toBe(form);
     });
 
-    it("offers a forward under every received email, automatic ones too", async () => {
+    it("offers a forward of every received email, automatic ones too", async () => {
       const files = [{ filename: "invoice.pdf", allowed: true }];
       const emails = [
         email("e1", { forwardFiles: [] }),

@@ -10,9 +10,9 @@ import { formatBytes } from "@/lib/utils/format-bytes";
 import { mailboxNames } from "@/lib/utils/mailbox-names";
 import { listHref } from "../../list-query";
 import {
+  EmailActionsProvider,
   EmailHeaderActions,
   ReplyBar,
-  ThreadEmails,
 } from "./email-actions.client";
 import { elementId, emailCardClass } from "./email-side";
 import { MailboxEmailBody } from "./mailbox-email-body.client";
@@ -203,10 +203,15 @@ export default async function MailboxThreadPage({
       },
     };
   };
+  const timeOf = (email: MailboxThread["emails"][number]) =>
+    format.dateTime(new Date(email.receivedAt), "dateTimeMedium");
   const formsOf = (email: MailboxThread["emails"][number]) => {
     const actions = actionsFor(email);
     return mailbox && actions ? (
       <MailboxReply
+        key={email.id}
+        name={actions.buttons.name}
+        time={timeOf(email)}
         forwardFiles={actions.forwardFiles}
         canCopy={mailbox.canCompose}
         mailboxAddress={mailbox.address}
@@ -258,60 +263,60 @@ export default async function MailboxThreadPage({
           )}
         </div>
       </div>
-      <ThreadEmails
-        answeredId={answered?.id}
-        bar={barActions ? <ReplyBar {...barActions.buttons} /> : null}
-        emails={thread.emails.map((email, index) => {
-          const replyTo = email.replyTo.filter(
-            (address) => address !== email.from,
-          );
-          const recipients = {
-            to: email.to,
-            cc: email.cc,
-            // A Core deployed before this page sends none.
-            bcc: email.bcc ?? [],
-          };
-          const actions = actionsFor(email);
-          const isOurs = email.direction === "outbound";
-          const { text, quoted } = splitQuotedText(
-            email.text,
-            thread.emails.slice(0, index).map((earlier) => earlier.text),
-          );
-          const plainText = text ? (
-            <div className="flex min-w-0 flex-col items-start gap-2 text-sm">
-              <p
-                dir="auto"
-                className="w-full whitespace-pre-wrap [overflow-wrap:anywhere]"
+      <EmailActionsProvider>
+        <ol className="flex flex-col gap-4 @4xl/mail:**:scroll-mt-32">
+          {thread.emails.map((email, index) => {
+            const replyTo = email.replyTo.filter(
+              (address) => address !== email.from,
+            );
+            const recipients = {
+              to: email.to,
+              cc: email.cc,
+              // A Core deployed before this page sends none.
+              bcc: email.bcc ?? [],
+            };
+            const actions = actionsFor(email);
+            const isOurs = email.direction === "outbound";
+            const { text, quoted } = splitQuotedText(
+              email.text,
+              thread.emails.slice(0, index).map((earlier) => earlier.text),
+            );
+            const plainText = text ? (
+              <div className="flex min-w-0 flex-col items-start gap-2 text-sm">
+                <p
+                  dir="auto"
+                  className="w-full whitespace-pre-wrap [overflow-wrap:anywhere]"
+                >
+                  {text}
+                </p>
+                {quoted ? (
+                  <details className="group/quote w-full min-w-0">
+                    <summary className="text-muted-foreground focus-visible:ring-ring w-fit cursor-pointer rounded py-2 md:py-1 outline-none hover:underline focus-visible:ring-2">
+                      <span className="group-open/quote:hidden">
+                        {t("showQuoted")}
+                      </span>
+                      <span className="hidden group-open/quote:inline">
+                        {t("hideQuoted")}
+                      </span>
+                    </summary>
+                    <p
+                      dir="auto"
+                      className="text-muted-foreground mt-2 whitespace-pre-wrap [overflow-wrap:anywhere]"
+                    >
+                      {quoted}
+                    </p>
+                  </details>
+                ) : null}
+              </div>
+            ) : (
+              <p className="text-muted-foreground text-sm">{t("noText")}</p>
+            );
+            return (
+              <li
+                key={email.id}
+                id={elementId(email.id)}
+                className="min-w-0 scroll-mt-4"
               >
-                {text}
-              </p>
-              {quoted ? (
-                <details className="group/quote w-full min-w-0">
-                  <summary className="text-muted-foreground focus-visible:ring-ring w-fit cursor-pointer rounded py-2 md:py-1 outline-none hover:underline focus-visible:ring-2">
-                    <span className="group-open/quote:hidden">
-                      {t("showQuoted")}
-                    </span>
-                    <span className="hidden group-open/quote:inline">
-                      {t("hideQuoted")}
-                    </span>
-                  </summary>
-                  <p
-                    dir="auto"
-                    className="text-muted-foreground mt-2 whitespace-pre-wrap [overflow-wrap:anywhere]"
-                  >
-                    {quoted}
-                  </p>
-                </details>
-              ) : null}
-            </div>
-          ) : (
-            <p className="text-muted-foreground text-sm">{t("noText")}</p>
-          );
-          return {
-            id: email.id,
-            forms: formsOf(email),
-            email: (
-              <li id={elementId(email.id)} className="min-w-0 scroll-mt-4">
                 <div className={emailCardClass(isOurs)}>
                   {/* Takes the focus when the thread opens here. */}
                   <div
@@ -364,10 +369,7 @@ export default async function MailboxThreadPage({
                         dateTime={email.receivedAt}
                         className="text-muted-foreground shrink-0 text-xs max-md:order-last max-md:basis-full"
                       >
-                        {format.dateTime(
-                          new Date(email.receivedAt),
-                          "dateTimeMedium",
-                        )}
+                        {timeOf(email)}
                       </time>
                       {actions ? (
                         <EmailHeaderActions {...actions.buttons} />
@@ -465,10 +467,13 @@ export default async function MailboxThreadPage({
                   ) : null}
                 </div>
               </li>
-            ),
-          };
-        })}
-      />
+            );
+          })}
+          {/* Always here, in the order of the emails: an open form never moves. */}
+          {thread.emails.map(formsOf)}
+          {barActions ? <ReplyBar {...barActions.buttons} /> : null}
+        </ol>
+      </EmailActionsProvider>
       <OpenAtEmail
         key={`${threadId}-${cursor ?? ""}`}
         emailId={start?.id ?? null}

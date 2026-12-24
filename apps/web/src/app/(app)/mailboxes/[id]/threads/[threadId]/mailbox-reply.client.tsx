@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import {
   type FormEvent,
   type KeyboardEvent,
+  type RefObject,
   useId,
   useRef,
   useState,
@@ -43,10 +44,14 @@ import { EmailFilesField, useEmailFiles } from "../../email-files.client";
 import {
   type EmailAsk,
   focusOpener,
-  useEmailForms,
+  useEmailActionRunner,
 } from "./email-actions.client";
 import { emailCardClass } from "./email-side";
-import { blockedFiles, MailboxForward } from "./mailbox-forward.client";
+import {
+  blockedFiles,
+  FormTitle,
+  MailboxForward,
+} from "./mailbox-forward.client";
 
 /** The email a reply answers. */
 interface AnsweredEmail {
@@ -57,6 +62,9 @@ interface AnsweredEmail {
 
 interface MailboxReplyProps {
   email: AnsweredEmail;
+  /** Who wrote the email, and when, as the thread shows it. */
+  name: string;
+  time: string;
   mailboxAddress: string;
   /** Every file of the email; undefined when it cannot be forwarded. */
   forwardFiles: { filename: string; allowed: boolean }[] | undefined;
@@ -167,13 +175,16 @@ function toEveryone(draft: Draft): Draft {
 }
 
 /**
- * The forms of one email, which its header or the reply bar opens: replies to
- * it just sent, then a plain-text reply or a forward, inline so session replay
- * keeps skipping it (the layout's `data-sentry-block`). It shows every
- * recipient before a send, and only sends to those.
+ * The forms of one email, at the end of the thread, which its header or the
+ * reply bar opens: replies to it just sent, then a plain-text reply and a
+ * forward, inline so session replay keeps skipping them (the layout's
+ * `data-sentry-block`). It shows every recipient before a send, and only sends
+ * to those.
  */
 export function MailboxReply({
   email,
+  name,
+  time,
   mailboxAddress,
   forwardFiles,
   canCopy,
@@ -206,41 +217,43 @@ export function MailboxReply({
   const forwardForm = useRef<HTMLDivElement>(null);
   const blocked = blockedFiles(forwardFiles ?? []);
 
-  const updateList = useEmailForms(email.emailId, (ask) => {
-    const isForward = ask.action === "forward";
-    if (!isForward && isOpening.current) return;
-    (isForward ? forwardOpener : replyOpener).current = ask.control;
-    if (!isForward && !draft) return handleOpen(ask);
-    const openForm = (isForward ? forwardForm : replyForm).current;
-    show(() => {
-      updateList({ isFromBar: ask.isFromBar });
-      if (isForward) {
-        const isBlocked = blocked.length > 0;
-        setForward(isBlocked ? "blocked" : "open");
-        updateList({ hasForward: !isBlocked });
-      } else if (draft && ask.action === "replyAll" && !isSending)
-        setDraft(toEveryone(draft));
+  useEmailActionRunner(email.emailId, (ask) => {
+    if (ask.action === "forward") {
+      const isOpen = forward === "open";
+      if (!isOpen) forwardOpener.current = ask.control;
+      show(forwardForm, () =>
+        setForward(blocked.length > 0 ? "blocked" : "open"),
+      );
+      // A form that was open already keeps its draft.
+      if (isOpen) focusText(forwardForm);
+      return;
+    }
+    if (isOpening.current) return;
+    if (!draft) return handleOpen(ask);
+    show(replyForm, () => {
+      if (ask.action === "replyAll" && !isSending) setDraft(toEveryone(draft));
     });
-    // A form that was open already keeps its draft.
-    openForm?.querySelector("textarea")?.focus();
+    focusText(replyForm);
   });
 
-  /** On screen at once: a long email may hide what stands below it. */
-  function show(change: () => void) {
+  /** On screen at once: the header that asked may be far above. */
+  function show(form: RefObject<HTMLElement | null>, change: () => void) {
     flushSync(change);
-    slot.current?.scrollIntoView({ block: "nearest" });
+    (form.current ?? slot.current)?.scrollIntoView({ block: "nearest" });
+  }
+
+  function focusText(form: RefObject<HTMLElement | null>) {
+    form.current?.querySelector("textarea")?.focus();
   }
 
   function handleForwardClose() {
-    flushSync(() => {
-      setForward("closed");
-      updateList({ hasForward: false });
-    });
+    flushSync(() => setForward("closed"));
     focusOpener(email.emailId, forwardOpener.current);
   }
 
-  async function handleOpen({ action, isFromBar }: EmailAsk) {
+  async function handleOpen({ action, control }: EmailAsk) {
     isOpening.current = true;
+    replyOpener.current = control;
     setNotice(null);
     const { mailboxId, threadId, emailId } = email;
     const result = await getMailboxReplyTargetAction({
@@ -249,8 +262,7 @@ export function MailboxReply({
       emailId,
     }).catch(() => null);
     isOpening.current = false;
-    show(() => {
-      updateList({ isFromBar });
+    show(replyForm, () => {
       if (!result?.ok) return setNotice("targetFailed");
       if (result.value.recipients.length === 0) return setNotice("none");
       const opened: Draft = {
@@ -264,14 +276,12 @@ export function MailboxReply({
         shownIds: listedIds.slice(0, 1_000),
       };
       setDraft(action === "replyAll" ? toEveryone(opened) : opened);
-      updateList({ hasReply: true });
     });
   }
 
   function handleClose() {
     flushSync(() => {
       setDraft(null);
-      updateList({ hasReply: false });
       attached.clear();
       setNotice(null);
       setIsDiscarding(false);
@@ -394,19 +404,28 @@ export function MailboxReply({
         <div ref={forwardForm}>
           <MailboxForward
             email={email}
+            title={tForward("title", { name, time })}
             files={forwardFiles}
             onClose={handleForwardClose}
           />
         </div>
       ) : null}
-      {draft ? null : alert}
+      {!draft && alert ? (
+        <div className="flex flex-col gap-1">
+          <FormTitle>{t("title", { name, time })}</FormTitle>
+          {alert}
+        </div>
+      ) : null}
       {forward === "blocked" ? (
-        <p
-          role="alert"
-          className="text-destructive text-sm [overflow-wrap:anywhere]"
-        >
-          <bdi>{tForward("blocked", { files: blocked.join(", ") })}</bdi>
-        </p>
+        <div className="flex flex-col gap-1">
+          <FormTitle>{tForward("title", { name, time })}</FormTitle>
+          <p
+            role="alert"
+            className="text-destructive text-sm [overflow-wrap:anywhere]"
+          >
+            <bdi>{tForward("blocked", { files: blocked.join(", ") })}</bdi>
+          </p>
+        </div>
       ) : null}
     </li>
   );
@@ -425,8 +444,10 @@ export function MailboxReply({
       <form
         onSubmit={handleSubmit}
         onKeyDown={handleKeyDown}
+        aria-labelledby={`${id}-title`}
         className="flex w-full flex-col gap-3"
       >
+        <FormTitle id={`${id}-title`}>{t("title", { name, time })}</FormTitle>
         <EmailFilesField
           attached={attached}
           canAttach={canAttach}

@@ -18882,6 +18882,7 @@
         "cancel": "Cancelar",
         "sent": "Correo reenviado.",
         "blocked": "No puedes reenviar este correo desde aquí. Se enviarían todos sus archivos y no permitimos este tipo de archivo: {files}",
+        "title": "Reenvío del correo de {name}, {time}",
         "refused": "No se puede reenviar este correo y no se ha enviado nada. Puede que los archivos sean demasiado grandes o demasiados, o que uno de sus tipos no esté permitido. También puede haber una dirección incorrecta.",
         "recipientInvalid": "No se puede usar {count, plural, =0 {una de estas direcciones} other {{addresses}}}. Revisa cómo está escrita o quítala. Escribe las direcciones sin nombre. No se puede añadir a Cuso.",
         "draftChanged": "Puede que una versión anterior de este reenvío ya haya salido. Pregunta a los destinatarios. Para enviar otra cosa, cancela y vuelve a reenviar el correo.",
@@ -18916,6 +18917,7 @@
       "Reply": {
         "bar": "Responder a {name}…",
         "openTo": "Responder a {name}",
+        "title": "Respuesta al correo de {name}, {time}",
         "more": "Más acciones para el correo de {name}",
         "openAll": "Responder a todos",
         "to": "Para",

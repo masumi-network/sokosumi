@@ -2,7 +2,13 @@
 
 import { isMailboxFileSendable } from "@sokosumi/utils";
 import { useTranslations } from "next-intl";
-import { type FormEvent, type KeyboardEvent, useId, useState } from "react";
+import {
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  useId,
+  useState,
+} from "react";
 import { toast } from "sonner";
 
 import {
@@ -32,9 +38,26 @@ import { useDraftSend } from "../../use-draft-send";
 
 interface MailboxForwardProps {
   email: { mailboxId: string; threadId: string; emailId: string };
+  /** Which email it sends on. */
+  title: string;
   /** Every file of the email: a forward sends all of them. */
   files: { filename: string; allowed: boolean }[];
   onClose: () => void;
+}
+
+/** Which email a form is about: it may stand far above. */
+export function FormTitle({
+  id,
+  children,
+}: {
+  id?: string;
+  children: ReactNode;
+}) {
+  return (
+    <p id={id} className="text-sm font-medium [overflow-wrap:anywhere]">
+      <bdi>{children}</bdi>
+    </p>
+  );
 }
 
 /** The files that keep the email from being forwarded. */
@@ -45,11 +68,16 @@ export const blockedFiles = (files: MailboxForwardProps["files"]) =>
   );
 
 /**
- * Under one received email: sends it on, inline like a reply so session replay
+ * Sends one received email on, at the end of the thread, inline like a reply so session replay
  * keeps skipping it. It names every file before a send, since Resend offers no
  * way to leave one out.
  */
-export function MailboxForward({ email, files, onClose }: MailboxForwardProps) {
+export function MailboxForward({
+  email,
+  title,
+  files,
+  onClose,
+}: MailboxForwardProps) {
   const t = useTranslations("App.Mailboxes.Forward");
   const id = useId();
   const [note, setNote] = useState("");
@@ -101,8 +129,10 @@ export function MailboxForward({ email, files, onClose }: MailboxForwardProps) {
       <form
         onSubmit={handleSubmit}
         onKeyDown={handleKeyDown}
+        aria-labelledby={`${id}-title`}
         className="flex w-full flex-col gap-3"
       >
+        <FormTitle id={`${id}-title`}>{title}</FormTitle>
         <AddressField
           id={`${id}-to`}
           label={t("to")}

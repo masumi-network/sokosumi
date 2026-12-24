@@ -18882,6 +18882,7 @@
         "cancel": "Abbrechen",
         "sent": "E-Mail weitergeleitet.",
         "blocked": "Du kannst diese E-Mail von hier aus nicht weiterleiten. Alle ihre Dateien würden mitgehen, und diesen Dateityp erlauben wir nicht: {files}",
+        "title": "Weiterleitung der E-Mail von {name}, {time}",
         "refused": "Diese E-Mail kann nicht weitergeleitet werden, es wurde nichts gesendet. Vielleicht sind die Dateien zu groß oder zu viele, oder ein Dateityp ist nicht erlaubt. Auch eine Adresse kann falsch sein.",
         "recipientInvalid": "{count, plural, =0 {Eine dieser Adressen} other {{addresses}}} kann nicht verwendet werden. Prüfe die Schreibweise oder entferne die Adresse. Gib Adressen ohne Namen ein. Cuso kann nicht hinzugefügt werden.",
         "draftChanged": "Eine frühere Fassung dieser Weiterleitung ist vielleicht schon raus. Frag bei den Empfängern nach. Um etwas anderes zu senden, brich ab und leite die E-Mail neu weiter.",
@@ -18916,6 +18917,7 @@
       "Reply": {
         "bar": "{name} antworten…",
         "openTo": "{name} antworten",
+        "title": "Antwort auf die E-Mail von {name}, {time}",
         "more": "Weitere Aktionen für die E-Mail von {name}",
         "openAll": "Allen antworten",
         "to": "An",

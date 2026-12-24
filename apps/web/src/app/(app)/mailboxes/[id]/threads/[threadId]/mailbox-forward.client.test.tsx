@@ -17,7 +17,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
 
-import { ReplyBar, ThreadEmails } from "./email-actions.client";
+import { EmailActionsProvider, ReplyBar } from "./email-actions.client";
 import { MailboxReply } from "./mailbox-reply.client";
 
 const copy = en.App.Mailboxes.Forward;
@@ -33,34 +33,19 @@ async function open(files = [{ filename: "invoice.pdf", allowed: true }]) {
   const user = userEvent.setup();
   render(
     <NextIntlClientProvider locale="en" messages={en}>
-      <ThreadEmails
-        answeredId="e1"
-        bar={
-          <ReplyBar
-            emailId="e1"
-            name="Ann"
-            canReply={false}
-            canCopy
-            canForward
-          />
-        }
-        emails={[
-          {
-            id: "e1",
-            email: null,
-            forms: (
-              <MailboxReply
-                email={email}
-                mailboxAddress="team@cmo.xyz"
-                forwardFiles={files}
-                canCopy
-                canAttach
-                listedIds={["e1"]}
-              />
-            ),
-          },
-        ]}
-      />
+      <EmailActionsProvider>
+        <MailboxReply
+          email={email}
+          name="Ann"
+          time="Dec 3"
+          mailboxAddress="team@cmo.xyz"
+          forwardFiles={files}
+          canCopy
+          canAttach
+          listedIds={["e1"]}
+        />
+        <ReplyBar emailId="e1" name="Ann" canReply={false} canCopy canForward />
+      </EmailActionsProvider>
     </NextIntlClientProvider>,
   );
   await user.click(button(copy.open));
@@ -114,6 +99,9 @@ describe("MailboxForward", () => {
       await open([{ filename: "invoice.pdf", allowed: true }, file]);
       expect(screen.getByRole("alert")).toHaveTextContent(file.filename);
       expect(screen.getByRole("alert")).not.toHaveTextContent("invoice.pdf");
+      expect(
+        screen.getByText("Forward the email from Ann, Dec 3"),
+      ).toBeInTheDocument();
       expect(screen.queryByLabelText(copy.to)).toBeNull();
     },
   );

@@ -7,11 +7,11 @@ Every action has one place. Check this table before adding one. "Wide" means the
 - **Above the list**: what concerns the whole Mailbox. The view tabs (Inbox, Mine, Done, Sent) and New email.
 - **List row**: state only (unread, caution, done, assignee). The row is one link, so it holds no buttons.
 - **Thread header**: what concerns the whole thread. Subject, assignee, Done or Reopen. Wide: it stays in view while the emails scroll. Narrow: it is at the top, below "All threads".
-- **Email header**: what answers that email. A reply icon and a ⋮ menu, both with a spoken name that says whose email it is.
-- **Under an email**: the form its header opened, in place, also when later emails follow. Never a floating window. Nothing while it is closed.
-- **Reply bar**: at the end of the thread, one slim box "Reply to <name>…" with labelled buttons beside it. It answers the newest received email that takes a reply, also when our own or automatic emails follow it, and gives way to the form while one is open for that email. Only on the last page of a long thread.
+- **Email header**: what answers that email. A reply icon and a ⋮ menu, both with a spoken name that says whose email it is. They only choose the email; the form opens at the end of the thread.
+- **End of the thread**: every reply and forward form, after the last email and above the reply bar, in the order of the emails. An open form never moves. Its first line says which email it is about: sender and time. Never a floating window. Nothing while it is closed.
+- **Reply bar**: at the end of the thread, one slim box "Reply to <name>…" with labelled buttons beside it. It answers the newest received email that takes a reply, also when our own or automatic emails follow it. It stays while forms are open. Only on the last page of a long thread.
 
-An email has one reply and one forward at most. Asked for again from the other place, an open form moves there with its text. The button that was pressed shows the loading, and gets the focus back when the form closes.
+An email has one reply and one forward at most, each with its own draft. Asking opens the form, scrolls to it and puts the focus in it; asking again goes to the open form and keeps its text. The button that was pressed shows the loading. A form that closes gives the focus back to the button that opened it.
 
 ## Built
 
