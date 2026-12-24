@@ -8,6 +8,8 @@ import en from "@/messages/en.json";
 
 const mocks = vi.hoisted(() => ({ send: vi.fn(), refresh: vi.fn() }));
 vi.mock("@/lib/actions/mailbox/action", () => ({
+  getMailboxReplyTargetAction: vi.fn(),
+  sendMailboxReplyAction: vi.fn(),
   sendMailboxForwardAction: mocks.send,
 }));
 vi.mock("next/navigation", () => ({
@@ -15,7 +17,8 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
 
-import { MailboxForward } from "./mailbox-forward.client";
+import { EmailActionsProvider, ReplyBar } from "./email-actions.client";
+import { MailboxReply } from "./mailbox-reply.client";
 
 const copy = en.App.Mailboxes.Forward;
 const email = { mailboxId: "mb", threadId: "th", emailId: "e1" };
@@ -30,7 +33,19 @@ async function open(files = [{ filename: "invoice.pdf", allowed: true }]) {
   const user = userEvent.setup();
   render(
     <NextIntlClientProvider locale="en" messages={en}>
-      <MailboxForward email={email} files={files} />
+      <EmailActionsProvider>
+        <MailboxReply
+          email={email}
+          name="Ann"
+          time="Dec 3"
+          mailboxAddress="team@cmo.xyz"
+          forwardFiles={files}
+          canCopy
+          canAttach
+          listedIds={["e1"]}
+        />
+        <ReplyBar emailId="e1" name="Ann" canReply={false} canCopy canForward />
+      </EmailActionsProvider>
     </NextIntlClientProvider>,
   );
   await user.click(button(copy.open));
@@ -84,6 +99,9 @@ describe("MailboxForward", () => {
       await open([{ filename: "invoice.pdf", allowed: true }, file]);
       expect(screen.getByRole("alert")).toHaveTextContent(file.filename);
       expect(screen.getByRole("alert")).not.toHaveTextContent("invoice.pdf");
+      expect(
+        screen.getByText("Forward the email from Ann, Dec 3"),
+      ).toBeInTheDocument();
       expect(screen.queryByLabelText(copy.to)).toBeNull();
     },
   );

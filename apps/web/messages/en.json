@@ -18882,6 +18882,7 @@
         "cancel": "Cancel",
         "sent": "Email forwarded.",
         "blocked": "You can't forward this email from here. All its files would go out, and we don't allow this type of file: {files}",
+        "title": "Forward the email from {name}, {time}",
         "refused": "This email can't be forwarded, and nothing was sent. Its files may be too large or too many, or one of their types isn't allowed. An address may also be wrong.",
         "recipientInvalid": "{count, plural, =0 {One of these addresses} other {{addresses}}} can't be used. Check the spelling or remove it. Enter addresses without a name. Cuso can't be added.",
         "draftChanged": "An earlier version of this forward may already be out. Check with the people you sent it to. To send something else, cancel and forward again.",
@@ -18914,7 +18915,10 @@
         "reportedBy": "Reported as spam by:"
       },
       "Reply": {
-        "open": "Reply",
+        "bar": "Reply to {name}…",
+        "openTo": "Reply to {name}",
+        "title": "Reply to the email from {name}, {time}",
+        "more": "More actions for the email from {name}",
         "openAll": "Reply all",
         "to": "To",
         "label": "Your reply",

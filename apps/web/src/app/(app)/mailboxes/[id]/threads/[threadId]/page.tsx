@@ -9,9 +9,13 @@ import { mailboxService } from "@/lib/services/mailbox.service";
 import { formatBytes } from "@/lib/utils/format-bytes";
 import { mailboxNames } from "@/lib/utils/mailbox-names";
 import { listHref } from "../../list-query";
+import {
+  EmailActionsProvider,
+  EmailHeaderActions,
+  ReplyBar,
+} from "./email-actions.client";
 import { elementId, emailCardClass } from "./email-side";
 import { MailboxEmailBody } from "./mailbox-email-body.client";
-import { MailboxForward } from "./mailbox-forward.client";
 import { MailboxReply } from "./mailbox-reply.client";
 import { MarkThreadRead } from "./mark-thread-read.client";
 import { MessageTeammate } from "./message-teammate.client";
@@ -47,11 +51,17 @@ function Addresses({ addresses }: { addresses: readonly string[] }) {
   ));
 }
 
-/** `Ann <ann@example.com>` as name and address; otherwise all of it. */
-function Sender({ from }: { from: string }) {
+/** `Ann <ann@example.com>` as name and address; otherwise neither. */
+function senderParts(from: string) {
   const [, name, address] =
     /^\s*"?([^<>]*?)"?\s*<([^<>]+)>\s*$/.exec(from) ?? [];
-  if (!name || !address) return <bdi className="font-medium">{from}</bdi>;
+  return name && address ? { name, address } : null;
+}
+
+function Sender({ from }: { from: string }) {
+  const parts = senderParts(from);
+  if (!parts) return <bdi className="font-medium">{from}</bdi>;
+  const { name, address } = parts;
   return (
     <>
       <bdi className="font-medium">{name}</bdi>{" "}
@@ -164,40 +174,56 @@ export default async function MailboxThreadPage({
   const startIndex =
     firstUnread === -1 ? thread.emails.length - 1 : firstUnread;
   const subject = thread.emails[0]?.subject || t("noSubject");
-  // Its actions stand at the end of the thread, below any answer of ours.
-  const newestReceived = thread.nextCursor
+  const received = thread.emails.filter(
+    (email) => email.direction === "inbound",
+  );
+  // The reply bar at the end of the thread answers it, below any answer of
+  // ours. An automatic email that came later takes no reply, so it is passed.
+  const answered = thread.nextCursor
     ? undefined
-    : thread.emails.findLast((email) => email.direction === "inbound");
+    : (received.findLast((email) => !email.guard) ?? received.at(-1));
   // The first email needs no jump: the page starts there.
   const start = startIndex > 0 ? thread.emails[startIndex] : undefined;
 
-  /** Siblings of the emails, so a form being written stays when mail comes in between. */
-  const actionsOf = (email: MailboxThread["emails"][number]) =>
-    mailbox?.access === "reply" && email.direction === "inbound" ? (
-      <li
-        key={`actions-${email.id}`}
-        className="-mt-2 flex flex-wrap items-start gap-2 empty:hidden"
-      >
-        {email.guard ? null : (
-          <MailboxReply
-            mailboxAddress={mailbox.address}
-            canCopy={mailbox.canCompose}
-            canAttach={mailbox.canAttach}
-            email={{ mailboxId: id, threadId, emailId: email.id }}
-            listedIds={[...thread.emails, ...(thread.unlisted ?? [])].map(
-              ({ id }) => id,
-            )}
-          />
+  /** What the reader may do with an email; Core decides again on each. */
+  const actionsFor = (email: MailboxThread["emails"][number]) => {
+    if (mailbox?.access !== "reply" || email.direction !== "inbound")
+      return null;
+    // A Core deployed before this page names no files.
+    const forwardFiles = mailbox.canCompose ? email.forwardFiles : undefined;
+    if (email.guard && !forwardFiles) return null;
+    return {
+      forwardFiles,
+      buttons: {
+        emailId: email.id,
+        name: senderParts(email.from)?.name ?? email.from,
+        canReply: !email.guard,
+        canCopy: mailbox.canCompose,
+        canForward: Boolean(forwardFiles),
+      },
+    };
+  };
+  const timeOf = (email: MailboxThread["emails"][number]) =>
+    format.dateTime(new Date(email.receivedAt), "dateTimeMedium");
+  const formsOf = (email: MailboxThread["emails"][number]) => {
+    const actions = actionsFor(email);
+    return mailbox && actions ? (
+      <MailboxReply
+        key={email.id}
+        name={actions.buttons.name}
+        time={timeOf(email)}
+        forwardFiles={actions.forwardFiles}
+        canCopy={mailbox.canCompose}
+        mailboxAddress={mailbox.address}
+        canAttach={mailbox.canAttach}
+        email={{ mailboxId: id, threadId, emailId: email.id }}
+        listedIds={[...thread.emails, ...(thread.unlisted ?? [])].map(
+          ({ id }) => id,
         )}
-        {/* A Core deployed before this page names no files. */}
-        {mailbox.canCompose && email.forwardFiles ? (
-          <MailboxForward
-            email={{ mailboxId: id, threadId, emailId: email.id }}
-            files={email.forwardFiles}
-          />
-        ) : null}
-      </li>
+      />
     ) : null;
+  };
+  const barActions = answered && actionsFor(answered);
 
   return (
     <>
@@ -237,213 +263,217 @@ export default async function MailboxThreadPage({
           )}
         </div>
       </div>
-      <ol className="flex flex-col gap-4 @4xl/mail:**:scroll-mt-32">
-        {/* One array: React keeps a form that moves only among the same siblings. */}
-        {thread.emails.flatMap((email, index) => {
-          const replyTo = email.replyTo.filter(
-            (address) => address !== email.from,
-          );
-          const recipients = {
-            to: email.to,
-            cc: email.cc,
-            // A Core deployed before this page sends none.
-            bcc: email.bcc ?? [],
-          };
-          const isOurs = email.direction === "outbound";
-          const { text, quoted } = splitQuotedText(
-            email.text,
-            thread.emails.slice(0, index).map((earlier) => earlier.text),
-          );
-          const plainText = text ? (
-            <div className="flex min-w-0 flex-col items-start gap-2 text-sm">
-              <p
-                dir="auto"
-                className="w-full whitespace-pre-wrap [overflow-wrap:anywhere]"
-              >
-                {text}
-              </p>
-              {quoted ? (
-                <details className="group/quote w-full min-w-0">
-                  <summary className="text-muted-foreground focus-visible:ring-ring w-fit cursor-pointer rounded py-2 md:py-1 outline-none hover:underline focus-visible:ring-2">
-                    <span className="group-open/quote:hidden">
-                      {t("showQuoted")}
-                    </span>
-                    <span className="hidden group-open/quote:inline">
-                      {t("hideQuoted")}
-                    </span>
-                  </summary>
-                  <p
-                    dir="auto"
-                    className="text-muted-foreground mt-2 whitespace-pre-wrap [overflow-wrap:anywhere]"
-                  >
-                    {quoted}
-                  </p>
-                </details>
-              ) : null}
-            </div>
-          ) : (
-            <p className="text-muted-foreground text-sm">{t("noText")}</p>
-          );
-          return [
-            <li
-              key={email.id}
-              id={elementId(email.id)}
-              className="min-w-0 scroll-mt-4"
-            >
-              <div className={emailCardClass(isOurs)}>
-                {/* Takes the focus when the thread opens here. */}
-                <div
-                  tabIndex={-1}
-                  className="flex flex-col gap-1 text-sm outline-none"
+      <EmailActionsProvider>
+        <ol className="flex flex-col gap-4 @4xl/mail:**:scroll-mt-32">
+          {thread.emails.map((email, index) => {
+            const replyTo = email.replyTo.filter(
+              (address) => address !== email.from,
+            );
+            const recipients = {
+              to: email.to,
+              cc: email.cc,
+              // A Core deployed before this page sends none.
+              bcc: email.bcc ?? [],
+            };
+            const actions = actionsFor(email);
+            const isOurs = email.direction === "outbound";
+            const { text, quoted } = splitQuotedText(
+              email.text,
+              thread.emails.slice(0, index).map((earlier) => earlier.text),
+            );
+            const plainText = text ? (
+              <div className="flex min-w-0 flex-col items-start gap-2 text-sm">
+                <p
+                  dir="auto"
+                  className="w-full whitespace-pre-wrap [overflow-wrap:anywhere]"
                 >
-                  <div className="flex items-baseline gap-x-3">
-                    <span className="sr-only">
-                      {t(isOurs ? "sentByUs" : "received")}
-                    </span>
-                    <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 [overflow-wrap:anywhere]">
-                      {isOurs ? (
-                        <>
-                          <Author email={email} unknown={t("authorUnknown")} />
-                          <span className="text-muted-foreground">
-                            {names ? (
-                              <>
-                                <bdi>
-                                  {t("asMailbox", { mailbox: names.name })}
-                                </bdi>
-                                {names.detail ? (
-                                  <>
-                                    {" · "}
-                                    <bdi>{names.detail}</bdi>
-                                  </>
-                                ) : null}
-                              </>
-                            ) : (
-                              <bdi>{email.from}</bdi>
-                            )}
-                          </span>
-                        </>
-                      ) : (
-                        // As the sender wrote it: nothing here vouches for it.
-                        <span className="min-w-0">
-                          <span className="sr-only">{t("from")} </span>
-                          <Sender from={email.from} />
-                        </span>
-                      )}
-                    </span>
-                    {email.delivered ? (
-                      <span className="text-muted-foreground shrink-0 text-xs">
-                        {t("delivered")}
+                  {text}
+                </p>
+                {quoted ? (
+                  <details className="group/quote w-full min-w-0">
+                    <summary className="text-muted-foreground focus-visible:ring-ring w-fit cursor-pointer rounded py-2 md:py-1 outline-none hover:underline focus-visible:ring-2">
+                      <span className="group-open/quote:hidden">
+                        {t("showQuoted")}
                       </span>
-                    ) : null}
-                    <time
-                      dateTime={email.receivedAt}
-                      className="text-muted-foreground shrink-0 text-xs"
-                    >
-                      {format.dateTime(
-                        new Date(email.receivedAt),
-                        "dateTimeMedium",
-                      )}
-                    </time>
-                  </div>
-                  {replyTo.length > 0 ? (
-                    <span className="break-all">
-                      <span className="text-muted-foreground">
-                        {t("replyTo")}
-                      </span>{" "}
-                      <Addresses addresses={replyTo} />
-                    </span>
-                  ) : null}
-                </div>
-                {Object.values(recipients).flat().length > 0 ? (
-                  <details className="text-sm">
-                    {/* Says how many are in Cc, so none goes unnoticed. */}
-                    <summary className="text-muted-foreground focus-visible:ring-ring w-fit cursor-pointer rounded py-2 outline-hidden hover:underline focus-visible:ring-2 md:py-1">
-                      {email.cc.length > 0
-                        ? t(
-                            // Core sends at most 50 and marks the email cut.
-                            email.truncated && email.cc.length >= 50
-                              ? "recipientsWithMoreCc"
-                              : "recipientsWithCc",
-                            { count: email.cc.length },
-                          )
-                        : t("recipients")}
+                      <span className="hidden group-open/quote:inline">
+                        {t("hideQuoted")}
+                      </span>
                     </summary>
-                    <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-                      {(["to", "cc", "bcc"] as const).map((field) =>
-                        recipients[field].length > 0 ? (
-                          <Fragment key={field}>
-                            <dt className="text-muted-foreground">
-                              {t(field)}
-                            </dt>
-                            <dd className="min-w-0 break-all">
-                              <Addresses addresses={recipients[field]} />
-                            </dd>
-                          </Fragment>
-                        ) : null,
-                      )}
-                    </dl>
+                    <p
+                      dir="auto"
+                      className="text-muted-foreground mt-2 whitespace-pre-wrap [overflow-wrap:anywhere]"
+                    >
+                      {quoted}
+                    </p>
                   </details>
                 ) : null}
-                <DeliveryProblem email={email} t={t} />
-                {email.hasHtml ? (
-                  <MailboxEmailBody
-                    mailboxId={id}
-                    threadId={threadId}
-                    emailId={email.id}
-                  >
-                    {plainText}
-                  </MailboxEmailBody>
-                ) : (
-                  plainText
-                )}
-                {email.truncated ? (
-                  <p className="text-muted-foreground text-sm">
-                    {t("truncated")}
-                  </p>
-                ) : null}
-                {/* A Core deployed before this page sends no attachments. */}
-                {email.attachments?.length ? (
-                  <ul
-                    aria-label={t("attachments")}
-                    className="flex flex-col gap-1 text-sm"
-                  >
-                    {email.attachments.map((file) => (
-                      <li key={file.id} className="min-w-0 break-all">
-                        <a
-                          href={`/api/mailboxes/${id}/threads/${encodeURIComponent(threadId)}/emails/${encodeURIComponent(email.id)}/attachments/${encodeURIComponent(file.id)}`}
-                          download
-                          className="underline underline-offset-4"
-                        >
-                          <bdi>{file.filename}</bdi>
-                        </a>{" "}
-                        <span className="text-muted-foreground">
-                          {formatBytes(file.size)}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-                {email.attachmentsLeftOut?.length ? (
-                  <p className="text-muted-foreground text-sm break-all">
-                    {t(isOurs ? "attached" : "attachmentsLeftOut")}{" "}
-                    {email.attachmentsLeftOut.map((name, index) => (
-                      // Two files may share a name, and the list never reorders.
-                      <span key={`${index}-${name}`}>
-                        {index > 0 ? ", " : null}
-                        <bdi>{name}</bdi>
-                      </span>
-                    ))}
-                  </p>
-                ) : null}
               </div>
-            </li>,
-            email === newestReceived ? null : actionsOf(email),
-            newestReceived && index === thread.emails.length - 1
-              ? actionsOf(newestReceived)
-              : null,
-          ];
-        })}
-      </ol>
+            ) : (
+              <p className="text-muted-foreground text-sm">{t("noText")}</p>
+            );
+            return (
+              <li
+                key={email.id}
+                id={elementId(email.id)}
+                className="min-w-0 scroll-mt-4"
+              >
+                <div className={emailCardClass(isOurs)}>
+                  {/* Takes the focus when the thread opens here. */}
+                  <div
+                    tabIndex={-1}
+                    className="flex flex-col gap-1 text-sm outline-none"
+                  >
+                    <div className="flex flex-wrap items-baseline gap-x-3 md:flex-nowrap">
+                      <span className="sr-only">
+                        {t(isOurs ? "sentByUs" : "received")}
+                      </span>
+                      <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 [overflow-wrap:anywhere]">
+                        {isOurs ? (
+                          <>
+                            <Author
+                              email={email}
+                              unknown={t("authorUnknown")}
+                            />
+                            <span className="text-muted-foreground">
+                              {names ? (
+                                <>
+                                  <bdi>
+                                    {t("asMailbox", { mailbox: names.name })}
+                                  </bdi>
+                                  {names.detail ? (
+                                    <>
+                                      {" · "}
+                                      <bdi>{names.detail}</bdi>
+                                    </>
+                                  ) : null}
+                                </>
+                              ) : (
+                                <bdi>{email.from}</bdi>
+                              )}
+                            </span>
+                          </>
+                        ) : (
+                          // As the sender wrote it: nothing here vouches for it.
+                          <span className="min-w-0">
+                            <span className="sr-only">{t("from")} </span>
+                            <Sender from={email.from} />
+                          </span>
+                        )}
+                      </span>
+                      {email.delivered ? (
+                        <span className="text-muted-foreground shrink-0 text-xs">
+                          {t("delivered")}
+                        </span>
+                      ) : null}
+                      <time
+                        dateTime={email.receivedAt}
+                        className="text-muted-foreground shrink-0 text-xs max-md:order-last max-md:basis-full"
+                      >
+                        {timeOf(email)}
+                      </time>
+                      {actions ? (
+                        <EmailHeaderActions {...actions.buttons} />
+                      ) : null}
+                    </div>
+                    {replyTo.length > 0 ? (
+                      <span className="break-all">
+                        <span className="text-muted-foreground">
+                          {t("replyTo")}
+                        </span>{" "}
+                        <Addresses addresses={replyTo} />
+                      </span>
+                    ) : null}
+                  </div>
+                  {Object.values(recipients).flat().length > 0 ? (
+                    <details className="text-sm">
+                      {/* Says how many are in Cc, so none goes unnoticed. */}
+                      <summary className="text-muted-foreground focus-visible:ring-ring w-fit cursor-pointer rounded py-2 outline-hidden hover:underline focus-visible:ring-2 md:py-1">
+                        {email.cc.length > 0
+                          ? t(
+                              // Core sends at most 50 and marks the email cut.
+                              email.truncated && email.cc.length >= 50
+                                ? "recipientsWithMoreCc"
+                                : "recipientsWithCc",
+                              { count: email.cc.length },
+                            )
+                          : t("recipients")}
+                      </summary>
+                      <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+                        {(["to", "cc", "bcc"] as const).map((field) =>
+                          recipients[field].length > 0 ? (
+                            <Fragment key={field}>
+                              <dt className="text-muted-foreground">
+                                {t(field)}
+                              </dt>
+                              <dd className="min-w-0 break-all">
+                                <Addresses addresses={recipients[field]} />
+                              </dd>
+                            </Fragment>
+                          ) : null,
+                        )}
+                      </dl>
+                    </details>
+                  ) : null}
+                  <DeliveryProblem email={email} t={t} />
+                  {email.hasHtml ? (
+                    <MailboxEmailBody
+                      mailboxId={id}
+                      threadId={threadId}
+                      emailId={email.id}
+                    >
+                      {plainText}
+                    </MailboxEmailBody>
+                  ) : (
+                    plainText
+                  )}
+                  {email.truncated ? (
+                    <p className="text-muted-foreground text-sm">
+                      {t("truncated")}
+                    </p>
+                  ) : null}
+                  {/* A Core deployed before this page sends no attachments. */}
+                  {email.attachments?.length ? (
+                    <ul
+                      aria-label={t("attachments")}
+                      className="flex flex-col gap-1 text-sm"
+                    >
+                      {email.attachments.map((file) => (
+                        <li key={file.id} className="min-w-0 break-all">
+                          <a
+                            href={`/api/mailboxes/${id}/threads/${encodeURIComponent(threadId)}/emails/${encodeURIComponent(email.id)}/attachments/${encodeURIComponent(file.id)}`}
+                            download
+                            className="underline underline-offset-4"
+                          >
+                            <bdi>{file.filename}</bdi>
+                          </a>{" "}
+                          <span className="text-muted-foreground">
+                            {formatBytes(file.size)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  {email.attachmentsLeftOut?.length ? (
+                    <p className="text-muted-foreground text-sm break-all">
+                      {t(isOurs ? "attached" : "attachmentsLeftOut")}{" "}
+                      {email.attachmentsLeftOut.map((name, index) => (
+                        // Two files may share a name, and the list never reorders.
+                        <span key={`${index}-${name}`}>
+                          {index > 0 ? ", " : null}
+                          <bdi>{name}</bdi>
+                        </span>
+                      ))}
+                    </p>
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
+          {/* Always here, in the order of the emails: an open form never moves. */}
+          {thread.emails.map(formsOf)}
+          {barActions ? <ReplyBar {...barActions.buttons} /> : null}
+        </ol>
+      </EmailActionsProvider>
       <OpenAtEmail
         key={`${threadId}-${cursor ?? ""}`}
         emailId={start?.id ?? null}

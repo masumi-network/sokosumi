@@ -6,10 +6,12 @@ import { useTranslations } from "next-intl";
 import {
   type FormEvent,
   type KeyboardEvent,
+  type RefObject,
   useId,
+  useRef,
   useState,
-  useTransition,
 } from "react";
+import { flushSync } from "react-dom";
 import { toast } from "sonner";
 
 import {
@@ -39,7 +41,17 @@ import {
   NO_ADDRESSES,
 } from "../../address-fields.client";
 import { EmailFilesField, useEmailFiles } from "../../email-files.client";
+import {
+  type EmailAsk,
+  focusOpener,
+  useEmailActionRunner,
+} from "./email-actions.client";
 import { emailCardClass } from "./email-side";
+import {
+  blockedFiles,
+  FormTitle,
+  MailboxForward,
+} from "./mailbox-forward.client";
 
 /** The email a reply answers. */
 interface AnsweredEmail {
@@ -50,7 +62,12 @@ interface AnsweredEmail {
 
 interface MailboxReplyProps {
   email: AnsweredEmail;
+  /** Who wrote the email, and when, as the thread shows it. */
+  name: string;
+  time: string;
   mailboxAddress: string;
+  /** Every file of the email; undefined when it cannot be forwarded. */
+  forwardFiles: { filename: string; allowed: boolean }[] | undefined;
   /** The reply may name people in Cc and Bcc. */
   canCopy: boolean;
   /** The reply may carry files. */
@@ -140,20 +157,43 @@ interface Draft {
   answersKey?: string;
 }
 
+/** Whom the draft does not reach, of these. */
+function leftOffBy({ target, cc, bcc }: Draft, addresses: string[] = []) {
+  const reached = new Set(
+    [...target.recipients, ...addressesOf(cc), ...addressesOf(bcc)].map(
+      bareAddress,
+    ),
+  );
+  return addresses.filter((address) => !reached.has(address));
+}
+
+/** The draft as "Reply all": everyone in Cc, unless it may already be out. */
+function toEveryone(draft: Draft): Draft {
+  if (!draft.next || draft.isTextLocked) return draft;
+  const added = [...draft.cc.added, ...leftOffBy(draft, draft.target.replyAll)];
+  return { ...draft, cc: { ...draft.cc, added } };
+}
+
 /**
- * Under one email: replies to it just sent, then a plain-text reply, inline so
- * session replay keeps skipping it (the layout's `data-sentry-block`). It
- * shows every recipient before a send, and only sends to those.
+ * The forms of one email, at the end of the thread, which its header or the
+ * reply bar opens: replies to it just sent, then a plain-text reply and a
+ * forward, inline so session replay keeps skipping them (the layout's
+ * `data-sentry-block`). It shows every recipient before a send, and only sends
+ * to those.
  */
 export function MailboxReply({
   email,
+  name,
+  time,
   mailboxAddress,
+  forwardFiles,
   canCopy,
   canAttach,
   listedIds,
 }: MailboxReplyProps) {
   const t = useTranslations("App.Mailboxes.Reply");
   const tFiles = useTranslations("App.Mailboxes.Files");
+  const tForward = useTranslations("App.Mailboxes.Forward");
   const id = useId();
   const [draft, setDraft] = useState<Draft | null>(null);
   const attached = useEmailFiles();
@@ -162,25 +202,70 @@ export function MailboxReply({
   const [refused, setRefused] = useState<string[]>([]);
   /** What the unconfirmed earlier email was. */
   const [unresolvedKind, setUnresolvedKind] = useState<"forward">();
-  const [isOpening, startOpening] = useTransition();
   // Not a transition: React would hold back any page opened while it runs.
   const [isSending, setIsSending] = useState(false);
   const [sent, setSent] = useState<{ emailId: string; text: string }[]>([]);
   const [isDiscarding, setIsDiscarding] = useState(false);
-  const [hasClosed, setHasClosed] = useState(false);
+  const [forward, setForward] = useState<"closed" | "open" | "blocked">(
+    "closed",
+  );
+  const slot = useRef<HTMLLIElement>(null);
+  const isOpening = useRef(false);
+  const replyOpener = useRef<HTMLElement>(null);
+  const forwardOpener = useRef<HTMLElement>(null);
+  const replyForm = useRef<HTMLDivElement>(null);
+  const forwardForm = useRef<HTMLDivElement>(null);
+  const blocked = blockedFiles(forwardFiles ?? []);
 
-  function handleOpen() {
-    startOpening(async () => {
-      setNotice(null);
-      const { mailboxId, threadId, emailId } = email;
-      const result = await getMailboxReplyTargetAction({
-        mailboxId,
-        threadId,
-        emailId,
-      }).catch(() => null);
+  useEmailActionRunner(email.emailId, (ask) => {
+    if (ask.action === "forward") {
+      const isOpen = forward === "open";
+      if (!isOpen) forwardOpener.current = ask.control;
+      show(forwardForm, () =>
+        setForward(blocked.length > 0 ? "blocked" : "open"),
+      );
+      // A form that was open already keeps its draft.
+      if (isOpen) focusText(forwardForm);
+      return;
+    }
+    if (isOpening.current) return;
+    if (!draft) return handleOpen(ask);
+    show(replyForm, () => {
+      if (ask.action === "replyAll" && !isSending) setDraft(toEveryone(draft));
+    });
+    focusText(replyForm);
+  });
+
+  /** On screen at once: the header that asked may be far above. */
+  function show(form: RefObject<HTMLElement | null>, change: () => void) {
+    flushSync(change);
+    (form.current ?? slot.current)?.scrollIntoView({ block: "nearest" });
+  }
+
+  function focusText(form: RefObject<HTMLElement | null>) {
+    form.current?.querySelector("textarea")?.focus();
+  }
+
+  function handleForwardClose() {
+    flushSync(() => setForward("closed"));
+    focusOpener(email.emailId, forwardOpener.current);
+  }
+
+  async function handleOpen({ action, control }: EmailAsk) {
+    isOpening.current = true;
+    replyOpener.current = control;
+    setNotice(null);
+    const { mailboxId, threadId, emailId } = email;
+    const result = await getMailboxReplyTargetAction({
+      mailboxId,
+      threadId,
+      emailId,
+    }).catch(() => null);
+    isOpening.current = false;
+    show(replyForm, () => {
       if (!result?.ok) return setNotice("targetFailed");
       if (result.value.recipients.length === 0) return setNotice("none");
-      setDraft({
+      const opened: Draft = {
         target: result.value,
         cc: NO_ADDRESSES,
         bcc: NO_ADDRESSES,
@@ -189,16 +274,19 @@ export function MailboxReply({
         next: "send",
         // Core's limit; a missing id only warns once more than needed.
         shownIds: listedIds.slice(0, 1_000),
-      });
+      };
+      setDraft(action === "replyAll" ? toEveryone(opened) : opened);
     });
   }
 
   function handleClose() {
-    setDraft(null);
-    attached.clear();
-    setNotice(null);
-    setIsDiscarding(false);
-    setHasClosed(true);
+    flushSync(() => {
+      setDraft(null);
+      attached.clear();
+      setNotice(null);
+      setIsDiscarding(false);
+    });
+    focusOpener(email.emailId, replyOpener.current);
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLFormElement>) {
@@ -293,9 +381,8 @@ export function MailboxReply({
   const sentReplies = sent.filter(
     ({ emailId }) => !listedIds.includes(emailId),
   );
-  // Full rows, so that the Forward button stands beside this one only.
   return (
-    <>
+    <li ref={slot} className="flex flex-col gap-2 empty:hidden">
       {sentReplies.map((reply) => (
         <SentReply
           key={reply.emailId}
@@ -311,22 +398,36 @@ export function MailboxReply({
           text={draft.text}
         />
       ) : draft ? (
-        <div className="w-full">{renderForm(draft)}</div>
-      ) : (
-        <div className="flex flex-col items-start gap-2">
-          <Button
-            size="sm"
-            // The form that had the focus is gone.
-            autoFocus={hasClosed}
-            loading={isOpening}
-            onClick={handleOpen}
-          >
-            {t("open")}
-          </Button>
+        <div ref={replyForm}>{renderForm(draft)}</div>
+      ) : null}
+      {forward === "open" && forwardFiles ? (
+        <div ref={forwardForm}>
+          <MailboxForward
+            email={email}
+            title={tForward("title", { name, time })}
+            files={forwardFiles}
+            onClose={handleForwardClose}
+          />
+        </div>
+      ) : null}
+      {!draft && alert ? (
+        <div className="flex flex-col gap-1">
+          <FormTitle>{t("title", { name, time })}</FormTitle>
           {alert}
         </div>
-      )}
-    </>
+      ) : null}
+      {forward === "blocked" ? (
+        <div className="flex flex-col gap-1">
+          <FormTitle>{tForward("title", { name, time })}</FormTitle>
+          <p
+            role="alert"
+            className="text-destructive text-sm [overflow-wrap:anywhere]"
+          >
+            <bdi>{tForward("blocked", { files: blocked.join(", ") })}</bdi>
+          </p>
+        </div>
+      ) : null}
+    </li>
   );
 
   function renderForm(current: Draft) {
@@ -336,23 +437,17 @@ export function MailboxReply({
       attached.files.length > 0 ||
       [current.cc, current.bcc].flatMap(addressesOf).length > 0;
     const recipient = target.recipients.join(", ");
-    const reached = new Set(
-      [
-        ...target.recipients,
-        ...addressesOf(current.cc),
-        ...addressesOf(current.bcc),
-      ].map(bareAddress),
-    );
-    const isLeftOff = (address: string) => !reached.has(address);
     // A Core deployed before this page names neither.
-    const addable = (target.replyAll ?? []).filter(isLeftOff);
-    const leftOff = [...addable, ...(target.leftOff ?? []).filter(isLeftOff)];
+    const addable = leftOffBy(current, target.replyAll);
+    const leftOff = [...addable, ...leftOffBy(current, target.leftOff)];
     return (
       <form
         onSubmit={handleSubmit}
         onKeyDown={handleKeyDown}
+        aria-labelledby={`${id}-title`}
         className="flex w-full flex-col gap-3"
       >
+        <FormTitle id={`${id}-title`}>{t("title", { name, time })}</FormTitle>
         <EmailFilesField
           attached={attached}
           canAttach={canAttach}
@@ -414,13 +509,7 @@ export function MailboxReply({
               size="sm"
               className="self-start"
               onClick={() => {
-                setDraft({
-                  ...current,
-                  cc: {
-                    ...current.cc,
-                    added: [...current.cc.added, ...addable],
-                  },
-                });
+                setDraft(toEveryone(current));
                 // This button is gone once everyone is in Cc.
                 document.getElementById(id)?.focus();
               }}
@@ -445,7 +534,9 @@ export function MailboxReply({
               autoFocus
               required
               maxLength={50_000}
-              rows={6}
+              // Three lines, then it grows; `rows` is for browsers that cannot.
+              rows={3}
+              className="min-h-24 md:min-h-20"
               value={text}
               readOnly={current.isTextLocked || !next}
               onChange={(event) =>
