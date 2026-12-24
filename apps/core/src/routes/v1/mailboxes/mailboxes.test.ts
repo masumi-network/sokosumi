@@ -502,6 +502,7 @@ describe("Mailbox routes: the roster is the only read grant", () => {
           sharedWithEveryone: false,
           unreadThreadCount: 2,
           canCompose: true,
+          canAttach: true,
           composePause: null,
         },
       ],

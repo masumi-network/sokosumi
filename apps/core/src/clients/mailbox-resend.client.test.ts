@@ -209,6 +209,41 @@ describe("Mailbox Resend helpers", () => {
     expect(request?.signal).toBeInstanceOf(AbortSignal);
   });
 
+  it("send files as base64 content, never as an address to fetch", async () => {
+    const file = {
+      filename: "a.pdf",
+      contentType: "application/pdf",
+      content: Buffer.from("pdf"),
+    };
+    const sent = {
+      filename: "a.pdf",
+      content_type: "application/pdf",
+      content: Buffer.from("pdf").toString("base64"),
+    };
+    const { createMailboxDraft, reserveMailboxReply } = await import(
+      "./mailbox-resend.client"
+    );
+    answer(200, { id: "sent-1" });
+    const send = await reserveMailboxReply(NO_WAIT);
+    await send({ ...REPLY, attachments: [file] }, 15_000);
+    const [, reply] = vi.mocked(fetch).mock.calls[0] ?? [];
+    expect(JSON.parse(String(reply?.body)).attachments).toEqual([sent]);
+
+    answer(200, { id: "draft-1" });
+    await createMailboxDraft(
+      {
+        inboxId: "inbox-a",
+        to: ["bob@x.test"],
+        subject: "Hi",
+        text: "Hi",
+        attachments: [file],
+      },
+      NO_WAIT,
+    );
+    const [, draft] = vi.mocked(fetch).mock.calls[0] ?? [];
+    expect(JSON.parse(String(draft?.body)).attachments).toEqual([sent]);
+  });
+
   it("forward an email with its recipients and no files or subject of ours", async () => {
     answer(200, { id: "sent-1" });
     const { reserveMailboxForward } = await import("./mailbox-resend.client");

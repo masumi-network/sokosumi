@@ -5,6 +5,7 @@ import type {
   MailboxReplySent,
   MailboxReplyTarget,
 } from "@sokosumi/core-client";
+import { MAILBOX_MAX_FILES } from "@sokosumi/utils";
 import { err, ok } from "neverthrow";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -138,6 +139,8 @@ const replySchema = emailSchema.extend({
   unresolvedReplyId: z.uuid().optional(),
   shownIds: z.array(resendId).max(1_000).optional(),
   answersKey: z.string().max(64).optional(),
+  // Core checks their names and sizes.
+  files: z.array(z.instanceof(File)).max(MAILBOX_MAX_FILES).optional(),
 });
 const newEmailSchema = replySchema
   .pick({
@@ -147,13 +150,14 @@ const newEmailSchema = replySchema
     text: true,
     draftId: true,
     unresolvedReplyId: true,
+    files: true,
   })
   .extend({
     to: recipients,
     subject: z.string().trim().min(1).max(2_000),
   });
 const forwardSchema = newEmailSchema
-  .omit({ subject: true })
+  .omit({ subject: true, files: true })
   .extend(emailSchema.shape)
   .extend({ text: newEmailSchema.shape.text.optional() });
 const conflictDetails = z.object({
@@ -268,16 +272,23 @@ export const sendMailboxReplyAction = withSession<
     return toActionResult(
       err({ code: CommonErrorCode.BAD_INPUT, status: 422 }),
     );
-  const { mailboxId, threadId, emailId, shownIds, answersKey, ...draft } =
-    parsed.data;
+  const {
+    mailboxId,
+    threadId,
+    emailId,
+    shownIds,
+    answersKey,
+    files,
+    ...draft
+  } = parsed.data;
   const reply = { ...draft, inReplyToEmailId: emailId };
   let sent: MailboxReplySent;
   try {
     sent = await mailboxService
-      .reply(mailboxId, threadId, { ...reply, shownIds, answersKey })
+      .reply(mailboxId, threadId, { ...reply, shownIds, answersKey }, files)
       .catch((error: unknown) => {
         if (!isOlderCore(error)) throw error;
-        return mailboxService.reply(mailboxId, threadId, reply);
+        return mailboxService.reply(mailboxId, threadId, reply, files);
       });
   } catch (error) {
     return sendFailure(error);
@@ -299,9 +310,9 @@ export const sendMailboxEmailAction = withSession<
     return toActionResult(
       err({ code: CommonErrorCode.BAD_INPUT, status: 422 }),
     );
-  const { mailboxId, ...email } = parsed.data;
+  const { mailboxId, files, ...email } = parsed.data;
   try {
-    await mailboxService.sendNew(mailboxId, email);
+    await mailboxService.sendNew(mailboxId, email, files);
   } catch (error) {
     return sendFailure(error);
   }

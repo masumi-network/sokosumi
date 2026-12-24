@@ -7,6 +7,7 @@ import {
   type ReceivedEmail,
 } from "@/clients/email.client";
 import { getEnv } from "@/config/env";
+import type { MailboxFile } from "@/lib/mailbox/attachments";
 import {
   takeMailboxResendSlot,
   withRawDownloadSlot,
@@ -69,12 +70,14 @@ export function isMailboxResendFailure(
   );
 }
 
-/** Resend refuses what the email says or whom it goes to, so nothing went out. */
-export const isAddressRefusal = (error: unknown): boolean =>
+/** Resend refuses what the email holds or whom it goes to, so nothing went out. */
+export const isEmailRefusal = (error: unknown): boolean =>
   isMailboxResendFailure(error, "refused") &&
-  (error.statusCode === 400 || error.statusCode === 422);
+  (error.statusCode === 400 ||
+    error.statusCode === 413 ||
+    error.statusCode === 422);
 
-const REFUSED = new Set([400, 401, 403, 422]);
+const REFUSED = new Set([400, 401, 403, 413, 422]);
 
 function failed(operation: string, source: unknown): MailboxResendError {
   const fields = (source ?? {}) as { name?: unknown; statusCode?: unknown };
@@ -358,6 +361,7 @@ export interface MailboxReply {
   cc?: string[];
   bcc?: string[];
   text: string;
+  attachments?: MailboxFile[];
   idempotencyKey: string;
 }
 
@@ -380,6 +384,7 @@ export interface MailboxDraft {
   bcc?: string[];
   subject: string;
   text: string;
+  attachments?: MailboxFile[];
 }
 
 /**

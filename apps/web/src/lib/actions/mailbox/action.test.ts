@@ -183,16 +183,24 @@ describe("Mailbox reply actions", () => {
   });
 
   it("sends exactly the draft and refreshes the thread", async () => {
-    await expect(sendMailboxReplyAction(reply)).resolves.toMatchObject({
+    const files = [new File(["hello"], "offer.pdf")];
+    await expect(
+      sendMailboxReplyAction({ ...reply, files }),
+    ).resolves.toMatchObject({
       ok: true,
       value: { emailId: "sent-1" },
     });
-    expect(service.reply).toHaveBeenCalledWith(mailboxId, "th-1", {
-      inReplyToEmailId: "e-1",
-      expectedRecipients: ["ann@example.com"],
-      text: "Hi",
-      draftId: reply.draftId,
-    });
+    expect(service.reply).toHaveBeenCalledWith(
+      mailboxId,
+      "th-1",
+      {
+        inReplyToEmailId: "e-1",
+        expectedRecipients: ["ann@example.com"],
+        text: "Hi",
+        draftId: reply.draftId,
+      },
+      files,
+    );
     expect(revalidatePath).toHaveBeenCalledWith("/mailboxes", "layout");
   });
 
@@ -266,13 +274,15 @@ describe("Mailbox reply actions", () => {
   it.each(['key: "shownIds"', 'keys: "shownIds", "answersKey"'])(
     "sends without the new fields to an older Core that refuses the %s",
     async (keys) => {
+      const files = [new File(["hello"], "offer.pdf")];
       service.reply.mockRejectedValueOnce(
         new CoreApiRequestError(`Unrecognized ${keys}`, { status: 422 }),
       );
       await expect(
-        sendMailboxReplyAction({ ...reply, shownIds: ["e-1"] }),
+        sendMailboxReplyAction({ ...reply, files, shownIds: ["e-1"] }),
       ).resolves.toMatchObject({ ok: true });
       expect(service.reply).toHaveBeenCalledTimes(2);
+      expect(service.reply.mock.calls[1]?.[3]).toEqual(files);
       const again = service.reply.mock.calls[1]?.[2];
       expect(again).toMatchObject({ draftId: reply.draftId, text: "Hi" });
       expect(again).not.toHaveProperty("shownIds");
@@ -311,16 +321,23 @@ describe("sendMailboxEmailAction", () => {
   };
 
   it("sends to the one address and hands on a refused one", async () => {
-    await expect(sendMailboxEmailAction(email)).resolves.toMatchObject({
+    const files = [new File(["hello"], "offer.pdf")];
+    await expect(
+      sendMailboxEmailAction({ ...email, files }),
+    ).resolves.toMatchObject({
       ok: true,
     });
-    expect(service.sendNew).toHaveBeenCalledWith(mailboxId, {
-      to: ["ann@example.com"],
-      bcc: ["bea@example.com"],
-      subject: "Hello",
-      text: "Hi",
-      draftId: email.draftId,
-    });
+    expect(service.sendNew).toHaveBeenCalledWith(
+      mailboxId,
+      {
+        to: ["ann@example.com"],
+        bcc: ["bea@example.com"],
+        subject: "Hello",
+        text: "Hi",
+        draftId: email.draftId,
+      },
+      files,
+    );
     service.sendNew.mockRejectedValueOnce(
       new CoreApiRequestError("refused", {
         status: 422,

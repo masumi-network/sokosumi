@@ -725,6 +725,22 @@ describe("Mailbox pages", () => {
       expect(screen.getAllByRole("button")).toHaveLength(1);
     });
 
+    it("calls files that went out attached, not missing", async () => {
+      await show([
+        email("e1", { attachmentsLeftOut: ["setup.exe"] }),
+        email("e2", {
+          direction: "outbound",
+          attachmentsLeftOut: ["offer.pdf"],
+        }),
+      ]);
+      expect(screen.getByText("setup.exe").closest("p")).toHaveTextContent(
+        "attachmentsLeftOut setup.exe",
+      );
+      expect(screen.getByText("offer.pdf").closest("p")).toHaveTextContent(
+        "attached offer.pdf",
+      );
+    });
+
     it("shows a sender's name before the address, never instead of it", async () => {
       await show([email("e1", { from: '"Ann Lee" <ann@example.com>' })]);
       expect(screen.getByText("Ann Lee")).toBeVisible();

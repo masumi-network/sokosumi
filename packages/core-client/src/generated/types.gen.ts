@@ -8385,6 +8385,10 @@ export type Mailbox = {
      */
     canCompose: boolean;
     /**
+     * The caller may add files to a reply or a new email.
+     */
+    canAttach: boolean;
+    /**
      * New emails are paused after 1 spam report (complained) or 3 different failed addresses (bounced) in 7 days; replies go on. Null for those who may not write them.
      */
     composePause: {
@@ -66948,6 +66952,21 @@ export type PostMailboxesByIdThreadsByThreadIdReplyErrors = {
      */
     409: MailboxReplyConflict;
     /**
+     * The files are too large
+     */
+    413: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
      * Unprocessable Entity
      */
     422: {
@@ -67197,6 +67216,21 @@ export type PostMailboxesByIdEmailsErrors = {
      * The draft changed, an earlier email is unconfirmed, or new emails are paused
      */
     409: MailboxReplyConflict;
+    /**
+     * The files are too large
+     */
+    413: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
     /**
      * Unprocessable Entity
      */

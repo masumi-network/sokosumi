@@ -400,6 +400,14 @@ export {
   resolveRequestLocale,
   SUPPORTED_LOCALES,
 } from "./locale.js";
+export {
+  emailAttachmentType,
+  isMailboxFileSendable,
+  MAILBOX_MAX_FILES,
+  MAILBOX_MAX_FILES_BYTES,
+  type MailboxFilesProblem,
+  mailboxFilesProblem,
+} from "./mailbox-files.js";
 export { MARKDOWN_FENCED_BLOCK_REGEX } from "./markdown-fenced-block.js";
 export {
   escapeMarkdownLinkUrl,

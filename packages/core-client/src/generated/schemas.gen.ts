@@ -31139,6 +31139,10 @@ export const MailboxSchema = {
             type: 'boolean',
             description: 'The caller may write new emails from it, once composePause is null.'
         },
+        canAttach: {
+            type: 'boolean',
+            description: 'The caller may add files to a reply or a new email.'
+        },
         composePause: {
             type: [
                 'object',
@@ -31179,6 +31183,7 @@ export const MailboxSchema = {
         'access',
         'sharedWithEveryone',
         'canCompose',
+        'canAttach',
         'composePause',
         'unreadThreadCount'
     ]

@@ -18796,6 +18796,7 @@
       "replyUnconfirmed": "{name} hat am {time} eine {kind, select, forward {Weiterleitung} other {Antwort}} gesendet, sie wurde aber nicht bestätigt. Sie ist vielleicht schon raus, vielleicht nicht.",
       "attachments": "Anhänge",
       "attachmentsLeftOut": "Nicht zum Download verfügbar:",
+      "attached": "Angehängt:",
       "Error": {
         "retrying": "Der E-Mail-Dienst ist gerade ausgelastet. Es wird erneut versucht …",
         "retryNow": "Jetzt versuchen",
@@ -18846,10 +18847,21 @@
         "unconfirmed": "Das Senden wurde nicht bestätigt. Versuche es unverändert erneut: Die E-Mail geht nicht doppelt raus.",
         "Discard": {
           "title": "Diese E-Mail verwerfen?",
-          "description": "Dein Text geht verloren.",
+          "description": "Dein Entwurf geht verloren.",
           "keep": "Weiterschreiben",
           "confirm": "Verwerfen"
         }
+      },
+      "Files": {
+        "attach": "Dateien anhängen",
+        "list": "Dateien zum Senden",
+        "remove": "{name} entfernen",
+        "tooMany": "Du kannst bis zu 5 Dateien anhängen.",
+        "empty": "Leere Dateien können nicht angehängt werden.",
+        "type": "Dieser Dateityp kann nicht angehängt werden.",
+        "tooLarge": "Dateien dürfen zusammen 4 MB groß sein.",
+        "unreadable": "Nicht gesendet: Eine Datei ist nicht mehr lesbar. Entferne sie und hänge sie neu an.",
+        "refused": "Nicht gesendet: Die Dateien oder eine Adresse wurden abgelehnt."
       },
       "Forward": {
         "open": "Weiterleiten",
@@ -18925,7 +18937,7 @@
         "sentStatus": "Gesendet",
         "Discard": {
           "title": "Diese Antwort verwerfen?",
-          "description": "Dein Text geht verloren.",
+          "description": "Dein Entwurf geht verloren.",
           "keep": "Weiterschreiben",
           "confirm": "Verwerfen"
         }

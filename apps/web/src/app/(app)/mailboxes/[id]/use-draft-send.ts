@@ -7,6 +7,7 @@ import { useState, useTransition } from "react";
 export type DraftNotice =
   | "recipientInvalid"
   | "refused"
+  | "tooLarge"
   | "draftChanged"
   | "unresolved"
   | "paused"
@@ -26,7 +27,10 @@ interface DraftError {
 function noticeFor(error: DraftError): DraftNotice {
   if (error.kind === CORE_API_ERROR_KINDS.MAILBOX_RECIPIENT_INVALID)
     return "recipientInvalid";
-  if (error.kind === CORE_API_ERROR_KINDS.MAILBOX_FORWARD_REFUSED)
+  if (
+    error.kind === CORE_API_ERROR_KINDS.MAILBOX_FORWARD_REFUSED ||
+    error.kind === CORE_API_ERROR_KINDS.MAILBOX_FILES_REFUSED
+  )
     return "refused";
   if (error.kind === CORE_API_ERROR_KINDS.MAILBOX_DRAFT_CHANGED)
     return "draftChanged";
@@ -36,6 +40,7 @@ function noticeFor(error: DraftError): DraftNotice {
     return "paused";
   if (error.status === 429) return "busy";
   if (error.status === 403 || error.status === 404) return "gone";
+  if (error.status === 413) return "tooLarge";
   if (error.status === 422) return "invalid";
   // The email may be out. The same draft sends it at most once.
   return "unconfirmed";
@@ -43,10 +48,12 @@ function noticeFor(error: DraftError): DraftNotice {
 
 /** Sends one new email or forward at most once, and says what stopped it. */
 export function useDraftSend(
-  action: (draft: {
-    draftId: string;
-    unresolvedReplyId?: string;
-  }) => Promise<{ ok: true } | { ok: false; error: DraftError }>,
+  action: (draft: { draftId: string; unresolvedReplyId?: string }) => Promise<
+    | { ok: true }
+    | { ok: false; error: DraftError }
+    /** Nothing was sent, and the form already says why. */
+    | "stopped"
+  >,
   onSent: () => void,
 ) {
   const router = useRouter();
@@ -65,6 +72,7 @@ export function useDraftSend(
       const result = await action({ draftId, unresolvedReplyId }).catch(
         () => null,
       );
+      if (result === "stopped") return;
       if (result?.ok) return onSent();
       let reason = result ? noticeFor(result.error) : "unconfirmed";
       // This email may be out itself: a new id would send it twice.

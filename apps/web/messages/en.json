@@ -18796,6 +18796,7 @@
       "replyUnconfirmed": "{name} sent a {kind, select, forward {forward} other {reply}} on {time}, but it wasn't confirmed. It may or may not be out.",
       "attachments": "Attachments",
       "attachmentsLeftOut": "Not available to download:",
+      "attached": "Attached:",
       "Error": {
         "retrying": "Mail is busy right now. Trying again…",
         "retryNow": "Try now",
@@ -18846,10 +18847,21 @@
         "unconfirmed": "Sending wasn't confirmed. Try again without changing anything: it won't go out twice.",
         "Discard": {
           "title": "Discard this email?",
-          "description": "Your text will be lost.",
+          "description": "Your draft will be lost.",
           "keep": "Keep writing",
           "confirm": "Discard"
         }
+      },
+      "Files": {
+        "attach": "Attach files",
+        "list": "Files to send",
+        "remove": "Remove {name}",
+        "tooMany": "You can attach up to 5 files.",
+        "empty": "Empty files can't be attached.",
+        "type": "This type of file can't be attached.",
+        "tooLarge": "Files can be 4 MB together.",
+        "unreadable": "Not sent: a file can't be read any more. Remove it and attach it again.",
+        "refused": "Not sent: the files or an address were refused."
       },
       "Forward": {
         "open": "Forward",
@@ -18925,7 +18937,7 @@
         "sentStatus": "Sent",
         "Discard": {
           "title": "Discard this reply?",
-          "description": "Your text will be lost.",
+          "description": "Your draft will be lost.",
           "keep": "Keep writing",
           "confirm": "Discard"
         }

@@ -74,15 +74,19 @@ describe("MailboxForward", () => {
     expect(button(copy.open)).toHaveFocus();
   });
 
-  it("opens no form for an email with a file type we do not allow, and names it", async () => {
-    await open([
-      { filename: "invoice.pdf", allowed: true },
-      { filename: "setup.exe", allowed: false },
-    ]);
-    expect(screen.getByRole("alert")).toHaveTextContent("setup.exe");
-    expect(screen.getByRole("alert")).not.toHaveTextContent("invoice.pdf");
-    expect(screen.queryByLabelText(copy.to)).toBeNull();
-  });
+  it.each([
+    { filename: "setup.exe", allowed: false },
+    // An older Core allowed it.
+    { filename: "app.js", allowed: true },
+  ])(
+    "opens no form for an email with $filename, and names it",
+    async (file) => {
+      await open([{ filename: "invoice.pdf", allowed: true }, file]);
+      expect(screen.getByRole("alert")).toHaveTextContent(file.filename);
+      expect(screen.getByRole("alert")).not.toHaveTextContent("invoice.pdf");
+      expect(screen.queryByLabelText(copy.to)).toBeNull();
+    },
+  );
 
   it.each([
     ["refused", { status: 422, kind: "mailbox_forward_refused" }],
