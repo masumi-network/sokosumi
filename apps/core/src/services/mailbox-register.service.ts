@@ -1,5 +1,4 @@
 import { parseArgs } from "node:util";
-
 import type { Prisma } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
@@ -15,9 +14,8 @@ import type { EnvConfig } from "@/config/env";
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import prisma from "@/lib/db/prisma";
 import { retriedTransaction } from "@/lib/db/transaction";
-
 import { createCoreLogger } from "@/lib/evlog";
-import { inboxDisplayName } from "@/lib/mailbox/address";
+import { bareLocalPart, inboxDisplayName } from "@/lib/mailbox/address";
 import {
   MAILBOX_ACCESS,
   MAILBOX_STATE,
@@ -125,16 +123,7 @@ export async function orRefuseBusy<T>(call: Promise<T>): Promise<T> {
   }
 }
 
-/** An address's local part without case, plus tag or separators, so `c.uso+x` reads as `cuso`. */
-function bareLocalPart(address: string): string {
-  return address
-    .slice(0, address.lastIndexOf("@"))
-    .toLowerCase()
-    .replace(/\+.*$/, "")
-    .replace(/[^a-z0-9]/g, "");
-}
-
-function isCusoAddress(address: string, env: RegistrationEnv): boolean {
+function hasCusoName(address: string, env: RegistrationEnv): boolean {
   const bare = bareLocalPart(address);
   return bare === "cuso" || bare === bareLocalPart(env.CUSO_EMAIL_FROM ?? "");
 }
@@ -165,7 +154,7 @@ export async function listConnectableInboxes(env: RegistrationEnv) {
       if (
         address.endsWith(`@${domain}`) &&
         inbox.id.toLowerCase() !== cusoInboxId.toLowerCase() &&
-        !isCusoAddress(address, env)
+        !hasCusoName(address, env)
       )
         inboxes.push({
           id: inbox.id,
@@ -228,7 +217,7 @@ export function checkMailboxAddress(
   const at = address.lastIndexOf("@");
   if (at < 1 || address.slice(at + 1).toLowerCase() !== env.MAILBOX_DOMAIN)
     refuse("The inbox's address is not on MAILBOX_DOMAIN");
-  if (isCusoAddress(address, env)) refuse("That is Cuso's address");
+  if (hasCusoName(address, env)) refuse("That is Cuso's address");
   const bare = bareLocalPart(address);
   const isReserved = [...RESERVED_MAILBOX_LOCAL_PARTS].some(
     (name) => bareLocalPart(`${name}@`) === bare,

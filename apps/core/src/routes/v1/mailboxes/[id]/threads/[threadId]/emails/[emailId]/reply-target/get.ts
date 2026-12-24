@@ -16,7 +16,7 @@ const route = createRoute({
   path: "/{id}/threads/{threadId}/emails/{emailId}/reply-target",
   tags: ["Mailboxes"],
   description:
-    "Who a reply to this email reaches, read from its raw headers: the one Reply-To address, else the one From address. No recipients for an email we sent, automatic or bulk mail, several or unreadable addresses, or an address on the Mailbox's own domain. Only for people who reply from the Mailbox; readers get 403. Apart from the thread because it takes three Resend calls per email.",
+    "Who a reply to this email reaches, read from its raw headers: the one Reply-To address, else the one From address. No recipients for an email we sent, automatic or bulk mail, several or unreadable addresses, or an address on the Mailbox's own domain. Beside it, everyone else on the email for a reply to all. Only for people who reply from the Mailbox; readers get 403. Apart from the thread because it takes three Resend calls per email.",
   request: { params: mailboxThreadEmailParamsSchema },
   responses: {
     200: jsonSuccessResponse(mailboxReplyTargetSchema, "Reply target"),
@@ -42,6 +42,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       c,
       mailboxReplyTargetSchema.parse({
         recipients: target.recipient ? [target.recipient] : [],
+        replyAll: target.replyAll,
+        leftOff: target.leftOff,
         from: target.from,
       }),
     );

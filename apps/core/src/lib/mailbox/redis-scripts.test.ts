@@ -1,7 +1,7 @@
 import Redis from "ioredis";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { countOnce } from "@/lib/cuso-email/redis";
+import { countOnce, countUnitsOnce } from "@/lib/cuso-email/redis";
 import {
   deleteMailboxCaches,
   MAILBOX_CACHED_PAGES,
@@ -52,6 +52,23 @@ describe.skipIf(!redis)("Mailbox Redis scripts against Redis", () => {
     ).resolves.toBe(counts[admitted]);
   });
 
+  it("counts an email's recipients all or none, and a retry only for more", async () => {
+    const count = (once: string, units: number) =>
+      countUnitsOnce({ key: "cap", windowSeconds: 60, once, cap: 10, units });
+    expect(await count("a", 6)).toBe(true);
+    expect(await count("b", 5)).toBe(false);
+    expect(await redis?.get("cap")).toBe("6");
+    expect(await count("a", 6)).toBe(true);
+    expect(await count("a", 2)).toBe(true);
+    expect(await redis?.get("cap")).toBe("6");
+    expect(await count("a", 8)).toBe(true);
+    expect(await redis?.get("cap")).toBe("8");
+    // Concurrent emails cannot share the two that are left.
+    const both = await Promise.all([count("c", 2), count("d", 2)]);
+    expect(both.filter(Boolean)).toHaveLength(1);
+    expect(await redis?.ttl("cap")).toBeGreaterThan(0);
+  });
+
   it("deletes a closed Mailbox's cached mail and no other's", async () => {
     for (const mailbox of ["mb", "other"]) {
       await redis?.set(threadListCacheKey(mailbox), "list");
@@ -70,18 +87,18 @@ describe.skipIf(!redis)("Mailbox Redis scripts against Redis", () => {
         writeCachedThread("mb", `thread-${index}`, { index }),
       ),
     );
-    expect(await redis?.keys("mailbox-thread:v3:mb:*")).toHaveLength(
+    expect(await redis?.keys("mailbox-thread:v4:mb:*")).toHaveLength(
       MAILBOX_CACHED_PAGES - 2,
     );
     // A refreshed thread becomes the newest and survives the next evictions.
     await writeCachedThread("mb", "thread-29", { index: 29 });
     for (let index = 30; index < 30 + MAILBOX_CACHED_PAGES - 3; index += 1)
       await writeCachedThread("mb", `thread-${index}`, { index });
-    expect(await redis?.exists("mailbox-thread:v3:mb:thread-29")).toBe(1);
-    expect(await redis?.keys("mailbox-thread:v3:mb:*")).toHaveLength(
+    expect(await redis?.exists("mailbox-thread:v4:mb:thread-29")).toBe(1);
+    expect(await redis?.keys("mailbox-thread:v4:mb:*")).toHaveLength(
       MAILBOX_CACHED_PAGES - 2,
     );
-    expect(await redis?.zcard("mailbox-thread-index:v3:mb")).toBe(
+    expect(await redis?.zcard("mailbox-thread-index:v4:mb")).toBe(
       MAILBOX_CACHED_PAGES - 2,
     );
   });

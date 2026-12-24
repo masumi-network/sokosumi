@@ -57,3 +57,13 @@ DROP INDEX CONCURRENTLY IF EXISTS shared."mailbox_email_delivery_problem_idx";
 ```
 
 Code from before them ignores the columns, so roll back the application, not the schema.
+
+## Recipients
+
+`20261224091201_mailbox_email_recipient` creates the empty table `mailbox_email_recipient`. Its foreign key locks `mailbox_email` for a catalog change, for which it waits at most 5 seconds. After a failure, undo it, mark it rolled back and deploy again:
+
+```sql
+DROP TABLE IF EXISTS shared."mailbox_email_recipient";
+```
+
+Code from before it ignores the table, so roll back the application, not the schema. While that code runs, failures recorded only in the table do not count toward the pause or show in a thread.

@@ -1959,6 +1959,8 @@ model MailboxEmail {
   guard          String?
   sentByUserId   String?
   receivedAt     DateTime
+  /// These four are read only for emails sent before `MailboxEmailRecipient`,
+  /// which holds the same per address.
   /// Why an email we sent failed: `failed`, `suppressed`, `bounced` or
   /// `complained` (SQL CHECK `mailbox_email_delivery_problem_check`), from
   /// Resend's events. Null: none known. Set together with the next two.
@@ -1974,12 +1976,37 @@ model MailboxEmail {
   mailbox Mailbox @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
   sentBy  User?   @relation("MailboxEmailSentBy", fields: [sentByUserId], references: [id], onDelete: SetNull)
 
+  recipients MailboxEmailRecipient[]
+
   @@unique([mailboxId, resendEmailId])
   @@index([mailboxId, resendThreadId])
   @@index([mailboxId, resendThreadId, receivedAt], map: "mailbox_email_unread_idx", where: { direction: "inbound", guard: null })
   @@index([sentByUserId])
   @@index([mailboxId, deliveryProblemAt], map: "mailbox_email_delivery_problem_idx", where: { deliveryProblem: { not: null } })
   @@map("mailbox_email")
+}
+
+
+/// What Resend's events said of one address an email went to. No row: no event
+/// yet. A `problem` outranks `deliveredAt`.
+model MailboxEmailRecipient {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  emailId     String    @db.Uuid
+  /// A keyed hash per Mailbox, to count and match an address. Never the
+  /// address itself.
+  recipient   String
+  /// When the recipient's mail server accepted it.
+  deliveredAt DateTime?
+  /// `failed`, `suppressed`, `bounced` or `complained` (SQL CHECK
+  /// `mailbox_email_recipient_problem_check`). Set together with `problemAt`.
+  problem     String?
+  problemAt   DateTime?
+
+  email MailboxEmail @relation(fields: [emailId], references: [id], onDelete: Cascade)
+
+  @@unique([emailId, recipient])
+  @@index([problemAt], map: "mailbox_email_recipient_problem_idx", where: { problem: { not: null } })
+  @@map("mailbox_email_recipient")
 }
 
 

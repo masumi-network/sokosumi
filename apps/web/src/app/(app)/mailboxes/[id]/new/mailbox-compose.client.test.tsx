@@ -64,7 +64,7 @@ describe("MailboxCompose", () => {
     await user.keyboard("{Control>}{Enter}{/Control}");
     expect(mocks.send).toHaveBeenCalledExactlyOnceWith({
       mailboxId: "mb",
-      to: "ann@example.com",
+      to: ["ann@example.com"],
       subject: "Hello",
       text: "Hi Ann",
       draftId: expect.any(String),
@@ -72,15 +72,64 @@ describe("MailboxCompose", () => {
     expect(mocks.replace).toHaveBeenCalledWith("/mailboxes/mb?folder=sent");
   });
 
-  it("sends nothing to what is not one address", async () => {
+  it("sends to several people in To, Cc and Bcc, each once", async () => {
     const user = await write();
-    await user.type(screen.getByLabelText(copy.to), ", bob@example.com");
-    await user.click(button(copy.send));
+    await user.type(
+      screen.getByLabelText(copy.to),
+      "{Enter}bob@example.com, ANN@example.com;",
+    );
     expect(mocks.send).not.toHaveBeenCalled();
+    await user.click(button("Add Cc"));
+    await user.type(screen.getByLabelText("Cc"), "cleo@example.com");
+    await user.click(button("Add to Cc"));
+    expect(button("Remove cleo@example.com")).toBeInTheDocument();
+    await user.click(button("Add Bcc"));
+    await user.type(screen.getByLabelText("Bcc"), "dan@example.com");
+    await user.click(button(copy.send));
+    expect(mocks.send.mock.calls[0]?.[0]).toMatchObject({
+      to: ["ann@example.com", "bob@example.com"],
+      cc: ["cleo@example.com"],
+      bcc: ["dan@example.com"],
+    });
+  });
+
+  it("sends nothing while a field holds what is not an address", async () => {
+    const user = await write();
+    await user.type(screen.getByLabelText(copy.to), ", bob");
+    await user.click(button(copy.send));
+    await user.type(screen.getByLabelText(copy.message), "{Control>}{Enter}");
+    expect(mocks.send).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox", { name: copy.to })).toHaveValue("bob");
+  });
+
+  it("keeps every pasted address and sends only once ten or fewer are left", async () => {
+    const user = await write();
+    await user.click(screen.getByLabelText(copy.to));
+    await user.paste(
+      `,${Array.from({ length: 10 }, (_, i) => `p${i}@example.com`).join(",")}`,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("at most 10 people");
+    expect(button(copy.send)).toBeDisabled();
+    await user.click(button("Remove p0@example.com"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    await user.click(button(copy.send));
+    expect(mocks.send.mock.calls[0]?.[0].to).toHaveLength(10);
+  });
+
+  it("names the addresses Core refuses", async () => {
+    const user = await write();
+    refuse({
+      status: 422,
+      kind: "mailbox_recipient_invalid",
+      recipients: ["ann@example.com"],
+    });
+    await user.click(button(copy.send));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "ann@example.com can't be used.",
+    );
   });
 
   it.each([
-    ["recipientInvalid", { status: 422, kind: "mailbox_recipient_invalid" }],
     ["invalid", { status: 422 }],
     ["busy", { status: 429 }],
     ["gone", { status: 404 }],

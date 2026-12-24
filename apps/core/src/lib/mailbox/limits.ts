@@ -1,4 +1,4 @@
-import { countOnce } from "@/lib/cuso-email/redis";
+import { countOnce, countUnitsOnce } from "@/lib/cuso-email/redis";
 import { parseSingleSender } from "@/lib/mailbox/address";
 
 const HOUR_SECONDS = 3_600;
@@ -108,7 +108,10 @@ export async function mailboxReplyCap(input: {
   return null;
 }
 
-/** New emails per clock hour and UTC day (spec T14). A draft counts once in each it is tried. */
+/**
+ * Recipients of new emails, and people added to a reply, per clock hour and UTC
+ * day (spec T14). A draft counts each once in every window it is tried.
+ */
 export const MAILBOX_COMPOSE_CAPS = {
   "person-hour": 10,
   "person-day": 20,
@@ -117,16 +120,17 @@ export const MAILBOX_COMPOSE_CAPS = {
 } as const;
 
 /**
- * Counts a new email against its caps. The first cap it exceeds and how long
- * that lasts at most, or null. Throws when Redis cannot count; the caller
+ * Counts an email's new recipients against the caps. The first cap they exceed
+ * and how long that lasts at most, or null. Throws when Redis cannot count; the caller
  * sends nothing.
  */
 export async function mailboxComposeCap(input: {
   mailboxId: string;
   userId: string;
   draftId: string;
+  recipients: number;
 }): Promise<{ name: string; retryAfterSeconds: number } | null> {
-  const { mailboxId, userId, draftId } = input;
+  const { mailboxId, userId, draftId, recipients } = input;
   const caps: [keyof typeof MAILBOX_COMPOSE_CAPS, string, number][] = [
     ["person-hour", userId, HOUR_SECONDS],
     ["person-day", userId, 24 * HOUR_SECONDS],
@@ -134,14 +138,14 @@ export async function mailboxComposeCap(input: {
     ["all-day", "all", 24 * HOUR_SECONDS],
   ];
   for (const [name, subject, windowSeconds] of caps) {
-    const cap = MAILBOX_COMPOSE_CAPS[name];
-    const count = await countOnce({
+    const fits = await countUnitsOnce({
       key: inWindow(`mailbox-compose:${name}:${subject}`, windowSeconds),
       windowSeconds,
       once: `${mailboxId}:${userId}:${draftId}`,
-      cap,
+      cap: MAILBOX_COMPOSE_CAPS[name],
+      units: recipients,
     });
-    if (count > cap) return { name, retryAfterSeconds: windowSeconds };
+    if (!fits) return { name, retryAfterSeconds: windowSeconds };
   }
   return null;
 }

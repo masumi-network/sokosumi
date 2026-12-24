@@ -62,8 +62,7 @@ const deliveryEventSchema = z.object({
   data: z.object({
     email_id: resendId,
     from: z.string(),
-    // The app writes to one address at a time; an email sent in Resend to
-    // several counts under its first.
+    // Resend documents one recipient per event; one that names several is noted for none.
     to: z.array(z.string()).min(1),
     bounce: z.object({ type: z.string(), subType: z.string() }).optional(),
   }),
@@ -176,7 +175,7 @@ app.openapi(route, async (c) => {
     const outcome = await recordMailboxDeliveryProblem({
       emailId: event.data.data.email_id,
       from: event.data.data.from,
-      to: event.data.data.to[0] ?? "",
+      to: event.data.data.to,
       problem: deliveryProblem(event.data),
       createdAt: new Date(event.data.created_at),
     }).catch((error: unknown) => {

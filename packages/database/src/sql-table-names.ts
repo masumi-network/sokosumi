@@ -114,6 +114,7 @@ export type SharedTableName =
   | "Lock"
   | "mailbox"
   | "mailbox_email"
+  | "mailbox_email_recipient"
   | "mailbox_member"
   | "mailbox_thread_read_state"
   | "marketing_strategy"

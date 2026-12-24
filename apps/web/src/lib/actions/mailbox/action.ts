@@ -127,8 +127,12 @@ const emailSchema = z.object({
   threadId: resendId,
   emailId: resendId,
 });
+// Core checks each address and the limit across the lists.
+const recipients = z.array(z.string().trim().min(1).max(320)).min(1).max(10);
 const replySchema = emailSchema.extend({
   expectedRecipients: z.array(z.string()).min(1).max(10),
+  cc: recipients.optional(),
+  bcc: recipients.optional(),
   text: z.string().trim().min(1).max(50_000),
   draftId: z.uuid(),
   unresolvedReplyId: z.uuid().optional(),
@@ -136,9 +140,16 @@ const replySchema = emailSchema.extend({
   answersKey: z.string().max(64).optional(),
 });
 const newEmailSchema = replySchema
-  .pick({ mailboxId: true, text: true, draftId: true, unresolvedReplyId: true })
+  .pick({
+    mailboxId: true,
+    cc: true,
+    bcc: true,
+    text: true,
+    draftId: true,
+    unresolvedReplyId: true,
+  })
   .extend({
-    to: z.string().trim().min(1).max(320),
+    to: recipients,
     subject: z.string().trim().min(1).max(2_000),
   });
 const conflictDetails = z.object({
@@ -239,7 +250,7 @@ function isOlderCore(error: unknown) {
   );
 }
 
-/** Sends one reply. A conflict names the new recipients, the unconfirmed earlier reply or the answers of others. */
+/** Sends one reply. A refusal names the addresses it is about; a conflict the new recipients, the unconfirmed earlier reply or the answers of others. */
 export const sendMailboxReplyAction = withSession<
   SendMailboxReplyRequest,
   ActionResultDto<
@@ -273,7 +284,7 @@ export const sendMailboxReplyAction = withSession<
 type SendMailboxEmailRequest = AuthenticatedRequest &
   z.infer<typeof newEmailSchema>;
 
-/** Sends one new email to one address. A conflict names the unconfirmed earlier one. */
+/** Sends one new email. A refusal names the bad addresses, a conflict the unconfirmed earlier email. */
 export const sendMailboxEmailAction = withSession<
   SendMailboxEmailRequest,
   ActionResultDto<{ sent: true }, ActionError & z.infer<typeof conflictDetails>>
@@ -283,9 +294,9 @@ export const sendMailboxEmailAction = withSession<
     return toActionResult(
       err({ code: CommonErrorCode.BAD_INPUT, status: 422 }),
     );
-  const { mailboxId, to, ...email } = parsed.data;
+  const { mailboxId, ...email } = parsed.data;
   try {
-    await mailboxService.sendNew(mailboxId, { ...email, to: [to] });
+    await mailboxService.sendNew(mailboxId, email);
   } catch (error) {
     return sendFailure(error);
   }

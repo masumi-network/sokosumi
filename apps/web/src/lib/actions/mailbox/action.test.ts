@@ -301,7 +301,8 @@ describe("Mailbox reply actions", () => {
 describe("sendMailboxEmailAction", () => {
   const email = {
     mailboxId,
-    to: " ann@example.com ",
+    to: [" ann@example.com "],
+    bcc: ["bea@example.com"],
     subject: "Hello",
     text: "Hi",
     draftId: "0193a5b0-0000-7000-8000-0000000000d1",
@@ -313,6 +314,7 @@ describe("sendMailboxEmailAction", () => {
     });
     expect(service.sendNew).toHaveBeenCalledWith(mailboxId, {
       to: ["ann@example.com"],
+      bcc: ["bea@example.com"],
       subject: "Hello",
       text: "Hi",
       draftId: email.draftId,

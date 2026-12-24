@@ -5,6 +5,7 @@ import prisma from "@/lib/db/prisma";
 import type { MailboxDeliveryProblem } from "@/lib/mailbox/config";
 import {
   mailboxComposePauses,
+  mailboxEmailDelivery,
   recordMailboxDeliveryProblem,
 } from "./mailbox-delivery.service";
 import { recordMailboxSentEmail } from "./mailbox-inbound.service";
@@ -14,6 +15,7 @@ const enabled =
   process.env.DATABASE_URL?.startsWith("postgres");
 
 const DAY = 24 * 3_600_000;
+const NOTHING = { deliveredAt: null, problem: null, problemAt: null };
 const daysAgo = (days: number) => new Date(Date.now() - days * DAY);
 
 /** A live Mailbox whose name the strict address parser would refuse. */
@@ -76,20 +78,30 @@ async function deliveryFixture() {
     problem: MailboxDeliveryProblem | "delivered",
     createdAt = new Date(),
     from = `Sales, Berlin <${mailbox.address}>`,
-    to = `${emailId}@customer.test`,
-  ) => recordMailboxDeliveryProblem({ emailId, from, to, problem, createdAt });
-  const problemOf = (emailId: string) =>
-    prisma.mailboxEmail.findFirst({
-      where: { mailboxId: mailbox.id, resendEmailId: emailId },
-      select: {
-        deliveredAt: true,
-        deliveryProblem: true,
-        deliveryProblemAt: true,
-      },
+    to: string | string[] = `${emailId}@customer.test`,
+  ) =>
+    recordMailboxDeliveryProblem({
+      emailId,
+      from,
+      to: [to].flat(),
+      problem,
+      createdAt,
+    });
+  /** What is noted for the email's only recipient. */
+  const problemOf = async (emailId: string) => {
+    const rows = await rowsOf(emailId);
+    expect(rows.length).toBeLessThan(2);
+    return rows[0] ?? NOTHING;
+  };
+  const rowsOf = (emailId: string) =>
+    prisma.mailboxEmailRecipient.findMany({
+      where: { email: { mailboxId: mailbox.id, resendEmailId: emailId } },
+      select: { deliveredAt: true, problem: true, problemAt: true },
+      orderBy: { problem: "asc" },
     });
   const pause = async () =>
     (await mailboxComposePauses(prisma, [mailbox.id])).get(mailbox.id);
-  return { mailbox, send, report, problemOf, pause };
+  return { mailbox, send, report, problemOf, rowsOf, pause };
 }
 
 describe.skipIf(!enabled)("Mailbox delivery problems on PostgreSQL", () => {
@@ -103,12 +115,12 @@ describe.skipIf(!enabled)("Mailbox delivery problems on PostgreSQL", () => {
     expect(await report(emailId, "suppressed")).toBe("duplicate");
     expect(await problemOf(emailId)).toEqual({
       deliveredAt: null,
-      deliveryProblem: "bounced",
-      deliveryProblemAt: bouncedAt,
+      problem: "bounced",
+      problemAt: bouncedAt,
     });
     expect(await report(emailId, "complained")).toBe("recorded");
     expect(await problemOf(emailId)).toMatchObject({
-      deliveryProblem: "complained",
+      problem: "complained",
     });
   });
 
@@ -121,18 +133,18 @@ describe.skipIf(!enabled)("Mailbox delivery problems on PostgreSQL", () => {
     expect(await report(delivered, "delivered")).toBe("duplicate");
     expect(await problemOf(delivered)).toEqual({
       deliveredAt,
-      deliveryProblem: null,
-      deliveryProblemAt: null,
+      problem: null,
+      problemAt: null,
     });
     await report(bounced, "bounced");
     expect(await report(bounced, "delivered")).toBe("recorded");
     expect(await report(delivered, "complained")).toBe("recorded");
     expect(await problemOf(bounced)).toMatchObject({
-      deliveryProblem: "bounced",
+      problem: "bounced",
     });
     expect(await problemOf(delivered)).toMatchObject({
       deliveredAt,
-      deliveryProblem: "complained",
+      problem: "complained",
     });
     expect(await pause()).toMatchObject({ reason: "complained" });
     expect(await report("unsaved", "delivered")).toBe("early");
@@ -170,8 +182,8 @@ describe.skipIf(!enabled)("Mailbox delivery problems on PostgreSQL", () => {
       expect(await outcome).toBe("not_mailbox");
       expect(await problemOf(emailId)).toEqual({
         deliveredAt: null,
-        deliveryProblem: null,
-        deliveryProblemAt: null,
+        problem: null,
+        problemAt: null,
       });
     },
   );
@@ -192,7 +204,7 @@ describe.skipIf(!enabled)("Mailbox delivery problems on PostgreSQL", () => {
       data: { state: "CLOSING" },
     });
     expect(await report(emailId, "complained", old)).toBe("not_mailbox");
-    expect(await problemOf(emailId)).toMatchObject({ deliveryProblem: null });
+    expect(await problemOf(emailId)).toMatchObject({ problem: null });
     expect(await pause()).toBeUndefined();
     expect(await other.pause()).toBeUndefined();
   });
@@ -256,24 +268,162 @@ describe.skipIf(!enabled)("Mailbox delivery problems on PostgreSQL", () => {
     // Ann's latest is the oldest of the three.
     const until = (await pause())?.until.getTime() ?? 0;
     expect(Math.round((until - Date.now()) / DAY)).toBe(3);
-    const rows = await prisma.mailboxEmail.findMany({
-      where: { mailboxId: mailbox.id },
-      select: { deliveryProblemRecipient: true },
+    const rows = await prisma.mailboxEmailRecipient.findMany({
+      where: { email: { mailboxId: mailbox.id } },
     });
-    expect(new Set(rows.map((row) => row.deliveryProblemRecipient)).size).toBe(
-      3,
-    );
+    expect(new Set(rows.map((row) => row.recipient)).size).toBe(3);
     expect(JSON.stringify(rows)).not.toMatch(/customer/i);
   });
 
-  it("stores no problem the app does not know", async () => {
-    const { send } = await deliveryFixture();
+  it("keeps each recipient of one email apart", async () => {
+    const { mailbox, send, report, rowsOf, pause } = await deliveryFixture();
     const emailId = await send();
-    await expect(
-      prisma.mailboxEmail.updateMany({
-        where: { resendEmailId: emailId },
-        data: { deliveryProblem: "opened", deliveryProblemAt: new Date() },
-      }),
-    ).rejects.toThrow("mailbox_email_delivery_problem_check");
+    const [ann, bob, cy] = ["ann", "bob", "cy"].map((n) => `${n}@x.test`);
+    const at = daysAgo(1);
+    const note = (problem: "delivered" | "bounced", to: string | string[]) =>
+      report(emailId, problem, at, mailbox.address, to);
+    expect(await note("delivered", ann)).toBe("recorded");
+    expect(await note("delivered", bob)).toBe("recorded");
+    expect(await note("bounced", cy)).toBe("recorded");
+    expect(await note("bounced", [cy, `Cy <${cy}>`])).toBe("duplicate");
+    expect(await rowsOf(emailId)).toEqual([
+      { deliveredAt: null, problem: "bounced", problemAt: at },
+      { deliveredAt: at, problem: null, problemAt: null },
+      { deliveredAt: at, problem: null, problemAt: null },
+    ]);
+    expect(await pause()).toBeUndefined();
+    // One email to three dead addresses counts all three.
+    expect(await note("bounced", ann)).toBe("recorded");
+    expect(await note("bounced", bob)).toBe("recorded");
+    expect(await pause()).toMatchObject({ reason: "bounced" });
   });
+
+  it.each(["bounced", "complained", "delivered"] as const)(
+    "notes %s for nobody when the event names several addresses",
+    async (problem) => {
+      const { mailbox, send, report, rowsOf, pause } = await deliveryFixture();
+      const emailId = await send();
+      const to = ["ann", "bob", "cy"].map((name) => `${name}@x.test`);
+      expect(
+        await report(emailId, problem, daysAgo(1), mailbox.address, to),
+      ).toBe("ambiguous");
+      expect(await rowsOf(emailId)).toEqual([]);
+      expect(await pause()).toBeUndefined();
+    },
+  );
+
+  it("counts failures noted before recipients were kept apart, each address once", async () => {
+    const { mailbox, send, report, pause } = await deliveryFixture();
+    const noteOld = async (to: string) => {
+      const emailId = await send();
+      await report(emailId, "bounced", daysAgo(1), mailbox.address, to);
+      const row = await prisma.mailboxEmailRecipient.findFirstOrThrow({
+        where: { email: { mailboxId: mailbox.id, resendEmailId: emailId } },
+      });
+      await prisma.mailboxEmailRecipient.delete({ where: { id: row.id } });
+      await prisma.mailboxEmail.update({
+        where: { id: row.emailId },
+        data: {
+          deliveryProblem: "bounced",
+          deliveryProblemAt: row.problemAt,
+          deliveryProblemRecipient: row.recipient,
+        },
+      });
+    };
+    await noteOld("ann@x.test");
+    await noteOld("bob@x.test");
+    const bounce = async (to: string) =>
+      report(await send(), "bounced", new Date(), mailbox.address, to);
+    await bounce("ann@x.test");
+    expect(await pause()).toBeUndefined();
+    await bounce("cy@x.test");
+    expect(await pause()).toMatchObject({ reason: "bounced" });
+  });
+
+  it("stores no problem the app does not know", async () => {
+    const { mailbox, send, report } = await deliveryFixture();
+    const emailId = await send();
+    await report(emailId, "bounced");
+    await expect(
+      prisma.mailboxEmailRecipient.updateMany({
+        where: { email: { mailboxId: mailbox.id } },
+        data: { problem: "opened" },
+      }),
+    ).rejects.toThrow("mailbox_email_recipient_problem_check");
+  });
+});
+
+describe("how an email went", () => {
+  const MAILBOX = "00000000-0000-4000-8000-000000000001";
+  const row = {
+    deliveryProblem: null,
+    deliveredAt: null,
+    recipients: [],
+  };
+
+  it("says nothing without news", () => {
+    const email = { to: ["ann@x.test"], cc: [], bcc: [] };
+    for (const known of [undefined, row])
+      expect(mailboxEmailDelivery(MAILBOX, email, known)).toEqual({
+        deliveryProblem: null,
+        failedRecipients: [],
+        delivered: false,
+      });
+  });
+
+  it("reads an email from before recipients were kept apart", () => {
+    const email = { to: ["ann@x.test"], cc: [], bcc: [] };
+    const deliveredAt = new Date();
+    expect(
+      mailboxEmailDelivery(MAILBOX, email, { ...row, deliveredAt }),
+    ).toMatchObject({ delivered: true });
+    expect(
+      mailboxEmailDelivery(MAILBOX, email, {
+        ...row,
+        deliveredAt,
+        deliveryProblem: "complained",
+      }),
+    ).toMatchObject({ delivered: false, deliveryProblem: "complained" });
+  });
+
+  it.skipIf(!enabled)(
+    "names who it did not reach, and is delivered only once everyone has it",
+    async () => {
+      const { mailbox, send, report } = await deliveryFixture();
+      const emailId = await send();
+      const email = {
+        to: ["Ann <ann@x.test>"],
+        cc: ["bob@x.test"],
+        bcc: ["cy@x.test"],
+      };
+      const read = async (listed = email) =>
+        mailboxEmailDelivery(
+          mailbox.id,
+          listed,
+          await prisma.mailboxEmail.findFirstOrThrow({
+            where: { mailboxId: mailbox.id, resendEmailId: emailId },
+            include: { recipients: true },
+          }),
+        );
+      const note = (problem: "delivered" | "bounced", to: string) =>
+        report(emailId, problem, new Date(), mailbox.address, to);
+      await note("delivered", "ann@x.test");
+      await note("delivered", "bob@x.test");
+      expect(await read()).toMatchObject({ delivered: false });
+      await note("delivered", "Cy@x.test");
+      expect(await read()).toMatchObject({ delivered: true });
+      await note("bounced", "cy@x.test");
+      expect(await read()).toEqual({
+        deliveryProblem: "bounced",
+        failedRecipients: [{ address: "cy@x.test", problem: "bounced" }],
+        delivered: false,
+      });
+      // Resend may not list a Bcc: the failure still shows, without a name.
+      expect(await read({ ...email, bcc: [] })).toEqual({
+        deliveryProblem: "bounced",
+        failedRecipients: [],
+        delivered: false,
+      });
+    },
+  );
 });

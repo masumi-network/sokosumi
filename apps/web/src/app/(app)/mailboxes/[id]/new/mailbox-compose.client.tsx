@@ -33,6 +33,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { useEventListener } from "@/hooks/effects/use-event-listener";
 import { sendMailboxEmailAction } from "@/lib/actions/mailbox/action";
 import { cn } from "@/lib/utils";
+import {
+  AddressField,
+  type AddressList,
+  addressesOf,
+  CopyFields,
+  copiesOf,
+  MAX_RECIPIENTS,
+  NO_ADDRESSES,
+} from "../address-fields.client";
 
 type Notice =
   | "recipientInvalid"
@@ -61,7 +70,7 @@ function noticeFor(error: { kind?: string; status?: number }): Notice {
 }
 
 /**
- * A new plain-text email to one address. Inline on its own page, so session
+ * A new plain-text email. Inline on its own page, so session
  * replay keeps skipping it (the layout's `data-sentry-block`).
  */
 export function MailboxCompose({
@@ -74,18 +83,31 @@ export function MailboxCompose({
   const t = useTranslations("App.Mailboxes.Compose");
   const router = useRouter();
   const id = useId();
-  const [email, setEmail] = useState({ to: "", subject: "", text: "" });
+  const [email, setEmail] = useState({ subject: "", text: "" });
+  const [lists, setLists] = useState<Record<"to" | "cc" | "bcc", AddressList>>({
+    to: NO_ADDRESSES,
+    cc: NO_ADDRESSES,
+    bcc: NO_ADDRESSES,
+  });
   /** One id per email: Core sends a repeated one once. */
   const [draftId, setDraftId] = useState(() => crypto.randomUUID());
   /** `sendAgain`: it may be out, so only the same email goes again. */
   const [next, setNext] = useState<"send" | "sendAgain" | "sendAnyway">("send");
   const [unresolvedReplyId, setUnresolvedReplyId] = useState<string>();
   const [notice, setNotice] = useState<Notice | null>(null);
+  /** The addresses the notice is about, when Core named them. */
+  const [refused, setRefused] = useState<string[]>([]);
   const [isDiscarding, setIsDiscarding] = useState(false);
   const [isPending, startTransition] = useTransition();
 
-  const hasContent = Object.values(email).some((value) => value.trim());
-  const isComplete = Object.values(email).every((value) => value.trim());
+  const to = addressesOf(lists.to);
+  const count = Object.values(lists).flatMap(addressesOf).length;
+  const hasContent =
+    count > 0 || Object.values(email).some((value) => value.trim());
+  const isComplete =
+    to.length > 0 &&
+    count <= MAX_RECIPIENTS &&
+    Object.values(email).every((value) => value.trim());
   const isLocked = isPending || next === "sendAgain";
 
   useEventListener(hasContent ? "window" : null, "beforeunload", (event) => {
@@ -103,6 +125,8 @@ export function MailboxCompose({
       setNotice(null);
       const result = await sendMailboxEmailAction({
         mailboxId,
+        to,
+        ...copiesOf(lists.cc, lists.bcc),
         ...email,
         draftId,
         unresolvedReplyId,
@@ -123,6 +147,7 @@ export function MailboxCompose({
         setNext("sendAnyway");
         setUnresolvedReplyId(result?.error.unresolvedReplyId);
       }
+      setRefused(result?.error.recipients ?? []);
       setNotice(reason);
       // The page then says why and until when; the text stays.
       if (reason === "paused") router.refresh();
@@ -138,7 +163,6 @@ export function MailboxCompose({
   }
 
   const leave = () => router.push(`/mailboxes/${mailboxId}`);
-  const alertId = `${id}-alert`;
   const field = (name: keyof typeof email) => ({
     id: `${id}-${name}`,
     required: true,
@@ -159,20 +183,22 @@ export function MailboxCompose({
           <span className="text-muted-foreground">{t("from")}</span>{" "}
           <bdi>{from}</bdi>
         </p>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor={`${id}-to`}>{t("to")}</Label>
-          <Input
-            {...field("to")}
-            type="email"
-            autoFocus
-            autoComplete="off"
-            maxLength={320}
-            aria-invalid={notice === "recipientInvalid" || undefined}
-            aria-describedby={
-              notice === "recipientInvalid" ? alertId : undefined
-            }
-          />
-        </div>
+        <AddressField
+          id={`${id}-to`}
+          label={t("to")}
+          list={lists.to}
+          onChange={(list) => setLists({ ...lists, to: list })}
+          isLocked={isLocked}
+          isRequired
+          autoFocus
+        />
+        <CopyFields
+          cc={lists.cc}
+          bcc={lists.bcc}
+          onChange={(changed) => setLists({ ...lists, ...changed })}
+          count={count}
+          isLocked={isLocked}
+        />
         <div className="flex flex-col gap-2">
           <Label htmlFor={`${id}-subject`}>{t("subject")}</Label>
           <Input
@@ -192,8 +218,13 @@ export function MailboxCompose({
           />
         </div>
         {notice ? (
-          <p id={alertId} role="alert" className="text-destructive text-sm">
-            {t(notice)}
+          <p role="alert" className="text-destructive text-sm">
+            {notice === "recipientInvalid"
+              ? t(notice, {
+                  count: refused.length,
+                  addresses: refused.join(", "),
+                })
+              : t(notice)}
           </p>
         ) : null}
         <div className="flex gap-2">

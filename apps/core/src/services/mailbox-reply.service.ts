@@ -6,6 +6,7 @@ import { HTTPException } from "hono/http-exception";
 import {
   getInboxThreadMessage,
   getMailboxReceivedEmail,
+  isAddressRefusal,
   isMailboxResendFailure,
   type MailboxReplyOutcome,
   MailboxResendError,
@@ -13,6 +14,7 @@ import {
   readMailboxRawEmail,
   reserveMailboxReply,
 } from "@/clients/mailbox-resend.client";
+import { getEnv } from "@/config/env";
 import {
   conflict,
   notFound,
@@ -34,7 +36,12 @@ import {
   writeCachedValue,
 } from "@/lib/mailbox/cache";
 import { MAILBOX_STATE } from "@/lib/mailbox/config";
-import { mailboxReplyCap } from "@/lib/mailbox/limits";
+import { mailboxComposeCap, mailboxReplyCap } from "@/lib/mailbox/limits";
+import {
+  recipientInvalid,
+  requireDomainsTakeMail,
+  requireRecipients,
+} from "@/lib/mailbox/recipients";
 import {
   abandonedReply,
   answersByOthers,
@@ -49,11 +56,16 @@ import {
   replyDraftRowId,
   withReplyLock,
 } from "@/lib/mailbox/reply-draft";
-import { type ReplyTarget, replyTarget } from "@/lib/mailbox/reply-target";
+import {
+  NO_REPLY,
+  type ReplyTarget,
+  replyTarget,
+} from "@/lib/mailbox/reply-target";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { type AuthenticationContext, isPersonSession } from "@/middleware/auth";
 import { isActiveUser } from "@/middleware/auth-active-user";
 import type { WorkspaceContext } from "@/middleware/workspace";
+import { requireComposeNotPaused } from "@/services/mailbox-delivery.service";
 import { coldReadOrNull } from "@/services/mailbox-read.service";
 
 function busy(message: string, retryAfterSeconds = 1) {
@@ -63,8 +75,6 @@ function busy(message: string, retryAfterSeconds = 1) {
 /** A cold reply needs four calls and a second allows three, so it waits for the next one. */
 export const REPLY: Patience = { waitSeconds: 2 };
 const REPLIES_BUSY = "Mailbox replies are busy; try again shortly";
-
-const NO_REPLY: ReplyTarget = { recipient: null, from: null };
 
 /** The webhook found that no person wrote this email. */
 async function isGuarded(
@@ -118,6 +128,7 @@ export async function readMailboxReplyTarget(
               headers: email.headers,
             },
             ownAddress: mailbox.address,
+            cusoAddress: getEnv().CUSO_EMAIL_FROM,
           }),
       );
       await writeCachedValue(key, target).catch(() => {});
@@ -156,6 +167,9 @@ export interface MailboxReplyInput extends MailboxSendInput {
   emailId: string;
   /** Everyone the person saw the reply would reach. */
   expectedRecipients: string[];
+  /** Everyone else it goes to: from "Reply all", or added by the person. */
+  cc?: string[];
+  bcc?: string[];
   /** The emails and unlisted replies the person was shown; unset by an older page. */
   shownIds?: string[];
   /** The answers the person was warned about and sends past. */
@@ -199,8 +213,10 @@ async function requireReplyAccess(
     throw notFound("Not Found");
 }
 
-/** The one recipient, if it is exactly who the person saw (spec T11). */
-async function requireSeenRecipient(input: MailboxReplyInput): Promise<string> {
+/** Who the reply answers, if it is exactly who the person saw (spec T11). */
+async function requireSeenRecipient(
+  input: MailboxReplyInput,
+): Promise<ReplyTarget & { recipient: string }> {
   const target = await readMailboxReplyTarget(
     input.mailbox,
     input.threadId,
@@ -219,7 +235,7 @@ async function requireSeenRecipient(input: MailboxReplyInput): Promise<string> {
       kind: CORE_API_ERROR_KINDS.MAILBOX_RECIPIENTS_CHANGED,
       extensions: { recipients: [recipient] },
     });
-  return recipient;
+  return { ...target, recipient };
 }
 
 /** Stops a second answer to the thread, unless the person was shown the first (spec, Replies). */
@@ -247,41 +263,86 @@ async function requireNoUnseenAnswer(
     });
 }
 
+/** Those who are not on the email the reply answers: they count and pause like a new email's. */
+function addedTo(target: ReplyTarget, addresses: string[]): string[] {
+  const known = new Set(
+    [target.recipient, target.from, ...target.replyAll, ...target.leftOff].map(
+      (address) => address?.toLowerCase(),
+    ),
+  );
+  return addresses.filter((address) => !known.has(address.toLowerCase()));
+}
+
 /** Sends one reply, and only to who the person saw. */
 export async function sendMailboxReply(
   input: MailboxReplyInput,
 ): Promise<{ emailId: string }> {
   const { threadId, emailId, text, mailbox } = input;
-  const recipient = await requireSeenRecipient(input);
+  const target = await requireSeenRecipient(input);
+  const { recipient } = target;
+  const { cc, bcc } = requireRecipients({
+    to: [recipient],
+    cc: input.cc,
+    bcc: input.bcc,
+  });
+  const copies = [...cc, ...bcc];
+  const added = addedTo(target, copies);
+  const requireAddedAllowed = async (
+    db: Parameters<typeof requireComposeNotPaused>[0],
+  ) => {
+    if (added.length > 0) await requireComposeNotPaused(db, mailbox.id, added);
+  };
   return sendOnce(input, {
     operation: "mailbox_reply",
     noun: "reply",
     threadId,
-    content: [threadId, emailId, recipient, text],
+    content: [
+      threadId,
+      emailId,
+      recipient,
+      text,
+      // Only when there are any: a draft from before them still repeats.
+      ...(copies.length > 0 ? [JSON.stringify([cc, bcc])] : []),
+    ],
     repeatMs: REPEAT_MS,
     cap: async (draft) => {
       const name = await mailboxReplyCap(draft);
-      return name && { name, retryAfterSeconds: 3_600 };
+      if (name) return { name, retryAfterSeconds: 3_600 };
+      return added.length > 0
+        ? mailboxComposeCap({ ...draft, recipients: added.length })
+        : null;
     },
     prepare: async (idempotencyKey) => {
+      await requireAddedAllowed(prisma);
+      await requireDomainsTakeMail(added);
       const send = await reserveMailboxReply(REPLY);
       return {
-        send: (budgetMs) =>
-          send(
+        send: async (budgetMs) => {
+          const outcome = await send(
             {
               inboxId: mailbox.resendInboxId,
               threadId,
               emailId,
+              ...(cc.length > 0 && { cc }),
+              ...(bcc.length > 0 && { bcc }),
               text,
               idempotencyKey,
             },
             budgetMs,
-          ),
+          );
+          // Core checked everything else, so it is one of the addresses.
+          return copies.length > 0 &&
+            "refused" in outcome &&
+            isAddressRefusal(outcome.refused)
+            ? { refused: recipientInvalid() }
+            : outcome;
+        },
       };
     },
     recheck: async (tx) => {
       if (await isGuarded(tx, mailbox.id, emailId)) throw takesNoReply();
       await requireNoUnseenAnswer(tx, input);
+      await requireAddedAllowed(tx);
     },
   });
 }
@@ -308,7 +369,9 @@ export interface MailboxSend {
     resendDraftId?: string,
   ) => Promise<{
     resendDraftId?: string;
-    send: (budgetMs: number) => Promise<MailboxReplyOutcome>;
+    send: (
+      budgetMs: number,
+    ) => Promise<MailboxReplyOutcome | { refused: Error }>;
     /** Nothing went out and nothing will: cleans up. */
     discard?: () => Promise<void>;
   }>;

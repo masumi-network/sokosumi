@@ -21,6 +21,7 @@ function target(
       headers: provider.headers ?? {},
     },
     ownAddress: "sales@cmo.test",
+    cusoAddress: "cuso@cmo.test",
   });
 }
 
@@ -29,6 +30,8 @@ describe("replyTarget", () => {
     expect(target([FROM])).toEqual({
       recipient: "ann@customer.test",
       from: "ann@customer.test",
+      replyAll: [],
+      leftOff: [],
     });
   });
 
@@ -45,6 +48,8 @@ describe("replyTarget", () => {
     ).toEqual({
       recipient: "Collector@other.test",
       from: "ann@customer.test",
+      replyAll: [],
+      leftOff: [],
     });
   });
 
@@ -87,6 +92,8 @@ describe("replyTarget", () => {
     expect(target([FROM, `X-Pad: ${"x".repeat(1_000_001)}`])).toEqual({
       recipient: null,
       from: null,
+      replyAll: [],
+      leftOff: [],
     });
   });
 
@@ -150,5 +157,106 @@ describe("replyTarget", () => {
     ["a From Resend reads differently", [FROM], { from: "bob@customer.test" }],
   ])("has no recipient for %s", (_case, headers, provider) => {
     expect(target(headers, provider).recipient).toBeNull();
+  });
+
+  it("answers all: To and Cc once each, without the Mailbox and the recipient", () => {
+    expect(
+      target([
+        FROM,
+        "To: Sales <Sales@CMO.test>, bob@customer.test,",
+        "\tANN@customer.test",
+        'Cc: "Smith, Eve" <Eve@Partner.TEST>, Bob@customer.test',
+      ]),
+    ).toMatchObject({
+      recipient: "ann@customer.test",
+      replyAll: ["bob@customer.test", "Eve@partner.test"],
+      leftOff: [],
+    });
+  });
+
+  it("names who it leaves off: Cuso, and an address it cannot read", () => {
+    expect(
+      target([
+        FROM,
+        "To: sales@cmo.test, undisclosed-recipients:;",
+        "Cc: Cuso <Cu.so+x@cmo.test>, Team: a@b.test, c@d.test;, bob@cmo.test",
+      ]),
+    ).toMatchObject({
+      replyAll: ["bob@cmo.test"],
+      leftOff: [
+        "undisclosed-recipients:;",
+        "Cu.so+x@cmo.test",
+        "Team: a@b.test, c@d.test;",
+      ],
+    });
+  });
+
+  it("answers at most ten people and names the rest", () => {
+    const cc = Array.from({ length: 11 }, (_, i) => `p${i}@x.test`);
+    const { replyAll, leftOff } = target([FROM, `Cc: ${cc.join(", ")}`]);
+    expect(replyAll).toEqual(cc.slice(0, 9));
+    expect(leftOff).toEqual(cc.slice(9));
+  });
+
+  it("answers nobody when the email takes no reply", () => {
+    expect(target([FROM, "Precedence: bulk", "Cc: bob@x.test"])).toMatchObject({
+      recipient: null,
+      replyAll: [],
+      leftOff: [],
+    });
+  });
+
+  it("answers only who To and Cc name, not who else the email was delivered to", () => {
+    expect(
+      target([
+        FROM,
+        "To: list@customer.test",
+        "Bcc: hidden@x.test",
+        "Delivered-To: sales@cmo.test",
+        "X-Original-To: envelope@x.test",
+      ]),
+    ).toMatchObject({ replyAll: ["list@customer.test"], leftOff: [] });
+  });
+
+  it.each<[string, string[], string[], string[]]>([
+    [
+      "repeated headers",
+      ["Cc: a@x.test", "cc: b@x.test"],
+      ["a@x.test", "b@x.test"],
+      [],
+    ],
+    [
+      "an escaped quote in a name",
+      ['Cc: "A \\", b@x.test" <a@x.test>, c@x.test'],
+      ["a@x.test", "c@x.test"],
+      [],
+    ],
+    [
+      "an encoded name",
+      ["Cc: =?utf-8?q?M=C3=BCller=2C_Ann?= <a@x.test>"],
+      ["a@x.test"],
+      [],
+    ],
+    ["empty entries", ["To:", "Cc: , a@x.test, "], ["a@x.test"], []],
+    [
+      "a comment, which it does not read",
+      ["Cc: a@x.test (A, b@x.test), c@x.test"],
+      ["c@x.test"],
+      ["a@x.test (A, b@x.test)"],
+    ],
+    [
+      "a quote that never closes",
+      ['Cc: a@x.test, "B <b@x.test>, c@x.test'],
+      ["a@x.test"],
+      ['"B <b@x.test>, c@x.test'],
+    ],
+    [
+      "a route",
+      ["Cc: <@r.test,@s.test:a@x.test>, b@x.test"],
+      ["b@x.test"],
+      ["<@r.test,@s.test:a@x.test>"],
+    ],
+  ])("splits To and Cc with %s", (_case, headers, replyAll, leftOff) => {
+    expect(target([FROM, ...headers])).toMatchObject({ replyAll, leftOff });
   });
 });

@@ -17,10 +17,12 @@ import { readMailboxThread } from "./mailbox-read.service";
 import { sendMailboxReply } from "./mailbox-reply.service";
 
 const ANN = vi.hoisted(() => "ann@customer.test");
+const BOB = vi.hoisted(() => "bob@customer.test");
 const mocks = vi.hoisted(() => ({
   replyFromMailbox: vi.fn(),
   list: vi.fn(),
   slot: vi.fn(),
+  composeCap: vi.fn(),
   sendDraft: vi.fn(),
 }));
 
@@ -32,6 +34,7 @@ vi.mock("@/config/env", async (importOriginal) => {
       ...actual.getEnv(),
       MAILBOX_DOMAIN: "cmo.test",
       MAILBOX_COMPOSE_ENABLED: true,
+      CUSO_EMAIL_FROM: "cuso@cmo.test",
     }),
   };
 });
@@ -48,7 +51,7 @@ vi.mock("resend", async () =>
 vi.mock("@/lib/mailbox/limits", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/mailbox/limits")>()),
   mailboxReplyCap: async () => null,
-  mailboxComposeCap: async () => null,
+  mailboxComposeCap: mocks.composeCap,
 }));
 vi.mock("@/lib/mailbox/recipient-domain", () => ({
   domainTakesMail: async () => true,
@@ -63,7 +66,10 @@ vi.mock("@/lib/mailbox/cache", async (importOriginal) => ({
   deleteMailboxCaches: async () => {},
   readCachedValue: async (key: string) =>
     key.startsWith("mailbox-reply-target:")
-      ? { at: 0, value: { recipient: ANN, from: ANN } }
+      ? {
+          at: 0,
+          value: { recipient: ANN, from: ANN, replyAll: [BOB], leftOff: [] },
+        }
       : null,
 }));
 vi.mock("@/lib/mailbox/reply-draft", async (importOriginal) => ({
@@ -155,7 +161,7 @@ async function replyFixture() {
   const compose = () =>
     sendNewMailboxEmail({
       ...from,
-      to: ANN,
+      to: [ANN],
       subject: "Hello",
       text: "Hi",
       draftId: randomUUID(),
@@ -165,6 +171,7 @@ async function replyFixture() {
     seen: string = ANN,
     shownIds?: string[],
     answersKey?: string,
+    copies: { cc?: string[]; bcc?: string[] } = {},
   ) =>
     sendMailboxReply({
       ...from,
@@ -175,6 +182,7 @@ async function replyFixture() {
       draftId,
       shownIds,
       answersKey,
+      ...copies,
     });
   return { user, organization, mailbox, send, compose };
 }
@@ -219,6 +227,7 @@ const ENDS: [string, End][] = [
 describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
   beforeEach(() => {
     mocks.slot.mockReset().mockResolvedValue(true);
+    mocks.composeCap.mockReset().mockResolvedValue(null);
     mocks.replyFromMailbox.mockReset().mockResolvedValue({ id: "sent-1" });
     mocks.sendDraft.mockReset().mockResolvedValue({ id: "sent-1" });
   });
@@ -277,7 +286,7 @@ describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
     const noted = recordMailboxDeliveryProblem({
       emailId: "sent-1",
       from: mailbox.address,
-      to: ANN,
+      to: [ANN],
       problem: "complained",
       createdAt: new Date(Date.now() - 180_000),
     });
@@ -322,6 +331,85 @@ describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
     expect(
       await prisma.mailboxEmail.count({ where: { mailboxId: mailbox.id } }),
     ).toBe(0);
+  });
+
+  describe("with copies", () => {
+    const copy = (
+      { send }: Fixture,
+      copies: { cc?: string[]; bcc?: string[] },
+      draftId: string = randomUUID(),
+    ) => send(draftId, ANN, undefined, undefined, copies);
+
+    it("sends each address once, and counts only those the person added", async () => {
+      const fixture = await replyFixture();
+      await copy(fixture, {
+        cc: ["Bob@customer.test", ANN, "new@x.test"],
+        bcc: ["bob@customer.test", "boss@x.test"],
+      });
+      expect(mocks.replyFromMailbox.mock.calls[0]?.[0]).toMatchObject({
+        cc: ["Bob@customer.test", "new@x.test"],
+        bcc: ["boss@x.test"],
+      });
+      expect(mocks.replyFromMailbox.mock.calls[0]?.[0]).not.toHaveProperty(
+        "replyAll",
+      );
+      expect(mocks.composeCap.mock.lastCall?.[0]).toMatchObject({
+        recipients: 2,
+      });
+    });
+
+    it("refuses Cuso and what is no plain address, naming them", async () => {
+      const fixture = await replyFixture();
+      const cuso = "cuso+x@cmo.test";
+      const named = "Ann <eve@x.test>";
+      await expect(
+        copy(fixture, { cc: [cuso, BOB], bcc: [named] }),
+      ).rejects.toMatchObject({
+        status: 422,
+        cause: {
+          kind: "mailbox_recipient_invalid",
+          extensions: { recipients: [cuso, named] },
+        },
+      });
+      expect(mocks.replyFromMailbox).not.toHaveBeenCalled();
+    });
+
+    it("sends no second email when a draft comes back with other copies", async () => {
+      const fixture = await replyFixture();
+      const draftId = randomUUID();
+      await copy(fixture, { cc: [BOB] }, draftId);
+      expect(await copy(fixture, { cc: [BOB] }, draftId)).toEqual({
+        emailId: "sent-1",
+      });
+      await expect(
+        copy(fixture, { bcc: [BOB] }, draftId),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(mocks.replyFromMailbox).toHaveBeenCalledTimes(1);
+    });
+
+    it("reaches those already on the email while paused, but nobody new", async () => {
+      const fixture = await replyFixture();
+      await fixture.send();
+      await recordMailboxDeliveryProblem({
+        emailId: "sent-1",
+        from: fixture.mailbox.address,
+        to: [ANN],
+        problem: "complained",
+        createdAt: new Date(),
+      });
+      mocks.replyFromMailbox.mockResolvedValue({ id: "sent-2" });
+      await expect(
+        copy(fixture, { cc: [BOB], bcc: ["new@x.test"] }),
+      ).rejects.toMatchObject({
+        status: 409,
+        cause: {
+          kind: "mailbox_compose_paused",
+          extensions: { recipients: ["new@x.test"] },
+        },
+      });
+      expect(mocks.replyFromMailbox).toHaveBeenCalledTimes(1);
+      expect(await copy(fixture, { cc: [BOB] })).toEqual({ emailId: "sent-2" });
+    });
   });
 
   it("records who sent it, and a disconnect keeps that row", async () => {
@@ -442,7 +530,7 @@ describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
       await recordMailboxDeliveryProblem({
         emailId: "outside-1",
         from: mailbox.address,
-        to: ANN,
+        to: [ANN],
         problem: "complained",
         createdAt: new Date(),
       }),

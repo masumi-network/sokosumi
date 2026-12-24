@@ -30,6 +30,14 @@ import {
   sendMailboxReplyAction,
 } from "@/lib/actions/mailbox/action";
 import { cn } from "@/lib/utils";
+import {
+  type AddressList,
+  addressesOf,
+  CopyFields,
+  copiesOf,
+  MAX_RECIPIENTS,
+  NO_ADDRESSES,
+} from "../../address-fields.client";
 import { bubbleClass } from "./email-side";
 
 /** The email a reply answers. */
@@ -37,13 +45,13 @@ interface AnsweredEmail {
   mailboxId: string;
   threadId: string;
   emailId: string;
-  /** Its To and Cc as written: whom the reply leaves off. */
-  addressed: string[];
 }
 
 interface MailboxReplyProps {
   email: AnsweredEmail;
   mailboxAddress: string;
+  /** The reply may name people in Cc and Bcc. */
+  canCopy: boolean;
   /** The emails and unlisted replies the thread shows. */
   listedIds: string[];
 }
@@ -52,6 +60,8 @@ type Notice =
   | "recipientsChanged"
   | "draftChanged"
   | "unresolved"
+  | "recipientInvalid"
+  | "paused"
   | "answered"
   | "answeredOrOwn"
   | "busy"
@@ -69,6 +79,10 @@ function noticeFor(error: { kind?: string; status?: number }): Notice {
     return "draftChanged";
   if (error.kind === CORE_API_ERROR_KINDS.MAILBOX_REPLY_UNRESOLVED)
     return "unresolved";
+  if (error.kind === CORE_API_ERROR_KINDS.MAILBOX_RECIPIENT_INVALID)
+    return "recipientInvalid";
+  if (error.kind === CORE_API_ERROR_KINDS.MAILBOX_COMPOSE_PAUSED)
+    return "paused";
   if (error.kind === CORE_API_ERROR_KINDS.MAILBOX_THREAD_ANSWERED)
     return "answered";
   if (error.kind === CORE_API_ERROR_KINDS.MAILBOX_EMAIL_TAKES_NO_REPLY)
@@ -90,8 +104,13 @@ function bareAddress(value: string): string {
     .replace(/@[^@]*$/, (domain) => domain.toLowerCase());
 }
 
+const recipientCount = ({ target, cc, bcc }: Draft) =>
+  target.recipients.length + addressesOf(cc).length + addressesOf(bcc).length;
+
 interface Draft {
   target: MailboxReplyTarget;
+  cc: AddressList;
+  bcc: AddressList;
   text: string;
   /** One id per draft: Core sends a repeated one once. */
   id: string;
@@ -101,7 +120,7 @@ interface Draft {
    * of someone else. `null`: the email takes no reply any more.
    */
   next: "send" | "sendAgain" | "sendAnyway" | null;
-  /** It may be out, so only the same text goes again. */
+  /** It may be out, so only the same text goes again, to the same people. */
   isTextLocked?: boolean;
   unresolvedReplyId?: string;
   /**
@@ -114,19 +133,22 @@ interface Draft {
 }
 
 /**
- * Under one email: replies to it just sent, then a plain-text reply, inline so session replay keeps skipping it (the layout's
- * `data-sentry-block`). It shows every recipient before a send, and only
- * sends to those.
+ * Under one email: replies to it just sent, then a plain-text reply, inline so
+ * session replay keeps skipping it (the layout's `data-sentry-block`). It
+ * shows every recipient before a send, and only sends to those.
  */
 export function MailboxReply({
   email,
   mailboxAddress,
+  canCopy,
   listedIds,
 }: MailboxReplyProps) {
   const t = useTranslations("App.Mailboxes.Reply");
   const id = useId();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
+  /** The addresses the notice is about, when Core named them. */
+  const [refused, setRefused] = useState<string[]>([]);
   const [isOpening, startOpening] = useTransition();
   const [isSending, startSending] = useTransition();
   const [sent, setSent] = useState<{ emailId: string; text: string }[]>([]);
@@ -146,6 +168,8 @@ export function MailboxReply({
       if (result.value.recipients.length === 0) return setNotice("none");
       setDraft({
         target: result.value,
+        cc: NO_ADDRESSES,
+        bcc: NO_ADDRESSES,
         text: "",
         id: crypto.randomUUID(),
         next: "send",
@@ -169,7 +193,7 @@ export function MailboxReply({
     if (isDiscarding) return;
     // "Send anyway" goes past a warning, so it takes the button.
     if (event.repeat || draft?.next === "sendAnyway") return;
-    handleSend();
+    if (event.currentTarget.reportValidity()) handleSend();
   }
 
   function handleSubmit(event: FormEvent) {
@@ -179,6 +203,7 @@ export function MailboxReply({
 
   function handleSend() {
     if (!draft?.next || isSending || !draft.text.trim()) return;
+    if (recipientCount(draft) > MAX_RECIPIENTS) return;
     startSending(async () => {
       setNotice(null);
       const { mailboxId, threadId, emailId } = email;
@@ -187,6 +212,7 @@ export function MailboxReply({
         threadId,
         emailId,
         expectedRecipients: draft.target.recipients,
+        ...copiesOf(draft.cc, draft.bcc),
         text: draft.text,
         draftId: draft.id,
         unresolvedReplyId: draft.unresolvedReplyId,
@@ -222,6 +248,7 @@ export function MailboxReply({
           next: "sendAnyway",
           answersKey: result?.error.answersKey,
         });
+      setRefused(result?.error.recipients ?? []);
       setNotice(
         next === "answered" && draft.isTextLocked ? "answeredOrOwn" : next,
       );
@@ -230,7 +257,9 @@ export function MailboxReply({
 
   const alert = notice ? (
     <p role="alert" className="text-destructive text-sm">
-      {t(notice)}
+      {notice === "recipientInvalid" || notice === "paused"
+        ? t(notice, { count: refused.length, addresses: refused.join(", ") })
+        : t(notice)}
     </p>
   ) : null;
 
@@ -276,13 +305,17 @@ export function MailboxReply({
   function renderForm(current: Draft) {
     const { target, text, next } = current;
     const recipient = target.recipients.join(", ");
-    const reached = new Set(target.recipients.map(bareAddress));
-    const leftOff = email.addressed.filter((address) => {
-      const bare = bareAddress(address);
-      // The Mailbox's own address is ours, so its case never matters.
-      if (bare.toLowerCase() === mailboxAddress.toLowerCase()) return false;
-      return !reached.has(bare) && reached.add(bare);
-    });
+    const reached = new Set(
+      [
+        ...target.recipients,
+        ...addressesOf(current.cc),
+        ...addressesOf(current.bcc),
+      ].map(bareAddress),
+    );
+    const isLeftOff = (address: string) => !reached.has(address);
+    // A Core deployed before this page names neither.
+    const addable = (target.replyAll ?? []).filter(isLeftOff);
+    const leftOff = [...addable, ...(target.leftOff ?? []).filter(isLeftOff)];
     return (
       <form
         onSubmit={handleSubmit}
@@ -311,6 +344,32 @@ export function MailboxReply({
             ))}
           </p>
         ) : null}
+        {canCopy && addable.length > 0 && next && !current.isTextLocked ? (
+          <Button
+            type="button"
+            size="sm"
+            className="self-start"
+            onClick={() => {
+              setDraft({
+                ...current,
+                cc: { ...current.cc, added: [...current.cc.added, ...addable] },
+              });
+              // This button is gone once everyone is in Cc.
+              document.getElementById(id)?.focus();
+            }}
+          >
+            {t("openAll")}
+          </Button>
+        ) : null}
+        {canCopy ? (
+          <CopyFields
+            cc={current.cc}
+            bcc={current.bcc}
+            onChange={(lists) => setDraft({ ...current, ...lists })}
+            count={recipientCount(current)}
+            isLocked={current.isTextLocked || !next}
+          />
+        ) : null}
         <div className="flex flex-col gap-2">
           <Label htmlFor={id}>{t("label")}</Label>
           <Textarea
@@ -337,7 +396,9 @@ export function MailboxReply({
               aria-keyshortcuts={
                 next === "sendAnyway" ? undefined : "Meta+Enter Control+Enter"
               }
-              disabled={!text.trim()}
+              disabled={
+                !text.trim() || recipientCount(current) > MAX_RECIPIENTS
+              }
             >
               {t(next)}
             </Button>

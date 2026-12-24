@@ -878,6 +878,49 @@ describe("Mailbox pages", () => {
     );
   });
 
+  it("names whom an email to several people did not reach, and its Bcc", async () => {
+    const email = {
+      direction: "outbound",
+      from: "team@cmo.xyz",
+      replyTo: [],
+      to: ["ann@example.com"],
+      cc: ["bea@example.com"],
+      bcc: ["cleo@example.com"],
+      subject: "Hello",
+      text: "Hi",
+      receivedAt: "2026-12-21T10:00:00.000Z",
+      guard: null,
+      sentByName: "Bea",
+      truncated: false,
+      deliveryProblem: "complained",
+    };
+    service.thread.mockResolvedValue({
+      emails: [
+        {
+          ...email,
+          id: "e1",
+          failedRecipients: [
+            { address: "bea@example.com", problem: "bounced" },
+            { address: "cleo@example.com", problem: "complained" },
+          ],
+        },
+        { ...email, id: "e2", failedRecipients: [] },
+      ],
+      unlisted: [],
+      nextCursor: null,
+    });
+    render(await MailboxThreadPage(threadProps()));
+    expect(screen.getAllByText("bcc")).toHaveLength(2);
+    expect(screen.getByText(/^DeliveryProblem\.missed/)).toHaveTextContent(
+      "DeliveryProblem.missed bea@example.com",
+    );
+    expect(screen.getByText(/^DeliveryProblem\.reportedBy/)).toHaveTextContent(
+      "DeliveryProblem.reportedBy cleo@example.com",
+    );
+    expect(screen.getAllByText("DeliveryProblem.someone")).toHaveLength(1);
+    expect(screen.queryByText("DeliveryProblem.complained")).toBeNull();
+  });
+
   it("pages a thread by cursor, on to newer emails and back to the first", async () => {
     service.thread.mockResolvedValue({
       emails: [
