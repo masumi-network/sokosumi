@@ -9,6 +9,7 @@ import prisma from "@/lib/db/prisma";
 import { mailboxForwardFiles } from "@/lib/mailbox/attachments";
 import { mailboxComposeCap } from "@/lib/mailbox/limits";
 import {
+  recipientInvalid,
   requireDomainsTakeMail,
   requireRecipients,
 } from "@/lib/mailbox/recipients";
@@ -19,6 +20,7 @@ import {
   type MailboxSendInput,
   REPEAT_MS,
   REPLY,
+  requireReplyAccess,
   sendOnce,
 } from "./mailbox-reply.service";
 
@@ -27,6 +29,10 @@ function forwardRefused() {
     kind: CORE_API_ERROR_KINDS.MAILBOX_FORWARD_REFUSED,
   });
 }
+
+/** Lower-cased and without a plus tag. */
+const inboxAddress = (address: string) =>
+  address.toLowerCase().replace(/\+[^@]*/, "");
 
 /**
  * Forwards one received email to any addresses, under a new email's limits.
@@ -48,6 +54,11 @@ export async function sendMailboxForward(
   const { mailbox, threadId, emailId, text = "" } = input;
   const { to, cc, bcc } = requireRecipients(input);
   const all = [...to, ...cc, ...bcc];
+  // It would come back as new mail from the Mailbox itself.
+  const own = all.filter(
+    (address) => inboxAddress(address) === inboxAddress(mailbox.address),
+  );
+  if (own.length > 0) throw recipientInvalid(own);
   return sendOnce(input, {
     operation: "mailbox_forward",
     noun: "forward",
@@ -66,6 +77,8 @@ export async function sendMailboxForward(
       await requireComposeNotPaused(prisma, mailbox.id);
       await requireDomainsTakeMail(all);
       const email = await readInboxEmail(mailbox, threadId, emailId);
+      // The read can wait on Resend: whoever lost access meanwhile learns nothing.
+      await requireReplyAccess(input, prisma);
       if (email?.direction !== "inbound") throw notFound("Not Found");
       if (mailboxForwardFiles(email).some(({ allowed }) => !allowed))
         throw forwardRefused();

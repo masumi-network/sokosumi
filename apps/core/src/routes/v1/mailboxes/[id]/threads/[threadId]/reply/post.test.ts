@@ -1346,10 +1346,35 @@ describe("a forward from a Mailbox", () => {
     expect(mocks.forward).not.toHaveBeenCalled();
   });
 
-  it("refuses Cuso and an eleventh recipient", async () => {
-    const cuso = await forward({ bcc: ["cuso+x@cmo.test"] });
-    expect(cuso.status).toBe(422);
-    expect((await cuso.json()).kind).toBe("mailbox_recipient_invalid");
+  it("tells nothing about the email once access ended during the read", async () => {
+    mocks.getInboxThreadMessage.mockImplementation(async () => {
+      mocks.findSession.mockResolvedValue(null);
+      return {
+        id: "email-1",
+        direction: "inbound",
+        attachments: [{ id: "a", filename: "setup.exe" }],
+      };
+    });
+    expect((await forward()).status).toBe(404);
+    expect(mocks.forward).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { bcc: ["cuso+x@cmo.test"] },
+    { to: ["Sales@cmo.test"] },
+    { cc: ["sales+x@cmo.test"] },
+    { bcc: ["sales@cmo.test"] },
+  ])("refuses Cuso and the Mailbox itself: %j", async (lists) => {
+    const refused = await forward(lists);
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toMatchObject({
+      kind: "mailbox_recipient_invalid",
+      recipients: Object.values(lists)[0],
+    });
+    expect(mocks.forward).not.toHaveBeenCalled();
+  });
+
+  it("refuses an eleventh recipient", async () => {
     const many = Array.from({ length: 10 }, (_, i) => `p${i}@x.test`);
     expect((await forward({ cc: many })).status).toBe(422);
     expect(mocks.forward).not.toHaveBeenCalled();

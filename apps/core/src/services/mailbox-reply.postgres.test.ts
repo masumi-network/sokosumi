@@ -188,13 +188,14 @@ async function replyFixture() {
       answersKey,
       ...copies,
     });
-  const forward = () =>
+  const forward = (unresolvedReplyId?: string) =>
     sendMailboxForward({
       ...from,
       threadId: "thread-1",
       emailId: "email-1",
       to: [BOB, "new@x.test"],
       draftId: randomUUID(),
+      unresolvedReplyId,
     });
   return { user, organization, mailbox, send, compose, forward };
 }
@@ -718,6 +719,27 @@ describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
         });
       },
     );
+
+    it("keeps warning of a reply that a forward was sent past", async () => {
+      const { user, teammate, add, forward, send } = await askedFixture();
+      const reply = await add("draft:pending:hash", user.id);
+      const lost = await add("draft:pending:hash2", user.id, {
+        kind: "forward",
+        receivedAt: new Date(reply.receivedAt.getTime() - 1_000),
+      });
+      await forward(reply.id);
+      expect(
+        await prisma.mailboxEmail.findUnique({ where: { id: lost.id } }),
+      ).toMatchObject({ resendEmailId: "draft:abandoned:hash2" });
+      // A teammate's: one's own never warns.
+      await prisma.mailboxEmail.updateMany({
+        where: { sentByUserId: user.id },
+        data: { sentByUserId: teammate.id },
+      });
+      await expect(send(randomUUID(), ANN, ["email-1"])).rejects.toMatchObject(
+        answered(reply),
+      );
+    });
 
     it("goes on past answers that were shown, are older or are the person's own", async () => {
       const { user, teammate, add, send } = await askedFixture();

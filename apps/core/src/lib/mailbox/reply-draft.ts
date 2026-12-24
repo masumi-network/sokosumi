@@ -115,7 +115,7 @@ export async function recordSentReply(
     resendThreadId: string;
     resendEmailId: string;
     sentByUserId: string | null;
-    kind?: MailboxEmailKind;
+    kind: string | null;
   },
   email: { id: string; receivedAt: Date },
 ): Promise<void> {
@@ -203,7 +203,8 @@ export async function threadReplies(
  * Answers of others since the email being answered: sent in Resend or the app,
  * or a teammate's reply that may still be on its way. An email without a person
  * counts even when a draft is repeated: nothing tells whether it is that draft.
- * A forward answers no one; one of unknown kind counts, to be safe.
+ * A forward answers no one. One whose answer from Resend was lost still counts
+ * until its sender repeats it: its sent event cannot be told from a reply's.
  */
 export async function answersByOthers(
   db: Pick<Prisma.TransactionClient, "mailboxEmail">,

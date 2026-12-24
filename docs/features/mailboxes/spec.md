@@ -103,9 +103,9 @@ A reply stops once when someone else answered since the email it answers, in Res
 
 ### Forwards
 
-Every received email can be forwarded, also automatic mail that takes no reply, such as an invoice. Our own emails cannot. It goes to one or more `To` addresses with optional `Cc` and `Bcc`, 10 in all and never Cuso, with an optional plain-text note. Resend writes the subject, quotes the email and attaches its files. It offers no way to leave a file out, so the form lists every name, also of files the page does not offer for download, and there is no Send when a type is not allowed; Core checks this again. If Resend refuses the forward, nothing is sent and the form says so; the answer does not tell files and addresses apart.
+Every received email can be forwarded, also automatic mail that takes no reply, such as an invoice. Our own emails cannot. It goes to one or more `To` addresses with optional `Cc` and `Bcc`, 10 in all, never Cuso and never the Mailbox itself, with an optional plain-text note. Resend writes the subject, quotes the email and attaches its files. It offers no way to leave a file out, so the form lists every name, also of files the page does not offer for download, and there is no Send when a type is not allowed; Core checks this again. If Resend refuses the forward, nothing is sent and the form says so; the answer does not tell files and addresses apart.
 
-A forward needs `MAILBOX_COMPOSE_ENABLED`, counts toward the limits of new emails and stops while they are paused. It sends once like a reply, and in its thread an unconfirmed forward and an unconfirmed reply each ask before the person's next one. The row's `kind` keeps a forward from counting as an answer in the warning above and lets the texts say "forward". One made in Resend has no kind and still warns.
+A forward needs `MAILBOX_COMPOSE_ENABLED`, counts toward the limits of new emails and stops while they are paused. It sends once like a reply, and in its thread an unconfirmed forward and an unconfirmed reply each ask before the person's next one. A forward sent past an unconfirmed reply leaves that reply unconfirmed, so it still warns the others. The row's `kind` keeps a forward from counting as an answer in the warning above and lets the texts say "forward". One made in Resend has no kind and still warns.
 
 ### New emails
 
@@ -137,6 +137,7 @@ Every received email that no loop guard caught has its own Reply, on every page;
 - A reply Resend took whose transaction failed is not recorded if the Mailbox was closed or disconnected meanwhile.
 - A second email in a thread that is already unread changes no count, so an open page shows it on the next focus.
 - The warning about another answer knows an email sent in Resend only once its sent event arrived. Two people who send at the same moment can both be warned. A teammate's reply on its way warns before the page shows it, and again once it is out.
+- A forward that went out while Resend's answer was lost comes back in its sent event without a kind. Until its sender repeats it, it counts as an answer: a teammate may be warned once too often, never too rarely.
 - If Resend puts a forward into another thread, the thread it came from says for up to an hour that it is out but not shown there.
 - An unconfirmed reply does not settle from the thread list. An unconfirmed new email shows nowhere; its sender is warned at the next one. A crash during a send can leave an unsent draft in Resend.
 - A failed email is named in its thread, not in the Sent list. Gmail reports few spam complaints, so the pause misses some. A failure is lost if Core still does not know its email after two minutes. A failed address counts once for the pause, also when several emails to it fail; three bad addresses on one email pause. An unconfirmed email that did go out reads "Sent in Resend" until its sender repeats it.

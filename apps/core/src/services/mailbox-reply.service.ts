@@ -188,7 +188,7 @@ function takesNoReply() {
  * The request's own session may come from a cookie minutes after it was
  * revoked (ADR 0069), so its row must still be there.
  */
-async function requireReplyAccess(
+export async function requireReplyAccess(
   { auth, workspace, mailbox }: Omit<MailboxSendInput, "text">,
   db: Pick<Prisma.TransactionClient, "$queryRaw" | "session">,
 ): Promise<void> {
@@ -488,7 +488,10 @@ async function sendLocked(
   const chosen = others.findIndex(
     (reply) => reply.id === input.unresolvedReplyId,
   );
-  const sentPast = chosen < 0 ? [] : others.slice(chosen);
+  // A forward is no answer: a reply it goes past must still warn the others.
+  const sentPast = (chosen < 0 ? [] : others.slice(chosen)).filter(
+    (reply) => !email.kind || reply.kind === email.kind,
+  );
 
   const requireCap = async () => {
     const cap = await email.cap(draft);
@@ -514,7 +517,7 @@ async function sendLocked(
     resendThreadId: threadId,
     resendEmailId: pendingReply(hash, prepared.resendDraftId),
     sentByUserId: caller.userId,
-    kind: email.kind,
+    kind: email.kind ?? null,
   };
   if (!bound)
     try {
@@ -535,7 +538,7 @@ async function sendLocked(
       throw error;
     }
 
-  /** Only a reply that is out ends the warning about those before it. */
+  /** Only an email that is out ends the warning about those it was sent past. */
   const settle = async (tx: Prisma.TransactionClient, emailId: string) => {
     await recordSentReply(tx, row, { id: emailId, receivedAt: new Date() });
     for (const reply of sentPast)
