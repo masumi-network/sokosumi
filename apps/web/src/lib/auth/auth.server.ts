@@ -428,35 +428,62 @@ const NO_OPTIONAL_PROVIDERS: CoreSocialProviders = {
   claude: false,
 };
 
-/** The optional sign-in buttons to show; none when Core cannot say. */
-export const getSignInProviders = cache(
-  async (): Promise<CoreSocialProviders> => {
-    try {
-      return await getCachedCoreSocialProviders(getServerCoreAppBaseUrl());
-    } catch (error) {
-      if (isHangingPromiseRejection(error)) {
-        throw error;
-      }
+// Concurrent misses share one Core request, and a failure is remembered briefly
+// rather than retried on every page view. Successes are not kept here: the
+// shared remote cache already holds them.
+const PROVIDERS_FAILURE_TTL_MS = 5_000;
+let providersLookup: Promise<CoreSocialProviders> | undefined;
 
-      if (
-        error instanceof CoreSocialProvidersFetchError &&
-        error.status !== undefined
-      ) {
-        recordCoreAuthHttpFailure(CORE_SOCIAL_PROVIDERS_PATH, error.status, {
-          sentryIgnoreHttpStatuses: [404],
-        });
-        return NO_OPTIONAL_PROVIDERS;
-      }
+async function loadSignInProviders(): Promise<CoreSocialProviders> {
+  try {
+    const flags = await getCachedCoreSocialProviders(getServerCoreAppBaseUrl());
+    providersLookup = undefined;
+    return flags;
+  } catch (error) {
+    if (isHangingPromiseRejection(error)) {
+      providersLookup = undefined;
+      throw error;
+    }
 
+    if (
+      error instanceof CoreSocialProvidersFetchError &&
+      error.status !== undefined
+    ) {
+      recordCoreAuthHttpFailure(CORE_SOCIAL_PROVIDERS_PATH, error.status, {
+        sentryIgnoreHttpStatuses: [404],
+      });
+    } else {
       const causeError =
         error instanceof CoreSocialProvidersFetchError
           ? error.causeError
           : error;
       recordCoreAuthThrownFailure(CORE_SOCIAL_PROVIDERS_PATH, causeError);
-      return NO_OPTIONAL_PROVIDERS;
     }
-  },
-);
+
+    setTimeout(() => {
+      providersLookup = undefined;
+    }, PROVIDERS_FAILURE_TTL_MS).unref();
+    return NO_OPTIONAL_PROVIDERS;
+  }
+}
+
+async function shareSignInProviders(): Promise<CoreSocialProviders> {
+  const shared = providersLookup;
+  if (!shared) {
+    providersLookup = loadSignInProviders();
+    return providersLookup;
+  }
+  try {
+    return await shared;
+  } catch {
+    // Only Next's signal that another render's prerender ended rejects. It is
+    // not this render's, and the lookup is cleared by now, so ask again.
+    return shareSignInProviders();
+  }
+}
+
+/** The optional sign-in buttons to show; none when Core cannot say. */
+export const getSignInProviders = cache(shareSignInProviders);
 
 const getCachedOAuthClientPublic = cache(
   async (

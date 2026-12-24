@@ -1020,5 +1020,94 @@ describe("auth.server", () => {
       });
       expect(captureMessageMock).toHaveBeenCalled();
     });
+
+    it("asks Core only once while several renders wait together", async () => {
+      let release = () => {};
+      fetchMock.mockImplementation(
+        () =>
+          new Promise<Response>((resolve) => {
+            release = () => resolve(Response.json({ twitter: true }));
+          }),
+      );
+
+      const { getSignInProviders } = await import("./auth.server");
+      const waiting = Promise.all([getSignInProviders(), getSignInProviders()]);
+      release();
+
+      await expect(waiting).resolves.toEqual([
+        { twitter: true, claude: false },
+        { twitter: true, claude: false },
+      ]);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("offers none once Core fails after a good answer", async () => {
+      expectConsole("error", "Failed to fetch from Core auth");
+      fetchMock.mockResolvedValueOnce(Response.json({ twitter: true }));
+      fetchMock.mockRejectedValueOnce(new Error("Core unreachable"));
+      const { getSignInProviders } = await import("./auth.server");
+      await expect(getSignInProviders()).resolves.toEqual({
+        twitter: true,
+        claude: false,
+      });
+
+      await expect(getSignInProviders()).resolves.toEqual({
+        twitter: false,
+        claude: false,
+      });
+    });
+
+    it("asks Core again only a few seconds after a failure", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout"] });
+      try {
+        expectConsole("error", "Failed to fetch from Core auth");
+        fetchMock.mockRejectedValueOnce(new Error("Core unreachable"));
+        fetchMock.mockResolvedValue(Response.json({ twitter: true }));
+        const { getSignInProviders } = await import("./auth.server");
+        const none = { twitter: false, claude: false };
+        await expect(getSignInProviders()).resolves.toEqual(none);
+
+        vi.advanceTimersByTime(4_999);
+        await expect(getSignInProviders()).resolves.toEqual(none);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+
+        vi.advanceTimersByTime(1);
+        await expect(getSignInProviders()).resolves.toEqual({
+          twitter: true,
+          claude: false,
+        });
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("does not pass one render's prerender signal on to another", async () => {
+      const hanging = Object.assign(new Error("Prerender ended"), {
+        digest: "HANGING_PROMISE_REJECTION",
+      });
+      fetchMock.mockRejectedValueOnce(hanging);
+      fetchMock.mockImplementation(async () =>
+        Response.json({ twitter: true }),
+      );
+      const { getSignInProviders } = await import("./auth.server");
+
+      const results = await Promise.allSettled([
+        getSignInProviders(),
+        getSignInProviders(),
+        getSignInProviders(),
+      ]);
+
+      const answer = {
+        status: "fulfilled",
+        value: { twitter: true, claude: false },
+      };
+      expect(results).toEqual([
+        { status: "rejected", reason: hanging },
+        answer,
+        answer,
+      ]);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
   });
 });

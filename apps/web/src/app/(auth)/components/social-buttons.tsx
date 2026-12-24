@@ -3,7 +3,14 @@
 import { track } from "@vercel/analytics";
 import { KeyRound } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { type ComponentProps, useCallback, useState } from "react";
+import {
+  type ComponentProps,
+  type ReactNode,
+  Suspense,
+  use,
+  useCallback,
+  useState,
+} from "react";
 import {
   createButton,
   GoogleLoginButton,
@@ -21,6 +28,7 @@ import { useEventListener } from "@/hooks/effects/use-event-listener";
 import { authClient } from "@/lib/auth/auth.client";
 import { buildSocialCallbackUrls } from "@/lib/auth/auth.utils";
 import { finishAuthInPlace } from "@/lib/auth/finish-auth.client";
+import type { CoreSocialProviders } from "@/lib/auth/social-providers-cache";
 import { cn } from "@/lib/utils";
 import type {
   LastUsedAuthMethod,
@@ -37,12 +45,17 @@ interface SocialButtonsProps {
   returnUrl?: string;
   lastUsedMethod?: LastUsedAuthMethod | null;
   showPasskey?: boolean;
-  xSignInEnabled?: boolean | undefined;
   /**
-   * Sign in with Claude, offered only on CMO.xyz's MCP sign-in (ADR 0097).
+   * Which optional providers Core has, resolved in Suspense boundaries so the
+   * rest of the buttons never wait on Core. Without it, X and Claude are off.
+   */
+  socialProviders?: Promise<CoreSocialProviders> | undefined;
+  /**
+   * Sign in with Claude if `socialProviders` has it: offered only on CMO.xyz's
+   * MCP sign-in (ADR 0097).
    * Core starts it by itself for Claude's `idp_hint`, so the page never does.
    */
-  claudeSignInEnabled?: boolean | undefined;
+  offerClaudeSignIn?: boolean | undefined;
   /** Which intent the provider buttons report to Vercel Analytics. */
   eventType?: "signIn" | "signUp";
   /** Another sign-in is starting, e.g. with the email; every button waits. */
@@ -96,8 +109,8 @@ export default function SocialButtons({
   returnUrl,
   lastUsedMethod,
   showPasskey,
-  xSignInEnabled,
-  claudeSignInEnabled,
+  socialProviders,
+  offerClaudeSignIn,
   eventType,
   disabled,
   onPendingChange,
@@ -181,62 +194,79 @@ export default function SocialButtons({
     }
   };
 
+  const renderSocialButton = (
+    socialButton: (typeof socialButtons)[number],
+  ): ReactNode => {
+    const isLastUsed = lastUsedMethod === socialButton.key;
+    const isPending = pendingMethod === socialButton.key;
+    const text = t("continueWith", { provider: socialButton.name });
+
+    return (
+      <div className="group/provider relative" key={socialButton.key}>
+        <div
+          className={cn(
+            "relative flex flex-col",
+            // The provider button is third-party, so it cannot take
+            // `loading`: draw the same bar over it and keep its logo.
+            isPending && "text-foreground overflow-hidden rounded-md",
+          )}
+          aria-busy={isPending || undefined}
+        >
+          <socialButton.Button
+            onClick={() => handleClick(socialButton.key)}
+            // The pending one stays enabled, so it keeps focus and full
+            // contrast; handleClick already ignores clicks while waiting.
+            disabled={isWaiting && !isPending}
+            className={cn(
+              "text-foreground! m-0! flex h-auto! min-h-10! w-full! rounded-md! border! px-4! py-1! text-sm! shadow-none! transition-colors! duration-300! disabled:pointer-events-none! disabled:opacity-50! [&>div]:justify-center! [&>div]:gap-2! [&>div_div]:w-auto!",
+              isPending && "cursor-progress!",
+              isLastUsed
+                ? "border-border! bg-muted! hover:bg-quinary!"
+                : "bg-senary! hover:bg-quinary! border-transparent!",
+            )}
+            align="center"
+            {...(socialButton.icon ? { icon: socialButton.icon } : {})}
+            iconColor={
+              socialButton.key === "twitter" ? "currentColor" : undefined
+            }
+          >
+            {text}
+            {isLastUsed && <LastUsedName label={t("lastUsed")} />}
+          </socialButton.Button>
+          {isPending && <ButtonLoadingBar label={text} />}
+        </div>
+        {isLastUsed && (
+          <LastUsedBadge
+            label={t("lastUsed")}
+            className="group-has-[:disabled]/provider:opacity-50"
+          />
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="flex flex-col gap-3">
-      {socialButtons
-        .filter(
-          ({ key }) =>
-            (key !== "twitter" || xSignInEnabled) &&
-            (key !== "claude" || claudeSignInEnabled),
-        )
-        .map((socialButton) => {
-          const isLastUsed = lastUsedMethod === socialButton.key;
-          const isPending = pendingMethod === socialButton.key;
-          const text = t("continueWith", { provider: socialButton.name });
-
-          return (
-            <div className="group/provider relative" key={socialButton.key}>
-              <div
-                className={cn(
-                  "relative flex flex-col",
-                  // The provider button is third-party, so it cannot take
-                  // `loading`: draw the same bar over it and keep its logo.
-                  isPending && "text-foreground overflow-hidden rounded-md",
-                )}
-                aria-busy={isPending || undefined}
-              >
-                <socialButton.Button
-                  onClick={() => handleClick(socialButton.key)}
-                  // The pending one stays enabled, so it keeps focus and full
-                  // contrast; handleClick already ignores clicks while waiting.
-                  disabled={isWaiting && !isPending}
-                  className={cn(
-                    "text-foreground! m-0! flex h-auto! min-h-10! w-full! rounded-md! border! px-4! py-1! text-sm! shadow-none! transition-colors! duration-300! disabled:pointer-events-none! disabled:opacity-50! [&>div]:justify-center! [&>div]:gap-2! [&>div_div]:w-auto!",
-                    isPending && "cursor-progress!",
-                    isLastUsed
-                      ? "border-border! bg-muted! hover:bg-quinary!"
-                      : "bg-senary! hover:bg-quinary! border-transparent!",
-                  )}
-                  align="center"
-                  {...(socialButton.icon ? { icon: socialButton.icon } : {})}
-                  iconColor={
-                    socialButton.key === "twitter" ? "currentColor" : undefined
-                  }
-                >
-                  {text}
-                  {isLastUsed && <LastUsedName label={t("lastUsed")} />}
-                </socialButton.Button>
-                {isPending && <ButtonLoadingBar label={text} />}
-              </div>
-              {isLastUsed && (
-                <LastUsedBadge
-                  label={t("lastUsed")}
-                  className="group-has-[:disabled]/provider:opacity-50"
-                />
-              )}
-            </div>
-          );
-        })}
+      {socialButtons.map((socialButton) => {
+        const { key } = socialButton;
+        if (key !== "twitter" && key !== "claude") {
+          return renderSocialButton(socialButton);
+        }
+        if (!socialProviders || (key === "claude" && !offerClaudeSignIn)) {
+          return null;
+        }
+        // The row keeps a button's height whatever Core answers, so the form
+        // below never shifts.
+        return (
+          <div key={key} className="min-h-10">
+            <Suspense fallback={null}>
+              <OptionalProvider provider={key} providers={socialProviders}>
+                {renderSocialButton(socialButton)}
+              </OptionalProvider>
+            </Suspense>
+          </div>
+        );
+      })}
       {showPasskey && (
         <div className="group/provider relative flex flex-col">
           <Button
@@ -270,4 +300,17 @@ export default function SocialButtons({
       )}
     </div>
   );
+}
+
+/** Shows its button once Core reports the provider as enabled. */
+function OptionalProvider({
+  provider,
+  providers,
+  children,
+}: {
+  provider: keyof CoreSocialProviders;
+  providers: Promise<CoreSocialProviders>;
+  children: ReactNode;
+}) {
+  return use(providers)[provider] ? children : null;
 }

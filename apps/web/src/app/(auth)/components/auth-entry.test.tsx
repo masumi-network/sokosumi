@@ -325,8 +325,8 @@ describe.each(PAGES)("renderAuthEntry on the $mode page", ({ mode, load }) => {
       prefilledEmail: "invited@example.com",
       invitationId: "inv_1",
       lastUsedMethod: null,
-      xSignInEnabled: false,
-      claudeSignInEnabled: false,
+      socialProviders: expect.any(Promise),
+      offerClaudeSignIn: false,
     });
   });
 
@@ -569,7 +569,7 @@ describe("renderAuthEntry for a CMO.xyz MCP request", () => {
     expect(authFlowMock).toHaveBeenCalledWith(
       expect.objectContaining({
         mode: "signIn",
-        claudeSignInEnabled: true,
+        offerClaudeSignIn: true,
         client: expect.objectContaining({ brand: "cmo" }),
       }),
     );
@@ -582,7 +582,7 @@ describe("renderAuthEntry for a CMO.xyz MCP request", () => {
     });
 
     expect(authFlowMock).toHaveBeenCalledWith(
-      expect.objectContaining({ claudeSignInEnabled: true }),
+      expect.objectContaining({ offerClaudeSignIn: true }),
     );
   });
 
@@ -601,21 +601,28 @@ describe("renderAuthEntry for a CMO.xyz MCP request", () => {
     await renderSignIn({ ...CMO_MCP, redirect_uri: redirectUri });
 
     expect(authFlowMock).toHaveBeenCalledWith(
-      expect.objectContaining({ claudeSignInEnabled: false }),
+      expect.objectContaining({ offerClaudeSignIn: false }),
+    );
+  });
+
+  it("shows the connector's Log in without waiting for Core", async () => {
+    getSignInProvidersMock.mockReturnValue(new Promise(() => {}));
+
+    await renderSignIn(CMO_MCP);
+
+    expect(authFlowMock).toHaveBeenCalledWith(
+      expect.objectContaining({ offerClaudeSignIn: true }),
     );
   });
 
   it.each([
-    ["a Sokosumi request", SOKOSUMI_MCP, { twitter: true, claude: true }],
-    ["a page without a request", {}, { twitter: true, claude: true }],
-    ["Core with Claude off", CMO_MCP, { twitter: true, claude: false }],
-  ])("offers no Claude for %s", async (_case, searchParams, providers) => {
-    getSignInProvidersMock.mockResolvedValue(providers);
-
+    ["a Sokosumi request", SOKOSUMI_MCP],
+    ["a page without a request", {}],
+  ])("offers no Claude for %s", async (_case, searchParams) => {
     await renderSignIn(searchParams);
 
     expect(authFlowMock).toHaveBeenCalledWith(
-      expect.objectContaining({ claudeSignInEnabled: false }),
+      expect.objectContaining({ offerClaudeSignIn: false }),
     );
   });
 
@@ -624,7 +631,7 @@ describe("renderAuthEntry for a CMO.xyz MCP request", () => {
     render(await Page({ searchParams: Promise.resolve(CMO_MCP) }));
 
     expect(authFlowMock).toHaveBeenCalledWith(
-      expect.objectContaining({ claudeSignInEnabled: false }),
+      expect.objectContaining({ offerClaudeSignIn: false }),
     );
   });
 
