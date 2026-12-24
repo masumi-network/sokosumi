@@ -470,6 +470,7 @@ async function capture(
     page.on("request", (request) => {
       void guardRequest(request, abort.signal);
     });
+    closeWindows(page);
     const load = () => loadPage(page, target);
     let response = await load();
     let away = response && (await turnedAwayBy(page, response));
@@ -571,6 +572,7 @@ export async function readPageText(
     page.on("request", (request) => {
       void guardRequest(request, abort.signal);
     });
+    closeWindows(page);
     const response = await loadPage(page, await finalUrl(url));
     if (!response || response.status() >= 400) return null;
     await declineCookies(page);
@@ -591,6 +593,17 @@ export async function readPageText(
     await page?.close().catch(() => undefined);
     release();
   }
+}
+
+/**
+ * Closes every window the page opens. A full Chrome on Linux does not draw
+ * the page behind one, and `page.screenshot` waits for that drawing, holding
+ * the browser slot.
+ */
+function closeWindows(page: Page): void {
+  page.on("popup", (popup) => {
+    void popup?.close().catch(() => undefined);
+  });
 }
 
 async function guardRequest(
