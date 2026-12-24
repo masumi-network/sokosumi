@@ -58,7 +58,6 @@ import {
 } from "@/lib/mailbox/reply-draft";
 import {
   NO_REPLY,
-  parseShownAddress,
   type ReplyTarget,
   replyTarget,
 } from "@/lib/mailbox/reply-target";
@@ -125,8 +124,6 @@ export async function readMailboxReplyTarget(
             provider: {
               from: message.from,
               replyTo: message.reply_to,
-              to: message.to,
-              cc: message.cc,
               subject: email.subject,
               headers: email.headers,
             },
@@ -269,12 +266,9 @@ async function requireNoUnseenAnswer(
 /** Those who are not on the email the reply answers: they count and pause like a new email's. */
 function addedTo(target: ReplyTarget, addresses: string[]): string[] {
   const known = new Set(
-    [
-      target.recipient,
-      target.from,
-      ...target.replyAll,
-      ...target.leftOff.map((value) => parseShownAddress(value)?.address),
-    ].map((address) => address?.toLowerCase()),
+    [target.recipient, target.from, ...target.replyAll, ...target.leftOff].map(
+      (address) => address?.toLowerCase(),
+    ),
   );
   return addresses.filter((address) => !known.has(address.toLowerCase()));
 }

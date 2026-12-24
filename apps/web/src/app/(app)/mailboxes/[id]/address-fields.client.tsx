@@ -185,6 +185,9 @@ export function CopyFields({
   });
   const fields = ["cc", "bcc"] as const;
   const closed = fields.filter((field) => !open[field]);
+  // "Reply all" fills a closed one: nobody it goes to stays hidden.
+  const filled = closed.find((field) => lists[field].added.length > 0);
+  if (filled) setOpen({ ...open, [filled]: true });
 
   return (
     <>

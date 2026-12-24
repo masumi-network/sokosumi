@@ -19,12 +19,7 @@ const copy = en.App.Mailboxes.Reply;
 
 const BOX = "team@cmo.xyz";
 
-function tree(
-  emailId = "e1",
-  listedIds = ["e1"],
-  addressed = [BOX],
-  canCopy = false,
-) {
+function tree(emailId = "e1", listedIds = ["e1"], canCopy = false) {
   return (
     <NextIntlClientProvider locale="en" messages={en}>
       <MailboxReply
@@ -32,8 +27,6 @@ function tree(
           mailboxId: "mb",
           threadId: "th",
           emailId,
-          addressed,
-          senders: [`Ann <${ANN}>`],
         }}
         mailboxAddress={BOX}
         canCopy={canCopy}
@@ -46,11 +39,15 @@ function tree(
 async function open(
   recipients = [ANN],
   from: string | null = ANN,
-  addressed?: string[],
+  others: { replyAll?: string[]; leftOff?: string[] } = {},
+  canCopy?: boolean,
 ) {
-  mocks.target.mockResolvedValue({ ok: true, value: { recipients, from } });
+  mocks.target.mockResolvedValue({
+    ok: true,
+    value: { recipients, from, ...others },
+  });
   const user = userEvent.setup();
-  const { rerender } = render(tree("e1", ["e1"], addressed));
+  const { rerender } = render(tree("e1", ["e1"], canCopy));
   await user.click(screen.getByRole("button", { name: copy.open }));
   return Object.assign(user, { rerender });
 }
@@ -59,15 +56,15 @@ const JONAS = "jonas@example.com";
 const CUSO = "cuso@cmo.test";
 const addresses = en.App.Mailboxes.Addresses;
 
-/** An email to the Mailbox, Jonas and Cuso, opened with Reply all. */
+/** An email to the Mailbox, Jonas and Cuso, answered with Reply all. */
 async function openAll() {
-  mocks.target.mockResolvedValue({
-    ok: true,
-    value: { recipients: [ANN], from: ANN, replyAll: [JONAS], leftOff: [CUSO] },
-  });
-  const user = userEvent.setup();
-  render(tree("e1", ["e1"], [BOX, `Jonas <${JONAS}>`, CUSO], true));
-  await user.click(screen.getByRole("button", { name: copy.openAll }));
+  const user = await open(
+    [ANN],
+    ANN,
+    { replyAll: [JONAS], leftOff: [CUSO] },
+    true,
+  );
+  await user.click(await screen.findByRole("button", { name: copy.openAll }));
   await user.type(await screen.findByLabelText(copy.label), "Hi");
   return user;
 }
@@ -390,19 +387,15 @@ describe("MailboxReply", () => {
     expect(screen.queryByLabelText(copy.label)).toBeNull();
   });
 
-  it("names everyone the reply leaves off, once and without the Mailbox", async () => {
-    await open([ANN], ANN, [
-      "Team <TEAM@cmo.xyz>",
-      "Jonas <jonas@example.com>",
-      "jonas@example.com",
-      "Ann <Ann@example.com>",
-      "bea@example.com",
-      "bea@EXAMPLE.com",
-    ]);
+  it("names everyone the reply leaves off", async () => {
+    await open([ANN], ANN, {
+      replyAll: [JONAS, "Ann@example.com"],
+      leftOff: ["Team: bea@example.com;"],
+    });
     expect(
       (await screen.findByText(copy.leftOff)).parentElement,
     ).toHaveTextContent(
-      `${copy.leftOff} Jonas <jonas@example.com>, Ann <Ann@example.com>, bea@example.com`,
+      `${copy.leftOff} ${JONAS}, Ann@example.com, Team: bea@example.com;`,
     );
   });
 
@@ -428,6 +421,16 @@ describe("MailboxReply", () => {
     expect(mocks.send.mock.calls[0]?.[0]).not.toHaveProperty("bcc");
   });
 
+  it("offers Reply all until everyone is in Cc, then goes back to the text", async () => {
+    const user = await openAll();
+    expect(screen.queryByRole("button", { name: copy.openAll })).toBeNull();
+    expect(screen.getByLabelText(copy.label)).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: `Remove ${JONAS}` }));
+    expect(
+      screen.getByRole("button", { name: copy.openAll }),
+    ).toBeInTheDocument();
+  });
+
   it("names a person taken out of Cc as left off", async () => {
     const user = await openAll();
     await user.click(screen.getByRole("button", { name: `Remove ${JONAS}` }));
@@ -439,11 +442,11 @@ describe("MailboxReply", () => {
   });
 
   it.each([
-    ["the switch is off", [BOX, JONAS], false],
-    ["nobody else is on the email", [BOX, `"Ann" <${ANN}>`], true],
-  ])("offers no Reply all when %s", (_case, addressed, canCopy) => {
-    render(tree("e1", ["e1"], addressed, canCopy));
-    expect(screen.getByRole("button", { name: copy.open })).toBeInTheDocument();
+    ["the switch is off", { replyAll: [JONAS], leftOff: [] }, false],
+    ["it would add nobody", { replyAll: [], leftOff: [CUSO] }, true],
+  ])("offers no Reply all when %s", async (_case, others, canCopy) => {
+    await open([ANN], ANN, others, canCopy);
+    await screen.findByLabelText(copy.label);
     expect(screen.queryByRole("button", { name: copy.openAll })).toBeNull();
   });
 

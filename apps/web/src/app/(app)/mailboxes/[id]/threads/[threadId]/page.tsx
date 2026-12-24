@@ -382,8 +382,6 @@ export default async function MailboxThreadPage({
                     mailboxId: id,
                     threadId,
                     emailId: email.id,
-                    addressed: [...email.to, ...email.cc],
-                    senders: [email.from, ...email.replyTo],
                   }}
                   listedIds={[...thread.emails, ...(thread.unlisted ?? [])].map(
                     ({ id }) => id,

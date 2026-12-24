@@ -481,9 +481,17 @@ describe("reply from a Mailbox", () => {
 });
 
 describe("replying to everyone", () => {
-  const to = ["Sales <sales@cmo.test>", "Bob <bob@x.test>"];
-  const cc = ["cuso@cmo.test", "cy@x.test"];
-  beforeEach(() => inbound([`From: Ann <${ANN}>`], { to, cc }));
+  beforeEach(() =>
+    inbound(
+      [
+        `From: Ann <${ANN}>`,
+        "To: Sales <sales@cmo.test>, Bob <bob@x.test>",
+        "Cc: cuso@cmo.test, cy@x.test",
+      ],
+      // Resend's `to` is who the email was delivered to, Bcc included.
+      { to: ["sales@cmo.test", "hidden@x.test"], cc: ["wrong@x.test"] },
+    ),
+  );
 
   it("names who else is on the email and who is left off, and sends to who was seen", async () => {
     const target = await (await createApp().request(TARGET)).json();

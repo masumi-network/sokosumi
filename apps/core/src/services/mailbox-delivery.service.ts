@@ -20,9 +20,9 @@ export interface MailboxDeliveryEvent {
   emailId: string;
   /** The sender as Resend sent it, perhaps with a display name. */
   from: string;
-  /** Who the event is about, in the same form. */
+  /** Who the event is about, in the same form: one address, as Resend documents it. */
   to: string[];
-  /** A problem, or that these recipients' mail servers accepted it. */
+  /** A problem, or that the recipient's mail server accepted it. */
   problem: MailboxDeliveryProblem | "delivered";
   createdAt: Date;
 }
@@ -35,6 +35,8 @@ export type MailboxDeliveryOutcome =
   | "duplicate"
   /** Core may not have saved the email's id yet: Resend should ask again. */
   | "early"
+  /** It names several addresses, so it does not say whose delivery it is about. */
+  | "ambiguous"
   /** Not an email Core sent from that Mailbox. */
   | "unknown";
 
@@ -60,8 +62,9 @@ const recipientKey = (mailboxId: string, to: string) =>
     .digest("base64url");
 
 /**
- * Notes for each recipient of an email sent from a Mailbox that it was
- * delivered or failed. The two are kept apart, so their order does not matter.
+ * Notes for one recipient of an email sent from a Mailbox that it was
+ * delivered or failed. An event that names several is noted for none: one bad
+ * address would mark all of them as failed and could pause the Mailbox. The two are kept apart, so their order does not matter.
  * Events come for the whole Resend account, so only one that names an email
  * Core sent from that Mailbox counts (spec T21). They can come twice and in any
  * order.
@@ -95,9 +98,10 @@ export async function recordMailboxDeliveryProblem({
     resendEmailId: emailId,
     direction: "outbound",
   };
-  const keys = [
-    ...new Set(to.map((address) => recipientKey(mailbox.id, address))),
-  ];
+  const [recipient, ...others] = new Set(
+    to.map((address) => recipientKey(mailbox.id, address)),
+  );
+  if (!recipient || others.length > 0) return settle("ambiguous", mailbox.id);
   const outcome = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT set_config('lock_timeout', ${LOCK_TIMEOUT}, true)`;
     // Every send holds this row FOR SHARE from its pause check until it has
@@ -115,7 +119,7 @@ export async function recordMailboxDeliveryProblem({
       select: {
         id: true,
         sentByUserId: true,
-        recipients: { where: { recipient: { in: keys } } },
+        recipients: { where: { recipient } },
       },
     });
     if (!email)
@@ -125,28 +129,24 @@ export async function recordMailboxDeliveryProblem({
     // Only the app's own sends: one sent elsewhere is recorded by its sent
     // event, and its failure may have been given up on before that.
     if (problem === "delivered" && !email.sentByUserId) return "duplicate";
-    let changed = false;
-    for (const recipient of keys) {
-      const known = email.recipients.find((row) => row.recipient === recipient);
-      const isNews =
-        problem === "delivered"
-          ? !known?.deliveredAt
-          : gravity(problem) > gravity(known?.problem);
-      if (!isNews) continue;
-      const data =
-        problem === "delivered"
-          ? { deliveredAt: createdAt }
-          : { problem, problemAt: createdAt };
-      // The Mailbox lock keeps any other event of this email out meanwhile.
-      await tx.mailboxEmailRecipient.upsert({
-        where: { emailId_recipient: { emailId: email.id, recipient } },
-        create: { emailId: email.id, recipient, ...data },
-        update: data,
-        select: { id: true },
-      });
-      changed = true;
-    }
-    return changed ? "recorded" : "duplicate";
+    const [known] = email.recipients;
+    const isNews =
+      problem === "delivered"
+        ? !known?.deliveredAt
+        : gravity(problem) > gravity(known?.problem);
+    if (!isNews) return "duplicate";
+    const data =
+      problem === "delivered"
+        ? { deliveredAt: createdAt }
+        : { problem, problemAt: createdAt };
+    // The Mailbox lock keeps any other event of this email out meanwhile.
+    await tx.mailboxEmailRecipient.upsert({
+      where: { emailId_recipient: { emailId: email.id, recipient } },
+      create: { emailId: email.id, recipient, ...data },
+      update: data,
+      select: { id: true },
+    });
+    return "recorded";
   }, RECORD_TRANSACTION);
   return settle(outcome, mailbox.id);
 }

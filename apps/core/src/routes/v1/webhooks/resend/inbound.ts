@@ -62,7 +62,7 @@ const deliveryEventSchema = z.object({
   data: z.object({
     email_id: resendId,
     from: z.string(),
-    // Each counts: Resend may report several recipients in one event.
+    // Resend documents one recipient per event; one that names several is noted for none.
     to: z.array(z.string()).min(1),
     bounce: z.object({ type: z.string(), subType: z.string() }).optional(),
   }),

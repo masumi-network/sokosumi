@@ -9,7 +9,7 @@ export interface ReplyTarget {
   from: string | null;
   /** Everyone else in To and Cc, for "Reply all"; empty without a recipient. */
   replyAll: string[];
-  /** Who in To and Cc "Reply all" does not reach, as Resend shows them. */
+  /** Who in To and Cc "Reply all" does not reach: the address, or the text that is not one. */
   leftOff: string[];
 }
 
@@ -54,7 +54,7 @@ function unquoted(value: string): string {
 }
 
 /** The one address of a value Resend shows, where a name may have lost its quotes (`Smith, Ann <…>`). */
-export const parseShownAddress = (shown: string) =>
+const parseShownAddress = (shown: string) =>
   parseExactSender(shown) ??
   parseExactSender(/^[^<>"@:;]*(<[^<>]*>)\s*$/.exec(shown)?.[1]);
 
@@ -70,21 +70,55 @@ function showsAddress(shown: string, rawValue: string, address: string) {
     : unquoted(shown) === unquoted(rawValue);
 }
 
+/** What opens a part of an address list whose commas end no entry, and what closes it. */
+const CLOSERS = new Map([
+  ['"', '"'],
+  ["(", ")"],
+  ["<", ">"],
+  // A group: `Team: a@x.test, b@x.test;`.
+  [":", ";"],
+]);
+/** What still opens inside such a part; inside a group, everything does. */
+const NESTED: Record<string, string> = { '"': "", ")": "(", ">": '"' };
+
+/** The entries of a raw address list. One that is malformed or a group stays whole, so it is never repaired. */
+function addressEntries(list: string): string[] {
+  const entries = [""];
+  const open: string[] = [];
+  for (let index = 0; index < list.length; index += 1) {
+    let char = list[index] ?? "";
+    const closer = open.at(-1);
+    const closes = CLOSERS.get(char);
+    if (char === "," && !closer) {
+      entries.push("");
+      continue;
+    }
+    if (char === "\\" && (closer === '"' || closer === ")")) {
+      index += 1;
+      char += list[index] ?? "";
+    } else if (char === closer) open.pop();
+    else if (closes && (NESTED[closer ?? ""] ?? char).includes(char))
+      open.push(closes);
+    entries[entries.length - 1] += char;
+  }
+  return entries.map((entry) => entry.trim()).filter(Boolean);
+}
+
 /**
- * Everyone else on the email (spec T11). These come from Resend's own list,
- * not the raw headers: the person sees each one and Core sends to exactly
- * those. Whoever is left off is named, never dropped.
+ * Everyone else the email's own To and Cc headers name (spec T11). Never
+ * Resend's `to`: it lists who the email was delivered to, so it can hold
+ * someone in Bcc. Whoever is left off is named, never dropped.
  */
 function everyoneElse(
-  shown: string[],
+  named: string[],
   recipient: string,
   { ownAddress, cusoAddress }: { ownAddress: string; cusoAddress?: string },
 ): Pick<ReplyTarget, "replyAll" | "leftOff"> {
   const seen = new Set([recipient.toLowerCase(), ownAddress.toLowerCase()]);
   const replyAll: string[] = [];
   const leftOff: string[] = [];
-  for (const value of shown) {
-    const address = parseShownAddress(value)?.address;
+  for (const value of named) {
+    const address = parseExactSender(value)?.address;
     const key = (address ?? value).toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
@@ -94,7 +128,7 @@ function everyoneElse(
       replyAll.length < MAILBOX_MAX_RECIPIENTS - 1
     )
       replyAll.push(address);
-    else leftOff.push(value);
+    else leftOff.push(address ?? value);
   }
   return { replyAll, leftOff };
 }
@@ -115,8 +149,6 @@ export function replyTarget(input: {
   provider: {
     from: string;
     replyTo: string[];
-    to: string[];
-    cc: string[];
     subject: string;
     /** One value per name, so it can only add a reason to refuse. */
     headers: Readonly<Record<string, string>>;
@@ -168,6 +200,10 @@ export function replyTarget(input: {
   return {
     recipient: target.address,
     from: from?.address ?? null,
-    ...everyoneElse([...provider.to, ...provider.cc], target.address, input),
+    ...everyoneElse(
+      [...values("to"), ...values("cc")].flatMap(addressEntries),
+      target.address,
+      input,
+    ),
   };
 }

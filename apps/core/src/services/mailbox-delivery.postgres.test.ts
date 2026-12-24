@@ -280,11 +280,12 @@ describe.skipIf(!enabled)("Mailbox delivery problems on PostgreSQL", () => {
     const emailId = await send();
     const [ann, bob, cy] = ["ann", "bob", "cy"].map((n) => `${n}@x.test`);
     const at = daysAgo(1);
-    const note = (problem: "delivered" | "bounced", to: string[]) =>
+    const note = (problem: "delivered" | "bounced", to: string | string[]) =>
       report(emailId, problem, at, mailbox.address, to);
-    expect(await note("delivered", [ann, bob])).toBe("recorded");
-    expect(await note("bounced", [cy])).toBe("recorded");
-    expect(await note("bounced", [cy, cy])).toBe("duplicate");
+    expect(await note("delivered", ann)).toBe("recorded");
+    expect(await note("delivered", bob)).toBe("recorded");
+    expect(await note("bounced", cy)).toBe("recorded");
+    expect(await note("bounced", [cy, `Cy <${cy}>`])).toBe("duplicate");
     expect(await rowsOf(emailId)).toEqual([
       { deliveredAt: null, problem: "bounced", problemAt: at },
       { deliveredAt: at, problem: null, problemAt: null },
@@ -292,9 +293,24 @@ describe.skipIf(!enabled)("Mailbox delivery problems on PostgreSQL", () => {
     ]);
     expect(await pause()).toBeUndefined();
     // One email to three dead addresses counts all three.
-    expect(await note("bounced", [ann, bob, cy])).toBe("recorded");
+    expect(await note("bounced", ann)).toBe("recorded");
+    expect(await note("bounced", bob)).toBe("recorded");
     expect(await pause()).toMatchObject({ reason: "bounced" });
   });
+
+  it.each(["bounced", "complained", "delivered"] as const)(
+    "notes %s for nobody when the event names several addresses",
+    async (problem) => {
+      const { mailbox, send, report, rowsOf, pause } = await deliveryFixture();
+      const emailId = await send();
+      const to = ["ann", "bob", "cy"].map((name) => `${name}@x.test`);
+      expect(
+        await report(emailId, problem, daysAgo(1), mailbox.address, to),
+      ).toBe("ambiguous");
+      expect(await rowsOf(emailId)).toEqual([]);
+      expect(await pause()).toBeUndefined();
+    },
+  );
 
   it("counts failures noted before recipients were kept apart, each address once", async () => {
     const { mailbox, send, report, pause } = await deliveryFixture();

@@ -45,10 +45,6 @@ interface AnsweredEmail {
   mailboxId: string;
   threadId: string;
   emailId: string;
-  /** Its To and Cc as written: whom the reply leaves off. */
-  addressed: string[];
-  /** Its From and Reply-To as written: whom a plain reply is for. */
-  senders: string[];
 }
 
 interface MailboxReplyProps {
@@ -108,8 +104,6 @@ function bareAddress(value: string): string {
     .replace(/@[^@]*$/, (domain) => domain.toLowerCase());
 }
 
-const bareKey = (value: string) => bareAddress(value).toLowerCase();
-
 const recipientCount = ({ target, cc, bcc }: Draft) =>
   target.recipients.length + addressesOf(cc).length + addressesOf(bcc).length;
 
@@ -155,20 +149,13 @@ export function MailboxReply({
   const [notice, setNotice] = useState<Notice | null>(null);
   /** The addresses the notice is about, when Core named them. */
   const [refused, setRefused] = useState<string[]>([]);
-  const [isAll, setIsAll] = useState(false);
   const [isOpening, startOpening] = useTransition();
   const [isSending, startSending] = useTransition();
   const [sent, setSent] = useState<{ emailId: string; text: string }[]>([]);
   const [isDiscarding, setIsDiscarding] = useState(false);
   const [hasClosed, setHasClosed] = useState(false);
 
-  const answered = new Set([mailboxAddress, ...email.senders].map(bareKey));
-  const canReplyAll =
-    canCopy &&
-    email.addressed.some((address) => !answered.has(bareKey(address)));
-
-  function handleOpen(toAll: boolean) {
-    setIsAll(toAll);
+  function handleOpen() {
     startOpening(async () => {
       setNotice(null);
       const { mailboxId, threadId, emailId } = email;
@@ -181,11 +168,7 @@ export function MailboxReply({
       if (result.value.recipients.length === 0) return setNotice("none");
       setDraft({
         target: result.value,
-        cc: {
-          ...NO_ADDRESSES,
-          // A Core deployed before this page sends none.
-          added: toAll ? (result.value.replyAll ?? []) : [],
-        },
+        cc: NO_ADDRESSES,
         bcc: NO_ADDRESSES,
         text: "",
         id: crypto.randomUUID(),
@@ -304,28 +287,15 @@ export function MailboxReply({
         renderForm(draft)
       ) : (
         <div className="flex flex-col items-start gap-2">
-          <div className="flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              // The form that had the focus is gone.
-              autoFocus={hasClosed}
-              loading={isOpening && !isAll}
-              disabled={isOpening}
-              onClick={() => handleOpen(false)}
-            >
-              {t("open")}
-            </Button>
-            {canReplyAll ? (
-              <Button
-                size="sm"
-                loading={isOpening && isAll}
-                disabled={isOpening}
-                onClick={() => handleOpen(true)}
-              >
-                {t("openAll")}
-              </Button>
-            ) : null}
-          </div>
+          <Button
+            size="sm"
+            // The form that had the focus is gone.
+            autoFocus={hasClosed}
+            loading={isOpening}
+            onClick={handleOpen}
+          >
+            {t("open")}
+          </Button>
           {alert}
         </div>
       )}
@@ -342,16 +312,10 @@ export function MailboxReply({
         ...addressesOf(current.bcc),
       ].map(bareAddress),
     );
+    const isLeftOff = (address: string) => !reached.has(address);
     // A Core deployed before this page names neither.
-    const others = target.replyAll
-      ? [...target.replyAll, ...(target.leftOff ?? [])]
-      : email.addressed;
-    const leftOff = others.filter((address) => {
-      const bare = bareAddress(address);
-      // The Mailbox's own address is ours, so its case never matters.
-      if (bare.toLowerCase() === mailboxAddress.toLowerCase()) return false;
-      return !reached.has(bare) && reached.add(bare);
-    });
+    const addable = (target.replyAll ?? []).filter(isLeftOff);
+    const leftOff = [...addable, ...(target.leftOff ?? []).filter(isLeftOff)];
     return (
       <form
         onSubmit={handleSubmit}
@@ -379,6 +343,23 @@ export function MailboxReply({
               </span>
             ))}
           </p>
+        ) : null}
+        {canCopy && addable.length > 0 && next && !current.isTextLocked ? (
+          <Button
+            type="button"
+            size="sm"
+            className="self-start"
+            onClick={() => {
+              setDraft({
+                ...current,
+                cc: { ...current.cc, added: [...current.cc.added, ...addable] },
+              });
+              // This button is gone once everyone is in Cc.
+              document.getElementById(id)?.focus();
+            }}
+          >
+            {t("openAll")}
+          </Button>
         ) : null}
         {canCopy ? (
           <CopyFields
