@@ -69,6 +69,11 @@ export function isMailboxResendFailure(
   );
 }
 
+/** Resend refuses what the email says or whom it goes to, so nothing went out. */
+export const isAddressRefusal = (error: unknown): boolean =>
+  isMailboxResendFailure(error, "refused") &&
+  (error.statusCode === 400 || error.statusCode === 422);
+
 const REFUSED = new Set([400, 401, 403, 422]);
 
 function failed(operation: string, source: unknown): MailboxResendError {
@@ -350,13 +355,17 @@ export interface MailboxReply {
   inboxId: string;
   threadId: string;
   emailId: string;
+  cc?: string[];
+  bcc?: string[];
   text: string;
   idempotencyKey: string;
 }
 
 export interface MailboxDraft {
   inboxId: string;
-  to: string;
+  to: string[];
+  cc?: string[];
+  bcc?: string[];
   subject: string;
   text: string;
 }
@@ -473,11 +482,12 @@ async function sendUntilClear(
 }
 
 /**
- * A person's plain-text reply from a Mailbox. Resend picks the recipient from
- * the email it answers and sends from the inbox's address; nothing here can
- * name one. The idempotency key makes a repeat within a day return the first
- * reply's id instead of sending again. The signal ends the request itself;
- * Resend may still have taken it.
+ * A person's plain-text reply from a Mailbox. Resend picks who To names from
+ * the email it answers and sends from the inbox's address; only Cc and Bcc can
+ * be named here. Never with `replyAll`: Resend would pick more people. The
+ * idempotency key makes a repeat within a day return the first reply's id
+ * instead of sending again. The signal ends the request itself; Resend may
+ * still have taken it.
  */
 async function sendReply(
   { idempotencyKey, ...payload }: MailboxReply,

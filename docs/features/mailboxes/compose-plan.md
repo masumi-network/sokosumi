@@ -8,6 +8,8 @@ Item 957. Status: **built, off until the live check** (tickets 01 to 03; ticket 
 
 **Known risk, accepted.** Resend's [Acceptable Use Policy](https://resend.com/legal/acceptable-use) does not allow cold email, and its [FAQ](https://resend.com/docs/knowledge-base/does-resend-approve-use-cases) grants no exceptions. The account must stay under a **4% bounce rate** and a **0.08% complaint rate**, and above either Resend may shut it down. Cuso, notifications, billing mail and newsletters use the same account. An address that bounces or complains is blocked for the whole account, so that person also stops getting our notifications. What limits this: the caps, the off switch and the automatic pause.
 
+**Since then**, several recipients, `Cc`, `Bcc` and reply-all were built (ticket 05). The [spec](./spec.md) describes them; this plan describes the first version.
+
 ## Problem and solution
 
 A team can answer mail in a Mailbox but cannot start a conversation. People switch to a private account, and the team loses the thread.
@@ -64,7 +66,7 @@ Gmail's order is kept: Compose, To, Subject, message, Send. What differs is the 
 | Per Mailbox            | 30 a day             |
 | All Mailboxes together | 100 a day            |
 
-Hours and days are fixed clock windows (UTC), so up to twice an hourly cap can go out around a full hour. A retry of the same email counts once per window, and the caps are checked again right before the send. Reply caps stay separate, so a full compose cap never blocks answering a customer. When several recipients arrive later, each recipient counts, as in Resend's own quota.
+Hours and days are fixed clock windows (UTC), so up to twice an hourly cap can go out around a full hour. A retry of the same email counts once per window, and the caps are checked again right before the send. Reply caps stay separate, so a full compose cap never blocks answering a customer. Each recipient counts, as in Resend's own quota.
 
 **Bounces and complaints.** The thread says in plain words that the email did not arrive, or that the recipient marked it as spam. The Sent list cannot: Resend's thread list names no email ids and its delivery events name no thread. New emails from a Mailbox **pause automatically** after 1 complaint or permanent bounces from 3 different addresses within 7 days. Replies that bounce or are reported count too. A temporary bounce, such as a full inbox, and an address Resend already blocks show in the thread but do not count. The pause ends by itself as those events age out; replies keep working. While it lasts, the Mailbox page and the new email page show the reason and the end. **New email** and **Send** stay usable, because an open page can be older than the pause: only Core refuses, and the text stays.
 
@@ -157,7 +159,7 @@ Test behavior at the seams that exist: the Core route with the fake Resend SDK, 
 - [ ] Sending a sent draft again answers 409, and Retrieve Draft then names the email
 - [ ] The four events arrive with a `from` that Core can match
 
-Later, each its own ticket after 04: **05** Cc, Bcc, several recipients and reply-all; **06** saved drafts; **07** attachments; **08** follow-up on an unanswered email. Saved drafts cost a Resend request per autosave out of 3 a second, so they need a slow save rhythm or a higher limit. Attachments need temporary file storage, which owner decision 3 ("Core stores no file") rules out today.
+Later, each its own ticket after 04: **05** Cc, Bcc, several recipients and reply-all (built); **06** saved drafts; **07** attachments; **08** follow-up on an unanswered email. Saved drafts cost a Resend request per autosave out of 3 a second, so they need a slow save rhythm or a higher limit. Attachments need temporary file storage, which owner decision 3 ("Core stores no file") rules out today.
 
 ## Not certain
 

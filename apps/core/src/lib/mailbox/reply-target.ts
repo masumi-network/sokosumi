@@ -1,12 +1,24 @@
 import { loopGuardReason } from "@/lib/cuso-email/guards";
-import { parseExactSender } from "@/lib/mailbox/address";
+import { isCusoAddress, parseExactSender } from "@/lib/mailbox/address";
+import { MAILBOX_MAX_RECIPIENTS } from "@/lib/mailbox/config";
 
 export interface ReplyTarget {
   /** The one address a reply goes to; null when the email gets no reply. */
   recipient: string | null;
   /** The one address of the `From` header, to warn when the reply goes elsewhere. */
   from: string | null;
+  /** Everyone else in To and Cc, for "Reply all"; empty without a recipient. */
+  replyAll: string[];
+  /** Who in To and Cc "Reply all" does not reach, as Resend shows them. */
+  leftOff: string[];
 }
+
+export const NO_REPLY: ReplyTarget = {
+  recipient: null,
+  from: null,
+  replyAll: [],
+  leftOff: [],
+};
 
 const HEADER_BLOCK_BYTES = 1_000_000;
 
@@ -41,18 +53,50 @@ function unquoted(value: string): string {
     .trim();
 }
 
+/** The one address of a value Resend shows, where a name may have lost its quotes (`Smith, Ann <…>`). */
+export const parseShownAddress = (shown: string) =>
+  parseExactSender(shown) ??
+  parseExactSender(/^[^<>"@:;]*(<[^<>]*>)\s*$/.exec(shown)?.[1]);
+
 /**
  * Whether Resend shows exactly this address for the raw header value: it
  * parses to it, or it is the same text with the quotes gone, or its unquoted
  * name (`Smith, Ann <…>`) has no `@` that could be a second address.
  */
 function showsAddress(shown: string, rawValue: string, address: string) {
-  const parsed =
-    parseExactSender(shown) ??
-    parseExactSender(/^[^<>"@:;]*(<[^<>]*>)\s*$/.exec(shown)?.[1]);
+  const parsed = parseShownAddress(shown);
   return parsed
     ? parsed.address === address
     : unquoted(shown) === unquoted(rawValue);
+}
+
+/**
+ * Everyone else on the email (spec T11). These come from Resend's own list,
+ * not the raw headers: the person sees each one and Core sends to exactly
+ * those. Whoever is left off is named, never dropped.
+ */
+function everyoneElse(
+  shown: string[],
+  recipient: string,
+  { ownAddress, cusoAddress }: { ownAddress: string; cusoAddress?: string },
+): Pick<ReplyTarget, "replyAll" | "leftOff"> {
+  const seen = new Set([recipient.toLowerCase(), ownAddress.toLowerCase()]);
+  const replyAll: string[] = [];
+  const leftOff: string[] = [];
+  for (const value of shown) {
+    const address = parseShownAddress(value)?.address;
+    const key = (address ?? value).toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (
+      address &&
+      !isCusoAddress(address, cusoAddress) &&
+      replyAll.length < MAILBOX_MAX_RECIPIENTS - 1
+    )
+      replyAll.push(address);
+    else leftOff.push(value);
+  }
+  return { replyAll, leftOff };
 }
 
 /** A header that decides the loop guard, sent twice, is not one answer. */
@@ -71,15 +115,18 @@ export function replyTarget(input: {
   provider: {
     from: string;
     replyTo: string[];
+    to: string[];
+    cc: string[];
     subject: string;
     /** One value per name, so it can only add a reason to refuse. */
     headers: Readonly<Record<string, string>>;
   };
   ownAddress: string;
+  cusoAddress?: string;
 }): ReplyTarget {
   const { provider, ownAddress } = input;
   const headers = rawHeaders(input.raw);
-  if (!headers) return { recipient: null, from: null };
+  if (!headers) return NO_REPLY;
   const values = (name: string) =>
     headers.filter((header) => header.name === name).map(({ value }) => value);
   const single = (all: string[]) =>
@@ -116,8 +163,11 @@ export function replyTarget(input: {
         ownAddress,
       }),
     );
+  if (!agreed || own || guarded)
+    return { ...NO_REPLY, from: from?.address ?? null };
   return {
-    recipient: agreed && !own && !guarded ? target.address : null,
+    recipient: target.address,
     from: from?.address ?? null,
+    ...everyoneElse([...provider.to, ...provider.cc], target.address, input),
   };
 }

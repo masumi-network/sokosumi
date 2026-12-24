@@ -8460,6 +8460,10 @@ export type MailboxThreadEmail = {
     replyTo: Array<string>;
     to: Array<string>;
     cc: Array<string>;
+    /**
+     * Only on emails sent from the Mailbox.
+     */
+    bcc: Array<string>;
     subject: string;
     text: string;
     receivedAt: string;
@@ -8473,7 +8477,14 @@ export type MailboxThreadEmail = {
      */
     deliveryProblem: 'failed' | 'suppressed' | 'bounced' | 'complained' | null;
     /**
-     * The recipient's mail server accepted an email sent from the Mailbox, and no failure is known. Says nothing about it being read.
+     * Which of its recipients it did not reach. Empty with a deliveryProblem: Core does not know which.
+     */
+    failedRecipients: Array<{
+        address: string;
+        problem: 'failed' | 'suppressed' | 'bounced' | 'complained';
+    }>;
+    /**
+     * Every recipient's mail server accepted an email sent from the Mailbox, and no failure is known. Says nothing about it being read.
      */
     delivered: boolean;
     /**
@@ -8527,6 +8538,14 @@ export type MailboxReplyTarget = {
      */
     recipients: Array<string>;
     /**
+     * Everyone else in To and Cc, without the Mailbox: send them as cc to answer all.
+     */
+    replyAll: Array<string>;
+    /**
+     * Who in To and Cc replyAll leaves off: an address that cannot be read, Cuso's, or one over the limit.
+     */
+    leftOff: Array<string>;
+    /**
      * The From address, to warn when the reply goes to another one. It is not verified.
      */
     from: string | null;
@@ -8542,7 +8561,7 @@ export type MailboxReplyConflict = {
     kind?: string;
     retryAfterSeconds?: number;
     /**
-     * With kind mailbox_recipients_changed: who the reply would reach now.
+     * With kind mailbox_recipients_changed: who the reply would reach now. With mailbox_compose_paused on a reply: the added people it cannot go to.
      */
     recipients?: Array<string>;
     /**
@@ -8567,6 +8586,14 @@ export type PostMailboxReply = {
      * The recipients the sender saw, from the reply target.
      */
     expectedRecipients: Array<string>;
+    /**
+     * Plain addresses, without a name; at most 10 across to, cc and bcc.
+     */
+    cc?: Array<string>;
+    /**
+     * Plain addresses, without a name; at most 10 across to, cc and bcc.
+     */
+    bcc?: Array<string>;
     text: string;
     /**
      * One per draft: repeating the request sends it once.
@@ -8588,9 +8615,17 @@ export type PostMailboxReply = {
 
 export type PostMailboxEmail = {
     /**
-     * One plain address, without a name.
+     * Plain addresses, without a name; at most 10 across to, cc and bcc.
      */
     to: Array<string>;
+    /**
+     * Plain addresses, without a name; at most 10 across to, cc and bcc.
+     */
+    cc?: Array<string>;
+    /**
+     * Plain addresses, without a name; at most 10 across to, cc and bcc.
+     */
+    bcc?: Array<string>;
     subject: string;
     text: string;
     /**

@@ -75,3 +75,26 @@ export function parseSingleSender(
   const sender = parseExactSender(value);
   return sender && { ...sender, address: sender.address.toLowerCase() };
 }
+
+/** An address's local part without case, plus tag or separators, so `c.uso+x` reads as `cuso`. */
+export function bareLocalPart(address: string): string {
+  return address
+    .slice(0, address.lastIndexOf("@"))
+    .toLowerCase()
+    .replace(/\+.*$/, "")
+    .replace(/[^a-z0-9]/g, "");
+}
+
+/** Whether mail to this address reaches Cuso, who acts on what he receives. */
+export function isCusoAddress(
+  address: string,
+  cusoAddress: string | undefined,
+): boolean {
+  const domain = (value: string) =>
+    value.slice(value.lastIndexOf("@") + 1).toLowerCase();
+  return (
+    cusoAddress !== undefined &&
+    domain(address) === domain(cusoAddress) &&
+    bareLocalPart(address) === bareLocalPart(cusoAddress)
+  );
+}

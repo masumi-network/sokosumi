@@ -5,6 +5,7 @@ import {
   MAILBOX_ACCESS,
   MAILBOX_COMPOSE_PAUSE_REASONS,
   MAILBOX_DELIVERY_PROBLEMS,
+  MAILBOX_MAX_RECIPIENTS,
 } from "@/lib/mailbox/config";
 
 export const mailboxAvailabilitySchema = z
@@ -122,6 +123,7 @@ export const mailboxThreadEmailSchema = z
     replyTo: z.array(z.string()),
     to: z.array(z.string()),
     cc: z.array(z.string()),
+    bcc: z.array(z.string()).describe("Only on emails sent from the Mailbox."),
     subject: z.string(),
     text: z.string(),
     receivedAt: z.string(),
@@ -138,10 +140,20 @@ export const mailboxThreadEmailSchema = z
       .describe(
         "Why an email sent from the Mailbox failed: failed, suppressed (the address is blocked after an earlier failure), bounced (refused for good) or complained (reported as spam). Null when no failure is known.",
       ),
+    failedRecipients: z
+      .array(
+        z.object({
+          address: z.string(),
+          problem: z.enum(MAILBOX_DELIVERY_PROBLEMS),
+        }),
+      )
+      .describe(
+        "Which of its recipients it did not reach. Empty with a deliveryProblem: Core does not know which.",
+      ),
     delivered: z
       .boolean()
       .describe(
-        "The recipient's mail server accepted an email sent from the Mailbox, and no failure is known. Says nothing about it being read.",
+        "Every recipient's mail server accepted an email sent from the Mailbox, and no failure is known. Says nothing about it being read.",
       ),
     sentByUserId: z
       .string()
@@ -280,6 +292,16 @@ export const mailboxReplyTargetSchema = z
       .describe(
         "Every address a reply to this email reaches. Empty: it takes no reply.",
       ),
+    replyAll: z
+      .array(z.string())
+      .describe(
+        "Everyone else in To and Cc, without the Mailbox: send them as cc to answer all.",
+      ),
+    leftOff: z
+      .array(z.string())
+      .describe(
+        "Who in To and Cc replyAll leaves off: an address that cannot be read, Cuso's, or one over the limit.",
+      ),
     from: z
       .string()
       .nullable()
@@ -289,6 +311,14 @@ export const mailboxReplyTargetSchema = z
   })
   .openapi("MailboxReplyTarget");
 
+const recipientsSchema = z
+  .array(z.string().trim().min(1).max(320))
+  .max(MAILBOX_MAX_RECIPIENTS)
+  .describe(
+    "Plain addresses, without a name; at most 10 across to, cc and bcc.",
+  );
+const TOO_MANY_RECIPIENTS = `At most ${MAILBOX_MAX_RECIPIENTS} recipients`;
+
 export const postMailboxReplySchema = z
   .strictObject({
     inReplyToEmailId: resendIdSchema,
@@ -297,6 +327,8 @@ export const postMailboxReplySchema = z
       .min(1)
       .max(10)
       .describe("The recipients the sender saw, from the reply target."),
+    cc: recipientsSchema.optional(),
+    bcc: recipientsSchema.optional(),
     text: z.string().trim().min(1).max(50_000),
     draftId: z
       .uuid()
@@ -322,14 +354,18 @@ export const postMailboxReplySchema = z
         "From a mailbox_thread_answered conflict: the person checked the thread and sends past exactly those answers.",
       ),
   })
+  .refine(
+    ({ cc = [], bcc = [] }) =>
+      1 + cc.length + bcc.length <= MAILBOX_MAX_RECIPIENTS,
+    TOO_MANY_RECIPIENTS,
+  )
   .openapi("PostMailboxReply");
 
 export const postMailboxEmailSchema = z
   .strictObject({
-    to: z
-      .array(z.string().trim().min(1).max(320))
-      .length(1)
-      .describe("One plain address, without a name."),
+    to: recipientsSchema.min(1),
+    cc: recipientsSchema.optional(),
+    bcc: recipientsSchema.optional(),
     subject: z
       .string()
       .trim()
@@ -348,6 +384,11 @@ export const postMailboxEmailSchema = z
         "From a mailbox_reply_unresolved conflict: the person sends this email although an earlier one may be out.",
       ),
   })
+  .refine(
+    ({ to, cc = [], bcc = [] }) =>
+      to.length + cc.length + bcc.length <= MAILBOX_MAX_RECIPIENTS,
+    TOO_MANY_RECIPIENTS,
+  )
   .openapi("PostMailboxEmail");
 
 export const mailboxReplySentSchema = z
@@ -360,7 +401,7 @@ export const mailboxReplyConflictSchema = errorResponseWithExtensionsSchema(
       .array(z.string())
       .optional()
       .describe(
-        "With kind mailbox_recipients_changed: who the reply would reach now.",
+        "With kind mailbox_recipients_changed: who the reply would reach now. With mailbox_compose_paused on a reply: the added people it cannot go to.",
       ),
     unresolvedReplyId: z
       .string()

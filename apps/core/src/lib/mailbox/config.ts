@@ -20,6 +20,9 @@ export const MAILBOX_SENDER_CHECKS = [
 ] as const;
 export type MailboxSenderCheck = (typeof MAILBOX_SENDER_CHECKS)[number];
 
+/** People one email may go to, across To, Cc and Bcc. */
+export const MAILBOX_MAX_RECIPIENTS = 10;
+
 /**
  * What Resend reported about an email we sent, the graver later: a later event
  * only replaces a lighter one. `suppressed`: the account blocks the address
@@ -32,6 +35,10 @@ export const MAILBOX_DELIVERY_PROBLEMS = [
   "complained",
 ] as const;
 export type MailboxDeliveryProblem = (typeof MAILBOX_DELIVERY_PROBLEMS)[number];
+
+/** Orders problems; 0 for none. */
+export const deliveryProblemGravity = (problem: string | null | undefined) =>
+  MAILBOX_DELIVERY_PROBLEMS.findIndex((known) => known === problem) + 1;
 
 export const MAILBOX_COMPOSE_PAUSE_REASONS = ["complained", "bounced"] as const;
 export type MailboxComposePauseReason =

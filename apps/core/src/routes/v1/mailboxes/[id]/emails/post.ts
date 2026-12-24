@@ -19,7 +19,7 @@ const route = createRoute({
   path: "/{id}/emails",
   tags: ["Mailboxes"],
   description:
-    "Write a new plain-text email to one address, from the Mailbox's address. Repeating a draftId sends once; with another text, subject or recipient it is 409. While an earlier new email of the caller is unconfirmed, another one is 409 with its unresolvedReplyId; send that back to go on. 422 with kind mailbox_recipient_invalid when the address or its domain takes no email. 409 with kind mailbox_compose_paused while spam reports or failed addresses pause new emails. Only for people who reply from the Mailbox; readers get 403. 404 while MAILBOX_COMPOSE_ENABLED is off. 429 with Retry-After while another email of the caller is being sent, over the hourly and daily caps, or when Resend is busy. After a 503 the email may be out: repeat the same request.",
+    "Write a new plain-text email to up to 10 people, from the Mailbox's address. Repeating a draftId sends once; with another text, subject or recipients it is 409. While an earlier new email of the caller is unconfirmed, another one is 409 with its unresolvedReplyId; send that back to go on. 422 with kind mailbox_recipient_invalid and the recipients it is about when an address or its domain takes no email, or is Cuso's. 409 with kind mailbox_compose_paused while spam reports or failed addresses pause new emails. Only for people who reply from the Mailbox; readers get 403. 404 while MAILBOX_COMPOSE_ENABLED is off. 429 with Retry-After while another email of the caller is being sent, over the hourly and daily caps, which count each recipient, or when Resend is busy. After a 503 the email may be out: repeat the same request.",
   request: {
     params: mailboxIdParamsSchema,
     body: {
@@ -46,14 +46,11 @@ const route = createRoute({
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const { id } = c.req.valid("param");
-    const { to, ...email } = c.req.valid("json");
+    const email = c.req.valid("json");
     const { caller, mailbox } = await requireReadableMailbox(c, id, "reply");
-    const [recipient] = to;
-    if (!getEnv().MAILBOX_COMPOSE_ENABLED || !recipient)
-      throw notFound("Not Found");
+    if (!getEnv().MAILBOX_COMPOSE_ENABLED) throw notFound("Not Found");
     const sent = await sendNewMailboxEmail({
       ...email,
-      to: recipient,
       caller,
       mailbox,
       auth: c.var.authContext,

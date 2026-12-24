@@ -270,8 +270,8 @@ const baseEnvSchema = z.object({
     .toLowerCase()
     .regex(/^[a-z0-9.-]+\.[a-z]{2,}$/)
     .optional(),
-  // Writing a new email from a Mailbox. Off stops only that: reading and
-  // replying go on.
+  // Writing a new email from a Mailbox, replying to all and adding people to
+  // a reply. Off stops only that: reading and plain replies go on.
   MAILBOX_COMPOSE_ENABLED: z
     .enum(["true", "false"])
     .default("false")

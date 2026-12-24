@@ -653,7 +653,7 @@ describe("an email that failed", () => {
       created_at: failedAt,
       email_id: "sent-1",
       from: "Sales <sales@cmo.test>",
-      to: ["ann@customer.test"],
+      to: ["ann@customer.test", "bob@customer.test"],
       subject: "Hello",
       ...data,
     },
@@ -680,7 +680,7 @@ describe("an email that failed", () => {
     expect(m.delivery).toHaveBeenCalledExactlyOnceWith({
       emailId: "sent-1",
       from: "Sales <sales@cmo.test>",
-      to: "ann@customer.test",
+      to: ["ann@customer.test", "bob@customer.test"],
       problem,
       createdAt: new Date(failedAt),
     });

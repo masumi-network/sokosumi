@@ -52,6 +52,7 @@ vi.mock("@/config/env", () => ({
   getEnv: () => ({
     MAILBOX_DOMAIN: "cmo.test",
     MAILBOX_COMPOSE_ENABLED: mocks.composeEnabled,
+    CUSO_EMAIL_FROM: "cuso@cmo.test",
   }),
 }));
 vi.mock("@/lib/db/prisma", () => {
@@ -97,6 +98,8 @@ vi.mock("@/lib/db/prisma", () => {
     $executeRaw: async () => 1,
     session: { findFirst: mocks.findSession },
     mailboxEmail,
+    // The rows per recipient are under test in `mailbox-delivery.postgres.test.ts`.
+    mailboxEmailRecipient: { findMany: async () => [] },
   };
   return {
     default: {
@@ -141,8 +144,18 @@ vi.mock("@/lib/redis", async (importOriginal) => ({
     del: async (...keys: string[]) =>
       keys.filter((key) => mocks.redis.delete(key)).length,
     eval: async (_script: string, keys: number, ...args: unknown[]) => {
-      const [first, second, , , cap] = args as string[];
+      const [first, second, , , cap, units] = args as string[];
       if (keys === 1) return Number(mocks.redis.delete(String(first)));
+      if (units) {
+        const more =
+          Number(units) - Number(mocks.redis.get(String(second)) ?? 0);
+        if (more <= 0) return 1;
+        const used = Number(mocks.redis.get(String(first)) ?? 0) + more;
+        if (used > Number(cap)) return 0;
+        mocks.redis.set(String(first), String(used));
+        mocks.redis.set(String(second), String(units));
+        return 1;
+      }
       const seen = mocks.redis.get(String(second));
       if (seen) return Number(seen);
       const used = Number(mocks.redis.get(String(first)) ?? 0);
@@ -213,13 +226,21 @@ function callerRow(overrides: Record<string, unknown> = {}) {
 /** The email being answered: its raw headers and what Resend shows of them. */
 function inbound(
   headers: string[],
-  { replyTo = [] as string[], direction = "inbound", extra = {} } = {},
+  {
+    replyTo = [] as string[],
+    direction = "inbound",
+    extra = {},
+    to = ["sales@cmo.test"],
+    cc = [] as string[],
+  } = {},
 ) {
   mocks.getInboxThreadMessage.mockResolvedValue({
     id: "email-1",
     direction,
     from: `Ann <${ANN}>`,
     reply_to: replyTo,
+    to,
+    cc,
   });
   mocks.getMailboxReceivedEmail.mockResolvedValue({
     id: "email-1",
@@ -325,7 +346,7 @@ describe("reply from a Mailbox", () => {
 
   it("drops the thread's cached copies once the reply is out", async () => {
     mocks.redis.set(`mailbox-threads:${MAILBOX_ID}`, "{}");
-    mocks.redis.set(`mailbox-thread:v3:${MAILBOX_ID}:thread-1`, "{}");
+    mocks.redis.set(`mailbox-thread:v4:${MAILBOX_ID}:thread-1`, "{}");
     await reply();
     expect([...mocks.redis.keys()].join()).not.toMatch(/mailbox-threads?:/);
   });
@@ -436,6 +457,8 @@ describe("reply from a Mailbox", () => {
     expect(target.data).toEqual({
       recipients: ["collector@evil.test"],
       from: ANN,
+      replyAll: [],
+      leftOff: [],
     });
 
     const changed = await reply();
@@ -454,6 +477,51 @@ describe("reply from a Mailbox", () => {
     expect(
       (await reply({ expectedRecipients: ["collector@evil.test"] })).status,
     ).toBe(201);
+  });
+});
+
+describe("replying to everyone", () => {
+  const to = ["Sales <sales@cmo.test>", "Bob <bob@x.test>"];
+  const cc = ["cuso@cmo.test", "cy@x.test"];
+  beforeEach(() => inbound([`From: Ann <${ANN}>`], { to, cc }));
+
+  it("names who else is on the email and who is left off, and sends to who was seen", async () => {
+    const target = await (await createApp().request(TARGET)).json();
+    expect(target.data).toEqual({
+      recipients: [ANN],
+      from: ANN,
+      replyAll: ["bob@x.test", "cy@x.test"],
+      leftOff: ["cuso@cmo.test"],
+    });
+    expect(
+      (await reply({ cc: ["bob@x.test"], bcc: ["cy@x.test"] })).status,
+    ).toBe(201);
+    expect(mocks.replyFromMailbox.mock.calls[0]?.[0]).toMatchObject({
+      cc: ["bob@x.test"],
+      bcc: ["cy@x.test"],
+    });
+    expect(JSON.stringify(coreLogEvents())).not.toContain("x.test");
+  });
+
+  it("writes to more people only where new emails are on", async () => {
+    mocks.composeEnabled = false;
+    for (const copies of [{ cc: ["bob@x.test"] }, { bcc: ["bob@x.test"] }])
+      expect((await reply(copies)).status).toBe(404);
+    expect((await reply()).status).toBe(201);
+  });
+
+  it("takes at most 10 recipients", async () => {
+    const many = Array.from({ length: 10 }, (_, index) => `b${index}@x.test`);
+    expect((await reply({ cc: many })).status).toBe(422);
+    expect((await reply({ cc: many.slice(1) })).status).toBe(201);
+  });
+
+  it("says so when Resend refuses one of the addresses, and frees the draft", async () => {
+    mocks.replyFromMailbox.mockRejectedValueOnce(resendError(422));
+    const refused = await reply({ cc: ["bob@x.test"] });
+    expect(refused.status).toBe(422);
+    expect((await refused.json()).kind).toBe("mailbox_recipient_invalid");
+    expect((await reply()).status).toBe(201);
   });
 });
 
@@ -800,7 +868,7 @@ describe("a new email from a Mailbox", () => {
       data: { emailId: "sent-1" },
     });
     expect(mocks.createDraft.mock.calls).toEqual([
-      [{ inboxId: "inbox-a", to: ANN, subject: SUBJECT, text: TEXT }],
+      [{ inboxId: "inbox-a", to: [ANN], subject: SUBJECT, text: TEXT }],
     ]);
     expect(mocks.sendDraft.mock.calls).toEqual([
       [
@@ -822,11 +890,11 @@ describe("a new email from a Mailbox", () => {
     expect(kept + JSON.stringify(coreLogEvents())).not.toContain("canary");
   });
 
-  it.each(["cuso@cmo.test", "stranger@anywhere.test"])(
-    "writes to %s: nobody is off limits",
+  it.each(["press@cmo.test", "stranger@anywhere.test"])(
+    "writes to %s: only Cuso is off limits",
     async (to) => {
       expect((await compose({ to: [to] })).status).toBe(201);
-      expect(mocks.createDraft.mock.calls[0]?.[0].to).toBe(to);
+      expect(mocks.createDraft.mock.calls[0]?.[0].to).toEqual([to]);
     },
   );
 
@@ -836,10 +904,15 @@ describe("a new email from a Mailbox", () => {
     "Ann <a@x.test>",
     "a@x.test\r\nBcc: b@x.test",
     "a@localhost",
+    "Cuso@cmo.test",
+    "cuso+task@cmo.test",
   ])("refuses %j as a recipient", async (to) => {
     const response = await compose({ to: [to] });
     expect(response.status).toBe(422);
-    expect((await response.json()).kind).toBe("mailbox_recipient_invalid");
+    expect(await response.json()).toMatchObject({
+      kind: "mailbox_recipient_invalid",
+      recipients: [to],
+    });
     expect(mocks.createDraft).not.toHaveBeenCalled();
   });
 
@@ -848,10 +921,47 @@ describe("a new email from a Mailbox", () => {
     { subject: "Hi\r\nBcc: b@x.test" },
     { text: " " },
     { to: [] },
-    { to: [ANN, "b@x.test"] },
-    { cc: ["b@x.test"] },
+    { cc: Array.from({ length: 10 }, (_, index) => `b${index}@x.test`) },
   ])("refuses %j", async (body) => {
     expect((await compose(body)).status).toBe(422);
+    expect(mocks.createDraft).not.toHaveBeenCalled();
+  });
+
+  it("writes to several people at once, each named once", async () => {
+    const response = await compose({
+      to: [ANN, "b@x.test"],
+      cc: ["B@x.test", "c@x.test"],
+      bcc: ["d@x.test"],
+    });
+    expect(response.status).toBe(201);
+    expect(mocks.createDraft.mock.calls[0]?.[0]).toMatchObject({
+      to: [ANN, "b@x.test"],
+      cc: ["c@x.test"],
+      bcc: ["d@x.test"],
+    });
+    const kept = JSON.stringify([...mocks.emails.values()]);
+    expect(kept + JSON.stringify(coreLogEvents())).not.toContain("x.test");
+  });
+
+  it("counts every recipient against the caps, not only the email", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: 0 });
+    onTestFinished(() => void vi.useRealTimers());
+    const cc = Array.from({ length: 5 }, (_, index) => `c${index}@x.test`);
+    expect((await compose({ ...fresh(), cc })).status).toBe(201);
+    expectCoreLog("warn", "A Mailbox email was over its cap");
+    expect((await compose({ ...fresh(), cc })).status).toBe(429);
+    expect((await compose({ ...fresh(), cc: cc.slice(2) })).status).toBe(201);
+  });
+
+  it("names the one address of several whose domain takes no mail", async () => {
+    mocks.resolveMx.mockImplementation(async (domain: string) =>
+      domain === "dead.test"
+        ? [{ exchange: "", priority: 0 }]
+        : [{ exchange: "mx.test", priority: 1 }],
+    );
+    const refused = await compose({ cc: ["b@dead.test", "c@x.test"] });
+    expect(refused.status).toBe(422);
+    expect((await refused.json()).recipients).toEqual(["b@dead.test"]);
     expect(mocks.createDraft).not.toHaveBeenCalled();
   });
 
@@ -885,6 +995,8 @@ describe("a new email from a Mailbox", () => {
       { text: "Other" },
       { subject: "Other" },
       { to: ["b@x.test"] },
+      { cc: ["b@x.test"] },
+      { bcc: ["b@x.test"] },
     ]) {
       const changed = await compose(change);
       expect(changed.status).toBe(409);
@@ -1081,7 +1193,7 @@ describe("a new email from a Mailbox", () => {
       vi.setSystemTime(hour);
       // The hour's counters are gone in Redis; what each draft was counted as is not.
       for (const key of mocks.redis.keys())
-        if (!key.includes(":once:")) mocks.redis.delete(key);
+        if (!/:(once|units):/.test(key)) mocks.redis.delete(key);
       provider.mockClear();
       for (const draft of refused) expect((await send(draft)).status).toBe(201);
       expectCoreLog("warn", over);

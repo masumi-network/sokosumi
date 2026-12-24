@@ -31354,6 +31354,13 @@ export const MailboxThreadEmailSchema = {
                 type: 'string'
             }
         },
+        bcc: {
+            type: 'array',
+            items: {
+                type: 'string'
+            },
+            description: 'Only on emails sent from the Mailbox.'
+        },
         subject: {
             type: 'string'
         },
@@ -31390,9 +31397,34 @@ export const MailboxThreadEmailSchema = {
             ],
             description: 'Why an email sent from the Mailbox failed: failed, suppressed (the address is blocked after an earlier failure), bounced (refused for good) or complained (reported as spam). Null when no failure is known.'
         },
+        failedRecipients: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    address: {
+                        type: 'string'
+                    },
+                    problem: {
+                        type: 'string',
+                        enum: [
+                            'failed',
+                            'suppressed',
+                            'bounced',
+                            'complained'
+                        ]
+                    }
+                },
+                required: [
+                    'address',
+                    'problem'
+                ]
+            },
+            description: 'Which of its recipients it did not reach. Empty with a deliveryProblem: Core does not know which.'
+        },
         delivered: {
             type: 'boolean',
-            description: 'The recipient\'s mail server accepted an email sent from the Mailbox, and no failure is known. Says nothing about it being read.'
+            description: 'Every recipient\'s mail server accepted an email sent from the Mailbox, and no failure is known. Says nothing about it being read.'
         },
         sentByUserId: {
             type: [
@@ -31459,12 +31491,14 @@ export const MailboxThreadEmailSchema = {
         'replyTo',
         'to',
         'cc',
+        'bcc',
         'subject',
         'text',
         'receivedAt',
         'guard',
         'sentByName',
         'deliveryProblem',
+        'failedRecipients',
         'delivered',
         'sentByUserId',
         'unread',
@@ -31503,6 +31537,20 @@ export const MailboxReplyTargetSchema = {
             },
             description: 'Every address a reply to this email reaches. Empty: it takes no reply.'
         },
+        replyAll: {
+            type: 'array',
+            items: {
+                type: 'string'
+            },
+            description: 'Everyone else in To and Cc, without the Mailbox: send them as cc to answer all.'
+        },
+        leftOff: {
+            type: 'array',
+            items: {
+                type: 'string'
+            },
+            description: 'Who in To and Cc replyAll leaves off: an address that cannot be read, Cuso\'s, or one over the limit.'
+        },
         from: {
             type: [
                 'string',
@@ -31513,6 +31561,8 @@ export const MailboxReplyTargetSchema = {
     },
     required: [
         'recipients',
+        'replyAll',
+        'leftOff',
         'from'
     ]
 } as const;
@@ -31554,7 +31604,7 @@ export const MailboxReplyConflictSchema = {
             items: {
                 type: 'string'
             },
-            description: 'With kind mailbox_recipients_changed: who the reply would reach now.'
+            description: 'With kind mailbox_recipients_changed: who the reply would reach now. With mailbox_compose_paused on a reply: the added people it cannot go to.'
         },
         unresolvedReplyId: {
             type: 'string',
@@ -31618,6 +31668,26 @@ export const PostMailboxReplySchema = {
             maxItems: 10,
             description: 'The recipients the sender saw, from the reply target.'
         },
+        cc: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 320
+            },
+            maxItems: 10,
+            description: 'Plain addresses, without a name; at most 10 across to, cc and bcc.'
+        },
+        bcc: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 320
+            },
+            maxItems: 10,
+            description: 'Plain addresses, without a name; at most 10 across to, cc and bcc.'
+        },
         text: {
             type: 'string',
             minLength: 1,
@@ -31667,7 +31737,29 @@ export const PostMailboxEmailSchema = {
                 minLength: 1,
                 maxLength: 320
             },
-            description: 'One plain address, without a name.'
+            minItems: 1,
+            maxItems: 10,
+            description: 'Plain addresses, without a name; at most 10 across to, cc and bcc.'
+        },
+        cc: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 320
+            },
+            maxItems: 10,
+            description: 'Plain addresses, without a name; at most 10 across to, cc and bcc.'
+        },
+        bcc: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 320
+            },
+            maxItems: 10,
+            description: 'Plain addresses, without a name; at most 10 across to, cc and bcc.'
         },
         subject: {
             type: 'string',

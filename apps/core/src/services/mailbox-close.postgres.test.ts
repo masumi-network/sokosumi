@@ -495,8 +495,8 @@ describe.skipIf(!enabled)("closing a Mailbox", () => {
       expect(redis.del).toHaveBeenCalledExactlyOnceWith(
         `mailbox-threads:${mailbox.id}`,
         `mailbox-sent:${mailbox.id}`,
-        `mailbox-thread-index:v3:${mailbox.id}`,
-        `mailbox-thread:v3:${mailbox.id}:thread`,
+        `mailbox-thread-index:v4:${mailbox.id}`,
+        `mailbox-thread:v4:${mailbox.id}:thread`,
       );
       expect(await mailbox.row()).toMatchObject({ state: "CLOSED" });
     },

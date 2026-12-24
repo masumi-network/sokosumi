@@ -21,9 +21,9 @@ export function sentListCacheKey(mailboxId: string): string {
   return `mailbox-sent:${mailboxId}`;
 }
 
-/** `v3` holds one bounded page. Raise it when the cached shape changes: a deploy meets the old values. */
+/** Holds one bounded page. Raise the version when the cached shape changes: a deploy meets the old values. */
 export function threadCacheKey(mailboxId: string, threadId: string): string {
-  return `mailbox-thread:v3:${mailboxId}:${threadId}`;
+  return `mailbox-thread:v4:${mailboxId}:${threadId}`;
 }
 
 /** Who a reply to one email reaches. A received email never changes. */
@@ -32,7 +32,7 @@ export function replyTargetCacheKey(
   threadId: string,
   emailId: string,
 ): string {
-  return `mailbox-reply-target:v1:${mailboxId}:${threadId}:${emailId}`;
+  return `mailbox-reply-target:v2:${mailboxId}:${threadId}:${emailId}`;
 }
 
 export interface CachedValue<T> {
@@ -65,7 +65,7 @@ export function writeCachedValue<T>(key: string, value: T): Promise<void> {
 export const MAILBOX_CACHED_PAGES = 20;
 
 function threadIndexKey(mailboxId: string): string {
-  return `mailbox-thread-index:v3:${mailboxId}`;
+  return `mailbox-thread-index:v4:${mailboxId}`;
 }
 
 /**

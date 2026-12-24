@@ -9,6 +9,8 @@ function target(
   provider: {
     from?: string;
     replyTo?: string[];
+    to?: string[];
+    cc?: string[];
     headers?: Record<string, string>;
   } = {},
 ) {
@@ -17,10 +19,13 @@ function target(
     provider: {
       from: provider.from ?? "Ann <ann@customer.test>",
       replyTo: provider.replyTo ?? [],
+      to: provider.to ?? ["sales@cmo.test"],
+      cc: provider.cc ?? [],
       subject: "Hi",
       headers: provider.headers ?? {},
     },
     ownAddress: "sales@cmo.test",
+    cusoAddress: "cuso@cmo.test",
   });
 }
 
@@ -29,6 +34,8 @@ describe("replyTarget", () => {
     expect(target([FROM])).toEqual({
       recipient: "ann@customer.test",
       from: "ann@customer.test",
+      replyAll: [],
+      leftOff: [],
     });
   });
 
@@ -45,6 +52,8 @@ describe("replyTarget", () => {
     ).toEqual({
       recipient: "Collector@other.test",
       from: "ann@customer.test",
+      replyAll: [],
+      leftOff: [],
     });
   });
 
@@ -87,6 +96,8 @@ describe("replyTarget", () => {
     expect(target([FROM, `X-Pad: ${"x".repeat(1_000_001)}`])).toEqual({
       recipient: null,
       from: null,
+      replyAll: [],
+      leftOff: [],
     });
   });
 
@@ -150,5 +161,51 @@ describe("replyTarget", () => {
     ["a From Resend reads differently", [FROM], { from: "bob@customer.test" }],
   ])("has no recipient for %s", (_case, headers, provider) => {
     expect(target(headers, provider).recipient).toBeNull();
+  });
+
+  it("answers all: To and Cc once each, without the Mailbox and the recipient", () => {
+    expect(
+      target([FROM], {
+        to: [
+          "Sales <Sales@CMO.test>",
+          "bob@customer.test",
+          "ANN@customer.test",
+        ],
+        cc: ["Smith, Eve <Eve@Partner.TEST>", "Bob@customer.test"],
+      }),
+    ).toMatchObject({
+      recipient: "ann@customer.test",
+      replyAll: ["bob@customer.test", "Eve@partner.test"],
+      leftOff: [],
+    });
+  });
+
+  it("names who it leaves off: Cuso, and an address it cannot read", () => {
+    expect(
+      target([FROM], {
+        to: ["sales@cmo.test", "undisclosed-recipients:;"],
+        cc: ["Cuso <Cu.so+x@cmo.test>", "a@b.test, c@d.test", "bob@cmo.test"],
+      }),
+    ).toMatchObject({
+      replyAll: ["bob@cmo.test"],
+      leftOff: [
+        "undisclosed-recipients:;",
+        "Cuso <Cu.so+x@cmo.test>",
+        "a@b.test, c@d.test",
+      ],
+    });
+  });
+
+  it("answers at most ten people and names the rest", () => {
+    const cc = Array.from({ length: 11 }, (_, i) => `p${i}@x.test`);
+    const { replyAll, leftOff } = target([FROM], { cc });
+    expect(replyAll).toEqual(cc.slice(0, 9));
+    expect(leftOff).toEqual(cc.slice(9));
+  });
+
+  it("answers nobody when the email takes no reply", () => {
+    expect(
+      target([FROM, "Precedence: bulk"], { cc: ["bob@x.test"] }),
+    ).toMatchObject({ recipient: null, replyAll: [], leftOff: [] });
   });
 });

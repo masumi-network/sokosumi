@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -19,12 +19,24 @@ const copy = en.App.Mailboxes.Reply;
 
 const BOX = "team@cmo.xyz";
 
-function tree(emailId = "e1", listedIds = ["e1"], addressed = [BOX]) {
+function tree(
+  emailId = "e1",
+  listedIds = ["e1"],
+  addressed = [BOX],
+  canCopy = false,
+) {
   return (
     <NextIntlClientProvider locale="en" messages={en}>
       <MailboxReply
-        email={{ mailboxId: "mb", threadId: "th", emailId, addressed }}
+        email={{
+          mailboxId: "mb",
+          threadId: "th",
+          emailId,
+          addressed,
+          senders: [`Ann <${ANN}>`],
+        }}
         mailboxAddress={BOX}
+        canCopy={canCopy}
         listedIds={listedIds}
       />
     </NextIntlClientProvider>
@@ -41,6 +53,23 @@ async function open(
   const { rerender } = render(tree("e1", ["e1"], addressed));
   await user.click(screen.getByRole("button", { name: copy.open }));
   return Object.assign(user, { rerender });
+}
+
+const JONAS = "jonas@example.com";
+const CUSO = "cuso@cmo.test";
+const addresses = en.App.Mailboxes.Addresses;
+
+/** An email to the Mailbox, Jonas and Cuso, opened with Reply all. */
+async function openAll() {
+  mocks.target.mockResolvedValue({
+    ok: true,
+    value: { recipients: [ANN], from: ANN, replyAll: [JONAS], leftOff: [CUSO] },
+  });
+  const user = userEvent.setup();
+  render(tree("e1", ["e1"], [BOX, `Jonas <${JONAS}>`, CUSO], true));
+  await user.click(screen.getByRole("button", { name: copy.openAll }));
+  await user.type(await screen.findByLabelText(copy.label), "Hi");
+  return user;
 }
 
 const sendButton = () => screen.getByRole("button", { name: copy.send });
@@ -381,5 +410,84 @@ describe("MailboxReply", () => {
     await open();
     await screen.findByLabelText(copy.label);
     expect(screen.queryByText(copy.leftOff)).toBeNull();
+  });
+
+  it("answers all: shows everyone in Cc, sends to them and names who is left off", async () => {
+    const user = await openAll();
+    expect(
+      within(screen.getByRole("list", { name: "Cc" })).getByText(JONAS),
+    ).toBeInTheDocument();
+    expect(screen.getByText(copy.leftOff).parentElement).toHaveTextContent(
+      `${copy.leftOff} ${CUSO}`,
+    );
+    await user.click(sendButton());
+    expect(mocks.send.mock.calls[0]?.[0]).toMatchObject({
+      expectedRecipients: [ANN],
+      cc: [JONAS],
+    });
+    expect(mocks.send.mock.calls[0]?.[0]).not.toHaveProperty("bcc");
+  });
+
+  it("names a person taken out of Cc as left off", async () => {
+    const user = await openAll();
+    await user.click(screen.getByRole("button", { name: `Remove ${JONAS}` }));
+    expect(screen.getByText(copy.leftOff).parentElement).toHaveTextContent(
+      `${copy.leftOff} ${JONAS}, ${CUSO}`,
+    );
+    await user.click(sendButton());
+    expect(mocks.send.mock.calls[0]?.[0]).not.toHaveProperty("cc");
+  });
+
+  it.each([
+    ["the switch is off", [BOX, JONAS], false],
+    ["nobody else is on the email", [BOX, `"Ann" <${ANN}>`], true],
+  ])("offers no Reply all when %s", (_case, addressed, canCopy) => {
+    render(tree("e1", ["e1"], addressed, canCopy));
+    expect(screen.getByRole("button", { name: copy.open })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: copy.openAll })).toBeNull();
+  });
+
+  it("offers no Cc or Bcc while the switch is off", async () => {
+    await open();
+    await screen.findByLabelText(copy.label);
+    expect(screen.queryByRole("button", { name: "Add Cc" })).toBeNull();
+  });
+
+  it("adds Bcc behind its button and says who sees it", async () => {
+    const user = await openAll();
+    expect(screen.queryByText(addresses.bccHint)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Add Bcc" }));
+    expect(screen.getByText(addresses.bccHint)).toBeInTheDocument();
+    // Not ended with Enter: it goes out all the same.
+    await user.type(screen.getByLabelText("Bcc"), "boss@example.com");
+    await user.click(sendButton());
+    expect(mocks.send.mock.calls[0]?.[0].bcc).toEqual(["boss@example.com"]);
+  });
+
+  it.each([
+    ["mailbox_recipient_invalid", 422, `${JONAS} can't be used.`],
+    ["mailbox_compose_paused", 409, `Remove ${JONAS}, then send again.`],
+  ])("names the people a %s refusal is about", async (kind, status, text) => {
+    const user = await openAll();
+    mocks.send.mockResolvedValueOnce({
+      ok: false,
+      error: { code: "BAD_INPUT", kind, status, recipients: [JONAS] },
+    });
+    await user.click(sendButton());
+    expect(await screen.findByRole("alert")).toHaveTextContent(text);
+    expect(screen.getByLabelText(copy.label)).toHaveValue("Hi");
+    expect(
+      screen.getByRole("button", { name: `Remove ${JONAS}` }),
+    ).toBeInTheDocument();
+  });
+
+  it("locks the people of a reply that may be out", async () => {
+    const user = await openAll();
+    mocks.send.mockRejectedValueOnce(new Error("offline"));
+    await user.click(sendButton());
+    const again = await screen.findByRole("button", { name: copy.sendAgain });
+    expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull();
+    await user.click(again);
+    expect(mocks.send.mock.calls[1]).toEqual(mocks.send.mock.calls[0]);
   });
 });

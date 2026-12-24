@@ -116,6 +116,45 @@ export function countOnce(input: {
   });
 }
 
+const COUNT_UNITS_SCRIPT = `
+local seen = tonumber(redis.call("get", KEYS[2]) or "0")
+local new = tonumber(ARGV[4]) - seen
+if new <= 0 then return 1 end
+local used = tonumber(redis.call("get", KEYS[1]) or "0")
+if used + new > tonumber(ARGV[3]) then return 0 end
+redis.call("incrby", KEYS[1], new)
+if used == 0 then redis.call("expire", KEYS[1], ARGV[1]) end
+redis.call("set", KEYS[2], ARGV[4], "EX", ARGV[2])
+return 1
+`;
+
+/**
+ * Counts `units` of a fixed-window cap for one `once`, all or none, and says
+ * whether they fit. A retry counts only what it has more than before.
+ */
+export function countUnitsOnce(input: {
+  key: string;
+  windowSeconds: number;
+  once: string;
+  cap: number;
+  units: number;
+}): Promise<boolean> {
+  return withRedis(async (redis) => {
+    const fits = await redis.eval(
+      COUNT_UNITS_SCRIPT,
+      2,
+      input.key,
+      `${input.key}:units:${input.once}`,
+      input.windowSeconds,
+      DONE_SECONDS,
+      input.cap,
+      input.units,
+    );
+    if (typeof fits !== "number") throw new Error("Unexpected count");
+    return fits === 1;
+  });
+}
+
 export function readCache(key: string): Promise<string | null> {
   return withRedis((redis) => redis.get(key));
 }

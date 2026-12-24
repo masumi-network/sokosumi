@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { inboxDisplayName, parseSingleSender } from "./address";
+import { inboxDisplayName, isCusoAddress, parseSingleSender } from "./address";
 
 /** The test's own oracle: an RFC 5322 dot-atom local part and an LDH domain. */
 const ATEXT = "[a-z0-9!#$%&'*+\\-/=?^_`{|}~]";
@@ -19,6 +19,19 @@ describe("inboxDisplayName", () => {
     [{ from_name: "\u0000", name: "\u0000" }, ""],
   ])("of %j is %j", (inbox, name) => {
     expect(inboxDisplayName(inbox)).toBe(name);
+  });
+});
+
+describe("isCusoAddress", () => {
+  it.each([
+    ["cuso@cmo.test", true],
+    ["C.Uso+task@CMO.test", true],
+    ["cuso@customer.test", false],
+    ["sales@cmo.test", false],
+    ["cuso2@cmo.test", false],
+  ])("of %s is %s", (address, isCuso) => {
+    expect(isCusoAddress(address, "cuso@cmo.test")).toBe(isCuso);
+    expect(isCusoAddress(address, undefined)).toBe(false);
   });
 });
 

@@ -73,6 +73,49 @@ function Author({
   );
 }
 
+/** Why an email of ours failed, and for whom when it went to several. */
+function DeliveryProblem({
+  email: { to, cc, bcc, deliveryProblem, failedRecipients = [] },
+  t,
+}: {
+  email: MailboxThread["emails"][number];
+  t: Awaited<ReturnType<typeof getTranslations<"App.Mailboxes">>>;
+}) {
+  if (!deliveryProblem) return null;
+  // A Core deployed before this page sends neither Bcc nor who failed.
+  if (to.length + cc.length + (bcc?.length ?? 0) <= 1)
+    return (
+      <p className="text-destructive text-sm">
+        {t(`DeliveryProblem.${deliveryProblem}`)}
+      </p>
+    );
+  const complained = failedRecipients.filter(
+    ({ problem }) => problem === "complained",
+  );
+  const missed = failedRecipients.filter(
+    ({ problem }) => problem !== "complained",
+  );
+  return (
+    <div className="text-destructive text-sm break-all">
+      {failedRecipients.length === 0 ? (
+        <p>{t("DeliveryProblem.someone")}</p>
+      ) : null}
+      {missed.length > 0 ? (
+        <p>
+          {t("DeliveryProblem.missed")}{" "}
+          <Addresses addresses={missed.map(({ address }) => address)} />
+        </p>
+      ) : null}
+      {complained.length > 0 ? (
+        <p>
+          {t("DeliveryProblem.reportedBy")}{" "}
+          <Addresses addresses={complained.map(({ address }) => address)} />
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 /**
  * One page of a thread, oldest first, as plain text; the formatted version is
  * one click away. It opens at the first unread email, else at the last.
@@ -138,6 +181,12 @@ export default async function MailboxThreadPage({
           const replyTo = email.replyTo.filter(
             (address) => address !== email.from,
           );
+          const recipients = {
+            to: email.to,
+            cc: email.cc,
+            // A Core deployed before this page sends none.
+            bcc: email.bcc ?? [],
+          };
           const isOurs = email.direction === "outbound";
           const { text, quoted } = splitQuotedText(
             email.text,
@@ -243,7 +292,7 @@ export default async function MailboxThreadPage({
                     </span>
                   ) : null}
                 </div>
-                {email.to.length + email.cc.length > 0 ? (
+                {Object.values(recipients).flat().length > 0 ? (
                   <details className="text-sm">
                     {/* Says how many are in Cc, so none goes unnoticed. */}
                     <summary className="text-muted-foreground focus-visible:ring-ring w-fit cursor-pointer rounded py-2 outline-hidden hover:underline focus-visible:ring-2 md:py-1">
@@ -258,14 +307,14 @@ export default async function MailboxThreadPage({
                         : t("recipients")}
                     </summary>
                     <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-                      {(["to", "cc"] as const).map((field) =>
-                        email[field].length > 0 ? (
+                      {(["to", "cc", "bcc"] as const).map((field) =>
+                        recipients[field].length > 0 ? (
                           <Fragment key={field}>
                             <dt className="text-muted-foreground">
                               {t(field)}
                             </dt>
                             <dd className="min-w-0 break-all">
-                              <Addresses addresses={email[field]} />
+                              <Addresses addresses={recipients[field]} />
                             </dd>
                           </Fragment>
                         ) : null,
@@ -273,11 +322,7 @@ export default async function MailboxThreadPage({
                     </dl>
                   </details>
                 ) : null}
-                {email.deliveryProblem ? (
-                  <p className="text-destructive text-sm">
-                    {t(`DeliveryProblem.${email.deliveryProblem}`)}
-                  </p>
-                ) : null}
+                <DeliveryProblem email={email} t={t} />
                 {email.hasHtml ? (
                   <MailboxEmailBody
                     mailboxId={id}
@@ -332,11 +377,13 @@ export default async function MailboxThreadPage({
               {mailbox?.access === "reply" && !isOurs && !email.guard ? (
                 <MailboxReply
                   mailboxAddress={mailbox.address}
+                  canCopy={mailbox.canCompose}
                   email={{
                     mailboxId: id,
                     threadId,
                     emailId: email.id,
                     addressed: [...email.to, ...email.cc],
+                    senders: [email.from, ...email.replyTo],
                   }}
                   listedIds={[...thread.emails, ...(thread.unlisted ?? [])].map(
                     ({ id }) => id,

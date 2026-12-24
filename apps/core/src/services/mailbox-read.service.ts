@@ -43,6 +43,7 @@ import { htmlToText } from "@/soko-bot-runner/local-tools";
 import {
   type MailboxComposePause,
   mailboxComposePauses,
+  mailboxEmailDelivery,
 } from "./mailbox-delivery.service";
 import {
   countUnreadThreads,
@@ -380,6 +381,8 @@ export interface MailboxThreadEmail {
   replyTo: string[];
   to: string[];
   cc: string[];
+  /** Only on emails sent from the Mailbox. */
+  bcc: string[];
   subject: string;
   /** Plain text; an HTML-only email is converted to text, loading nothing. */
   text: string;
@@ -389,7 +392,9 @@ export interface MailboxThreadEmail {
   sentByName: string | null;
   /** Why an email sent from the Mailbox failed; null when no failure is known. */
   deliveryProblem: MailboxDeliveryProblem | null;
-  /** The recipient's mail server accepted it, and no failure is known. */
+  /** Which of its recipients it did not reach; empty when Core cannot tell. */
+  failedRecipients: { address: string; problem: MailboxDeliveryProblem }[];
+  /** Every recipient's mail server accepted it, and no failure is known. */
   delivered: boolean;
   /**
    * That person, when the caller may write to them: someone else who is still
@@ -435,6 +440,7 @@ interface ProviderEmailPage {
     | "guard"
     | "sentByName"
     | "deliveryProblem"
+    | "failedRecipients"
     | "delivered"
     | "sentByUserId"
     | "unread"
@@ -485,6 +491,8 @@ function boundedEmail(
     replyTo: addresses(email.reply_to),
     to: addresses(email.to),
     cc: addresses(email.cc),
+    // An older answer, or an incoming email, may name none.
+    bcc: addresses(email.bcc ?? []),
     subject: cut(email.subject ?? "", EMAIL_HEADER_CHARS),
     // The HTML is cut first: its conversion slows with the square of its length.
     text: email.text?.trim()
@@ -580,6 +588,9 @@ export async function readMailboxThread(
         guard: true,
         deliveryProblem: true,
         deliveredAt: true,
+        recipients: {
+          select: { recipient: true, problem: true, deliveredAt: true },
+        },
         receivedAt: true,
         sentBy: {
           select: {
@@ -636,12 +647,7 @@ export async function readMailboxThread(
         ...email,
         guard: recorded.get(email.id)?.guard ?? null,
         sentByName: recorded.get(email.id)?.sentBy?.name ?? null,
-        // The SQL CHECK holds it to these values.
-        deliveryProblem: (recorded.get(email.id)?.deliveryProblem ??
-          null) as MailboxDeliveryProblem | null,
-        delivered:
-          Boolean(recorded.get(email.id)?.deliveredAt) &&
-          !recorded.get(email.id)?.deliveryProblem,
+        ...mailboxEmailDelivery(mailbox.id, email, recorded.get(email.id)),
         sentByUserId: messageable(email.id),
         unread: isUnread(email.id),
       }))

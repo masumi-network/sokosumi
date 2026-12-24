@@ -23,7 +23,11 @@ vi.mock("@/middleware/auth", async (importOriginal) => {
 });
 
 const mocks = vi.hoisted(() => ({
-  env: { MAILBOX_DOMAIN: "cmo.test", MAILBOX_COMPOSE_ENABLED: true } as {
+  env: {
+    BETTER_AUTH_SECRET: "test-secret",
+    MAILBOX_DOMAIN: "cmo.test",
+    MAILBOX_COMPOSE_ENABLED: true,
+  } as {
     MAILBOX_DOMAIN?: string;
     MAILBOX_COMPOSE_ENABLED?: boolean;
   },
@@ -88,6 +92,7 @@ vi.mock("@/lib/db/prisma", () => ({
     mailboxEmail: {
       findMany: mocks.mailboxEmailFindMany,
     },
+    mailboxEmailRecipient: { findMany: async () => [] },
   },
 }));
 // Its rules run against PostgreSQL in `mailbox-unread.postgres.test.ts`.
@@ -690,6 +695,7 @@ describe("Mailbox threads", () => {
           resendEmailId: "email-a",
           senderCheck,
           guard: null,
+          recipients: [],
           receivedAt: new Date("2026-12-20T10:00:00.000Z"),
         },
       ]);
@@ -963,6 +969,8 @@ describe("Mailbox reads: bounds and failures", () => {
       resendEmailId: "email-1",
       guard: null,
       deliveryProblem: "bounced",
+      deliveredAt: null,
+      recipients: [],
       receivedAt: sentAt,
       sentBy: { id: "bea", name: "Bea", members: [{ id: "m1" }] },
     };
@@ -1009,6 +1017,7 @@ describe("Mailbox reads: bounds and failures", () => {
         resendEmailId: `email-${index}`,
         deliveredAt: new Date(),
         deliveryProblem,
+        recipients: [],
         receivedAt: new Date(),
         sentBy: null,
       })),
@@ -1050,10 +1059,10 @@ describe("Mailbox reads: bounds and failures", () => {
       key.includes(MAILBOX_ID),
     );
     expect(cachedPages).toHaveLength(20);
-    expect(mocks.cache.has(`mailbox-thread:v3:${MAILBOX_ID}:thread-24`)).toBe(
+    expect(mocks.cache.has(`mailbox-thread:v4:${MAILBOX_ID}:thread-24`)).toBe(
       true,
     );
-    expect(mocks.cache.has(`mailbox-thread:v3:${MAILBOX_ID}:thread-0`)).toBe(
+    expect(mocks.cache.has(`mailbox-thread:v4:${MAILBOX_ID}:thread-0`)).toBe(
       false,
     );
   });
@@ -1536,6 +1545,7 @@ describe("Mailbox unread state", () => {
               resendEmailId: "email-a",
               direction: "inbound",
               guard: null,
+              recipients: [],
               receivedAt: new Date(THROUGH),
               sentBy: null,
             },
