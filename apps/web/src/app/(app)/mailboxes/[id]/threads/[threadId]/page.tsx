@@ -9,9 +9,12 @@ import { mailboxService } from "@/lib/services/mailbox.service";
 import { formatBytes } from "@/lib/utils/format-bytes";
 import { mailboxNames } from "@/lib/utils/mailbox-names";
 import { listHref } from "../../list-query";
+import {
+  EmailActionsProvider,
+  EmailHeaderActions,
+} from "./email-actions.client";
 import { elementId, emailCardClass } from "./email-side";
 import { MailboxEmailBody } from "./mailbox-email-body.client";
-import { MailboxForward } from "./mailbox-forward.client";
 import { MailboxReply } from "./mailbox-reply.client";
 import { MarkThreadRead } from "./mark-thread-read.client";
 import { MessageTeammate } from "./message-teammate.client";
@@ -47,11 +50,17 @@ function Addresses({ addresses }: { addresses: readonly string[] }) {
   ));
 }
 
-/** `Ann <ann@example.com>` as name and address; otherwise all of it. */
-function Sender({ from }: { from: string }) {
+/** `Ann <ann@example.com>` as name and address; otherwise neither. */
+function senderParts(from: string) {
   const [, name, address] =
     /^\s*"?([^<>]*?)"?\s*<([^<>]+)>\s*$/.exec(from) ?? [];
-  if (!name || !address) return <bdi className="font-medium">{from}</bdi>;
+  return name && address ? { name, address } : null;
+}
+
+function Sender({ from }: { from: string }) {
+  const parts = senderParts(from);
+  if (!parts) return <bdi className="font-medium">{from}</bdi>;
+  const { name, address } = parts;
   return (
     <>
       <bdi className="font-medium">{name}</bdi>{" "}
@@ -164,43 +173,51 @@ export default async function MailboxThreadPage({
   const startIndex =
     firstUnread === -1 ? thread.emails.length - 1 : firstUnread;
   const subject = thread.emails[0]?.subject || t("noSubject");
-  // Its actions stand at the end of the thread, below any answer of ours.
-  const newestReceived = thread.nextCursor
+  const received = thread.emails.filter(
+    (email) => email.direction === "inbound",
+  );
+  // The reply bar at the end of the thread answers it, below any answer of
+  // ours. An automatic email that came later takes no reply, so it is passed.
+  const answered = thread.nextCursor
     ? undefined
-    : thread.emails.findLast((email) => email.direction === "inbound");
+    : (received.findLast((email) => !email.guard) ?? received.at(-1));
   // The first email needs no jump: the page starts there.
   const start = startIndex > 0 ? thread.emails[startIndex] : undefined;
 
+  /** What the reader may do with an email; Core decides again on each. */
+  const actionsFor = (email: MailboxThread["emails"][number]) => {
+    if (mailbox?.access !== "reply" || email.direction !== "inbound")
+      return null;
+    // A Core deployed before this page names no files.
+    const forwardFiles = mailbox.canCompose ? email.forwardFiles : undefined;
+    if (email.guard && !forwardFiles) return null;
+    return {
+      name: senderParts(email.from)?.name ?? email.from,
+      canReply: !email.guard,
+      canCopy: mailbox.canCompose,
+      forwardFiles,
+    };
+  };
   /** Siblings of the emails, so a form being written stays when mail comes in between. */
-  const actionsOf = (email: MailboxThread["emails"][number]) =>
-    mailbox?.access === "reply" && email.direction === "inbound" ? (
-      <li
+  const formsOf = (email: MailboxThread["emails"][number]) => {
+    const actions = actionsFor(email);
+    return mailbox && actions ? (
+      <MailboxReply
         key={`actions-${email.id}`}
-        className="-mt-2 flex flex-wrap items-start gap-2 empty:hidden"
-      >
-        {email.guard ? null : (
-          <MailboxReply
-            mailboxAddress={mailbox.address}
-            canCopy={mailbox.canCompose}
-            canAttach={mailbox.canAttach}
-            email={{ mailboxId: id, threadId, emailId: email.id }}
-            listedIds={[...thread.emails, ...(thread.unlisted ?? [])].map(
-              ({ id }) => id,
-            )}
-          />
+        {...actions}
+        hasBar={email === answered}
+        mailboxAddress={mailbox.address}
+        canAttach={mailbox.canAttach}
+        email={{ mailboxId: id, threadId, emailId: email.id }}
+        listedIds={[...thread.emails, ...(thread.unlisted ?? [])].map(
+          ({ id }) => id,
         )}
-        {/* A Core deployed before this page names no files. */}
-        {mailbox.canCompose && email.forwardFiles ? (
-          <MailboxForward
-            email={{ mailboxId: id, threadId, emailId: email.id }}
-            files={email.forwardFiles}
-          />
-        ) : null}
-      </li>
+      />
     ) : null;
+  };
 
   return (
-    <>
+    <EmailActionsProvider>
       {thread.unreadThrough ? (
         <MarkThreadRead
           mailboxId={id}
@@ -249,6 +266,7 @@ export default async function MailboxThreadPage({
             // A Core deployed before this page sends none.
             bcc: email.bcc ?? [],
           };
+          const actions = actionsFor(email);
           const isOurs = email.direction === "outbound";
           const { text, quoted } = splitQuotedText(
             email.text,
@@ -296,7 +314,7 @@ export default async function MailboxThreadPage({
                   tabIndex={-1}
                   className="flex flex-col gap-1 text-sm outline-none"
                 >
-                  <div className="flex items-baseline gap-x-3">
+                  <div className="flex flex-wrap items-baseline gap-x-3 md:flex-nowrap">
                     <span className="sr-only">
                       {t(isOurs ? "sentByUs" : "received")}
                     </span>
@@ -337,13 +355,22 @@ export default async function MailboxThreadPage({
                     ) : null}
                     <time
                       dateTime={email.receivedAt}
-                      className="text-muted-foreground shrink-0 text-xs"
+                      className="text-muted-foreground shrink-0 text-xs max-md:order-last max-md:basis-full"
                     >
                       {format.dateTime(
                         new Date(email.receivedAt),
                         "dateTimeMedium",
                       )}
                     </time>
+                    {actions ? (
+                      <EmailHeaderActions
+                        emailId={email.id}
+                        name={actions.name}
+                        canReply={actions.canReply}
+                        canCopy={actions.canCopy}
+                        canForward={Boolean(actions.forwardFiles)}
+                      />
+                    ) : null}
                   </div>
                   {replyTo.length > 0 ? (
                     <span className="break-all">
@@ -437,9 +464,9 @@ export default async function MailboxThreadPage({
                 ) : null}
               </div>
             </li>,
-            email === newestReceived ? null : actionsOf(email),
-            newestReceived && index === thread.emails.length - 1
-              ? actionsOf(newestReceived)
+            email === answered ? null : formsOf(email),
+            answered && index === thread.emails.length - 1
+              ? formsOf(answered)
               : null,
           ];
         })}
@@ -479,6 +506,6 @@ export default async function MailboxThreadPage({
           </Link>
         ) : null}
       </nav>
-    </>
+    </EmailActionsProvider>
   );
 }

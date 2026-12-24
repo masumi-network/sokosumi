@@ -34,64 +34,22 @@ interface MailboxForwardProps {
   email: { mailboxId: string; threadId: string; emailId: string };
   /** Every file of the email: a forward sends all of them. */
   files: { filename: string; allowed: boolean }[];
+  onClose: () => void;
 }
+
+/** The files that keep the email from being forwarded. */
+export const blockedFiles = (files: MailboxForwardProps["files"]) =>
+  files.flatMap(({ filename, allowed }) =>
+    // An older Core still allows types Resend refuses.
+    allowed && isMailboxFileSendable(filename) ? [] : [filename],
+  );
 
 /**
  * Under one received email: sends it on, inline like a reply so session replay
  * keeps skipping it. It names every file before a send, since Resend offers no
  * way to leave one out.
  */
-export function MailboxForward({ email, files }: MailboxForwardProps) {
-  const t = useTranslations("App.Mailboxes.Forward");
-  const [state, setState] = useState<"new" | "open" | "closed" | "blocked">(
-    "new",
-  );
-  // An older Core still allows types Resend refuses.
-  const blocked = files.filter(
-    ({ filename, allowed }) => !allowed || !isMailboxFileSendable(filename),
-  );
-
-  if (state === "open")
-    return (
-      <div className="w-full">
-        <ForwardForm
-          email={email}
-          files={files}
-          onClose={() => setState("closed")}
-        />
-      </div>
-    );
-  return (
-    <div className="flex flex-col items-start gap-2">
-      <Button
-        size="sm"
-        // The form that had the focus is gone.
-        autoFocus={state === "closed"}
-        onClick={() => setState(blocked.length > 0 ? "blocked" : "open")}
-      >
-        {t("open")}
-      </Button>
-      {state === "blocked" ? (
-        <p
-          role="alert"
-          className="text-destructive text-sm [overflow-wrap:anywhere]"
-        >
-          <bdi>
-            {t("blocked", {
-              files: blocked.map(({ filename }) => filename).join(", "),
-            })}
-          </bdi>
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
-function ForwardForm({
-  email,
-  files,
-  onClose,
-}: MailboxForwardProps & { onClose: () => void }) {
+export function MailboxForward({ email, files, onClose }: MailboxForwardProps) {
   const t = useTranslations("App.Mailboxes.Forward");
   const id = useId();
   const [note, setNote] = useState("");

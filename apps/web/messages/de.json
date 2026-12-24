@@ -18914,7 +18914,9 @@
         "reportedBy": "Als Spam gemeldet von:"
       },
       "Reply": {
-        "open": "Antworten",
+        "bar": "{name} antworten…",
+        "openTo": "{name} antworten",
+        "more": "Weitere Aktionen für die E-Mail von {name}",
         "openAll": "Allen antworten",
         "to": "An",
         "label": "Deine Antwort",

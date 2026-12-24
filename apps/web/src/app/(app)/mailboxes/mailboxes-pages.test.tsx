@@ -53,25 +53,29 @@ vi.mock("./[id]/members/mailbox-sharing.client", () => ({
 vi.mock("./[id]/threads/[threadId]/mailbox-reply.client", () => ({
   MailboxReply: ({
     email,
+    name,
+    canReply,
+    forwardFiles,
+    hasBar,
     listedIds,
   }: {
     email: { emailId: string };
+    name: string;
+    canReply: boolean;
+    forwardFiles?: { filename: string }[];
+    hasBar: boolean;
     listedIds: string[];
   }) => (
-    <p data-testid="reply" data-listed={listedIds?.join()}>
-      {`reply ${email.emailId}`}
-    </p>
-  ),
-}));
-vi.mock("./[id]/threads/[threadId]/mailbox-forward.client", () => ({
-  MailboxForward: ({
-    email,
-    files,
-  }: {
-    email: { emailId: string };
-    files: { filename: string }[];
-  }) => (
-    <p>{`forward ${email.emailId}: ${files.map((file) => file.filename)}`}</p>
+    <li>
+      {canReply ? (
+        <p data-testid="reply" data-listed={listedIds?.join()} data-name={name}>
+          {`reply ${email.emailId}${hasBar ? " bar" : ""}`}
+        </p>
+      ) : null}
+      {forwardFiles ? (
+        <p>{`forward ${email.emailId}: ${forwardFiles.map((file) => file.filename)}`}</p>
+      ) : null}
+    </li>
   ),
 }));
 vi.mock("./[id]/threads/[threadId]/mailbox-email-body.client", () => ({
@@ -967,6 +971,11 @@ describe("Mailbox pages", () => {
         "e4",
       );
       const replies = screen.getAllByTestId("reply");
+      // The header button of each, and nothing else to press.
+      expect(
+        screen.getAllByRole("button", { name: "Reply.openTo" }),
+      ).toHaveLength(2);
+      expect(screen.queryByRole("button", { name: "Reply.more" })).toBeNull();
       expect(replies.map((reply) => reply.textContent)).toEqual([
         "reply e1",
         "reply e2",
@@ -989,9 +998,9 @@ describe("Mailbox pages", () => {
         "reply e1",
         "Text e2",
         "Text e3",
-        "reply e2",
+        "reply e2 bar",
       ]);
-      const form = screen.getByText("reply e2");
+      const form = screen.getByText("reply e2 bar");
       service.thread.mockResolvedValue({
         emails: [email("e1"), email("e2"), ours, email("e4")],
         unlisted: [],
@@ -1003,7 +1012,7 @@ describe("Mailbox pages", () => {
         "reply e2",
         "Text e3",
         "Text e4",
-        "reply e4",
+        "reply e4 bar",
       ]);
       expect(screen.getByText("reply e2")).toBe(form);
     });
@@ -1026,6 +1035,13 @@ describe("Mailbox pages", () => {
       expect(
         screen.getAllByText(/^forward /).map((item) => item.textContent),
       ).toEqual(["forward e1: ", "forward e2: invoice.pdf"]);
+      // e1 and e2 for Forward, e4 for Reply all.
+      expect(
+        screen.getAllByRole("button", { name: "Reply.more" }),
+      ).toHaveLength(3);
+      expect(
+        screen.getAllByRole("button", { name: "Reply.openTo" }),
+      ).toHaveLength(2);
       unmount();
       // Without the compose switch nothing goes to new people.
       list({ access: "reply" });
@@ -1131,6 +1147,7 @@ describe("Mailbox pages", () => {
     });
     const reader = render(await MailboxThreadPage(threadProps()));
     expect(screen.queryByText(/^reply /)).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Reply\./ })).toBeNull();
     expect(screen.getByText("replyUnlisted")).toBeInTheDocument();
     expect(screen.getByText("replyUnconfirmed")).toBeInTheDocument();
     expect(screen.getAllByText("Bea")).toHaveLength(1);
@@ -1145,7 +1162,7 @@ describe("Mailbox pages", () => {
     render(await MailboxThreadPage(threadProps()));
     expect(screen.getAllByText(/^reply /)).toHaveLength(1);
     // Replies known only by a line below the emails count as shown too.
-    expect(screen.getByText("reply e1")).toHaveAttribute(
+    expect(screen.getByText("reply e1 bar")).toHaveAttribute(
       "data-listed",
       "e1,e2,e3,e4,r1,r2",
     );

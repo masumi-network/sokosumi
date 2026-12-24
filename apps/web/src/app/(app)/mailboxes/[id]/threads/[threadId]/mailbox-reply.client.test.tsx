@@ -17,14 +17,21 @@ const mocks = vi.hoisted(() => ({ target: vi.fn(), send: vi.fn() }));
 vi.mock("@/lib/actions/mailbox/action", () => ({
   getMailboxReplyTargetAction: mocks.target,
   sendMailboxReplyAction: mocks.send,
+  sendMailboxForwardAction: vi.fn(),
 }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({}) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
 
+import {
+  EmailActionsProvider,
+  EmailHeaderActions,
+} from "./email-actions.client";
 import { MailboxReply } from "./mailbox-reply.client";
 
 const ANN = "ann@example.com";
 const copy = en.App.Mailboxes.Reply;
 
+const BAR = copy.bar.replace("{name}", "Ann");
 const BOX = "team@cmo.xyz";
 
 function tree(
@@ -43,6 +50,10 @@ function tree(
             emailId,
           }}
           mailboxAddress={BOX}
+          name="Ann"
+          canReply
+          forwardFiles={undefined}
+          hasBar
           canCopy={canCopy}
           canAttach
           listedIds={listedIds}
@@ -64,7 +75,7 @@ async function open(
   });
   const user = userEvent.setup();
   const { rerender } = render(tree("e1", ["e1"], canCopy));
-  await user.click(screen.getByRole("button", { name: copy.open }));
+  await user.click(screen.getByRole("button", { name: BAR }));
   return Object.assign(user, { rerender });
 }
 
@@ -279,7 +290,7 @@ describe("MailboxReply", () => {
         Array.from({ length: 1_001 }, (_, index) => `e${index}`),
       ),
     );
-    await user.click(screen.getByRole("button", { name: copy.open }));
+    await user.click(screen.getByRole("button", { name: BAR }));
     await user.type(await screen.findByLabelText(copy.label), "Hi");
     await user.click(sendButton());
     expect(mocks.send.mock.calls[0]?.[0].shownIds).toHaveLength(1_000);
@@ -329,7 +340,7 @@ describe("MailboxReply", () => {
     await act(async () => answer({ ok: true, value: { emailId: "r1" } }));
     expect(screen.getByText("Hi Ann")).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent(copy.sentStatus);
-    expect(screen.getByRole("button", { name: copy.open })).toHaveFocus();
+    expect(screen.getByRole("button", { name: BAR })).toHaveFocus();
 
     user.rerender(tree("e1", ["e1", "r1"]));
     expect(screen.queryByText("Hi Ann")).toBeNull();
@@ -421,7 +432,7 @@ describe("MailboxReply", () => {
     );
     expect(screen.queryByLabelText(copy.label)).toBeNull();
 
-    await user.click(screen.getByRole("button", { name: copy.open }));
+    await user.click(screen.getByRole("button", { name: BAR }));
     await screen.findByLabelText(copy.label);
     await user.click(screen.getByRole("button", { name: copy.cancel }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
@@ -543,6 +554,108 @@ describe("MailboxReply", () => {
     expect(mocks.send.mock.calls[1]).toEqual(mocks.send.mock.calls[0]);
   });
 
+  it("answers all from the bar, with everyone in Cc at once", async () => {
+    mocks.target.mockResolvedValue({
+      ok: true,
+      value: { recipients: [ANN], from: ANN, replyAll: [JONAS], leftOff: [] },
+    });
+    const user = userEvent.setup();
+    render(tree("e1", ["e1"], true));
+    await user.click(screen.getByRole("button", { name: copy.openAll }));
+    expect(await screen.findByLabelText(copy.label)).toHaveFocus();
+    expect(
+      within(screen.getByRole("list", { name: "Cc" })).getByText(JONAS),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: copy.openAll })).toBeNull();
+  });
+
+  describe("from the email's header", () => {
+    const forward = en.App.Mailboxes.Forward;
+    const replyIcon = () =>
+      screen.getByRole("button", { name: "Reply to Ann" });
+    const more = copy.more.replace("{name}", "Ann");
+    /** An older email: nothing stands below it until the header asks. */
+    function show(files = [{ filename: "invoice.pdf", allowed: true }]) {
+      mocks.target.mockResolvedValue({
+        ok: true,
+        value: { recipients: [ANN], from: ANN, replyAll: [JONAS], leftOff: [] },
+      });
+      render(
+        <NextIntlClientProvider locale="en" messages={en}>
+          <EmailActionsProvider>
+            <EmailHeaderActions
+              emailId="e1"
+              name="Ann"
+              canReply
+              canCopy
+              canForward
+            />
+            <MailboxReply
+              email={{ mailboxId: "mb", threadId: "th", emailId: "e1" }}
+              mailboxAddress={BOX}
+              name="Ann"
+              canReply
+              forwardFiles={files}
+              hasBar={false}
+              canCopy
+              canAttach
+              listedIds={["e1"]}
+            />
+          </EmailActionsProvider>
+        </NextIntlClientProvider>,
+      );
+      expect(screen.getAllByRole("button")).toHaveLength(2);
+      const user = userEvent.setup();
+      return Object.assign(user, {
+        pick: async (name: string) => {
+          await user.click(screen.getByRole("button", { name: more }));
+          await user.click(await screen.findByRole("menuitem", { name }));
+        },
+      });
+    }
+
+    it("opens the reply below the email and gives the focus back", async () => {
+      const user = show();
+      await user.click(replyIcon());
+      expect(await screen.findByLabelText(copy.label)).toHaveFocus();
+      await user.click(screen.getByRole("button", { name: copy.cancel }));
+      expect(replyIcon()).toHaveFocus();
+      expect(screen.getAllByRole("button")).toHaveLength(2);
+    });
+
+    it("keeps the text when Reply all and Forward follow", async () => {
+      const user = show();
+      await user.click(replyIcon());
+      await user.type(await screen.findByLabelText(copy.label), "Hi");
+      await user.pick(copy.openAll);
+      expect(
+        await screen.findByRole("button", { name: `Remove ${JONAS}` }),
+      ).toBeInTheDocument();
+      await waitFor(() =>
+        expect(screen.getByLabelText(copy.label)).toHaveFocus(),
+      );
+      await user.pick(forward.open);
+      await waitFor(() =>
+        expect(screen.getByLabelText(forward.to)).toHaveFocus(),
+      );
+      expect(screen.getByLabelText(copy.label)).toHaveValue("Hi");
+      expect(mocks.target).toHaveBeenCalledOnce();
+    });
+
+    it("says below the email why it cannot be answered or forwarded", async () => {
+      const user = show([{ filename: "setup.exe", allowed: false }]);
+      mocks.target.mockResolvedValue({
+        ok: true,
+        value: { recipients: [], from: null },
+      });
+      await user.click(replyIcon());
+      expect(await screen.findByRole("alert")).toHaveTextContent(copy.none);
+      await user.pick(forward.open);
+      expect(await screen.findByText(/setup\.exe/)).toBeInTheDocument();
+      expect(screen.queryByLabelText(forward.to)).toBeNull();
+    });
+  });
+
   describe("with a file", () => {
     const files = en.App.Mailboxes.Files;
     const attach = () =>
@@ -591,7 +704,7 @@ describe("MailboxReply", () => {
       await user.click(
         screen.getByRole("button", { name: copy.Discard.confirm }),
       );
-      await user.click(screen.getByRole("button", { name: copy.open }));
+      await user.click(screen.getByRole("button", { name: BAR }));
       await screen.findByLabelText(copy.label);
       expect(screen.queryByText("offer.pdf")).toBeNull();
     });

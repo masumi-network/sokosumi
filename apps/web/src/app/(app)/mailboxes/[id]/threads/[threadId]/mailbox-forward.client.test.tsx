@@ -8,6 +8,8 @@ import en from "@/messages/en.json";
 
 const mocks = vi.hoisted(() => ({ send: vi.fn(), refresh: vi.fn() }));
 vi.mock("@/lib/actions/mailbox/action", () => ({
+  getMailboxReplyTargetAction: vi.fn(),
+  sendMailboxReplyAction: vi.fn(),
   sendMailboxForwardAction: mocks.send,
 }));
 vi.mock("next/navigation", () => ({
@@ -15,7 +17,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
 
-import { MailboxForward } from "./mailbox-forward.client";
+import { MailboxReply } from "./mailbox-reply.client";
 
 const copy = en.App.Mailboxes.Forward;
 const email = { mailboxId: "mb", threadId: "th", emailId: "e1" };
@@ -30,7 +32,17 @@ async function open(files = [{ filename: "invoice.pdf", allowed: true }]) {
   const user = userEvent.setup();
   render(
     <NextIntlClientProvider locale="en" messages={en}>
-      <MailboxForward email={email} files={files} />
+      <MailboxReply
+        email={email}
+        mailboxAddress="team@cmo.xyz"
+        name="Ann"
+        canReply={false}
+        forwardFiles={files}
+        hasBar
+        canCopy
+        canAttach
+        listedIds={["e1"]}
+      />
     </NextIntlClientProvider>,
   );
   await user.click(button(copy.open));
