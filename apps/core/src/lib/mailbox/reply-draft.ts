@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
 
 import { withRedis } from "@/lib/cuso-email/redis";
+import type { MailboxFile } from "@/lib/mailbox/attachments";
 
 /** Longer than one reply can take, so the lock never lapses under a running one. */
 const LOCK_SECONDS = 90;
@@ -47,7 +48,7 @@ export function replyDraftKey(draft: ReplyDraft): string {
   return `mailbox-reply:${draft.mailboxId}:${draft.userId}:${draft.draftId}`;
 }
 
-const sha256 = (value: string) =>
+const sha256 = (value: string | Buffer) =>
   createHash("sha256").update(value).digest("hex");
 
 /**
@@ -83,6 +84,16 @@ export const NEW_EMAIL_THREAD = "draft:new";
 /** What a draft says and to whom. The row holds no mail content, only salted hashes. */
 export function replyDraftHash(rowId: string, content: string[]): string {
   return sha256(JSON.stringify([rowId, ...content]));
+}
+
+/** The files' part of that hash. None without files, so a draft from before them still repeats. */
+export function replyDraftFiles(files: MailboxFile[]): string[] {
+  if (files.length === 0) return [];
+  return [
+    JSON.stringify({
+      files: files.map(({ filename, content }) => [filename, sha256(content)]),
+    }),
+  ];
 }
 
 export function pendingReply(hash: string, resendDraftId?: string): string {

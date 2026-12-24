@@ -1243,6 +1243,95 @@ describe("a new email from a Mailbox", () => {
   });
 });
 
+describe("files in a reply or a new email", () => {
+  const PDF = new File(["canary pdf"], "report.pdf");
+  const MB = 1_000_000;
+  const sized = (bytes: number) => new File([new Uint8Array(bytes)], "a.pdf");
+  const reply = { inReplyToEmailId: "email-1", expectedRecipients: [ANN] };
+  const email = { to: [ANN], subject: "Hi" };
+  const routes = [
+    ["reply", `${THREAD}/reply`, reply, mocks.replyFromMailbox],
+    ["new email", `/${MAILBOX_ID}/emails`, email, mocks.createDraft],
+  ] as const;
+
+  function form(path: string, message: object, files: File[]) {
+    const body = new FormData();
+    body.set(
+      "message",
+      JSON.stringify({ text: TEXT, draftId: DRAFT_ID, ...message }),
+    );
+    for (const file of files) body.append("files", file);
+    return createApp().request(path, { method: "POST", body });
+  }
+
+  describe.each(routes)("%s", (_name, path, message, provider) => {
+    it("sends the files once, and no other files under its id", async () => {
+      expect((await form(path, message, [PDF])).status).toBe(201);
+      expect((await form(path, message, [PDF])).status).toBe(201);
+      expect(provider).toHaveBeenCalledOnce();
+      expect(provider.mock.calls[0]?.[0].attachments).toEqual([
+        {
+          filename: "report.pdf",
+          contentType: "application/pdf",
+          content: Buffer.from("canary pdf"),
+        },
+      ]);
+      for (const files of [
+        [],
+        [new File(["other"], "report.pdf")],
+        [new File(["canary pdf"], "other.pdf")],
+      ]) {
+        const changed = await form(path, message, files);
+        expect(changed.status).toBe(409);
+        expect((await changed.json()).kind).toBe("mailbox_draft_changed");
+      }
+      const kept = JSON.stringify([...mocks.emails.values()]);
+      expect(kept + JSON.stringify(coreLogEvents())).not.toMatch(
+        /canary|report/,
+      );
+    });
+
+    it.each([
+      ["six files", Array.from({ length: 6 }, () => PDF), 422],
+      ["an empty file", [new File([], "a.pdf")], 422],
+      ["a script", [new File(["1"], "app.js")], 422],
+      ["a program", [new File(["1"], "setup.exe")], 422],
+      ["over 4 MB together", [sized(2 * MB), sized(2 * MB + 1)], 413],
+      ["far over 4 MB", [sized(5 * MB)], 413],
+    ])("refuses %s before anything is kept", async (_case, files, status) => {
+      const refused = await form(path, message, files);
+      expect(refused.status).toBe(status);
+      if (status === 422)
+        expect((await refused.json()).kind).toBe("mailbox_files_refused");
+      expect(provider).not.toHaveBeenCalled();
+      expect(mocks.emails.size).toBe(0);
+    });
+
+    it.each([413, 422])(
+      "says so when Resend refuses them with %i, and frees the draft",
+      async (status) => {
+        provider.mockRejectedValueOnce(resendError(status));
+        const refused = await form(path, message, [PDF]);
+        expect(refused.status).toBe(422);
+        expect((await refused.json()).kind).toBe("mailbox_files_refused");
+        expect(mocks.emails.size).toBe(0);
+        expect((await form(path, message, [PDF])).status).toBe(201);
+      },
+    );
+
+    it("checks a form's message like a plain one", async () => {
+      expect((await form(path, { ...message, text: " " }, [PDF])).status).toBe(
+        422,
+      );
+      const body = new FormData();
+      body.append("files", PDF);
+      const request = { method: "POST", body };
+      expect((await createApp().request(path, request)).status).toBe(422);
+      expect(provider).not.toHaveBeenCalled();
+    });
+  });
+});
+
 describe("a forward from a Mailbox", () => {
   function forward(
     body: Record<string, unknown> = {},
@@ -1315,6 +1404,7 @@ describe("a forward from a Mailbox", () => {
 
   it.each([
     ["a type the page does not offer", [{ id: "a", filename: "setup.exe" }]],
+    ["a script Resend refuses", [{ id: "a", filename: "app.js" }]],
     ["a file without a name", [{ id: "a", filename: null }]],
     [
       "more files than the page names",

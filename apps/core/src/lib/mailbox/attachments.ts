@@ -1,8 +1,14 @@
-import type { ResendInboxMessagePage } from "@/clients/mailbox-resend.client";
 import {
+  CORE_API_ERROR_KINDS,
   emailAttachmentType,
-  pickEmailAttachments,
-} from "@/lib/cuso-email/attachments";
+  isMailboxFileSendable,
+  MAILBOX_MAX_FILES_BYTES,
+  mailboxFilesProblem,
+} from "@sokosumi/utils";
+
+import type { ResendInboxMessagePage } from "@/clients/mailbox-resend.client";
+import { payloadTooLarge, unprocessableEntity } from "@/helpers/error";
+import { pickEmailAttachments } from "@/lib/cuso-email/attachments";
 
 export interface MailboxAttachment {
   id: string;
@@ -108,8 +114,8 @@ export function pickMailboxAttachments(
 
 /**
  * Every file a forward of this email sends: Resend sends all originals, also
- * those too big or too many to download here. One of a type the page does not
- * offer is not `allowed` and stops the forward (owner decision).
+ * those too big or too many to download here. One of a type nobody may send
+ * is not `allowed` and stops the forward (owner decision).
  */
 export function mailboxForwardFiles(
   email: Pick<
@@ -127,9 +133,50 @@ export function mailboxForwardFiles(
         return {
           filename: name || "attachment",
           allowed:
-            index < MAILBOX_ATTACHMENTS_READ &&
-            emailAttachmentType(name) !== null,
+            index < MAILBOX_ATTACHMENTS_READ && isMailboxFileSendable(name),
         };
       })
+  );
+}
+
+/** One file a person adds to an email. */
+export interface MailboxFile {
+  filename: string;
+  contentType: string;
+  content: Buffer;
+}
+
+export function filesTooLarge() {
+  return payloadTooLarge(
+    `Files can be ${MAILBOX_MAX_FILES_BYTES / 1_000_000} MB together`,
+  );
+}
+
+export function filesRefused(
+  message = "This email was refused with these files",
+) {
+  return unprocessableEntity(message, {
+    kind: CORE_API_ERROR_KINDS.MAILBOX_FILES_REFUSED,
+  });
+}
+
+/** The files a person adds, under the names they are sent with. */
+export async function readMailboxFiles(files: File[]): Promise<MailboxFile[]> {
+  const named = files.map((file) => ({
+    file,
+    name: safeFilename(file.name),
+    size: file.size,
+  }));
+  const problem = mailboxFilesProblem(named);
+  if (problem === "tooLarge") throw filesTooLarge();
+  if (problem === "tooMany") throw filesRefused("Too many files");
+  if (problem === "empty") throw filesRefused("A file is empty");
+  if (problem) throw filesRefused("A file is of a type that cannot be sent");
+  return Promise.all(
+    named.map(async ({ file, name }) => ({
+      filename: name,
+      contentType: emailAttachmentType(name) ?? "application/octet-stream",
+      content: Buffer.from(await file.arrayBuffer()),
+    })),
   );
 }

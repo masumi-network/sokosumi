@@ -10,14 +10,17 @@ import {
 } from "@/lib/mailbox/access";
 import type { MailboxAccess } from "@/lib/mailbox/config";
 
+/** Also fits a route whose own middleware adds variables. */
+type MailboxContext = Pick<Context<EnvVariables>, "header" | "var">;
+
 /** Every Mailbox response is private and never stored (spec T7). */
-export function noStore(c: Context<EnvVariables>) {
+export function noStore(c: MailboxContext) {
   c.header("Cache-Control", "private, no-store");
 }
 
 /** The caller, or the 404 that says Mailboxes do not exist for them. */
 export async function requireMailboxCaller(
-  c: Context<EnvVariables>,
+  c: MailboxContext,
 ): Promise<MailboxCaller> {
   noStore(c);
   const caller = await resolveMailboxCaller(
@@ -33,7 +36,7 @@ export async function requireMailboxCaller(
  * someone who only reads it gets a 403.
  */
 export async function requireReadableMailbox(
-  c: Context<EnvVariables>,
+  c: MailboxContext,
   mailboxId: string,
   access: MailboxAccess = "read",
 ) {

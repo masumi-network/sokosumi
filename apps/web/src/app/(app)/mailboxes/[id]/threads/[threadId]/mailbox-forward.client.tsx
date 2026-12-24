@@ -195,7 +195,8 @@ function ForwardForm({
                 })
               : notice === "unresolved"
                 ? t(notice, { kind: unresolvedKind ?? "reply" })
-                : t(notice)}
+                : // A forward names its files, so none is ever too large here.
+                  t(notice === "tooLarge" ? "refused" : notice)}
           </p>
         ) : null}
         <div className="flex gap-2">

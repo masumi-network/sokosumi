@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { Activity } from "react";
@@ -27,6 +27,7 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
 import { MailboxCompose } from "./mailbox-compose.client";
 
 const copy = en.App.Mailboxes.Compose;
+const files = en.App.Mailboxes.Files;
 const button = (name: string) => screen.getByRole("button", { name });
 const refuse = (error: object) =>
   mocks.send.mockResolvedValueOnce({
@@ -35,10 +36,14 @@ const refuse = (error: object) =>
   });
 const drafts = () => mocks.send.mock.calls.map(([sent]) => sent.draftId);
 
-const page = (mode: "visible" | "hidden" = "visible") => (
+const page = (mode: "visible" | "hidden" = "visible", canAttach = true) => (
   <NextIntlClientProvider locale="en" messages={en}>
     <Activity mode={mode}>
-      <MailboxCompose mailboxId="mb" from="Sales <sales@cmo.xyz>" />
+      <MailboxCompose
+        mailboxId="mb"
+        from="Sales <sales@cmo.xyz>"
+        canAttach={canAttach}
+      />
     </Activity>
   </NextIntlClientProvider>
 );
@@ -52,6 +57,15 @@ async function write() {
   await user.type(screen.getByLabelText(copy.message), "Hi Ann");
   return Object.assign(user, { rerender });
 }
+
+const file = (name: string, content = "hello") => new File([content], name);
+const attach = (...picked: File[]) =>
+  fireEvent.change(
+    document.querySelector('input[type="file"]') as HTMLInputElement,
+    { target: { files: picked } },
+  );
+const sentFiles = (call: number): File[] =>
+  mocks.send.mock.calls[call]?.[0].files;
 
 describe("MailboxCompose", () => {
   beforeEach(() => {
@@ -216,5 +230,105 @@ describe("MailboxCompose", () => {
     await user.click(button(copy.discard));
     await user.click(button(copy.Discard.confirm));
     expect(mocks.push).toHaveBeenCalledWith("/mailboxes/mb");
+  });
+
+  it("offers no files until Core takes them", () => {
+    render(page("visible", false));
+    expect(screen.queryByRole("button", { name: files.attach })).toBeNull();
+    expect(document.querySelector('input[type="file"]')).toBeNull();
+    expect(button(copy.send)).toBeInTheDocument();
+  });
+
+  it("sends the files that were not removed", async () => {
+    const user = await write();
+    attach(file("offer.pdf"));
+    attach(file("photo.png"));
+    await user.click(button("Remove photo.png"));
+    expect(button(files.attach)).toHaveFocus();
+    await user.click(button(copy.send));
+    expect(sentFiles(0).map(({ name }) => name)).toEqual(["offer.pdf"]);
+    expect(await sentFiles(0)[0]?.text()).toBe("hello");
+  });
+
+  it.each([
+    ["tooLarge", [file("big.pdf", "x".repeat(4_000_001))]],
+    ["tooMany", Array.from({ length: 6 }, (_, i) => file(`${i}.pdf`))],
+    ["empty", [file("empty.pdf", "")]],
+    ["type", [file("script.js")]],
+  ] as const)("takes none of a pick that is %s", async (problem, picked) => {
+    render(page());
+    attach(file("offer.pdf"));
+    attach(...picked);
+    expect(screen.getByRole("alert")).toHaveTextContent(files[problem]);
+    const rows = within(screen.getByRole("list", { name: files.list }));
+    expect(rows.getAllByRole("listitem")).toHaveLength(1);
+    expect(rows.getByText("offer.pdf")).toBeInTheDocument();
+  });
+
+  it("locks the files of an unconfirmed email and repeats the same bytes", async () => {
+    const user = await write();
+    attach(file("offer.pdf"));
+    mocks.send.mockRejectedValueOnce(new Error("offline"));
+    await user.click(button(copy.send));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      copy.unconfirmed,
+    );
+    expect(button(files.attach)).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull();
+    await user.click(button(copy.sendAgain));
+    expect(sentFiles(1)[0]?.name).toBe("offer.pdf");
+    expect(await sentFiles(1)[0]?.text()).toBe("hello");
+    expect(new Set(drafts()).size).toBe(1);
+  });
+
+  it.each([
+    ["tooLarge", { status: 413 }],
+    ["refused", { status: 422, kind: "mailbox_files_refused" }],
+  ] as const)("says %s and lets the files change", async (notice, error) => {
+    const user = await write();
+    attach(file("offer.pdf"));
+    refuse(error);
+    await user.click(button(copy.send));
+    expect(await screen.findByRole("alert")).toHaveTextContent(files[notice]);
+    await user.click(button("Remove offer.pdf"));
+    await user.click(button(copy.send));
+    expect(mocks.send.mock.calls[1]?.[0]).not.toHaveProperty("files");
+  });
+
+  it("sends nothing when a file can no longer be read, and stays open", async () => {
+    const user = await write();
+    const gone = file("offer.pdf");
+    gone.arrayBuffer = () => Promise.reject(new Error("NotReadableError"));
+    attach(gone);
+    await user.click(button(copy.send));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      files.unreadable,
+    );
+    expect(mocks.send).not.toHaveBeenCalled();
+    expect(button("Remove offer.pdf")).toBeEnabled();
+  });
+
+  it("asks before it discards files alone", async () => {
+    const user = userEvent.setup();
+    render(page());
+    attach(file("offer.pdf"));
+    await user.click(button(copy.discard));
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(mocks.push).not.toHaveBeenCalled();
+  });
+
+  it("leaves pasted and dragged text to the field", () => {
+    render(page());
+    const message = screen.getByLabelText(copy.message);
+    // As a spreadsheet copies cells: the text and a picture of it.
+    const cells = {
+      types: ["text/plain", "text/html", "Files"],
+      items: [{ kind: "file", getAsFile: () => file("image.png") }],
+    };
+    // `fireEvent` returns false for a prevented event.
+    expect(fireEvent.paste(message, { clipboardData: cells })).toBe(true);
+    const text = { types: ["text/plain"], files: [] };
+    expect(fireEvent.drop(message, { dataTransfer: text })).toBe(true);
+    expect(screen.queryByRole("list", { name: files.list })).toBeNull();
   });
 });

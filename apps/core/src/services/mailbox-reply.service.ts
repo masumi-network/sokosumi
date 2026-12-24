@@ -6,7 +6,7 @@ import { HTTPException } from "hono/http-exception";
 import {
   getInboxThreadMessage,
   getMailboxReceivedEmail,
-  isAddressRefusal,
+  isEmailRefusal,
   isMailboxResendFailure,
   type MailboxReplyOutcome,
   MailboxResendError,
@@ -29,6 +29,7 @@ import {
   type MailboxCaller,
   resolveMailboxCaller,
 } from "@/lib/mailbox/access";
+import { filesRefused, type MailboxFile } from "@/lib/mailbox/attachments";
 import {
   invalidateMailboxThreadCaches,
   readCachedValue,
@@ -52,6 +53,7 @@ import {
   pendingReply,
   type ReplyDraft,
   recordSentReply,
+  replyDraftFiles,
   replyDraftHash,
   replyDraftKey,
   replyDraftRowId,
@@ -158,6 +160,7 @@ export interface MailboxSendInput {
   auth: AuthenticationContext;
   workspace: WorkspaceContext | null;
   text: string;
+  files?: MailboxFile[];
   draftId: string;
   /** The unconfirmed reply or new email the person chose to send past. */
   unresolvedReplyId?: string;
@@ -278,7 +281,7 @@ function addedTo(target: ReplyTarget, addresses: string[]): string[] {
 export async function sendMailboxReply(
   input: MailboxReplyInput,
 ): Promise<{ emailId: string }> {
-  const { threadId, emailId, text, mailbox } = input;
+  const { threadId, emailId, text, mailbox, files = [] } = input;
   const target = await requireSeenRecipient(input);
   const { recipient } = target;
   const { cc, bcc } = requireRecipients({
@@ -304,6 +307,7 @@ export async function sendMailboxReply(
       text,
       // Only when there are any: a draft from before them still repeats.
       ...(copies.length > 0 ? [JSON.stringify([cc, bcc])] : []),
+      ...replyDraftFiles(files),
     ],
     repeatMs: REPEAT_MS,
     cap: async (draft) => {
@@ -327,16 +331,16 @@ export async function sendMailboxReply(
               ...(cc.length > 0 && { cc }),
               ...(bcc.length > 0 && { bcc }),
               text,
+              ...(files.length > 0 && { attachments: files }),
               idempotencyKey,
             },
             budgetMs,
           );
+          if (!("refused" in outcome) || !isEmailRefusal(outcome.refused))
+            return outcome;
+          if (files.length > 0) return { refused: filesRefused() };
           // Core checked everything else, so it is one of the addresses.
-          return copies.length > 0 &&
-            "refused" in outcome &&
-            isAddressRefusal(outcome.refused)
-            ? { refused: recipientInvalid() }
-            : outcome;
+          return copies.length > 0 ? { refused: recipientInvalid() } : outcome;
         },
       };
     },

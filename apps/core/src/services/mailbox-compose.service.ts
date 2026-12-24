@@ -1,17 +1,18 @@
 import {
   createMailboxDraft,
   deleteMailboxDraft,
-  isAddressRefusal,
+  isEmailRefusal,
   reserveMailboxDraftSend,
 } from "@/clients/mailbox-resend.client";
 import prisma from "@/lib/db/prisma";
+import { filesRefused } from "@/lib/mailbox/attachments";
 import { mailboxComposeCap } from "@/lib/mailbox/limits";
 import {
   recipientInvalid,
   requireDomainsTakeMail,
   requireRecipients,
 } from "@/lib/mailbox/recipients";
-import { NEW_EMAIL_THREAD } from "@/lib/mailbox/reply-draft";
+import { NEW_EMAIL_THREAD, replyDraftFiles } from "@/lib/mailbox/reply-draft";
 
 import { requireComposeNotPaused } from "./mailbox-delivery.service";
 import {
@@ -33,7 +34,7 @@ export async function sendNewMailboxEmail(
     subject: string;
   },
 ): Promise<{ emailId: string }> {
-  const { mailbox, subject, text } = input;
+  const { mailbox, subject, text, files = [] } = input;
   const inboxId = mailbox.resendInboxId;
   const { to, cc, bcc } = requireRecipients(input);
   const all = [...to, ...cc, ...bcc];
@@ -48,6 +49,7 @@ export async function sendNewMailboxEmail(
       text,
       // Only when there are any: a draft from before them still repeats.
       ...(all.length > 1 ? [JSON.stringify([others, cc, bcc])] : []),
+      ...replyDraftFiles(files),
     ],
     cap: (draft) => mailboxComposeCap({ ...draft, recipients: all.length }),
     prepare: async (idempotencyKey, keptDraftId) => {
@@ -64,12 +66,13 @@ export async function sendNewMailboxEmail(
               ...(bcc.length > 0 && { bcc }),
               subject,
               text,
+              ...(files.length > 0 && { attachments: files }),
             },
             REPLY,
           ).catch((error: unknown) => {
+            if (!isEmailRefusal(error)) throw error;
             // Core checked everything else, and nothing has gone out.
-            if (isAddressRefusal(error)) throw recipientInvalid();
-            throw error;
+            throw files.length > 0 ? filesRefused() : recipientInvalid();
           })
         ).id;
       const discard = () =>

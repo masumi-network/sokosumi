@@ -364,7 +364,7 @@ export default async function MailboxThreadPage({
                 ) : null}
                 {email.attachmentsLeftOut?.length ? (
                   <p className="text-muted-foreground text-sm break-all">
-                    {t("attachmentsLeftOut")}{" "}
+                    {t(isOurs ? "attached" : "attachmentsLeftOut")}{" "}
                     {email.attachmentsLeftOut.map((name, index) => (
                       // Two files may share a name, and the list never reorders.
                       <span key={`${index}-${name}`}>
@@ -381,6 +381,7 @@ export default async function MailboxThreadPage({
                     <MailboxReply
                       mailboxAddress={mailbox.address}
                       canCopy={mailbox.canCompose}
+                      canAttach={mailbox.canAttach}
                       email={{ mailboxId: id, threadId, emailId: email.id }}
                       listedIds={[
                         ...thread.emails,

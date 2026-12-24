@@ -38,6 +38,7 @@ import {
   MAX_RECIPIENTS,
   NO_ADDRESSES,
 } from "../../address-fields.client";
+import { EmailFilesField, useEmailFiles } from "../../email-files.client";
 import { bubbleClass } from "./email-side";
 
 /** The email a reply answers. */
@@ -52,6 +53,8 @@ interface MailboxReplyProps {
   mailboxAddress: string;
   /** The reply may name people in Cc and Bcc. */
   canCopy: boolean;
+  /** The reply may carry files. */
+  canAttach: boolean | undefined;
   /** The emails and unlisted replies the thread shows. */
   listedIds: string[];
 }
@@ -69,6 +72,8 @@ type Notice =
   | "none"
   | "takesNoReply"
   | "tooLong"
+  | "tooLarge"
+  | "refused"
   | "unconfirmed"
   | "targetFailed";
 
@@ -87,8 +92,11 @@ function noticeFor(error: { kind?: string; status?: number }): Notice {
     return "answered";
   if (error.kind === CORE_API_ERROR_KINDS.MAILBOX_EMAIL_TAKES_NO_REPLY)
     return "takesNoReply";
+  if (error.kind === CORE_API_ERROR_KINDS.MAILBOX_FILES_REFUSED)
+    return "refused";
   if (error.status === 429) return "busy";
   if (error.status === 403 || error.status === 404) return "gone";
+  if (error.status === 413) return "tooLarge";
   if (error.status === 422) return "tooLong";
   // The reply may be out. The same draft sends it at most once.
   return "unconfirmed";
@@ -141,11 +149,14 @@ export function MailboxReply({
   email,
   mailboxAddress,
   canCopy,
+  canAttach,
   listedIds,
 }: MailboxReplyProps) {
   const t = useTranslations("App.Mailboxes.Reply");
+  const tFiles = useTranslations("App.Mailboxes.Files");
   const id = useId();
   const [draft, setDraft] = useState<Draft | null>(null);
+  const attached = useEmailFiles();
   const [notice, setNotice] = useState<Notice | null>(null);
   /** The addresses the notice is about, when Core named them. */
   const [refused, setRefused] = useState<string[]>([]);
@@ -183,6 +194,7 @@ export function MailboxReply({
 
   function handleClose() {
     setDraft(null);
+    attached.clear();
     setNotice(null);
     setIsDiscarding(false);
     setHasClosed(true);
@@ -208,6 +220,8 @@ export function MailboxReply({
     if (recipientCount(draft) > MAX_RECIPIENTS) return;
     startSending(async () => {
       setNotice(null);
+      const files = await attached.read();
+      if (!files) return;
       const { mailboxId, threadId, emailId } = email;
       const result = await sendMailboxReplyAction({
         mailboxId,
@@ -220,6 +234,7 @@ export function MailboxReply({
         unresolvedReplyId: draft.unresolvedReplyId,
         shownIds: draft.shownIds,
         answersKey: draft.answersKey,
+        ...(files.length > 0 && { files }),
       }).catch(() => null);
       if (result?.ok) {
         toast.success(t("sent"));
@@ -264,7 +279,9 @@ export function MailboxReply({
         ? t(notice, { count: refused.length, addresses: refused.join(", ") })
         : notice === "unresolved"
           ? t(notice, { kind: unresolvedKind ?? "reply" })
-          : t(notice)}
+          : notice === "refused" || notice === "tooLarge"
+            ? tFiles(notice)
+            : t(notice)}
     </p>
   ) : null;
 
@@ -328,98 +345,112 @@ export function MailboxReply({
         onKeyDown={handleKeyDown}
         className="flex w-11/12 flex-col gap-3 md:w-3/4"
       >
-        <p className="text-sm break-all">
-          <span className="text-muted-foreground">{t("to")}</span>{" "}
-          <bdi>{recipient}</bdi>
-        </p>
-        {recipient !== target.from ? (
-          <p className="text-semantic-destructive text-sm [overflow-wrap:anywhere]">
-            {target.from
-              ? t("differs", { recipient, from: target.from })
-              : t("differsUnknown", { recipient })}
-          </p>
-        ) : null}
-        {leftOff.length > 0 ? (
-          <p className="text-sm break-all">
-            <span className="text-muted-foreground">{t("leftOff")}</span>{" "}
-            {leftOff.map((address, index) => (
-              <span key={address}>
-                {index > 0 ? ", " : null}
-                <bdi>{address}</bdi>
-              </span>
-            ))}
-          </p>
-        ) : null}
-        {canCopy && addable.length > 0 && next && !current.isTextLocked ? (
-          <Button
-            type="button"
-            size="sm"
-            className="self-start"
-            onClick={() => {
-              setDraft({
-                ...current,
-                cc: { ...current.cc, added: [...current.cc.added, ...addable] },
-              });
-              // This button is gone once everyone is in Cc.
-              document.getElementById(id)?.focus();
-            }}
-          >
-            {t("openAll")}
-          </Button>
-        ) : null}
-        {canCopy ? (
-          <CopyFields
-            cc={current.cc}
-            bcc={current.bcc}
-            onChange={(lists) => setDraft({ ...current, ...lists })}
-            count={recipientCount(current)}
-            isLocked={current.isTextLocked || !next}
-          />
-        ) : null}
-        <div className="flex flex-col gap-2">
-          <Label htmlFor={id}>{t("label")}</Label>
-          <Textarea
-            id={id}
-            dir="auto"
-            autoFocus
-            required
-            maxLength={50_000}
-            rows={6}
-            value={text}
-            readOnly={current.isTextLocked || !next}
-            onChange={(event) =>
-              setDraft({ ...current, text: event.target.value })
-            }
-          />
-        </div>
-        {alert}
-        <div className="flex gap-2">
-          {next ? (
+        <EmailFilesField
+          attached={attached}
+          canAttach={canAttach}
+          isLocked={Boolean(current.isTextLocked) || !next}
+          size="sm"
+          send={
+            next ? (
+              <Button
+                type="submit"
+                size="sm"
+                variant="primary"
+                aria-keyshortcuts={
+                  next === "sendAnyway" ? undefined : "Meta+Enter Control+Enter"
+                }
+                disabled={
+                  !text.trim() || recipientCount(current) > MAX_RECIPIENTS
+                }
+              >
+                {t(next)}
+              </Button>
+            ) : null
+          }
+          cancel={
             <Button
-              type="submit"
+              type="button"
               size="sm"
-              variant="primary"
-              aria-keyshortcuts={
-                next === "sendAnyway" ? undefined : "Meta+Enter Control+Enter"
-              }
-              disabled={
-                !text.trim() || recipientCount(current) > MAX_RECIPIENTS
+              variant="ghost"
+              onClick={() =>
+                text.trim() || attached.files.length > 0
+                  ? setIsDiscarding(true)
+                  : handleClose()
               }
             >
-              {t(next)}
+              {t("cancel")}
+            </Button>
+          }
+        >
+          <p className="text-sm break-all">
+            <span className="text-muted-foreground">{t("to")}</span>{" "}
+            <bdi>{recipient}</bdi>
+          </p>
+          {recipient !== target.from ? (
+            <p className="text-semantic-destructive text-sm [overflow-wrap:anywhere]">
+              {target.from
+                ? t("differs", { recipient, from: target.from })
+                : t("differsUnknown", { recipient })}
+            </p>
+          ) : null}
+          {leftOff.length > 0 ? (
+            <p className="text-sm break-all">
+              <span className="text-muted-foreground">{t("leftOff")}</span>{" "}
+              {leftOff.map((address, index) => (
+                <span key={address}>
+                  {index > 0 ? ", " : null}
+                  <bdi>{address}</bdi>
+                </span>
+              ))}
+            </p>
+          ) : null}
+          {canCopy && addable.length > 0 && next && !current.isTextLocked ? (
+            <Button
+              type="button"
+              size="sm"
+              className="self-start"
+              onClick={() => {
+                setDraft({
+                  ...current,
+                  cc: {
+                    ...current.cc,
+                    added: [...current.cc.added, ...addable],
+                  },
+                });
+                // This button is gone once everyone is in Cc.
+                document.getElementById(id)?.focus();
+              }}
+            >
+              {t("openAll")}
             </Button>
           ) : null}
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            onClick={() =>
-              text.trim() ? setIsDiscarding(true) : handleClose()
-            }
-          >
-            {t("cancel")}
-          </Button>
-        </div>
+          {canCopy ? (
+            <CopyFields
+              cc={current.cc}
+              bcc={current.bcc}
+              onChange={(lists) => setDraft({ ...current, ...lists })}
+              count={recipientCount(current)}
+              isLocked={current.isTextLocked || !next}
+            />
+          ) : null}
+          <div className="flex flex-col gap-2">
+            <Label htmlFor={id}>{t("label")}</Label>
+            <Textarea
+              id={id}
+              dir="auto"
+              autoFocus
+              required
+              maxLength={50_000}
+              rows={6}
+              value={text}
+              readOnly={current.isTextLocked || !next}
+              onChange={(event) =>
+                setDraft({ ...current, text: event.target.value })
+              }
+            />
+          </div>
+          {alert}
+        </EmailFilesField>
         <AlertDialog open={isDiscarding} onOpenChange={setIsDiscarding}>
           <AlertDialogContent
             // No trigger to return to: "Keep writing" means the text.

@@ -1,4 +1,11 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -30,6 +37,7 @@ function tree(emailId = "e1", listedIds = ["e1"], canCopy = false) {
         }}
         mailboxAddress={BOX}
         canCopy={canCopy}
+        canAttach
         listedIds={listedIds}
       />
     </NextIntlClientProvider>
@@ -499,5 +507,59 @@ describe("MailboxReply", () => {
     expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull();
     await user.click(again);
     expect(mocks.send.mock.calls[1]).toEqual(mocks.send.mock.calls[0]);
+  });
+
+  describe("with a file", () => {
+    const files = en.App.Mailboxes.Files;
+    const attach = () =>
+      fireEvent.change(
+        document.querySelector('input[type="file"]') as HTMLInputElement,
+        { target: { files: [new File(["hello"], "offer.pdf")] } },
+      );
+
+    it("keeps and locks it while the reply is unconfirmed", async () => {
+      const user = await open();
+      await user.type(await screen.findByLabelText(copy.label), "Hi");
+      attach();
+      mocks.send.mockRejectedValueOnce(new Error("offline"));
+      await user.click(sendButton());
+      await screen.findByText(copy.unconfirmed);
+      expect(screen.getByRole("button", { name: files.attach })).toBeDisabled();
+      expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull();
+      await user.click(screen.getByRole("button", { name: copy.sendAgain }));
+      const [first, second] = mocks.send.mock.calls.map(([sent]) => sent);
+      expect(second.draftId).toBe(first.draftId);
+      expect(second.files[0].name).toBe("offer.pdf");
+      expect(await second.files[0].text()).toBe("hello");
+    });
+
+    it("lets it change after a 413", async () => {
+      const user = await open();
+      await user.type(await screen.findByLabelText(copy.label), "Hi");
+      attach();
+      mocks.send.mockResolvedValueOnce({
+        ok: false,
+        error: { code: "BAD_INPUT", status: 413 },
+      });
+      await user.click(sendButton());
+      await screen.findByText(files.tooLarge);
+      await user.click(
+        screen.getByRole("button", { name: "Remove offer.pdf" }),
+      );
+      expect(sendButton()).toBeEnabled();
+    });
+
+    it("asks before it is discarded, and starts the next reply without it", async () => {
+      const user = await open();
+      await screen.findByLabelText(copy.label);
+      attach();
+      await user.click(screen.getByRole("button", { name: copy.cancel }));
+      await user.click(
+        screen.getByRole("button", { name: copy.Discard.confirm }),
+      );
+      await user.click(screen.getByRole("button", { name: copy.open }));
+      await screen.findByLabelText(copy.label);
+      expect(screen.queryByText("offer.pdf")).toBeNull();
+    });
   });
 });

@@ -1,7 +1,7 @@
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 
 import {
-  isAddressRefusal,
+  isEmailRefusal,
   reserveMailboxForward,
 } from "@/clients/mailbox-resend.client";
 import { notFound, unprocessableEntity } from "@/helpers/error";
@@ -100,7 +100,7 @@ export async function sendMailboxForward(
           );
           // Too large, too many files, a blocked type or an address: Resend's
           // answer does not reliably tell which.
-          return "refused" in outcome && isAddressRefusal(outcome.refused)
+          return "refused" in outcome && isEmailRefusal(outcome.refused)
             ? { refused: forwardRefused() }
             : outcome;
         },

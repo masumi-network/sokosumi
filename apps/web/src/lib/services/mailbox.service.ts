@@ -130,12 +130,17 @@ export const mailboxService = {
     id: string,
     threadId: string,
     reply: PostMailboxReply,
+    files?: File[],
   ): Promise<MailboxReplySent> {
-    return (await coreClient.postMailboxReply(id, threadId, reply)).data;
+    return (await coreClient.postMailboxReply(id, threadId, reply, files)).data;
   },
 
-  async sendNew(id: string, email: PostMailboxEmail): Promise<void> {
-    await coreClient.postMailboxEmail(id, email);
+  async sendNew(
+    id: string,
+    email: PostMailboxEmail,
+    files?: File[],
+  ): Promise<void> {
+    await coreClient.postMailboxEmail(id, email, files);
   },
 
   async forward(

@@ -61,6 +61,8 @@ export interface MailboxListItem {
   sharedWithEveryone: boolean;
   /** They may write a new email from it. */
   canCompose: boolean;
+  /** They may add files to a reply or a new email. */
+  canAttach: boolean;
   /** Why those who may write new emails cannot right now; replies go on. */
   composePause: MailboxComposePause | null;
   /** Threads with mail the caller has not read, 100 at most; null when they cannot read it. */
@@ -114,6 +116,7 @@ export async function listMailboxes({
         access,
         sharedWithEveryone,
         canCompose: access === "reply" && composeEnabled,
+        canAttach: access === "reply",
         composePause: (access === "reply" && pauses.get(id)) || null,
         unreadThreadCount: access ? (unread.get(id) ?? 0) : null,
       }),

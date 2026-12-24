@@ -30,6 +30,24 @@ import {
 } from "@sokosumi/core-client";
 import { executeCoreOperation, type GetCoreClient } from "./core.request";
 
+/**
+ * With files the message travels as a form; without, as JSON, which is all the
+ * generated operation knows.
+ */
+function withFiles(files: File[] | undefined) {
+  if (!files?.length) return {};
+  return {
+    // `fetch` names the form's boundary itself.
+    headers: { "Content-Type": null },
+    bodySerializer: (message: unknown) => {
+      const form = new FormData();
+      form.set("message", JSON.stringify(message));
+      for (const file of files) form.append("files", file);
+      return form;
+    },
+  };
+}
+
 /** Shared Mailboxes and their rosters (ADR 0098). Every response is `no-store`. */
 export function createMailboxesClient(getClient: GetCoreClient) {
   return {
@@ -172,7 +190,12 @@ export function createMailboxesClient(getClient: GetCoreClient) {
         "Failed to load who the reply goes to",
       );
     },
-    postMailboxReply(id: string, threadId: string, body: PostMailboxReply) {
+    postMailboxReply(
+      id: string,
+      threadId: string,
+      body: PostMailboxReply,
+      files?: File[],
+    ) {
       return executeCoreOperation(
         getClient,
         (client) =>
@@ -180,12 +203,13 @@ export function createMailboxesClient(getClient: GetCoreClient) {
             client,
             path: { id, threadId },
             body,
+            ...withFiles(files),
             cache: "no-store",
           }),
         "Failed to send the reply",
       );
     },
-    postMailboxEmail(id: string, body: PostMailboxEmail) {
+    postMailboxEmail(id: string, body: PostMailboxEmail, files?: File[]) {
       return executeCoreOperation(
         getClient,
         (client) =>
@@ -193,6 +217,7 @@ export function createMailboxesClient(getClient: GetCoreClient) {
             client,
             path: { id },
             body,
+            ...withFiles(files),
             cache: "no-store",
           }),
         "Failed to send the email",

@@ -18,14 +18,14 @@ Someone who may reply from a Mailbox gets a **New email** button. They enter one
 
 ## Smallest first version, and later
 
-|               | First version                                                   | Later, in this order                                             |
-| ------------- | --------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Recipients    | One `To` address                                                | Several `To`, `Cc`, `Bcc`, **together with reply-all**           |
-| Text          | Plain text, subject required                                    | Formatting, signature                                            |
-| Drafts        | Text stays on the open page only; a warning before leaving      | Drafts saved in Resend, shared by the Mailbox                    |
-| Attachments   | None                                                            | Up to 5 files, 10 MiB each, after the malware question (spec Q6) |
-| After sending | Sent list, "Sent by"; bounce and complaint notice in the thread | Follow-up on an unanswered email, undo send, scheduled send      |
-| Safety        | Caps, off switch and automatic pause                            | Per-Mailbox switch or a separate access level                    |
+|               | First version                                                   | Later, in this order                                        |
+| ------------- | --------------------------------------------------------------- | ----------------------------------------------------------- |
+| Recipients    | One `To` address                                                | Several `To`, `Cc`, `Bcc`, **together with reply-all**      |
+| Text          | Plain text, subject required                                    | Formatting, signature                                       |
+| Drafts        | Text stays on the open page only; a warning before leaving      | Drafts saved in Resend, shared by the Mailbox               |
+| Attachments   | None                                                            | Built: up to 5 files, 4 MB together, unscanned (spec T9)    |
+| After sending | Sent list, "Sent by"; bounce and complaint notice in the thread | Follow-up on an unanswered email, undo send, scheduled send |
+| Safety        | Caps, off switch and automatic pause                            | Per-Mailbox switch or a separate access level               |
 
 Not planned: address book or autocomplete (Core stores no outside address), bulk send, templates, tracking opens or clicks, bot, CLI or MCP sending, the Apple app.
 
@@ -159,7 +159,7 @@ Test behavior at the seams that exist: the Core route with the fake Resend SDK, 
 - [ ] Sending a sent draft again answers 409, and Retrieve Draft then names the email
 - [ ] The four events arrive with a `from` that Core can match
 
-Later, each its own ticket after 04: **05** Cc, Bcc, several recipients and reply-all (built); **06** saved drafts; **07** attachments; **08** follow-up on an unanswered email. Saved drafts cost a Resend request per autosave out of 3 a second, so they need a slow save rhythm or a higher limit. Attachments need temporary file storage, which owner decision 3 ("Core stores no file") rules out today.
+Later, each its own ticket after 04: **05** Cc, Bcc, several recipients and reply-all (built); **06** saved drafts; **07** attachments (built); **08** follow-up on an unanswered email. Saved drafts cost a Resend request per autosave out of 3 a second, so they need a slow save rhythm or a higher limit. Attachments travel inside the send request, so Core stores no file (owner decision 3); more than 4 MB would need temporary file storage.
 
 ## Not certain
 

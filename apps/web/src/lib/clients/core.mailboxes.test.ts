@@ -1,0 +1,68 @@
+import { createClient } from "@sokosumi/core-client/client";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { createMailboxesClient } from "./core.mailboxes";
+
+const fetch = vi.fn<typeof globalThis.fetch>();
+const core = createMailboxesClient(async () =>
+  createClient({
+    baseUrl: "https://core.example",
+    fetch,
+  }),
+);
+const email = {
+  to: ["ann@example.com"],
+  subject: "Hello",
+  text: "Hi",
+  draftId: "0193a5b0-0000-7000-8000-0000000000d1",
+};
+const reply = {
+  inReplyToEmailId: "e-1",
+  expectedRecipients: ["ann@example.com"],
+  text: "Hi",
+  draftId: email.draftId,
+};
+
+function sent(call: number) {
+  const [url, init] = fetch.mock.calls[call] ?? [];
+  return new Request(url as string, init);
+}
+
+describe("Mailbox sends", () => {
+  beforeEach(() => {
+    fetch.mockReset();
+    fetch.mockImplementation(async () =>
+      Response.json({
+        data: {},
+        meta: { timestamp: "2026-12-24T10:00:00.000Z", requestId: "r" },
+      }),
+    );
+  });
+
+  it.each([
+    [email, (files?: File[]) => core.postMailboxEmail("mb", email, files)],
+    [
+      reply,
+      (files?: File[]) => core.postMailboxReply("mb", "th", reply, files),
+    ],
+  ])(
+    "carries files beside the message, and is JSON without",
+    async (message, send) => {
+      await send([new File(["hello"], "Angebot ü.pdf")]);
+      const request = sent(0);
+      expect(request.headers.get("Content-Type")).toMatch(
+        /^multipart\/form-data; boundary=/,
+      );
+      const form = await request.formData();
+      expect(JSON.parse(form.get("message") as string)).toEqual(message);
+      const [file] = form.getAll("files") as File[];
+      expect(file?.name).toBe("Angebot ü.pdf");
+      expect(await file?.text()).toBe("hello");
+
+      await send([]);
+      const plain = sent(1);
+      expect(plain.headers.get("Content-Type")).toBe("application/json");
+      expect(await plain.json()).toEqual(message);
+    },
+  );
+});

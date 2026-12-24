@@ -18796,6 +18796,7 @@
       "replyUnconfirmed": "{name} envió {kind, select, forward {un reenvío} other {una respuesta}} el {time}, pero no se confirmó. Puede que haya salido o puede que no.",
       "attachments": "Archivos adjuntos",
       "attachmentsLeftOut": "No disponibles para descargar:",
+      "attached": "Adjuntos:",
       "Error": {
         "retrying": "El correo está saturado en este momento. Reintentando…",
         "retryNow": "Reintentar ahora",
@@ -18846,10 +18847,21 @@
         "unconfirmed": "No se confirmó el envío. Inténtalo de nuevo sin cambiar nada: no se enviará dos veces.",
         "Discard": {
           "title": "¿Descartar este correo?",
-          "description": "Perderás el texto.",
+          "description": "Perderás el borrador.",
           "keep": "Seguir escribiendo",
           "confirm": "Descartar"
         }
+      },
+      "Files": {
+        "attach": "Adjuntar archivos",
+        "list": "Archivos para enviar",
+        "remove": "Quitar {name}",
+        "tooMany": "Puedes adjuntar hasta 5 archivos.",
+        "empty": "No se pueden adjuntar archivos vacíos.",
+        "type": "No se puede adjuntar este tipo de archivo.",
+        "tooLarge": "Los archivos pueden sumar 4 MB en total.",
+        "unreadable": "No se envió: un archivo ya no se puede leer. Quítalo y vuelve a adjuntarlo.",
+        "refused": "No se envió: se rechazaron los archivos o una dirección."
       },
       "Forward": {
         "open": "Reenviar",
@@ -18925,7 +18937,7 @@
         "sentStatus": "Enviada",
         "Discard": {
           "title": "¿Descartar esta respuesta?",
-          "description": "Perderás el texto.",
+          "description": "Perderás el borrador.",
           "keep": "Seguir escribiendo",
           "confirm": "Descartar"
         }

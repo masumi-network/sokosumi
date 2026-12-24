@@ -44,6 +44,9 @@ export const mailboxSchema = z
       .describe(
         "The caller may write new emails from it, once composePause is null.",
       ),
+    canAttach: z
+      .boolean()
+      .describe("The caller may add files to a reply or a new email."),
     composePause: z
       .object({
         reason: z.enum(MAILBOX_COMPOSE_PAUSE_REASONS),

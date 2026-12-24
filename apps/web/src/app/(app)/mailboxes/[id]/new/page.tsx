@@ -43,6 +43,7 @@ export default async function NewMailboxEmailPage({
           pause's start or end, so only Core refuses. */}
       <MailboxCompose
         mailboxId={id}
+        canAttach={mailbox.canAttach}
         from={`${mailbox.displayName} <${mailbox.address}>`}
       />
     </>
