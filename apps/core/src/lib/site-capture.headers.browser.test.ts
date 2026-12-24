@@ -12,11 +12,20 @@ const CHROME = [
 
 let browser: Browser | undefined;
 
+interface Box {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+}
+
 interface Pinned {
   scrollY: number;
   height: number;
-  header: { position: string; visibility: string; top: number };
-  other: string | null;
+  header: Box & { position: string; visibility: string };
+  other: (Box & { visibility: string }) | null;
+  /** Whether a visitor sees `#other`: no ancestor hides it. */
+  otherSeen: boolean | null;
 }
 
 /** Scrolls a phone page down, then pins its headers as a tall capture does. */
@@ -37,13 +46,18 @@ async function pin(body: string): Promise<Pinned> {
     return {
       height,
       ...((await page.evaluate(`(() => {
+        const box = (element) => {
+          const { top, left, width, height } = element.getBoundingClientRect();
+          return { top, left, width, height };
+        };
         const header = document.querySelector("header");
         const style = getComputedStyle(header);
         const other = document.querySelector("#other");
         return {
           scrollY: window.scrollY,
-          header: { position: style.position, visibility: style.visibility, top: header.getBoundingClientRect().top },
-          other: other && getComputedStyle(other).visibility,
+          header: { position: style.position, visibility: style.visibility, ...box(header) },
+          other: other && { visibility: getComputedStyle(other).visibility, ...box(other) },
+          otherSeen: other && other.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
         };
       })()`)) as Omit<Pinned, "height">),
     };
@@ -75,8 +89,11 @@ describe.runIf(Boolean(CHROME))("headers on a tall capture", () => {
       position: "absolute",
       visibility: "visible",
       top: 16,
+      left: 0,
+      width: 390,
+      height: 56,
     });
-    expect(pinned.other).toBe("hidden");
+    expect(pinned.otherSeen).toBe(false);
   });
 
   it("hides a fixed header that covers the headline even at the top (Odrivyn's offer page)", async () => {
@@ -90,7 +107,7 @@ describe.runIf(Boolean(CHROME))("headers on a tall capture", () => {
     const pinned = await pin(
       `<header style="height:56px">Logo</header><div id="other" style="position:fixed;inset:0;overflow:auto"><h1>Your dashboard</h1><section></section></div>`,
     );
-    expect(pinned.other).toBe("visible");
+    expect(pinned.otherSeen).toBe(true);
   });
 
   it("puts a sticky header back in the page's flow", async () => {
@@ -98,9 +115,64 @@ describe.runIf(Boolean(CHROME))("headers on a tall capture", () => {
       `<header style="position:sticky;top:0;height:56px;background:#fff">Logo</header><main><h1>Stay sharp</h1><section></section></main>`,
     );
     expect(pinned.header).toEqual({
-      position: "static",
+      position: "relative",
       visibility: "visible",
       top: 0,
+      left: 0,
+      width: 390,
+      height: 56,
     });
+  });
+
+  it("hides a covering header with the navigation that sets itself visible", async () => {
+    const pinned = await pin(
+      `<header style="position:fixed;top:16px;left:0;right:0;height:56px;background:#fff"><nav id="other" style="visibility:visible;height:56px">Menu</nav></header><main style="padding-top:56px"><h1>Try it in one meeting</h1><section></section></main>`,
+    );
+    expect(pinned.header.visibility).toBe("hidden");
+    expect(pinned.otherSeen).toBe(false);
+  });
+
+  it("keeps a sticky product picture where the page's flow puts it", async () => {
+    const pinned = await pin(
+      `<header style="height:56px">Logo</header><main><h1 style="height:344px">Stay sharp</h1><div style="height:2000px"><div id="other" style="position:sticky;top:80px;width:300px;height:240px;background:#06f"></div></div><section></section></main>`,
+    );
+    expect(pinned.otherSeen).toBe(true);
+    expect(pinned.other).toEqual({
+      visibility: "visible",
+      top: 400,
+      left: 0,
+      width: 300,
+      height: 240,
+    });
+  });
+
+  it("keeps a child positioned against a sticky header in its place", async () => {
+    const pinned = await pin(
+      `<div style="height:40px">Offer</div><header style="position:sticky;top:0;margin:0 20px;height:56px;background:#fff"><button id="other" style="position:absolute;top:8px;right:10px;width:80px;height:40px;padding:0;border:0">Menu</button></header><main><h1>Stay sharp</h1><section></section></main>`,
+    );
+    expect(pinned.header).toEqual({
+      position: "relative",
+      visibility: "visible",
+      top: 40,
+      left: 20,
+      width: 350,
+      height: 56,
+    });
+    expect(pinned.otherSeen).toBe(true);
+    expect(pinned.other).toEqual({
+      visibility: "visible",
+      top: 48,
+      left: 280,
+      width: 80,
+      height: 40,
+    });
+  });
+
+  it("hides a fixed header that narrows to its positioned ancestor", async () => {
+    const pinned = await pin(
+      `<div style="position:relative;width:200px"><header style="position:fixed;top:0;left:0;right:0;height:56px;background:#fff">Logo</header></div><main style="padding-top:96px"><h1>Stay sharp</h1><section></section></main>`,
+    );
+    expect(pinned.header).toMatchObject({ top: 0, left: 0, width: 200 });
+    expect(pinned.header.visibility).toBe("hidden");
   });
 });

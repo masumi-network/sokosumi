@@ -1056,7 +1056,7 @@ async function fullPageShot(
  * pinned where it sits at the top, so it shows once and not over a section
  * further down; one that covers a heading even there (Odrivyn's offer page,
  * Dec 2026), and every other small fixed element (a cookie bar, a chat
- * bubble), is hidden.
+ * bubble), is hidden. A sticky element keeps its place in the page's flow.
  */
 export function pinHeaders(): number {
   const root = document.documentElement;
@@ -1085,25 +1085,37 @@ export function pinHeaders(): number {
     const header =
       before.top < window.innerHeight * 0.2 &&
       before.height < window.innerHeight * 0.3;
-    if (header) {
-      const fixed = position === "fixed";
-      element.style.setProperty(
-        "position",
-        fixed ? "absolute" : "static",
-        "important",
-      );
-      element.setAttribute("data-capture-pinned", "");
-      // A fixed header placed against an ancestor other than the page moves.
-      const moved =
-        fixed && Math.abs(element.getBoundingClientRect().top - before.top) > 2;
-      if (!moved && !covers(element)) continue;
-    } else if (
-      // A fixed app shell or hero is the page itself: hiding it blanks the shot.
-      before.height >= window.innerHeight * 0.4 ||
-      headings.some((heading) => element.contains(heading))
+    // A fixed app shell or hero is the page itself: hiding it blanks the shot.
+    if (
+      !header &&
+      (before.height >= window.innerHeight * 0.4 ||
+        headings.some((heading) => element.contains(heading)))
     )
       continue;
+    const sticky = position === "sticky";
+    if (sticky) {
+      // Not static: children positioned against the element would move.
+      element.style.setProperty("position", "relative", "important");
+      element.style.setProperty("inset", "auto", "important");
+      if (!header) continue;
+    }
+    if (header) {
+      if (!sticky)
+        element.style.setProperty("position", "absolute", "important");
+      element.setAttribute("data-capture-pinned", "");
+      const after = element.getBoundingClientRect();
+      // A fixed header placed against an ancestor other than the page moves
+      // or changes size.
+      const changed =
+        !sticky &&
+        (["top", "left", "width", "height"] as const).some(
+          (side) => Math.abs(after[side] - before[side]) > 2,
+        );
+      if (!changed && !covers(element)) continue;
+    }
     element.style.setProperty("visibility", "hidden", "important");
+    // A descendant can set itself visible again, but not opaque.
+    element.style.setProperty("opacity", "0", "important");
   }
   return root.scrollHeight;
 }
@@ -1240,8 +1252,10 @@ async function pageSections(page: Page, limit: number): Promise<SiteSection[]> {
           position === "fixed" ||
           position === "sticky" ||
           element.hasAttribute("data-capture-pinned")
-        )
+        ) {
           element.style.setProperty("visibility", "hidden", "important");
+          element.style.setProperty("opacity", "0", "important");
+        }
       }
     })
     .catch(() => undefined);
