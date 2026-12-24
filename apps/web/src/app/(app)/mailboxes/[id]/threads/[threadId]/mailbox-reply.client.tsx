@@ -163,7 +163,8 @@ export function MailboxReply({
   /** What the unconfirmed earlier email was. */
   const [unresolvedKind, setUnresolvedKind] = useState<"forward">();
   const [isOpening, startOpening] = useTransition();
-  const [isSending, startSending] = useTransition();
+  // Not a transition: React would hold back any page opened while it runs.
+  const [isSending, setIsSending] = useState(false);
   const [sent, setSent] = useState<{ emailId: string; text: string }[]>([]);
   const [isDiscarding, setIsDiscarding] = useState(false);
   const [hasClosed, setHasClosed] = useState(false);
@@ -207,19 +208,20 @@ export function MailboxReply({
     if (isDiscarding) return;
     // "Send anyway" goes past a warning, so it takes the button.
     if (event.repeat || draft?.next === "sendAnyway") return;
-    if (event.currentTarget.reportValidity()) handleSend();
+    if (event.currentTarget.reportValidity()) void handleSend();
   }
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    handleSend();
+    void handleSend();
   }
 
-  function handleSend() {
+  async function handleSend() {
     if (!draft?.next || isSending || !draft.text.trim()) return;
     if (recipientCount(draft) > MAX_RECIPIENTS) return;
-    startSending(async () => {
-      setNotice(null);
+    setIsSending(true);
+    setNotice(null);
+    try {
       const files = await attached.read();
       if (!files) return;
       const { mailboxId, threadId, emailId } = email;
@@ -270,7 +272,9 @@ export function MailboxReply({
       setNotice(
         next === "answered" && draft.isTextLocked ? "answeredOrOwn" : next,
       );
-    });
+    } finally {
+      setIsSending(false);
+    }
   }
 
   const alert = notice ? (

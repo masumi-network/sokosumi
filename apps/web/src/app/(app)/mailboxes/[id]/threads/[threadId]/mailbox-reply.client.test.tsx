@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
+import { Activity, startTransition } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import en from "@/messages/en.json";
@@ -26,20 +27,27 @@ const copy = en.App.Mailboxes.Reply;
 
 const BOX = "team@cmo.xyz";
 
-function tree(emailId = "e1", listedIds = ["e1"], canCopy = false) {
+function tree(
+  emailId = "e1",
+  listedIds = ["e1"],
+  canCopy = false,
+  mode: "visible" | "hidden" = "visible",
+) {
   return (
     <NextIntlClientProvider locale="en" messages={en}>
-      <MailboxReply
-        email={{
-          mailboxId: "mb",
-          threadId: "th",
-          emailId,
-        }}
-        mailboxAddress={BOX}
-        canCopy={canCopy}
-        canAttach
-        listedIds={listedIds}
-      />
+      <Activity mode={mode}>
+        <MailboxReply
+          email={{
+            mailboxId: "mb",
+            threadId: "th",
+            emailId,
+          }}
+          mailboxAddress={BOX}
+          canCopy={canCopy}
+          canAttach
+          listedIds={listedIds}
+        />
+      </Activity>
     </NextIntlClientProvider>
   );
 }
@@ -325,6 +333,24 @@ describe("MailboxReply", () => {
 
     user.rerender(tree("e1", ["e1", "r1"]));
     expect(screen.queryByText("Hi Ann")).toBeNull();
+  });
+
+  it("does not hold back what is opened while it is sent", async () => {
+    const user = await open();
+    await user.type(await screen.findByLabelText(copy.label), "Hi");
+    const sending = Promise.withResolvers<object>();
+    mocks.send.mockReturnValueOnce(sending.promise);
+    await user.click(sendButton());
+    // How Next.js opens a page.
+    startTransition(() => user.rerender(tree("e1", ["e1"], false, "hidden")));
+    expect(screen.getByText(copy.sending)).not.toBeVisible();
+    await act(async () =>
+      sending.resolve({ ok: true, value: { emailId: "r1" } }),
+    );
+    user.rerender(tree());
+    expect(screen.getByText("Hi")).toBeVisible();
+    expect(screen.queryByLabelText(copy.label)).toBeNull();
+    expect(mocks.send).toHaveBeenCalledOnce();
   });
 
   it("puts the text back into the form when it was not sent", async () => {
