@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   memberFindUnique: vi.fn(),
   memberDeleteMany: vi.fn(),
   queryRaw: vi.fn(),
+  executeRaw: vi.fn(),
   log: vi.fn(),
 }));
 vi.mock("@/config/env", () => ({ getEnv: () => mocks.env }));
@@ -48,6 +49,7 @@ vi.mock("@/lib/db/prisma", () => {
           mailbox: { update: mocks.mailboxUpdate },
           mailboxMember,
           $queryRaw: mocks.queryRaw,
+          $executeRaw: mocks.executeRaw,
         }),
     },
   };

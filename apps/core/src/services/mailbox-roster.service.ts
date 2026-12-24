@@ -7,6 +7,8 @@ import { createCoreLogger } from "@/lib/evlog";
 import { type MailboxCaller, mayManageMailboxes } from "@/lib/mailbox/access";
 import { MAILBOX_STATE, type MailboxAccess } from "@/lib/mailbox/config";
 
+import { unassignLostRepliers } from "./mailbox-thread.service";
+
 const CONFLICT = "The Mailbox roster changed at the same time. Try again.";
 
 const memberSelect = {
@@ -143,6 +145,7 @@ export async function setMailboxMember(
       update: { access },
       select: { id: true },
     });
+    await unassignLostRepliers(tx, mailboxId);
     return tx.mailboxMember.findUniqueOrThrow({ where, select: memberSelect });
   }, CONFLICT);
   logRosterChange(caller, mailboxId, userId, access);
@@ -157,7 +160,11 @@ export async function removeMailboxMember(
 ): Promise<void> {
   const { count } = await retriedTransaction(async (tx) => {
     await lockRoster(tx, caller, mailboxId, userId);
-    return tx.mailboxMember.deleteMany({ where: { mailboxId, userId } });
+    const removed = await tx.mailboxMember.deleteMany({
+      where: { mailboxId, userId },
+    });
+    await unassignLostRepliers(tx, mailboxId);
+    return removed;
   }, CONFLICT);
   if (count > 0) logRosterChange(caller, mailboxId, userId, null);
 }
@@ -175,6 +182,7 @@ export async function setMailboxSharedWithEveryone(
       data: { sharedWithEveryone },
       select: { id: true },
     });
+    await unassignLostRepliers(tx, mailboxId);
   }, CONFLICT);
   createCoreLogger({
     operation: "mailbox_roster",

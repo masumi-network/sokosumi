@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   lockUpdateMany: vi.fn(),
   createMany: vi.fn(),
   upgradeMany: vi.fn(),
+  noteUnrecorded: vi.fn(),
   getReceivedEmail: vi.fn(),
   downloadRaw: vi.fn(),
   dkim: vi.fn(),
@@ -48,6 +49,10 @@ vi.mock("@/lib/db/prisma", () => ({
         },
       }),
   },
+}));
+// Its SQL runs against PostgreSQL in `mailbox-thread.postgres.test.ts`.
+vi.mock("./mailbox-thread.service", () => ({
+  noteUnrecordedEmail: mocks.noteUnrecorded,
 }));
 vi.mock("resend", async () =>
   (await import("@/test-fixtures/mailbox-resend")).fakeResendSdk({
@@ -332,9 +337,17 @@ describe("Mailbox limits and the Resend budget", () => {
     for (let i = 0; i < MAILBOX_INBOUND_CAPS.mailbox; i += 1)
       await dispatchMailboxInboundEmail(event({ from: `s${i}@x${i}.test` }));
     vi.clearAllMocks();
-    expect(await dispatchMailboxInboundEmail(event())).toBe("capped");
+    expect(await dispatchMailboxInboundEmail(event({ emailId: "over" }))).toBe(
+      "capped",
+    );
     expect(mocks.createMany).not.toHaveBeenCalled();
     expect(mocks.getReceivedEmail).not.toHaveBeenCalled();
+    expect(mocks.noteUnrecorded).toHaveBeenCalledExactlyOnceWith({
+      mailboxId: MAILBOX_ID,
+      threadId: "thread-1",
+      emailId: "over",
+      receivedAt: new Date("2026-12-20T10:00:00Z"),
+    });
   });
 
   it("stores no key per event over the caps, however many arrive", async () => {
@@ -364,9 +377,17 @@ describe("Mailbox limits and the Resend budget", () => {
 
   it("writes nothing, without failing, when Redis is down", async () => {
     mocks.redisDown = true;
-    expect(await dispatchMailboxInboundEmail(event())).toBe("capped");
+    expect(await dispatchMailboxInboundEmail(event({ emailId: "over" }))).toBe(
+      "capped",
+    );
     expect(mocks.createMany).not.toHaveBeenCalled();
     expect(mocks.getReceivedEmail).not.toHaveBeenCalled();
+    expect(mocks.noteUnrecorded).toHaveBeenCalledExactlyOnceWith({
+      mailboxId: MAILBOX_ID,
+      threadId: "thread-1",
+      emailId: "over",
+      receivedAt: new Date("2026-12-20T10:00:00Z"),
+    });
   });
 
   it("over a sender limit with from in the event: unchecked, zero Resend calls", async () => {

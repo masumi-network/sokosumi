@@ -30,6 +30,7 @@ import { NEW_EMAIL_THREAD } from "@/lib/mailbox/reply-draft";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 
 import { LOCK_TIMEOUT, RECORD_TRANSACTION } from "./mailbox-delivery.service";
+import { noteUnrecordedEmail } from "./mailbox-thread.service";
 
 export interface MailboxInboundEvent {
   inboxId: string;
@@ -136,20 +137,19 @@ export async function dispatchMailboxInboundEmail(
 
   const ids = { mailboxId: mailbox.id, emailId: event.emailId };
   // Before the claim, so a capped event leaves no delivery key behind.
+  let limit: Awaited<ReturnType<typeof mailboxInboundCap>> | "redis";
   try {
-    const cap = await mailboxInboundCap(ids);
-    if (cap) {
+    limit = await mailboxInboundCap(ids);
+    if (limit)
       warn(
         mailbox.id,
         event.emailId,
         "A Mailbox email was over its cap",
         "The hourly Mailbox cap is full",
-        { limit: cap },
+        { limit },
       );
-      logOutcome({ ...ids, outcome: "capped", limit: cap });
-      return "capped";
-    }
   } catch (error) {
+    limit = "redis";
     warn(
       mailbox.id,
       event.emailId,
@@ -157,7 +157,15 @@ export async function dispatchMailboxInboundEmail(
       "Redis did not answer, so the caps could not count it",
       { failure: messageSafeErrorFields(error) },
     );
-    logOutcome({ ...ids, outcome: "capped", limit: "redis" });
+  }
+  if (limit) {
+    // Without a row, only this opens a done thread again.
+    await noteUnrecordedEmail({
+      ...ids,
+      threadId: event.threadId,
+      receivedAt: event.createdAt,
+    });
+    logOutcome({ ...ids, outcome: "capped", limit });
     return "capped";
   }
 

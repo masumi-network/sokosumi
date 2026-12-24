@@ -252,11 +252,11 @@ export const mailboxThreadSchema = z
       .describe(
         "Up to where the caller has unread mail in this thread, no later than the newest email shown; post it to the read route once the page is shown. On the last page only; null on any other, and when nothing is unread.",
       ),
-    doneThrough: z.iso
-      .datetime()
+    doneThrough: z
+      .string()
       .nullable()
       .describe(
-        "The newest received email shown; send it back to mark the thread done. On the last page only; null on any other, and when the thread has no received mail.",
+        "The id of the newest received email shown; send it back to mark the thread done. On the last page only; null on any other, and when the thread has no received mail.",
       ),
     ...threadStateShape,
   })
@@ -324,9 +324,7 @@ export const patchMailboxThreadSchema = z
         .describe("The assignee the caller was shown; null for nobody."),
     }),
     z.strictObject({
-      doneThrough: z.iso
-        .datetime()
-        .refine((time) => Date.parse(time) <= Date.now(), "Not a past time")
+      doneThrough: resendIdSchema
         .nullable()
         .describe(
           "The doneThrough of the thread as it was shown, to mark it done; null opens it again.",

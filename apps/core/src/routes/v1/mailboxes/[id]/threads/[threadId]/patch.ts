@@ -1,6 +1,6 @@
 import { createRoute } from "@hono/zod-openapi";
 
-import { notFound } from "@/helpers/error";
+import { notFound, unprocessableEntity } from "@/helpers/error";
 import { jsonErrorResponse } from "@/helpers/openapi";
 import { empty } from "@/helpers/response";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
@@ -9,7 +9,10 @@ import {
   mailboxThreadParamsSchema,
   patchMailboxThreadSchema,
 } from "@/schemas/mailbox.schema";
-import { mailboxHasThread } from "@/services/mailbox-read.service";
+import {
+  mailboxHasThread,
+  receivedEmailTime,
+} from "@/services/mailbox-read.service";
 import {
   assignMailboxThread,
   setMailboxThreadDone,
@@ -21,7 +24,7 @@ const route = createRoute({
   path: "/{id}/threads/{threadId}",
   tags: ["Mailboxes"],
   description:
-    "Assign a thread, or mark it done or open again, for everyone who reads the Mailbox. Assigning names the assignee the caller was shown: 409 with the current one when someone else changed it. Only people who may reply can be assigned (422), and assigning gives nobody access. Done holds until newer mail is received and takes the thread out of everyone's unread count; the last click wins. Only for people who may reply: 403 for readers, 404 for anyone else and for a thread the Mailbox does not have. A thread without recorded mail is looked up in Resend: 429 with Retry-After when the Mailbox share of Resend is busy, 503 when it fails.",
+    "Assign a thread, or mark it done or open again, for everyone who reads the Mailbox. Assigning names the assignee the caller was shown: 409 with the current one when someone else changed it. Only people who may reply can be assigned (422), and assigning gives nobody access. Done names the newest received email the caller was shown (422 when the thread received no such email), holds until newer mail is received and takes the thread out of everyone's unread count; the last click wins. Only for people who may reply: 403 for readers, 404 for anyone else and for a thread the Mailbox does not have. A thread or email without a record is looked up in Resend: 429 with Retry-After when the Mailbox share of Resend is busy, 503 when it fails.",
   request: {
     params: mailboxThreadParamsSchema,
     body: {
@@ -51,11 +54,16 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const { id, threadId } = c.req.valid("param");
     const change = c.req.valid("json");
     const { caller, mailbox } = await requireReadableMailbox(c, id, "reply");
-    if (!(await mailboxHasThread(mailbox, threadId)))
+    const doneThrough = "doneThrough" in change ? change.doneThrough : null;
+    const doneAt =
+      doneThrough && (await receivedEmailTime(mailbox, threadId, doneThrough));
+    if (!doneAt && !(await mailboxHasThread(mailbox, threadId)))
       throw notFound("Not Found");
+    if (doneThrough && !doneAt)
+      throw unprocessableEntity("The thread received no such email");
     const thread = { mailboxId: mailbox.id, threadId };
     if ("doneThrough" in change)
-      await setMailboxThreadDone(caller, thread, change.doneThrough);
+      await setMailboxThreadDone(caller, thread, doneAt || null);
     else await assignMailboxThread(caller, thread, change);
     return empty(c);
   });

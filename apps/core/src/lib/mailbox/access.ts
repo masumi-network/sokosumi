@@ -160,7 +160,8 @@ export function readableMailboxes(userId: string, mailboxIds: string[]) {
  * Everyone who may reply from the live Mailbox now, as rows, and when that
  * access began: `readableMailboxes` for all people at once, without those who
  * only read. The roster keeps no time for a change of level, so someone raised
- * to reply counts from when they were added.
+ * to reply counts from when they were added: a change that ends the access must
+ * call `unassignLostRepliers`.
  */
 export function mailboxRepliers(mailboxId: string) {
   return Prisma.sql`

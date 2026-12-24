@@ -7,6 +7,7 @@ import { conflict, notFound, unprocessableEntity } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
 import { retriedTransaction } from "@/lib/db/transaction";
 import { type MailboxCaller, mailboxRepliers } from "@/lib/mailbox/access";
+import { MAILBOX_STATE } from "@/lib/mailbox/config";
 
 export interface MailboxAssignee {
   id: string;
@@ -26,14 +27,6 @@ export const OPEN_THREAD: MailboxThreadState = { assignee: null, done: false };
 const CONFLICT = "The Mailbox changed at the same time. Try again.";
 
 /**
- * How far Resend's time of an email and Core's may lie apart.
- * shortcut: mail without a row that comes within this of the email the thread
- * is done through does not open it, compare Resend's times only once Core
- * stores them.
- */
-const CLOCK_GAP_MS = 60_000;
-
-/**
  * The assignee of the row `d` as `p`, while they may still reply and were
  * assigned during that access: a removed person counts as nobody, and one who
  * comes back does not get their old threads.
@@ -44,93 +37,139 @@ const currentAssignee = (mailboxId: string) => PrismaRaw.sql`
 
 /**
  * The state of each of these threads that has a row; any other is
- * `OPEN_THREAD`. `lastAt` is Resend's time of the thread's newest email.
- *
- * Done holds until a received email that would count as unread is newer than
- * `doneThrough`. Mail over a cap has no row to compare, so a thread is also
- * open when Resend knows activity newer than `doneThrough` and every row.
+ * `OPEN_THREAD`. Done holds until a received email that would count as unread,
+ * or one over a cap, is newer than `doneThrough`. Our own emails never count.
  */
 export async function mailboxThreadStates(
   mailboxId: string,
-  threads: { id: string; lastAt: string }[],
+  threadIds: string[],
 ): Promise<Map<string, MailboxThreadState>> {
-  if (threads.length === 0) return new Map();
+  if (threadIds.length === 0) return new Map();
   const rows = await prisma.$queryRaw<
     {
       threadId: string;
       assigneeId: string | null;
       name: string;
       image: string | null;
-      doneThrough: Date | null;
-      isReopened: boolean;
-      lastRecorded: Date | null;
+      done: boolean;
     }[]
   >`
-    SELECT d."resendThreadId" AS "threadId", d."doneThrough",
+    SELECT d."resendThreadId" AS "threadId",
       p."id" AS "assigneeId", p."name", p."image",
-      EXISTS (
-        SELECT 1 FROM ${sharedTable("mailbox_email")} e
-        WHERE e."mailboxId" = d."mailboxId"
-          AND e."resendThreadId" = d."resendThreadId"
-          AND e."direction" = 'inbound'
-          AND e."guard" IS NULL
-          AND e."receivedAt" > d."doneThrough"
-      ) AS "isReopened",
-      (
-        SELECT max(e."receivedAt") FROM ${sharedTable("mailbox_email")} e
-        WHERE e."mailboxId" = d."mailboxId"
-          AND e."resendThreadId" = d."resendThreadId"
-      ) AS "lastRecorded"
+      d."doneThrough" IS NOT NULL
+        AND (d."unrecordedAt" IS NULL OR d."unrecordedAt" <= d."doneThrough")
+        AND NOT EXISTS (
+          SELECT 1 FROM ${sharedTable("mailbox_email")} e
+          WHERE e."mailboxId" = d."mailboxId"
+            AND e."resendThreadId" = d."resendThreadId"
+            AND e."direction" = 'inbound'
+            AND e."guard" IS NULL
+            AND e."receivedAt" > d."doneThrough"
+        ) AS "done"
     FROM ${sharedTable("mailbox_thread")} d
     LEFT JOIN ${currentAssignee(mailboxId)}
     WHERE d."mailboxId" = ${mailboxId}::uuid
-      AND d."resendThreadId" = ANY(${threads.map(({ id }) => id)}::text[])
+      AND d."resendThreadId" = ANY(${threadIds}::text[])
   `;
-  const lastAt = new Map(threads.map((t) => [t.id, Date.parse(t.lastAt)]));
   return new Map(
-    rows.map((row) => {
-      const known = Math.max(
-        row.doneThrough?.getTime() ?? 0,
-        row.lastRecorded?.getTime() ?? 0,
-      );
-      const hasUnrecorded =
-        (lastAt.get(row.threadId) ?? 0) > known + CLOCK_GAP_MS;
-      return [
-        row.threadId,
-        {
-          assignee: row.assigneeId
-            ? { id: row.assigneeId, name: row.name, image: row.image }
-            : null,
-          done: row.doneThrough !== null && !row.isReopened && !hasUnrecorded,
-        },
-      ];
-    }),
+    rows.map(({ threadId, assigneeId, name, image, done }) => [
+      threadId,
+      { assignee: assigneeId ? { id: assigneeId, name, image } : null, done },
+    ]),
   );
 }
 
-/** How many threads the person is assigned in the Mailbox. */
-export async function countAssignedThreads(
-  mailboxId: string,
-  userId: string,
-): Promise<number> {
-  const [row] = await prisma.$queryRaw<{ count: number }[]>`
-    SELECT count(*)::int AS "count"
-    FROM ${sharedTable("mailbox_thread")} d
-    JOIN ${currentAssignee(mailboxId)}
-    WHERE d."mailboxId" = ${mailboxId}::uuid
-      AND d."assigneeUserId" = ${userId}
+/**
+ * Notes a received email over a cap on its thread, since it gets no row to
+ * compare with `doneThrough`. Only for a thread Core already knows: a mail
+ * bomb of new threads must not write rows, and those are open anyway. The lock
+ * waits for a close, which deletes these rows.
+ */
+export async function noteUnrecordedEmail(email: {
+  mailboxId: string;
+  threadId: string;
+  emailId: string;
+  receivedAt: Date;
+}): Promise<void> {
+  const { mailboxId, threadId, emailId, receivedAt } = email;
+  await prisma.$executeRaw`
+    INSERT INTO ${sharedTable("mailbox_thread")} AS d
+      ("id", "mailboxId", "resendThreadId", "unrecordedEmailId", "unrecordedAt")
+    SELECT gen_random_uuid(), b."id", ${threadId}::text, ${emailId}::text,
+      ${receivedAt.toISOString()}::timestamptz AT TIME ZONE 'UTC'
+    FROM ${sharedTable("mailbox")} b
+    WHERE b."id" = ${mailboxId}::uuid
+      AND b."state" = ${MAILBOX_STATE.ACTIVE}
+      AND (
+        EXISTS (
+          SELECT 1 FROM ${sharedTable("mailbox_email")} e
+          WHERE e."mailboxId" = b."id" AND e."resendThreadId" = ${threadId}
+        ) OR EXISTS (
+          SELECT 1 FROM ${sharedTable("mailbox_thread")} t
+          WHERE t."mailboxId" = b."id" AND t."resendThreadId" = ${threadId}
+        )
+      )
+    FOR SHARE OF b
+    ON CONFLICT ("mailboxId", "resendThreadId") DO UPDATE
+      SET "unrecordedEmailId" = EXCLUDED."unrecordedEmailId",
+        "unrecordedAt" = EXCLUDED."unrecordedAt"
+      WHERE d."unrecordedAt" IS NULL
+        OR d."unrecordedAt" < EXCLUDED."unrecordedAt"
   `;
-  return row?.count ?? 0;
 }
 
-/** Everyone a thread of the Mailbox can be assigned to, by name. */
+/** The thread's newest received email over a cap, by the clock of Core's rows. */
+export async function newestUnrecordedEmail(
+  mailboxId: string,
+  threadId: string,
+): Promise<{ id: string; at: Date } | null> {
+  const row = await prisma.mailboxThread.findUnique({
+    where: {
+      mailboxId_resendThreadId: { mailboxId, resendThreadId: threadId },
+    },
+    select: { unrecordedEmailId: true, unrecordedAt: true },
+  });
+  return row?.unrecordedEmailId && row.unrecordedAt
+    ? { id: row.unrecordedEmailId, at: row.unrecordedAt }
+    : null;
+}
+
+/**
+ * Everyone a thread of the Mailbox can be assigned to, by name. Empty unless
+ * the caller is one of them, decided in the same statement: someone removed
+ * since an earlier check gets no names.
+ */
 export function listMailboxAssignees(
   mailboxId: string,
+  callerId: string,
 ): Promise<MailboxAssignee[]> {
   return prisma.$queryRaw<MailboxAssignee[]>`
-    SELECT p."id", p."name", p."image"
-    FROM (${mailboxRepliers(mailboxId)}) p
+    WITH p AS (${mailboxRepliers(mailboxId)})
+    SELECT p."id", p."name", p."image" FROM p
+    WHERE EXISTS (SELECT 1 FROM p c WHERE c."id" = ${callerId})
     ORDER BY p."name", p."id"
+  `;
+}
+
+/**
+ * Unassigns whoever a roster or sharing change left without the access they
+ * were assigned in, so getting it back returns no threads. Run it in the
+ * change's transaction, under its Mailbox lock: assigning waits for that.
+ */
+export async function unassignLostRepliers(
+  tx: Prisma.TransactionClient,
+  mailboxId: string,
+): Promise<void> {
+  await tx.$executeRaw`
+    WITH p AS (${mailboxRepliers(mailboxId)})
+    UPDATE ${sharedTable("mailbox_thread")} d
+    SET "assigneeUserId" = NULL, "assignedAt" = NULL
+    WHERE d."mailboxId" = ${mailboxId}::uuid
+      AND d."assigneeUserId" IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM p
+        WHERE p."id" = d."assigneeUserId" AND p."since" <= d."assignedAt"
+      )
   `;
 }
 
@@ -195,11 +234,11 @@ async function changeThread(
   }, CONFLICT);
 }
 
-/** Marks the thread done through a received email of that time, or open with null. */
+/** Marks the thread done through a time Core looked up, never the client's, or open with null. */
 export async function setMailboxThreadDone(
   caller: MailboxCaller,
   thread: { mailboxId: string; threadId: string },
-  doneThrough: string | null,
+  doneThrough: Date | null,
 ): Promise<void> {
   await changeThread(caller, thread, async (tx, where) => {
     await tx.mailboxThread.update({ where, data: { doneThrough } });

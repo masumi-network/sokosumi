@@ -10,6 +10,14 @@ import { errorHandler } from "@/helpers/error-handler";
 import prisma from "@/lib/db/prisma";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import mailboxRoutes from "@/routes/v1/mailboxes/index";
+import { dispatchMailboxInboundEmail } from "@/services/mailbox-inbound.service";
+import {
+  removeMailboxMember,
+  setMailboxMember,
+  setMailboxSharedWithEveryone,
+} from "@/services/mailbox-roster.service";
+import { listMailboxAssignees } from "@/services/mailbox-thread.service";
+import { expectCoreLog } from "@/test/core-log";
 
 vi.mock("@/middleware/auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/middleware/auth")>()),
@@ -28,6 +36,11 @@ vi.mock("@/config/env", async (importOriginal) => {
     getEnv: () => ({ ...actual.getEnv(), MAILBOX_DOMAIN: "cmo.test" }),
   };
 });
+const inbound = vi.hoisted(() => ({ cap: null as string | null }));
+vi.mock("@/lib/mailbox/limits", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/mailbox/limits")>()),
+  mailboxInboundCap: async () => inbound.cap,
+}));
 vi.mock("@/lib/mailbox/resend-window", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/mailbox/resend-window")>()),
   takeMailboxResendSlot: async () => true,
@@ -89,6 +102,21 @@ vi.mock("resend", async () =>
           html: null,
         })),
       };
+    },
+    getInboxThreadMessage: async (input: {
+      inboxId: string;
+      threadId: string;
+      emailId: string;
+    }) => {
+      const email = resend.emails.find(
+        (row) =>
+          row.inboxId === input.inboxId &&
+          row.threadId === input.threadId &&
+          row.id === input.emailId,
+      );
+      if (!email)
+        throw Object.assign(new Error("Not found"), { statusCode: 404 });
+      return email;
     },
   }),
 );
@@ -173,14 +201,14 @@ async function fixture() {
     return id;
   }
 
-  /** An email in Resend, and Core's row of it unless it was over a cap. */
+  /** An email in Resend, and what Core recorded of it: a row, or that it was over a cap. */
   async function mail(
     hours: number,
     row: {
       mailbox?: "sales" | "press";
       direction?: string;
       guard?: string;
-      isRecorded?: boolean;
+      record?: "row" | "capped" | "none";
     } = {},
   ) {
     const id = randomUUID();
@@ -194,7 +222,20 @@ async function fixture() {
       // Resend's own time is a little earlier than Core's.
       received_at: new Date(at(hours).getTime() - 1_000).toISOString(),
     });
-    if (row.isRecorded === false) return;
+    if (row.record === "none") return id;
+    if (row.record === "capped") {
+      inbound.cap = "mailbox";
+      const outcome = await dispatchMailboxInboundEmail({
+        inboxId: `${name}-${suffix}`,
+        threadId: "one",
+        emailId: id,
+        from: null,
+        svixId: id,
+        createdAt: at(hours),
+      });
+      expect(outcome).toBe("capped");
+      return id;
+    }
     await prisma.mailboxEmail.create({
       data: {
         mailboxId: name === "sales" ? sales : press,
@@ -206,6 +247,30 @@ async function fixture() {
         receivedAt: at(hours),
       },
     });
+    return id;
+  }
+
+  /** An admin's changes of the roster, as its routes make them. */
+  async function manager() {
+    const userId = await person("Admin", null);
+    await prisma.member.updateMany({
+      where: { userId },
+      data: { role: "admin" },
+    });
+    const caller = {
+      userId,
+      workspaceId: workspace.id,
+      organizationId: organization.id,
+      canManage: true,
+      mailboxes: [],
+    };
+    return {
+      set: (id: string, access: Access) =>
+        setMailboxMember(caller, sales, id, access),
+      remove: (id: string) => removeMailboxMember(caller, sales, id),
+      share: (isShared: boolean) =>
+        setMailboxSharedWithEveryone(caller, sales, isShared),
+    };
   }
 
   /** One person's browser session. */
@@ -282,6 +347,7 @@ async function fixture() {
     organization,
     person,
     addToRoster,
+    manager,
     mail,
     as,
   };
@@ -314,7 +380,10 @@ describe.skipIf(!enabled)("Mailbox thread state", () => {
     [
       "mail over a cap is received, which has no row",
       false,
-      ({ mail }) => mail(2, { isRecorded: false }),
+      ({ mail }) => {
+        expectCoreLog("warn", "A Mailbox email was over its cap");
+        return mail(2, { record: "capped" });
+      },
     ],
     [
       "someone opens it again",
@@ -325,6 +394,11 @@ describe.skipIf(!enabled)("Mailbox thread state", () => {
       "we reply, here or in Resend",
       true,
       ({ mail }) => mail(2, { direction: "outbound" }),
+    ],
+    [
+      "Resend shows our reply before its event arrives",
+      true,
+      ({ mail }) => mail(2, { direction: "outbound", record: "none" }),
     ],
     [
       "a loop guard catches an automatic reply",
@@ -361,7 +435,7 @@ describe.skipIf(!enabled)("Mailbox thread state", () => {
   it("is open and unassigned without a row, and marks mail from before Core knew the thread done", async () => {
     const { person, mail, as } = await fixture();
     const ann = await person("Ann");
-    await mail(1, { isRecorded: false });
+    await mail(1, { record: "none" });
     expect(await as(ann).state()).toEqual({ assignee: null, done: false });
     await as(ann).done();
     expect(await as(ann).state()).toEqual({ assignee: null, done: true });
@@ -376,6 +450,65 @@ describe.skipIf(!enabled)("Mailbox thread state", () => {
     expect((await as(ann).patch({ doneThrough })).status).toBe(204);
     expect(await as(ann).state()).toMatchObject({ done: false });
     expect(await as(ann).unread()).toBe(1);
+  });
+
+  it("stays open after mail over a cap when we reply, until that mail is done", async () => {
+    const { person, mail, as } = await fixture();
+    expectCoreLog("warn", "A Mailbox email was over its cap", 2);
+    const ann = await person("Ann");
+    await mail(1);
+    await as(ann).done();
+    const capped = await mail(2, { record: "capped" });
+    await mail(3, { direction: "outbound" });
+    expect(await as(ann).state()).toMatchObject({ done: false });
+    // The events of two emails may come in either order.
+    await mail(1.5, { record: "capped" });
+    expect(await as(ann).thread()).toMatchObject({ doneThrough: capped });
+    await as(ann).done();
+    expect(await as(ann).state()).toMatchObject({ done: true });
+  });
+
+  it("stays open for mail over a cap that arrives while someone marks it done", async () => {
+    const { person, mail, as } = await fixture();
+    expectCoreLog("warn", "A Mailbox email was over its cap");
+    const ann = await person("Ann");
+    await mail(1);
+    const { doneThrough } = await as(ann).thread();
+    await mail(2, { record: "capped" });
+    expect((await as(ann).patch({ doneThrough })).status).toBe(204);
+    expect(await as(ann).state()).toMatchObject({ done: false });
+  });
+
+  it("writes nothing for capped mail of a thread Core does not know, or of a closed Mailbox", async () => {
+    const { sales, person, mail } = await fixture();
+    expectCoreLog("warn", "A Mailbox email was over its cap", 2);
+    await person("Ann");
+    const count = () =>
+      prisma.mailboxThread.count({ where: { mailboxId: sales } });
+    await mail(1, { record: "capped" });
+    expect(await count()).toBe(0);
+    await mail(2);
+    await during(
+      (tx) =>
+        tx.mailbox.update({ where: { id: sales }, data: { state: "CLOSING" } }),
+      () => mail(3, { record: "capped" }),
+    );
+    expect(await count()).toBe(0);
+  });
+
+  it("marks done through no time a client makes up, and no email of ours", async () => {
+    const { person, mail, as } = await fixture();
+    const ann = await person("Ann");
+    const ours = await mail(1, { direction: "outbound" });
+    const unrecorded = await mail(2, { direction: "outbound", record: "none" });
+    for (const doneThrough of [
+      ours,
+      unrecorded,
+      "invented",
+      new Date().toISOString(),
+    ])
+      expect((await as(ann).patch({ doneThrough })).status).toBe(422);
+    expect(await as(ann).state()).toMatchObject({ done: false });
   });
 
   it("takes done threads out of everyone's unread count until new mail", async () => {
@@ -401,11 +534,13 @@ describe.skipIf(!enabled)("Mailbox thread state", () => {
   it("is done through page one when the last page holds only our reply", async () => {
     const { person, mail, as } = await fixture();
     const ann = await person("Ann");
-    for (let hours = 1; hours <= 50; hours += 1) await mail(hours);
+    const received: string[] = [];
+    for (let hours = 1; hours <= 50; hours += 1)
+      received.push(await mail(hours));
     await mail(51, { direction: "outbound" });
     expect(await as(ann).thread()).toMatchObject({ doneThrough: null });
-    expect(await as(ann).thread(resend.emails[49]?.id)).toMatchObject({
-      doneThrough: at(50).toISOString(),
+    expect(await as(ann).thread(received[49])).toMatchObject({
+      doneThrough: received[49],
     });
   });
 
@@ -582,6 +717,66 @@ describe.skipIf(!enabled)("Mailbox thread state", () => {
     // Free to assign, to them as well.
     expect(await as(ann).assign(ben)).toBe(204);
     expect(await as(ben).view("mine")).toEqual(["one"]);
+  });
+
+  it.each<
+    [
+      string,
+      (admin: Awaited<ReturnType<Fixture["manager"]>>, id: string) => unknown,
+    ]
+  >([
+    [
+      "lowered to reading and raised again",
+      async (admin, id) => {
+        await admin.set(id, "read");
+        await admin.set(id, "reply");
+      },
+    ],
+    [
+      "removed and added again",
+      async (admin, id) => {
+        await admin.remove(id);
+        await admin.set(id, "reply");
+      },
+    ],
+    [
+      "lowered, then left without sharing",
+      async (admin, id) => {
+        await admin.share(true);
+        await admin.set(id, "read");
+        await admin.share(false);
+        await admin.set(id, "reply");
+      },
+    ],
+  ])("gives nobody their threads back who was %s", async (_case, change) => {
+    const { person, manager, mail, as } = await fixture();
+    const [ann, ben] = [await person("Ann"), await person("Ben")];
+    await mail(1);
+    await as(ann).assign(ben);
+    await change(await manager(), ben);
+    expect(await as(ann).assignees()).toEqual(["Ann", "Ben"]);
+    expect(await as(ann).state()).toMatchObject({ assignee: null });
+  });
+
+  it("keeps everyone else's threads when the roster changes", async () => {
+    const { person, manager, mail, as } = await fixture();
+    const [ann, ben] = [await person("Ann"), await person("Ben")];
+    await mail(1);
+    await as(ann).assign(ann);
+    const admin = await manager();
+    await admin.set(ben, "read");
+    await admin.remove(ben);
+    expect(await as(ann).state()).toMatchObject({ assignee: "Ann" });
+  });
+
+  it("names nobody to someone removed after the first check", async () => {
+    const { sales, person, manager } = await fixture();
+    const [ann, ben] = [await person("Ann"), await person("Ben")];
+    await (await manager()).remove(ben);
+    expect(await listMailboxAssignees(sales, ben)).toEqual([]);
+    expect(await listMailboxAssignees(sales, ann)).toMatchObject([
+      { name: "Ann" },
+    ]);
   });
 
   it("keeps the thread and its done mark when the assignee's account is deleted", async () => {

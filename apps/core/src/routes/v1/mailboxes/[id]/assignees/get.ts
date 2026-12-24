@@ -1,5 +1,6 @@
 import { createRoute } from "@hono/zod-openapi";
 
+import { notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
@@ -28,10 +29,10 @@ const route = createRoute({
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const { id } = c.req.valid("param");
-    const { mailbox } = await requireReadableMailbox(c, id, "reply");
-    return ok(
-      c,
-      mailboxAssigneesSchema.parse(await listMailboxAssignees(mailbox.id)),
-    );
+    const { caller, mailbox } = await requireReadableMailbox(c, id, "reply");
+    const people = await listMailboxAssignees(mailbox.id, caller.userId);
+    // The caller is always one of them, unless they just lost the access.
+    if (people.length === 0) throw notFound("Not Found");
+    return ok(c, mailboxAssigneesSchema.parse(people));
   });
 }

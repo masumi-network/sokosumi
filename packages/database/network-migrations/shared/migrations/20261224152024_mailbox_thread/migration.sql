@@ -2,7 +2,8 @@
 SET lock_timeout = '5s';
 
 -- Who a Mailbox thread is assigned to and up to when it is done, the same for
--- everyone. No backfill: no row means open and assigned to nobody.
+-- everyone, and its newest received email over a cap. No backfill: no row means
+-- open and assigned to nobody.
 CREATE TABLE "mailbox_thread" (
     "id" UUID NOT NULL,
     "mailboxId" UUID NOT NULL,
@@ -10,6 +11,8 @@ CREATE TABLE "mailbox_thread" (
     "assigneeUserId" TEXT,
     "assignedAt" TIMESTAMP(3),
     "doneThrough" TIMESTAMP(3),
+    "unrecordedEmailId" TEXT,
+    "unrecordedAt" TIMESTAMP(3),
 
     CONSTRAINT "mailbox_thread_pkey" PRIMARY KEY ("id")
 );

@@ -8474,9 +8474,9 @@ export type MailboxThread = {
      */
     unreadThrough: Date | null;
     /**
-     * The newest received email shown; send it back to mark the thread done. On the last page only; null on any other, and when the thread has no received mail.
+     * The id of the newest received email shown; send it back to mark the thread done. On the last page only; null on any other, and when the thread has no received mail.
      */
-    doneThrough: Date | null;
+    doneThrough: string | null;
     assignee: MailboxAssignee;
     /**
      * Marked done, and no mail was received since; else it is open.
@@ -8748,7 +8748,7 @@ export type PatchMailboxThread = {
     /**
      * The doneThrough of the thread as it was shown, to mark it done; null opens it again.
      */
-    doneThrough: Date | null;
+    doneThrough: string | null;
 };
 
 export type PatchMailbox = {

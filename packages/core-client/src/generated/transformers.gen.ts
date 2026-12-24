@@ -3171,9 +3171,6 @@ const mailboxThreadSchemaResponseTransformer = (data: any) => {
     if (data.unreadThrough) {
         data.unreadThrough = new Date(data.unreadThrough);
     }
-    if (data.doneThrough) {
-        data.doneThrough = new Date(data.doneThrough);
-    }
     return data;
 };
 

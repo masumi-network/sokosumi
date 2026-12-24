@@ -31362,8 +31362,7 @@ export const MailboxThreadSchema = {
                 'string',
                 'null'
             ],
-            format: 'date-time',
-            description: 'The newest received email shown; send it back to mark the thread done. On the last page only; null on any other, and when the thread has no received mail.'
+            description: 'The id of the newest received email shown; send it back to mark the thread done. On the last page only; null on any other, and when the thread has no received mail.'
         },
         assignee: {
             $ref: '#/components/schemas/MailboxAssignee'
@@ -32075,7 +32074,7 @@ export const PatchMailboxThreadSchema = {
                         'string',
                         'null'
                     ],
-                    format: 'date-time',
+                    pattern: '^[A-Za-z0-9_-]{1,200}$',
                     description: 'The doneThrough of the thread as it was shown, to mark it done; null opens it again.'
                 }
             },

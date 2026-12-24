@@ -48,9 +48,9 @@ import {
   mailboxEmailDelivery,
 } from "./mailbox-delivery.service";
 import {
-  countAssignedThreads,
   type MailboxThreadState,
   mailboxThreadStates,
+  newestUnrecordedEmail,
   OPEN_THREAD,
 } from "./mailbox-thread.service";
 import {
@@ -364,7 +364,7 @@ async function providerThreads(
 const threadStates = (mailboxId: string, threads: ProviderThread[]) =>
   mailboxThreadStates(
     mailboxId,
-    threads.map(({ id, received_at }) => ({ id, lastAt: received_at })),
+    threads.map(({ id }) => id),
   );
 
 /**
@@ -379,17 +379,12 @@ async function filteredThreads(
   cursor: string | undefined,
   view: MailboxThreadView,
 ): Promise<ProviderThreadPage & { states: Map<string, MailboxThreadState> }> {
-  const wanted =
-    view === "mine"
-      ? await countAssignedThreads(mailbox.id, userId)
-      : Number.POSITIVE_INFINITY;
   const threads: ProviderThread[] = [];
   const kept = new Map<string, MailboxThreadState>();
   const answer = (nextCursor: string | null) => ({
     threads,
     states: kept,
-    // Every assigned thread is here: nothing older is left to find.
-    nextCursor: threads.length >= wanted ? null : nextCursor,
+    nextCursor,
   });
   let after = cursor;
   for (let call = 0; call < VIEW_SCAN_CALLS; call += 1) {
@@ -424,8 +419,7 @@ async function filteredThreads(
           thread === page.threads.at(-1) ? page.nextCursor : thread.id,
         );
     }
-    if (page.nextCursor === null || threads.length >= wanted)
-      return answer(null);
+    if (page.nextCursor === null) return answer(null);
     after = page.nextCursor;
   }
   return answer(after ?? null);
@@ -573,8 +567,8 @@ export interface MailboxThreadEmailPage extends MailboxThreadState {
    */
   unreadThrough: string | null;
   /**
-   * On the last page only: the newest received email shown, to mark the thread
-   * done through. Null when it has none.
+   * On the last page only: the id of the newest received email shown, to mark
+   * the thread done through. Null when it has none.
    */
   doneThrough: string | null;
 }
@@ -722,10 +716,7 @@ export async function readMailboxThread(
     throw error;
   }
   if (!page) return null;
-  const newestShown = Math.max(
-    ...page.emails.map((email) => Date.parse(email.receivedAt)),
-  );
-  const [rows, unread, states] = await Promise.all([
+  const [rows, unread, states, unrecorded] = await Promise.all([
     prisma.mailboxEmail.findMany({
       where: {
         mailboxId: mailbox.id,
@@ -762,9 +753,8 @@ export async function readMailboxThread(
     page.nextCursor === null
       ? unreadThreads(userId, mailbox.id, [threadId])
       : null,
-    mailboxThreadStates(mailbox.id, [
-      { id: threadId, lastAt: new Date(newestShown).toISOString() },
-    ]),
+    mailboxThreadStates(mailbox.id, [threadId]),
+    newestUnrecordedEmail(mailbox.id, threadId),
   ]);
   const newestUnread = unread?.get(threadId);
   const recorded = new Map(rows.map((row) => [row.resendEmailId, row]));
@@ -784,28 +774,34 @@ export async function readMailboxThread(
       ? sender.id
       : null;
   };
-  const shownAt = page.emails.map(
-    (email) =>
-      recorded.get(email.id)?.receivedAt.getTime() ??
-      Date.parse(email.receivedAt),
-  );
-  const receivedAt = shownAt.filter(
-    (_, index) => page.emails[index]?.direction === "inbound",
+  const shown = page.emails.map(({ id, direction, receivedAt }) => ({
+    id,
+    direction,
+    at:
+      recorded.get(id)?.receivedAt ??
+      (unrecorded?.id === id ? unrecorded.at : new Date(receivedAt)),
+  }));
+  const newestShown = Math.max(...shown.map(({ at }) => at.getTime()));
+  const received: { id: string; at: Date }[] = shown.filter(
+    ({ direction }) => direction === "inbound",
   );
   // Fifty of our own emails can fill the last page: its newest received one is
   // on an earlier page, and Core's rows know when it came.
-  if (page.nextCursor === null && cursor && receivedAt.length === 0) {
+  if (page.nextCursor === null && cursor && received.length === 0) {
     const earlier = await prisma.mailboxEmail.findFirst({
       where: {
         mailboxId: mailbox.id,
         resendThreadId: threadId,
         direction: "inbound",
-        receivedAt: { lte: new Date(Math.max(...shownAt)) },
+        receivedAt: { lte: new Date(newestShown) },
       },
       orderBy: { receivedAt: "desc" },
-      select: { receivedAt: true },
+      select: { resendEmailId: true, receivedAt: true },
     });
-    if (earlier) receivedAt.push(earlier.receivedAt.getTime());
+    if (earlier)
+      received.push({ id: earlier.resendEmailId, at: earlier.receivedAt });
+    if (unrecorded && unrecorded.at.getTime() <= newestShown)
+      received.push(unrecorded);
   }
   const missing = replies.filter(
     ({ emailId }) => emailId === null || !recorded.has(emailId),
@@ -849,13 +845,12 @@ export async function readMailboxThread(
         : [],
     nextCursor: page.nextCursor,
     unreadThrough: newestUnread
-      ? new Date(
-          Math.min(newestUnread.getTime(), Math.max(...shownAt)),
-        ).toISOString()
+      ? new Date(Math.min(newestUnread.getTime(), newestShown)).toISOString()
       : null,
     doneThrough:
-      page.nextCursor === null && receivedAt.length > 0
-        ? new Date(Math.max(...receivedAt)).toISOString()
+      page.nextCursor === null
+        ? (received.toSorted((a, b) => b.at.getTime() - a.at.getTime())[0]
+            ?.id ?? null)
         : null,
     ...(states.get(threadId) ?? OPEN_THREAD),
   };
@@ -885,6 +880,35 @@ export function readInboxEmail(
       CLICK,
     ),
   );
+}
+
+/**
+ * When the thread received that email, or null when it did not: ours, another
+ * thread's or invented. By Core's rows, else Resend's time, for mail from
+ * before the Mailbox was connected.
+ */
+export async function receivedEmailTime(
+  mailbox: ReadableInbox,
+  threadId: string,
+  emailId: string,
+): Promise<Date | null> {
+  const row = await prisma.mailboxEmail.findUnique({
+    where: {
+      mailboxId_resendEmailId: {
+        mailboxId: mailbox.id,
+        resendEmailId: emailId,
+      },
+    },
+    select: { resendThreadId: true, direction: true, receivedAt: true },
+  });
+  if (row)
+    return row.resendThreadId === threadId && row.direction === "inbound"
+      ? row.receivedAt
+      : null;
+  const unrecorded = await newestUnrecordedEmail(mailbox.id, threadId);
+  if (unrecorded?.id === emailId) return unrecorded.at;
+  const email = await readInboxEmail(mailbox, threadId, emailId);
+  return email?.direction === "inbound" ? new Date(email.received_at) : null;
 }
 
 /** Under Vercel's 4.5 MB response limit even at JSON's six bytes per character. */
