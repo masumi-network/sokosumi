@@ -1056,7 +1056,7 @@ async function fullPageShot(
  * pinned where it sits at the top, so it shows once and not over a section
  * further down; one that covers a heading even there (Odrivyn's offer page,
  * Dec 2026), and every other small fixed element (a cookie bar, a chat
- * bubble), is hidden.
+ * bubble), is hidden. A sticky element keeps its place in the page's flow.
  */
 export function pinHeaders(): number {
   const root = document.documentElement;
@@ -1085,25 +1085,47 @@ export function pinHeaders(): number {
     const header =
       before.top < window.innerHeight * 0.2 &&
       before.height < window.innerHeight * 0.3;
-    if (header) {
-      const fixed = position === "fixed";
-      element.style.setProperty(
-        "position",
-        fixed ? "absolute" : "static",
-        "important",
-      );
-      element.setAttribute("data-capture-pinned", "");
-      // A fixed header placed against an ancestor other than the page moves.
-      const moved =
-        fixed && Math.abs(element.getBoundingClientRect().top - before.top) > 2;
-      if (!moved && !covers(element)) continue;
-    } else if (
-      // A fixed app shell or hero is the page itself: hiding it blanks the shot.
-      before.height >= window.innerHeight * 0.4 ||
-      headings.some((heading) => element.contains(heading))
+    // A fixed app shell or hero is the page itself: hiding it blanks the shot.
+    if (
+      !header &&
+      (before.height >= window.innerHeight * 0.4 ||
+        headings.some((heading) => element.contains(heading)))
     )
       continue;
+    const sticky = position === "sticky";
+    if (sticky) {
+      // Not static: children positioned against the element would move. A
+      // sticky element always isolates its children's z-index; relative must
+      // be told to.
+      element.style.setProperty("position", "relative", "important");
+      element.style.setProperty("inset", "auto", "important");
+      element.style.setProperty("isolation", "isolate", "important");
+      if (!header) continue;
+    }
+    if (header) {
+      if (!sticky)
+        element.style.setProperty("position", "absolute", "important");
+      // A sticky picture near the top is part of its section, not a header.
+      const navigation = "header, nav, [role=banner], [role=navigation]";
+      if (
+        !sticky ||
+        element.matches(navigation) ||
+        element.querySelector(navigation)
+      )
+        element.setAttribute("data-capture-pinned", "");
+      const after = element.getBoundingClientRect();
+      // A fixed header placed against an ancestor other than the page moves
+      // or changes size.
+      const changed =
+        !sticky &&
+        (["top", "left", "width", "height"] as const).some(
+          (side) => Math.abs(after[side] - before[side]) > 2,
+        );
+      if (!changed && !covers(element)) continue;
+    }
     element.style.setProperty("visibility", "hidden", "important");
+    // A descendant can set itself visible again, but not opaque.
+    element.style.setProperty("opacity", "0", "important");
   }
   return root.scrollHeight;
 }
@@ -1231,17 +1253,24 @@ async function pageSections(page: Page, limit: number): Promise<SiteSection[]> {
     .evaluate(findSections, MIN_SECTION_HEIGHT, limit)
     .catch(() => [] as SectionBox[]);
   // A header that follows the scroll would sit on top of every section, and
-  // one `pinHeaders` pinned to the page's top would sit on the first.
+  // one `pinHeaders` pinned to the page's top would sit on the first. Sticky
+  // content belongs to its section and goes back to its place in it.
+  await page.evaluate(pinHeaders).catch(() => undefined);
   await page
     .evaluate(() => {
       for (const element of document.querySelectorAll<HTMLElement>("body *")) {
-        const position = getComputedStyle(element).position;
+        const { position } = getComputedStyle(element);
         if (
           position === "fixed" ||
-          position === "sticky" ||
           element.hasAttribute("data-capture-pinned")
-        )
+        ) {
           element.style.setProperty("visibility", "hidden", "important");
+          element.style.setProperty("opacity", "0", "important");
+        } else if (position === "sticky") {
+          element.style.setProperty("position", "relative", "important");
+          element.style.setProperty("inset", "auto", "important");
+          element.style.setProperty("isolation", "isolate", "important");
+        }
       }
     })
     .catch(() => undefined);
