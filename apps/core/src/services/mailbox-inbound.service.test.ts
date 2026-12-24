@@ -17,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   lockUpdateMany: vi.fn(),
   createMany: vi.fn(),
   upgradeMany: vi.fn(),
+  knownEmail: vi.fn(),
+  knownThread: vi.fn(),
   getReceivedEmail: vi.fn(),
   downloadRaw: vi.fn(),
   dkim: vi.fn(),
@@ -35,6 +37,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     mailbox: { findUnique: mocks.mailboxFindUnique },
+    mailboxEmail: { findFirst: mocks.knownEmail },
+    mailboxThread: { findUnique: mocks.knownThread },
     $transaction: async (run: (tx: unknown) => unknown) =>
       run({
         $executeRaw: async () => 0,
@@ -150,6 +154,8 @@ beforeEach(() => {
     state: "ACTIVE",
     workspaceId: "ws",
   });
+  mocks.knownEmail.mockResolvedValue(null);
+  mocks.knownThread.mockResolvedValue(null);
   mocks.claimDelivery.mockResolvedValue("claimed");
   mocks.finishDelivery.mockResolvedValue(undefined);
   mocks.releaseDelivery.mockResolvedValue(undefined);
@@ -328,14 +334,24 @@ describe("Mailbox sender check", () => {
 });
 
 describe("Mailbox limits and the Resend budget", () => {
-  it("writes no row and calls nothing over the per-Mailbox cap", async () => {
-    for (let i = 0; i < MAILBOX_INBOUND_CAPS.mailbox; i += 1)
-      await dispatchMailboxInboundEmail(event({ from: `s${i}@x${i}.test` }));
-    vi.clearAllMocks();
-    expect(await dispatchMailboxInboundEmail(event())).toBe("capped");
-    expect(mocks.createMany).not.toHaveBeenCalled();
-    expect(mocks.getReceivedEmail).not.toHaveBeenCalled();
-  });
+  it.each([
+    ["a thread with an email", "recorded", () => mocks.knownEmail],
+    ["a thread with a decision", "recorded", () => mocks.knownThread],
+    ["a thread Core does not know", "capped", null],
+  ])(
+    "over the per-Mailbox cap calls nothing: %s is %s",
+    async (_thread, outcome, known) => {
+      for (let i = 0; i < MAILBOX_INBOUND_CAPS.mailbox; i += 1)
+        await dispatchMailboxInboundEmail(event({ from: `s${i}@x${i}.test` }));
+      vi.clearAllMocks();
+      known?.().mockResolvedValue({ id: "known" });
+      expect(await dispatchMailboxInboundEmail(event())).toBe(outcome);
+      expect(mocks.createMany).toHaveBeenCalledTimes(known ? 1 : 0);
+      if (known) expect(writtenCheck()).toBe("unchecked");
+      expect(mocks.claimDelivery).not.toHaveBeenCalled();
+      expect(mocks.getReceivedEmail).not.toHaveBeenCalled();
+    },
+  );
 
   it("stores no key per event over the caps, however many arrive", async () => {
     const over = 25;
@@ -362,10 +378,11 @@ describe("Mailbox limits and the Resend budget", () => {
     ).toBe(MAILBOX_SENDER_LIMITS.sender);
   });
 
-  it("writes nothing, without failing, when Redis is down", async () => {
+  it("records any email unchecked, without a Resend call, when Redis is down", async () => {
     mocks.redisDown = true;
-    expect(await dispatchMailboxInboundEmail(event())).toBe("capped");
-    expect(mocks.createMany).not.toHaveBeenCalled();
+    expect(await dispatchMailboxInboundEmail(event())).toBe("recorded");
+    expect(mocks.createMany).toHaveBeenCalledTimes(1);
+    expect(writtenCheck()).toBe("unchecked");
     expect(mocks.getReceivedEmail).not.toHaveBeenCalled();
   });
 

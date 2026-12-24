@@ -84,6 +84,24 @@ export const mailboxListSchema = z
   })
   .openapi("MailboxList");
 
+export const mailboxAssigneeSchema = z
+  .object({ id: z.string(), name: z.string(), image: z.string().nullable() })
+  .openapi("MailboxAssignee");
+
+export const mailboxAssigneesSchema = z.array(mailboxAssigneeSchema);
+
+/** The same for everyone who reads the Mailbox. */
+const threadStateShape = {
+  assignee: mailboxAssigneeSchema
+    .nullable()
+    .describe(
+      "Who the thread is assigned to; null for nobody, and once that person may no longer reply from the Mailbox.",
+    ),
+  done: z
+    .boolean()
+    .describe("Marked done, and no mail was received since; else it is open."),
+};
+
 export const mailboxThreadSummarySchema = z
   .object({
     id: z.string(),
@@ -102,6 +120,7 @@ export const mailboxThreadSummarySchema = z
     unread: z
       .boolean()
       .describe("The thread has incoming mail the caller has not read."),
+    ...threadStateShape,
   })
   .openapi("MailboxThreadSummary");
 
@@ -233,6 +252,13 @@ export const mailboxThreadSchema = z
       .describe(
         "Up to where the caller has unread mail in this thread, no later than the newest email shown; post it to the read route once the page is shown. On the last page only; null on any other, and when nothing is unread.",
       ),
+    doneThrough: z
+      .string()
+      .nullable()
+      .describe(
+        "The id of the newest received email shown; send it back to mark the thread done. On the last page only; null on any other, and when the thread has no received mail.",
+      ),
+    ...threadStateShape,
   })
   .openapi("MailboxThread");
 
@@ -284,6 +310,40 @@ export const postMailboxThreadReadSchema = z
       .describe("The unreadThrough of the thread as it was shown."),
   })
   .openapi("PostMailboxThreadRead");
+
+const userIdSchema = z.string().min(1).max(200);
+
+export const patchMailboxThreadSchema = z
+  .union([
+    z.strictObject({
+      assigneeUserId: userIdSchema
+        .nullable()
+        .describe("Who to assign the thread to; null for nobody."),
+      expectedAssigneeUserId: userIdSchema
+        .nullable()
+        .describe("The assignee the caller was shown; null for nobody."),
+    }),
+    z.strictObject({
+      doneThrough: resendIdSchema
+        .nullable()
+        .describe(
+          "The doneThrough of the thread as it was shown, to mark it done; null opens it again.",
+        ),
+    }),
+  ])
+  .openapi("PatchMailboxThread");
+
+export const mailboxAssigneeConflictSchema = errorResponseWithExtensionsSchema(
+  {
+    assignee: mailboxAssigneeSchema
+      .nullable()
+      .optional()
+      .describe(
+        "With kind mailbox_assignee_changed: who the thread is assigned to now.",
+      ),
+  },
+  "MailboxAssigneeConflict",
+);
 
 export const mailboxThreadEmailParamsSchema = mailboxThreadParamsSchema.extend({
   emailId: resendIdSchema.openapi({ param: { name: "emailId", in: "path" } }),
@@ -473,6 +533,12 @@ export const mailboxThreadsQuerySchema = mailboxCursorQuerySchema.extend({
     .enum(["inbox", "sent"])
     .default("inbox")
     .describe("sent: the threads nobody has answered yet."),
+  view: z
+    .enum(["open", "mine", "done"])
+    .optional()
+    .describe(
+      "Only the received threads that are open, assigned to the caller (done ones too), or done. Not with folder sent. An answer may be short or empty and still have a nextCursor.",
+    ),
 });
 
 const operatorReasonSchema = z.string().trim().min(1).max(500);

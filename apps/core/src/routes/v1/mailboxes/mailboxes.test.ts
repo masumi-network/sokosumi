@@ -6,9 +6,11 @@ import type { AuthenticationContext } from "@/middleware/auth";
 import type { WorkspaceContext } from "@/middleware/workspace";
 import { expectCoreLog } from "@/test/core-log";
 
+import mountAssigneesGet from "./[id]/assignees/get";
 import mountAttachmentGet from "./[id]/threads/[threadId]/emails/[emailId]/attachments/[attachmentId]/get";
 import mountEmailHtmlGet from "./[id]/threads/[threadId]/emails/[emailId]/html/get";
 import mountThreadGet from "./[id]/threads/[threadId]/get";
+import mountThreadPatch from "./[id]/threads/[threadId]/patch";
 import mountReadPost from "./[id]/threads/[threadId]/read/post";
 import mountThreadsGet from "./[id]/threads/get";
 import mountAvailability from "./availability/get";
@@ -39,6 +41,12 @@ const mocks = vi.hoisted(() => ({
   unreadThreads: vi.fn(),
   readUntil: vi.fn(),
   markRead: vi.fn(),
+  mailboxEmailFindFirst: vi.fn(),
+  mailboxEmailFindUnique: vi.fn(),
+  threadStates: vi.fn(),
+  assignees: vi.fn(),
+  setDone: vi.fn(),
+  assign: vi.fn(),
   getInbox: vi.fn(),
   listInboxThreads: vi.fn(),
   listInboxThreadMessages: vi.fn(),
@@ -91,6 +99,8 @@ vi.mock("@/lib/db/prisma", () => ({
     $queryRaw: mocks.queryRaw,
     mailboxEmail: {
       findMany: mocks.mailboxEmailFindMany,
+      findFirst: mocks.mailboxEmailFindFirst,
+      findUnique: mocks.mailboxEmailFindUnique,
     },
     mailboxEmailRecipient: { findMany: async () => [] },
   },
@@ -101,6 +111,16 @@ vi.mock("@/services/mailbox-unread.service", () => ({
   unreadThreads: mocks.unreadThreads,
   threadReadUntil: mocks.readUntil,
   markMailboxThreadRead: mocks.markRead,
+}));
+// Its rules run against PostgreSQL in `mailbox-thread.postgres.test.ts`.
+vi.mock("@/services/mailbox-thread.service", async (importOriginal) => ({
+  OPEN_THREAD: (
+    await importOriginal<typeof import("@/services/mailbox-thread.service")>()
+  ).OPEN_THREAD,
+  mailboxThreadStates: mocks.threadStates,
+  listMailboxAssignees: mocks.assignees,
+  setMailboxThreadDone: mocks.setDone,
+  assignMailboxThread: mocks.assign,
 }));
 vi.mock("resend", async () =>
   (await import("@/test-fixtures/mailbox-resend")).fakeResendSdk({
@@ -176,6 +196,8 @@ function createApp(
   mountEmailHtmlGet(app);
   mountAttachmentGet(app);
   mountReadPost(app);
+  mountThreadPatch(app);
+  mountAssigneesGet(app);
   return app;
 }
 
@@ -254,6 +276,8 @@ beforeEach(() => {
   );
   mocks.unreadThreads.mockResolvedValue(new Map());
   mocks.readUntil.mockResolvedValue(null);
+  mocks.threadStates.mockResolvedValue(new Map());
+  mocks.mailboxEmailFindFirst.mockResolvedValue(null);
   mocks.takeSlot.mockResolvedValue(true);
   mocks.getInbox.mockResolvedValue({ id: INBOX_ID });
   mocks.listInboxThreads.mockResolvedValue({
@@ -629,6 +653,8 @@ describe("Mailbox threads", () => {
       emailCount: 2,
       caution: false,
       unread: false,
+      assignee: null,
+      done: false,
     });
     expect(JSON.stringify(body)).not.toContain("verified");
   });
@@ -1052,6 +1078,7 @@ describe("Mailbox reads: bounds and failures", () => {
     const app = createApp(session);
     await app.request(`/${MAILBOX_ID}/threads`);
     await app.request(`/${MAILBOX_ID}/threads?folder=sent`);
+    await app.request(`/${MAILBOX_ID}/threads?view=open`);
     for (let index = 0; index < 25; index += 1)
       expect(
         (await app.request(`/${MAILBOX_ID}/threads/thread-${index}`)).status,
@@ -1606,5 +1633,319 @@ describe("Mailbox unread state", () => {
     for (const body of [{}, { through: "yesterday" }])
       expect((await markRead(app, MAILBOX_ID, body)).status).toBe(422);
     expect(mocks.markRead).not.toHaveBeenCalled();
+  });
+});
+
+describe("Mailbox thread state", () => {
+  const ANN = { id: USER_ID, name: "Ann", image: null };
+  const PATH = `/${MAILBOX_ID}/threads/thread-1`;
+  const DONE_AT = new Date("2026-12-20T10:00:00.000Z");
+  /** Shared with everyone, so the caller may reply. */
+  const mayReply = () => rosterLookup(USER_ID, [], [MAILBOX_ID]);
+
+  function patch(
+    body: unknown,
+    auth: AuthenticationContext = session,
+    path = PATH,
+  ) {
+    return createApp(auth).request(path, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+
+  /** Resend holds threads t0, t1, … and pages them as asked. */
+  function resendHolds(count: number) {
+    mocks.listInboxThreads.mockImplementation(
+      async ({ limit, after }: { limit: number; after?: string }) => {
+        const from = after ? Number(after.slice(1)) + 1 : 0;
+        const to = Math.min(count, from + limit);
+        return {
+          has_more: to < count,
+          data: Array.from({ length: to - from }, (_, index) => ({
+            id: `t${from + index}`,
+            subject: "Hello",
+            from: "ann@customer.test",
+            received_at: "2026-12-20T10:00:00Z",
+            email_count: 1,
+          })),
+        };
+      },
+    );
+  }
+  const states = (
+    entries: Record<string, { assignee?: typeof ANN; done?: boolean }>,
+  ) =>
+    mocks.threadStates.mockResolvedValue(
+      new Map(
+        Object.entries(entries).map(([id, state]) => [
+          id,
+          { assignee: null, done: false, ...state },
+        ]),
+      ),
+    );
+  async function view(name: string, cursor?: string) {
+    const response = await createApp(session).request(
+      `/${MAILBOX_ID}/threads?view=${name}${cursor ? `&cursor=${cursor}` : ""}`,
+    );
+    expect(response.status).toBe(200);
+    const { threads, nextCursor } = (await response.json()).data;
+    return {
+      ids: threads.map(({ id }: { id: string }) => id) as string[],
+      nextCursor,
+    };
+  }
+
+  it("shows who has a thread and whether it is done, never from the cache", async () => {
+    const app = createApp(session);
+    const list = async () =>
+      (await (await app.request(`/${MAILBOX_ID}/threads`)).json()).data
+        .threads[0];
+    const thread = async () => (await (await app.request(PATH)).json()).data;
+    expect(await list()).toMatchObject({ assignee: null, done: false });
+    expect(await thread()).toMatchObject({
+      assignee: null,
+      done: false,
+      doneThrough: "email-a",
+    });
+    states({ "thread-1": { assignee: ANN, done: true } });
+    expect(await list()).toMatchObject({ assignee: ANN, done: true });
+    expect(await thread()).toMatchObject({ assignee: ANN, done: true });
+    expect(mocks.listInboxThreads).toHaveBeenCalledOnce();
+    expect(mocks.listInboxThreadMessages).toHaveBeenCalledOnce();
+  });
+
+  it("goes on after the last thread it examined, skipping and repeating none", async () => {
+    resendHolds(50);
+    states(
+      Object.fromEntries(
+        Array.from({ length: 25 }, (_, index) => [
+          `t${index * 2}`,
+          { done: true },
+        ]),
+      ),
+    );
+    const first = await view("open");
+    expect(first.ids).toHaveLength(20);
+    expect(first.nextCursor).toBe("t39");
+    const second = await view("open", "t39");
+    expect(second).toEqual({
+      ids: ["t41", "t43", "t45", "t47", "t49"],
+      nextCursor: null,
+    });
+    const done = await view("done");
+    const rest = await view("done", done.nextCursor);
+    expect([...done.ids, ...rest.ids]).toEqual(
+      Array.from({ length: 25 }, (_, index) => `t${index * 2}`),
+    );
+  });
+
+  it("ends a full answer at the end of a Resend page on that page's cursor", async () => {
+    resendHolds(100);
+    states(
+      Object.fromEntries(
+        Array.from({ length: 20 }, (_, index) => [
+          `t${80 + index}`,
+          { done: true },
+        ]),
+      ),
+    );
+    expect((await view("done")).nextCursor).toBeNull();
+    resendHolds(101);
+    mocks.cache.clear();
+    expect((await view("done")).nextCursor).toBe("t99");
+  });
+
+  it("asks Resend three times at most: an empty answer still goes on", async () => {
+    resendHolds(450);
+    states({ t120: { done: true }, t420: { done: true } });
+    expect(await view("done")).toEqual({ ids: ["t120"], nextCursor: "t299" });
+    expect(mocks.listInboxThreads.mock.calls.map(([call]) => call)).toEqual([
+      { inboxId: INBOX_ID, limit: 100, folders: ["inbox", "archive"] },
+      expect.objectContaining({ after: "t99" }),
+      expect.objectContaining({ after: "t199" }),
+    ]);
+    expect(await view("done", "t299")).toEqual({
+      ids: ["t420"],
+      nextCursor: null,
+    });
+    states({});
+    expect(await view("done")).toEqual({ ids: [], nextCursor: "t299" });
+  });
+
+  it("goes on looking for mine to the end: one assigned meanwhile may be older", async () => {
+    resendHolds(250);
+    states({
+      t3: { assignee: ANN },
+      t4: { assignee: { ...ANN, id: "someone-else" } },
+      t150: { assignee: ANN, done: true },
+    });
+    expect(await view("mine")).toEqual({
+      ids: ["t3", "t150"],
+      nextCursor: null,
+    });
+    expect(mocks.listInboxThreads).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps what it found when a later Resend call fails", async () => {
+    expectCoreLog("warn", "Could not refresh a Mailbox from Resend");
+    resendHolds(450);
+    const page = mocks.listInboxThreads.getMockImplementation();
+    mocks.listInboxThreads.mockImplementation(async (call) => {
+      if (call.after)
+        throw Object.assign(new Error("Resend is down"), { statusCode: 500 });
+      return await page?.(call);
+    });
+    states({ t5: { done: true } });
+    expect(await view("done")).toEqual({ ids: ["t5"], nextCursor: "t99" });
+  });
+
+  it("has no view of the sent folder", async () => {
+    mayReply();
+    const response = await createApp(session).request(
+      `/${MAILBOX_ID}/threads?folder=sent&view=open`,
+    );
+    expect(response.status).toBe(422);
+    expect(mocks.listInboxThreads).not.toHaveBeenCalled();
+  });
+
+  /** What Core recorded of the email a done mark names. */
+  const recorded = (row: { direction: string; resendThreadId?: string }) =>
+    mocks.mailboxEmailFindUnique.mockResolvedValue({
+      resendThreadId: "thread-1",
+      receivedAt: DONE_AT,
+      ...row,
+    });
+
+  it("saves done, open again and an assignee, each on its own", async () => {
+    mayReply();
+    mocks.mailboxEmailFindFirst.mockResolvedValue({ id: "row" });
+    recorded({ direction: "inbound" });
+    const caller = expect.objectContaining({ userId: USER_ID });
+    const thread = { mailboxId: MAILBOX_ID, threadId: "thread-1" };
+    for (const [doneThrough, doneAt] of [
+      ["email-1", DONE_AT],
+      [null, null],
+    ]) {
+      const response = await patch({ doneThrough });
+      expect(response.status).toBe(204);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expect(mocks.setDone).toHaveBeenLastCalledWith(caller, thread, doneAt);
+    }
+    expect(mocks.assign).not.toHaveBeenCalled();
+    const change = { assigneeUserId: "ben", expectedAssigneeUserId: null };
+    expect((await patch(change)).status).toBe(204);
+    expect(mocks.assign).toHaveBeenCalledExactlyOnceWith(
+      caller,
+      thread,
+      change,
+    );
+    expect(mocks.listInboxThreadMessages).not.toHaveBeenCalled();
+    expect(mocks.getInboxThreadMessage).not.toHaveBeenCalled();
+  });
+
+  it("marks done only through an email the thread received", async () => {
+    mayReply();
+    mocks.mailboxEmailFindFirst.mockResolvedValue({ id: "row" });
+    for (const row of [
+      { direction: "outbound" },
+      { direction: "inbound", resendThreadId: "another" },
+    ]) {
+      recorded(row);
+      expect((await patch({ doneThrough: "email-1" })).status).toBe(422);
+    }
+    expect(mocks.getInboxThreadMessage).not.toHaveBeenCalled();
+
+    // Without a row, Resend says.
+    mocks.mailboxEmailFindUnique.mockResolvedValue(null);
+    const email = { received_at: DONE_AT.toISOString() };
+    mocks.getInboxThreadMessage.mockResolvedValue({
+      ...email,
+      direction: "outbound",
+    });
+    expect((await patch({ doneThrough: "email-1" })).status).toBe(422);
+    expect(mocks.setDone).not.toHaveBeenCalled();
+    mocks.getInboxThreadMessage.mockResolvedValue({
+      ...email,
+      direction: "inbound",
+    });
+    expect((await patch({ doneThrough: "email-1" })).status).toBe(204);
+    expect(mocks.getInboxThreadMessage).toHaveBeenLastCalledWith({
+      inboxId: INBOX_ID,
+      threadId: "thread-1",
+      emailId: "email-1",
+    });
+    expect(mocks.setDone).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      expect.anything(),
+      DONE_AT,
+    );
+  });
+
+  it("answers 404 for a thread neither Core nor Resend has", async () => {
+    mayReply();
+    const gone = Object.assign(new Error("Not found"), { statusCode: 404 });
+    mocks.getInboxThreadMessage.mockRejectedValue(gone);
+    mocks.listInboxThreadMessages.mockRejectedValue(gone);
+    for (const doneThrough of ["email-1", null])
+      expect((await patch({ doneThrough })).status).toBe(404);
+    expect(mocks.setDone).not.toHaveBeenCalled();
+  });
+
+  it("refuses a time, a missing expectation and mixed changes", async () => {
+    mayReply();
+    for (const body of [
+      {},
+      { doneThrough: DONE_AT.toISOString() },
+      { assigneeUserId: "ben" },
+      {
+        assigneeUserId: "ben",
+        expectedAssigneeUserId: null,
+        doneThrough: "email-1",
+      },
+    ])
+      expect((await patch(body)).status).toBe(422);
+    expect(mocks.setDone).not.toHaveBeenCalled();
+    expect(mocks.assign).not.toHaveBeenCalled();
+  });
+
+  it("lists who a thread can be assigned to", async () => {
+    mayReply();
+    mocks.assignees.mockResolvedValue([ANN]);
+    const response = await createApp(session).request(
+      `/${MAILBOX_ID}/assignees`,
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect((await response.json()).data).toEqual([ANN]);
+    // Removed after the first check: the roster query found no caller.
+    mocks.assignees.mockResolvedValue([]);
+    expect(
+      (await createApp(session).request(`/${MAILBOX_ID}/assignees`)).status,
+    ).toBe(404);
+  });
+
+  /** The status of each change and of the list of assignees. */
+  const attempts = async (auth: AuthenticationContext = session) => [
+    (await patch({ doneThrough: null }, auth)).status,
+    (await patch({ assigneeUserId: null, expectedAssigneeUserId: null }, auth))
+      .status,
+    (await createApp(auth).request(`/${MAILBOX_ID}/assignees`)).status,
+  ];
+
+  it("is only for people who may reply: 403 for readers, 404 for a manager without access", async () => {
+    expect(await attempts()).toEqual([403, 403, 403]);
+    mocks.person.mockResolvedValue(person("admin"));
+    rosterLookup(USER_ID, [OTHER_MAILBOX_ID]);
+    expect(await attempts()).toEqual([404, 404, 404]);
+    expect(mocks.setDone).not.toHaveBeenCalled();
+    expect(mocks.assign).not.toHaveBeenCalled();
+    expect(mocks.assignees).not.toHaveBeenCalled();
+  });
+
+  it.each(refused)("does not exist for a %s", async (_kind, auth) => {
+    mayReply();
+    expect(await attempts(auth)).toEqual([404, 404, 404]);
   });
 });

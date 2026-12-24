@@ -21,6 +21,11 @@ export function sentListCacheKey(mailboxId: string): string {
   return `mailbox-sent:${mailboxId}`;
 }
 
+/** The first 100 received threads, which `view` filters. */
+export function viewListCacheKey(mailboxId: string): string {
+  return `mailbox-views:${mailboxId}`;
+}
+
 /** Holds one bounded page. Raise the version when the cached shape changes: a deploy meets the old values. */
 export function threadCacheKey(mailboxId: string, threadId: string): string {
   return `mailbox-thread:v5:${mailboxId}:${threadId}`;
@@ -61,7 +66,7 @@ export function writeCachedValue<T>(key: string, value: T): Promise<void> {
   );
 }
 
-/** Cached pages per Mailbox, the first page of its two lists included (spec "Resend budget"). */
+/** Cached pages per Mailbox, the first page of its three lists included (spec "Resend budget"). */
 export const MAILBOX_CACHED_PAGES = 20;
 
 function threadIndexKey(mailboxId: string): string {
@@ -107,12 +112,12 @@ export async function writeCachedThread<T>(
     MAX_AGE_SECONDS,
     threadId,
     // The first page of each list takes one of the pages.
-    MAILBOX_CACHED_PAGES - 2,
+    MAILBOX_CACHED_PAGES - 3,
     threadCacheKey(mailboxId, ""),
   );
 }
 
-/** Drops a Mailbox's two lists and one thread after an email is recorded. */
+/** Drops a Mailbox's three lists and one thread after an email is recorded. */
 export async function invalidateMailboxThreadCaches(
   mailboxId: string,
   threadId: string,
@@ -122,6 +127,7 @@ export async function invalidateMailboxThreadCaches(
   await redis.del(
     threadListCacheKey(mailboxId),
     sentListCacheKey(mailboxId),
+    viewListCacheKey(mailboxId),
     threadCacheKey(mailboxId, threadId),
   );
 }
@@ -136,6 +142,7 @@ export async function deleteMailboxCaches(mailboxId: string): Promise<void> {
     await redis.del(
       threadListCacheKey(mailboxId),
       sentListCacheKey(mailboxId),
+      viewListCacheKey(mailboxId),
       threadIndexKey(mailboxId),
       ...threadIds.map((threadId) => threadCacheKey(mailboxId, threadId)),
     );

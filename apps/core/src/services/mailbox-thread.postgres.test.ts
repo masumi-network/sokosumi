@@ -1,0 +1,842 @@
+/**
+ * Who has a thread and whether it is done, through the routes on a real
+ * PostgreSQL with a fake Resend.
+ * RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… pnpm --filter core test src/services/mailbox-thread.postgres.test.ts
+ */
+import { randomUUID } from "node:crypto";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+
+import { errorHandler } from "@/helpers/error-handler";
+import prisma from "@/lib/db/prisma";
+import { OpenAPIHonoWithAuth } from "@/lib/hono";
+import mailboxRoutes from "@/routes/v1/mailboxes/index";
+import {
+  dispatchMailboxInboundEmail,
+  type MailboxInboundOutcome,
+} from "@/services/mailbox-inbound.service";
+import {
+  removeMailboxMember,
+  setMailboxMember,
+  setMailboxSharedWithEveryone,
+} from "@/services/mailbox-roster.service";
+import { listMailboxAssignees } from "@/services/mailbox-thread.service";
+import { expectCoreLog } from "@/test/core-log";
+
+vi.mock("@/middleware/auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/middleware/auth")>()),
+  authMiddleware: (await import("@/test-fixtures/auth-middleware"))
+    .stubAuthMiddleware,
+}));
+vi.mock("@/middleware/workspace", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/middleware/workspace")>()),
+  workspaceContextMiddleware: (await import("@/test-fixtures/auth-middleware"))
+    .stubAuthMiddleware,
+}));
+vi.mock("@/config/env", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/config/env")>();
+  return {
+    ...actual,
+    getEnv: () => ({ ...actual.getEnv(), MAILBOX_DOMAIN: "cmo.test" }),
+  };
+});
+const inbound = vi.hoisted(() => ({ cap: null as string | null }));
+vi.mock("@/lib/mailbox/limits", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/mailbox/limits")>()),
+  mailboxInboundCap: async () => {
+    if (inbound.cap === "redis") throw new Error("Redis is down");
+    return inbound.cap;
+  },
+}));
+vi.mock("@/lib/mailbox/resend-window", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/mailbox/resend-window")>()),
+  takeMailboxResendSlot: async () => true,
+}));
+
+interface ResendEmail {
+  inboxId: string;
+  threadId: string;
+  id: string;
+  direction: string;
+  received_at: string;
+}
+/** Every email Resend holds, oldest first. */
+const resend = vi.hoisted(() => ({ emails: [] as ResendEmail[] }));
+vi.mock("resend", async () =>
+  (await import("@/test-fixtures/mailbox-resend")).fakeResendSdk({
+    listInboxThreads: async ({ inboxId }: { inboxId: string }) => {
+      const last = new Map(
+        resend.emails
+          .filter((email) => email.inboxId === inboxId)
+          .map((email) => [email.threadId, email.received_at]),
+      );
+      return {
+        has_more: false,
+        data: [...last].map(([id, received_at]) => ({
+          id,
+          subject: id,
+          from: "ann@customer.test",
+          received_at,
+          email_count: 1,
+        })),
+      };
+    },
+    listInboxThreadMessages: async ({
+      inboxId,
+      threadId,
+      limit = 50,
+      after,
+    }: {
+      inboxId: string;
+      threadId: string;
+      limit?: number;
+      after?: string;
+    }) => {
+      const rows = resend.emails.filter(
+        (email) => email.inboxId === inboxId && email.threadId === threadId,
+      );
+      const from = rows.findIndex((row) => row.id === after) + 1;
+      return {
+        has_more: rows.length > from + limit,
+        data: rows.slice(from, from + limit).map((row) => ({
+          ...row,
+          from: "ann@customer.test",
+          to: [],
+          cc: [],
+          reply_to: [],
+          subject: "Hi",
+          text: "Hi",
+          html: null,
+        })),
+      };
+    },
+    getInboxThreadMessage: async (input: {
+      inboxId: string;
+      threadId: string;
+      emailId: string;
+    }) => {
+      const email = resend.emails.find(
+        (row) =>
+          row.inboxId === input.inboxId &&
+          row.threadId === input.threadId &&
+          row.id === input.emailId,
+      );
+      if (!email)
+        throw Object.assign(new Error("Not found"), { statusCode: 404 });
+      return email;
+    },
+  }),
+);
+
+const enabled =
+  process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
+  process.env.DATABASE_URL?.startsWith("postgres");
+
+const HOUR_MS = 3_600_000;
+const START = Date.now() - 100 * HOUR_MS;
+/** `hours` after the Mailbox went live; everything here is in the past. */
+const at = (hours: number) => new Date(START + hours * HOUR_MS);
+
+type Access = "read" | "reply";
+
+/** Two Mailboxes live since hour 0, and an Organization its people joined then. */
+async function fixture() {
+  const suffix = randomUUID();
+  const organization = await prisma.organization.create({
+    data: { name: "Mailbox org", slug: `thread-${suffix}` },
+  });
+  const workspace = await prisma.workspace.create({
+    data: { organizationId: organization.id },
+  });
+  const userIds: string[] = [];
+  onTestFinished(async () => {
+    resend.emails = [];
+    await prisma.mailbox.deleteMany({ where: { workspaceId: workspace.id } });
+    await prisma.workspace.deleteMany({ where: { id: workspace.id } });
+    await prisma.organization.deleteMany({ where: { id: organization.id } });
+    await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+  });
+  const mailbox = async (name: string) =>
+    (
+      await prisma.mailbox.create({
+        data: {
+          workspaceId: workspace.id,
+          address: `${name}-${suffix}@cmo.test`,
+          displayName: name,
+          resendInboxId: `${name}-${suffix}`,
+          state: "ACTIVE",
+          createdAt: at(0),
+          unreadSince: at(0),
+        },
+      })
+    ).id;
+  const [sales, press] = [await mailbox("sales"), await mailbox("press")];
+
+  const addToRoster = (
+    userId: string,
+    access: Access = "reply",
+    since = at(0),
+  ) =>
+    prisma.mailboxMember.createMany({
+      data: [sales, press].map((mailboxId) => ({
+        mailboxId,
+        userId,
+        access,
+        createdAt: since,
+      })),
+    });
+  /** Someone in the Organization since hour 0, on both rosters unless null. */
+  async function person(name: string, access: Access | null = "reply") {
+    const { id } = await prisma.user.create({
+      data: {
+        name,
+        email: `thread-${randomUUID()}@example.test`,
+        emailVerified: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        members: {
+          create: {
+            organizationId: organization.id,
+            role: "member",
+            createdAt: at(0),
+          },
+        },
+      },
+    });
+    userIds.push(id);
+    if (access) await addToRoster(id, access);
+    return id;
+  }
+
+  /** Resend's event for an email, over a cap or with Redis down. */
+  function deliver(
+    id: string,
+    hours: number,
+    problem: "capped" | "redis",
+    name = "sales",
+  ) {
+    inbound.cap = problem === "redis" ? "redis" : "mailbox";
+    return dispatchMailboxInboundEmail({
+      inboxId: `${name}-${suffix}`,
+      threadId: "one",
+      emailId: id,
+      from: null,
+      svixId: id,
+      createdAt: at(hours),
+    });
+  }
+
+  /** An email in Resend, and how Core records it: checked, over a cap, with Redis down, or not. */
+  async function mail(
+    hours: number,
+    row: {
+      mailbox?: "sales" | "press";
+      direction?: string;
+      guard?: string;
+      record?: "row" | "capped" | "redis" | "none";
+      outcome?: MailboxInboundOutcome;
+    } = {},
+  ) {
+    const id = randomUUID();
+    const name = row.mailbox ?? "sales";
+    const direction = row.direction ?? "inbound";
+    resend.emails.push({
+      inboxId: `${name}-${suffix}`,
+      threadId: "one",
+      id,
+      direction,
+      // Resend's own time is a little earlier than Core's.
+      received_at: new Date(at(hours).getTime() - 1_000).toISOString(),
+    });
+    if (row.record === "none") return id;
+    if (row.record === "capped" || row.record === "redis") {
+      const outcome = await deliver(id, hours, row.record, name);
+      expect(outcome).toBe(row.outcome ?? "recorded");
+      return id;
+    }
+    await prisma.mailboxEmail.create({
+      data: {
+        mailboxId: name === "sales" ? sales : press,
+        resendEmailId: id,
+        resendThreadId: "one",
+        direction,
+        senderCheck: "verified",
+        guard: row.guard ?? null,
+        receivedAt: at(hours),
+      },
+    });
+    return id;
+  }
+
+  /** An admin's changes of the roster, as its routes make them. */
+  async function manager() {
+    const userId = await person("Admin", null);
+    await prisma.member.updateMany({
+      where: { userId },
+      data: { role: "admin" },
+    });
+    const caller = {
+      userId,
+      workspaceId: workspace.id,
+      organizationId: organization.id,
+      canManage: true,
+      mailboxes: [],
+    };
+    return {
+      set: (id: string, access: Access) =>
+        setMailboxMember(caller, sales, id, access),
+      remove: (id: string) => removeMailboxMember(caller, sales, id),
+      share: (isShared: boolean) =>
+        setMailboxSharedWithEveryone(caller, sales, isShared),
+    };
+  }
+
+  /** One person's browser session. */
+  function as(userId: string, mailboxId = sales) {
+    const app = new OpenAPIHonoWithAuth();
+    app.use("*", async (c, next) => {
+      c.set("requestId", "req_thread");
+      c.set("isAuthenticated", true);
+      c.set("authContext", {
+        actor: "user",
+        userId,
+        organizationId: organization.id,
+        role: "user",
+        authenticationMethod: "session",
+      });
+      c.set("workspaceContext", {
+        workspaceId: workspace.id,
+        userId: null,
+        organizationId: organization.id,
+      });
+      return await next();
+    });
+    app.onError(errorHandler);
+    app.route("/", mailboxRoutes);
+    const get = async (path: string) => {
+      const response = await app.request(path);
+      expect(response.status).toBe(200);
+      return (await response.json()).data;
+    };
+    const patch = async (body: unknown) =>
+      await app.request(`/${mailboxId}/threads/one`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const thread = (cursor = "") =>
+      get(`/${mailboxId}/threads/one${cursor && `?cursor=${cursor}`}`);
+    return {
+      thread,
+      patch,
+      /** What the thread and the list both say. */
+      async state() {
+        const { assignee, done } = await thread();
+        const { threads } = await get(`/${mailboxId}/threads`);
+        expect(threads).toMatchObject([{ id: "one", assignee, done }]);
+        return { assignee: assignee?.name ?? null, done };
+      },
+      async view(view: string) {
+        const { threads } = await get(`/${mailboxId}/threads?view=${view}`);
+        return threads.map(({ id }: { id: string }) => id);
+      },
+      async unread() {
+        const { mailboxes } = await get("/");
+        return mailboxes.find(({ id }: { id: string }) => id === mailboxId)
+          .unreadThreadCount;
+      },
+      assignees: async () =>
+        (await get(`/${mailboxId}/assignees`)).map(
+          ({ name }: { name: string }) => name,
+        ),
+      /** What Web does: read the thread, then mark done what it showed. */
+      async done() {
+        const { doneThrough } = await thread();
+        expect((await patch({ doneThrough })).status).toBe(204);
+      },
+      assign: async (to: string | null, expected: string | null = null) =>
+        (await patch({ assigneeUserId: to, expectedAssigneeUserId: expected }))
+          .status,
+    };
+  }
+  return {
+    sales,
+    press,
+    organization,
+    person,
+    addToRoster,
+    manager,
+    deliver,
+    mail,
+    as,
+  };
+}
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+
+/** Runs `change` while `hold` keeps its locks, and commits `hold` after it. */
+async function during<T>(
+  hold: (
+    tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0],
+  ) => Promise<unknown>,
+  change: () => Promise<T>,
+): Promise<T> {
+  let changing: Promise<T> | undefined;
+  await prisma.$transaction(
+    async (tx) => {
+      await hold(tx);
+      changing = change();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    },
+    { timeout: 10_000 },
+  );
+  if (!changing) throw new Error("The transaction ran");
+  return await changing;
+}
+
+describe.skipIf(!enabled)("Mailbox thread state", () => {
+  it.each<[string, boolean, (f: Fixture, ann: string) => Promise<unknown>]>([
+    ["mail is received", false, ({ mail }) => mail(2)],
+    [
+      "mail over a cap is received",
+      false,
+      ({ mail }) => {
+        expectCoreLog("warn", "A Mailbox email was over its cap");
+        return mail(2, { record: "capped" });
+      },
+    ],
+    [
+      "someone opens it again",
+      false,
+      ({ as }, ann) => as(ann).patch({ doneThrough: null }),
+    ],
+    [
+      "we reply, here or in Resend",
+      true,
+      ({ mail }) => mail(2, { direction: "outbound" }),
+    ],
+    [
+      "Resend shows our reply before its event arrives",
+      true,
+      ({ mail }) => mail(2, { direction: "outbound", record: "none" }),
+    ],
+    [
+      "a loop guard catches an automatic reply",
+      true,
+      ({ mail }) => mail(2, { guard: "auto_submitted" }),
+    ],
+    ["someone is assigned", true, ({ as }, ann) => as(ann).assign(null, ann)],
+  ])("once %s, a done thread stays done: %s", async (_case, done, happen) => {
+    const f = await fixture();
+    const ann = await f.person("Ann");
+    await f.mail(1);
+    expect(await f.as(ann).assign(ann)).toBe(204);
+    await f.as(ann).done();
+    expect(await f.as(ann).state()).toEqual({ assignee: "Ann", done: true });
+    expect(await f.as(ann).view("open")).toEqual([]);
+    expect(await f.as(ann).view("done")).toEqual(["one"]);
+
+    await happen(f, ann);
+    expect(await f.as(ann).state()).toMatchObject({ done });
+    expect(await f.as(ann).view("open")).toEqual(done ? [] : ["one"]);
+    expect(await f.as(ann).view("done")).toEqual(done ? ["one"] : []);
+  });
+
+  it("keeps the assignee when mail opens a done thread again", async () => {
+    const { person, mail, as } = await fixture();
+    const ann = await person("Ann");
+    await mail(1);
+    await as(ann).assign(ann);
+    await as(ann).done();
+    await mail(2);
+    expect(await as(ann).state()).toEqual({ assignee: "Ann", done: false });
+  });
+
+  it("is open and unassigned without a row, and marks mail from before Core knew the thread done", async () => {
+    const { person, mail, as } = await fixture();
+    const ann = await person("Ann");
+    await mail(1, { record: "none" });
+    expect(await as(ann).state()).toEqual({ assignee: null, done: false });
+    await as(ann).done();
+    expect(await as(ann).state()).toEqual({ assignee: null, done: true });
+  });
+
+  it("stays open for mail that arrives while someone marks it done", async () => {
+    const { person, mail, as } = await fixture();
+    const ann = await person("Ann");
+    await mail(1);
+    const { doneThrough } = await as(ann).thread();
+    await mail(2);
+    expect((await as(ann).patch({ doneThrough })).status).toBe(204);
+    expect(await as(ann).state()).toMatchObject({ done: false });
+    expect(await as(ann).unread()).toBe(1);
+  });
+
+  it("stays open after mail over a cap when we reply, until that mail is done", async () => {
+    const { person, mail, as } = await fixture();
+    expectCoreLog("warn", "A Mailbox email was over its cap", 2);
+    const ann = await person("Ann");
+    await mail(1);
+    await as(ann).done();
+    const capped = await mail(2, { record: "capped" });
+    await mail(3, { direction: "outbound" });
+    expect(await as(ann).state()).toMatchObject({ done: false });
+    // The events of two emails may come in either order.
+    await mail(1.5, { record: "capped" });
+    expect(await as(ann).thread()).toMatchObject({ doneThrough: capped });
+    await as(ann).done();
+    expect(await as(ann).state()).toMatchObject({ done: true });
+  });
+
+  it("stays open for mail over a cap that arrives while someone marks it done", async () => {
+    const { person, mail, as } = await fixture();
+    expectCoreLog("warn", "A Mailbox email was over its cap");
+    const ann = await person("Ann");
+    await mail(1);
+    const { doneThrough } = await as(ann).thread();
+    await mail(2, { record: "capped" });
+    expect((await as(ann).patch({ doneThrough })).status).toBe(204);
+    expect(await as(ann).state()).toMatchObject({ done: false });
+  });
+
+  it("records capped mail only in a thread Core knows, and none of a closed Mailbox", async () => {
+    const { sales, person, mail, as } = await fixture();
+    expectCoreLog("warn", "A Mailbox email was over its cap", 3);
+    const ann = await person("Ann");
+    const count = () =>
+      prisma.mailboxEmail.count({ where: { mailboxId: sales } });
+    await mail(1, { record: "capped", outcome: "capped" });
+    expect(await count()).toBe(0);
+    // Marked done from Resend's page alone, Core knows it by that decision.
+    await as(ann).done();
+    await mail(2, { record: "capped" });
+    expect(await count()).toBe(1);
+    expect(await as(ann).state()).toMatchObject({ done: false });
+    expect(await as(ann).unread()).toBe(1);
+    await during(
+      (tx) =>
+        tx.mailbox.update({ where: { id: sales }, data: { state: "CLOSING" } }),
+      () => mail(3, { record: "capped", outcome: "closed" }),
+    );
+    expect(await count()).toBe(1);
+  });
+
+  it("stays open for mail with Redis down that arrives while someone marks an unknown thread done", async () => {
+    const { person, mail, as } = await fixture();
+    expectCoreLog("warn", "A Mailbox email was not checked");
+    const ann = await person("Ann");
+    await mail(1, { record: "none" });
+    const { doneThrough } = await as(ann).thread();
+    await mail(2, { record: "redis" });
+    expect((await as(ann).patch({ doneThrough })).status).toBe(204);
+    expect(await as(ann).state()).toMatchObject({ done: false });
+  });
+
+  it("stays done when a recorded auto-reply is delivered again with Redis down", async () => {
+    const { sales, person, mail, deliver, as } = await fixture();
+    expectCoreLog("warn", "A Mailbox email was not checked");
+    const ann = await person("Ann");
+    await mail(1);
+    await as(ann).done();
+    const reply = await mail(2, { guard: "auto_reply" });
+    expect(await deliver(reply, 2, "redis")).toBe("recorded");
+    expect(await as(ann).state()).toMatchObject({ done: true });
+    expect(
+      await prisma.mailboxEmail.findMany({
+        where: { mailboxId: sales, resendEmailId: reply },
+        select: { guard: true, senderCheck: true },
+      }),
+    ).toEqual([{ guard: "auto_reply", senderCheck: "verified" }]);
+  });
+
+  it("marks done through no time a client makes up, and no email of ours", async () => {
+    const { person, mail, as } = await fixture();
+    const ann = await person("Ann");
+    const ours = await mail(1, { direction: "outbound" });
+    const unrecorded = await mail(2, { direction: "outbound", record: "none" });
+    for (const doneThrough of [
+      ours,
+      unrecorded,
+      "invented",
+      new Date().toISOString(),
+    ])
+      expect((await as(ann).patch({ doneThrough })).status).toBe(422);
+    expect(await as(ann).state()).toMatchObject({ done: false });
+  });
+
+  it("takes done threads out of everyone's unread count until new mail", async () => {
+    const { person, mail, as } = await fixture();
+    const [ann, ben] = [await person("Ann"), await person("Ben", "read")];
+    await mail(1);
+    expect(await as(ben).unread()).toBe(1);
+    await as(ann).done();
+    expect(await as(ann).unread()).toBe(0);
+    expect(await as(ben).unread()).toBe(0);
+    expect(await as(ben).thread()).toMatchObject({
+      unreadThrough: null,
+      emails: [{ unread: false }],
+    });
+    await mail(2);
+    expect(await as(ben).unread()).toBe(1);
+    expect(await as(ben).thread()).toMatchObject({
+      unreadThrough: at(2).toISOString(),
+      emails: [{ unread: false }, { unread: true }],
+    });
+  });
+
+  it("is done through page one when the last page holds only our reply", async () => {
+    const { person, mail, as } = await fixture();
+    const ann = await person("Ann");
+    const received: string[] = [];
+    for (let hours = 1; hours <= 50; hours += 1)
+      received.push(await mail(hours));
+    await mail(51, { direction: "outbound" });
+    expect(await as(ann).thread()).toMatchObject({ doneThrough: null });
+    expect(await as(ann).thread(received[49])).toMatchObject({
+      doneThrough: received[49],
+    });
+  });
+
+  it("has nothing to be done through without received mail", async () => {
+    const { person, mail, as } = await fixture();
+    const ann = await person("Ann");
+    await mail(1, { direction: "outbound" });
+    expect(await as(ann).thread()).toMatchObject({ doneThrough: null });
+  });
+
+  it("keeps one thread id apart in two Mailboxes", async () => {
+    const { press, person, mail, as } = await fixture();
+    const ann = await person("Ann");
+    await mail(1);
+    await mail(1, { mailbox: "press" });
+    await as(ann).assign(ann);
+    await as(ann).done();
+    expect(await as(ann, press).state()).toEqual({
+      assignee: null,
+      done: false,
+    });
+    expect(await as(ann, press).view("mine")).toEqual([]);
+    expect(await as(ann, press).unread()).toBe(1);
+  });
+
+  it("offers and assigns everyone who may reply, and nobody else", async () => {
+    const { sales, organization, person, mail, as } = await fixture();
+    const [ann, reader, outsider, unverified] = [
+      await person("Ann"),
+      await person("Reader", "read"),
+      await person("Outsider", null),
+      await person("Unverified"),
+    ];
+    await prisma.user.update({
+      where: { id: unverified },
+      data: { emailVerified: false },
+    });
+    await mail(1);
+    expect(await as(ann).assignees()).toEqual(["Ann"]);
+    for (const id of [reader, outsider, unverified, "invented"])
+      expect(await as(ann).assign(id)).toBe(422);
+
+    await prisma.mailbox.update({
+      where: { id: sales },
+      data: { sharedWithEveryone: true },
+    });
+    expect(await as(ann).assignees()).toEqual(["Ann", "Outsider", "Reader"]);
+    expect(await as(ann).assign(outsider)).toBe(204);
+    expect(await as(outsider).view("mine")).toEqual(["one"]);
+    await prisma.member.deleteMany({
+      where: { userId: outsider, organizationId: organization.id },
+    });
+    expect(await as(ann).state()).toMatchObject({ assignee: null });
+  });
+
+  it("lets one of two people assigning at once win, and tells the other who has it", async () => {
+    const { sales, person, mail, as } = await fixture();
+    const [ann, ben] = [await person("Ann"), await person("Ben")];
+    await mail(1);
+    const responses = await Promise.all(
+      [ann, ben].map((id) =>
+        as(id).patch({ assigneeUserId: id, expectedAssigneeUserId: null }),
+      ),
+    );
+    expect(responses.map(({ status }) => status).toSorted()).toEqual([
+      204, 409,
+    ]);
+    const winner = responses[0]?.status === 204 ? ann : ben;
+    const refusal = responses.find(({ status }) => status === 409);
+    expect(await refusal?.json()).toMatchObject({
+      kind: "mailbox_assignee_changed",
+      assignee: { id: winner },
+    });
+    expect(
+      await prisma.mailboxThread.findMany({ where: { mailboxId: sales } }),
+    ).toMatchObject([{ assigneeUserId: winner }]);
+    // Repeating the change that won is no conflict.
+    expect(await as(ann).assign(winner)).toBe(204);
+    expect(await as(ann).assign(null, winner)).toBe(204);
+    expect(await as(ann).state()).toMatchObject({ assignee: null });
+  });
+
+  it("keeps both when one assigns while the other marks done", async () => {
+    const { person, mail, as } = await fixture();
+    const [ann, ben] = [await person("Ann"), await person("Ben")];
+    await mail(1);
+    const [status] = await Promise.all([as(ann).assign(ben), as(ben).done()]);
+    expect(status).toBe(204);
+    expect(await as(ann).state()).toEqual({ assignee: "Ben", done: true });
+  });
+
+  /** Each holds the locks its service takes: the Mailbox, then the row. */
+  const ending: [
+    string,
+    (f: Fixture, id: string) => Parameters<typeof during>[0],
+  ][] = [
+    [
+      "is removed",
+      (f, userId) => async (tx) => {
+        await tx.$executeRaw`SELECT 1 FROM shared."mailbox" WHERE "id" = ${f.sales}::uuid FOR NO KEY UPDATE`;
+        await tx.mailboxMember.deleteMany({ where: { userId } });
+      },
+    ],
+    [
+      "is lowered to reading",
+      (f, userId) => async (tx) => {
+        await tx.$executeRaw`SELECT 1 FROM shared."mailbox" WHERE "id" = ${f.sales}::uuid FOR NO KEY UPDATE`;
+        await tx.mailboxMember.updateMany({
+          where: { userId },
+          data: { access: "read" },
+        });
+      },
+    ],
+    [
+      "leaves the Organization",
+      (f, userId) => (tx) =>
+        tx.member.deleteMany({
+          where: { userId, organizationId: f.organization.id },
+        }),
+    ],
+  ];
+  it.each(ending)(
+    "assigns nobody who %s at the same time",
+    async (_case, end) => {
+      const f = await fixture();
+      const [ann, ben] = [await f.person("Ann"), await f.person("Ben")];
+      await f.mail(1);
+      expect(await during(end(f, ben), () => f.as(ann).assign(ben))).toBe(422);
+      expect(await f.as(ann).state()).toMatchObject({ assignee: null });
+    },
+  );
+  it.each(ending)(
+    "changes nothing for a caller who %s at the same time",
+    async (_case, end) => {
+      const f = await fixture();
+      const [ann, ben] = [await f.person("Ann"), await f.person("Ben")];
+      await f.mail(1);
+      expect(await during(end(f, ann), () => f.as(ann).assign(ben))).toBe(404);
+      expect(
+        await prisma.mailboxThread.count({ where: { mailboxId: f.sales } }),
+      ).toBe(0);
+    },
+  );
+
+  it("writes nothing for a Mailbox whose close it waited for", async () => {
+    const { sales, person, mail, as } = await fixture();
+    const ann = await person("Ann");
+    await mail(1);
+    expect(
+      await during(
+        (tx) =>
+          tx.mailbox.update({
+            where: { id: sales },
+            data: { state: "CLOSING" },
+          }),
+        () => as(ann).assign(ann),
+      ),
+    ).toBe(404);
+    expect(
+      await prisma.mailboxThread.count({ where: { mailboxId: sales } }),
+    ).toBe(0);
+  });
+
+  it("counts someone removed as nobody, and gives them nothing back when they rejoin", async () => {
+    const { person, addToRoster, mail, as } = await fixture();
+    const [ann, ben] = [await person("Ann"), await person("Ben")];
+    await mail(1);
+    await as(ann).assign(ben);
+    await prisma.mailboxMember.deleteMany({ where: { userId: ben } });
+    expect(await as(ann).state()).toMatchObject({ assignee: null });
+    await addToRoster(ben, "reply", new Date());
+    expect(await as(ann).state()).toMatchObject({ assignee: null });
+    expect(await as(ben).view("mine")).toEqual([]);
+    // Free to assign, to them as well.
+    expect(await as(ann).assign(ben)).toBe(204);
+    expect(await as(ben).view("mine")).toEqual(["one"]);
+  });
+
+  it.each<
+    [
+      string,
+      (admin: Awaited<ReturnType<Fixture["manager"]>>, id: string) => unknown,
+    ]
+  >([
+    [
+      "lowered to reading and raised again",
+      async (admin, id) => {
+        await admin.set(id, "read");
+        await admin.set(id, "reply");
+      },
+    ],
+    [
+      "removed and added again",
+      async (admin, id) => {
+        await admin.remove(id);
+        await admin.set(id, "reply");
+      },
+    ],
+    [
+      "lowered, then left without sharing",
+      async (admin, id) => {
+        await admin.share(true);
+        await admin.set(id, "read");
+        await admin.share(false);
+        await admin.set(id, "reply");
+      },
+    ],
+  ])("gives nobody their threads back who was %s", async (_case, change) => {
+    const { person, manager, mail, as } = await fixture();
+    const [ann, ben] = [await person("Ann"), await person("Ben")];
+    await mail(1);
+    await as(ann).assign(ben);
+    await change(await manager(), ben);
+    expect(await as(ann).assignees()).toEqual(["Ann", "Ben"]);
+    expect(await as(ann).state()).toMatchObject({ assignee: null });
+  });
+
+  it("keeps everyone else's threads when the roster changes", async () => {
+    const { person, manager, mail, as } = await fixture();
+    const [ann, ben] = [await person("Ann"), await person("Ben")];
+    await mail(1);
+    await as(ann).assign(ann);
+    const admin = await manager();
+    await admin.set(ben, "read");
+    await admin.remove(ben);
+    expect(await as(ann).state()).toMatchObject({ assignee: "Ann" });
+  });
+
+  it("names nobody to someone removed after the first check", async () => {
+    const { sales, person, manager } = await fixture();
+    const [ann, ben] = [await person("Ann"), await person("Ben")];
+    await (await manager()).remove(ben);
+    expect(await listMailboxAssignees(sales, ben)).toEqual([]);
+    expect(await listMailboxAssignees(sales, ann)).toMatchObject([
+      { name: "Ann" },
+    ]);
+  });
+
+  it("keeps the thread and its done mark when the assignee's account is deleted", async () => {
+    const { person, mail, as } = await fixture();
+    const [ann, ben] = [await person("Ann"), await person("Ben")];
+    await mail(1);
+    await as(ann).assign(ben);
+    await as(ann).done();
+    await prisma.user.delete({ where: { id: ben } });
+    expect(await as(ann).state()).toEqual({ assignee: null, done: true });
+  });
+});

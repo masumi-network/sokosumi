@@ -30,6 +30,7 @@ import {
   sentListCacheKey,
   threadCacheKey,
   threadListCacheKey,
+  viewListCacheKey,
   writeCachedThread,
   writeCachedValue,
 } from "@/lib/mailbox/cache";
@@ -46,6 +47,11 @@ import {
   mailboxComposePauses,
   mailboxEmailDelivery,
 } from "./mailbox-delivery.service";
+import {
+  type MailboxThreadState,
+  mailboxThreadStates,
+  OPEN_THREAD,
+} from "./mailbox-thread.service";
 import {
   countUnreadThreads,
   threadReadUntil,
@@ -127,7 +133,7 @@ export async function listMailboxes({
   };
 }
 
-export interface MailboxThreadSummary {
+export interface MailboxThreadSummary extends MailboxThreadState {
   id: string;
   subject: string;
   /** The full sender address as Resend shows it, never only a name. */
@@ -154,6 +160,9 @@ export interface MailboxThreadPage {
 }
 
 const THREAD_PAGE = 20;
+/** Resend's largest page, and how many of them one filtered answer may read. */
+const VIEW_SCAN_PAGE = 100;
+const VIEW_SCAN_CALLS = 3;
 
 /** There is a cached copy to show: never wait for the window. */
 const POLL: Patience = { waitSeconds: 0 };
@@ -302,24 +311,27 @@ interface ProviderThreadPage {
   nextCursor: string | null;
 }
 
-/**
- * One page of a Mailbox's threads, newest first, with Core's sender checks.
- * `sent` holds those with no received mail, which `inbox` leaves out; `inbox`
- * holds the archived ones too, but no spam or trash.
- * The inbox id comes from the Mailbox row, never the request.
- */
-export async function listMailboxThreads(
-  mailbox: { id: string; resendInboxId: string },
-  userId: string,
+/** `open` and `done` are everyone's; `mine` is what the caller is assigned, done or not. */
+export type MailboxThreadView = "open" | "mine" | "done";
+
+type ReadableInbox = { id: string; resendInboxId: string };
+
+/** One Resend page of threads. A list's first page is cached under `key`. */
+async function providerThreads(
+  mailbox: ReadableInbox,
+  list: {
+    key: string;
+    limit: number;
+    folders: ("inbox" | "archive" | "sent")[];
+  },
   cursor: string | undefined,
-  folder: "inbox" | "sent" = "inbox",
-): Promise<MailboxThreadPage> {
+): Promise<ProviderThreadPage> {
   const load = async (patience: Patience): Promise<ProviderThreadPage> => {
     const page = await listInboxThreads(
       {
         inboxId: mailbox.resendInboxId,
-        limit: THREAD_PAGE,
-        folders: folder === "sent" ? ["sent"] : ["inbox", "archive"],
+        limit: list.limit,
+        folders: list.folders,
         ...(cursor ? { after: cursor } : {}),
       },
       patience,
@@ -337,30 +349,124 @@ export async function listMailboxThreads(
       nextCursor: page.has_more ? (threads.at(-1)?.id ?? null) : null,
     };
   };
-  let page: ProviderThreadPage | null;
+  const page = cursor
+    ? await coldRead(mailbox.id, () => load(CLICK))
+    : await cachedRead({
+        key: list.key,
+        freshMs: MAILBOX_THREAD_LIST_FRESH_MS,
+        mailboxId: mailbox.id,
+        load,
+      });
+  return page ?? { threads: [], nextCursor: null };
+}
+
+const threadStates = (mailboxId: string, threads: ProviderThread[]) =>
+  mailboxThreadStates(
+    mailboxId,
+    threads.map(({ id }) => id),
+  );
+
+/**
+ * Up to a page of the received threads that `view` keeps. Resend cannot filter
+ * by Core's state, so this reads its largest pages and stops after a few: the
+ * answer may be short or empty and still have a next cursor, the last thread
+ * examined.
+ */
+async function filteredThreads(
+  mailbox: ReadableInbox,
+  userId: string,
+  cursor: string | undefined,
+  view: MailboxThreadView,
+): Promise<ProviderThreadPage & { states: Map<string, MailboxThreadState> }> {
+  const threads: ProviderThread[] = [];
+  const kept = new Map<string, MailboxThreadState>();
+  const answer = (nextCursor: string | null) => ({
+    threads,
+    states: kept,
+    nextCursor,
+  });
+  let after = cursor;
+  for (let call = 0; call < VIEW_SCAN_CALLS; call += 1) {
+    let page: ProviderThreadPage;
+    try {
+      page = await providerThreads(
+        mailbox,
+        {
+          key: viewListCacheKey(mailbox.id),
+          limit: VIEW_SCAN_PAGE,
+          folders: ["inbox", "archive"],
+        },
+        after,
+      );
+    } catch (error) {
+      // What the earlier calls found stands; the cursor goes on from there.
+      if (call === 0) throw error;
+      break;
+    }
+    const states = await threadStates(mailbox.id, page.threads);
+    for (const thread of page.threads) {
+      const state = states.get(thread.id) ?? OPEN_THREAD;
+      const matches =
+        view === "mine"
+          ? state.assignee?.id === userId
+          : state.done === (view === "done");
+      if (!matches) continue;
+      threads.push(thread);
+      kept.set(thread.id, state);
+      if (threads.length === THREAD_PAGE)
+        return answer(
+          thread === page.threads.at(-1) ? page.nextCursor : thread.id,
+        );
+    }
+    if (page.nextCursor === null) return answer(null);
+    after = page.nextCursor;
+  }
+  return answer(after ?? null);
+}
+
+/**
+ * One page of a Mailbox's threads, newest first, with Core's sender checks and
+ * state. `sent` holds those with no received mail, which `inbox` leaves out;
+ * `inbox` holds the archived ones too, but no spam or trash. `view` filters
+ * `inbox`. The inbox id comes from the Mailbox row, never the request.
+ */
+export async function listMailboxThreads(
+  mailbox: ReadableInbox,
+  userId: string,
+  cursor: string | undefined,
+  folder: "inbox" | "sent" = "inbox",
+  view?: MailboxThreadView,
+): Promise<MailboxThreadPage> {
+  let page: ProviderThreadPage & { states?: Map<string, MailboxThreadState> };
   try {
-    page = cursor
-      ? await coldRead(mailbox.id, () => load(CLICK))
-      : await cachedRead({
-          key:
-            folder === "sent"
-              ? sentListCacheKey(mailbox.id)
-              : threadListCacheKey(mailbox.id),
-          freshMs: MAILBOX_THREAD_LIST_FRESH_MS,
-          mailboxId: mailbox.id,
-          load,
-        });
+    page = view
+      ? await filteredThreads(mailbox, userId, cursor, view)
+      : await providerThreads(
+          mailbox,
+          folder === "sent"
+            ? {
+                key: sentListCacheKey(mailbox.id),
+                limit: THREAD_PAGE,
+                folders: ["sent"],
+              }
+            : {
+                key: threadListCacheKey(mailbox.id),
+                limit: THREAD_PAGE,
+                folders: ["inbox", "archive"],
+              },
+          cursor,
+        );
   } catch (error) {
     if (!isGone(error)) throw error;
     if (await isInboxDeleted(mailbox))
       return { threads: [], nextCursor: null, inboxDeleted: true };
     throw readFailed(mailbox.id, error);
   }
-  if (!page) return { threads: [], nextCursor: null };
   const threadIds = page.threads.map((thread) => thread.id);
-  const [caution, unread] = await Promise.all([
+  const [caution, unread, states] = await Promise.all([
     cautionThreads(mailbox.id, threadIds),
     unreadThreads(userId, mailbox.id, threadIds),
+    page.states ?? threadStates(mailbox.id, page.threads),
   ]);
   return {
     threads: page.threads.map((thread) => ({
@@ -372,9 +478,29 @@ export async function listMailboxThreads(
       emailCount: thread.email_count,
       caution: caution.has(thread.id),
       unread: unread.has(thread.id),
+      ...(states.get(thread.id) ?? OPEN_THREAD),
     })),
     nextCursor: page.nextCursor,
   };
+}
+
+/** Whether the Mailbox has the thread: by Core's rows, else, for mail from before it was connected, in Resend. */
+export async function mailboxHasThread(
+  mailbox: ReadableInbox,
+  threadId: string,
+): Promise<boolean> {
+  const row = await prisma.mailboxEmail.findFirst({
+    where: { mailboxId: mailbox.id, resendThreadId: threadId },
+    select: { id: true },
+  });
+  if (row) return true;
+  const page = await coldReadOrNull(mailbox.id, () =>
+    listInboxThreadMessages(
+      { inboxId: mailbox.resendInboxId, threadId, limit: 1 },
+      CLICK,
+    ),
+  );
+  return Boolean(page?.data.length);
 }
 
 export interface MailboxThreadEmail {
@@ -428,7 +554,7 @@ export interface UnlistedMailboxReply {
   forward: boolean;
 }
 
-export interface MailboxThreadEmailPage {
+export interface MailboxThreadEmailPage extends MailboxThreadState {
   emails: MailboxThreadEmail[];
   /** On the last page only. */
   unlisted: UnlistedMailboxReply[];
@@ -439,6 +565,11 @@ export interface MailboxThreadEmailPage {
    * through, but no later than the newest email shown. Null when none is unread.
    */
   unreadThrough: string | null;
+  /**
+   * On the last page only: the id of the newest received email shown, to mark
+   * the thread done through. Null when it has none.
+   */
+  doneThrough: string | null;
 }
 
 interface ProviderEmailPage {
@@ -584,7 +715,7 @@ export async function readMailboxThread(
     throw error;
   }
   if (!page) return null;
-  const [rows, unread] = await Promise.all([
+  const [rows, unread, states] = await Promise.all([
     prisma.mailboxEmail.findMany({
       where: {
         mailboxId: mailbox.id,
@@ -621,6 +752,7 @@ export async function readMailboxThread(
     page.nextCursor === null
       ? unreadThreads(userId, mailbox.id, [threadId])
       : null,
+    mailboxThreadStates(mailbox.id, [threadId]),
   ]);
   const newestUnread = unread?.get(threadId);
   const recorded = new Map(rows.map((row) => [row.resendEmailId, row]));
@@ -640,11 +772,31 @@ export async function readMailboxThread(
       ? sender.id
       : null;
   };
-  const shownAt = page.emails.map(
-    (email) =>
-      recorded.get(email.id)?.receivedAt.getTime() ??
-      Date.parse(email.receivedAt),
+  const shown = page.emails.map(({ id, direction, receivedAt }) => ({
+    id,
+    direction,
+    at: recorded.get(id)?.receivedAt ?? new Date(receivedAt),
+  }));
+  const newestShown = Math.max(...shown.map(({ at }) => at.getTime()));
+  const received: { id: string; at: Date }[] = shown.filter(
+    ({ direction }) => direction === "inbound",
   );
+  // Fifty of our own emails can fill the last page: its newest received one is
+  // on an earlier page, and Core's rows know when it came.
+  if (page.nextCursor === null && cursor && received.length === 0) {
+    const earlier = await prisma.mailboxEmail.findFirst({
+      where: {
+        mailboxId: mailbox.id,
+        resendThreadId: threadId,
+        direction: "inbound",
+        receivedAt: { lte: new Date(newestShown) },
+      },
+      orderBy: { receivedAt: "desc" },
+      select: { resendEmailId: true, receivedAt: true },
+    });
+    if (earlier)
+      received.push({ id: earlier.resendEmailId, at: earlier.receivedAt });
+  }
   const missing = replies.filter(
     ({ emailId }) => emailId === null || !recorded.has(emailId),
   );
@@ -687,10 +839,14 @@ export async function readMailboxThread(
         : [],
     nextCursor: page.nextCursor,
     unreadThrough: newestUnread
-      ? new Date(
-          Math.min(newestUnread.getTime(), Math.max(...shownAt)),
-        ).toISOString()
+      ? new Date(Math.min(newestUnread.getTime(), newestShown)).toISOString()
       : null,
+    doneThrough:
+      page.nextCursor === null
+        ? (received.toSorted((a, b) => b.at.getTime() - a.at.getTime())[0]
+            ?.id ?? null)
+        : null,
+    ...(states.get(threadId) ?? OPEN_THREAD),
   };
 }
 
@@ -718,6 +874,33 @@ export function readInboxEmail(
       CLICK,
     ),
   );
+}
+
+/**
+ * When the thread received that email, or null when it did not: ours, another
+ * thread's or invented. By Core's rows, else Resend's time, for mail from
+ * before the Mailbox was connected.
+ */
+export async function receivedEmailTime(
+  mailbox: ReadableInbox,
+  threadId: string,
+  emailId: string,
+): Promise<Date | null> {
+  const row = await prisma.mailboxEmail.findUnique({
+    where: {
+      mailboxId_resendEmailId: {
+        mailboxId: mailbox.id,
+        resendEmailId: emailId,
+      },
+    },
+    select: { resendThreadId: true, direction: true, receivedAt: true },
+  });
+  if (row)
+    return row.resendThreadId === threadId && row.direction === "inbound"
+      ? row.receivedAt
+      : null;
+  const email = await readInboxEmail(mailbox, threadId, emailId);
+  return email?.direction === "inbound" ? new Date(email.received_at) : null;
 }
 
 /** Under Vercel's 4.5 MB response limit even at JSON's six bytes per character. */

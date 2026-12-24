@@ -41,6 +41,7 @@ model Mailbox {
   members   MailboxMember[]
   emails    MailboxEmail[]
   reads     MailboxThreadReadState[]
+  threads   MailboxThread[]
 
   @@index([workspaceId, state])
   @@index([createdByUserId])
@@ -156,4 +157,28 @@ model MailboxThreadReadState {
   @@index([userId, mailboxId, resendThreadId, lastReadAt], map: "mailbox_thread_read_state_unread_idx")
   @@index([mailboxId])
   @@map("mailbox_thread_read_state")
+}
+
+/// What the people of a Mailbox decided about one thread, the same for all of
+/// them. No row: open and assigned to nobody.
+model MailboxThread {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  mailboxId      String    @db.Uuid
+  resendThreadId String
+  /// Shown only while they can still reply, and only when `assignedAt` is not
+  /// before that access began.
+  assigneeUserId String?
+  assignedAt     DateTime?
+  /// Done up to the received email of this time; a newer one makes the thread
+  /// open again by comparison. Null: open.
+  doneThrough    DateTime?
+
+  mailbox  Mailbox @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+  assignee User?   @relation("MailboxThreadAssignee", fields: [assigneeUserId], references: [id], onDelete: SetNull)
+
+  @@unique([mailboxId, resendThreadId])
+  /// With `doneThrough`, counting unread threads never visits the table.
+  @@index([mailboxId, resendThreadId, doneThrough], map: "mailbox_thread_unread_idx")
+  @@index([assigneeUserId, mailboxId])
+  @@map("mailbox_thread")
 }
