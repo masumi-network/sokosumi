@@ -85,7 +85,10 @@ describe("capturePage on a site that turns us away", () => {
       close: vi.fn(async () => undefined),
     };
     const chrome: Browser = Object.assign(Object.create(null), {
-      newPage: async () => page,
+      createBrowserContext: async () => ({
+        newPage: async () => page,
+        close: async () => undefined,
+      }),
       userAgent: async () => CHROME,
     });
     return { page, browser: chrome };

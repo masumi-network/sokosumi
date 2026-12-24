@@ -237,10 +237,22 @@ export class BrowserBusy extends Error {
 
 const browserBusy = (reason: unknown) => new BrowserBusy(reason);
 
+/**
+ * WebRTC follows a page's proxy. The headless shell of the production pack
+ * reads the first name, a full Chrome the second.
+ */
+const WEBRTC_THROUGH_PROXY_ARGS = [
+  "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+  "--webrtc-ip-handling-policy=disable_non_proxied_udp",
+];
+
 async function launchBrowser(softwareRendering?: boolean): Promise<Browser> {
   const env = getEnv();
   const puppeteer = await import("puppeteer-core");
-  const args = softwareRendering ? ["--disable-gpu"] : [];
+  const args = [
+    ...WEBRTC_THROUGH_PROXY_ARGS,
+    ...(softwareRendering ? ["--disable-gpu"] : []),
+  ];
   const launching = env.CHROMIUM_EXECUTABLE_PATH
     ? puppeteer.launch({
         headless: true,
@@ -380,6 +392,33 @@ async function closeBrowser(browser: Browser): Promise<void> {
 }
 
 /**
+ * A page in its own context whose requests are answered by `guardRequest`. The
+ * context's proxy is a closed port, so nothing in it connects directly;
+ * `<-loopback>` applies the proxy to loopback addresses too.
+ */
+async function openGuardedPage(
+  browser: Browser,
+  signal: AbortSignal,
+): Promise<{ page: Page; close: () => Promise<void> }> {
+  const context = await browser.createBrowserContext({
+    proxyServer: "http://127.0.0.1:9",
+    proxyBypassList: ["<-loopback>"],
+  });
+  const close = () => context.close().catch(() => undefined);
+  try {
+    const page = await context.newPage();
+    await page.setRequestInterception(true);
+    page.on("request", (request) => {
+      void guardRequest(request, signal);
+    });
+    return { page, close };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
+
+/**
  * Opens the address and waits for a quiet network as far as it comes. Not
  * Chrome's own network-idle signal: with requests intercepted it never came
  * for entry.fyi at desktop width, though every request had finished.
@@ -430,8 +469,8 @@ async function capture(
     ? `${await browser.userAgent()} ${viewport.agent}`
     : undefined;
   const target = await finalUrl(url, agent);
-  const page = await browser.newPage();
   const abort = new AbortController();
+  const { page, close } = await openGuardedPage(browser, abort.signal);
   const missed = (miss: CaptureMiss) => {
     viewport.onMiss?.(miss);
     return null;
@@ -443,10 +482,6 @@ async function capture(
     // The bundler wraps named functions in `__name(...)`, which a function
     // sent into the page would not find there.
     await page.evaluateOnNewDocument("globalThis.__name = (fn) => fn");
-    await page.setRequestInterception(true);
-    page.on("request", (request) => {
-      void guardRequest(request, abort.signal);
-    });
     const load = () => loadPage(page, target);
     let response = await load();
     let away = response && (await turnedAwayBy(page, response));
@@ -525,7 +560,7 @@ async function capture(
     return missed({ reason: "failed" });
   } finally {
     abort.abort();
-    await page.close().catch(() => undefined);
+    await close();
   }
 }
 
@@ -539,14 +574,10 @@ export async function readPageText(
   url: string,
 ): Promise<string | null> {
   const release = await openSlot();
-  const page = await browser.newPage();
   const abort = new AbortController();
+  const { page, close } = await openGuardedPage(browser, abort.signal);
   try {
     await page.setViewport({ ...DESKTOP, deviceScaleFactor: 1 });
-    await page.setRequestInterception(true);
-    page.on("request", (request) => {
-      void guardRequest(request, abort.signal);
-    });
     const response = await loadPage(page, await finalUrl(url));
     if (!response || response.status() >= 400) return null;
     await declineCookies(page);
@@ -564,7 +595,7 @@ export async function readPageText(
     return null;
   } finally {
     abort.abort();
-    await page.close().catch(() => undefined);
+    await close();
     release();
   }
 }
