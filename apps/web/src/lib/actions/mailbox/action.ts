@@ -189,6 +189,36 @@ export const markMailboxThreadReadAction = withSession<
   return toActionResult(ok({ read: true }));
 });
 
+const threadChangeSchema = emailSchema.omit({ emailId: true }).extend({
+  change: z.union([
+    z.strictObject({
+      assigneeUserId: userId.nullable(),
+      expectedAssigneeUserId: userId.nullable(),
+    }),
+    z.strictObject({ doneThrough: resendId.nullable() }),
+  ]),
+});
+
+/** Assigns the thread, marks it done or opens it again, for everyone. */
+export const changeMailboxThreadAction = withSession<
+  AuthenticatedRequest & z.infer<typeof threadChangeSchema>,
+  ActionResultDto<{ changed: true }, ActionError>
+>(async (params) => {
+  const parsed = threadChangeSchema.safeParse(params);
+  if (!parsed.success)
+    return toActionResult(err({ code: CommonErrorCode.BAD_INPUT }));
+  const { mailboxId, threadId, change } = parsed.data;
+  try {
+    await mailboxService.changeThread(mailboxId, threadId, change);
+  } catch (error) {
+    // What was shown is out of date, for example after a 409.
+    revalidatePath("/mailboxes", "layout");
+    return toActionResult(err(toCoreApiActionError(error)));
+  }
+  revalidatePath("/mailboxes", "layout");
+  return toActionResult(ok({ changed: true }));
+});
+
 type MailboxEmailRequest = AuthenticatedRequest & z.infer<typeof emailSchema>;
 
 /** The email's untrusted HTML; the caller cleans and sandboxes it. */

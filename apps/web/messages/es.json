@@ -18755,7 +18755,10 @@
         "read": "Lectura",
         "reply": "Lectura y respuesta"
       },
-      "threadsEmpty": "Aún no hay correo.",
+      "threadsEmpty": "No hay hilos abiertos.",
+      "mineEmpty": "No tienes ningún hilo asignado.",
+      "doneEmpty": "No hay hilos hechos.",
+      "viewShort": "Nada entre los hilos más recientes. Puede que haya alguno anterior.",
       "inboxDeleted": "Este buzón se eliminó en Resend",
       "inboxDeletedHint": "No se pueden mostrar sus correos ni enviar nada desde él. Pide a un administrador de Sokosumi que conecte un buzón nuevo o cierre este.",
       "olderThreads": "Hilos anteriores",
@@ -18812,8 +18815,12 @@
         "failed": "No se pudo cargar el correo con formato. Inténtalo de nuevo."
       },
       "newEmail": "Nuevo correo",
-      "folders": "Carpetas",
+      "views": "Vistas",
+      "selectThread": "Elige un hilo para leerlo.",
+      "assignedTo": "Asignado a {name}",
       "inbox": "Recibidos",
+      "mine": "Míos",
+      "done": "Hechos",
       "sent": "Enviados",
       "sentEmpty": "Ningún correo enviado espera respuesta.",
       "toRecipient": "Para {recipient}",
@@ -18968,6 +18975,15 @@
         "remove": "Quitar a {name}",
         "removed": "{name} ya no puede leer este buzón.",
         "error": "No ha funcionado. Inténtalo de nuevo."
+      },
+      "Thread": {
+        "assignee": "Responsable",
+        "unassigned": "Sin asignar",
+        "done": "Marcar como hecho",
+        "reopen": "Reabrir",
+        "assigneeChanged": "Otra persona cambió el responsable. Compruébalo e inténtalo de nuevo.",
+        "failed": "No se guardó el cambio. Inténtalo de nuevo.",
+        "isDone": "Hecho"
       }
     }
   },

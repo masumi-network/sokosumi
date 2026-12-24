@@ -39,7 +39,7 @@ import {
   NO_ADDRESSES,
 } from "../../address-fields.client";
 import { EmailFilesField, useEmailFiles } from "../../email-files.client";
-import { bubbleClass } from "./email-side";
+import { emailCardClass } from "./email-side";
 
 /** The email a reply answers. */
 interface AnsweredEmail {
@@ -163,7 +163,8 @@ export function MailboxReply({
   /** What the unconfirmed earlier email was. */
   const [unresolvedKind, setUnresolvedKind] = useState<"forward">();
   const [isOpening, startOpening] = useTransition();
-  const [isSending, startSending] = useTransition();
+  // Not a transition: React would hold back any page opened while it runs.
+  const [isSending, setIsSending] = useState(false);
   const [sent, setSent] = useState<{ emailId: string; text: string }[]>([]);
   const [isDiscarding, setIsDiscarding] = useState(false);
   const [hasClosed, setHasClosed] = useState(false);
@@ -207,19 +208,20 @@ export function MailboxReply({
     if (isDiscarding) return;
     // "Send anyway" goes past a warning, so it takes the button.
     if (event.repeat || draft?.next === "sendAnyway") return;
-    if (event.currentTarget.reportValidity()) handleSend();
+    if (event.currentTarget.reportValidity()) void handleSend();
   }
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    handleSend();
+    void handleSend();
   }
 
-  function handleSend() {
+  async function handleSend() {
     if (!draft?.next || isSending || !draft.text.trim()) return;
     if (recipientCount(draft) > MAX_RECIPIENTS) return;
-    startSending(async () => {
-      setNotice(null);
+    setIsSending(true);
+    setNotice(null);
+    try {
       const files = await attached.read();
       if (!files) return;
       const { mailboxId, threadId, emailId } = email;
@@ -270,7 +272,9 @@ export function MailboxReply({
       setNotice(
         next === "answered" && draft.isTextLocked ? "answeredOrOwn" : next,
       );
-    });
+    } finally {
+      setIsSending(false);
+    }
   }
 
   const alert = notice ? (
@@ -327,6 +331,10 @@ export function MailboxReply({
 
   function renderForm(current: Draft) {
     const { target, text, next } = current;
+    const isDirty =
+      text.trim() !== "" ||
+      attached.files.length > 0 ||
+      [current.cc, current.bcc].flatMap(addressesOf).length > 0;
     const recipient = target.recipients.join(", ");
     const reached = new Set(
       [
@@ -343,7 +351,7 @@ export function MailboxReply({
       <form
         onSubmit={handleSubmit}
         onKeyDown={handleKeyDown}
-        className="flex w-11/12 flex-col gap-3 md:w-3/4"
+        className="flex w-full flex-col gap-3"
       >
         <EmailFilesField
           attached={attached}
@@ -372,11 +380,7 @@ export function MailboxReply({
               type="button"
               size="sm"
               variant="ghost"
-              onClick={() =>
-                text.trim() || attached.files.length > 0
-                  ? setIsDiscarding(true)
-                  : handleClose()
-              }
+              onClick={() => (isDirty ? setIsDiscarding(true) : handleClose())}
             >
               {t("cancel")}
             </Button>
@@ -488,7 +492,7 @@ function SentReply({
   const t = useTranslations("App.Mailboxes");
   return (
     <div className="flex w-full flex-col">
-      <div className={cn(bubbleClass(true), "text-sm")}>
+      <div className={cn(emailCardClass(true), "text-sm")}>
         <span className="sr-only">{t("sentByUs")}</span>
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <bdi className="min-w-0 font-medium break-all">{from}</bdi>

@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { type ReactNode, Suspense } from "react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 const { getMailboxes } = vi.hoisted(() => ({ getMailboxes: vi.fn() }));
@@ -8,27 +8,32 @@ vi.mock("@/lib/clients/core.browser.client", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   coreClient: { getMailboxes },
 }));
-const { service, notFoundMock, redirectMock, refreshMock } = vi.hoisted(() => ({
-  refreshMock: vi.fn(),
-  service: {
-    isEnabled: vi.fn(),
-    list: vi.fn(),
-    threads: vi.fn(),
-    thread: vi.fn(),
-    members: vi.fn(),
-  },
-  notFoundMock: vi.fn(() => {
-    throw new Error("NEXT_NOT_FOUND");
-  }),
-  redirectMock: vi.fn((path: string) => {
-    throw new Error(`NEXT_REDIRECT ${path}`);
-  }),
-}));
+const { service, notFoundMock, redirectMock, refreshMock, selectedSegment } =
+  vi.hoisted(() => ({
+    selectedSegment: vi.fn<() => string | null>(() => null),
+    refreshMock: vi.fn(),
+    service: {
+      isEnabled: vi.fn(),
+      list: vi.fn(),
+      threads: vi.fn(),
+      thread: vi.fn(),
+      members: vi.fn(),
+      assignees: vi.fn(),
+    },
+    notFoundMock: vi.fn(() => {
+      throw new Error("NEXT_NOT_FOUND");
+    }),
+    redirectMock: vi.fn((path: string) => {
+      throw new Error(`NEXT_REDIRECT ${path}`);
+    }),
+  }));
 
 vi.mock("next/navigation", () => ({
   notFound: notFoundMock,
   redirect: redirectMock,
   useRouter: () => ({ refresh: refreshMock }),
+  usePathname: () => "/mailboxes/mb-1/threads/t2",
+  useSelectedLayoutSegment: () => selectedSegment(),
 }));
 vi.mock("@/i18n/client-message-boundary", () => ({
   ClientMessageBoundary: ({ children }: { children: ReactNode }) => children,
@@ -79,6 +84,11 @@ vi.mock("./[id]/threads/[threadId]/message-teammate.client", () => ({
     <button type="button">{`${name} ${userId}`}</button>
   ),
 }));
+vi.mock("./[id]/threads/[threadId]/thread-state.client", () => ({
+  ThreadState: (props: object) => (
+    <p data-testid="state">{JSON.stringify(props)}</p>
+  ),
+}));
 vi.mock("./[id]/threads/[threadId]/mark-thread-read.client", () => ({
   MarkThreadRead: ({ through }: { through: string }) => <p>read {through}</p>,
 }));
@@ -101,9 +111,13 @@ vi.mock("@/lib/services/mailbox.service", () => ({ mailboxService: service }));
 
 import { MailboxUnreadProvider } from "@/app/components/sidebar/components/mailbox-unread.client";
 import { CoreApiRequestError } from "@/lib/clients/core.browser.client";
+import MailboxListDefault from "./[id]/@list/default";
+import MailboxListPage from "./[id]/@list/page";
+import MailboxLayout from "./[id]/layout";
 import MailboxMembersPage from "./[id]/members/page";
 import NewMailboxEmailPage from "./[id]/new/page";
-import MailboxPage, { generateMetadata as mailboxMetadata } from "./[id]/page";
+import { generateMetadata as mailboxMetadata } from "./[id]/page";
+import { ThreadList } from "./[id]/thread-list";
 import MailboxThreadPage, {
   generateMetadata as threadMetadata,
 } from "./[id]/threads/[threadId]/page";
@@ -138,15 +152,19 @@ function thread(id: string, caution = false) {
   };
 }
 
-const threadProps = (cursor?: string) => ({
+const threadProps = (cursor?: string, list?: string) => ({
   params: Promise.resolve({ id: "mb-1", threadId: "th-1" }),
-  searchParams: Promise.resolve({ cursor }),
+  searchParams: Promise.resolve({ cursor, list }),
 });
 
-const mailboxProps = (cursor?: string, folder?: string) => ({
+const mailboxProps = (cursor?: string, folder?: string, view?: string) => ({
   params: Promise.resolve({ id: "mb-1" }),
-  searchParams: Promise.resolve({ cursor, folder }),
+  searchParams: Promise.resolve({ cursor, folder, view }),
 });
+
+/** This renderer cannot draw the async list the page returns. */
+const MailboxPage = async (props: ReturnType<typeof mailboxProps>) =>
+  ThreadList((await MailboxListPage(props)).props);
 
 describe("Mailbox pages", () => {
   beforeEach(() => {
@@ -202,7 +220,7 @@ describe("Mailbox pages", () => {
       nextCursor: "c2",
     });
     render(await MailboxPage(mailboxProps(undefined, "sent")));
-    expect(service.threads).toHaveBeenLastCalledWith("mb-1", undefined, "sent");
+    expect(service.threads).toHaveBeenLastCalledWith("mb-1", "sent", undefined);
     expect(screen.getByRole("link", { name: "newEmail" })).toHaveAttribute(
       "href",
       "/mailboxes/mb-1/new",
@@ -218,6 +236,171 @@ describe("Mailbox pages", () => {
     );
     render(await NewMailboxEmailPage(newProps));
     expect(screen.getByText("compose Team <team@cmo.xyz>")).toBeInTheDocument();
+  });
+
+  it("shows Mine only to those who may reply, and each tab's own empty text", async () => {
+    service.threads.mockResolvedValue({ threads: [], nextCursor: null });
+    const reader = render(
+      await MailboxPage(mailboxProps(undefined, undefined, "done")),
+    );
+    expect(service.threads).toHaveBeenLastCalledWith("mb-1", "done", undefined);
+    expect(screen.queryByRole("link", { name: "mine" })).toBeNull();
+    expect(screen.getByRole("link", { name: "done" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(screen.getByText("doneEmpty")).toBeInTheDocument();
+    reader.unmount();
+
+    service.list.mockResolvedValue({
+      mailboxes: [{ ...MAILBOX, access: "reply" }],
+    });
+    // Core stopped looking before it found one.
+    service.threads.mockResolvedValue({ threads: [], nextCursor: "c2" });
+    render(await MailboxPage(mailboxProps("c1", undefined, "mine")));
+    expect(screen.getByText("viewShort")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "olderThreads" })).toHaveAttribute(
+      "href",
+      "/mailboxes/mb-1?view=mine&cursor=c2",
+    );
+    expect(screen.getByRole("link", { name: "newestThreads" })).toHaveAttribute(
+      "href",
+      "/mailboxes/mb-1?view=mine",
+    );
+  });
+
+  it("shows the assignee, done outside the Done tab, and which thread is open", async () => {
+    const assignee = { id: "u-1", name: "Bea", image: null };
+    service.threads.mockResolvedValue({
+      threads: [
+        { ...thread("t1"), assignee: null, done: false },
+        { ...thread("t2"), assignee, done: true },
+      ],
+      nextCursor: null,
+    });
+    const mine = render(
+      await MailboxPage(mailboxProps(undefined, undefined, "mine")),
+    );
+    const open = screen.getByRole("link", { name: /Subject t2/ });
+    expect(open).toHaveTextContent("Thread.isDone");
+    expect(open).toHaveTextContent("assignedTo");
+    expect(open).toHaveAttribute("aria-current", "page");
+    const other = screen.getByRole("link", { name: /Subject t1/ });
+    expect(other).not.toHaveTextContent(/isDone|assignedTo/);
+    expect(other).not.toHaveAttribute("aria-current");
+    mine.unmount();
+    render(await MailboxPage(mailboxProps(undefined, undefined, "done")));
+    expect(screen.queryByText("Thread.isDone")).toBeNull();
+  });
+
+  it("puts the inbox beside a page opened by its address, without holding it back", async () => {
+    const slot = await MailboxListDefault({
+      params: Promise.resolve({ id: "mb-1" }),
+    });
+    expect(slot.type).toBe(Suspense);
+    expect(slot.props.children).toMatchObject({
+      type: ThreadList,
+      props: { mailboxId: "mb-1", view: "open", beside: true },
+    });
+  });
+
+  it("leaves a caller without access to the page beside the list", async () => {
+    service.list.mockResolvedValue({ mailboxes: [] });
+    service.threads.mockResolvedValue(null);
+    await expect(
+      ThreadList({ mailboxId: "mb-1", view: "open", beside: true }),
+    ).resolves.toBeNull();
+    expect(redirectMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the inbox", [], ""],
+    ["Mine", [undefined, undefined, "mine"], "view=mine"],
+    ["Done", [undefined, undefined, "done"], "view=done"],
+    ["an older page of Sent", ["c1", "sent"], "folder=sent&cursor=c1"],
+  ] as const)(
+    "leads from a thread back to %s it was opened from",
+    async (_, [cursor, folder, view], list) => {
+      service.list.mockResolvedValue({
+        mailboxes: [{ ...MAILBOX, access: "reply", canCompose: true }],
+      });
+      service.threads.mockResolvedValue({
+        threads: [thread("th-1")],
+        nextCursor: null,
+      });
+      const opened = render(
+        await MailboxPage(mailboxProps(cursor, folder, view)),
+      );
+      const href = screen
+        .getByRole("link", { name: /Subject th-1/ })
+        .getAttribute("href");
+      const url = new URL(href ?? "", "https://app.test");
+      expect(url.pathname).toBe("/mailboxes/mb-1/threads/th-1");
+      opened.unmount();
+
+      service.thread.mockResolvedValue({ emails: [], nextCursor: "e1" });
+      render(
+        await MailboxThreadPage(
+          threadProps(undefined, url.searchParams.get("list") ?? undefined),
+        ),
+      );
+      expect(
+        screen.getByRole("link", { name: "backToThreads" }),
+      ).toHaveAttribute("href", `/mailboxes/mb-1${list && `?${list}`}`);
+      // Paging the thread keeps the way back.
+      const newer = screen
+        .getByRole("link", { name: "newerEmails" })
+        .getAttribute("href");
+      expect(
+        new URL(newer ?? "", "https://app.test").searchParams.get("list") ?? "",
+      ).toBe(list);
+    },
+  );
+
+  it("shows one pane at a time without room, and hides the list beside members at any width", async () => {
+    const show = async (segment: string | null) => {
+      selectedSegment.mockReturnValue(segment);
+      const view = render(
+        await MailboxLayout({
+          list: <p>list</p>,
+          children: <p>content</p>,
+          params: Promise.resolve({ id: "mb-1" }),
+        }),
+      );
+      const hidden = ["list", "content"].filter((text) =>
+        screen.queryByText(text)?.parentElement?.classList.contains("hidden"),
+      );
+      const isBeside = screen
+        .getByText("list")
+        .parentElement?.classList.contains("@4xl/mail:flex");
+      view.unmount();
+      return { hidden, isBeside };
+    };
+    onTestFinished(() => void selectedSegment.mockReturnValue(null));
+    expect(await show(null)).toEqual({ hidden: ["content"], isBeside: false });
+    expect(await show("threads")).toEqual({ hidden: ["list"], isBeside: true });
+    expect(await show("members")).toEqual({
+      hidden: ["list"],
+      isBeside: false,
+    });
+  });
+
+  it("hands the thread's state on, and shows none a Core does not send", async () => {
+    const page = { emails: [], unlisted: [], nextCursor: null };
+    service.thread.mockResolvedValue(page);
+    const { unmount } = render(await MailboxThreadPage(threadProps()));
+    expect(screen.queryByTestId("state")).toBeNull();
+    unmount();
+    const state = { assignee: null, done: false, doneThrough: "e1" };
+    service.thread.mockResolvedValue({ ...page, ...state });
+    service.assignees.mockResolvedValue([]);
+    render(await MailboxThreadPage(threadProps()));
+    expect(JSON.parse(screen.getByTestId("state").textContent ?? "")).toEqual({
+      ...state,
+      mailboxId: "mb-1",
+      threadId: "th-1",
+      assignees: [],
+    });
   });
 
   it("says why new emails are paused and still opens the form", async () => {
@@ -470,7 +653,7 @@ describe("Mailbox pages", () => {
       nextCursor: "next",
     });
     render(await MailboxPage(mailboxProps("c1")));
-    expect(service.threads).toHaveBeenCalledWith("mb-1", "c1", "inbox");
+    expect(service.threads).toHaveBeenCalledWith("mb-1", "open", "c1");
     expect(screen.queryByText(/^senderCheck\./)).toBeNull();
     expect(screen.getAllByText("caution")).toHaveLength(1);
     expect(screen.getByRole("link", { name: /Subject t2/ })).toHaveTextContent(
@@ -788,7 +971,41 @@ describe("Mailbox pages", () => {
         "reply e1",
         "reply e2",
       ]);
-      expect(replies[0]?.closest("li")).toHaveTextContent("Text e1");
+      expect(replies[0]?.closest("li")?.previousSibling).toHaveTextContent(
+        "Text e1",
+      );
+    });
+
+    it("puts the newest received email's actions below our answers, in the same form", async () => {
+      service.list.mockResolvedValue({
+        mailboxes: [{ ...MAILBOX, access: "reply" }],
+      });
+      const order = () =>
+        screen.getAllByText(/^(Text|reply) /).map((item) => item.textContent);
+      const ours = email("e3", { direction: "outbound" });
+      const view = await show([email("e1"), email("e2"), ours]);
+      expect(order()).toEqual([
+        "Text e1",
+        "reply e1",
+        "Text e2",
+        "Text e3",
+        "reply e2",
+      ]);
+      const form = screen.getByText("reply e2");
+      service.thread.mockResolvedValue({
+        emails: [email("e1"), email("e2"), ours, email("e4")],
+        unlisted: [],
+        nextCursor: null,
+      });
+      view.rerender(await MailboxThreadPage(threadProps()));
+      expect(order().slice(2)).toEqual([
+        "Text e2",
+        "reply e2",
+        "Text e3",
+        "Text e4",
+        "reply e4",
+      ]);
+      expect(screen.getByText("reply e2")).toBe(form);
     });
 
     it("offers a forward under every received email, automatic ones too", async () => {
@@ -839,7 +1056,11 @@ describe("Mailbox pages", () => {
     });
     vi.useFakeTimers();
     onTestFinished(() => void vi.useRealTimers());
-    const page = await MailboxPage(mailboxProps());
+    const page = await MailboxLayout({
+      list: null,
+      children: null,
+      params: Promise.resolve({ id: "mb-1" }),
+    });
     render(
       <QueryClientProvider client={new QueryClient()}>
         <MailboxUnreadProvider

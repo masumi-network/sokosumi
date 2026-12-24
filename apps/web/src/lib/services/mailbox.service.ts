@@ -1,6 +1,7 @@
 import "server-only";
 
 import type {
+  MailboxAssignee,
   MailboxEmailHtml,
   MailboxList,
   MailboxMember,
@@ -8,12 +9,14 @@ import type {
   MailboxReplyTarget,
   MailboxThread,
   MailboxThreadPage,
+  PatchMailboxThread,
   PostMailboxEmail,
   PostMailboxForward,
   PostMailboxReply,
 } from "@sokosumi/core-client";
 import { cache } from "react";
 import { CoreApiRequestError, coreClient } from "@/lib/clients/core.client";
+import type { MailboxView } from "@/lib/clients/core.mailboxes";
 
 /** What the navigation shows of a Mailbox. */
 export type NavMailbox = Pick<
@@ -89,16 +92,17 @@ export const mailboxService = {
     };
   },
 
-  list(): Promise<MailboxList | null> {
-    return unlessGone(coreClient.getMailboxes());
-  },
+  /** Read once per request: the list and the thread beside it both ask. */
+  list: cache(
+    (): Promise<MailboxList | null> => unlessGone(coreClient.getMailboxes()),
+  ),
 
   threads(
     id: string,
+    view: MailboxView,
     cursor?: string,
-    folder?: "inbox" | "sent",
   ): Promise<MailboxThreadPage | null> {
-    return unlessGone(coreClient.getMailboxThreads(id, cursor, folder));
+    return unlessGone(coreClient.getMailboxThreads(id, view, cursor));
   },
 
   thread(
@@ -150,6 +154,21 @@ export const mailboxService = {
     forward: PostMailboxForward,
   ): Promise<void> {
     await coreClient.postMailboxForward(id, threadId, emailId, forward);
+  },
+
+  /** Who a thread can be assigned to, or null for anyone who may not reply. */
+  assignees(id: string): Promise<NonNullable<MailboxAssignee>[] | null> {
+    return unlessGone(coreClient.getMailboxAssignees(id)).then(
+      (people) => people?.filter((person) => person !== null) ?? null,
+    );
+  },
+
+  async changeThread(
+    id: string,
+    threadId: string,
+    change: PatchMailboxThread,
+  ): Promise<void> {
+    await coreClient.patchMailboxThread(id, threadId, change);
   },
 
   /** `through` is the `unreadThrough` of the thread as it was shown. */

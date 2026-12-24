@@ -38,19 +38,31 @@ import {
 import { EmailFilesField, useEmailFiles } from "../email-files.client";
 import { useDraftSend } from "../use-draft-send";
 
+interface MailboxComposeProps {
+  mailboxId: string;
+  from: string;
+  canAttach: boolean | undefined;
+}
+
 /**
  * A new plain-text email. Inline on its own page, so session
  * replay keeps skipping it (the layout's `data-sentry-block`).
  */
-export function MailboxCompose({
+export function MailboxCompose(props: MailboxComposeProps) {
+  const [round, setRound] = useState(0);
+  // Next.js can bring this page back as it was left: a sent or discarded
+  // email must not come with it.
+  return (
+    <ComposeForm key={round} {...props} onDone={() => setRound(round + 1)} />
+  );
+}
+
+function ComposeForm({
   mailboxId,
   from,
   canAttach,
-}: {
-  mailboxId: string;
-  from: string;
-  canAttach: boolean | undefined;
-}) {
+  onDone,
+}: MailboxComposeProps & { onDone: () => void }) {
   const t = useTranslations("App.Mailboxes.Compose");
   const tFiles = useTranslations("App.Mailboxes.Files");
   const router = useRouter();
@@ -89,7 +101,10 @@ export function MailboxCompose({
     },
     () => {
       toast.success(t("sent"));
-      router.replace(`/mailboxes/${mailboxId}?folder=sent`);
+      // Whoever opened something else meanwhile stays there.
+      if (window.location.pathname === `/mailboxes/${mailboxId}/new`)
+        router.replace(`/mailboxes/${mailboxId}?folder=sent`);
+      onDone();
     },
   );
 
@@ -97,13 +112,20 @@ export function MailboxCompose({
     event.preventDefault();
   });
 
+  const leave = () => router.push(`/mailboxes/${mailboxId}`);
+
+  function handleDiscard() {
+    onDone();
+    leave();
+  }
+
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     handleSend();
   }
 
   function handleSend() {
-    if (!isPending && isComplete) send();
+    if (!isPending && isComplete) void send();
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLFormElement>) {
@@ -114,7 +136,6 @@ export function MailboxCompose({
     if (event.currentTarget.reportValidity()) handleSend();
   }
 
-  const leave = () => router.push(`/mailboxes/${mailboxId}`);
   const field = (name: keyof typeof email) => ({
     id: `${id}-${name}`,
     required: true,
@@ -227,7 +248,7 @@ export function MailboxCompose({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t("Discard.keep")}</AlertDialogCancel>
-            <AlertDialogAction onClick={leave}>
+            <AlertDialogAction onClick={handleDiscard}>
               {t("Discard.confirm")}
             </AlertDialogAction>
           </AlertDialogFooter>

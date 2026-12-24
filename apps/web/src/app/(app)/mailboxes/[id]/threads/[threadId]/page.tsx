@@ -8,8 +8,8 @@ import { Fragment } from "react";
 import { mailboxService } from "@/lib/services/mailbox.service";
 import { formatBytes } from "@/lib/utils/format-bytes";
 import { mailboxNames } from "@/lib/utils/mailbox-names";
-import { RefreshOnNewMail } from "../../../refresh-on-new-mail.client";
-import { bubbleClass, elementId } from "./email-side";
+import { listHref } from "../../list-query";
+import { elementId, emailCardClass } from "./email-side";
 import { MailboxEmailBody } from "./mailbox-email-body.client";
 import { MailboxForward } from "./mailbox-forward.client";
 import { MailboxReply } from "./mailbox-reply.client";
@@ -17,6 +17,7 @@ import { MarkThreadRead } from "./mark-thread-read.client";
 import { MessageTeammate } from "./message-teammate.client";
 import { OpenAtEmail } from "./open-at-email.client";
 import { splitQuotedText } from "./quoted-text";
+import { ThreadState } from "./thread-state.client";
 
 // Wait for the gate and the roster before rendering (ADR 0098).
 export const instant = false;
@@ -28,7 +29,11 @@ export async function generateMetadata(): Promise<Metadata> {
 
 interface MailboxThreadPageProps {
   params: Promise<{ id: string; threadId: string }>;
-  searchParams: Promise<{ cursor?: string | string[] }>;
+  searchParams: Promise<{
+    cursor?: string | string[];
+    /** The query of the list it was opened from. */
+    list?: string | string[];
+  }>;
 }
 
 /** Addresses as the sender wrote them, each kept apart from what follows. */
@@ -127,15 +132,21 @@ export default async function MailboxThreadPage({
 }: MailboxThreadPageProps) {
   // Request time first: Core reads carry a fresh request id.
   await connection();
-  const [{ id, threadId }, { cursor: rawCursor }] = await Promise.all([
-    params,
-    searchParams,
-  ]);
+  const [{ id, threadId }, { cursor: rawCursor, list: rawList }] =
+    await Promise.all([params, searchParams]);
   const cursor = typeof rawCursor === "string" ? rawCursor : undefined;
-  const threadHref = `/mailboxes/${id}/threads/${encodeURIComponent(threadId)}`;
-  const [thread, list, t, format] = await Promise.all([
+  const listQuery = typeof rawList === "string" ? rawList : "";
+  const threadHref = (cursor?: string) => {
+    const query = new URLSearchParams({
+      ...(listQuery && { list: listQuery }),
+      ...(cursor && { cursor }),
+    });
+    return `/mailboxes/${id}/threads/${encodeURIComponent(threadId)}${query.size > 0 ? `?${query}` : ""}`;
+  };
+  const [thread, list, assignees, t, format] = await Promise.all([
     mailboxService.thread(id, threadId, cursor),
     mailboxService.list(),
+    mailboxService.assignees(id),
     getTranslations("App.Mailboxes"),
     getFormatter(),
   ]);
@@ -152,12 +163,44 @@ export default async function MailboxThreadPage({
   const firstUnread = thread.emails.findIndex((email) => email.unread);
   const startIndex =
     firstUnread === -1 ? thread.emails.length - 1 : firstUnread;
+  const subject = thread.emails[0]?.subject || t("noSubject");
+  // Its actions stand at the end of the thread, below any answer of ours.
+  const newestReceived = thread.nextCursor
+    ? undefined
+    : thread.emails.findLast((email) => email.direction === "inbound");
   // The first email needs no jump: the page starts there.
   const start = startIndex > 0 ? thread.emails[startIndex] : undefined;
 
+  /** Siblings of the emails, so a form being written stays when mail comes in between. */
+  const actionsOf = (email: MailboxThread["emails"][number]) =>
+    mailbox?.access === "reply" && email.direction === "inbound" ? (
+      <li
+        key={`actions-${email.id}`}
+        className="-mt-2 flex flex-wrap items-start gap-2 empty:hidden"
+      >
+        {email.guard ? null : (
+          <MailboxReply
+            mailboxAddress={mailbox.address}
+            canCopy={mailbox.canCompose}
+            canAttach={mailbox.canAttach}
+            email={{ mailboxId: id, threadId, emailId: email.id }}
+            listedIds={[...thread.emails, ...(thread.unlisted ?? [])].map(
+              ({ id }) => id,
+            )}
+          />
+        )}
+        {/* A Core deployed before this page names no files. */}
+        {mailbox.canCompose && email.forwardFiles ? (
+          <MailboxForward
+            email={{ mailboxId: id, threadId, emailId: email.id }}
+            files={email.forwardFiles}
+          />
+        ) : null}
+      </li>
+    ) : null;
+
   return (
     <>
-      <RefreshOnNewMail mailboxId={id} />
       {thread.unreadThrough ? (
         <MarkThreadRead
           mailboxId={id}
@@ -165,20 +208,38 @@ export default async function MailboxThreadPage({
           through={thread.unreadThrough.toISOString()}
         />
       ) : null}
-      <div className="flex min-w-0 flex-col gap-1">
+      {/* Beside the list it stays in view, over the page's top padding. */}
+      <div className="bg-background flex min-w-0 flex-col gap-3 @4xl/mail:sticky @4xl/mail:-top-4 @4xl/mail:z-10 @4xl/mail:-mt-4 @4xl/mail:pt-4 @4xl/mail:pb-2">
         <Link
-          href={`/mailboxes/${id}`}
-          className="text-muted-foreground w-fit text-sm hover:underline"
+          href={listHref(id, listQuery)}
+          className="text-muted-foreground w-fit text-sm hover:underline @4xl/mail:hidden"
         >
           {t("backToThreads")}
         </Link>
-        {/* Mail text sits in <bdi> or dir="auto": a right-to-left override in it cannot reorder what follows. */}
-        <h1 className="text-2xl font-light tracking-tight [overflow-wrap:anywhere]">
-          <bdi>{thread.emails[0]?.subject || t("noSubject")}</bdi>
-        </h1>
+        <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
+          {/* Mail text sits in <bdi> or dir="auto": a right-to-left override in it cannot reorder what follows. */}
+          <h1
+            title={subject}
+            className="min-w-0 text-2xl font-light tracking-tight [overflow-wrap:anywhere] @4xl/mail:line-clamp-2"
+          >
+            <bdi>{subject}</bdi>
+          </h1>
+          {/* A Core deployed before this page sends neither. */}
+          {thread.done === undefined ? null : (
+            <ThreadState
+              mailboxId={id}
+              threadId={threadId}
+              assignee={thread.assignee}
+              done={thread.done}
+              doneThrough={thread.doneThrough}
+              assignees={assignees}
+            />
+          )}
+        </div>
       </div>
-      <ol className="flex flex-col gap-4">
-        {thread.emails.map((email, index) => {
+      <ol className="flex flex-col gap-4 @4xl/mail:**:scroll-mt-32">
+        {/* One array: React keeps a form that moves only among the same siblings. */}
+        {thread.emails.flatMap((email, index) => {
           const replyTo = email.replyTo.filter(
             (address) => address !== email.from,
           );
@@ -223,13 +284,13 @@ export default async function MailboxThreadPage({
           ) : (
             <p className="text-muted-foreground text-sm">{t("noText")}</p>
           );
-          return (
+          return [
             <li
               key={email.id}
               id={elementId(email.id)}
-              className="flex min-w-0 scroll-mt-4 flex-col gap-2"
+              className="min-w-0 scroll-mt-4"
             >
-              <div className={bubbleClass(isOurs)}>
+              <div className={emailCardClass(isOurs)}>
                 {/* Takes the focus when the thread opens here. */}
                 <div
                   tabIndex={-1}
@@ -375,31 +436,12 @@ export default async function MailboxThreadPage({
                   </p>
                 ) : null}
               </div>
-              {mailbox?.access === "reply" && !isOurs ? (
-                <div className="flex flex-wrap items-start gap-2 empty:hidden">
-                  {email.guard ? null : (
-                    <MailboxReply
-                      mailboxAddress={mailbox.address}
-                      canCopy={mailbox.canCompose}
-                      canAttach={mailbox.canAttach}
-                      email={{ mailboxId: id, threadId, emailId: email.id }}
-                      listedIds={[
-                        ...thread.emails,
-                        ...(thread.unlisted ?? []),
-                      ].map(({ id }) => id)}
-                    />
-                  )}
-                  {/* A Core deployed before this page names no files. */}
-                  {mailbox.canCompose && email.forwardFiles ? (
-                    <MailboxForward
-                      email={{ mailboxId: id, threadId, emailId: email.id }}
-                      files={email.forwardFiles}
-                    />
-                  ) : null}
-                </div>
-              ) : null}
-            </li>
-          );
+            </li>,
+            email === newestReceived ? null : actionsOf(email),
+            newestReceived && index === thread.emails.length - 1
+              ? actionsOf(newestReceived)
+              : null,
+          ];
         })}
       </ol>
       <OpenAtEmail
@@ -424,13 +466,13 @@ export default async function MailboxThreadPage({
       ))}
       <nav aria-label={t("emailPagination")} className="flex gap-4 text-sm">
         {cursor ? (
-          <Link href={threadHref} className="hover:underline">
+          <Link href={threadHref()} className="hover:underline">
             {t("firstEmails")}
           </Link>
         ) : null}
         {thread.nextCursor ? (
           <Link
-            href={`${threadHref}?cursor=${encodeURIComponent(thread.nextCursor)}`}
+            href={threadHref(thread.nextCursor)}
             className="hover:underline"
           >
             {t("newerEmails")}

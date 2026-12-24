@@ -18755,7 +18755,10 @@
         "read": "Read",
         "reply": "Read and reply"
       },
-      "threadsEmpty": "No mail yet.",
+      "threadsEmpty": "No open threads.",
+      "mineEmpty": "No thread is assigned to you.",
+      "doneEmpty": "No thread is done.",
+      "viewShort": "Nothing among the newest threads. Older ones may have some.",
       "inboxDeleted": "This inbox was deleted in Resend",
       "inboxDeletedHint": "Its emails can't be shown, and nothing can be sent from it. Ask a Sokosumi admin to connect a new inbox or close this Mailbox.",
       "olderThreads": "Older threads",
@@ -18812,8 +18815,12 @@
         "failed": "Failed to load the formatted email. Try again."
       },
       "newEmail": "New email",
-      "folders": "Folders",
+      "views": "Views",
+      "selectThread": "Select a thread to read it.",
+      "assignedTo": "Assigned to {name}",
       "inbox": "Inbox",
+      "mine": "Mine",
+      "done": "Done",
       "sent": "Sent",
       "sentEmpty": "No sent emails are waiting for an answer.",
       "toRecipient": "To {recipient}",
@@ -18968,6 +18975,15 @@
         "remove": "Remove {name}",
         "removed": "{name} can no longer read this Mailbox.",
         "error": "That didn't work. Try again."
+      },
+      "Thread": {
+        "assignee": "Assignee",
+        "unassigned": "Unassigned",
+        "done": "Done",
+        "reopen": "Reopen",
+        "assigneeChanged": "Someone else changed the assignee. Check it and try again.",
+        "failed": "The change wasn't saved. Try again.",
+        "isDone": "Done"
       }
     }
   },

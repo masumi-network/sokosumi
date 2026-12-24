@@ -11,6 +11,7 @@ import {
   getMailboxesByIdThreadsByThreadIdEmailsByEmailIdHtml as coreGetMailboxEmailHtml,
   getMailboxes as coreGetMailboxes,
   getMailboxesAvailability as coreGetMailboxesAvailability,
+  getMailboxesByIdAssignees as coreGetMailboxesByIdAssignees,
   getMailboxesByIdMembers as coreGetMailboxesByIdMembers,
   getMailboxesByIdThreads as coreGetMailboxesByIdThreads,
   getMailboxesByIdThreadsByThreadId as coreGetMailboxesByIdThreadsByThreadId,
@@ -18,12 +19,14 @@ import {
   listAdminMailboxes as coreListAdminMailboxes,
   listAdminMailboxInboxes as coreListAdminMailboxInboxes,
   patchMailboxesById as corePatchMailboxesById,
+  patchMailboxesByIdThreadsByThreadId as corePatchMailboxThread,
   postMailboxesByIdEmails as corePostMailboxEmail,
   postMailboxesByIdThreadsByThreadIdEmailsByEmailIdForward as corePostMailboxForward,
   postMailboxesByIdThreadsByThreadIdReply as corePostMailboxReply,
   postMailboxesByIdThreadsByThreadIdRead as corePostMailboxThreadRead,
   putMailboxesByIdMembersByUserId as corePutMailboxesByIdMembersByUserId,
   type MailboxMember,
+  type PatchMailboxThread,
   type PostMailboxEmail,
   type PostMailboxForward,
   type PostMailboxReply,
@@ -47,6 +50,9 @@ function withFiles(files: File[] | undefined) {
     },
   };
 }
+
+/** The tabs above the thread list; `open` is the inbox. */
+export type MailboxView = "open" | "mine" | "done" | "sent";
 
 /** Shared Mailboxes and their rosters (ADR 0098). Every response is `no-store`. */
 export function createMailboxesClient(getClient: GetCoreClient) {
@@ -127,14 +133,15 @@ export function createMailboxesClient(getClient: GetCoreClient) {
         "Failed to load Mailboxes",
       );
     },
-    getMailboxThreads(id: string, cursor?: string, folder?: "inbox" | "sent") {
+    getMailboxThreads(id: string, view: MailboxView, cursor?: string) {
       return executeCoreOperation(
         getClient,
         (client) =>
           coreGetMailboxesByIdThreads({
             client,
             path: { id },
-            query: { cursor, folder },
+            query:
+              view === "sent" ? { cursor, folder: view } : { cursor, view },
             cache: "no-store",
           }),
         "Failed to load Mailbox threads",
@@ -163,6 +170,31 @@ export function createMailboxesClient(getClient: GetCoreClient) {
             cache: "no-store",
           }),
         "Failed to load the formatted email",
+      );
+    },
+    getMailboxAssignees(id: string) {
+      return executeCoreOperation(
+        getClient,
+        (client) =>
+          coreGetMailboxesByIdAssignees({
+            client,
+            path: { id },
+            cache: "no-store",
+          }),
+        "Failed to load who a thread can be assigned to",
+      );
+    },
+    patchMailboxThread(id: string, threadId: string, body: PatchMailboxThread) {
+      return executeCoreOperation(
+        getClient,
+        (client) =>
+          corePatchMailboxThread({
+            client,
+            path: { id, threadId },
+            body,
+            cache: "no-store",
+          }),
+        "Failed to change the thread",
       );
     },
     postMailboxThreadRead(id: string, threadId: string, through: Date) {

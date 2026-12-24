@@ -122,7 +122,7 @@ function ForwardForm({
     );
 
   function handleSend() {
-    if (!isPending && isComplete) send();
+    if (!isPending && isComplete) void send();
   }
 
   function handleSubmit(event: FormEvent) {
@@ -143,7 +143,7 @@ function ForwardForm({
       <form
         onSubmit={handleSubmit}
         onKeyDown={handleKeyDown}
-        className="flex w-11/12 flex-col gap-3 md:w-3/4"
+        className="flex w-full flex-col gap-3"
       >
         <AddressField
           id={`${id}-to`}

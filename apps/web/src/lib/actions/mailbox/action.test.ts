@@ -10,6 +10,7 @@ const service = vi.hoisted(() => ({
   emailHtml: vi.fn(),
   replyTarget: vi.fn(),
   markThreadRead: vi.fn(),
+  changeThread: vi.fn(),
   reply: vi.fn(),
   sendNew: vi.fn(),
   forward: vi.fn(),
@@ -25,6 +26,7 @@ vi.mock("@/middleware/auth-middleware", () => ({
 }));
 
 import {
+  changeMailboxThreadAction,
   getMailboxEmailHtmlAction,
   getMailboxReplyTargetAction,
   markMailboxThreadReadAction,
@@ -72,6 +74,54 @@ describe("markMailboxThreadReadAction", () => {
       ).resolves.toMatchObject({ ok: false });
     expect(service.markThreadRead).not.toHaveBeenCalled();
     expect(revalidatePath).not.toHaveBeenCalled();
+  });
+});
+
+describe("changeMailboxThreadAction", () => {
+  const thread = { mailboxId, threadId: "th" };
+  const assign = { assigneeUserId: null, expectedAssigneeUserId: null };
+
+  it("hands on an assignment or done, and refreshes the Mailbox pages", async () => {
+    for (const change of [
+      assign,
+      { doneThrough: "e1" },
+      { doneThrough: null },
+    ]) {
+      vi.mocked(revalidatePath).mockClear();
+      await expect(
+        changeMailboxThreadAction({ ...thread, change }),
+      ).resolves.toMatchObject({ ok: true });
+      expect(service.changeThread).toHaveBeenLastCalledWith(
+        mailboxId,
+        "th",
+        change,
+      );
+      expect(revalidatePath).toHaveBeenCalledWith("/mailboxes", "layout");
+    }
+  });
+
+  it("names a changed assignee and shows the current one", async () => {
+    vi.mocked(revalidatePath).mockClear();
+    const kind = "mailbox_assignee_changed";
+    service.changeThread.mockRejectedValueOnce(
+      new CoreApiRequestError("changed", { status: 409, kind }),
+    );
+    await expect(
+      changeMailboxThreadAction({ ...thread, change: assign }),
+    ).resolves.toMatchObject({ ok: false, error: { kind } });
+    expect(revalidatePath).toHaveBeenCalledWith("/mailboxes", "layout");
+  });
+
+  it("never sends both changes at once or a bad id", async () => {
+    service.changeThread.mockClear();
+    for (const change of [
+      { ...assign, doneThrough: null },
+      { doneThrough: "../e1" },
+    ])
+      await expect(
+        changeMailboxThreadAction({ ...thread, change }),
+      ).resolves.toMatchObject({ ok: false });
+    expect(service.changeThread).not.toHaveBeenCalled();
   });
 });
 
