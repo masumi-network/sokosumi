@@ -39,6 +39,7 @@ import {
   NO_ADDRESSES,
 } from "../../address-fields.client";
 import { EmailFilesField, useEmailFiles } from "../../email-files.client";
+import { useDraftGuard } from "../../use-draft-guard";
 import { emailCardClass } from "./email-side";
 
 /** The email a reply answers. */
@@ -165,8 +166,14 @@ export function MailboxReply({
   const [isOpening, startOpening] = useTransition();
   const [isSending, startSending] = useTransition();
   const [sent, setSent] = useState<{ emailId: string; text: string }[]>([]);
-  const [isDiscarding, setIsDiscarding] = useState(false);
   const [hasClosed, setHasClosed] = useState(false);
+  const isDirty =
+    draft !== null && (draft.text.trim() !== "" || attached.files.length > 0);
+  const { isDiscarding, setIsDiscarding, handleDiscard } = useDraftGuard(
+    isDirty,
+    isSending,
+    handleClose,
+  );
 
   function handleOpen() {
     startOpening(async () => {
@@ -196,7 +203,6 @@ export function MailboxReply({
     setDraft(null);
     attached.clear();
     setNotice(null);
-    setIsDiscarding(false);
     setHasClosed(true);
   }
 
@@ -372,11 +378,7 @@ export function MailboxReply({
               type="button"
               size="sm"
               variant="ghost"
-              onClick={() =>
-                text.trim() || attached.files.length > 0
-                  ? setIsDiscarding(true)
-                  : handleClose()
-              }
+              onClick={() => (isDirty ? setIsDiscarding(true) : handleClose())}
             >
               {t("cancel")}
             </Button>
@@ -464,7 +466,7 @@ export function MailboxReply({
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>{t("Discard.keep")}</AlertDialogCancel>
-              <AlertDialogAction onClick={handleClose}>
+              <AlertDialogAction onClick={handleDiscard}>
                 {t("Discard.confirm")}
               </AlertDialogAction>
             </AlertDialogFooter>

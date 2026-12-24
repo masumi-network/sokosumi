@@ -20,6 +20,7 @@ import { mailboxService } from "@/lib/services/mailbox.service";
 import { cn } from "@/lib/utils";
 import { mailDateLabel } from "../mail-date-label";
 import { ComposePause } from "./compose-pause";
+import { listHref, listQuery } from "./list-query";
 import { ThreadLink } from "./thread-link.client";
 
 const VIEW_LABEL = {
@@ -35,15 +36,6 @@ const EMPTY_LABEL = {
   done: "doneEmpty",
   sent: "sentEmpty",
 } as const satisfies Record<MailboxView, string>;
-
-function listHref(mailboxId: string, view: MailboxView, cursor?: string) {
-  const query = new URLSearchParams({
-    ...(view === "sent" && { folder: view }),
-    ...((view === "mine" || view === "done") && { view }),
-    ...(cursor && { cursor }),
-  });
-  return `/mailboxes/${mailboxId}${query.size > 0 ? `?${query}` : ""}`;
-}
 
 /** A Mailbox's name, its tabs and one page of its threads. */
 export async function ThreadList({
@@ -113,7 +105,7 @@ export async function ThreadList({
           {views.map((option) => (
             <Link
               key={option}
-              href={listHref(id, option)}
+              href={listHref(id, listQuery(option))}
               aria-current={option === view ? "page" : undefined}
               data-state={option === view ? "active" : "inactive"}
               className={cn(
@@ -143,19 +135,23 @@ export async function ThreadList({
           mailboxId={id}
           threads={page.threads}
           view={view}
+          query={listQuery(view, cursor)}
           t={t}
           format={format}
         />
       )}
       <nav aria-label={t("pagination")} className="flex gap-4 text-sm">
         {cursor ? (
-          <Link href={listHref(id, view)} className="hover:underline">
+          <Link
+            href={listHref(id, listQuery(view))}
+            className="hover:underline"
+          >
             {t("newestThreads")}
           </Link>
         ) : null}
         {page.nextCursor ? (
           <Link
-            href={listHref(id, view, page.nextCursor)}
+            href={listHref(id, listQuery(view, page.nextCursor))}
             className="hover:underline"
           >
             {t("olderThreads")}
@@ -170,12 +166,14 @@ function ThreadRows({
   mailboxId,
   threads,
   view,
+  query,
   t,
   format,
 }: {
   mailboxId: string;
   threads: MailboxThreadSummary[];
   view: MailboxView;
+  query: string;
   t: Awaited<ReturnType<typeof getTranslations<"App.Mailboxes">>>;
   format: Awaited<ReturnType<typeof getFormatter>>;
 }) {
@@ -196,6 +194,7 @@ function ThreadRows({
             {/* Sender and date, subject and count, then what else there is to know. */}
             <ThreadLink
               href={`/mailboxes/${mailboxId}/threads/${encodeURIComponent(thread.id)}`}
+              list={query}
               className={cn(
                 HOLDER_ITEM_HOVER_CLASS,
                 "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-lg px-3 py-2.5 text-sm aria-[current=page]:bg-accent",

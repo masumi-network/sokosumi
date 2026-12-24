@@ -8,7 +8,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import en from "@/messages/en.json";
 
@@ -369,6 +369,39 @@ describe("MailboxReply", () => {
     await screen.findByRole("alert");
     await user.keyboard("{Meta>}{Enter}{/Meta}");
     expect(mocks.send).toHaveBeenCalledOnce();
+  });
+
+  it("asks before a link to another thread takes the text", async () => {
+    const link = document.createElement("a");
+    link.href = "/mailboxes/mb/threads/t2";
+    const followed: boolean[] = [];
+    link.addEventListener("click", (event) => {
+      followed.push(!event.defaultPrevented);
+      event.preventDefault();
+    });
+    document.body.append(link);
+    onTestFinished(() => link.remove());
+    // happy-dom has no `window.event`, by which React renders a click at once.
+    vi.stubGlobal("event", new Event("click"));
+    onTestFinished(() => void vi.unstubAllGlobals());
+    const user = await open();
+    const field = await screen.findByLabelText(copy.label);
+    // Nothing written yet, nothing to ask.
+    await user.click(link);
+    expect(followed).toEqual([true]);
+
+    await user.type(field, "Hi");
+    await user.click(link);
+    await user.click(screen.getByRole("button", { name: copy.Discard.keep }));
+    expect(screen.getByLabelText(copy.label)).toHaveValue("Hi");
+
+    await user.click(link);
+    expect(followed).toEqual([true, false, false]);
+    await user.click(
+      screen.getByRole("button", { name: copy.Discard.confirm }),
+    );
+    expect(followed).toEqual([true, false, false, true]);
+    expect(screen.queryByLabelText(copy.label)).toBeNull();
   });
 
   it("asks before it discards text, and only then", async () => {

@@ -1,8 +1,9 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
+import { useState } from "react";
 import { toast } from "sonner";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import en from "@/messages/en.json";
 
@@ -15,6 +16,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
 
+import { useDraftGuard } from "../../use-draft-guard";
 import { MailboxForward } from "./mailbox-forward.client";
 
 const copy = en.App.Mailboxes.Forward;
@@ -146,5 +148,42 @@ describe("MailboxForward", () => {
     await user.click(button(copy.Discard.confirm));
     await user.click(button(copy.open));
     expect(screen.getByLabelText(copy.note)).toHaveValue("");
+  });
+
+  it("asks once for each draft before a link takes them", async () => {
+    // Stands for the reply form of the same thread.
+    const reply = { discard: vi.fn(), isAsking: false, confirm: () => {} };
+    function Reply() {
+      const [isDirty, setIsDirty] = useState(true);
+      const guard = useDraftGuard(isDirty, false, () => {
+        reply.discard();
+        setIsDirty(false);
+      });
+      reply.isAsking = guard.isDiscarding;
+      reply.confirm = guard.handleDiscard;
+      return null;
+    }
+    const link = document.createElement("a");
+    link.href = "/mailboxes/mb/new";
+    const followed: boolean[] = [];
+    link.addEventListener("click", (event) => {
+      followed.push(!event.defaultPrevented);
+      event.preventDefault();
+    });
+    document.body.append(link);
+    onTestFinished(() => link.remove());
+    const user = await write();
+    render(<Reply />);
+
+    await user.click(link);
+    expect(reply.isAsking).toBe(false);
+    await user.click(button(copy.Discard.confirm));
+    expect(screen.queryByLabelText(copy.note)).toBeNull();
+    expect(reply.isAsking).toBe(true);
+    expect(reply.discard).not.toHaveBeenCalled();
+    expect(followed).toEqual([false, false]);
+    act(() => reply.confirm());
+    expect(reply.discard).toHaveBeenCalledOnce();
+    expect(followed).toEqual([false, false, true]);
   });
 });

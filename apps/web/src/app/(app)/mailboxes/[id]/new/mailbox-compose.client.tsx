@@ -23,7 +23,6 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { useEventListener } from "@/hooks/effects/use-event-listener";
 import { sendMailboxEmailAction } from "@/lib/actions/mailbox/action";
 import { cn } from "@/lib/utils";
 import {
@@ -36,21 +35,34 @@ import {
   NO_ADDRESSES,
 } from "../address-fields.client";
 import { EmailFilesField, useEmailFiles } from "../email-files.client";
+import { useDraftGuard } from "../use-draft-guard";
 import { useDraftSend } from "../use-draft-send";
+
+interface MailboxComposeProps {
+  mailboxId: string;
+  from: string;
+  canAttach: boolean | undefined;
+}
 
 /**
  * A new plain-text email. Inline on its own page, so session
  * replay keeps skipping it (the layout's `data-sentry-block`).
  */
-export function MailboxCompose({
+export function MailboxCompose(props: MailboxComposeProps) {
+  const [round, setRound] = useState(0);
+  // Next.js can bring this page back as it was left: a sent or discarded
+  // email must not come with it.
+  return (
+    <ComposeForm key={round} {...props} onDone={() => setRound(round + 1)} />
+  );
+}
+
+function ComposeForm({
   mailboxId,
   from,
   canAttach,
-}: {
-  mailboxId: string;
-  from: string;
-  canAttach: boolean | undefined;
-}) {
+  onDone,
+}: MailboxComposeProps & { onDone: () => void }) {
   const t = useTranslations("App.Mailboxes.Compose");
   const tFiles = useTranslations("App.Mailboxes.Files");
   const router = useRouter();
@@ -62,7 +74,6 @@ export function MailboxCompose({
     bcc: NO_ADDRESSES,
   });
   const attached = useEmailFiles();
-  const [isDiscarding, setIsDiscarding] = useState(false);
 
   const to = addressesOf(lists.to);
   const count = Object.values(lists).flatMap(addressesOf).length;
@@ -90,12 +101,19 @@ export function MailboxCompose({
     () => {
       toast.success(t("sent"));
       router.replace(`/mailboxes/${mailboxId}?folder=sent`);
+      onDone();
     },
   );
 
-  useEventListener(hasContent ? "window" : null, "beforeunload", (event) => {
-    event.preventDefault();
-  });
+  const leave = () => router.push(`/mailboxes/${mailboxId}`);
+  const { isDiscarding, setIsDiscarding, handleDiscard } = useDraftGuard(
+    hasContent,
+    isPending,
+    (isLeaving) => {
+      onDone();
+      if (!isLeaving) leave();
+    },
+  );
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -114,7 +132,6 @@ export function MailboxCompose({
     if (event.currentTarget.reportValidity()) handleSend();
   }
 
-  const leave = () => router.push(`/mailboxes/${mailboxId}`);
   const field = (name: keyof typeof email) => ({
     id: `${id}-${name}`,
     required: true,
@@ -227,7 +244,7 @@ export function MailboxCompose({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t("Discard.keep")}</AlertDialogCancel>
-            <AlertDialogAction onClick={leave}>
+            <AlertDialogAction onClick={handleDiscard}>
               {t("Discard.confirm")}
             </AlertDialogAction>
           </AlertDialogFooter>

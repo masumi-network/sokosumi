@@ -8,6 +8,7 @@ import { Fragment } from "react";
 import { mailboxService } from "@/lib/services/mailbox.service";
 import { formatBytes } from "@/lib/utils/format-bytes";
 import { mailboxNames } from "@/lib/utils/mailbox-names";
+import { listHref } from "../../list-query";
 import { elementId, emailCardClass } from "./email-side";
 import { MailboxEmailBody } from "./mailbox-email-body.client";
 import { MailboxForward } from "./mailbox-forward.client";
@@ -28,7 +29,11 @@ export async function generateMetadata(): Promise<Metadata> {
 
 interface MailboxThreadPageProps {
   params: Promise<{ id: string; threadId: string }>;
-  searchParams: Promise<{ cursor?: string | string[] }>;
+  searchParams: Promise<{
+    cursor?: string | string[];
+    /** The query of the list it was opened from. */
+    list?: string | string[];
+  }>;
 }
 
 /** Addresses as the sender wrote them, each kept apart from what follows. */
@@ -127,12 +132,17 @@ export default async function MailboxThreadPage({
 }: MailboxThreadPageProps) {
   // Request time first: Core reads carry a fresh request id.
   await connection();
-  const [{ id, threadId }, { cursor: rawCursor }] = await Promise.all([
-    params,
-    searchParams,
-  ]);
+  const [{ id, threadId }, { cursor: rawCursor, list: rawList }] =
+    await Promise.all([params, searchParams]);
   const cursor = typeof rawCursor === "string" ? rawCursor : undefined;
-  const threadHref = `/mailboxes/${id}/threads/${encodeURIComponent(threadId)}`;
+  const listQuery = typeof rawList === "string" ? rawList : "";
+  const threadHref = (cursor?: string) => {
+    const query = new URLSearchParams({
+      ...(listQuery && { list: listQuery }),
+      ...(cursor && { cursor }),
+    });
+    return `/mailboxes/${id}/threads/${encodeURIComponent(threadId)}${query.size > 0 ? `?${query}` : ""}`;
+  };
   const [thread, list, assignees, t, format] = await Promise.all([
     mailboxService.thread(id, threadId, cursor),
     mailboxService.list(),
@@ -201,7 +211,7 @@ export default async function MailboxThreadPage({
       {/* Beside the list it stays in view, over the page's top padding. */}
       <div className="bg-background flex min-w-0 flex-col gap-3 @4xl/mail:sticky @4xl/mail:-top-4 @4xl/mail:z-10 @4xl/mail:-mt-4 @4xl/mail:pt-4 @4xl/mail:pb-2">
         <Link
-          href={`/mailboxes/${id}`}
+          href={listHref(id, listQuery)}
           className="text-muted-foreground w-fit text-sm hover:underline @4xl/mail:hidden"
         >
           {t("backToThreads")}
@@ -456,13 +466,13 @@ export default async function MailboxThreadPage({
       ))}
       <nav aria-label={t("emailPagination")} className="flex gap-4 text-sm">
         {cursor ? (
-          <Link href={threadHref} className="hover:underline">
+          <Link href={threadHref()} className="hover:underline">
             {t("firstEmails")}
           </Link>
         ) : null}
         {thread.nextCursor ? (
           <Link
-            href={`${threadHref}?cursor=${encodeURIComponent(thread.nextCursor)}`}
+            href={threadHref(thread.nextCursor)}
             className="hover:underline"
           >
             {t("newerEmails")}

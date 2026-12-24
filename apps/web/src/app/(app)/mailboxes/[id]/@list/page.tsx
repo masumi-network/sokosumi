@@ -1,4 +1,4 @@
-import type { MailboxView } from "@/lib/clients/core.mailboxes";
+import { readListQuery } from "../list-query";
 import { ThreadList } from "../thread-list";
 
 // Wait for the gate and the roster before rendering (ADR 0098).
@@ -15,21 +15,6 @@ export default async function MailboxListPage({
     view?: string | string[];
   }>;
 }) {
-  const [{ id }, { cursor, folder, view: rawView }] = await Promise.all([
-    params,
-    searchParams,
-  ]);
-  const view: MailboxView =
-    folder === "sent"
-      ? "sent"
-      : rawView === "mine" || rawView === "done"
-        ? rawView
-        : "open";
-  return (
-    <ThreadList
-      mailboxId={id}
-      view={view}
-      cursor={typeof cursor === "string" ? cursor : undefined}
-    />
-  );
+  const [{ id }, query] = await Promise.all([params, searchParams]);
+  return <ThreadList mailboxId={id} {...readListQuery(query)} />;
 }
