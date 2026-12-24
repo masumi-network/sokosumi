@@ -7,7 +7,6 @@ import { conflict, notFound, unprocessableEntity } from "@/helpers/error";
 import prisma from "@/lib/db/prisma";
 import { retriedTransaction } from "@/lib/db/transaction";
 import { type MailboxCaller, mailboxRepliers } from "@/lib/mailbox/access";
-import { MAILBOX_STATE } from "@/lib/mailbox/config";
 
 export interface MailboxAssignee {
   id: string;
@@ -37,8 +36,8 @@ const currentAssignee = (mailboxId: string) => PrismaRaw.sql`
 
 /**
  * The state of each of these threads that has a row; any other is
- * `OPEN_THREAD`. Done holds until a received email that would count as unread,
- * or one over a cap, is newer than `doneThrough`. Our own emails never count.
+ * `OPEN_THREAD`. Done holds until a received email that would count as unread
+ * is newer than `doneThrough`. Our own emails never count.
  */
 export async function mailboxThreadStates(
   mailboxId: string,
@@ -57,7 +56,6 @@ export async function mailboxThreadStates(
     SELECT d."resendThreadId" AS "threadId",
       p."id" AS "assigneeId", p."name", p."image",
       d."doneThrough" IS NOT NULL
-        AND (d."unrecordedAt" IS NULL OR d."unrecordedAt" <= d."doneThrough")
         AND NOT EXISTS (
           SELECT 1 FROM ${sharedTable("mailbox_email")} e
           WHERE e."mailboxId" = d."mailboxId"
@@ -77,61 +75,6 @@ export async function mailboxThreadStates(
       { assignee: assigneeId ? { id: assigneeId, name, image } : null, done },
     ]),
   );
-}
-
-/**
- * Notes a received email over a cap on its thread, since it gets no row to
- * compare with `doneThrough`. Only for a thread Core already knows: a mail
- * bomb of new threads must not write rows, and those are open anyway. The lock
- * waits for a close, which deletes these rows.
- */
-export async function noteUnrecordedEmail(email: {
-  mailboxId: string;
-  threadId: string;
-  emailId: string;
-  receivedAt: Date;
-}): Promise<void> {
-  const { mailboxId, threadId, emailId, receivedAt } = email;
-  await prisma.$executeRaw`
-    INSERT INTO ${sharedTable("mailbox_thread")} AS d
-      ("id", "mailboxId", "resendThreadId", "unrecordedEmailId", "unrecordedAt")
-    SELECT gen_random_uuid(), b."id", ${threadId}::text, ${emailId}::text,
-      ${receivedAt.toISOString()}::timestamptz AT TIME ZONE 'UTC'
-    FROM ${sharedTable("mailbox")} b
-    WHERE b."id" = ${mailboxId}::uuid
-      AND b."state" = ${MAILBOX_STATE.ACTIVE}
-      AND (
-        EXISTS (
-          SELECT 1 FROM ${sharedTable("mailbox_email")} e
-          WHERE e."mailboxId" = b."id" AND e."resendThreadId" = ${threadId}
-        ) OR EXISTS (
-          SELECT 1 FROM ${sharedTable("mailbox_thread")} t
-          WHERE t."mailboxId" = b."id" AND t."resendThreadId" = ${threadId}
-        )
-      )
-    FOR SHARE OF b
-    ON CONFLICT ("mailboxId", "resendThreadId") DO UPDATE
-      SET "unrecordedEmailId" = EXCLUDED."unrecordedEmailId",
-        "unrecordedAt" = EXCLUDED."unrecordedAt"
-      WHERE d."unrecordedAt" IS NULL
-        OR d."unrecordedAt" < EXCLUDED."unrecordedAt"
-  `;
-}
-
-/** The thread's newest received email over a cap, by the clock of Core's rows. */
-export async function newestUnrecordedEmail(
-  mailboxId: string,
-  threadId: string,
-): Promise<{ id: string; at: Date } | null> {
-  const row = await prisma.mailboxThread.findUnique({
-    where: {
-      mailboxId_resendThreadId: { mailboxId, resendThreadId: threadId },
-    },
-    select: { unrecordedEmailId: true, unrecordedAt: true },
-  });
-  return row?.unrecordedEmailId && row.unrecordedAt
-    ? { id: row.unrecordedEmailId, at: row.unrecordedAt }
-    : null;
 }
 
 /**

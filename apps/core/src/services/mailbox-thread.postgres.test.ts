@@ -10,7 +10,10 @@ import { errorHandler } from "@/helpers/error-handler";
 import prisma from "@/lib/db/prisma";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import mailboxRoutes from "@/routes/v1/mailboxes/index";
-import { dispatchMailboxInboundEmail } from "@/services/mailbox-inbound.service";
+import {
+  dispatchMailboxInboundEmail,
+  type MailboxInboundOutcome,
+} from "@/services/mailbox-inbound.service";
 import {
   removeMailboxMember,
   setMailboxMember,
@@ -39,7 +42,10 @@ vi.mock("@/config/env", async (importOriginal) => {
 const inbound = vi.hoisted(() => ({ cap: null as string | null }));
 vi.mock("@/lib/mailbox/limits", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/mailbox/limits")>()),
-  mailboxInboundCap: async () => inbound.cap,
+  mailboxInboundCap: async () => {
+    if (inbound.cap === "redis") throw new Error("Redis is down");
+    return inbound.cap;
+  },
 }));
 vi.mock("@/lib/mailbox/resend-window", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/mailbox/resend-window")>()),
@@ -201,14 +207,33 @@ async function fixture() {
     return id;
   }
 
-  /** An email in Resend, and what Core recorded of it: a row, or that it was over a cap. */
+  /** Resend's event for an email, over a cap or with Redis down. */
+  function deliver(
+    id: string,
+    hours: number,
+    problem: "capped" | "redis",
+    name = "sales",
+  ) {
+    inbound.cap = problem === "redis" ? "redis" : "mailbox";
+    return dispatchMailboxInboundEmail({
+      inboxId: `${name}-${suffix}`,
+      threadId: "one",
+      emailId: id,
+      from: null,
+      svixId: id,
+      createdAt: at(hours),
+    });
+  }
+
+  /** An email in Resend, and how Core records it: checked, over a cap, with Redis down, or not. */
   async function mail(
     hours: number,
     row: {
       mailbox?: "sales" | "press";
       direction?: string;
       guard?: string;
-      record?: "row" | "capped" | "none";
+      record?: "row" | "capped" | "redis" | "none";
+      outcome?: MailboxInboundOutcome;
     } = {},
   ) {
     const id = randomUUID();
@@ -223,17 +248,9 @@ async function fixture() {
       received_at: new Date(at(hours).getTime() - 1_000).toISOString(),
     });
     if (row.record === "none") return id;
-    if (row.record === "capped") {
-      inbound.cap = "mailbox";
-      const outcome = await dispatchMailboxInboundEmail({
-        inboxId: `${name}-${suffix}`,
-        threadId: "one",
-        emailId: id,
-        from: null,
-        svixId: id,
-        createdAt: at(hours),
-      });
-      expect(outcome).toBe("capped");
+    if (row.record === "capped" || row.record === "redis") {
+      const outcome = await deliver(id, hours, row.record, name);
+      expect(outcome).toBe(row.outcome ?? "recorded");
       return id;
     }
     await prisma.mailboxEmail.create({
@@ -348,6 +365,7 @@ async function fixture() {
     person,
     addToRoster,
     manager,
+    deliver,
     mail,
     as,
   };
@@ -378,7 +396,7 @@ describe.skipIf(!enabled)("Mailbox thread state", () => {
   it.each<[string, boolean, (f: Fixture, ann: string) => Promise<unknown>]>([
     ["mail is received", false, ({ mail }) => mail(2)],
     [
-      "mail over a cap is received, which has no row",
+      "mail over a cap is received",
       false,
       ({ mail }) => {
         expectCoreLog("warn", "A Mailbox email was over its cap");
@@ -479,21 +497,54 @@ describe.skipIf(!enabled)("Mailbox thread state", () => {
     expect(await as(ann).state()).toMatchObject({ done: false });
   });
 
-  it("writes nothing for capped mail of a thread Core does not know, or of a closed Mailbox", async () => {
-    const { sales, person, mail } = await fixture();
-    expectCoreLog("warn", "A Mailbox email was over its cap", 2);
-    await person("Ann");
+  it("records capped mail only in a thread Core knows, and none of a closed Mailbox", async () => {
+    const { sales, person, mail, as } = await fixture();
+    expectCoreLog("warn", "A Mailbox email was over its cap", 3);
+    const ann = await person("Ann");
     const count = () =>
-      prisma.mailboxThread.count({ where: { mailboxId: sales } });
-    await mail(1, { record: "capped" });
+      prisma.mailboxEmail.count({ where: { mailboxId: sales } });
+    await mail(1, { record: "capped", outcome: "capped" });
     expect(await count()).toBe(0);
-    await mail(2);
+    // Marked done from Resend's page alone, Core knows it by that decision.
+    await as(ann).done();
+    await mail(2, { record: "capped" });
+    expect(await count()).toBe(1);
+    expect(await as(ann).state()).toMatchObject({ done: false });
+    expect(await as(ann).unread()).toBe(1);
     await during(
       (tx) =>
         tx.mailbox.update({ where: { id: sales }, data: { state: "CLOSING" } }),
-      () => mail(3, { record: "capped" }),
+      () => mail(3, { record: "capped", outcome: "closed" }),
     );
-    expect(await count()).toBe(0);
+    expect(await count()).toBe(1);
+  });
+
+  it("stays open for mail with Redis down that arrives while someone marks an unknown thread done", async () => {
+    const { person, mail, as } = await fixture();
+    expectCoreLog("warn", "A Mailbox email was not checked");
+    const ann = await person("Ann");
+    await mail(1, { record: "none" });
+    const { doneThrough } = await as(ann).thread();
+    await mail(2, { record: "redis" });
+    expect((await as(ann).patch({ doneThrough })).status).toBe(204);
+    expect(await as(ann).state()).toMatchObject({ done: false });
+  });
+
+  it("stays done when a recorded auto-reply is delivered again with Redis down", async () => {
+    const { sales, person, mail, deliver, as } = await fixture();
+    expectCoreLog("warn", "A Mailbox email was not checked");
+    const ann = await person("Ann");
+    await mail(1);
+    await as(ann).done();
+    const reply = await mail(2, { guard: "auto_reply" });
+    expect(await deliver(reply, 2, "redis")).toBe("recorded");
+    expect(await as(ann).state()).toMatchObject({ done: true });
+    expect(
+      await prisma.mailboxEmail.findMany({
+        where: { mailboxId: sales, resendEmailId: reply },
+        select: { guard: true, senderCheck: true },
+      }),
+    ).toEqual([{ guard: "auto_reply", senderCheck: "verified" }]);
   });
 
   it("marks done through no time a client makes up, and no email of ours", async () => {

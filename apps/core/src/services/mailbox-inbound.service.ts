@@ -30,7 +30,6 @@ import { NEW_EMAIL_THREAD } from "@/lib/mailbox/reply-draft";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 
 import { LOCK_TIMEOUT, RECORD_TRANSACTION } from "./mailbox-delivery.service";
-import { noteUnrecordedEmail } from "./mailbox-thread.service";
 
 export interface MailboxInboundEvent {
   inboxId: string;
@@ -47,6 +46,7 @@ export type MailboxInboundOutcome =
   | "not_mailbox"
   | "closed"
   | "duplicate"
+  /** Over a cap, in a thread Core has no record of: no row (spec T4). */
   | "capped"
   | "recorded"
   /**
@@ -119,8 +119,9 @@ function warn(
 /**
  * Hands an inbound email to the Mailbox that owns its Resend inbox
  * (ADR 0098, spec "Webhook routing"). Never throws for a limit, Resend or
- * Redis: the email is recorded `unchecked`, or not at all. Only a Postgres
- * failure throws, which the route answers 503 so Resend retries.
+ * Redis: the email is recorded `unchecked`, or not at all over a cap in a
+ * thread Core has no record of. Only a Postgres failure throws, which the
+ * route answers 503 so Resend retries.
  */
 export async function dispatchMailboxInboundEmail(
   event: MailboxInboundEvent,
@@ -153,20 +154,21 @@ export async function dispatchMailboxInboundEmail(
     warn(
       mailbox.id,
       event.emailId,
-      "A Mailbox email was not recorded",
+      "A Mailbox email was not checked",
       "Redis did not answer, so the caps could not count it",
       { failure: messageSafeErrorFields(error) },
     );
   }
   if (limit) {
-    // Without a row, only this opens a done thread again.
-    await noteUnrecordedEmail({
-      ...ids,
-      threadId: event.threadId,
-      receivedAt: event.createdAt,
-    });
-    logOutcome({ ...ids, outcome: "capped", limit });
-    return "capped";
+    // A mail bomb of new threads must not write rows, and those are open anyway.
+    if (
+      limit !== "redis" &&
+      !(await isKnownThread(mailbox.id, event.threadId))
+    ) {
+      logOutcome({ ...ids, outcome: "capped", limit });
+      return "capped";
+    }
+    return handle(mailbox, event, limit);
   }
 
   // Writes are idempotent, so without Redis the event goes on unclaimed.
@@ -196,12 +198,28 @@ export async function dispatchMailboxInboundEmail(
   return outcome;
 }
 
+/** Whether Core has an email or a decision of this thread. */
+async function isKnownThread(mailboxId: string, resendThreadId: string) {
+  const [email, thread] = await Promise.all([
+    prisma.mailboxEmail.findFirst({
+      where: { mailboxId, resendThreadId },
+      select: { id: true },
+    }),
+    prisma.mailboxThread.findUnique({
+      where: { mailboxId_resendThreadId: { mailboxId, resendThreadId } },
+      select: { id: true },
+    }),
+  ]);
+  return email !== null || thread !== null;
+}
+
 /** An email is recorded `unchecked` rather than kept waiting for the window. */
 const NO_WAIT: Patience = { waitSeconds: 0 };
 
 async function handle(
   mailbox: RoutedMailbox,
   event: MailboxInboundEvent,
+  cap: Awaited<ReturnType<typeof mailboxInboundCap>> | "redis" = null,
 ): Promise<MailboxInboundOutcome> {
   const ids = { mailboxId: mailbox.id, emailId: event.emailId };
   const record = async (
@@ -229,6 +247,8 @@ async function handle(
       );
     return written ? "recorded" : "closed";
   };
+
+  if (cap) return record("unchecked", null, `cap:${cap}`);
 
   const senderOver = async (from: string | null | undefined) => {
     try {

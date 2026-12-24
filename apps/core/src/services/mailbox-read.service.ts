@@ -50,7 +50,6 @@ import {
 import {
   type MailboxThreadState,
   mailboxThreadStates,
-  newestUnrecordedEmail,
   OPEN_THREAD,
 } from "./mailbox-thread.service";
 import {
@@ -716,7 +715,7 @@ export async function readMailboxThread(
     throw error;
   }
   if (!page) return null;
-  const [rows, unread, states, unrecorded] = await Promise.all([
+  const [rows, unread, states] = await Promise.all([
     prisma.mailboxEmail.findMany({
       where: {
         mailboxId: mailbox.id,
@@ -754,7 +753,6 @@ export async function readMailboxThread(
       ? unreadThreads(userId, mailbox.id, [threadId])
       : null,
     mailboxThreadStates(mailbox.id, [threadId]),
-    newestUnrecordedEmail(mailbox.id, threadId),
   ]);
   const newestUnread = unread?.get(threadId);
   const recorded = new Map(rows.map((row) => [row.resendEmailId, row]));
@@ -777,9 +775,7 @@ export async function readMailboxThread(
   const shown = page.emails.map(({ id, direction, receivedAt }) => ({
     id,
     direction,
-    at:
-      recorded.get(id)?.receivedAt ??
-      (unrecorded?.id === id ? unrecorded.at : new Date(receivedAt)),
+    at: recorded.get(id)?.receivedAt ?? new Date(receivedAt),
   }));
   const newestShown = Math.max(...shown.map(({ at }) => at.getTime()));
   const received: { id: string; at: Date }[] = shown.filter(
@@ -800,8 +796,6 @@ export async function readMailboxThread(
     });
     if (earlier)
       received.push({ id: earlier.resendEmailId, at: earlier.receivedAt });
-    if (unrecorded && unrecorded.at.getTime() <= newestShown)
-      received.push(unrecorded);
   }
   const missing = replies.filter(
     ({ emailId }) => emailId === null || !recorded.has(emailId),
@@ -905,8 +899,6 @@ export async function receivedEmailTime(
     return row.resendThreadId === threadId && row.direction === "inbound"
       ? row.receivedAt
       : null;
-  const unrecorded = await newestUnrecordedEmail(mailbox.id, threadId);
-  if (unrecorded?.id === emailId) return unrecorded.at;
   const email = await readInboxEmail(mailbox, threadId, emailId);
   return email?.direction === "inbound" ? new Date(email.received_at) : null;
 }

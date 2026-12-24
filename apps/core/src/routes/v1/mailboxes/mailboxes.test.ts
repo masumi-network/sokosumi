@@ -118,7 +118,6 @@ vi.mock("@/services/mailbox-thread.service", async (importOriginal) => ({
     await importOriginal<typeof import("@/services/mailbox-thread.service")>()
   ).OPEN_THREAD,
   mailboxThreadStates: mocks.threadStates,
-  newestUnrecordedEmail: async () => null,
   listMailboxAssignees: mocks.assignees,
   setMailboxThreadDone: mocks.setDone,
   assignMailboxThread: mocks.assign,

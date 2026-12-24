@@ -3,7 +3,10 @@ import { parseSingleSender } from "@/lib/mailbox/address";
 
 const HOUR_SECONDS = 3_600;
 
-/** Hourly email caps (spec T4). Over one, Core writes no row and calls nothing. */
+/**
+ * Hourly email caps (spec T4). Over one, Core calls nothing, and writes an
+ * `unchecked` row only in a thread it already has a record of.
+ */
 export const MAILBOX_INBOUND_CAPS = { global: 2_000, mailbox: 300 } as const;
 
 /** Best-effort hourly sender limits per Mailbox; over one, the email stays `unchecked`. */
@@ -17,7 +20,8 @@ export type MailboxSenderLimit = keyof typeof MAILBOX_SENDER_LIMITS;
 
 /**
  * The authoritative caps, counted once per email. The first cap the email
- * exceeds, or null. Throws when Redis cannot count; the caller writes nothing.
+ * exceeds, or null. Throws when Redis cannot count; the caller
+ * records the email `unchecked`.
  */
 export async function mailboxInboundCap(input: {
   mailboxId: string;

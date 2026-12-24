@@ -172,10 +172,6 @@ model MailboxThread {
   /// Done up to the received email of this time; a newer one makes the thread
   /// open again by comparison. Null: open.
   doneThrough    DateTime?
-  /// The newest received email over a cap, which has no `MailboxEmail`, and
-  /// when it came. Newer than `doneThrough`, it makes the thread open again.
-  unrecordedEmailId String?
-  unrecordedAt      DateTime?
 
   mailbox  Mailbox @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
   assignee User?   @relation("MailboxThreadAssignee", fields: [assigneeUserId], references: [id], onDelete: SetNull)

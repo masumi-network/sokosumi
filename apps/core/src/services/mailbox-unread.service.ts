@@ -13,8 +13,7 @@ export const UNREAD_COUNT_LIMIT = 100;
  * The one unread rule, as FROM and WHERE beside a `readableMailboxes` row `b`:
  * `e` is a recorded inbound email the loop guards let through, newer than what
  * the person read of its thread, than the start of their access and than what
- * the thread is done through. An email without a row never counts, so neither
- * does mail over a cap (spec T15).
+ * the thread is done through. An email without a row never counts (spec T4, T15).
  * The three `…_unread_idx` indexes hold every column it reads of them, in one
  * order: a merge of index-only scans.
  * The three times stay one condition: PostgreSQL takes each condition to keep a
