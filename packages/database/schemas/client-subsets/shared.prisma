@@ -1958,6 +1958,10 @@ model MailboxEmail {
   /// The loop-guard reason, or null.
   guard          String?
   sentByUserId   String?
+  /// `forward` for an email of ours that answers no one (SQL CHECK
+  /// `mailbox_email_kind_check`). Null: any other email, and one whose kind we
+  /// do not know, such as a forward made in Resend's dashboard.
+  kind           String?
   receivedAt     DateTime
   /// These four are read only for emails sent before `MailboxEmailRecipient`,
   /// which holds the same per address.

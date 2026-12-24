@@ -209,6 +209,22 @@ describe("Mailbox Resend helpers", () => {
     expect(request?.signal).toBeInstanceOf(AbortSignal);
   });
 
+  it("forward an email with its recipients and no files or subject of ours", async () => {
+    answer(200, { id: "sent-1" });
+    const { reserveMailboxForward } = await import("./mailbox-resend.client");
+    const send = await reserveMailboxForward(NO_WAIT);
+    const { text: _, ...email } = REPLY;
+    await expect(
+      send({ ...email, to: ["bob@x.test"], idempotencyKey: "key-1" }, 15_000),
+    ).resolves.toEqual({ id: "sent-1" });
+    const [url, request] = vi.mocked(fetch).mock.calls[0] ?? [];
+    expect(String(url)).toMatch(
+      /\/inboxes\/inbox-a\/threads\/thread-1\/emails\/email-1\/forward$/,
+    );
+    expect(JSON.parse(String(request?.body))).toEqual({ to: ["bob@x.test"] });
+    expect(new Headers(request?.headers).get("idempotency-key")).toBe("key-1");
+  });
+
   it("keep the provider's words out of a refused reply", async () => {
     answer(422, {
       name: "validation_error",

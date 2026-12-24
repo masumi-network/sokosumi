@@ -58,6 +58,17 @@ vi.mock("./[id]/threads/[threadId]/mailbox-reply.client", () => ({
     </p>
   ),
 }));
+vi.mock("./[id]/threads/[threadId]/mailbox-forward.client", () => ({
+  MailboxForward: ({
+    email,
+    files,
+  }: {
+    email: { emailId: string };
+    files: { filename: string }[];
+  }) => (
+    <p>{`forward ${email.emailId}: ${files.map((file) => file.filename)}`}</p>
+  ),
+}));
 vi.mock("./[id]/threads/[threadId]/mailbox-email-body.client", () => ({
   MailboxEmailBody: ({ children }: { children: ReactNode }) => (
     <div data-testid="formattable">{children}</div>
@@ -762,6 +773,31 @@ describe("Mailbox pages", () => {
         "reply e2",
       ]);
       expect(replies[0]?.closest("li")).toHaveTextContent("Text e1");
+    });
+
+    it("offers a forward under every received email, automatic ones too", async () => {
+      const files = [{ filename: "invoice.pdf", allowed: true }];
+      const emails = [
+        email("e1", { forwardFiles: [] }),
+        email("e2", { guard: "auto_reply", forwardFiles: files }),
+        email("e3", { direction: "outbound", forwardFiles: [] }),
+        // A Core deployed before this page names no files.
+        email("e4"),
+      ];
+      const list = (mailbox: object) =>
+        service.list.mockResolvedValue({
+          mailboxes: [{ ...MAILBOX, ...mailbox }],
+        });
+      list({ access: "reply", canCompose: true });
+      const { unmount } = await show(emails);
+      expect(
+        screen.getAllByText(/^forward /).map((item) => item.textContent),
+      ).toEqual(["forward e1: ", "forward e2: invoice.pdf"]);
+      unmount();
+      // Without the compose switch nothing goes to new people.
+      list({ access: "reply" });
+      await show(emails);
+      expect(screen.queryByText(/^forward /)).toBeNull();
     });
 
     it("keeps the reply form mounted when new mail adds a page", async () => {

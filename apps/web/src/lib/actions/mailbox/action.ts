@@ -152,9 +152,14 @@ const newEmailSchema = replySchema
     to: recipients,
     subject: z.string().trim().min(1).max(2_000),
   });
+const forwardSchema = newEmailSchema
+  .omit({ subject: true })
+  .extend(emailSchema.shape)
+  .extend({ text: newEmailSchema.shape.text.optional() });
 const conflictDetails = z.object({
   recipients: z.array(z.string()).optional(),
   unresolvedReplyId: z.string().optional(),
+  unresolvedKind: z.literal("forward").optional().catch(undefined),
   answersKey: z.string().optional(),
 });
 
@@ -297,6 +302,29 @@ export const sendMailboxEmailAction = withSession<
   const { mailboxId, ...email } = parsed.data;
   try {
     await mailboxService.sendNew(mailboxId, email);
+  } catch (error) {
+    return sendFailure(error);
+  }
+  revalidatePath("/mailboxes", "layout");
+  return toActionResult(ok({ sent: true }));
+});
+
+type SendMailboxForwardRequest = AuthenticatedRequest &
+  z.infer<typeof forwardSchema>;
+
+/** Forwards one received email with all its files. Refusals and conflicts as for a new email. */
+export const sendMailboxForwardAction = withSession<
+  SendMailboxForwardRequest,
+  ActionResultDto<{ sent: true }, ActionError & z.infer<typeof conflictDetails>>
+>(async (params) => {
+  const parsed = forwardSchema.safeParse(params);
+  if (!parsed.success)
+    return toActionResult(
+      err({ code: CommonErrorCode.BAD_INPUT, status: 422 }),
+    );
+  const { mailboxId, threadId, emailId, ...forward } = parsed.data;
+  try {
+    await mailboxService.forward(mailboxId, threadId, emailId, forward);
   } catch (error) {
     return sendFailure(error);
   }

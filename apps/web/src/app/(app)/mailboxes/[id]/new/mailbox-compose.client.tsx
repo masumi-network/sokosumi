@@ -1,15 +1,8 @@
 "use client";
 
-import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import {
-  type FormEvent,
-  type KeyboardEvent,
-  useId,
-  useState,
-  useTransition,
-} from "react";
+import { type FormEvent, type KeyboardEvent, useId, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -42,32 +35,7 @@ import {
   MAX_RECIPIENTS,
   NO_ADDRESSES,
 } from "../address-fields.client";
-
-type Notice =
-  | "recipientInvalid"
-  | "draftChanged"
-  | "unresolved"
-  | "paused"
-  | "busy"
-  | "gone"
-  | "invalid"
-  | "unconfirmed";
-
-function noticeFor(error: { kind?: string; status?: number }): Notice {
-  if (error.kind === CORE_API_ERROR_KINDS.MAILBOX_RECIPIENT_INVALID)
-    return "recipientInvalid";
-  if (error.kind === CORE_API_ERROR_KINDS.MAILBOX_DRAFT_CHANGED)
-    return "draftChanged";
-  if (error.kind === CORE_API_ERROR_KINDS.MAILBOX_REPLY_UNRESOLVED)
-    return "unresolved";
-  if (error.kind === CORE_API_ERROR_KINDS.MAILBOX_COMPOSE_PAUSED)
-    return "paused";
-  if (error.status === 429) return "busy";
-  if (error.status === 403 || error.status === 404) return "gone";
-  if (error.status === 422) return "invalid";
-  // The email may be out. The same draft sends it at most once.
-  return "unconfirmed";
-}
+import { useDraftSend } from "../use-draft-send";
 
 /**
  * A new plain-text email. Inline on its own page, so session
@@ -89,16 +57,7 @@ export function MailboxCompose({
     cc: NO_ADDRESSES,
     bcc: NO_ADDRESSES,
   });
-  /** One id per email: Core sends a repeated one once. */
-  const [draftId, setDraftId] = useState(() => crypto.randomUUID());
-  /** `sendAgain`: it may be out, so only the same email goes again. */
-  const [next, setNext] = useState<"send" | "sendAgain" | "sendAnyway">("send");
-  const [unresolvedReplyId, setUnresolvedReplyId] = useState<string>();
-  const [notice, setNotice] = useState<Notice | null>(null);
-  /** The addresses the notice is about, when Core named them. */
-  const [refused, setRefused] = useState<string[]>([]);
   const [isDiscarding, setIsDiscarding] = useState(false);
-  const [isPending, startTransition] = useTransition();
 
   const to = addressesOf(lists.to);
   const count = Object.values(lists).flatMap(addressesOf).length;
@@ -108,7 +67,20 @@ export function MailboxCompose({
     to.length > 0 &&
     count <= MAX_RECIPIENTS &&
     Object.values(email).every((value) => value.trim());
-  const isLocked = isPending || next === "sendAgain";
+  const { send, next, notice, refused, isPending, isLocked } = useDraftSend(
+    (draft) =>
+      sendMailboxEmailAction({
+        mailboxId,
+        to,
+        ...copiesOf(lists.cc, lists.bcc),
+        ...email,
+        ...draft,
+      }),
+    () => {
+      toast.success(t("sent"));
+      router.replace(`/mailboxes/${mailboxId}?folder=sent`);
+    },
+  );
 
   useEventListener(hasContent ? "window" : null, "beforeunload", (event) => {
     event.preventDefault();
@@ -120,38 +92,7 @@ export function MailboxCompose({
   }
 
   function handleSend() {
-    if (isPending || !isComplete) return;
-    startTransition(async () => {
-      setNotice(null);
-      const result = await sendMailboxEmailAction({
-        mailboxId,
-        to,
-        ...copiesOf(lists.cc, lists.bcc),
-        ...email,
-        draftId,
-        unresolvedReplyId,
-      }).catch(() => null);
-      if (result?.ok) {
-        toast.success(t("sent"));
-        router.replace(`/mailboxes/${mailboxId}?folder=sent`);
-        return;
-      }
-      let reason = result ? noticeFor(result.error) : "unconfirmed";
-      // This email may be out itself: a new id would send it twice.
-      if (reason === "unresolved" && next === "sendAgain")
-        reason = "draftChanged";
-      if (reason === "unconfirmed") setNext("sendAgain");
-      // Told to check Sent first; the next send names what it goes past.
-      if (reason === "unresolved") {
-        setDraftId(crypto.randomUUID());
-        setNext("sendAnyway");
-        setUnresolvedReplyId(result?.error.unresolvedReplyId);
-      }
-      setRefused(result?.error.recipients ?? []);
-      setNotice(reason);
-      // The page then says why and until when; the text stays.
-      if (reason === "paused") router.refresh();
-    });
+    if (!isPending && isComplete) send();
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLFormElement>) {
@@ -224,7 +165,8 @@ export function MailboxCompose({
                   count: refused.length,
                   addresses: refused.join(", "),
                 })
-              : t(notice)}
+              : // Only a forward is refused for its files.
+                t(notice === "refused" ? "invalid" : notice)}
           </p>
         ) : null}
         <div className="flex gap-2">

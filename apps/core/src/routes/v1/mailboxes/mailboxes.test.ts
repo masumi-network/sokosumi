@@ -1059,10 +1059,10 @@ describe("Mailbox reads: bounds and failures", () => {
       key.includes(MAILBOX_ID),
     );
     expect(cachedPages).toHaveLength(20);
-    expect(mocks.cache.has(`mailbox-thread:v4:${MAILBOX_ID}:thread-24`)).toBe(
+    expect(mocks.cache.has(`mailbox-thread:v5:${MAILBOX_ID}:thread-24`)).toBe(
       true,
     );
-    expect(mocks.cache.has(`mailbox-thread:v4:${MAILBOX_ID}:thread-0`)).toBe(
+    expect(mocks.cache.has(`mailbox-thread:v5:${MAILBOX_ID}:thread-0`)).toBe(
       false,
     );
   });
@@ -1433,6 +1433,11 @@ describe("Mailbox email: HTML and attachments", () => {
         "a file (application/octet-stream)",
         "sixth.pdf",
       ],
+      // Only the type counts: a forward sends the others too.
+      forwardFiles: inboxEmail.attachments.map(({ filename }) => ({
+        filename: filename ?? "attachment",
+        allowed: filename !== null && filename !== "setup.exe",
+      })),
     });
     const active = await get(`${EMAIL}/attachments/a3`);
     expect(active.headers.get("content-type")).toMatch(/^text\/plain/);
@@ -1499,6 +1504,7 @@ describe("Mailbox email: HTML and attachments", () => {
     }));
     const email = await listed();
     expect(email.attachmentsLeftOut).toHaveLength(50);
+    expect(email.forwardFiles).toHaveLength(51);
     expect(email.truncated).toBe(true);
   });
 });

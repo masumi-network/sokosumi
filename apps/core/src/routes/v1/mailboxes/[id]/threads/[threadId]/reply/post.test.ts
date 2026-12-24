@@ -6,6 +6,7 @@ import type { AuthenticationContext } from "@/middleware/auth";
 import { coreLogEvents, expectCoreLog } from "@/test/core-log";
 
 import mountNewEmail from "../../../emails/post";
+import mountForward from "../emails/[emailId]/forward/post";
 import mountReplyTarget from "../emails/[emailId]/reply-target/get";
 import mountReply from "./post";
 
@@ -29,6 +30,7 @@ const mocks = vi.hoisted(() => ({
   getMailboxReceivedEmail: vi.fn(),
   downloadRaw: vi.fn(),
   replyFromMailbox: vi.fn(),
+  forward: vi.fn(),
   createDraft: vi.fn(),
   sendDraft: vi.fn(),
   getDraft: vi.fn(),
@@ -114,6 +116,7 @@ vi.mock("resend", async () =>
     getInboxThreadMessage: mocks.getInboxThreadMessage,
     getReceivedEmail: mocks.getMailboxReceivedEmail,
     reply: mocks.replyFromMailbox,
+    forward: mocks.forward,
     createDraft: mocks.createDraft,
     sendDraft: mocks.sendDraft,
     getDraft: mocks.getDraft,
@@ -203,6 +206,7 @@ function createApp(authContext: AuthenticationContext = session) {
   app.onError(errorHandler);
   mountReplyTarget(app);
   mountReply(app);
+  mountForward(app);
   mountNewEmail(app);
   return app;
 }
@@ -284,6 +288,7 @@ beforeEach(() => {
   mocks.takeSlot.mockReset().mockResolvedValue(true);
   mocks.findSession.mockReset().mockResolvedValue({ user: { banned: false } });
   mocks.replyFromMailbox.mockReset().mockResolvedValue({ id: "sent-1" });
+  mocks.forward.mockReset().mockResolvedValue({ id: "sent-1" });
   mocks.resolveMx
     .mockReset()
     .mockResolvedValue([{ exchange: "mx.test", priority: 1 }]);
@@ -346,7 +351,7 @@ describe("reply from a Mailbox", () => {
 
   it("drops the thread's cached copies once the reply is out", async () => {
     mocks.redis.set(`mailbox-threads:${MAILBOX_ID}`, "{}");
-    mocks.redis.set(`mailbox-thread:v4:${MAILBOX_ID}:thread-1`, "{}");
+    mocks.redis.set(`mailbox-thread:v5:${MAILBOX_ID}:thread-1`, "{}");
     await reply();
     expect([...mocks.redis.keys()].join()).not.toMatch(/mailbox-threads?:/);
   });
@@ -1235,5 +1240,168 @@ describe("a new email from a Mailbox", () => {
     expectCoreLog("warn", "A Mailbox email was not confirmed");
     expect((await compose()).status).toBe(503);
     expect(mocks.createDraft).not.toHaveBeenCalled();
+  });
+});
+
+describe("a forward from a Mailbox", () => {
+  function forward(
+    body: Record<string, unknown> = {},
+    { app = createApp(), path = `${THREAD}/emails/email-1/forward` } = {},
+  ) {
+    return app.request(path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ to: ["bob@x.test"], draftId: DRAFT_ID, ...body }),
+    });
+  }
+  const original = (email: Record<string, unknown>) =>
+    mocks.getInboxThreadMessage.mockResolvedValue({
+      id: "email-1",
+      direction: "inbound",
+      ...email,
+    });
+
+  it("sends the original once to everyone named, and records it as no answer", async () => {
+    // Over the page's five files, and one over its 10 MB: Resend sends them all.
+    original({
+      attachments: Array.from({ length: 6 }, (_, index) => ({
+        id: `a${index}`,
+        filename: `invoice-${index}.pdf`,
+        size: 11 * 1024 * 1024,
+      })),
+    });
+    // No person wrote it: it takes no reply, but can be forwarded.
+    mocks.emails.set("email-1", {
+      id: "email-1",
+      mailboxId: MAILBOX_ID,
+      resendEmailId: "email-1",
+      guard: "auto-submitted",
+    });
+    const body = { cc: ["cara@x.test"], bcc: ["dan@x.test"], text: TEXT };
+    const first = await forward(body);
+    expect(first.status).toBe(201);
+    expect(await first.json()).toMatchObject({ data: { emailId: "sent-1" } });
+    expect((await forward(body)).status).toBe(201);
+    expect(mocks.forward.mock.calls).toEqual([
+      [
+        {
+          inboxId: "inbox-a",
+          threadId: "thread-1",
+          emailId: "email-1",
+          to: ["bob@x.test"],
+          ...body,
+          idempotencyKey: expect.stringContaining(DRAFT_ID),
+          signal: expect.any(AbortSignal),
+        },
+      ],
+    ]);
+    expect(mocks.emails.get("sent-1")).toMatchObject({
+      resendThreadId: "thread-1",
+      sentByUserId: USER_ID,
+      kind: "forward",
+    });
+    const kept = JSON.stringify([...mocks.emails.values()]);
+    expect(kept + JSON.stringify(coreLogEvents())).not.toContain("canary");
+  });
+
+  it("needs no note, and refuses the draft with other recipients", async () => {
+    expect((await forward({ text: " " })).status).toBe(201);
+    expect(mocks.forward.mock.lastCall?.[0]).not.toHaveProperty("text");
+    const changed = await forward({ to: ["eve@x.test"] });
+    expect(changed.status).toBe(409);
+    expect((await changed.json()).kind).toBe("mailbox_draft_changed");
+    expect(mocks.forward).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["a type the page does not offer", [{ id: "a", filename: "setup.exe" }]],
+    ["a file without a name", [{ id: "a", filename: null }]],
+    [
+      "more files than the page names",
+      Array.from({ length: 51 }, (_, i) => ({ id: `${i}`, filename: "a.pdf" })),
+    ],
+  ])("refuses an email with %s", async (_case, attachments) => {
+    original({ attachments });
+    const refused = await forward();
+    expect(refused.status).toBe(422);
+    expect((await refused.json()).kind).toBe("mailbox_forward_refused");
+    expect(mocks.forward).not.toHaveBeenCalled();
+    expect(mocks.emails.size).toBe(0);
+  });
+
+  it("says so when Resend refuses it, and frees the draft", async () => {
+    mocks.forward.mockRejectedValueOnce(resendError(422));
+    const refused = await forward();
+    expect(refused.status).toBe(422);
+    expect((await refused.json()).kind).toBe("mailbox_forward_refused");
+    expect(mocks.emails.size).toBe(0);
+    expect((await forward()).status).toBe(201);
+  });
+
+  it("forwards only a received email of this thread", async () => {
+    original({ direction: "outbound" });
+    expect((await forward()).status).toBe(404);
+    mocks.getInboxThreadMessage.mockRejectedValue(resendError(404));
+    expect((await forward()).status).toBe(404);
+    expect(mocks.forward).not.toHaveBeenCalled();
+  });
+
+  it("tells nothing about the email once access ended during the read", async () => {
+    mocks.getInboxThreadMessage.mockImplementation(async () => {
+      mocks.findSession.mockResolvedValue(null);
+      return {
+        id: "email-1",
+        direction: "inbound",
+        attachments: [{ id: "a", filename: "setup.exe" }],
+      };
+    });
+    expect((await forward()).status).toBe(404);
+    expect(mocks.forward).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { bcc: ["cuso+x@cmo.test"] },
+    { to: ["Sales@cmo.test"] },
+    { cc: ["sales+x@cmo.test"] },
+    { bcc: ["sales@cmo.test"] },
+  ])("refuses Cuso and the Mailbox itself: %j", async (lists) => {
+    const refused = await forward(lists);
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toMatchObject({
+      kind: "mailbox_recipient_invalid",
+      recipients: Object.values(lists)[0],
+    });
+    expect(mocks.forward).not.toHaveBeenCalled();
+  });
+
+  it("refuses an eleventh recipient", async () => {
+    const many = Array.from({ length: 10 }, (_, i) => `p${i}@x.test`);
+    expect((await forward({ cc: many })).status).toBe(422);
+    expect(mocks.forward).not.toHaveBeenCalled();
+  });
+
+  it("does not exist while compose is off, nor for someone who only reads", async () => {
+    mocks.composeEnabled = false;
+    expect((await forward()).status).toBe(404);
+    mocks.composeEnabled = true;
+    mocks.queryRaw.mockResolvedValue([callerRow({ rosterAccess: "read" })]);
+    expect((await forward()).status).toBe(403);
+    expect(mocks.forward).not.toHaveBeenCalled();
+  });
+
+  it("says a forward may be out before the next reply in the thread", async () => {
+    expectCoreLog("warn", "A Mailbox forward was not confirmed");
+    mocks.takeSlot
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(false);
+    mocks.forward.mockRejectedValueOnce(resendError(null));
+    expect((await forward()).status).toBe(503);
+    const next = await reply({ draftId: crypto.randomUUID() });
+    expect(next.status).toBe(409);
+    expect(await next.json()).toMatchObject({
+      kind: "mailbox_reply_unresolved",
+      unresolvedKind: "forward",
+    });
   });
 });

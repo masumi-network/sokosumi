@@ -12,6 +12,7 @@ const service = vi.hoisted(() => ({
   markThreadRead: vi.fn(),
   reply: vi.fn(),
   sendNew: vi.fn(),
+  forward: vi.fn(),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/services/mailbox.service", () => ({ mailboxService: service }));
@@ -29,6 +30,7 @@ import {
   markMailboxThreadReadAction,
   removeMailboxMemberAction,
   sendMailboxEmailAction,
+  sendMailboxForwardAction,
   sendMailboxReplyAction,
   setMailboxMembersAction,
   setMailboxSharedWithEveryoneAction,
@@ -329,5 +331,46 @@ describe("sendMailboxEmailAction", () => {
       ok: false,
       error: { status: 422, kind: "mailbox_recipient_invalid" },
     });
+  });
+});
+
+describe("sendMailboxForwardAction", () => {
+  const forward = {
+    mailboxId,
+    threadId: "th-1",
+    emailId: "e-1",
+    to: ["ann@example.com"],
+    draftId: "0193a5b0-0000-7000-8000-0000000000d1",
+  };
+
+  it("forwards the email without a note, and says what kind of email is unconfirmed", async () => {
+    await expect(sendMailboxForwardAction(forward)).resolves.toMatchObject({
+      ok: true,
+    });
+    expect(service.forward).toHaveBeenCalledExactlyOnceWith(
+      mailboxId,
+      "th-1",
+      "e-1",
+      { to: ["ann@example.com"], draftId: forward.draftId },
+    );
+    service.forward.mockRejectedValueOnce(
+      new CoreApiRequestError("unresolved", {
+        status: 409,
+        kind: "mailbox_reply_unresolved",
+        details: { unresolvedReplyId: "x", unresolvedKind: "forward" },
+      }),
+    );
+    await expect(sendMailboxForwardAction(forward)).resolves.toMatchObject({
+      ok: false,
+      error: { unresolvedReplyId: "x", unresolvedKind: "forward" },
+    });
+  });
+
+  it("refuses an id that is not one path segment before calling Core", async () => {
+    service.forward.mockClear();
+    await expect(
+      sendMailboxForwardAction({ ...forward, emailId: "../x" }),
+    ).resolves.toMatchObject({ ok: false });
+    expect(service.forward).not.toHaveBeenCalled();
   });
 });

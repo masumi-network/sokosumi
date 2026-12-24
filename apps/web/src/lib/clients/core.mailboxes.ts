@@ -19,11 +19,13 @@ import {
   listAdminMailboxInboxes as coreListAdminMailboxInboxes,
   patchMailboxesById as corePatchMailboxesById,
   postMailboxesByIdEmails as corePostMailboxEmail,
+  postMailboxesByIdThreadsByThreadIdEmailsByEmailIdForward as corePostMailboxForward,
   postMailboxesByIdThreadsByThreadIdReply as corePostMailboxReply,
   postMailboxesByIdThreadsByThreadIdRead as corePostMailboxThreadRead,
   putMailboxesByIdMembersByUserId as corePutMailboxesByIdMembersByUserId,
   type MailboxMember,
   type PostMailboxEmail,
+  type PostMailboxForward,
   type PostMailboxReply,
 } from "@sokosumi/core-client";
 import { executeCoreOperation, type GetCoreClient } from "./core.request";
@@ -194,6 +196,24 @@ export function createMailboxesClient(getClient: GetCoreClient) {
             cache: "no-store",
           }),
         "Failed to send the email",
+      );
+    },
+    postMailboxForward(
+      id: string,
+      threadId: string,
+      emailId: string,
+      body: PostMailboxForward,
+    ) {
+      return executeCoreOperation(
+        getClient,
+        (client) =>
+          corePostMailboxForward({
+            client,
+            path: { id, threadId, emailId },
+            body,
+            cache: "no-store",
+          }),
+        "Failed to forward the email",
       );
     },
     patchMailbox(id: string, sharedWithEveryone: boolean) {

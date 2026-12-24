@@ -1,5 +1,8 @@
 import type { ResendInboxMessagePage } from "@/clients/mailbox-resend.client";
-import { pickEmailAttachments } from "@/lib/cuso-email/attachments";
+import {
+  emailAttachmentType,
+  pickEmailAttachments,
+} from "@/lib/cuso-email/attachments";
 
 export interface MailboxAttachment {
   id: string;
@@ -101,4 +104,32 @@ export function pickMailboxAttachments(
     })),
     leftOut,
   };
+}
+
+/**
+ * Every file a forward of this email sends: Resend sends all originals, also
+ * those too big or too many to download here. One of a type the page does not
+ * offer is not `allowed` and stops the forward (owner decision).
+ */
+export function mailboxForwardFiles(
+  email: Pick<
+    ResendInboxMessagePage["data"][number],
+    "direction" | "attachments"
+  >,
+): { filename: string; allowed: boolean }[] {
+  if (email.direction !== "inbound") return [];
+  return (
+    (email.attachments ?? [])
+      // One past the longest list: it stops a forward that cannot name each file.
+      .slice(0, MAILBOX_ATTACHMENTS_READ + 1)
+      .map(({ filename }, index) => {
+        const name = safeFilename(filename);
+        return {
+          filename: name || "attachment",
+          allowed:
+            index < MAILBOX_ATTACHMENTS_READ &&
+            emailAttachmentType(name) !== null,
+        };
+      })
+  );
 }

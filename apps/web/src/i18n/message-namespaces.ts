@@ -237,6 +237,7 @@ export const ROUTE_MESSAGE_PATHS = {
   mailboxes: [
     "App.Mailboxes.Addresses",
     "App.Mailboxes.Compose",
+    "App.Mailboxes.Forward",
     "App.Mailboxes.Reply",
     "App.Mailboxes.Teammate",
     "App.Mailboxes.sentByUs",

@@ -67,11 +67,13 @@ export const CORE_API_ERROR_KINDS = {
   MAINNET_ONLY_FEATURE: "mainnet_only_feature",
   /** New emails from the Mailbox are paused after a spam report or failed addresses; replies go on, except to people added to them, whom `recipients` lists. */
   MAILBOX_COMPOSE_PAUSED: "mailbox_compose_paused",
+  /** Core or Resend refuses to forward the email: a file's type, its size, the number of files, or an address. Nothing was sent. */
+  MAILBOX_FORWARD_REFUSED: "mailbox_forward_refused",
   /** The draft was sent, or may have been, with another text or other recipients. */
   MAILBOX_DRAFT_CHANGED: "mailbox_draft_changed",
   /** Not a plain email address, or it takes no mail, is Cuso's, or Resend refuses to send to it; `recipients` lists which, when known. */
   MAILBOX_RECIPIENT_INVALID: "mailbox_recipient_invalid",
-  /** An earlier reply of the person in the thread, or new email, may be out; `unresolvedReplyId` names it. */
+  /** An earlier reply of the person in the thread, or new email, may be out; `unresolvedReplyId` names it, and `unresolvedKind` says when it is a forward. */
   MAILBOX_REPLY_UNRESOLVED: "mailbox_reply_unresolved",
   /** A reply would reach others than the sender saw; `recipients` lists them. */
   MAILBOX_RECIPIENTS_CHANGED: "mailbox_recipients_changed",
