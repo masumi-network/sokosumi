@@ -12,7 +12,7 @@ Required when the matching trigger in [AGENTS.md](../../AGENTS.md) applies. Core
 
 Better Auth uses Redis for per-IP, per-endpoint counters. An atomic increment starts the endpoint's fixed window on the first request. A denied request reports the full window in `X-Retry-After`. Sessions and verification values use PostgreSQL.
 
-`GET /session` is the session read for Web's server, which reads sessions for many visitors from one address. It calls `auth.api.getSession` with the request headers and keeps the contract of `GET /auth/get-session`: body, `disableCookieCache` and `disableRefresh` queries, refresh, `Set-Cookie` and `no-store`. Better Auth's HTTP counters do not apply to direct API calls. A missing or badly signed cookie answers `null` without a database read or a count. The route has its own limit of 1,200 reads a minute per session (`SESSION_READS_PER_MINUTE`), keyed by a hash of the verified session token, never by address; it answers 429 with `Retry-After` and fails open without Redis. The route has no CORS, so browsers on other origins keep using `/auth/get-session`.
+`/auth/get-session` is not counted (`rateLimit.customRules` in `auth.ts`), because Web's server reads sessions for many visitors from one address.
 
 After Better Auth verifies a User API key, Core enforces its stored maximum over the last 60 seconds. Redis keeps the accepted request timestamps per key and supplies the clock. A denial returns HTTP 429 with `Retry-After` set to the number of seconds until a slot opens. A key with rate limiting disabled or a missing limit remains exempt.
 

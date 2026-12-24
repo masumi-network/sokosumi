@@ -425,6 +425,8 @@ export const auth = betterAuth({
   ],
   rateLimit: {
     storage: "secondary-storage",
+    // Web's server reads sessions for many visitors from one address.
+    customRules: { "/get-session": false },
   },
   // Sessions already use storeSessionInDatabase. Keep verification values
   // there too and use secondary storage only for rate-limit counters.
