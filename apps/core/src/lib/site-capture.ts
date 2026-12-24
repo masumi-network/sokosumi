@@ -1094,15 +1094,25 @@ export function pinHeaders(): number {
       continue;
     const sticky = position === "sticky";
     if (sticky) {
-      // Not static: children positioned against the element would move.
+      // Not static: children positioned against the element would move. A
+      // sticky element always isolates its children's z-index; relative must
+      // be told to.
       element.style.setProperty("position", "relative", "important");
       element.style.setProperty("inset", "auto", "important");
+      element.style.setProperty("isolation", "isolate", "important");
       if (!header) continue;
     }
     if (header) {
       if (!sticky)
         element.style.setProperty("position", "absolute", "important");
-      element.setAttribute("data-capture-pinned", "");
+      // A sticky picture near the top is part of its section, not a header.
+      const navigation = "header, nav, [role=banner], [role=navigation]";
+      if (
+        !sticky ||
+        element.matches(navigation) ||
+        element.querySelector(navigation)
+      )
+        element.setAttribute("data-capture-pinned", "");
       const after = element.getBoundingClientRect();
       // A fixed header placed against an ancestor other than the page moves
       // or changes size.
@@ -1243,18 +1253,23 @@ async function pageSections(page: Page, limit: number): Promise<SiteSection[]> {
     .evaluate(findSections, MIN_SECTION_HEIGHT, limit)
     .catch(() => [] as SectionBox[]);
   // A header that follows the scroll would sit on top of every section, and
-  // one `pinHeaders` pinned to the page's top would sit on the first.
+  // one `pinHeaders` pinned to the page's top would sit on the first. Sticky
+  // content belongs to its section and goes back to its place in it.
+  await page.evaluate(pinHeaders).catch(() => undefined);
   await page
     .evaluate(() => {
       for (const element of document.querySelectorAll<HTMLElement>("body *")) {
-        const position = getComputedStyle(element).position;
+        const { position } = getComputedStyle(element);
         if (
           position === "fixed" ||
-          position === "sticky" ||
           element.hasAttribute("data-capture-pinned")
         ) {
           element.style.setProperty("visibility", "hidden", "important");
           element.style.setProperty("opacity", "0", "important");
+        } else if (position === "sticky") {
+          element.style.setProperty("position", "relative", "important");
+          element.style.setProperty("inset", "auto", "important");
+          element.style.setProperty("isolation", "isolate", "important");
         }
       }
     })

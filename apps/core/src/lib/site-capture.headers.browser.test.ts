@@ -1,7 +1,33 @@
 import { existsSync } from "node:fs";
 import { type Browser, launch } from "puppeteer-core";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { pinHeaders } from "./site-capture";
+import sharp from "sharp";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { capturePage, pinHeaders } from "./site-capture";
+
+/** A header, a small sticky picture in the first section, a tall one in the second. */
+const SECTIONS_PAGE = `<!DOCTYPE html><style>body{margin:0;font:16px sans-serif}section{display:flex;align-items:flex-start;height:700px;overflow:clip}</style>
+<header style="position:sticky;top:0;height:56px;background:#f00"><nav>Menu</nav></header>
+<section><div style="position:sticky;top:80px;flex:none;width:300px;height:200px;background:#00f"></div><div><h1>Stay sharp</h1><p>${"Real words about the product. ".repeat(80)}</p></div></section>
+<section><div style="position:sticky;top:80px;flex:none;width:300px;height:500px;background:#0f0"></div><div><h2>See it work</h2><p>${"More words about the product. ".repeat(80)}</p></div></section>
+<div style="position:fixed;bottom:0;left:0;right:0;height:80px;background:#f0f">Chat</div>`;
+
+vi.mock("@sokosumi/net", () => {
+  const answer = async () =>
+    new Response(SECTIONS_PAGE, { headers: { "content-type": "text/html" } });
+  return { ssrfSafeFetch: answer, ssrfSafeStreamFetch: answer };
+});
+
+/** How many of a picture's pixels are close to a colour. */
+async function pixels(image: Buffer, colour: number[]): Promise<number> {
+  const { data, info } = await sharp(image)
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  let count = 0;
+  for (let at = 0; at < data.length; at += info.channels)
+    if (colour.every((value, i) => Math.abs(data[at + i]! - value) < 40))
+      count++;
+  return count;
+}
 
 /** A Chrome on this machine: GitHub's Ubuntu runners have one. */
 const CHROME = [
@@ -26,6 +52,8 @@ interface Pinned {
   other: (Box & { visibility: string }) | null;
   /** Whether a visitor sees `#other`: no ancestor hides it. */
   otherSeen: boolean | null;
+  /** Whether `#front` is what a visitor sees at its middle. */
+  front: boolean | null;
 }
 
 /** Scrolls a phone page down, then pins its headers as a tall capture does. */
@@ -53,8 +81,11 @@ async function pin(body: string): Promise<Pinned> {
         const header = document.querySelector("header");
         const style = getComputedStyle(header);
         const other = document.querySelector("#other");
+        const front = document.querySelector("#front");
+        const middle = front && front.getBoundingClientRect();
         return {
           scrollY: window.scrollY,
+          front: front && front === document.elementFromPoint(middle.left + middle.width / 2, middle.top + middle.height / 2),
           header: { position: style.position, visibility: style.visibility, ...box(header) },
           other: other && { visibility: getComputedStyle(other).visibility, ...box(other) },
           otherSeen: other && other.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
@@ -175,4 +206,41 @@ describe.runIf(Boolean(CHROME))("headers on a tall capture", () => {
     expect(pinned.header).toMatchObject({ top: 0, left: 0, width: 200 });
     expect(pinned.header.visibility).toBe("hidden");
   });
+
+  it("keeps a sticky header's children behind text that was in front of them", async () => {
+    const pinned = await pin(
+      `<header style="position:sticky;top:0;height:56px;background:#fff"><div style="position:absolute;z-index:5;top:0;left:0;width:100%;height:120px;background:#06f"></div></header><p id="front" style="position:relative;z-index:1;margin:0;height:40px">Words</p><section></section>`,
+    );
+    expect(pinned.header.visibility).toBe("visible");
+    expect(pinned.front).toBe(true);
+  });
+
+  it.each([
+    ["alone", {}],
+    ["after the full page", { fullScreens: 2 }],
+  ])(
+    "shoots sections %s with their sticky pictures and without overlays",
+    async (_name, extra) => {
+      const capture = await capturePage(browser!, "https://site.test/", {
+        width: 1000,
+        height: 900,
+        sections: 4,
+        ...extra,
+      });
+      const [first, second] = capture!.sections.map((shot) => shot.screenshot);
+      expect(capture!.sections).toHaveLength(2);
+      // The whole pictures, less the edges JPEG blurs.
+      expect(await pixels(first!, [0, 0, 255])).toBeGreaterThan(
+        300 * 200 * 0.95,
+      );
+      expect(await pixels(second!, [0, 255, 0])).toBeGreaterThan(
+        300 * 500 * 0.95,
+      );
+      for (const shot of [first!, second!]) {
+        expect(await pixels(shot, [255, 0, 0])).toBe(0);
+        expect(await pixels(shot, [255, 0, 255])).toBe(0);
+      }
+    },
+    60_000,
+  );
 });
