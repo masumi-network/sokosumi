@@ -61,7 +61,7 @@ interface AuthFlowProps {
   /** The optional social buttons, resolved by `SocialButtons` in Suspense. */
   socialProviders?: Promise<CoreSocialProviders> | undefined;
   /** Continue with Claude, on CMO.xyz's MCP Log in only (ADR 0097). */
-  claudeSignInEnabled?: boolean | undefined;
+  offerClaudeSignIn?: boolean | undefined;
   /** Shown above the email step, e.g. why a sign-in brought the person back. */
   notice?: ReactNode;
   /** Shown under the methods of both steps, e.g. the terms notice. */
@@ -84,7 +84,7 @@ export default function AuthFlow({
   invitationId,
   lastUsedMethod,
   socialProviders,
-  claudeSignInEnabled,
+  offerClaudeSignIn,
   notice,
   children,
 }: AuthFlowProps) {
@@ -320,7 +320,7 @@ export default function AuthFlow({
         lastUsedMethod={lastUsedMethod}
         showPasskey={isSignIn}
         socialProviders={socialProviders}
-        claudeSignInEnabled={claudeSignInEnabled}
+        offerClaudeSignIn={offerClaudeSignIn}
         eventType={mode}
         disabled={isEmailPending}
         onPendingChange={setIsProviderPending}

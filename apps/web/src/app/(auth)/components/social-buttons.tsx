@@ -46,15 +46,16 @@ interface SocialButtonsProps {
   lastUsedMethod?: LastUsedAuthMethod | null;
   showPasskey?: boolean;
   /**
-   * The optional providers, resolved in a Suspense boundary so the rest of the
-   * buttons never wait on Core. The X button appears once it resolves enabled.
+   * Which optional providers Core has, resolved in Suspense boundaries so the
+   * rest of the buttons never wait on Core. Without it, X and Claude are off.
    */
   socialProviders?: Promise<CoreSocialProviders> | undefined;
   /**
-   * Sign in with Claude, offered only on CMO.xyz's MCP sign-in (ADR 0097).
+   * Sign in with Claude if `socialProviders` has it: offered only on CMO.xyz's
+   * MCP sign-in (ADR 0097).
    * Core starts it by itself for Claude's `idp_hint`, so the page never does.
    */
-  claudeSignInEnabled?: boolean | undefined;
+  offerClaudeSignIn?: boolean | undefined;
   /** Which intent the provider buttons report to Vercel Analytics. */
   eventType?: "signIn" | "signUp";
   /** Another sign-in is starting, e.g. with the email; every button waits. */
@@ -109,7 +110,7 @@ export default function SocialButtons({
   lastUsedMethod,
   showPasskey,
   socialProviders,
-  claudeSignInEnabled,
+  offerClaudeSignIn,
   eventType,
   disabled,
   onPendingChange,
@@ -246,20 +247,26 @@ export default function SocialButtons({
 
   return (
     <div className="flex flex-col gap-3">
-      {socialButtons
-        .filter(
-          ({ key }) =>
-            key !== "twitter" && (key !== "claude" || claudeSignInEnabled),
-        )
-        .map(renderSocialButton)}
-      {socialProviders && (
-        <Suspense fallback={null}>
-          <DeferredXButton
-            socialProviders={socialProviders}
-            renderSocialButton={renderSocialButton}
-          />
-        </Suspense>
-      )}
+      {socialButtons.map((socialButton) => {
+        const { key } = socialButton;
+        if (key !== "twitter" && key !== "claude") {
+          return renderSocialButton(socialButton);
+        }
+        if (!socialProviders || (key === "claude" && !offerClaudeSignIn)) {
+          return null;
+        }
+        // The row keeps a button's height whatever Core answers, so the form
+        // below never shifts.
+        return (
+          <div key={key} className="min-h-10">
+            <Suspense fallback={null}>
+              <OptionalProvider provider={key} providers={socialProviders}>
+                {renderSocialButton(socialButton)}
+              </OptionalProvider>
+            </Suspense>
+          </div>
+        );
+      })}
       {showPasskey && (
         <div className="group/provider relative flex flex-col">
           <Button
@@ -295,22 +302,15 @@ export default function SocialButtons({
   );
 }
 
-/**
- * Resolves the optional providers off the page's critical path: the rest of
- * the buttons render at once while this streams in the X button if Core
- * enables it. Suspense shows nothing until then and a disabled X never shows.
- */
-function DeferredXButton({
-  socialProviders,
-  renderSocialButton,
+/** Shows its button once Core reports the provider as enabled. */
+function OptionalProvider({
+  provider,
+  providers,
+  children,
 }: {
-  socialProviders: Promise<CoreSocialProviders>;
-  renderSocialButton: (
-    socialButton: (typeof socialButtons)[number],
-  ) => ReactNode;
+  provider: keyof CoreSocialProviders;
+  providers: Promise<CoreSocialProviders>;
+  children: ReactNode;
 }) {
-  const providers = use(socialProviders);
-  if (!providers.twitter) return null;
-  const xButton = socialButtons.find(({ key }) => key === "twitter");
-  return xButton ? renderSocialButton(xButton) : null;
+  return use(providers)[provider] ? children : null;
 }

@@ -78,8 +78,7 @@ export async function renderAuthEntry(
   }
   // The optional social buttons must not hold up the page: the lookup is
   // passed down as a promise the buttons resolve inside a Suspense boundary.
-  // Only the two rare post-OAuth branches read it here, on requests that are
-  // dynamic anyway.
+  // Only the rare return from a provider without an email reads it here.
   const socialProviders = getSignInProviders();
   const [cookieStore, prefilledEmail] = await Promise.all([
     cookies(),
@@ -102,11 +101,6 @@ export async function renderAuthEntry(
   const lastUsedMethod = parseLastUsedAuthMethod(
     cookieStore.get(getLastUsedLoginMethodCookieName())?.value,
   );
-  const claudeSignInEnabled =
-    mode === "signIn" && isClaudeConnector
-      ? (await socialProviders).claude
-      : false;
-
   return (
     <AuthFlow
       mode={mode}
@@ -115,7 +109,7 @@ export async function renderAuthEntry(
       invitationId={invitationId}
       lastUsedMethod={lastUsedMethod}
       socialProviders={socialProviders}
-      claudeSignInEnabled={claudeSignInEnabled}
+      offerClaudeSignIn={mode === "signIn" && isClaudeConnector}
       notice={
         <>
           <ChatInviteNotice returnUrl={returnUrl} />

@@ -428,28 +428,20 @@ const NO_OPTIONAL_PROVIDERS: CoreSocialProviders = {
   claude: false,
 };
 
-// A short in-process cache in front of the shared read: concurrent misses
-// share one Core request (single-flight), a failure is remembered briefly
-// rather than retried on every request, and the last good answer is served
-// meanwhile. This keeps a slow or unavailable Core from being asked once per
-// page view.
-const PROVIDERS_SUCCESS_TTL_MS = 60_000;
+// Concurrent misses share one Core request, and a failure is remembered briefly
+// rather than retried on every page view. Successes are not kept here: the
+// shared remote cache already holds them.
 const PROVIDERS_FAILURE_TTL_MS = 5_000;
-let providersCache:
-  | { flags: CoreSocialProviders; expiresAt: number }
-  | undefined;
-let providersInFlight: Promise<CoreSocialProviders> | undefined;
+let providersLookup: Promise<CoreSocialProviders> | undefined;
 
 async function loadSignInProviders(): Promise<CoreSocialProviders> {
   try {
     const flags = await getCachedCoreSocialProviders(getServerCoreAppBaseUrl());
-    providersCache = {
-      flags,
-      expiresAt: Date.now() + PROVIDERS_SUCCESS_TTL_MS,
-    };
+    providersLookup = undefined;
     return flags;
   } catch (error) {
     if (isHangingPromiseRejection(error)) {
+      providersLookup = undefined;
       throw error;
     }
 
@@ -468,28 +460,30 @@ async function loadSignInProviders(): Promise<CoreSocialProviders> {
       recordCoreAuthThrownFailure(CORE_SOCIAL_PROVIDERS_PATH, causeError);
     }
 
-    const flags = providersCache?.flags ?? NO_OPTIONAL_PROVIDERS;
-    providersCache = {
-      flags,
-      expiresAt: Date.now() + PROVIDERS_FAILURE_TTL_MS,
-    };
-    return flags;
+    setTimeout(() => {
+      providersLookup = undefined;
+    }, PROVIDERS_FAILURE_TTL_MS).unref();
+    return NO_OPTIONAL_PROVIDERS;
+  }
+}
+
+async function shareSignInProviders(): Promise<CoreSocialProviders> {
+  const shared = providersLookup;
+  if (!shared) {
+    providersLookup = loadSignInProviders();
+    return providersLookup;
+  }
+  try {
+    return await shared;
+  } catch {
+    // Only Next's signal that another render's prerender ended rejects. It is
+    // not this render's, and the lookup is cleared by now, so ask again.
+    return shareSignInProviders();
   }
 }
 
 /** The optional sign-in buttons to show; none when Core cannot say. */
-export const getSignInProviders = cache(
-  async (): Promise<CoreSocialProviders> => {
-    const cached = providersCache;
-    if (cached && Date.now() < cached.expiresAt) {
-      return cached.flags;
-    }
-    providersInFlight ??= loadSignInProviders().finally(() => {
-      providersInFlight = undefined;
-    });
-    return providersInFlight;
-  },
-);
+export const getSignInProviders = cache(shareSignInProviders);
 
 const getCachedOAuthClientPublic = cache(
   async (
