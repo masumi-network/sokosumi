@@ -32143,7 +32143,7 @@ export const PostMailboxThreadNoteSchema = {
         text: {
             type: 'string',
             minLength: 1,
-            maxLength: 10000
+            maxLength: 2000
         }
     },
     required: [

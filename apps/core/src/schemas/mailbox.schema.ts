@@ -343,7 +343,7 @@ export const postMailboxThreadNoteSchema = z
       .string()
       .trim()
       .min(1)
-      .max(10_000)
+      .max(2_000)
       // PostgreSQL cannot store it.
       .refine((text) => !text.includes("\0"), "No null characters"),
   })

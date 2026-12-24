@@ -98,7 +98,6 @@ vi.mock("resend", async () =>
       return {
         has_more: rows.length > from + limit,
         data: rows.slice(from, from + limit).map((row) => ({
-          ...row,
           from: "ann@customer.test",
           to: [],
           cc: [],
@@ -106,6 +105,7 @@ vi.mock("resend", async () =>
           subject: "Hi",
           text: "Hi",
           html: null,
+          ...row,
         })),
       };
     },
@@ -1041,13 +1041,13 @@ describe.skipIf(!enabled)("Mailbox internal notes", () => {
     ]);
   });
 
-  it("holds 200 notes, also when someone else is saving the last, and still repeats a saved one", async () => {
+  it("holds 100 notes, also when someone else is saving the last, and still repeats a saved one", async () => {
     const { sales, person, mail, as } = await fixture();
     const ann = await person("Ann");
     await mail(1);
     await store(
       sales,
-      Array.from({ length: 198 }, () => ({ text: "a".repeat(10_000) })),
+      Array.from({ length: 98 }, () => ({ text: "Hi" })),
     );
     const id = randomUUID();
     expect(await status(as(ann).note("Mine", id))).toBe(201);
@@ -1068,48 +1068,44 @@ describe.skipIf(!enabled)("Mailbox internal notes", () => {
       ),
     ).toBe(422);
     expect(await status(as(ann).note("Mine", id))).toBe(201);
-    expect(await as(ann).notes()).toHaveLength(200);
+    expect(await as(ann).notes()).toHaveLength(100);
   });
 
-  it("holds fewer notes when their text is larger, so the answer stays small enough", async () => {
+  it("stays under Vercel's response limit with 100 full notes, long names and the largest email", async () => {
     const { sales, person, mail, as } = await fixture();
     const ann = await person("Ann");
-    await mail(1);
-    await store(
-      sales,
-      Array.from({ length: 73 }, () => ({ text: "字".repeat(10_000) })),
-    );
-    expect(await status(as(ann).note("字".repeat(10_000)))).toBe(422);
-    expect(await status(as(ann).note("Short"))).toBe(201);
-  });
-
-  it("leaves an inline image out and cuts a long name, so 200 short notes stay small", async () => {
-    const { sales, person, mail, as } = await fixture();
-    const ann = await person("Ann");
-    await mail(1);
-    const image = "https://images.test/ann.png";
-    await prisma.user.update({ where: { id: ann }, data: { image } });
-    expect((await (await as(ann).note("Hi")).json()).data.author.image).toBe(
-      image,
-    );
+    // The worst case for JSON: each control character takes six bytes.
+    const huge = "\u0001".repeat(110_000);
     await prisma.user.update({
       where: { id: ann },
-      data: {
-        name: "a".repeat(25_000),
-        image: `data:image/png;base64,${"A".repeat(25_000)}`,
-      },
+      data: { name: huge, image: `data:image/png;base64,${huge}` },
+    });
+    const id = await mail(1, { direction: "outbound" });
+    await prisma.mailboxEmail.updateMany({
+      where: { mailboxId: sales, resendEmailId: id },
+      data: { sentByUserId: ann },
+    });
+    const many = Array.from({ length: 60 }, () => huge);
+    Object.assign(resend.emails.at(-1) ?? {}, {
+      from: huge,
+      subject: huge,
+      text: huge,
+      to: many,
+      cc: many,
+      reply_to: many,
     });
     await store(
       sales,
-      Array.from({ length: 199 }, () => ({ text: "Hi", authorUserId: ann })),
+      Array.from({ length: 100 }, () => ({
+        text: huge.slice(0, 2_000),
+        authorUserId: ann,
+      })),
     );
-    const { notes } = await as(ann).thread();
-    expect(notes).toHaveLength(200);
-    expect(notes[0].author).toEqual({
-      id: ann,
-      name: "a".repeat(128),
-      image: null,
-    });
-    expect(Buffer.byteLength(JSON.stringify(notes))).toBeLessThan(100_000);
+    const thread = await as(ann).thread();
+    const name = huge.slice(0, 128);
+    expect(thread.emails).toMatchObject([{ id, sentByName: name }]);
+    expect(thread.notes).toHaveLength(100);
+    expect(thread.notes[0].author).toEqual({ id: ann, name, image: null });
+    expect(Buffer.byteLength(JSON.stringify(thread))).toBeLessThan(4_500_000);
   });
 });

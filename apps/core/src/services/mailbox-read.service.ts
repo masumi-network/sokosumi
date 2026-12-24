@@ -40,6 +40,7 @@ import {
   type MailboxDeliveryProblem,
 } from "@/lib/mailbox/config";
 import { threadReplies } from "@/lib/mailbox/reply-draft";
+import { shownName } from "@/lib/mailbox/shown-name";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { htmlToText } from "@/soko-bot-runner/local-tools";
 import {
@@ -785,6 +786,10 @@ export async function readMailboxThread(
       row.receivedAt > readUntil
     );
   };
+  const senderName = (emailId: string) => {
+    const sender = recorded.get(emailId)?.sentBy;
+    return sender ? shownName(sender.name) : null;
+  };
   const messageable = (emailId: string) => {
     const sender = recorded.get(emailId)?.sentBy;
     return sender && sender.id !== userId && sender.members.length > 0
@@ -824,7 +829,7 @@ export async function readMailboxThread(
       .map((email) => ({
         ...email,
         guard: recorded.get(email.id)?.guard ?? null,
-        sentByName: recorded.get(email.id)?.sentBy?.name ?? null,
+        sentByName: senderName(email.id),
         ...mailboxEmailDelivery(mailbox.id, email, recorded.get(email.id)),
         sentByUserId: messageable(email.id),
         unread: isUnread(email.id),
@@ -847,7 +852,7 @@ export async function readMailboxThread(
             return [
               {
                 id: reply.id,
-                sentByName: reply.sentByName,
+                sentByName: shownName(reply.sentByName),
                 sentAt: reply.sentAt.toISOString(),
                 confirmed,
                 forward: reply.forward,

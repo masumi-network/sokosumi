@@ -1,5 +1,3 @@
-import { sharedTable } from "@sokosumi/database/sql-tables";
-import { USER_NAME_MAX_LENGTH } from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
 
 import { notFound, unprocessableEntity } from "@/helpers/error";
@@ -7,6 +5,7 @@ import { isPoolCheckoutTimeout } from "@/helpers/error-handler";
 import prisma from "@/lib/db/prisma";
 import { shouldSuppressSentryForExternalError } from "@/lib/external-service-errors";
 import type { MailboxCaller } from "@/lib/mailbox/access";
+import { shownName } from "@/lib/mailbox/shown-name";
 import { safeErrorCode, safeErrorName } from "@/lib/safe-error-fields";
 import { asMailboxReplier } from "./mailbox-thread.service";
 
@@ -29,16 +28,9 @@ interface NoteThread {
   threadId: string;
 }
 
-const MAX_NOTES = 200;
-/**
- * JSON bytes of one thread's note texts. With 200 authors at their caps (0.4
- * MB) and the largest page of emails (1.6 MB) they stay under Vercel's 4.5 MB
- * response limit. 200 full notes of plain English fit; in a script of three
- * bytes a character it is reached earlier.
- */
-const MAX_NOTES_BYTES = 2_200_000;
+const MAX_NOTES = 100;
 /** Fits a picture's address; an inline image, repeated on each note, is left out. */
-const MAX_IMAGE_BYTES = 1_000;
+const MAX_IMAGE_CHARS = 1_000;
 
 const NOTE_SELECT = {
   id: true,
@@ -47,16 +39,14 @@ const NOTE_SELECT = {
   author: { select: { id: true, name: true, image: true } },
 } as const;
 
-const jsonBytes = (value: string) => Buffer.byteLength(JSON.stringify(value));
-
 const boundedAuthor = ({
   id,
   name,
   image,
 }: NonNullable<MailboxThreadNote["author"]>) => ({
   id,
-  name: name.slice(0, USER_NAME_MAX_LENGTH).toWellFormed(),
-  image: image && jsonBytes(image) <= MAX_IMAGE_BYTES ? image : null,
+  name: shownName(name),
+  image: image && image.length <= MAX_IMAGE_CHARS ? image : null,
 });
 
 /**
@@ -125,17 +115,10 @@ export function saveMailboxThreadNote(
     const key = `mailbox-note:${mailboxId}:${threadId}`;
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}::TEXT, 0))`;
     if (!(await tx.mailboxThreadNote.count({ where: { id } }))) {
-      const [used] = await tx.$queryRaw<{ notes: number; bytes: number }[]>`
-        SELECT count(*)::int AS "notes",
-          coalesce(sum(octet_length(to_json("text")::text)), 0)::int AS "bytes"
-        FROM ${sharedTable("mailbox_thread_note")}
-        WHERE "mailboxId" = ${mailboxId}::uuid AND "resendThreadId" = ${threadId}
-      `;
-      if (
-        !used ||
-        used.notes >= MAX_NOTES ||
-        used.bytes + jsonBytes(text) > MAX_NOTES_BYTES
-      )
+      const held = await tx.mailboxThreadNote.count({
+        where: { mailboxId, resendThreadId: threadId },
+      });
+      if (held >= MAX_NOTES)
         throw unprocessableEntity("This thread cannot hold more notes");
       await tx.mailboxThreadNote.createMany({
         data: {

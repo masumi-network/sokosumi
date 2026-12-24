@@ -2036,7 +2036,7 @@ describe("Mailbox internal notes", () => {
   it("refuses an empty or too long text, a null character and an id that is no UUID", async () => {
     for (const body of [
       { id: NOTE_ID, text: " \n" },
-      { id: NOTE_ID, text: "a".repeat(10_001) },
+      { id: NOTE_ID, text: "a".repeat(2_001) },
       { id: NOTE_ID, text: "a\0b" },
       { id: "1", text: "Hi" },
     ])
