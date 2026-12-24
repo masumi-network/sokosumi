@@ -8432,7 +8432,7 @@ export type MailboxThreadSummary = {
 export type MailboxThread = {
     emails: Array<MailboxThreadEmail>;
     /**
-     * Replies sent from the app that the thread does not list yet; on the last page only.
+     * Replies and forwards sent from the app that the thread does not list yet; on the last page only.
      */
     unlisted: Array<{
         id: string;
@@ -8442,6 +8442,10 @@ export type MailboxThread = {
          * False: the reply may or may not be out.
          */
         confirmed: boolean;
+        /**
+         * It is a forward, which answers no one in the thread.
+         */
+        forward: boolean;
     }>;
     /**
      * Reads the newer emails after this page; null on the last.
@@ -8516,6 +8520,13 @@ export type MailboxThreadEmail = {
      */
     attachmentsLeftOut: Array<string>;
     /**
+     * Every file a forward of this email sends, the ones that cannot be downloaded included. One that is not allowed stops the forward. Empty on an email the Mailbox sent, which cannot be forwarded.
+     */
+    forwardFiles: Array<{
+        filename: string;
+        allowed: boolean;
+    }>;
+    /**
      * Some field of the email was too long and is cut.
      */
     truncated: boolean;
@@ -8569,6 +8580,10 @@ export type MailboxReplyConflict = {
      */
     unresolvedReplyId?: string;
     /**
+     * With kind mailbox_reply_unresolved: set when that earlier email is a forward.
+     */
+    unresolvedKind?: 'forward';
+    /**
      * With kind mailbox_thread_answered: stands for the answers of others that shownIds did not name.
      */
     answersKey?: string;
@@ -8611,6 +8626,33 @@ export type PostMailboxReply = {
      * From a mailbox_thread_answered conflict: the person checked the thread and sends past exactly those answers.
      */
     answersKey?: string;
+};
+
+export type PostMailboxForward = {
+    /**
+     * Plain addresses, without a name; at most 10 across to, cc and bcc.
+     */
+    to: Array<string>;
+    /**
+     * Plain addresses, without a name; at most 10 across to, cc and bcc.
+     */
+    cc?: Array<string>;
+    /**
+     * Plain addresses, without a name; at most 10 across to, cc and bcc.
+     */
+    bcc?: Array<string>;
+    /**
+     * A note above the quoted email.
+     */
+    text?: string;
+    /**
+     * One per forward: repeating the request sends it once.
+     */
+    draftId: string;
+    /**
+     * From a mailbox_reply_unresolved conflict: the person checked the thread and forwards the email anyway.
+     */
+    unresolvedReplyId?: string;
 };
 
 export type PostMailboxEmail = {
@@ -66969,6 +67011,132 @@ export type PostMailboxesByIdThreadsByThreadIdReplyResponses = {
 };
 
 export type PostMailboxesByIdThreadsByThreadIdReplyResponse = PostMailboxesByIdThreadsByThreadIdReplyResponses[keyof PostMailboxesByIdThreadsByThreadIdReplyResponses];
+
+export type PostMailboxesByIdThreadsByThreadIdEmailsByEmailIdForwardData = {
+    body: PostMailboxForward;
+    path: {
+        id: string;
+        threadId: string;
+        emailId: string;
+    };
+    query?: never;
+    url: '/mailboxes/{id}/threads/{threadId}/emails/{emailId}/forward';
+};
+
+export type PostMailboxesByIdThreadsByThreadIdEmailsByEmailIdForwardErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * The draft changed, an earlier email is unconfirmed, or new emails are paused
+     */
+    409: MailboxReplyConflict;
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Too Many Requests
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not confirmed; repeat the same request
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostMailboxesByIdThreadsByThreadIdEmailsByEmailIdForwardError = PostMailboxesByIdThreadsByThreadIdEmailsByEmailIdForwardErrors[keyof PostMailboxesByIdThreadsByThreadIdEmailsByEmailIdForwardErrors];
+
+export type PostMailboxesByIdThreadsByThreadIdEmailsByEmailIdForwardResponses = {
+    /**
+     * Email forwarded
+     */
+    201: {
+        data: MailboxReplySent;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostMailboxesByIdThreadsByThreadIdEmailsByEmailIdForwardResponse = PostMailboxesByIdThreadsByThreadIdEmailsByEmailIdForwardResponses[keyof PostMailboxesByIdThreadsByThreadIdEmailsByEmailIdForwardResponses];
 
 export type PostMailboxesByIdEmailsData = {
     body: PostMailboxEmail;

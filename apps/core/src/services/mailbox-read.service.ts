@@ -19,6 +19,7 @@ import type { MailboxCaller } from "@/lib/mailbox/access";
 import {
   MAILBOX_ATTACHMENTS_READ,
   type MailboxAttachment,
+  mailboxForwardFiles,
   pickMailboxAttachments,
 } from "@/lib/mailbox/attachments";
 import {
@@ -408,17 +409,20 @@ export interface MailboxThreadEmail {
   attachments: MailboxAttachment[];
   /** Names of the files that cannot be downloaded. */
   attachmentsLeftOut: string[];
+  /** Every file a forward sends; one that is not allowed stops it. */
+  forwardFiles: { filename: string; allowed: boolean }[];
   /** Some field was too long and is cut. */
   truncated: boolean;
 }
 
-/** A reply sent from the app that Resend does not list in the thread. */
+/** A reply or forward sent from the app that Resend does not list in the thread. */
 export interface UnlistedMailboxReply {
   id: string;
   sentByName: string;
   sentAt: string;
   /** False: whether it went out is not known. */
   confirmed: boolean;
+  forward: boolean;
 }
 
 export interface MailboxThreadEmailPage {
@@ -502,6 +506,7 @@ function boundedEmail(
     hasHtml: Boolean(email.html?.trim()),
     attachments,
     attachmentsLeftOut: leftOut,
+    forwardFiles: mailboxForwardFiles(email),
     truncated,
   };
 }
@@ -672,6 +677,7 @@ export async function readMailboxThread(
                 sentByName: reply.sentByName,
                 sentAt: reply.sentAt.toISOString(),
                 confirmed,
+                forward: reply.forward,
               },
             ];
           })
@@ -698,7 +704,7 @@ export async function coldReadOrNull<T>(
 }
 
 /** One email, asked for through the Mailbox's own inbox and thread, which proves it is there (spec T2). */
-function readInboxEmail(
+export function readInboxEmail(
   mailbox: { id: string; resendInboxId: string },
   threadId: string,
   emailId: string,

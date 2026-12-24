@@ -149,6 +149,8 @@ export function MailboxReply({
   const [notice, setNotice] = useState<Notice | null>(null);
   /** The addresses the notice is about, when Core named them. */
   const [refused, setRefused] = useState<string[]>([]);
+  /** What the unconfirmed earlier email was. */
+  const [unresolvedKind, setUnresolvedKind] = useState<"forward">();
   const [isOpening, startOpening] = useTransition();
   const [isSending, startSending] = useTransition();
   const [sent, setSent] = useState<{ emailId: string; text: string }[]>([]);
@@ -249,6 +251,7 @@ export function MailboxReply({
           answersKey: result?.error.answersKey,
         });
       setRefused(result?.error.recipients ?? []);
+      setUnresolvedKind(result?.error.unresolvedKind);
       setNotice(
         next === "answered" && draft.isTextLocked ? "answeredOrOwn" : next,
       );
@@ -259,7 +262,9 @@ export function MailboxReply({
     <p role="alert" className="text-destructive text-sm">
       {notice === "recipientInvalid" || notice === "paused"
         ? t(notice, { count: refused.length, addresses: refused.join(", ") })
-        : t(notice)}
+        : notice === "unresolved"
+          ? t(notice, { kind: unresolvedKind ?? "reply" })
+          : t(notice)}
     </p>
   ) : null;
 
@@ -267,6 +272,7 @@ export function MailboxReply({
   const sentReplies = sent.filter(
     ({ emailId }) => !listedIds.includes(emailId),
   );
+  // Full rows, so that the Forward button stands beside this one only.
   return (
     <>
       {sentReplies.map((reply) => (
@@ -284,7 +290,7 @@ export function MailboxReply({
           text={draft.text}
         />
       ) : draft ? (
-        renderForm(draft)
+        <div className="w-full">{renderForm(draft)}</div>
       ) : (
         <div className="flex flex-col items-start gap-2">
           <Button
@@ -450,17 +456,19 @@ function SentReply({
 }) {
   const t = useTranslations("App.Mailboxes");
   return (
-    <div className={cn(bubbleClass(true), "text-sm")}>
-      <span className="sr-only">{t("sentByUs")}</span>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <bdi className="min-w-0 font-medium break-all">{from}</bdi>
-        <span role="status" className="text-muted-foreground text-xs">
-          {status}
-        </span>
+    <div className="flex w-full flex-col">
+      <div className={cn(bubbleClass(true), "text-sm")}>
+        <span className="sr-only">{t("sentByUs")}</span>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <bdi className="min-w-0 font-medium break-all">{from}</bdi>
+          <span role="status" className="text-muted-foreground text-xs">
+            {status}
+          </span>
+        </div>
+        <p dir="auto" className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+          {text}
+        </p>
       </div>
-      <p dir="auto" className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-        {text}
-      </p>
     </div>
   );
 }

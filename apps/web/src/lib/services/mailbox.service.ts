@@ -9,6 +9,7 @@ import type {
   MailboxThread,
   MailboxThreadPage,
   PostMailboxEmail,
+  PostMailboxForward,
   PostMailboxReply,
 } from "@sokosumi/core-client";
 import { cache } from "react";
@@ -135,6 +136,15 @@ export const mailboxService = {
 
   async sendNew(id: string, email: PostMailboxEmail): Promise<void> {
     await coreClient.postMailboxEmail(id, email);
+  },
+
+  async forward(
+    id: string,
+    threadId: string,
+    emailId: string,
+    forward: PostMailboxForward,
+  ): Promise<void> {
+    await coreClient.postMailboxForward(id, threadId, emailId, forward);
   },
 
   /** `through` is the `unreadThrough` of the thread as it was shown. */

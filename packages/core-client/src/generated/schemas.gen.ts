@@ -31285,16 +31285,21 @@ export const MailboxThreadSchema = {
                     confirmed: {
                         type: 'boolean',
                         description: 'False: the reply may or may not be out.'
+                    },
+                    forward: {
+                        type: 'boolean',
+                        description: 'It is a forward, which answers no one in the thread.'
                     }
                 },
                 required: [
                     'id',
                     'sentByName',
                     'sentAt',
-                    'confirmed'
+                    'confirmed',
+                    'forward'
                 ]
             },
-            description: 'Replies sent from the app that the thread does not list yet; on the last page only.'
+            description: 'Replies and forwards sent from the app that the thread does not list yet; on the last page only.'
         },
         nextCursor: {
             type: [
@@ -31479,6 +31484,25 @@ export const MailboxThreadEmailSchema = {
             },
             description: 'Names of the files that cannot be downloaded.'
         },
+        forwardFiles: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    filename: {
+                        type: 'string'
+                    },
+                    allowed: {
+                        type: 'boolean'
+                    }
+                },
+                required: [
+                    'filename',
+                    'allowed'
+                ]
+            },
+            description: 'Every file a forward of this email sends, the ones that cannot be downloaded included. One that is not allowed stops the forward. Empty on an email the Mailbox sent, which cannot be forwarded.'
+        },
         truncated: {
             type: 'boolean',
             description: 'Some field of the email was too long and is cut.'
@@ -31505,6 +31529,7 @@ export const MailboxThreadEmailSchema = {
         'hasHtml',
         'attachments',
         'attachmentsLeftOut',
+        'forwardFiles',
         'truncated'
     ]
 } as const;
@@ -31609,6 +31634,13 @@ export const MailboxReplyConflictSchema = {
         unresolvedReplyId: {
             type: 'string',
             description: 'With kind mailbox_reply_unresolved: the earlier reply that may be out.'
+        },
+        unresolvedKind: {
+            type: 'string',
+            enum: [
+                'forward'
+            ],
+            description: 'With kind mailbox_reply_unresolved: set when that earlier email is a forward.'
         },
         answersKey: {
             type: 'string',
@@ -31722,6 +31754,63 @@ export const PostMailboxReplySchema = {
         'inReplyToEmailId',
         'expectedRecipients',
         'text',
+        'draftId'
+    ],
+    additionalProperties: false
+} as const;
+
+export const PostMailboxForwardSchema = {
+    type: 'object',
+    properties: {
+        to: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 320
+            },
+            minItems: 1,
+            maxItems: 10,
+            description: 'Plain addresses, without a name; at most 10 across to, cc and bcc.'
+        },
+        cc: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 320
+            },
+            maxItems: 10,
+            description: 'Plain addresses, without a name; at most 10 across to, cc and bcc.'
+        },
+        bcc: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 320
+            },
+            maxItems: 10,
+            description: 'Plain addresses, without a name; at most 10 across to, cc and bcc.'
+        },
+        text: {
+            type: 'string',
+            maxLength: 50000,
+            description: 'A note above the quoted email.'
+        },
+        draftId: {
+            type: 'string',
+            format: 'uuid',
+            description: 'One per forward: repeating the request sends it once.'
+        },
+        unresolvedReplyId: {
+            type: 'string',
+            format: 'uuid',
+            description: 'From a mailbox_reply_unresolved conflict: the person checked the thread and forwards the email anyway.'
+        }
+    },
+    required: [
+        'to',
         'draftId'
     ],
     additionalProperties: false

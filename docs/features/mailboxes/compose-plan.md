@@ -8,7 +8,7 @@ Item 957. Status: **built, off until the live check** (tickets 01 to 03; ticket 
 
 **Known risk, accepted.** Resend's [Acceptable Use Policy](https://resend.com/legal/acceptable-use) does not allow cold email, and its [FAQ](https://resend.com/docs/knowledge-base/does-resend-approve-use-cases) grants no exceptions. The account must stay under a **4% bounce rate** and a **0.08% complaint rate**, and above either Resend may shut it down. Cuso, notifications, billing mail and newsletters use the same account. An address that bounces or complains is blocked for the whole account, so that person also stops getting our notifications. What limits this: the caps, the off switch and the automatic pause.
 
-**Since then**, several recipients, `Cc`, `Bcc` and reply-all were built (ticket 05). The [spec](./spec.md) describes them; this plan describes the first version.
+**Since then**, several recipients, `Cc`, `Bcc` and reply-all were built (ticket 05), then forwarding. The [spec](./spec.md) describes them; this plan describes the first version.
 
 ## Problem and solution
 
@@ -103,14 +103,14 @@ Cuso already starts threads with the same draft-then-send pair (`startInboxThrea
 
 ### New threats
 
-| #   | Threat                                                                  | Guard                                                                                            |
-| --- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| T17 | Outreach or a hijacked account gets the shared Resend account suspended | Caps, off switch, sender recorded; automatic pause. Accepted by the owner                        |
-| T18 | Mail loops with Cuso or between Mailboxes                               | A Mailbox never answers by itself, and a person sends every email                                |
-| T19 | Injected headers or hidden recipients                                   | One strictly parsed address; no line breaks in the subject; no custom headers                    |
-| T20 | The same email goes out twice                                           | One Resend draft per email, its id saved before the send                                         |
-| T21 | A forged or foreign bounce event pauses a Mailbox                       | Signature check; the event must match an email Core sent from that Mailbox                       |
-| T22 | Unsent text stays in Resend                                             | Deleted after a definite refusal; a crash can leave a draft visible only to Resend account users |
+| #   | Threat                                                                  | Guard                                                                                                              |
+| --- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| T17 | Outreach or a hijacked account gets the shared Resend account suspended | Caps, off switch, sender recorded; automatic pause. Accepted by the owner                                          |
+| T18 | Mail loops with Cuso or between Mailboxes                               | A Mailbox never answers by itself, and a person sends every email; Cuso cannot be a recipient, of a forward either |
+| T19 | Injected headers or hidden recipients                                   | One strictly parsed address; no line breaks in the subject; no custom headers                                      |
+| T20 | The same email goes out twice                                           | One Resend draft per email, its id saved before the send                                                           |
+| T21 | A forged or foreign bounce event pauses a Mailbox                       | Signature check; the event must match an email Core sent from that Mailbox                                         |
+| T22 | Unsent text stays in Resend                                             | Deleted after a definite refusal; a crash can leave a draft visible only to Resend account users                   |
 
 ### Tests
 

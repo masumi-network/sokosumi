@@ -361,6 +361,18 @@ export interface MailboxReply {
   idempotencyKey: string;
 }
 
+/** Resend quotes the original, sends its files and writes the "Fwd:" subject. */
+export interface MailboxForward {
+  inboxId: string;
+  threadId: string;
+  emailId: string;
+  to: string[];
+  cc?: string[];
+  bcc?: string[];
+  text?: string;
+  idempotencyKey: string;
+}
+
 export interface MailboxDraft {
   inboxId: string;
   to: string[];
@@ -417,6 +429,15 @@ export async function reserveMailboxReply(
   (reply: MailboxReply, budgetMs: number) => Promise<MailboxReplyOutcome>
 > {
   return reserveSend("inbox reply", patience, sendReply);
+}
+
+/** {@link reserveMailboxReply} for a forward. */
+export async function reserveMailboxForward(
+  patience: Patience,
+): Promise<
+  (forward: MailboxForward, budgetMs: number) => Promise<MailboxReplyOutcome>
+> {
+  return reserveSend("inbox forward", patience, sendForward);
 }
 
 export interface MailboxDraftSend {
@@ -504,6 +525,20 @@ async function sendReply(
     ),
   );
   return data?.id ? { id: data.id } : { error: failed("inbox reply", error) };
+}
+
+/** No headers, as for a new email: an out-of-office answer is worth reading. */
+async function sendForward(
+  { idempotencyKey, ...payload }: MailboxForward,
+  signal: AbortSignal,
+): Promise<SendAnswer> {
+  const { data, error } = await answered(() =>
+    resend().inboxes.threads.emails.forward(payload, {
+      idempotencyKey,
+      signal,
+    }),
+  );
+  return data?.id ? { id: data.id } : { error: failed("inbox forward", error) };
 }
 
 /**

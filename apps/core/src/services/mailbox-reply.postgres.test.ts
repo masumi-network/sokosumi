@@ -12,6 +12,7 @@ import { closeMailbox } from "./mailbox-close.service";
 import { sendNewMailboxEmail } from "./mailbox-compose.service";
 import { recordMailboxDeliveryProblem } from "./mailbox-delivery.service";
 import { disconnectMailbox } from "./mailbox-disconnect.service";
+import { sendMailboxForward } from "./mailbox-forward.service";
 import { recordMailboxSentEmail } from "./mailbox-inbound.service";
 import { readMailboxThread } from "./mailbox-read.service";
 import { sendMailboxReply } from "./mailbox-reply.service";
@@ -20,6 +21,7 @@ const ANN = vi.hoisted(() => "ann@customer.test");
 const BOB = vi.hoisted(() => "bob@customer.test");
 const mocks = vi.hoisted(() => ({
   replyFromMailbox: vi.fn(),
+  forward: vi.fn(),
   list: vi.fn(),
   slot: vi.fn(),
   composeCap: vi.fn(),
@@ -42,6 +44,8 @@ vi.mock("resend", async () =>
   (await import("@/test-fixtures/mailbox-resend")).fakeResendSdk({
     deleteInbox: async () => {},
     reply: mocks.replyFromMailbox,
+    forward: mocks.forward,
+    getInboxThreadMessage: async () => ({ direction: "inbound" }),
     listInboxThreadMessages: mocks.list,
     createDraft: async () => ({ id: "draft-1" }),
     sendDraft: mocks.sendDraft,
@@ -184,7 +188,15 @@ async function replyFixture() {
       answersKey,
       ...copies,
     });
-  return { user, organization, mailbox, send, compose };
+  const forward = () =>
+    sendMailboxForward({
+      ...from,
+      threadId: "thread-1",
+      emailId: "email-1",
+      to: [BOB, "new@x.test"],
+      draftId: randomUUID(),
+    });
+  return { user, organization, mailbox, send, compose, forward };
 }
 
 type Fixture = Awaited<ReturnType<typeof replyFixture>>;
@@ -230,6 +242,7 @@ describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
     mocks.composeCap.mockReset().mockResolvedValue(null);
     mocks.replyFromMailbox.mockReset().mockResolvedValue({ id: "sent-1" });
     mocks.sendDraft.mockReset().mockResolvedValue({ id: "sent-1" });
+    mocks.forward.mockReset().mockResolvedValue({ id: "forward-1" });
   });
 
   it.each(ENDS)("%s that commits first sends nothing", async (_case, end) => {
@@ -296,6 +309,26 @@ describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
     expect(await noted).toBe("recorded");
     await expect(compose()).rejects.toMatchObject({ status: 409 });
     expect(mocks.sendDraft).toHaveBeenCalledTimes(1);
+  });
+
+  it("forwards nothing while paused, and counts everyone it goes to", async () => {
+    const { mailbox, forward } = await replyFixture();
+    await forward();
+    expect(mocks.composeCap.mock.lastCall?.[0]).toMatchObject({
+      recipients: 2,
+    });
+    await recordMailboxDeliveryProblem({
+      emailId: "forward-1",
+      from: mailbox.address,
+      to: [BOB],
+      problem: "complained",
+      createdAt: new Date(),
+    });
+    await expect(forward()).rejects.toMatchObject({
+      status: 409,
+      cause: { kind: "mailbox_compose_paused" },
+    });
+    expect(mocks.forward).toHaveBeenCalledOnce();
   });
 
   it("sends no new email when a spam report commits first", async () => {
@@ -660,6 +693,31 @@ describe.skipIf(!enabled)("Mailbox replies against PostgreSQL", () => {
       );
       expect(mocks.replyFromMailbox).not.toHaveBeenCalled();
     });
+
+    it.each(["first", "last"])(
+      "does not count a forward whose sent event comes %s",
+      async (order) => {
+        const { user, teammate, mailbox, forward, send } = await askedFixture();
+        if (order === "first") await sentEvent(mailbox, "forward-1");
+        await forward();
+        if (order === "last") await sentEvent(mailbox, "forward-1");
+        const rows = { mailboxId: mailbox.id, sentByUserId: user.id };
+        expect(
+          await prisma.mailboxEmail.findMany({
+            where: rows,
+            select: { kind: true },
+          }),
+        ).toEqual([{ kind: "forward" }, { kind: "forward" }]);
+        // A teammate's: one's own never warns.
+        await prisma.mailboxEmail.updateMany({
+          where: rows,
+          data: { sentByUserId: teammate.id },
+        });
+        expect(await send(randomUUID(), ANN, ["email-1"])).toEqual({
+          emailId: "sent-1",
+        });
+      },
+    );
 
     it("goes on past answers that were shown, are older or are the person's own", async () => {
       const { user, teammate, add, send } = await askedFixture();

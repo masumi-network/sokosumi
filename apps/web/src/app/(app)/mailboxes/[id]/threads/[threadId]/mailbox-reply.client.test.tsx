@@ -167,28 +167,35 @@ describe("MailboxReply", () => {
     expect(new Set(drafts()).size).toBe(1);
   });
 
-  it("sends past an earlier unknown reply only after saying so", async () => {
-    const user = await open();
-    await user.type(await screen.findByLabelText(copy.label), "Hi");
-    mocks.send.mockResolvedValueOnce({
-      ok: false,
-      error: {
-        code: "BAD_INPUT",
-        kind: "mailbox_reply_unresolved",
-        status: 409,
+  it.each([
+    ["forward", "An earlier forward of yours"],
+    [undefined, "An earlier reply of yours"],
+  ])(
+    "sends past an earlier unknown %s only after saying so",
+    async (unresolvedKind, text) => {
+      const user = await open();
+      await user.type(await screen.findByLabelText(copy.label), "Hi");
+      mocks.send.mockResolvedValueOnce({
+        ok: false,
+        error: {
+          code: "BAD_INPUT",
+          kind: "mailbox_reply_unresolved",
+          status: 409,
+          unresolvedReplyId: "earlier",
+          unresolvedKind,
+        },
+      });
+      await user.click(sendButton());
+      expect(await screen.findByRole("alert")).toHaveTextContent(text);
+      expect(mocks.send).toHaveBeenCalledTimes(1);
+      await user.click(screen.getByRole("button", { name: copy.sendAnyway }));
+      expect(mocks.send.mock.calls[1]?.[0]).toMatchObject({
+        text: "Hi",
         unresolvedReplyId: "earlier",
-      },
-    });
-    await user.click(sendButton());
-    expect(await screen.findByRole("alert")).toHaveTextContent(copy.unresolved);
-    expect(mocks.send).toHaveBeenCalledTimes(1);
-    await user.click(screen.getByRole("button", { name: copy.sendAnyway }));
-    expect(mocks.send.mock.calls[1]?.[0]).toMatchObject({
-      text: "Hi",
-      unresolvedReplyId: "earlier",
-    });
-    expect(new Set(drafts()).size).toBe(2);
-  });
+      });
+      expect(new Set(drafts()).size).toBe(2);
+    },
+  );
 
   it("warns once about an answer that came after the form opened", async () => {
     const user = await open();

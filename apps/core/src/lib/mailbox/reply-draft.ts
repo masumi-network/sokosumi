@@ -103,6 +103,9 @@ export function parseReplyDraft(resendEmailId: string) {
   };
 }
 
+/** What an email of ours is when it is no answer (`MailboxEmail.kind`). */
+export type MailboxEmailKind = "forward";
+
 /** Settles a pending draft as out: its state, and the email's own row for "Sent by". */
 export async function recordSentReply(
   db: Pick<Prisma.TransactionClient, "mailboxEmail">,
@@ -112,6 +115,7 @@ export async function recordSentReply(
     resendThreadId: string;
     resendEmailId: string;
     sentByUserId: string | null;
+    kind?: MailboxEmailKind;
   },
   email: { id: string; receivedAt: Date },
 ): Promise<void> {
@@ -124,12 +128,13 @@ export async function recordSentReply(
         direction: "outbound",
         senderCheck: "unchecked",
         sentByUserId: draft.sentByUserId,
+        kind: draft.kind,
         receivedAt: email.receivedAt,
       },
     ],
     skipDuplicates: true,
   });
-  // Resend's sent event can come first; it names nobody.
+  // Resend's sent event can come first; it names nobody and no kind.
   if (draft.sentByUserId)
     await db.mailboxEmail.updateMany({
       where: {
@@ -137,7 +142,7 @@ export async function recordSentReply(
         resendEmailId: email.id,
         sentByUserId: null,
       },
-      data: { sentByUserId: draft.sentByUserId },
+      data: { sentByUserId: draft.sentByUserId, kind: draft.kind },
     });
   const { hash } = parseReplyDraft(draft.resendEmailId);
   await db.mailboxEmail.updateMany({
@@ -146,13 +151,14 @@ export async function recordSentReply(
   });
 }
 
-/** A reply sent from the app, by anyone. */
+/** A reply or forward sent from the app, by anyone. */
 export interface ThreadReply {
   id: string;
   /** The email it went out as; null while that is unconfirmed. */
   emailId: string | null;
   sentByName: string | null;
   sentAt: Date;
+  forward: boolean;
 }
 
 /** The thread's unconfirmed replies, and those confirmed since `since`, oldest first. */
@@ -177,6 +183,7 @@ export async function threadReplies(
       id: true,
       resendEmailId: true,
       receivedAt: true,
+      kind: true,
       sentBy: { select: { name: true } },
     },
     orderBy: { receivedAt: "asc" },
@@ -188,6 +195,7 @@ export async function threadReplies(
       : row.resendEmailId,
     sentByName: row.sentBy?.name ?? null,
     sentAt: row.receivedAt,
+    forward: row.kind === "forward",
   }));
 }
 
@@ -195,6 +203,7 @@ export async function threadReplies(
  * Answers of others since the email being answered: sent in Resend or the app,
  * or a teammate's reply that may still be on its way. An email without a person
  * counts even when a draft is repeated: nothing tells whether it is that draft.
+ * A forward answers no one; one of unknown kind counts, to be safe.
  */
 export async function answersByOthers(
   db: Pick<Prisma.TransactionClient, "mailboxEmail">,
@@ -215,6 +224,7 @@ export async function answersByOthers(
         {
           OR: [{ sentByUserId: { not: input.userId } }, { sentByUserId: null }],
         },
+        { OR: [{ kind: null }, { kind: { not: "forward" } }] },
         {
           OR: [
             { resendEmailId: { startsWith: PENDING_REPLY_PREFIX } },
@@ -242,7 +252,7 @@ export function pendingReplies(
 ) {
   return db.mailboxEmail.findMany({
     where: { ...where, resendEmailId: { startsWith: PENDING_REPLY_PREFIX } },
-    select: { id: true, resendEmailId: true, receivedAt: true },
+    select: { id: true, resendEmailId: true, receivedAt: true, kind: true },
     orderBy: [{ receivedAt: "desc" }, { id: "desc" }],
   });
 }

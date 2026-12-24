@@ -11,6 +11,7 @@ import { mailboxNames } from "@/lib/utils/mailbox-names";
 import { RefreshOnNewMail } from "../../../refresh-on-new-mail.client";
 import { bubbleClass, elementId } from "./email-side";
 import { MailboxEmailBody } from "./mailbox-email-body.client";
+import { MailboxForward } from "./mailbox-forward.client";
 import { MailboxReply } from "./mailbox-reply.client";
 import { MarkThreadRead } from "./mark-thread-read.client";
 import { MessageTeammate } from "./message-teammate.client";
@@ -374,19 +375,27 @@ export default async function MailboxThreadPage({
                   </p>
                 ) : null}
               </div>
-              {mailbox?.access === "reply" && !isOurs && !email.guard ? (
-                <MailboxReply
-                  mailboxAddress={mailbox.address}
-                  canCopy={mailbox.canCompose}
-                  email={{
-                    mailboxId: id,
-                    threadId,
-                    emailId: email.id,
-                  }}
-                  listedIds={[...thread.emails, ...(thread.unlisted ?? [])].map(
-                    ({ id }) => id,
+              {mailbox?.access === "reply" && !isOurs ? (
+                <div className="flex flex-wrap items-start gap-2 empty:hidden">
+                  {email.guard ? null : (
+                    <MailboxReply
+                      mailboxAddress={mailbox.address}
+                      canCopy={mailbox.canCompose}
+                      email={{ mailboxId: id, threadId, emailId: email.id }}
+                      listedIds={[
+                        ...thread.emails,
+                        ...(thread.unlisted ?? []),
+                      ].map(({ id }) => id)}
+                    />
                   )}
-                />
+                  {/* A Core deployed before this page names no files. */}
+                  {mailbox.canCompose && email.forwardFiles ? (
+                    <MailboxForward
+                      email={{ mailboxId: id, threadId, emailId: email.id }}
+                      files={email.forwardFiles}
+                    />
+                  ) : null}
+                </div>
               ) : null}
             </li>
           );
@@ -405,6 +414,7 @@ export default async function MailboxThreadPage({
         >
           <bdi>
             {t(reply.confirmed ? "replyUnlisted" : "replyUnconfirmed", {
+              kind: reply.forward ? "forward" : "reply",
               name: reply.sentByName,
               time: format.dateTime(new Date(reply.sentAt), "dateTimeMedium"),
             })}

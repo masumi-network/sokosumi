@@ -67,3 +67,13 @@ DROP TABLE IF EXISTS shared."mailbox_email_recipient";
 ```
 
 Code from before it ignores the table, so roll back the application, not the schema. While that code runs, failures recorded only in the table do not count toward the pause or show in a thread.
+
+## Forwards
+
+`20261224114900_mailbox_email_kind` adds the nullable `mailbox_email."kind"` and the check `mailbox_email_kind_check` as `NOT VALID`, waiting at most 5 seconds for its lock. `20261224114901_mailbox_email_kind_validate` validates the check while reads and writes go on. After a failure, mark it rolled back and deploy again; only the first can need an undo:
+
+```sql
+ALTER TABLE shared."mailbox_email" DROP COLUMN IF EXISTS "kind";
+```
+
+Code from before them ignores the column, so roll back the application, not the schema. That code treats a forward as an answer, so it may warn once more than needed.

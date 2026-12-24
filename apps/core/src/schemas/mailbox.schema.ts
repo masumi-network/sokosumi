@@ -178,6 +178,11 @@ export const mailboxThreadEmailSchema = z
     attachmentsLeftOut: z
       .array(z.string())
       .describe("Names of the files that cannot be downloaded."),
+    forwardFiles: z
+      .array(z.object({ filename: z.string(), allowed: z.boolean() }))
+      .describe(
+        "Every file a forward of this email sends, the ones that cannot be downloaded included. One that is not allowed stops the forward. Empty on an email the Mailbox sent, which cannot be forwarded.",
+      ),
     truncated: z
       .boolean()
       .describe("Some field of the email was too long and is cut."),
@@ -207,10 +212,13 @@ export const mailboxThreadSchema = z
           confirmed: z
             .boolean()
             .describe("False: the reply may or may not be out."),
+          forward: z
+            .boolean()
+            .describe("It is a forward, which answers no one in the thread."),
         }),
       )
       .describe(
-        "Replies sent from the app that the thread does not list yet; on the last page only.",
+        "Replies and forwards sent from the app that the thread does not list yet; on the last page only.",
       ),
     nextCursor: z
       .string()
@@ -391,6 +399,34 @@ export const postMailboxEmailSchema = z
   )
   .openapi("PostMailboxEmail");
 
+export const postMailboxForwardSchema = z
+  .strictObject({
+    to: recipientsSchema.min(1),
+    cc: recipientsSchema.optional(),
+    bcc: recipientsSchema.optional(),
+    text: z
+      .string()
+      .trim()
+      .max(50_000)
+      .optional()
+      .describe("A note above the quoted email."),
+    draftId: z
+      .uuid()
+      .describe("One per forward: repeating the request sends it once."),
+    unresolvedReplyId: z
+      .uuid()
+      .optional()
+      .describe(
+        "From a mailbox_reply_unresolved conflict: the person checked the thread and forwards the email anyway.",
+      ),
+  })
+  .refine(
+    ({ to, cc = [], bcc = [] }) =>
+      to.length + cc.length + bcc.length <= MAILBOX_MAX_RECIPIENTS,
+    TOO_MANY_RECIPIENTS,
+  )
+  .openapi("PostMailboxForward");
+
 export const mailboxReplySentSchema = z
   .object({ emailId: z.string() })
   .openapi("MailboxReplySent");
@@ -408,6 +444,12 @@ export const mailboxReplyConflictSchema = errorResponseWithExtensionsSchema(
       .optional()
       .describe(
         "With kind mailbox_reply_unresolved: the earlier reply that may be out.",
+      ),
+    unresolvedKind: z
+      .enum(["forward"])
+      .optional()
+      .describe(
+        "With kind mailbox_reply_unresolved: set when that earlier email is a forward.",
       ),
     answersKey: z
       .string()

@@ -46,6 +46,7 @@ import {
   abandonedReply,
   answersByOthers,
   answersKeyOf,
+  type MailboxEmailKind,
   parseReplyDraft,
   pendingReplies,
   pendingReply,
@@ -148,7 +149,7 @@ const SEND_BUDGET_MS = 15_000;
 const LOCK_TIMEOUT = "5s";
 const SEND_TRANSACTION = { maxWait: 5_000, timeout: 45_000 };
 /** An hour less than Resend remembers a key: later, a repeat would be a second email. */
-const REPEAT_MS = 23 * 3_600_000;
+export const REPEAT_MS = 23 * 3_600_000;
 
 export interface MailboxSendInput {
   caller: MailboxCaller;
@@ -188,7 +189,7 @@ function takesNoReply() {
  * revoked (ADR 0069), so its row must still be there.
  */
 async function requireReplyAccess(
-  { auth, workspace, mailbox }: MailboxSendInput,
+  { auth, workspace, mailbox }: Omit<MailboxSendInput, "text">,
   db: Pick<Prisma.TransactionClient, "$queryRaw" | "session">,
 ): Promise<void> {
   const session =
@@ -347,10 +348,12 @@ export async function sendMailboxReply(
   });
 }
 
-/** What a reply and a new email do differently. */
+/** What a reply, a new email and a forward do differently. */
 export interface MailboxSend {
   operation: string;
   noun: string;
+  /** Set on its rows; unset, it counts as an answer to the thread. */
+  kind?: MailboxEmailKind;
   /** The `resendThreadId` of its rows; an unknown one stops the next one there. */
   threadId: string;
   /** What the draft says and to whom: a repeat must say the same. */
@@ -386,7 +389,7 @@ export interface MailboxSend {
  * past it is out.
  */
 export async function sendOnce(
-  input: MailboxSendInput,
+  input: Omit<MailboxSendInput, "text">,
   email: MailboxSend,
 ): Promise<{ emailId: string }> {
   const draft: ReplyDraft = {
@@ -425,10 +428,13 @@ export async function sendOnce(
   }
 }
 
-function unresolved(replyId: string) {
+function unresolved(replyId: string, kind?: string | null) {
   return conflict("An earlier email may already be out", {
     kind: CORE_API_ERROR_KINDS.MAILBOX_REPLY_UNRESOLVED,
-    extensions: { unresolvedReplyId: replyId },
+    extensions: {
+      unresolvedReplyId: replyId,
+      ...(kind && { unresolvedKind: kind }),
+    },
   });
 }
 
@@ -437,7 +443,7 @@ function isForeignKeyFailure(error: unknown): boolean {
 }
 
 async function sendLocked(
-  input: MailboxSendInput,
+  input: Omit<MailboxSendInput, "text">,
   email: MailboxSend,
   draft: ReplyDraft,
 ): Promise<{ emailId: string }> {
@@ -461,7 +467,7 @@ async function sendLocked(
       email.repeatMs &&
       Date.now() - bound.receivedAt.getTime() > email.repeatMs
     )
-      throw unresolved(id);
+      throw unresolved(id, email.kind);
     resendDraftId = known.resendDraftId;
   }
   const others = (
@@ -478,7 +484,7 @@ async function sendLocked(
     newest.id !== input.unresolvedReplyId &&
     (!bound || newest.receivedAt > bound.receivedAt)
   )
-    throw unresolved(newest.id);
+    throw unresolved(newest.id, newest.kind);
   const chosen = others.findIndex(
     (reply) => reply.id === input.unresolvedReplyId,
   );
@@ -508,6 +514,7 @@ async function sendLocked(
     resendThreadId: threadId,
     resendEmailId: pendingReply(hash, prepared.resendDraftId),
     sentByUserId: caller.userId,
+    kind: email.kind,
   };
   if (!bound)
     try {
