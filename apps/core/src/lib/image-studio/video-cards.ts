@@ -266,7 +266,8 @@ export async function renderVideoCards(
         }
         return pngs;
       },
-      { signal: deadline.signal },
+      // The brand's font comes from Google Fonts.
+      { signal: deadline.signal, network: true },
     );
   };
   const failed = (message: string, why: string, cause?: unknown) => {

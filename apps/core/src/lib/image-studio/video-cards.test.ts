@@ -209,6 +209,11 @@ describe("fitting a card in a bundled Core", () => {
     );
 
     expect(pngs).toEqual([new Uint8Array([1])]);
+    // Without it the brand's font never loads.
+    expect(withBrowser).toHaveBeenLastCalledWith(
+      expect.any(Function),
+      expect.objectContaining({ network: true }),
+    );
     const shim = evaluated.indexOf(CARD_PAGE_NAME_SHIM);
     const fit = evaluated.findIndex(
       (script) => typeof script === "function" && script.name === "fitCard",
