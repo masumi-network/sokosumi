@@ -8473,6 +8473,10 @@ export type MailboxThreadEmail = {
      */
     deliveryProblem: 'failed' | 'suppressed' | 'bounced' | 'complained' | null;
     /**
+     * The recipient's mail server accepted an email sent from the Mailbox, and no failure is known. Says nothing about it being read.
+     */
+    delivered: boolean;
+    /**
      * That person's user id, when the caller may start a direct chat with them; null for the caller, and once that person left the Organization.
      */
     sentByUserId: string | null;

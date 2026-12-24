@@ -1967,6 +1967,9 @@ model MailboxEmail {
   /// A keyed hash of who it was for, to count each address once. Never the
   /// address itself.
   deliveryProblemRecipient String?
+  /// When the recipient's mail server accepted an email we sent, from Resend's
+  /// `email.delivered`; a `deliveryProblem` outranks it.
+  deliveredAt              DateTime?
 
   mailbox Mailbox @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
   sentBy  User?   @relation("MailboxEmailSentBy", fields: [sentByUserId], references: [id], onDelete: SetNull)

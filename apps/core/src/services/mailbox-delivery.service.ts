@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import type { Prisma } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 
@@ -21,7 +22,8 @@ export interface MailboxDeliveryEvent {
   from: string;
   /** Who it was for, in the same form. */
   to: string;
-  problem: MailboxDeliveryProblem;
+  /** A problem, or that the recipient's mail server accepted it. */
+  problem: MailboxDeliveryProblem | "delivered";
   createdAt: Date;
 }
 
@@ -29,7 +31,7 @@ export interface MailboxDeliveryEvent {
 export type MailboxDeliveryOutcome =
   | "not_mailbox"
   | "recorded"
-  /** The email already has this problem or a graver one. */
+  /** Nothing to change: it is noted already, or not one to mark delivered. */
   | "duplicate"
   /** Core may not have saved the email's id yet: Resend should ask again. */
   | "early"
@@ -58,7 +60,8 @@ const recipientKey = (mailboxId: string, to: string) =>
     .digest("base64url");
 
 /**
- * Notes on an email sent from a Mailbox that it failed. Events come for the
+ * Notes on an email sent from a Mailbox that it was delivered or failed. The
+ * two are kept apart, so their order does not matter. Events come for the
  * whole Resend account, so only one that names an email Core sent from that
  * Mailbox counts (spec T21). They can come twice and in any order.
  */
@@ -91,33 +94,48 @@ export async function recordMailboxDeliveryProblem({
     resendEmailId: emailId,
     direction: "outbound",
   };
+  const update: Prisma.MailboxEmailUpdateManyArgs =
+    problem === "delivered"
+      ? {
+          // Only the app's own sends: one sent elsewhere is recorded by its
+          // sent event, and its failure may have been given up on before that.
+          where: { ...sent, sentByUserId: { not: null }, deliveredAt: null },
+          data: { deliveredAt: createdAt },
+        }
+      : {
+          where: {
+            ...sent,
+            OR: [
+              { deliveryProblem: null },
+              {
+                deliveryProblem: {
+                  in: MAILBOX_DELIVERY_PROBLEMS.slice(
+                    0,
+                    MAILBOX_DELIVERY_PROBLEMS.indexOf(problem),
+                  ),
+                },
+              },
+            ],
+          },
+          data: {
+            deliveryProblem: problem,
+            deliveryProblemAt: createdAt,
+            deliveryProblemRecipient: recipientKey(mailbox.id, to),
+          },
+        };
   const outcome = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT set_config('lock_timeout', ${LOCK_TIMEOUT}, true)`;
     // Every send holds this row FOR SHARE from its pause check until it has
     // saved the email's id. So a send sees this problem, or comes first and
     // this finds its email.
     await tx.$executeRaw`SELECT "id" FROM ${sharedTable("mailbox")} WHERE "id" = ${mailbox.id}::uuid FOR NO KEY UPDATE`;
-    const { count } = await tx.mailboxEmail.updateMany({
-      where: {
-        ...sent,
-        OR: [
-          { deliveryProblem: null },
-          {
-            deliveryProblem: {
-              in: MAILBOX_DELIVERY_PROBLEMS.slice(
-                0,
-                MAILBOX_DELIVERY_PROBLEMS.indexOf(problem),
-              ),
-            },
-          },
-        ],
-      },
-      data: {
-        deliveryProblem: problem,
-        deliveryProblemAt: createdAt,
-        deliveryProblemRecipient: recipientKey(mailbox.id, to),
-      },
+    // A disconnect or close may have committed while this waited.
+    const live = await tx.mailbox.findFirst({
+      where: { id: mailbox.id, ...LIVE_MAILBOX_WHERE },
+      select: { id: true },
     });
+    if (!live) return "not_mailbox";
+    const { count } = await tx.mailboxEmail.updateMany(update);
     if (count > 0) return "recorded";
     const known = await tx.mailboxEmail.findFirst({
       where: sent,

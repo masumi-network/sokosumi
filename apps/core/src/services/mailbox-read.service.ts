@@ -389,6 +389,8 @@ export interface MailboxThreadEmail {
   sentByName: string | null;
   /** Why an email sent from the Mailbox failed; null when no failure is known. */
   deliveryProblem: MailboxDeliveryProblem | null;
+  /** The recipient's mail server accepted it, and no failure is known. */
+  delivered: boolean;
   /**
    * That person, when the caller may write to them: someone else who is still
    * a member of the Mailbox's Organization, as the caller is.
@@ -430,7 +432,12 @@ export interface MailboxThreadEmailPage {
 interface ProviderEmailPage {
   emails: Omit<
     MailboxThreadEmail,
-    "guard" | "sentByName" | "deliveryProblem" | "sentByUserId" | "unread"
+    | "guard"
+    | "sentByName"
+    | "deliveryProblem"
+    | "delivered"
+    | "sentByUserId"
+    | "unread"
   >[];
   nextCursor: string | null;
 }
@@ -572,6 +579,7 @@ export async function readMailboxThread(
         direction: true,
         guard: true,
         deliveryProblem: true,
+        deliveredAt: true,
         receivedAt: true,
         sentBy: {
           select: {
@@ -631,6 +639,9 @@ export async function readMailboxThread(
         // The SQL CHECK holds it to these values.
         deliveryProblem: (recorded.get(email.id)?.deliveryProblem ??
           null) as MailboxDeliveryProblem | null,
+        delivered:
+          Boolean(recorded.get(email.id)?.deliveredAt) &&
+          !recorded.get(email.id)?.deliveryProblem,
         sentByUserId: messageable(email.id),
         unread: isUnread(email.id),
       }))

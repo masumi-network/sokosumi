@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import prisma from "@/lib/db/prisma";
 import type { MailboxDeliveryProblem } from "@/lib/mailbox/config";
@@ -40,7 +40,23 @@ async function deliveryFixture() {
     await prisma.workspace.deleteMany({ where: { id: workspace.id } });
     await prisma.organization.deleteMany({ where: { id: organization.id } });
   });
-  const send = async (direction = "outbound") => {
+  const sender = await prisma.user.create({
+    data: {
+      name: "Bea",
+      email: `bea-${suffix}@mailbox.test`,
+      emailVerified: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    },
+  });
+  onTestFinished(async () => {
+    await prisma.user.deleteMany({ where: { id: sender.id } });
+  });
+  /** `sentByUserId` null: sent in Resend, known only from its sent event. */
+  const send = async (
+    direction = "outbound",
+    sentByUserId: string | null = sender.id,
+  ) => {
     const emailId = `email-${randomUUID()}`;
     await prisma.mailboxEmail.create({
       data: {
@@ -48,6 +64,7 @@ async function deliveryFixture() {
         resendEmailId: emailId,
         resendThreadId: "draft:new",
         direction,
+        sentByUserId,
         senderCheck: "unchecked",
         receivedAt: new Date(),
       },
@@ -56,7 +73,7 @@ async function deliveryFixture() {
   };
   const report = (
     emailId: string,
-    problem: MailboxDeliveryProblem,
+    problem: MailboxDeliveryProblem | "delivered",
     createdAt = new Date(),
     from = `Sales, Berlin <${mailbox.address}>`,
     to = `${emailId}@customer.test`,
@@ -64,7 +81,11 @@ async function deliveryFixture() {
   const problemOf = (emailId: string) =>
     prisma.mailboxEmail.findFirst({
       where: { mailboxId: mailbox.id, resendEmailId: emailId },
-      select: { deliveryProblem: true, deliveryProblemAt: true },
+      select: {
+        deliveredAt: true,
+        deliveryProblem: true,
+        deliveryProblemAt: true,
+      },
     });
   const pause = async () =>
     (await mailboxComposePauses(prisma, [mailbox.id])).get(mailbox.id);
@@ -81,6 +102,7 @@ describe.skipIf(!enabled)("Mailbox delivery problems on PostgreSQL", () => {
     expect(await report(emailId, "bounced")).toBe("duplicate");
     expect(await report(emailId, "suppressed")).toBe("duplicate");
     expect(await problemOf(emailId)).toEqual({
+      deliveredAt: null,
       deliveryProblem: "bounced",
       deliveryProblemAt: bouncedAt,
     });
@@ -89,6 +111,70 @@ describe.skipIf(!enabled)("Mailbox delivery problems on PostgreSQL", () => {
       deliveryProblem: "complained",
     });
   });
+
+  it("shows an email as delivered once, whatever else came before or after", async () => {
+    const { send, report, problemOf, pause } = await deliveryFixture();
+    const delivered = await send();
+    const bounced = await send();
+    const deliveredAt = daysAgo(1);
+    expect(await report(delivered, "delivered", deliveredAt)).toBe("recorded");
+    expect(await report(delivered, "delivered")).toBe("duplicate");
+    expect(await problemOf(delivered)).toEqual({
+      deliveredAt,
+      deliveryProblem: null,
+      deliveryProblemAt: null,
+    });
+    await report(bounced, "bounced");
+    expect(await report(bounced, "delivered")).toBe("recorded");
+    expect(await report(delivered, "complained")).toBe("recorded");
+    expect(await problemOf(bounced)).toMatchObject({
+      deliveryProblem: "bounced",
+    });
+    expect(await problemOf(delivered)).toMatchObject({
+      deliveredAt,
+      deliveryProblem: "complained",
+    });
+    expect(await pause()).toMatchObject({ reason: "complained" });
+    expect(await report("unsaved", "delivered")).toBe("early");
+  });
+
+  it("never says an email sent outside the app was delivered", async () => {
+    const { send, report, problemOf } = await deliveryFixture();
+    // Its failure can come before Resend's sent event and be given up on.
+    const emailId = await send("outbound", null);
+    expect(await report(emailId, "delivered")).toBe("duplicate");
+    expect(await problemOf(emailId)).toMatchObject({ deliveredAt: null });
+    expect(await report(emailId, "bounced")).toBe("recorded");
+  });
+
+  it.each(["delivered", "bounced"] as const)(
+    "notes no %s on a Mailbox disconnected while the event waited",
+    async (event) => {
+      const { mailbox, send, report, problemOf } = await deliveryFixture();
+      const emailId = await send();
+      let outcome: ReturnType<typeof report> | undefined;
+      await prisma.$transaction(async (tx) => {
+        await tx.mailbox.update({
+          where: { id: mailbox.id },
+          data: { state: "CLOSING" },
+        });
+        // The event still sees a live Mailbox, then waits for this lock.
+        outcome = report(emailId, event);
+        await vi.waitFor(async () => {
+          const [waiting] = await prisma.$queryRaw<{ count: bigint }[]>`
+            SELECT count(*) FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+          expect(waiting?.count).toBeGreaterThan(0n);
+        });
+      });
+      expect(await outcome).toBe("not_mailbox");
+      expect(await problemOf(emailId)).toEqual({
+        deliveredAt: null,
+        deliveryProblem: null,
+        deliveryProblemAt: null,
+      });
+    },
+  );
 
   it("notes nothing for mail Core did not send from that Mailbox", async () => {
     const { mailbox, send, report, problemOf, pause } = await deliveryFixture();

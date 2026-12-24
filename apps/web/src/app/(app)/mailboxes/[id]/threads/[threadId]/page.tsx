@@ -219,6 +219,11 @@ export default async function MailboxThreadPage({
                         </span>
                       )}
                     </span>
+                    {email.delivered ? (
+                      <span className="text-muted-foreground shrink-0 text-xs">
+                        {t("delivered")}
+                      </span>
+                    ) : null}
                     <time
                       dateTime={email.receivedAt}
                       className="text-muted-foreground shrink-0 text-xs"

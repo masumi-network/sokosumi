@@ -71,6 +71,8 @@ The handler applies the caps and limits of T4, reads the email, downloads the ra
 
 `email.bounced`, `email.complained`, `email.suppressed` and `email.failed` come to the same route for every email of the Resend account. Core finds the live Mailbox by `from` and its sent email by id, keeps the gravest problem on that row, with a keyed hash of the recipient instead of the address, and drops everything else.
 
+`email.delivered` takes the same path and sets `deliveredAt`. Only an email sent from the app gets it: its row is saved under the lock a failure event waits on. One sent in Resend is known only once its sent event arrives, and a failure that came before may have been given up on, so it never says Delivered. A thread says **Delivered** only while no problem is recorded for the email, so a failure wins in either order. It means the recipient's mail server accepted the email, never that someone read it; opens are not tracked.
+
 `inbox.email.sent` comes for every email that leaves an inbox, sent in Resend or by the app, and names no person. Core records it for the live Mailbox of that inbox and clears the cached lists and thread, so it shows on the next load and its bounces and spam reports count toward the pause. It takes no cap and no Resend call. The event and the app's own save come in either order: the save adds the person, the event adds the real thread of a new email.
 
 `inbox.deleted` comes when an inbox is deleted. For a live Mailbox Core clears its cached mail and logs a warning for the admins; the inbox of a close, Cuso's and unknown ones are ignored. The Mailbox is never closed by itself, since a close retires the address for good: an admin disconnects it to use the address again with a new inbox, or closes it. Without the event nobody is warned, but the page still finds out from Resend's 404 once the cached list is gone.
@@ -149,6 +151,7 @@ Tests use a fake Resend. Not checked live:
   - Mail between two inboxes, or from an inbox to itself, gives the sent and the received copy different `email_id`s (else one of the two rows is missing).
   - It fires for a reply, a new email, a forward and a sent draft from the dashboard, once per email and not per recipient, and only after the email is accepted.
   - A failure event's `from` is the inbox's address (else nothing pauses).
+- **Before `email.delivered` is added to the webhook**: its `data` holds `email_id`, `from` (the inbox's address) and `to` (a non-empty array) like the failure events, with `created_at` in ISO 8601, and `email_id` equals the id the thread lists (else no email says Delivered).
 - `inbox.deleted` carries `data.inbox_id` as documented, and getting a deleted inbox or listing its threads answers 404.
 - `inbox.updated` fires for a rename in the dashboard and through the API, with `data.inbox_id` (else the event is logged and the old name stays), and reading the inbox then already answers the new name. It also fires when forwarding is switched on (else nobody is warned).
 - Listing `folders=inbox,archive` returns both in one order, newest first, and pages with one cursor.

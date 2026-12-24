@@ -31390,6 +31390,10 @@ export const MailboxThreadEmailSchema = {
             ],
             description: 'Why an email sent from the Mailbox failed: failed, suppressed (the address is blocked after an earlier failure), bounced (refused for good) or complained (reported as spam). Null when no failure is known.'
         },
+        delivered: {
+            type: 'boolean',
+            description: 'The recipient\'s mail server accepted an email sent from the Mailbox, and no failure is known. Says nothing about it being read.'
+        },
         sentByUserId: {
             type: [
                 'string',
@@ -31461,6 +31465,7 @@ export const MailboxThreadEmailSchema = {
         'guard',
         'sentByName',
         'deliveryProblem',
+        'delivered',
         'sentByUserId',
         'unread',
         'hasHtml',

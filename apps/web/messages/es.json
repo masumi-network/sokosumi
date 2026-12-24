@@ -18780,6 +18780,7 @@
       "manageMembers": "Miembros",
       "manageMembersOf": "Miembros de {name}",
       "sentByUs": "Enviado por nosotros",
+      "delivered": "Entregado",
       "received": "Recibido",
       "authorUnknown": "Enviado en Resend o por una cuenta eliminada",
       "asMailbox": "como {mailbox}",

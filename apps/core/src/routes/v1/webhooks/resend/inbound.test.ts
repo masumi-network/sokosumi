@@ -664,6 +664,7 @@ describe("an email that failed", () => {
   const deliver = (body: object) => app().request(URL, signedRequest(body));
 
   it.each([
+    ["delivered", event("email.delivered")],
     ["complained", event("email.complained")],
     ["failed", event("email.failed", { failed: { reason: "x" } })],
     ["suppressed", event("email.suppressed")],
@@ -693,7 +694,7 @@ describe("an email that failed", () => {
   });
 
   it("is asked for again when the database does not answer", async () => {
-    expectCoreLog("warn", "Could not record a Mailbox delivery problem yet");
+    expectCoreLog("warn", "Could not record a Mailbox delivery event yet");
     m.delivery.mockRejectedValue(new Error("connection refused"));
     expect((await deliver(event("email.bounced"))).status).toBe(503);
   });
@@ -704,6 +705,18 @@ describe("an email that failed", () => {
       "Ignored an email delivery event that does not parse",
     );
     const response = await deliver(event("email.bounced", { from: null }));
+    expect(response.status).toBe(200);
+    expect(m.delivery).not.toHaveBeenCalled();
+  });
+
+  it("answers 200 for an id the database cannot hold", async () => {
+    expectCoreLog(
+      "error",
+      "Ignored an email delivery event that does not parse",
+    );
+    const response = await deliver(
+      event("email.delivered", { email_id: "sent\u0000" }),
+    );
     expect(response.status).toBe(200);
     expect(m.delivery).not.toHaveBeenCalled();
   });
