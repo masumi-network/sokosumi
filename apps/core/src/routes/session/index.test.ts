@@ -5,6 +5,8 @@ import api from "@/api";
 import { auth } from "@/lib/auth";
 import { coreLogEvents } from "@/test/core-log";
 
+import { SESSION_READS_PER_MINUTE } from "./index";
+
 const { models, evalRedis } = vi.hoisted(() => ({
   models: vi.fn(),
   evalRedis: vi.fn(),
@@ -36,16 +38,20 @@ const DAY_MS = 86_400_000;
 const token = "test-session";
 const { authCookies, secret, sessionConfig } = await auth.$context;
 
-function sessionCookie(signedWith: string) {
+function sessionCookie(signedWith: string, value = token) {
   const signature = createHmac("sha256", signedWith)
-    .update(token)
+    .update(value)
     .digest("base64");
-  return `${authCookies.sessionToken.name}=${token}.${encodeURIComponent(signature)}`;
+  return `${authCookies.sessionToken.name}=${value}.${encodeURIComponent(signature)}`;
 }
 
 const signedIn = sessionCookie(secret);
 const findSession = vi.fn();
 const updateSession = vi.fn();
+/** Reads counted so far, by Redis key. */
+const counts = new Map<string, number>();
+const sessionReadKeys = () =>
+  [...counts.keys()].filter((key) => key.startsWith("auth:session-read:"));
 
 function storedSession(expiresAt: Date) {
   return {
@@ -59,11 +65,11 @@ function storedSession(expiresAt: Date) {
   };
 }
 
-function read(path: string, cookie?: string) {
+function read(path: string, cookie?: string, address = "192.0.2.1") {
   return api.fetch(
     new Request(`https://example.com${path}`, {
       headers: {
-        "x-vercel-forwarded-for": "192.0.2.1",
+        "x-vercel-forwarded-for": address,
         ...(cookie ? { cookie } : {}),
       },
     }),
@@ -109,7 +115,12 @@ beforeEach(() => {
       };
     }
   });
-  evalRedis.mockReset().mockResolvedValue(1);
+  counts.clear();
+  evalRedis.mockReset().mockImplementation(async (_script, _keys, key) => {
+    const count = (counts.get(key) ?? 0) + 1;
+    counts.set(key, count);
+    return count;
+  });
 });
 
 describe("GET /session", () => {
@@ -117,14 +128,20 @@ describe("GET /session", () => {
     ["no cookie", undefined],
     ["a badly signed cookie", sessionCookie("another-secret")],
     ["a malformed cookie", `${authCookies.sessionToken.name}=garbage`],
-  ])("answers null for %s without a database read", async (_, cookie) => {
-    for (const query of ["", "?disableCookieCache=true"]) {
-      const { route, betterAuth } = await readBoth(query, cookie);
-      expect(route).toMatchObject({ status: 200, body: null });
-      expect(route).toEqual(betterAuth);
-    }
-    expect(models).not.toHaveBeenCalled();
-  });
+  ])(
+    "answers null for %s without a database read or a count",
+    async (_, cookie) => {
+      for (const query of ["", "?disableCookieCache=true"]) {
+        await read(`/session${query}`, cookie);
+        expect(evalRedis).not.toHaveBeenCalled();
+        const { route, betterAuth } = await readBoth(query, cookie);
+        evalRedis.mockClear();
+        expect(route).toMatchObject({ status: 200, body: null });
+        expect(route).toEqual(betterAuth);
+      }
+      expect(models).not.toHaveBeenCalled();
+    },
+  );
 
   it("returns the signed-in session like /auth/get-session", async () => {
     const { route, betterAuth } = await readBoth("", signedIn);
@@ -176,6 +193,18 @@ describe("GET /session", () => {
 
     await read("/session?disableCookieCache=true", cached);
     expect(findSession).toHaveBeenCalledOnce();
+
+    // One empty option is off; a repeated one is an array, which is on.
+    for (const [query, reads] of [
+      ["?disableCookieCache=", 0],
+      ["?disableCookieCache=&disableCookieCache=", 1],
+    ] as const) {
+      for (const path of ["/session", "/auth/get-session"]) {
+        findSession.mockClear();
+        await read(`${path}${query}`, cached);
+        expect(findSession).toHaveBeenCalledTimes(reads);
+      }
+    }
   });
 
   it("reads the session once and names the user in the request log", async () => {
@@ -187,18 +216,57 @@ describe("GET /session", () => {
   });
 
   it("does not count towards the per-address limit", async () => {
-    let count = 0;
-    evalRedis.mockImplementation(async () => ++count);
-
     for (let index = 0; index < 150; index++) {
       expect((await read("/session", signedIn)).status).toBe(200);
     }
-    expect(evalRedis).not.toHaveBeenCalled();
+    expect([...counts.values()]).toEqual([150]);
+    expect(sessionReadKeys()).toHaveLength(1);
 
     const statuses: number[] = [];
     for (let index = 0; index < 101; index++) {
       statuses.push((await read("/auth/get-session", signedIn)).status);
     }
     expect(statuses.at(-1)).toBe(429);
+  });
+
+  it("limits one session wherever it reads from, and no other session", async () => {
+    await read("/session", signedIn);
+    const [key] = sessionReadKeys();
+    expect(key).not.toContain(token);
+    expect(key).not.toContain("192.0.2.1");
+
+    counts.set(key, SESSION_READS_PER_MINUTE - 1);
+    expect((await read("/session", signedIn)).status).toBe(200);
+
+    findSession.mockClear();
+    const limited = await read("/session", signedIn, "198.51.100.7");
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("retry-after")).toBe("60");
+    expect(findSession).not.toHaveBeenCalled();
+
+    const other = sessionCookie(secret, "another-session");
+    expect((await read("/session", other)).status).toBe(200);
+    expect(sessionReadKeys()).toHaveLength(2);
+  });
+
+  it("counts the cookie Better Auth reads when the name is repeated", async () => {
+    const bad = sessionCookie("another-secret");
+    await read("/session", `${signedIn}; ${bad}`);
+    expect(findSession).toHaveBeenCalledOnce();
+    expect(sessionReadKeys()).toHaveLength(1);
+
+    await read("/session", `${bad}; ${signedIn}`);
+    expect(findSession).toHaveBeenCalledOnce();
+    expect([...counts.values()]).toEqual([1]);
+  });
+
+  it("keeps answering when Redis fails", async () => {
+    evalRedis.mockRejectedValue(new Error("Redis unavailable"));
+    expect((await read("/session", signedIn)).status).toBe(200);
+    expect(coreLogEvents()).toContainEqual(
+      expect.objectContaining({
+        rateLimit: { failOpen: true, cause: "Error" },
+      }),
+    );
   });
 });
