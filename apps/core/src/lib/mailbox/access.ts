@@ -156,6 +156,30 @@ export function readableMailboxes(userId: string, mailboxIds: string[]) {
       AND (b."sharedWithEveryone" OR r."id" IS NOT NULL)`;
 }
 
+/**
+ * Everyone who may reply from the live Mailbox now, as rows, and when that
+ * access began: `readableMailboxes` for all people at once, without those who
+ * only read. The roster keeps no time for a change of level, so someone raised
+ * to reply counts from when they were added.
+ */
+export function mailboxRepliers(mailboxId: string) {
+  return Prisma.sql`
+    SELECT u."id", u."name", u."image", LEAST(
+      CASE WHEN r."access" = 'reply' THEN r."createdAt" END,
+      CASE WHEN b."sharedWithEveryone"
+        THEN GREATEST(b."sharedWithEveryoneAt", m."createdAt") END
+    ) AS "since"
+    FROM ${sharedTable("mailbox")} b
+    JOIN ${sharedTable("workspace")} w ON w."id" = b."workspaceId"
+    JOIN ${sharedTable("member")} m ON m."organizationId" = w."organizationId"
+    JOIN ${sharedTable("user")} u ON u."id" = m."userId" AND u."emailVerified"
+    LEFT JOIN ${sharedTable("mailbox_member")} r
+      ON r."mailboxId" = b."id" AND r."userId" = m."userId"
+    WHERE b."id" = ${mailboxId}::uuid
+      AND b."state" = ${MAILBOX_STATE.ACTIVE}
+      AND (b."sharedWithEveryone" OR r."access" = 'reply')`;
+}
+
 /** The Mailbox `mailboxId` names, when the caller reads it. */
 export function findReadableMailbox(caller: MailboxCaller, mailboxId: string) {
   // PostgreSQL returns UUIDs in lower case; a request may use either.

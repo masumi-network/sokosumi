@@ -124,6 +124,14 @@ async function fixture() {
       lastReadAt: new Date(),
     },
   });
+  await prisma.mailboxThread.create({
+    data: {
+      mailboxId: id,
+      resendThreadId: "thread",
+      assigneeUserId: user.id,
+      assignedAt: new Date(),
+    },
+  });
   /** A second Mailbox with the same person's rows: cleanup must not reach it. */
   const neighbor = async () => {
     const other = `support-${suffix}@cmo.test`;
@@ -151,6 +159,9 @@ async function fixture() {
             lastReadAt: new Date(),
           },
         },
+        threads: {
+          create: { resendThreadId: "thread", doneThrough: new Date() },
+        },
       },
     });
     onTestFinished(async () => {
@@ -160,12 +171,13 @@ async function fixture() {
       expect(
         await prisma.mailbox.findUniqueOrThrow({
           where: { id: mailbox.id },
-          include: { members: true, emails: true, reads: true },
+          include: { members: true, emails: true, reads: true, threads: true },
         }),
       ).toMatchObject({
         members: [{ userId: user.id }],
         emails: [{ resendEmailId: "other" }],
         reads: [{ userId: user.id }],
+        threads: [{ resendThreadId: "thread" }],
       });
   };
   return {
@@ -185,7 +197,7 @@ async function fixture() {
     row: () =>
       prisma.mailbox.findUniqueOrThrow({
         where: { id },
-        include: { members: true, emails: true, reads: true },
+        include: { members: true, emails: true, reads: true, threads: true },
       }),
   };
 }
@@ -274,6 +286,7 @@ describe.skipIf(!enabled)("closing a Mailbox", () => {
       expect(await reportDeletedMailboxInbox(mailbox.inboxId)).toBe("reported");
     expect(redis.del).toHaveBeenLastCalledWith(
       expect.stringContaining(`mailbox-threads:${mailbox.id}`),
+      expect.stringContaining(mailbox.id),
       expect.stringContaining(mailbox.id),
       expect.stringContaining(mailbox.id),
       expect.stringContaining(`${mailbox.id}:thread`),
@@ -495,6 +508,7 @@ describe.skipIf(!enabled)("closing a Mailbox", () => {
       expect(redis.del).toHaveBeenCalledExactlyOnceWith(
         `mailbox-threads:${mailbox.id}`,
         `mailbox-sent:${mailbox.id}`,
+        `mailbox-views:${mailbox.id}`,
         `mailbox-thread-index:v4:${mailbox.id}`,
         `mailbox-thread:v5:${mailbox.id}:thread`,
       );

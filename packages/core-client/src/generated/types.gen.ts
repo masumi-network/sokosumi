@@ -8431,7 +8431,21 @@ export type MailboxThreadSummary = {
      * The thread has incoming mail the caller has not read.
      */
     unread: boolean;
+    assignee: MailboxAssignee;
+    /**
+     * Marked done, and no mail was received since; else it is open.
+     */
+    done: boolean;
 };
+
+/**
+ * Who the thread is assigned to; null for nobody, and once that person may no longer reply from the Mailbox.
+ */
+export type MailboxAssignee = {
+    id: string;
+    name: string;
+    image: string | null;
+} | null;
 
 export type MailboxThread = {
     emails: Array<MailboxThreadEmail>;
@@ -8459,6 +8473,15 @@ export type MailboxThread = {
      * Up to where the caller has unread mail in this thread, no later than the newest email shown; post it to the read route once the page is shown. On the last page only; null on any other, and when nothing is unread.
      */
     unreadThrough: Date | null;
+    /**
+     * The newest received email shown; send it back to mark the thread done. On the last page only; null on any other, and when the thread has no received mail.
+     */
+    doneThrough: Date | null;
+    assignee: MailboxAssignee;
+    /**
+     * Marked done, and no mail was received since; else it is open.
+     */
+    done: boolean;
 };
 
 export type MailboxThreadEmail = {
@@ -8689,6 +8712,43 @@ export type PostMailboxThreadRead = {
      * The unreadThrough of the thread as it was shown.
      */
     through: Date;
+};
+
+export type MailboxAssigneeConflict = {
+    error: string;
+    message: string;
+    kind?: string;
+    retryAfterSeconds?: number;
+    /**
+     * With kind mailbox_assignee_changed: who the thread is assigned to now.
+     */
+    assignee?: {
+        id: string;
+        name: string;
+        image: string | null;
+    } | null;
+    meta: {
+        timestamp: Date;
+        requestId: string;
+        path: string;
+        method: string;
+    };
+};
+
+export type PatchMailboxThread = {
+    /**
+     * Who to assign the thread to; null for nobody.
+     */
+    assigneeUserId: string | null;
+    /**
+     * The assignee the caller was shown; null for nobody.
+     */
+    expectedAssigneeUserId: string | null;
+} | {
+    /**
+     * The doneThrough of the thread as it was shown, to mark it done; null opens it again.
+     */
+    doneThrough: Date | null;
 };
 
 export type PatchMailbox = {
@@ -66413,6 +66473,10 @@ export type GetMailboxesByIdThreadsData = {
          * sent: the threads nobody has answered yet.
          */
         folder?: 'inbox' | 'sent';
+        /**
+         * Only the received threads that are open, assigned to the caller (done ones too), or done. Not with folder sent. An answer may be short or empty and still have a nextCursor.
+         */
+        view?: 'open' | 'mine' | 'done';
     };
     url: '/mailboxes/{id}/threads';
 };
@@ -66452,6 +66516,21 @@ export type GetMailboxesByIdThreadsErrors = {
      * Not Found
      */
     404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
         error: string;
         message: string;
         kind?: string;
@@ -66605,6 +66684,124 @@ export type GetMailboxesByIdThreadsByThreadIdResponses = {
 };
 
 export type GetMailboxesByIdThreadsByThreadIdResponse = GetMailboxesByIdThreadsByThreadIdResponses[keyof GetMailboxesByIdThreadsByThreadIdResponses];
+
+export type PatchMailboxesByIdThreadsByThreadIdData = {
+    body: PatchMailboxThread;
+    path: {
+        id: string;
+        threadId: string;
+    };
+    query?: never;
+    url: '/mailboxes/{id}/threads/{threadId}';
+};
+
+export type PatchMailboxesByIdThreadsByThreadIdErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: MailboxAssigneeConflict;
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Too Many Requests
+     */
+    429: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Resend failed; try again shortly
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PatchMailboxesByIdThreadsByThreadIdError = PatchMailboxesByIdThreadsByThreadIdErrors[keyof PatchMailboxesByIdThreadsByThreadIdErrors];
+
+export type PatchMailboxesByIdThreadsByThreadIdResponses = {
+    /**
+     * Saved
+     */
+    204: void;
+};
+
+export type PatchMailboxesByIdThreadsByThreadIdResponse = PatchMailboxesByIdThreadsByThreadIdResponses[keyof PatchMailboxesByIdThreadsByThreadIdResponses];
 
 export type GetMailboxesByIdThreadsByThreadIdEmailsByEmailIdHtmlData = {
     body?: never;
@@ -67364,6 +67561,81 @@ export type PostMailboxesByIdThreadsByThreadIdReadResponses = {
 };
 
 export type PostMailboxesByIdThreadsByThreadIdReadResponse = PostMailboxesByIdThreadsByThreadIdReadResponses[keyof PostMailboxesByIdThreadsByThreadIdReadResponses];
+
+export type GetMailboxesByIdAssigneesData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/mailboxes/{id}/assignees';
+};
+
+export type GetMailboxesByIdAssigneesErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetMailboxesByIdAssigneesError = GetMailboxesByIdAssigneesErrors[keyof GetMailboxesByIdAssigneesErrors];
+
+export type GetMailboxesByIdAssigneesResponses = {
+    /**
+     * People
+     */
+    200: {
+        data: Array<MailboxAssignee>;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetMailboxesByIdAssigneesResponse = GetMailboxesByIdAssigneesResponses[keyof GetMailboxesByIdAssigneesResponses];
 
 export type PatchMailboxesByIdData = {
     body: PatchMailbox;

@@ -1,4 +1,5 @@
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
+import mountAssigneesGet from "./[id]/assignees/get.js";
 import mountEmailPost from "./[id]/emails/post.js";
 import mountMemberDelete from "./[id]/members/[userId]/delete.js";
 import mountMemberPut from "./[id]/members/[userId]/put.js";
@@ -9,6 +10,7 @@ import mountForwardPost from "./[id]/threads/[threadId]/emails/[emailId]/forward
 import mountEmailHtmlGet from "./[id]/threads/[threadId]/emails/[emailId]/html/get.js";
 import mountReplyTargetGet from "./[id]/threads/[threadId]/emails/[emailId]/reply-target/get.js";
 import mountThreadGet from "./[id]/threads/[threadId]/get.js";
+import mountThreadPatch from "./[id]/threads/[threadId]/patch.js";
 import mountReadPost from "./[id]/threads/[threadId]/read/post.js";
 import mountReplyPost from "./[id]/threads/[threadId]/reply/post.js";
 import mountThreadsGet from "./[id]/threads/get.js";
@@ -28,6 +30,8 @@ mountReplyPost(app);
 mountForwardPost(app);
 mountEmailPost(app);
 mountReadPost(app);
+mountThreadPatch(app);
+mountAssigneesGet(app);
 mountPatch(app);
 mountMembersGet(app);
 mountMemberPut(app);

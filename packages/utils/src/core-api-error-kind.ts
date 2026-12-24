@@ -71,6 +71,8 @@ export const CORE_API_ERROR_KINDS = {
   MAILBOX_FORWARD_REFUSED: "mailbox_forward_refused",
   /** Core refuses the files of an email, or Resend refuses an email that has some: it does not reliably tell why. Nothing was sent. */
   MAILBOX_FILES_REFUSED: "mailbox_files_refused",
+  /** Someone else changed who the thread is assigned to; `assignee` is who it is now, or null. */
+  MAILBOX_ASSIGNEE_CHANGED: "mailbox_assignee_changed",
   /** The draft was sent, or may have been, with another text, other recipients or other files. */
   MAILBOX_DRAFT_CHANGED: "mailbox_draft_changed",
   /** Not a plain email address, or it takes no mail, is Cuso's, or Resend refuses to send to it; `recipients` lists which, when known. */

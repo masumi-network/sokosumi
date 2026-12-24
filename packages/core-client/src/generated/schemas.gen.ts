@@ -31250,6 +31250,13 @@ export const MailboxThreadSummarySchema = {
         unread: {
             type: 'boolean',
             description: 'The thread has incoming mail the caller has not read.'
+        },
+        assignee: {
+            $ref: '#/components/schemas/MailboxAssignee'
+        },
+        done: {
+            type: 'boolean',
+            description: 'Marked done, and no mail was received since; else it is open.'
         }
     },
     required: [
@@ -31260,8 +31267,37 @@ export const MailboxThreadSummarySchema = {
         'receivedAt',
         'emailCount',
         'caution',
-        'unread'
+        'unread',
+        'assignee',
+        'done'
     ]
+} as const;
+
+export const MailboxAssigneeSchema = {
+    type: [
+        'object',
+        'null'
+    ],
+    properties: {
+        id: {
+            type: 'string'
+        },
+        name: {
+            type: 'string'
+        },
+        image: {
+            type: [
+                'string',
+                'null'
+            ]
+        }
+    },
+    required: [
+        'id',
+        'name',
+        'image'
+    ],
+    description: 'Who the thread is assigned to; null for nobody, and once that person may no longer reply from the Mailbox.'
 } as const;
 
 export const MailboxThreadSchema = {
@@ -31320,13 +31356,31 @@ export const MailboxThreadSchema = {
             ],
             format: 'date-time',
             description: 'Up to where the caller has unread mail in this thread, no later than the newest email shown; post it to the read route once the page is shown. On the last page only; null on any other, and when nothing is unread.'
+        },
+        doneThrough: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            description: 'The newest received email shown; send it back to mark the thread done. On the last page only; null on any other, and when the thread has no received mail.'
+        },
+        assignee: {
+            $ref: '#/components/schemas/MailboxAssignee'
+        },
+        done: {
+            type: 'boolean',
+            description: 'Marked done, and no mail was received since; else it is open.'
         }
     },
     required: [
         'emails',
         'unlisted',
         'nextCursor',
-        'unreadThrough'
+        'unreadThrough',
+        'doneThrough',
+        'assignee',
+        'done'
     ]
 } as const;
 
@@ -31899,6 +31953,138 @@ export const PostMailboxThreadReadSchema = {
         'through'
     ],
     additionalProperties: false
+} as const;
+
+export const MailboxAssigneeConflictSchema = {
+    type: 'object',
+    properties: {
+        error: {
+            type: 'string',
+            example: 'Unauthorized'
+        },
+        message: {
+            type: 'string',
+            example: 'Authentication required'
+        },
+        kind: {
+            type: 'string',
+            example: 'organization_not_found'
+        },
+        retryAfterSeconds: {
+            type: 'integer',
+            minimum: 0,
+            example: 7
+        },
+        assignee: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                id: {
+                    type: 'string'
+                },
+                name: {
+                    type: 'string'
+                },
+                image: {
+                    type: [
+                        'string',
+                        'null'
+                    ]
+                }
+            },
+            required: [
+                'id',
+                'name',
+                'image'
+            ],
+            description: 'With kind mailbox_assignee_changed: who the thread is assigned to now.'
+        },
+        meta: {
+            type: 'object',
+            properties: {
+                timestamp: {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                requestId: {
+                    type: 'string',
+                    example: '5091b3ea-994f-4417-8e04-2efc05dd8673'
+                },
+                path: {
+                    type: 'string',
+                    example: '/v1/agents'
+                },
+                method: {
+                    type: 'string',
+                    example: 'GET'
+                }
+            },
+            required: [
+                'timestamp',
+                'requestId',
+                'path',
+                'method'
+            ]
+        }
+    },
+    required: [
+        'error',
+        'message',
+        'meta'
+    ]
+} as const;
+
+export const PatchMailboxThreadSchema = {
+    anyOf: [
+        {
+            type: 'object',
+            properties: {
+                assigneeUserId: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    minLength: 1,
+                    maxLength: 200,
+                    description: 'Who to assign the thread to; null for nobody.'
+                },
+                expectedAssigneeUserId: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    minLength: 1,
+                    maxLength: 200,
+                    description: 'The assignee the caller was shown; null for nobody.'
+                }
+            },
+            required: [
+                'assigneeUserId',
+                'expectedAssigneeUserId'
+            ],
+            additionalProperties: false
+        },
+        {
+            type: 'object',
+            properties: {
+                doneThrough: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    format: 'date-time',
+                    description: 'The doneThrough of the thread as it was shown, to mark it done; null opens it again.'
+                }
+            },
+            required: [
+                'doneThrough'
+            ],
+            additionalProperties: false
+        }
+    ]
 } as const;
 
 export const PatchMailboxSchema = {

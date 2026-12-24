@@ -12,10 +12,14 @@ export const UNREAD_COUNT_LIMIT = 100;
 /**
  * The one unread rule, as FROM and WHERE beside a `readableMailboxes` row `b`:
  * `e` is a recorded inbound email the loop guards let through, newer than what
- * the person read of its thread and than the start of their access. An email
- * without a row never counts, so neither does mail over a cap (spec T15).
- * The two `…_unread_idx` indexes hold every column it reads, in one order: a
- * merge of two index-only scans.
+ * the person read of its thread, than the start of their access and than what
+ * the thread is done through. An email without a row never counts, so neither
+ * does mail over a cap (spec T15).
+ * The three `…_unread_idx` indexes hold every column it reads of them, in one
+ * order: a merge of index-only scans.
+ * The three times stay one condition: PostgreSQL takes each condition to keep a
+ * third of the rows, and with one per join it looked every thread up singly
+ * (p95 3 s at 500,000 threads).
  */
 function unreadEmails(userId: string) {
   return Prisma.sql`
@@ -24,17 +28,19 @@ function unreadEmails(userId: string) {
       ON s."userId" = ${userId}
       AND s."mailboxId" = b."id"
       AND s."resendThreadId" = e."resendThreadId"
+    LEFT JOIN ${sharedTable("mailbox_thread")} d
+      ON d."mailboxId" = b."id"
+      AND d."resendThreadId" = e."resendThreadId"
     WHERE e."mailboxId" = b."id"
       AND e."direction" = 'inbound'
       AND e."guard" IS NULL
-      AND e."receivedAt" > b."since"
-      AND (s."lastReadAt" IS NULL OR e."receivedAt" > s."lastReadAt")`;
+      AND e."receivedAt" > GREATEST(b."since", s."lastReadAt", d."doneThrough")`;
 }
 
 /**
  * Unread threads per Mailbox, up to `UNREAD_COUNT_LIMIT`. Access is decided in
  * the same statement: a Mailbox the person no longer reads is absent.
- * shortcut: with nothing unread it walks every recorded thread (p95 135 ms at
+ * shortcut: with nothing unread it walks every recorded thread (p95 240 ms at
  * 500,000), store a count per person when Mailboxes near a million.
  */
 export async function countUnreadThreads(
@@ -78,7 +84,8 @@ export async function unreadThreads(
 
 /**
  * Where the person's reading of one thread stands: mail after this time is new
- * to them. Their read mark, or the start of their access when that is later.
+ * to them. Their read mark, the start of their access or what the thread is
+ * done through, whichever is latest.
  * Null when they do not read the Mailbox.
  */
 export async function threadReadUntil(
@@ -88,12 +95,15 @@ export async function threadReadUntil(
 ): Promise<Date | null> {
   const rows = await prisma.$queryRaw<{ readUntil: Date }[]>`
     WITH b AS MATERIALIZED (${readableMailboxes(userId, [mailboxId])})
-    SELECT GREATEST(b."since", s."lastReadAt") AS "readUntil"
+    SELECT GREATEST(b."since", s."lastReadAt", d."doneThrough") AS "readUntil"
     FROM b
     LEFT JOIN ${sharedTable("mailbox_thread_read_state")} s
       ON s."userId" = ${userId}
       AND s."mailboxId" = b."id"
       AND s."resendThreadId" = ${threadId}
+    LEFT JOIN ${sharedTable("mailbox_thread")} d
+      ON d."mailboxId" = b."id"
+      AND d."resendThreadId" = ${threadId}
   `;
   return rows[0]?.readUntil ?? null;
 }

@@ -77,3 +77,13 @@ ALTER TABLE shared."mailbox_email" DROP COLUMN IF EXISTS "kind";
 ```
 
 Code from before them ignores the column, so roll back the application, not the schema. That code treats a forward as an answer, so it may warn once more than needed.
+
+## Assign and done
+
+`20261224152024_mailbox_thread` creates the empty table `mailbox_thread` with its indexes. Its foreign keys lock `mailbox` and `user` for a catalog change, for which each waits at most 5 seconds. After a failure, undo it, mark it rolled back and deploy again:
+
+```sql
+DROP TABLE IF EXISTS shared."mailbox_thread";
+```
+
+Code from before it ignores the table, so roll back the application, not the schema. While that code runs, done threads look open and count as unread again, and a Mailbox it closes or disconnects keeps its rows, which hold only ids and times.
