@@ -6484,6 +6484,45 @@ describe("cmoBriefFirstCommentUrl", () => {
     ).toBe("https://sipo.tokyo/a");
   });
 
+  it("skips the brand's own site when it comes before the source", () => {
+    expect(
+      cmoBriefFirstCommentUrl({
+        provider: "linkedin",
+        brief:
+          "Tie it to https://www.daxeon.bot/features. Put the source URL in firstComment: https://taodaily.io/story.",
+        isOffer: false,
+        brandWebsiteUrl: "https://daxeon.bot",
+      }),
+    ).toBe("https://taodaily.io/story");
+    expect(
+      cmoBriefFirstCommentUrl({
+        provider: "x",
+        brief: "See https://blog.daxeon.bot/post. Put it in the first comment.",
+        isOffer: false,
+        brandWebsiteUrl: "https://www.daxeon.bot/",
+      }),
+    ).toBeNull();
+  });
+
+  it("picks the URL nearest the first-comment instruction and drops trailing punctuation", () => {
+    expect(
+      cmoBriefFirstCommentUrl({
+        provider: "facebook",
+        brief:
+          "Background: https://other.example/a, https://other.example/b. Source: https://news.example/c! Put this source URL in firstComment. Compare with https://far.example/d later in the month.",
+        isOffer: false,
+      }),
+    ).toBe("https://news.example/c");
+    expect(
+      cmoBriefFirstCommentUrl({
+        provider: "x",
+        brief:
+          "Context https://old.example/x. Put the exact source URL in firstComment: https://news.example/y?ref=1;",
+        isOffer: false,
+      }),
+    ).toBe("https://news.example/y?ref=1");
+  });
+
   it("returns null for offers, networks without first comments, and briefs that do not ask", () => {
     expect(
       cmoBriefFirstCommentUrl({ provider: "x", brief, isOffer: true }),

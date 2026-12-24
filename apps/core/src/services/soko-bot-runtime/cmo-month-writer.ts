@@ -574,29 +574,78 @@ function isSocialPostProvider(value: string): value is SocialPostProvider {
 }
 
 const BRIEF_FIRST_COMMENT = /first\s*comment/i;
-const BRIEF_URL = /https?:\/\/[^\s<>"'()]+/i;
+const BRIEF_URLS = /https?:\/\/[^\s<>"'()]+/gi;
+
+function urlHost(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+}
 
 /**
  * The source URL a brief asks to carry in the first comment (news shares,
- * named studies), on networks that can post one. Offers get Core's approved
- * destination instead.
+ * named studies), on networks that can post one: the link nearest the
+ * instruction in its own sentence, else the last link before it ("Source:
+ * <url>. Put this source URL in firstComment."), never the brand's own site.
+ * Offers get Core's approved destination instead.
  */
 export function cmoBriefFirstCommentUrl(input: {
   provider: string;
   brief: string | null | undefined;
   isOffer: boolean;
+  brandWebsiteUrl?: string | null;
 }): string | null {
   const provider = input.provider.trim().toLowerCase();
+  const instruction = input.brief
+    ? BRIEF_FIRST_COMMENT.exec(input.brief)
+    : null;
   if (
     input.isOffer ||
     !isSocialPostProvider(provider) ||
     !socialPostSupportsFirstComment(provider) ||
     !input.brief ||
-    !BRIEF_FIRST_COMMENT.test(input.brief)
+    !instruction
   ) {
     return null;
   }
-  return input.brief.match(BRIEF_URL)?.[0].replace(/[.,;:!?]+$/, "") ?? null;
+  const brief = input.brief;
+  const urls = [...brief.matchAll(BRIEF_URLS)].map((match) => {
+    const url = match[0].replace(/[.,;:!?]+$/, "");
+    return { url, start: match.index, end: match.index + url.length };
+  });
+  let masked = brief;
+  for (const { start, end } of urls) {
+    masked =
+      masked.slice(0, start) + "u".repeat(end - start) + masked.slice(end);
+  }
+  const boundaries = [...masked.matchAll(/[.!?](?=\s|$)/g)].map(
+    (match) => match.index,
+  );
+  const at = instruction.index;
+  const sentenceStart = Math.max(-1, ...boundaries.filter((i) => i < at)) + 1;
+  const sentenceEnd = Math.min(
+    brief.length,
+    ...boundaries.filter((i) => i >= at + instruction[0].length),
+  );
+  const brandHost = urlHost(input.brandWebsiteUrl);
+  const sources = urls.filter(({ url }) => {
+    const host = urlHost(url);
+    return (
+      host !== null &&
+      !(brandHost && (host === brandHost || host.endsWith(`.${brandHost}`)))
+    );
+  });
+  const inSentence = sources
+    .filter(({ start, end }) => start >= sentenceStart && end <= sentenceEnd)
+    .sort((a, b) => Math.abs(a.start - at) - Math.abs(b.start - at));
+  return (
+    inSentence[0]?.url ??
+    sources.filter(({ end }) => end <= sentenceStart).at(-1)?.url ??
+    null
+  );
 }
 
 /**
@@ -3142,6 +3191,7 @@ export async function writeCmoMonthPieces(
                         provider: postProvider,
                         brief: piece.brief,
                         isOffer,
+                        brandWebsiteUrl: cuso.websiteUrl ?? null,
                       }));
                 if (isOffer && !seedFirstComment) return;
                 const captionLimit =
@@ -3293,6 +3343,7 @@ export async function writeCmoMonthPieces(
                 provider: postProvider,
                 brief: piece.brief,
                 isOffer: offers.has(piece.id),
+                brandWebsiteUrl: cuso.websiteUrl ?? null,
               });
               const writtenFirstComment =
                 (harnessed
