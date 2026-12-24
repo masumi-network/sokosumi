@@ -1,5 +1,6 @@
 "use client";
 
+import { isMailboxFileSendable } from "@sokosumi/utils";
 import { useTranslations } from "next-intl";
 import { type FormEvent, type KeyboardEvent, useId, useState } from "react";
 import { toast } from "sonner";
@@ -45,7 +46,10 @@ export function MailboxForward({ email, files }: MailboxForwardProps) {
   const [state, setState] = useState<"new" | "open" | "closed" | "blocked">(
     "new",
   );
-  const blocked = files.filter(({ allowed }) => !allowed);
+  // An older Core still allows types Resend refuses.
+  const blocked = files.filter(
+    ({ filename, allowed }) => !allowed || !isMailboxFileSendable(filename),
+  );
 
   if (state === "open")
     return (

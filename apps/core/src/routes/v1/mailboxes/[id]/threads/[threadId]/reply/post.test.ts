@@ -1330,6 +1330,41 @@ describe("files in a reply or a new email", () => {
       expect(provider).not.toHaveBeenCalled();
     });
   });
+
+  describe("when Resend refuses to send the draft of a new email", () => {
+    const send = (files = [PDF]) => form(`/${MAILBOX_ID}/emails`, email, files);
+
+    it.each([
+      [413, "mailbox_files_refused", [PDF]],
+      [422, "mailbox_files_refused", [PDF]],
+      [422, "mailbox_recipient_invalid", []],
+    ])(
+      "answers %i with %s and frees the draft",
+      async (status, kind, files) => {
+        mocks.sendDraft.mockRejectedValueOnce(resendError(status));
+        const refused = await send(files);
+        expect(refused.status).toBe(422);
+        expect((await refused.json()).kind).toBe(kind);
+        expect(mocks.deleteDraft).toHaveBeenCalledOnce();
+        expect(mocks.emails.size).toBe(0);
+        expect((await send(files)).status).toBe(201);
+      },
+    );
+
+    it("keeps a draft of unknown outcome, even when its repeat is refused", async () => {
+      expectCoreLog("warn", "A Mailbox email was not confirmed", 2);
+      mocks.takeSlot
+        .mockResolvedValueOnce(true)
+        .mockResolvedValueOnce(true)
+        .mockResolvedValueOnce(false);
+      mocks.sendDraft.mockRejectedValueOnce(resendError(null));
+      expect((await send()).status).toBe(503);
+      mocks.sendDraft.mockRejectedValueOnce(resendError(422));
+      expect((await send()).status).toBe(503);
+      expect(mocks.deleteDraft).not.toHaveBeenCalled();
+      expect(mocks.emails.size).toBe(1);
+    });
+  });
 });
 
 describe("a forward from a Mailbox", () => {

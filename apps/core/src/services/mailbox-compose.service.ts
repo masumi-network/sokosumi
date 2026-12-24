@@ -39,6 +39,9 @@ export async function sendNewMailboxEmail(
   const { to, cc, bcc } = requireRecipients(input);
   const all = [...to, ...cc, ...bcc];
   const [first = "", ...others] = to;
+  // Core checked everything else, and nothing has gone out.
+  const refused = () =>
+    files.length > 0 ? filesRefused() : recipientInvalid();
   return sendOnce(input, {
     operation: "mailbox_compose",
     noun: "email",
@@ -70,9 +73,7 @@ export async function sendNewMailboxEmail(
             },
             REPLY,
           ).catch((error: unknown) => {
-            if (!isEmailRefusal(error)) throw error;
-            // Core checked everything else, and nothing has gone out.
-            throw files.length > 0 ? filesRefused() : recipientInvalid();
+            throw isEmailRefusal(error) ? refused() : error;
           })
         ).id;
       const discard = () =>
@@ -85,8 +86,18 @@ export async function sendNewMailboxEmail(
       );
       return {
         resendDraftId: draftId,
-        send: (budgetMs) =>
-          send({ inboxId, draftId, idempotencyKey }, budgetMs),
+        send: async (budgetMs) => {
+          const outcome = await send(
+            { inboxId, draftId, idempotencyKey },
+            budgetMs,
+          );
+          // A kept draft had an unknown outcome, which a refusal now does not settle.
+          return !keptDraftId &&
+            "refused" in outcome &&
+            isEmailRefusal(outcome.refused)
+            ? { refused: refused() }
+            : outcome;
+        },
         discard,
       };
     },
