@@ -23,6 +23,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { useEventListener } from "@/hooks/effects/use-event-listener";
 import { sendMailboxEmailAction } from "@/lib/actions/mailbox/action";
 import { cn } from "@/lib/utils";
 import {
@@ -35,7 +36,6 @@ import {
   NO_ADDRESSES,
 } from "../address-fields.client";
 import { EmailFilesField, useEmailFiles } from "../email-files.client";
-import { useDraftGuard } from "../use-draft-guard";
 import { useDraftSend } from "../use-draft-send";
 
 interface MailboxComposeProps {
@@ -74,6 +74,7 @@ function ComposeForm({
     bcc: NO_ADDRESSES,
   });
   const attached = useEmailFiles();
+  const [isDiscarding, setIsDiscarding] = useState(false);
 
   const to = addressesOf(lists.to);
   const count = Object.values(lists).flatMap(addressesOf).length;
@@ -100,20 +101,23 @@ function ComposeForm({
     },
     () => {
       toast.success(t("sent"));
-      router.replace(`/mailboxes/${mailboxId}?folder=sent`);
+      // Whoever opened something else meanwhile stays there.
+      if (window.location.pathname === `/mailboxes/${mailboxId}/new`)
+        router.replace(`/mailboxes/${mailboxId}?folder=sent`);
       onDone();
     },
   );
 
+  useEventListener(hasContent ? "window" : null, "beforeunload", (event) => {
+    event.preventDefault();
+  });
+
   const leave = () => router.push(`/mailboxes/${mailboxId}`);
-  const { isDiscarding, setIsDiscarding, handleDiscard } = useDraftGuard(
-    hasContent,
-    isPending,
-    (isLeaving) => {
-      onDone();
-      if (!isLeaving) leave();
-    },
-  );
+
+  function handleDiscard() {
+    onDone();
+    leave();
+  }
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -121,7 +125,7 @@ function ComposeForm({
   }
 
   function handleSend() {
-    if (!isPending && isComplete) send();
+    if (!isPending && isComplete) void send();
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLFormElement>) {

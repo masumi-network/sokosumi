@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { type ReactNode, Suspense } from "react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 const { getMailboxes } = vi.hoisted(() => ({ getMailboxes: vi.fn() }));
@@ -106,9 +106,6 @@ vi.mock("./[id]/compose-pause", () => ({
   ComposePause: ({ pause }: { pause: { reason: string } }) => (
     <p>paused: {pause.reason}</p>
   ),
-}));
-vi.mock("./[id]/load-thread-list.action", () => ({
-  loadThreadListAction: vi.fn(),
 }));
 vi.mock("@/lib/services/mailbox.service", () => ({ mailboxService: service }));
 
@@ -296,10 +293,15 @@ describe("Mailbox pages", () => {
     expect(screen.queryByText("Thread.isDone")).toBeNull();
   });
 
-  it("reads no list on the server beside a page opened by its address", async () => {
-    await MailboxListDefault({ params: Promise.resolve({ id: "mb-1" }) });
-    expect(service.threads).not.toHaveBeenCalled();
-    expect(service.list).not.toHaveBeenCalled();
+  it("puts the inbox beside a page opened by its address, without holding it back", async () => {
+    const slot = await MailboxListDefault({
+      params: Promise.resolve({ id: "mb-1" }),
+    });
+    expect(slot.type).toBe(Suspense);
+    expect(slot.props.children).toMatchObject({
+      type: ThreadList,
+      props: { mailboxId: "mb-1", view: "open", beside: true },
+    });
   });
 
   it("leaves a caller without access to the page beside the list", async () => {
@@ -355,7 +357,7 @@ describe("Mailbox pages", () => {
     },
   );
 
-  it("shows one pane at a time without room, and members alone", async () => {
+  it("shows one pane at a time without room, and hides the list beside members at any width", async () => {
     const show = async (segment: string | null) => {
       selectedSegment.mockReturnValue(segment);
       const view = render(
@@ -368,14 +370,19 @@ describe("Mailbox pages", () => {
       const hidden = ["list", "content"].filter((text) =>
         screen.queryByText(text)?.parentElement?.classList.contains("hidden"),
       );
-      const hasList = screen.queryByText("list") !== null;
+      const isBeside = screen
+        .getByText("list")
+        .parentElement?.classList.contains("@4xl/mail:flex");
       view.unmount();
-      return { hidden, hasList };
+      return { hidden, isBeside };
     };
     onTestFinished(() => void selectedSegment.mockReturnValue(null));
-    expect(await show(null)).toEqual({ hidden: ["content"], hasList: true });
-    expect(await show("threads")).toEqual({ hidden: ["list"], hasList: true });
-    expect(await show("members")).toEqual({ hidden: [], hasList: false });
+    expect(await show(null)).toEqual({ hidden: ["content"], isBeside: false });
+    expect(await show("threads")).toEqual({ hidden: ["list"], isBeside: true });
+    expect(await show("members")).toEqual({
+      hidden: ["list"],
+      isBeside: false,
+    });
   });
 
   it("hands the thread's state on, and shows none a Core does not send", async () => {

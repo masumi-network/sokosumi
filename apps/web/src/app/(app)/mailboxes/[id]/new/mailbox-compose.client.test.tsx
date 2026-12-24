@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
-import { Activity } from "react";
-import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { Activity, startTransition } from "react";
+import { toast } from "sonner";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import en from "@/messages/en.json";
 
@@ -69,6 +70,7 @@ const sentFiles = (call: number): File[] =>
 
 describe("MailboxCompose", () => {
   beforeEach(() => {
+    window.history.replaceState(null, "", "/mailboxes/mb/new");
     vi.clearAllMocks();
     mocks.send.mockResolvedValue({ ok: true, value: { sent: true } });
   });
@@ -84,6 +86,22 @@ describe("MailboxCompose", () => {
       draftId: expect.any(String),
     });
     expect(mocks.replace).toHaveBeenCalledWith("/mailboxes/mb?folder=sent");
+  });
+
+  it("stays with what was opened while it was sent, and comes back empty", async () => {
+    const user = await write();
+    const sending = Promise.withResolvers<object>();
+    mocks.send.mockReturnValueOnce(sending.promise);
+    await user.click(button(copy.send));
+    window.history.replaceState(null, "", "/mailboxes/mb/threads/t1");
+    // How Next.js opens a page. A send must not hold it back.
+    startTransition(() => user.rerender(page("hidden")));
+    expect(screen.getByLabelText(copy.message)).not.toBeVisible();
+    await act(async () => sending.resolve({ ok: true, value: { sent: true } }));
+    expect(toast.success).toHaveBeenCalledWith(copy.sent);
+    expect(mocks.replace).not.toHaveBeenCalled();
+    user.rerender(page("visible"));
+    expect(screen.getByLabelText(copy.message)).toHaveValue("");
   });
 
   it("sends to several people in To, Cc and Bcc, each once", async () => {
@@ -230,36 +248,6 @@ describe("MailboxCompose", () => {
     await user.click(button(copy.discard));
     await user.click(button(copy.Discard.confirm));
     expect(mocks.push).toHaveBeenCalledWith("/mailboxes/mb");
-  });
-
-  it("asks before a link to another Mailbox page takes the draft", async () => {
-    const link = document.createElement("a");
-    link.href = "/mailboxes/mb/threads/t1";
-    const followed = vi.fn((event: Event) => event.preventDefault());
-    link.addEventListener("click", followed);
-    document.body.append(link);
-    onTestFinished(() => link.remove());
-    const user = await write();
-
-    await user.click(link);
-    expect(followed.mock.calls[0]?.[0].defaultPrevented).toBe(true);
-    await user.click(button(copy.Discard.keep));
-    expect(screen.getByLabelText(copy.message)).toHaveValue("Hi Ann");
-
-    // A new tab leaves the draft where it is.
-    fireEvent.click(link, { metaKey: true });
-    expect(screen.queryByRole("alertdialog")).toBeNull();
-
-    followed.mockClear();
-    await user.click(link);
-    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
-    await user.click(button(copy.Discard.confirm));
-    // Once held back, once followed; the form does not come back with the page.
-    expect(followed).toHaveBeenCalledTimes(2);
-    expect(mocks.push).not.toHaveBeenCalled();
-    expect(screen.getByLabelText(copy.message)).toHaveValue("");
-    await user.click(link);
-    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
   it("offers no files until Core takes them", () => {

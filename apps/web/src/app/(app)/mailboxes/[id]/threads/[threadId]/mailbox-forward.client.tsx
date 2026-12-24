@@ -28,7 +28,6 @@ import {
   MAX_RECIPIENTS,
   NO_ADDRESSES,
 } from "../../address-fields.client";
-import { useDraftGuard } from "../../use-draft-guard";
 import { useDraftSend } from "../../use-draft-send";
 
 interface MailboxForwardProps {
@@ -101,6 +100,7 @@ function ForwardForm({
     cc: NO_ADDRESSES,
     bcc: NO_ADDRESSES,
   });
+  const [isDiscarding, setIsDiscarding] = useState(false);
 
   const to = addressesOf(lists.to);
   const count = Object.values(lists).flatMap(addressesOf).length;
@@ -121,15 +121,8 @@ function ForwardForm({
       },
     );
 
-  const isDirty = count > 0 || note.trim() !== "";
-  const { isDiscarding, setIsDiscarding, handleDiscard } = useDraftGuard(
-    isDirty,
-    isPending,
-    onClose,
-  );
-
   function handleSend() {
-    if (!isPending && isComplete) send();
+    if (!isPending && isComplete) void send();
   }
 
   function handleSubmit(event: FormEvent) {
@@ -228,7 +221,9 @@ function ForwardForm({
             size="sm"
             variant="ghost"
             disabled={isPending}
-            onClick={() => (isDirty ? setIsDiscarding(true) : onClose())}
+            onClick={() =>
+              count > 0 || note.trim() ? setIsDiscarding(true) : onClose()
+            }
           >
             {t("cancel")}
           </Button>
@@ -250,7 +245,7 @@ function ForwardForm({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t("Discard.keep")}</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDiscard}>
+            <AlertDialogAction onClick={onClose}>
               {t("Discard.confirm")}
             </AlertDialogAction>
           </AlertDialogFooter>

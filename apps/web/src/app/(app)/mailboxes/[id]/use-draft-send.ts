@@ -64,16 +64,20 @@ export function useDraftSend(
   const [unresolvedReplyId, setUnresolvedReplyId] = useState<string>();
   const [notice, setNotice] = useState<DraftNotice | null>(null);
   const [error, setError] = useState<DraftError>();
-  const [isPending, startTransition] = useTransition();
+  // Not a transition: React would hold back any page opened while it runs.
+  const [isSending, setIsSending] = useState(false);
+  const [isLeaving, startLeaving] = useTransition();
+  const isPending = isSending || isLeaving;
 
-  function send() {
-    startTransition(async () => {
-      setNotice(null);
+  async function send() {
+    setIsSending(true);
+    setNotice(null);
+    try {
       const result = await action({ draftId, unresolvedReplyId }).catch(
         () => null,
       );
       if (result === "stopped") return;
-      if (result?.ok) return onSent();
+      if (result?.ok) return startLeaving(onSent);
       let reason = result ? noticeFor(result.error) : "unconfirmed";
       // This email may be out itself: a new id would send it twice.
       if (reason === "unresolved" && next === "sendAgain")
@@ -89,7 +93,9 @@ export function useDraftSend(
       setNotice(reason);
       // The page may then say why and until when; the text stays.
       if (reason === "paused") router.refresh();
-    });
+    } finally {
+      setIsSending(false);
+    }
   }
 
   return {

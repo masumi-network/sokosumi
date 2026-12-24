@@ -18,15 +18,16 @@ export function MailboxPanes({
   children: ReactNode;
 }) {
   const segment = useSelectedLayoutSegment();
-  // Managing members is about the Mailbox, not its mail.
-  if (segment === "members") return children;
   return (
     <div className="w-full md:@container/mail">
       <div className="flex w-full flex-col gap-4 @4xl/mail:flex-row @4xl/mail:items-start @4xl/mail:gap-6">
         <div
           className={cn(
             "app-scrollbar flex min-w-0 flex-col gap-4 @4xl/mail:sticky @4xl/mail:top-0 @4xl/mail:h-[calc(100dvh-6rem-var(--app-strip-height,0px))] @4xl/mail:w-80 @4xl/mail:flex-none @4xl/mail:overflow-y-auto @6xl/mail:w-96",
-            segment !== null && "hidden @4xl/mail:flex",
+            // Managing members is about the Mailbox, not its mail. Hidden, not
+            // left out: another tree would drop the drafts Next.js keeps.
+            segment !== null &&
+              (segment === "members" ? "hidden" : "hidden @4xl/mail:flex"),
           )}
         >
           {list}
