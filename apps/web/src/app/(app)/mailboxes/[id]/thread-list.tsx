@@ -1,0 +1,261 @@
+import type { MailboxThreadSummary } from "@sokosumi/core-client";
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
+import { connection } from "next/server";
+import { getFormatter, getTranslations } from "next-intl/server";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  HOLDER_CLASS,
+  HOLDER_ITEM_CLASS,
+  HOLDER_ITEM_HOVER_CLASS,
+} from "@/components/ui/holder-surface";
+import {
+  SEGMENTED_TAB_TRIGGER_CLASS_NAME,
+  SEGMENTED_TABS_LIST_CLASS_NAME,
+} from "@/components/ui/tabs-classes";
+import type { MailboxView } from "@/lib/clients/core.mailboxes";
+import { mailboxService } from "@/lib/services/mailbox.service";
+import { cn } from "@/lib/utils";
+import { mailDateLabel } from "../mail-date-label";
+import { ComposePause } from "./compose-pause";
+import { ThreadLink } from "./thread-link.client";
+
+const VIEW_LABEL = {
+  open: "inbox",
+  mine: "mine",
+  done: "done",
+  sent: "sent",
+} as const satisfies Record<MailboxView, string>;
+
+const EMPTY_LABEL = {
+  open: "threadsEmpty",
+  mine: "mineEmpty",
+  done: "doneEmpty",
+  sent: "sentEmpty",
+} as const satisfies Record<MailboxView, string>;
+
+function listHref(mailboxId: string, view: MailboxView, cursor?: string) {
+  const query = new URLSearchParams({
+    ...(view === "sent" && { folder: view }),
+    ...((view === "mine" || view === "done") && { view }),
+    ...(cursor && { cursor }),
+  });
+  return `/mailboxes/${mailboxId}${query.size > 0 ? `?${query}` : ""}`;
+}
+
+/** A Mailbox's name, its tabs and one page of its threads. */
+export async function ThreadList({
+  mailboxId: id,
+  view,
+  cursor,
+  beside = false,
+}: {
+  mailboxId: string;
+  view: MailboxView;
+  cursor?: string;
+  /** Beside another page, which decides where a caller without access goes. */
+  beside?: boolean;
+}) {
+  // Request time first: Core reads carry a fresh request id.
+  await connection();
+  const [list, page, t, format] = await Promise.all([
+    mailboxService.list(),
+    mailboxService.threads(id, view, cursor),
+    getTranslations("App.Mailboxes"),
+    getFormatter(),
+  ]);
+  const mailbox = list?.mailboxes.find((candidate) => candidate.id === id);
+  if (beside && (!mailbox || !page)) return null;
+  // Gate closed or not a Mailbox caller here: the feature does not exist.
+  if (!list) notFound();
+  // Gone, another Workspace's or off the roster: drop it (spec, UI).
+  if (!mailbox || !page) redirect("/mailboxes");
+
+  const views: MailboxView[] = [
+    "open",
+    ...(mailbox.access === "reply" ? (["mine"] as const) : []),
+    "done",
+    ...(mailbox.canCompose ? (["sent"] as const) : []),
+  ];
+
+  return (
+    <>
+      <div className="flex min-w-0 flex-col gap-1">
+        <Link
+          href="/mailboxes"
+          className="text-muted-foreground w-fit text-sm hover:underline"
+        >
+          {t("backToMailboxes")}
+        </Link>
+        <h1 className="text-2xl font-light tracking-tight [overflow-wrap:anywhere]">
+          <bdi>{mailbox.displayName}</bdi>
+        </h1>
+        <p className="text-muted-foreground text-sm [overflow-wrap:anywhere]">
+          <bdi>{mailbox.address}</bdi>
+        </p>
+      </div>
+      {/* Also while paused: a page kept open would hide it for too long. */}
+      {mailbox.canCompose && !page.inboxDeleted ? (
+        <Button asChild variant="primary" className="shrink-0 self-start">
+          <Link href={`/mailboxes/${id}/new`}>{t("newEmail")}</Link>
+        </Button>
+      ) : null}
+      {page.inboxDeleted ? null : (
+        <nav
+          aria-label={t("views")}
+          className={cn(
+            SEGMENTED_TABS_LIST_CLASS_NAME,
+            "app-scrollbar shrink-0 overflow-x-auto",
+          )}
+        >
+          {views.map((option) => (
+            <Link
+              key={option}
+              href={listHref(id, option)}
+              aria-current={option === view ? "page" : undefined}
+              data-state={option === view ? "active" : "inactive"}
+              className={cn(
+                SEGMENTED_TAB_TRIGGER_CLASS_NAME,
+                "focus-visible:ring-ring flex-1 px-2 text-center whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-inset",
+              )}
+            >
+              {t(VIEW_LABEL[option])}
+            </Link>
+          ))}
+        </nav>
+      )}
+      {mailbox.composePause && !page.inboxDeleted ? (
+        <ComposePause pause={mailbox.composePause} />
+      ) : null}
+      {page.inboxDeleted ? (
+        <Alert role="status">
+          <AlertTitle>{t("inboxDeleted")}</AlertTitle>
+          <AlertDescription>{t("inboxDeletedHint")}</AlertDescription>
+        </Alert>
+      ) : page.threads.length === 0 ? (
+        <p className="text-muted-foreground text-sm">
+          {t(page.nextCursor ? "viewShort" : EMPTY_LABEL[view])}
+        </p>
+      ) : (
+        <ThreadRows
+          mailboxId={id}
+          threads={page.threads}
+          view={view}
+          t={t}
+          format={format}
+        />
+      )}
+      <nav aria-label={t("pagination")} className="flex gap-4 text-sm">
+        {cursor ? (
+          <Link href={listHref(id, view)} className="hover:underline">
+            {t("newestThreads")}
+          </Link>
+        ) : null}
+        {page.nextCursor ? (
+          <Link
+            href={listHref(id, view, page.nextCursor)}
+            className="hover:underline"
+          >
+            {t("olderThreads")}
+          </Link>
+        ) : null}
+      </nav>
+    </>
+  );
+}
+
+function ThreadRows({
+  mailboxId,
+  threads,
+  view,
+  t,
+  format,
+}: {
+  mailboxId: string;
+  threads: MailboxThreadSummary[];
+  view: MailboxView;
+  t: Awaited<ReturnType<typeof getTranslations<"App.Mailboxes">>>;
+  format: Awaited<ReturnType<typeof getFormatter>>;
+}) {
+  const now = new Date();
+  // The Done tab holds nothing else.
+  const showsDone = (thread: MailboxThreadSummary) =>
+    thread.done && view !== "done";
+  return (
+    <ul className={cn(HOLDER_CLASS, "flex flex-col gap-1")}>
+      {threads.map((thread) => {
+        const receivedAt = new Date(thread.receivedAt);
+        const party =
+          view === "sent"
+            ? t("toRecipient", { recipient: thread.to.join(", ") })
+            : thread.from;
+        return (
+          <li key={thread.id} className={HOLDER_ITEM_CLASS}>
+            {/* Sender and date, subject and count, then what else there is to know. */}
+            <ThreadLink
+              href={`/mailboxes/${mailboxId}/threads/${encodeURIComponent(thread.id)}`}
+              className={cn(
+                HOLDER_ITEM_HOVER_CLASS,
+                "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-lg px-3 py-2.5 text-sm aria-[current=page]:bg-accent",
+                thread.unread && "font-semibold",
+              )}
+            >
+              {thread.unread ? (
+                <span className="sr-only">{t("unread")}, </span>
+              ) : null}
+              <span
+                aria-hidden
+                className={cn(
+                  "col-start-1 row-start-1 size-2 shrink-0 rounded-full",
+                  thread.unread && "bg-foreground",
+                )}
+              />
+              {/* <bdi>: a right-to-left override in mail cannot reorder what follows. */}
+              <bdi title={party} className="col-start-2 row-start-1 truncate">
+                {party}
+              </bdi>
+              <bdi className="col-start-2 row-start-2 min-w-0 truncate">
+                {thread.subject || t("noSubject")}
+              </bdi>
+              {thread.caution || thread.assignee || showsDone(thread) ? (
+                <span className="col-span-2 col-start-2 row-start-3 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                  {/* The only sender signal: nothing marks a sender as trusted. */}
+                  {thread.caution ? (
+                    <Badge
+                      variant="outline"
+                      className="max-w-full shrink whitespace-normal"
+                    >
+                      {t("caution")}
+                    </Badge>
+                  ) : null}
+                  {showsDone(thread) ? (
+                    <Badge variant="outline">{t("Thread.isDone")}</Badge>
+                  ) : null}
+                  {thread.assignee ? (
+                    <bdi className="text-muted-foreground min-w-0 truncate text-xs font-normal">
+                      {t("assignedTo", { name: thread.assignee.name })}
+                    </bdi>
+                  ) : null}
+                </span>
+              ) : null}
+              {thread.emailCount > 1 ? (
+                <span className="text-muted-foreground col-start-3 row-start-2 shrink-0 text-xs font-normal">
+                  {t("emailCount", { count: thread.emailCount })}
+                </span>
+              ) : null}
+              <time
+                dateTime={thread.receivedAt}
+                title={format.dateTime(receivedAt, "dateTimeMedium")}
+                className="text-muted-foreground col-start-3 row-start-1 shrink-0 text-end text-xs font-normal"
+              >
+                {mailDateLabel(format, receivedAt, now)}
+              </time>
+            </ThreadLink>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

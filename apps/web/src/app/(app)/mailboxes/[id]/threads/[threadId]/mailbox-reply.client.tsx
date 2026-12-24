@@ -39,7 +39,7 @@ import {
   NO_ADDRESSES,
 } from "../../address-fields.client";
 import { EmailFilesField, useEmailFiles } from "../../email-files.client";
-import { bubbleClass } from "./email-side";
+import { emailCardClass } from "./email-side";
 
 /** The email a reply answers. */
 interface AnsweredEmail {
@@ -343,7 +343,7 @@ export function MailboxReply({
       <form
         onSubmit={handleSubmit}
         onKeyDown={handleKeyDown}
-        className="flex w-11/12 flex-col gap-3 md:w-3/4"
+        className="flex w-full flex-col gap-3"
       >
         <EmailFilesField
           attached={attached}
@@ -488,7 +488,7 @@ function SentReply({
   const t = useTranslations("App.Mailboxes");
   return (
     <div className="flex w-full flex-col">
-      <div className={cn(bubbleClass(true), "text-sm")}>
+      <div className={cn(emailCardClass(true), "text-sm")}>
         <span className="sr-only">{t("sentByUs")}</span>
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <bdi className="min-w-0 font-medium break-all">{from}</bdi>

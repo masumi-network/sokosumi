@@ -108,6 +108,6 @@ describe("mailboxService", () => {
     client.getMailboxThreads.mockRejectedValue(
       new CoreApiRequestError("busy", { status: 429 }),
     );
-    await expect(mailboxService.threads("mb")).rejects.toThrow("busy");
+    await expect(mailboxService.threads("mb", "open")).rejects.toThrow("busy");
   });
 });

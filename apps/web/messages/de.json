@@ -18755,7 +18755,10 @@
         "read": "Lesen",
         "reply": "Lesen und antworten"
       },
-      "threadsEmpty": "Noch keine E-Mails.",
+      "threadsEmpty": "Keine offenen Verläufe.",
+      "mineEmpty": "Dir ist kein Verlauf zugewiesen.",
+      "doneEmpty": "Kein Verlauf ist erledigt.",
+      "viewShort": "Nichts unter den neuesten Verläufen. Vielleicht gibt es ältere.",
       "inboxDeleted": "Dieses Postfach wurde in Resend gelöscht",
       "inboxDeletedHint": "Seine E-Mails können nicht angezeigt werden, und es kann nichts mehr gesendet werden. Bitte einen Sokosumi-Admin, ein neues Postfach zu verbinden oder dieses zu schließen.",
       "olderThreads": "Ältere Verläufe",
@@ -18812,8 +18815,12 @@
         "failed": "Die formatierte E-Mail konnte nicht geladen werden. Versuche es erneut."
       },
       "newEmail": "Neue E-Mail",
-      "folders": "Ordner",
+      "views": "Ansichten",
+      "selectThread": "Wähle einen Verlauf aus, um ihn zu lesen.",
+      "assignedTo": "{name} zugewiesen",
       "inbox": "Posteingang",
+      "mine": "Meine",
+      "done": "Erledigt",
       "sent": "Gesendet",
       "sentEmpty": "Keine gesendete E-Mail wartet auf eine Antwort.",
       "toRecipient": "An {recipient}",
@@ -18968,6 +18975,15 @@
         "remove": "{name} entfernen",
         "removed": "{name} kann dieses Postfach nicht mehr lesen.",
         "error": "Das hat nicht geklappt. Versuche es noch einmal."
+      },
+      "Thread": {
+        "assignee": "Zuständig",
+        "unassigned": "Nicht zugewiesen",
+        "done": "Erledigt",
+        "reopen": "Wieder öffnen",
+        "assigneeChanged": "Jemand anderes hat die Zuständigkeit geändert. Prüfe sie und versuche es noch einmal.",
+        "failed": "Die Änderung wurde nicht gespeichert. Versuche es noch einmal.",
+        "isDone": "Erledigt"
       }
     }
   },

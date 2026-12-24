@@ -1330,6 +1330,7 @@ src/lib/services/data-room-viewer.server.ts#<module>|request-cache|cache|1
 src/lib/services/design-md.service.ts#<callback>|request-cache|cache|1
 src/lib/services/drive-share.server.ts#<module>|request-cache|cache|1
 src/lib/services/mailbox.service.ts#<module>|request-cache|cache|1
+src/lib/services/mailbox.service.ts#<module>|request-cache|cache|2
 src/lib/services/newsletter.service.ts#<module>|request-cache|cache|1
 src/lib/services/newsletter.service.ts#<module>|request-cache|cache|2
 src/lib/services/newsletter.service.ts#<module>|request-cache|cache|3
