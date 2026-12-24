@@ -6,6 +6,7 @@ import {
   createContext,
   type ReactNode,
   useContext,
+  useDeferredValue,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -161,7 +162,12 @@ function PaintedRoomProvider({
     )
       ? registered
       : null;
-  const requestedId = roomIdFromPath(target);
+  // Opening a room renders after the click, not inside it. A cached room would
+  // otherwise block the tap's next paint, and on the phone it unmounts the
+  // tapped link before Next's handler runs, so the browser loads the whole
+  // document. Leaving a room stays immediate.
+  const openingTarget = useDeferredValue(target);
+  const requestedId = roomIdFromPath(target) && roomIdFromPath(openingTarget);
   // The click's read can seed the target before its page registers. Read as
   // an external store, not a query observer: an observer here, above every
   // route, would keep the room's transcript from ever expiring.

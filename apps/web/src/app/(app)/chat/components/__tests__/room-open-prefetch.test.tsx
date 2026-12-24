@@ -9,7 +9,8 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { ForesightManager } from "js.foresight";
-import type { ReactNode } from "react";
+import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ROOM_APPROACH_REUSE_MS } from "@/app/chat/utils/room-transcript-cache";
@@ -353,6 +354,45 @@ describe("app chrome while a room paints ahead of its route", () => {
 
     await waitFor(() => expect(chromePath()).toBe("/chat/rooms/room-b"));
     expect(mockPathname()).toBe("/chat");
+  });
+
+  // The phone's list lives inside the room view. Painting a cached room inside
+  // the tap removed the tapped link before its own handler ran, so the browser
+  // loaded the whole document.
+  it("lets a tapped row handle its click before a cached room replaces the list", async () => {
+    mockPathname.mockImplementation(() => "/chat");
+    const onRowClick = vi.fn((e: ReactMouseEvent) => e.preventDefault());
+    render(
+      <>
+        <ChromePath />
+        <a href="/chat" onClick={(e) => e.preventDefault()}>
+          Back to chats
+        </a>
+        <PersistentRoomView>
+          <a href="/chat/rooms/room-b" onClick={onRowClick}>
+            Row B
+          </a>
+        </PersistentRoomView>
+      </>,
+      { wrapper: CacheWrapper },
+    );
+    fireEvent.click(screen.getByText("Row B"));
+    await waitFor(() => expect(chromePath()).toBe("/chat/rooms/room-b"));
+    fireEvent.click(screen.getByText("Back to chats"));
+    await waitFor(() => expect(chromePath()).toBe("/chat"));
+    onRowClick.mockClear();
+
+    // A browser names the tap in `window.event`, which makes React's update
+    // urgent, and runs that update between listeners. happy-dom does neither.
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+    vi.stubGlobal("event", click);
+    const flush = () => flushSync(() => {});
+    window.addEventListener("click", flush, true);
+    fireEvent(screen.getByText("Row B"), click);
+    window.removeEventListener("click", flush, true);
+
+    expect(onRowClick).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(chromePath()).toBe("/chat/rooms/room-b"));
   });
 
   // Back while the room's route still loads: the URL is already the list, so
