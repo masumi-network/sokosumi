@@ -709,6 +709,18 @@ describe("an email that failed", () => {
     expect(m.delivery).not.toHaveBeenCalled();
   });
 
+  it("answers 200 for an id the database cannot hold", async () => {
+    expectCoreLog(
+      "error",
+      "Ignored an email delivery event that does not parse",
+    );
+    const response = await deliver(
+      event("email.delivered", { email_id: "sent\u0000" }),
+    );
+    expect(response.status).toBe(200);
+    expect(m.delivery).not.toHaveBeenCalled();
+  });
+
   it("is not believed without a valid signature", async () => {
     const response = await app().request(
       URL,

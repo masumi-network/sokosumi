@@ -24,13 +24,19 @@ import {
   reportDeletedMailboxInbox,
 } from "@/services/mailbox-inbound.service";
 
+/** PostgreSQL text holds no NUL, so such an id would fail on every retry. */
+const resendId = z
+  .string()
+  .min(1)
+  .refine((id) => !id.includes("\0"));
+
 const eventSchema = z.object({
   type: z.enum(["inbox.email.received", "inbox.email.sent"]),
   created_at: z.iso.datetime({ offset: true }),
   data: z.object({
-    inbox_id: z.string().min(1),
-    thread_id: z.string().min(1),
-    email_id: z.string().min(1),
+    inbox_id: resendId,
+    thread_id: resendId,
+    email_id: resendId,
     email: z
       .object({
         direction: z.enum(["inbound", "outbound"]),
@@ -54,7 +60,7 @@ const deliveryEventSchema = z.object({
   ]),
   created_at: z.iso.datetime({ offset: true }),
   data: z.object({
-    email_id: z.string().min(1),
+    email_id: resendId,
     from: z.string(),
     // The app writes to one address at a time; an email sent in Resend to
     // several counts under its first.
@@ -67,7 +73,7 @@ type DeliveryEvent = z.infer<typeof deliveryEventSchema>;
 /** What happened to an inbox itself, not to its mail. */
 const inboxEventSchema = z.object({
   type: z.enum(["inbox.deleted", "inbox.updated"]),
-  data: z.object({ inbox_id: z.string().min(1) }),
+  data: z.object({ inbox_id: resendId }),
 });
 
 const INBOX_EMAIL_EVENTS = new Set<string>(eventSchema.shape.type.options);

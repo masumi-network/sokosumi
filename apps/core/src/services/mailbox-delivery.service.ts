@@ -31,7 +31,7 @@ export interface MailboxDeliveryEvent {
 export type MailboxDeliveryOutcome =
   | "not_mailbox"
   | "recorded"
-  /** Already delivered, or has this problem or a graver one. */
+  /** Nothing to change: it is noted already, or not one to mark delivered. */
   | "duplicate"
   /** Core may not have saved the email's id yet: Resend should ask again. */
   | "early"
@@ -97,7 +97,9 @@ export async function recordMailboxDeliveryProblem({
   const update: Prisma.MailboxEmailUpdateManyArgs =
     problem === "delivered"
       ? {
-          where: { ...sent, deliveredAt: null },
+          // Only the app's own sends: one sent elsewhere is recorded by its
+          // sent event, and its failure may have been given up on before that.
+          where: { ...sent, sentByUserId: { not: null }, deliveredAt: null },
           data: { deliveredAt: createdAt },
         }
       : {
@@ -127,6 +129,12 @@ export async function recordMailboxDeliveryProblem({
     // saved the email's id. So a send sees this problem, or comes first and
     // this finds its email.
     await tx.$executeRaw`SELECT "id" FROM ${sharedTable("mailbox")} WHERE "id" = ${mailbox.id}::uuid FOR NO KEY UPDATE`;
+    // A disconnect or close may have committed while this waited.
+    const live = await tx.mailbox.findFirst({
+      where: { id: mailbox.id, ...LIVE_MAILBOX_WHERE },
+      select: { id: true },
+    });
+    if (!live) return "not_mailbox";
     const { count } = await tx.mailboxEmail.updateMany(update);
     if (count > 0) return "recorded";
     const known = await tx.mailboxEmail.findFirst({
