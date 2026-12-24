@@ -598,11 +598,21 @@ export async function readPageText(
 /**
  * Closes every window the page opens. A full Chrome on Linux does not draw
  * the page behind one, and `page.screenshot` waits for that drawing, holding
- * the browser slot.
+ * the browser slot. By target, as Puppeteer's own `close` waits for that same
+ * screenshot.
  */
 function closeWindows(page: Page): void {
+  const closeTarget = async (popup: Page) => {
+    const [own, browser] = await Promise.all([
+      popup.createCDPSession(),
+      popup.browser().target().createCDPSession(),
+    ]);
+    const { targetInfo } = await own.send("Target.getTargetInfo");
+    await browser.send("Target.closeTarget", { targetId: targetInfo.targetId });
+    await browser.detach();
+  };
   page.on("popup", (popup) => {
-    void popup?.close().catch(() => undefined);
+    if (popup) void closeTarget(popup).catch(() => undefined);
   });
 }
 

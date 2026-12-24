@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { networkInterfaces } from "node:os";
-import type { Browser } from "puppeteer-core";
+import type { Browser, Page } from "puppeteer-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const { site, CHROME_PATHS } = vi.hoisted(() => ({
@@ -144,6 +144,46 @@ describe.runIf(Boolean(CHROME))("a captured page's network", () => {
     },
     90_000,
   );
+
+  it("closes a window that opens while the screenshot runs", async () => {
+    site.html = `<!DOCTYPE html><title>Roastery</title><body style="margin:0"><div style="height:400px;background:#06f"></div>`;
+    let closedDuringShot = false;
+    const title = await withBrowser(
+      async (browser) => {
+        const newPage = browser.newPage.bind(browser);
+        browser.newPage = async () => {
+          // `screenshot` calls this once it holds Puppeteer's screenshot lock.
+          const page = (await newPage()) as Page & {
+            _screenshot: (options: unknown) => Promise<string>;
+          };
+          const draw = page._screenshot.bind(page);
+          page._screenshot = async (options) => {
+            page._screenshot = draw;
+            const closed = new Promise<void>((resolve) => {
+              page.once("popup", (popup) =>
+                popup?.once("close", () => resolve()),
+              );
+            });
+            await page.evaluate(() => {
+              window.open("about:blank");
+            });
+            const [shot] = await Promise.all([
+              draw(options),
+              closed.then(() => {
+                closedDuringShot = true;
+              }),
+            ]);
+            return shot;
+          };
+          return page;
+        };
+        return (await capturePage(browser, "https://site.test/"))?.title;
+      },
+      { signal: AbortSignal.timeout(30_000) },
+    );
+    expect(title).toBe("Roastery");
+    expect(closedDuringShot).toBe(true);
+  }, 90_000);
 
   it("lets a caller that asks for it reach the network", async () => {
     const server = createServer((_request, response) => response.end("ok"));
