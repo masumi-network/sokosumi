@@ -1020,5 +1020,49 @@ describe("auth.server", () => {
       });
       expect(captureMessageMock).toHaveBeenCalled();
     });
+
+    it("asks Core only once while several renders wait together", async () => {
+      let release = () => {};
+      fetchMock.mockImplementation(
+        () =>
+          new Promise<Response>((resolve) => {
+            release = () => resolve(Response.json({ twitter: true }));
+          }),
+      );
+
+      const { getSignInProviders } = await import("./auth.server");
+      const waiting = Promise.all([getSignInProviders(), getSignInProviders()]);
+      release();
+
+      await expect(waiting).resolves.toEqual([
+        { twitter: true, claude: false },
+        { twitter: true, claude: false },
+      ]);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps serving the last good answer when Core then fails", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        fetchMock.mockResolvedValueOnce(Response.json({ twitter: true }));
+        const { getSignInProviders } = await import("./auth.server");
+        await expect(getSignInProviders()).resolves.toEqual({
+          twitter: true,
+          claude: false,
+        });
+
+        // Past the short success window, so the next call refetches.
+        vi.setSystemTime(Date.now() + 61_000);
+        expectConsole("error", "Failed to fetch from Core auth");
+        fetchMock.mockRejectedValue(new Error("Core unreachable"));
+
+        await expect(getSignInProviders()).resolves.toEqual({
+          twitter: true,
+          claude: false,
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 });

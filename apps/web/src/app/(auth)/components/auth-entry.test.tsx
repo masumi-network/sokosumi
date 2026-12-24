@@ -325,7 +325,7 @@ describe.each(PAGES)("renderAuthEntry on the $mode page", ({ mode, load }) => {
       prefilledEmail: "invited@example.com",
       invitationId: "inv_1",
       lastUsedMethod: null,
-      xSignInEnabled: false,
+      socialProviders: expect.any(Promise),
       claudeSignInEnabled: false,
     });
   });

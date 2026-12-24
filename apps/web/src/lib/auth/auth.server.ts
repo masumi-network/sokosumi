@@ -428,33 +428,66 @@ const NO_OPTIONAL_PROVIDERS: CoreSocialProviders = {
   claude: false,
 };
 
-/** The optional sign-in buttons to show; none when Core cannot say. */
-export const getSignInProviders = cache(
-  async (): Promise<CoreSocialProviders> => {
-    try {
-      return await getCachedCoreSocialProviders(getServerCoreAppBaseUrl());
-    } catch (error) {
-      if (isHangingPromiseRejection(error)) {
-        throw error;
-      }
+// A short in-process cache in front of the shared read: concurrent misses
+// share one Core request (single-flight), a failure is remembered briefly
+// rather than retried on every request, and the last good answer is served
+// meanwhile. This keeps a slow or unavailable Core from being asked once per
+// page view.
+const PROVIDERS_SUCCESS_TTL_MS = 60_000;
+const PROVIDERS_FAILURE_TTL_MS = 5_000;
+let providersCache:
+  | { flags: CoreSocialProviders; expiresAt: number }
+  | undefined;
+let providersInFlight: Promise<CoreSocialProviders> | undefined;
 
-      if (
-        error instanceof CoreSocialProvidersFetchError &&
-        error.status !== undefined
-      ) {
-        recordCoreAuthHttpFailure(CORE_SOCIAL_PROVIDERS_PATH, error.status, {
-          sentryIgnoreHttpStatuses: [404],
-        });
-        return NO_OPTIONAL_PROVIDERS;
-      }
+async function loadSignInProviders(): Promise<CoreSocialProviders> {
+  try {
+    const flags = await getCachedCoreSocialProviders(getServerCoreAppBaseUrl());
+    providersCache = {
+      flags,
+      expiresAt: Date.now() + PROVIDERS_SUCCESS_TTL_MS,
+    };
+    return flags;
+  } catch (error) {
+    if (isHangingPromiseRejection(error)) {
+      throw error;
+    }
 
+    if (
+      error instanceof CoreSocialProvidersFetchError &&
+      error.status !== undefined
+    ) {
+      recordCoreAuthHttpFailure(CORE_SOCIAL_PROVIDERS_PATH, error.status, {
+        sentryIgnoreHttpStatuses: [404],
+      });
+    } else {
       const causeError =
         error instanceof CoreSocialProvidersFetchError
           ? error.causeError
           : error;
       recordCoreAuthThrownFailure(CORE_SOCIAL_PROVIDERS_PATH, causeError);
-      return NO_OPTIONAL_PROVIDERS;
     }
+
+    const flags = providersCache?.flags ?? NO_OPTIONAL_PROVIDERS;
+    providersCache = {
+      flags,
+      expiresAt: Date.now() + PROVIDERS_FAILURE_TTL_MS,
+    };
+    return flags;
+  }
+}
+
+/** The optional sign-in buttons to show; none when Core cannot say. */
+export const getSignInProviders = cache(
+  async (): Promise<CoreSocialProviders> => {
+    const cached = providersCache;
+    if (cached && Date.now() < cached.expiresAt) {
+      return cached.flags;
+    }
+    providersInFlight ??= loadSignInProviders().finally(() => {
+      providersInFlight = undefined;
+    });
+    return providersInFlight;
   },
 );
 

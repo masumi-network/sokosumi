@@ -76,29 +76,36 @@ export async function renderAuthEntry(
   ) {
     return <ClaudeTermsSignUp key={xAttempt} attempt={xAttempt} />;
   }
-  const [cookieStore, providers, prefilledEmail] = await Promise.all([
+  // The optional social buttons must not hold up the page: the lookup is
+  // passed down as a promise the buttons resolve inside a Suspense boundary.
+  // Only the two rare post-OAuth branches read it here, on requests that are
+  // dynamic anyway.
+  const socialProviders = getSignInProviders();
+  const [cookieStore, prefilledEmail] = await Promise.all([
     cookies(),
-    getSignInProviders(),
     getInvitationEmail(invitationId),
   ]);
   const brand = oauthRequest?.client?.brand;
-  if (
-    (providers.twitter || providers.claude) &&
-    error === "x_email_required" &&
-    isSignUpAttempt(xAttempt)
-  ) {
-    return (
-      <XEmailSignUp
-        key={xAttempt}
-        attempt={xAttempt}
-        prefilledEmail={prefilledEmail}
-        brand={brand}
-      />
-    );
+  if (error === "x_email_required" && isSignUpAttempt(xAttempt)) {
+    const providers = await socialProviders;
+    if (providers.twitter || providers.claude) {
+      return (
+        <XEmailSignUp
+          key={xAttempt}
+          attempt={xAttempt}
+          prefilledEmail={prefilledEmail}
+          brand={brand}
+        />
+      );
+    }
   }
   const lastUsedMethod = parseLastUsedAuthMethod(
     cookieStore.get(getLastUsedLoginMethodCookieName())?.value,
   );
+  const claudeSignInEnabled =
+    mode === "signIn" && isClaudeConnector
+      ? (await socialProviders).claude
+      : false;
 
   return (
     <AuthFlow
@@ -107,10 +114,8 @@ export async function renderAuthEntry(
       prefilledEmail={prefilledEmail}
       invitationId={invitationId}
       lastUsedMethod={lastUsedMethod}
-      xSignInEnabled={providers.twitter}
-      claudeSignInEnabled={
-        mode === "signIn" && isClaudeConnector && providers.claude
-      }
+      socialProviders={socialProviders}
+      claudeSignInEnabled={claudeSignInEnabled}
       notice={
         <>
           <ChatInviteNotice returnUrl={returnUrl} />

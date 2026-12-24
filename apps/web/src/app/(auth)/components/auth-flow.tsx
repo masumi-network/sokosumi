@@ -33,6 +33,7 @@ import {
   takeAuthEmailHint,
 } from "@/lib/auth/auth-email-hint";
 import type { OAuthRequestClient } from "@/lib/auth/oauth-request.server";
+import type { CoreSocialProviders } from "@/lib/auth/social-providers-cache";
 import { fireGTMEvent } from "@/lib/gtm-events";
 import {
   chooseSignInMethod,
@@ -57,7 +58,8 @@ interface AuthFlowProps {
   invitationId?: string | undefined;
   /** How this browser signed in or signed up last, from Better Auth's cookie. */
   lastUsedMethod: LastUsedAuthMethod | null;
-  xSignInEnabled?: boolean | undefined;
+  /** The optional social buttons, resolved by `SocialButtons` in Suspense. */
+  socialProviders?: Promise<CoreSocialProviders> | undefined;
   /** Continue with Claude, on CMO.xyz's MCP Log in only (ADR 0097). */
   claudeSignInEnabled?: boolean | undefined;
   /** Shown above the email step, e.g. why a sign-in brought the person back. */
@@ -81,7 +83,7 @@ export default function AuthFlow({
   prefilledEmail,
   invitationId,
   lastUsedMethod,
-  xSignInEnabled,
+  socialProviders,
   claudeSignInEnabled,
   notice,
   children,
@@ -317,7 +319,7 @@ export default function AuthFlow({
         returnUrl={effectiveReturnUrl}
         lastUsedMethod={lastUsedMethod}
         showPasskey={isSignIn}
-        xSignInEnabled={xSignInEnabled}
+        socialProviders={socialProviders}
         claudeSignInEnabled={claudeSignInEnabled}
         eventType={mode}
         disabled={isEmailPending}

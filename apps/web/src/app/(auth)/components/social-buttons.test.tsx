@@ -156,7 +156,14 @@ describe("SocialButtons", () => {
       expect(
         screen.queryByRole("button", { name: "continue-with-X" }),
       ).not.toBeInTheDocument();
-      rerender(<SocialButtons eventType={eventType} xSignInEnabled />);
+      await act(async () => {
+        rerender(
+          <SocialButtons
+            eventType={eventType}
+            socialProviders={Promise.resolve({ twitter: true, claude: false })}
+          />,
+        );
+      });
       const xButton = screen.getByRole("button", { name: "continue-with-X" });
       const xSvg = xButton.querySelector("svg");
       expect(xSvg).toHaveAttribute("width", "26px");
@@ -169,12 +176,12 @@ describe("SocialButtons", () => {
     },
   );
   it("shows Claude first, only when the page asks for it", async () => {
-    const { rerender } = render(<SocialButtons xSignInEnabled />);
+    const { rerender } = render(<SocialButtons />);
     expect(
       screen.queryByRole("button", { name: "continue-with-Claude" }),
     ).not.toBeInTheDocument();
 
-    rerender(<SocialButtons xSignInEnabled claudeSignInEnabled />);
+    rerender(<SocialButtons claudeSignInEnabled />);
     const buttons = screen.getAllByRole("button");
     expect(buttons[0]).toHaveTextContent("continue-with-Claude");
     expect(buttons[0]?.querySelector("svg")).toBeInTheDocument();
