@@ -29,6 +29,7 @@ import {
   RoomCacheProvider,
   useChromePathname,
   useRoomIntentPrefetch,
+  useRoomSelection,
 } from "../room-cache-provider";
 import {
   mockPathname,
@@ -356,43 +357,123 @@ describe("app chrome while a room paints ahead of its route", () => {
     expect(mockPathname()).toBe("/chat");
   });
 
-  // The phone's list lives inside the room view. Painting a cached room inside
-  // the tap removed the tapped link before its own handler ran, so the browser
-  // loaded the whole document.
-  it("lets a tapped row handle its click before a cached room replaces the list", async () => {
-    mockPathname.mockImplementation(() => "/chat");
-    const onRowClick = vi.fn((e: ReactMouseEvent) => e.preventDefault());
-    render(
-      <>
-        <ChromePath />
-        <a href="/chat" onClick={(e) => e.preventDefault()}>
-          Back to chats
-        </a>
-        <PersistentRoomView>
-          <a href="/chat/rooms/room-b" onClick={onRowClick}>
-            Row B
-          </a>
-        </PersistentRoomView>
-      </>,
-      { wrapper: CacheWrapper },
-    );
-    fireEvent.click(screen.getByText("Row B"));
-    await waitFor(() => expect(chromePath()).toBe("/chat/rooms/room-b"));
-    fireEvent.click(screen.getByText("Back to chats"));
-    await waitFor(() => expect(chromePath()).toBe("/chat"));
-    onRowClick.mockClear();
-
-    // A browser names the tap in `window.event`, which makes React's update
-    // urgent, and runs that update between listeners. happy-dom does neither.
+  /**
+   * A click as a browser runs it: `window.event` names it, which makes React's
+   * update urgent, and that update runs between listeners. happy-dom does
+   * neither. Inside an outer `act`, deferred work stays pending after it.
+   */
+  function tap(element: HTMLElement) {
     const click = new MouseEvent("click", { bubbles: true, cancelable: true });
     vi.stubGlobal("event", click);
     const flush = () => flushSync(() => {});
     window.addEventListener("click", flush, true);
-    fireEvent(screen.getByText("Row B"), click);
+    fireEvent(element, click);
     window.removeEventListener("click", flush, true);
+    flush();
+    vi.stubGlobal("event", undefined);
+  }
 
-    expect(onRowClick).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(chromePath()).toBe("/chat/rooms/room-b"));
+  describe("with cached rooms", () => {
+    const onRowClick = vi.fn((e: ReactMouseEvent) => e.preventDefault());
+    const onBack = (e: ReactMouseEvent) => e.preventDefault();
+
+    function Selection() {
+      return <output data-testid="selection">{useRoomSelection()}</output>;
+    }
+
+    /** `Row` links live in the room view, as on the phone; `Sidebar` ones outside. */
+    async function renderWithCachedRooms() {
+      mockPathname.mockImplementation(() => "/chat");
+      publishMembershipVisibleRooms(
+        [
+          makeRoom({ id: "room-a", name: "Channel A" }),
+          makeRoom({ id: "room-b", name: "Channel B" }),
+        ],
+        "org-1",
+        "user-1",
+      );
+      render(
+        <>
+          <ChromePath />
+          <Selection />
+          <a href="/chat" onClick={onBack}>
+            Back to chats
+          </a>
+          <a href="/chat/rooms/room-a" onClick={onBack}>
+            Sidebar A
+          </a>
+          <a href="/chat/rooms/room-b" onClick={onBack}>
+            Sidebar B
+          </a>
+          <PersistentRoomView>
+            <a href="/chat/rooms/room-a" onClick={onRowClick}>
+              Row A
+            </a>
+            <a href="/chat/rooms/room-b" onClick={onRowClick}>
+              Row B
+            </a>
+          </PersistentRoomView>
+        </>,
+        { wrapper: CacheWrapper },
+      );
+      for (const id of ["a", "b"]) {
+        fireEvent.click(screen.getByText(`Sidebar ${id.toUpperCase()}`));
+        await waitFor(() =>
+          expect(chromePath()).toBe(`/chat/rooms/room-${id}`),
+        );
+      }
+      fireEvent.click(screen.getByText("Back to chats"));
+      await waitFor(() => expect(chromePath()).toBe("/chat"));
+      onRowClick.mockClear();
+    }
+
+    // The phone's list lives inside the room view. Painting a cached room
+    // inside the tap removed the tapped link before its own handler ran, so
+    // the browser loaded the whole document.
+    it("lets a tapped row handle its click before the room replaces the list", async () => {
+      await renderWithCachedRooms();
+
+      tap(screen.getByText("Row B"));
+
+      expect(onRowClick).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(chromePath()).toBe("/chat/rooms/room-b"));
+    });
+
+    it.each(["A", "B"])(
+      "lets a tap on %s handle its click right after Back from B",
+      async (next) => {
+        await renderWithCachedRooms();
+
+        tap(screen.getByText("Row B"));
+        await waitFor(() => expect(chromePath()).toBe("/chat/rooms/room-b"));
+
+        await act(async () => {
+          tap(screen.getByText("Back to chats"));
+          expect(chromePath()).toBe("/chat");
+          tap(screen.getByText(`Row ${next}`));
+          expect(onRowClick).toHaveBeenCalledTimes(2);
+          // No room the reader left may paint meanwhile.
+          expect(chromePath()).toBe("/chat");
+        });
+
+        expect(chromePath()).toBe(`/chat/rooms/room-${next.toLowerCase()}`);
+      },
+    );
+
+    // Lagging here would leave the composer of A under a sidebar that says B.
+    it("switches between rooms together with the selection", async () => {
+      await renderWithCachedRooms();
+      fireEvent.click(screen.getByText("Sidebar A"));
+      await waitFor(() => expect(chromePath()).toBe("/chat/rooms/room-a"));
+
+      await act(async () => {
+        tap(screen.getByText("Sidebar B"));
+        expect(screen.getByTestId("selection")).toHaveTextContent(
+          "/chat/rooms/room-b",
+        );
+        expect(chromePath()).toBe("/chat/rooms/room-b");
+      });
+    });
   });
 
   // Back while the room's route still loads: the URL is already the list, so

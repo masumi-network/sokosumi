@@ -142,10 +142,13 @@ function roomCanPaint(
 function PaintedRoomProvider({
   cache,
   target,
+  clicks,
   children,
 }: {
   cache: RoomTranscriptCache;
   target: string;
+  /** Selections made by a click so far. */
+  clicks: number;
   children: ReactNode;
 }) {
   // Reads the cache's mutable availability during render. React Compiler
@@ -162,12 +165,7 @@ function PaintedRoomProvider({
     )
       ? registered
       : null;
-  // Opening a room renders after the click, not inside it. A cached room would
-  // otherwise block the tap's next paint, and on the phone it unmounts the
-  // tapped link before Next's handler runs, so the browser loads the whole
-  // document. Leaving a room stays immediate.
-  const openingTarget = useDeferredValue(target);
-  const requestedId = roomIdFromPath(target) && roomIdFromPath(openingTarget);
+  const requestedId = roomIdFromPath(target);
   // The click's read can seed the target before its page registers. Read as
   // an external store, not a query observer: an observer here, above every
   // route, would keep the room's transcript from ever expiring.
@@ -183,6 +181,14 @@ function PaintedRoomProvider({
     () => undefined,
   );
   const [paintedId, setPaintedId] = useState(requestedId);
+  // With no room on screen, a click's room renders after the click, not inside
+  // it. A cached room would otherwise block the tap's next paint, and on the
+  // phone it unmounts the tapped link before Next's handler runs, so the
+  // browser loads the whole document. Counted per click: the path alone can
+  // match a room the reader just left. A switch between rooms stays immediate,
+  // so no composer outlives its selection.
+  const clickHandled = useDeferredValue(clicks) === clicks;
+  const mayPaint = paintedId !== undefined || clickHandled;
   // A click updates the target before the next page can register. Painting
   // that id immediately unmounts the open room onto a page that renders null.
   const targetRevoked = Boolean(requestedId && !cache.available(requestedId));
@@ -191,7 +197,7 @@ function PaintedRoomProvider({
   );
   const roomId = !requestedId
     ? undefined
-    : targetReady || targetRevoked
+    : mayPaint && (targetReady || targetRevoked)
       ? requestedId
       : paintedId;
   if (roomId !== paintedId) setPaintedId(roomId);
@@ -281,6 +287,7 @@ function RoomCacheSession({
   const pathname = usePathname();
   const router = useRouter();
   const [navigation, setNavigation] = useState({ pathname, target: pathname });
+  const [clicks, setClicks] = useState(0);
   if (navigation.pathname !== pathname)
     setNavigation({ pathname, target: pathname });
   const target =
@@ -334,8 +341,10 @@ function RoomCacheSession({
       if (
         /^\/chat\/rooms\/[^/]+\/?$/.test(url.pathname) ||
         url.pathname === window.location.pathname
-      )
+      ) {
+        setClicks((count) => count + 1);
         select(url);
+      }
     },
     true,
   );
@@ -346,7 +355,7 @@ function RoomCacheSession({
   return (
     <RoomCacheContext value={{ cache, generation, currentUserId, workspaceId }}>
       <RoomSelectionContext value={target}>
-        <PaintedRoomProvider cache={cache} target={target}>
+        <PaintedRoomProvider cache={cache} target={target} clicks={clicks}>
           {children}
         </PaintedRoomProvider>
       </RoomSelectionContext>
