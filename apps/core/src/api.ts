@@ -14,6 +14,7 @@ import healthRouter from "@/routes/health/index";
 import imageStudioAgentRouter from "@/routes/image-studio-agent/index";
 import cmoMcpRouter from "@/routes/mcp/cmo";
 import mcpRouter from "@/routes/mcp/index";
+import sessionRouter from "@/routes/session/index";
 import apiV1 from "@/routes/v1/index";
 import { getV1OpenApiDocument } from "@/routes/v1/openapi-document";
 import falWebhooksRouter from "@/routes/webhooks/fal/image-jobs";
@@ -63,6 +64,7 @@ app.use("*", async (c, next) => {
 app.route("/", wellKnownRouter);
 app.route("/health", healthRouter);
 app.route("/auth", authRouter);
+app.route("/session", sessionRouter);
 app.route("/v1", apiV1);
 // Dedicated CMO.xyz (Cuso) MCP server (ADR 0088). Mounted before `/mcp` so
 // `/mcp/cmo` and `/mcp/cmo/callbacks/*` stay strictly isolated from `/mcp`.

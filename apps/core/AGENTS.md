@@ -11,6 +11,7 @@ The live tree is `apps/core/src/`.
 | `routes/v1/`                                         | Versioned HTTP handlers (one file per method)                                               |
 | `routes/auth/`, `routes/sync/`, `routes/well-known/` | Auth, cron/sync, discovery                                                                  |
 | `routes/health/`                                     | Liveness `GET /health` (no DB call); readiness `GET /health/ready`; unauthenticated         |
+| `routes/session/`                                    | Session read for Web's server, `GET /session`; same contract as `/auth/get-session`         |
 | `routes/mcp/`, `lib/sokosumi-mcp/`                   | MCP server at `/mcp`: token check, tool registry, tool calls run through `/v1` in process   |
 | `routes/image-studio-agent/`                         | Grant-authenticated surface the image-studio agent calls; no browser session                |
 | `routes/webhooks/fal/`                               | fal completion callback for image jobs; ED25519 signature, not a session                    |
